@@ -30,7 +30,7 @@ Apply the first matching row before formatting a priced amount.
 | Filesystem path or Bucket with no inventory in use | Omit the line. |
 | The inventory in use covers one imported prefix and `getUsage` refuses the path with reason `outside_prefix` | Omit the line. |
 | The inventory's `kind` is null and a stored observation other than `absent` is newer than the inventory's `observed_at` | Print `Cost:  not known: the inventory as of TIME lists nothing here, and the path was measured after it`. TIME is the inventory's `observed_at` as a time. Never print `$0` here. |
-| The inventory's `kind` is null, `observation` is null, and `registered_at` is after the inventory's `observed_at`, as for a path registered or relinked after the listing | Print `Cost:  not known: the inventory as of TIME lists nothing here, and the path was registered after it; run varve refresh TARGET`, with the [step that measures the path](find.md#the-step-that-measures-a-path), an unlisted path's, after `run`, and without `; run` and a command where there is none, as on a read-only server. Never print `$0` here: `find --group-by` has no figure for it either. |
+| The inventory's `kind` is null, `observation` is null, and `registered_at` is after the inventory's `observed_at`, as for a path registered or relinked after the listing | Print `Cost:  not known: the inventory as of TIME lists nothing here, and the path was registered after it`, with no command. Never print `$0` here: `find --group-by` has no figure for it either. |
 | Nothing could be priced and `monthly_usd` is null | Omit the line. |
 
 For a priced object or prefix, `show` uses the same words on the line and below it. Assemble the line in this order.

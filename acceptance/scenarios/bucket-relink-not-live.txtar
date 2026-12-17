@@ -1,9 +1,9 @@
 # A path relinked after the inventory in use was listed, of a Bucket that
 # Varve does not read live, of which that inventory lists nothing, has no
-# figure in `find --group-by`: a refresh would read that inventory again,
-# and a new inventory needs a count after it, so no one command gives the
-# path figures. The note says the inventory lists nothing there and gives
-# no step, nor does show. A new inventory and a count give the figures.
+# figure in `find --group-by`. The note says the inventory lists nothing
+# there, with no command, and so does show; a refresh reads that inventory
+# again and changes nothing. Under a new inventory the paths have no
+# figures yet, and a count gives them.
 #
 # The bucket is example-lake, served by provider.py from bucket.json, which
 # lake.py writes: the base of 1,058 objects. After the listing,
@@ -44,7 +44,8 @@ stderr '^note: owner: 1 path was registered after the inventory in use, which li
 # The new inventory lists moved/, and a count of it gives it its figures.
 varve inventory create lake
 varve find lake: --group-by owner
-stderr '^  to count the figures of lake: varve inventory count lake$'
+stderr '^note: owner: 2 paths have no figures yet and are not in FILES or SIZE; an inventory count stores figures \(varve inventory count --help\)\n'
+! stderr '  to '
 varve inventory count lake --no-register-parents --no-register-min-objects
 varve find lake: --group-by owner -o json
 cp stdout groups.json

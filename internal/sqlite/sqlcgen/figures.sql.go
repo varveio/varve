@@ -67,33 +67,24 @@ WHERE storage_pk = ?1
     path = ?2
     OR path = ''
     OR ?2 = ''
-    OR ?3 = 'filesystem'
-      AND (
-        path >= ?2 || '/'
-          AND path < ?2 || '0'
-        OR ?2 >= path || '/'
-          AND ?2 < path || '0'
-      )
-    OR ?3 = 'bucket'
-      AND (
-        substr(?2, -1) = '/'
-          AND substr(path, 1, length(?2)) = ?2
-        OR substr(path, -1) = '/'
-          AND substr(?2, 1, length(path)) = path
-      )
+    OR substr(?2, -1) = '/'
+      AND substr(path, 1, length(?2)) = ?2
+    OR substr(path, -1) = '/'
+      AND substr(?2, 1, length(path)) = path
   )
 `
 
 type ClearOwnFiguresAroundParams struct {
-	StoragePk    int64       `db:"storage_pk"`
-	ReplacedPath string      `db:"replaced_path"`
-	ResourceKind interface{} `db:"resource_kind"`
+	StoragePk    int64  `db:"storage_pk"`
+	ReplacedPath string `db:"replaced_path"`
 }
 
 // The own figures of every registered path at, under or above
-// replaced_path, by the rule of the storage's kind.
+// replaced_path, by a Bucket's rule: only a Bucket has stored figures
+// (PublishFigures), so this and the two statements below leave a
+// Filesystem's paths as they are.
 func (q *Queries) ClearOwnFiguresAround(ctx context.Context, arg ClearOwnFiguresAroundParams) error {
-	_, err := q.db.ExecContext(ctx, clearOwnFiguresAround, arg.StoragePk, arg.ReplacedPath, arg.ResourceKind)
+	_, err := q.db.ExecContext(ctx, clearOwnFiguresAround, arg.StoragePk, arg.ReplacedPath)
 	return err
 }
 
@@ -146,31 +137,20 @@ WHERE storage_pk = ?1
     path = ?2
     OR path = ''
     OR ?2 = ''
-    OR ?3 = 'filesystem'
-      AND (
-        path >= ?2 || '/'
-          AND path < ?2 || '0'
-        OR ?2 >= path || '/'
-          AND ?2 < path || '0'
-      )
-    OR ?3 = 'bucket'
-      AND (
-        substr(?2, -1) = '/'
-          AND substr(path, 1, length(?2)) = ?2
-        OR substr(path, -1) = '/'
-          AND substr(?2, 1, length(path)) = path
-      )
+    OR substr(?2, -1) = '/'
+      AND substr(path, 1, length(?2)) = ?2
+    OR substr(path, -1) = '/'
+      AND substr(?2, 1, length(path)) = path
   )
 `
 
 type DeleteOwnClassesAroundParams struct {
-	StoragePk    int64       `db:"storage_pk"`
-	ReplacedPath string      `db:"replaced_path"`
-	ResourceKind interface{} `db:"resource_kind"`
+	StoragePk    int64  `db:"storage_pk"`
+	ReplacedPath string `db:"replaced_path"`
 }
 
 func (q *Queries) DeleteOwnClassesAround(ctx context.Context, arg DeleteOwnClassesAroundParams) error {
-	_, err := q.db.ExecContext(ctx, deleteOwnClassesAround, arg.StoragePk, arg.ReplacedPath, arg.ResourceKind)
+	_, err := q.db.ExecContext(ctx, deleteOwnClassesAround, arg.StoragePk, arg.ReplacedPath)
 	return err
 }
 
@@ -213,31 +193,20 @@ WHERE storage_pk = ?1
     path = ?2
     OR path = ''
     OR ?2 = ''
-    OR ?3 = 'filesystem'
-      AND (
-        path >= ?2 || '/'
-          AND path < ?2 || '0'
-        OR ?2 >= path || '/'
-          AND ?2 < path || '0'
-      )
-    OR ?3 = 'bucket'
-      AND (
-        substr(?2, -1) = '/'
-          AND substr(path, 1, length(?2)) = ?2
-        OR substr(path, -1) = '/'
-          AND substr(?2, 1, length(path)) = path
-      )
+    OR substr(?2, -1) = '/'
+      AND substr(path, 1, length(?2)) = ?2
+    OR substr(path, -1) = '/'
+      AND substr(?2, 1, length(path)) = path
   )
 `
 
 type DeleteProfilesAroundParams struct {
-	StoragePk    int64       `db:"storage_pk"`
-	ReplacedPath string      `db:"replaced_path"`
-	ResourceKind interface{} `db:"resource_kind"`
+	StoragePk    int64  `db:"storage_pk"`
+	ReplacedPath string `db:"replaced_path"`
 }
 
 func (q *Queries) DeleteProfilesAround(ctx context.Context, arg DeleteProfilesAroundParams) error {
-	_, err := q.db.ExecContext(ctx, deleteProfilesAround, arg.StoragePk, arg.ReplacedPath, arg.ResourceKind)
+	_, err := q.db.ExecContext(ctx, deleteProfilesAround, arg.StoragePk, arg.ReplacedPath)
 	return err
 }
 

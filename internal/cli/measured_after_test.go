@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -109,13 +108,9 @@ func TestNoteMeasuredAfter(t *testing.T) {
 // TestShowCostMeasuredAfterUnlisted is show's Cost line for a Bucket
 // prefix the inventory in use lists nothing under: not known when the path
 // was measured after that inventory and found something, or was
-// registered after it and never refreshed, with the refresh that reads
-// it into a managed inventory read live whose stored figures are counted,
-// and no step where no one command gives it figures: a storage not read
-// live, an imported inventory, which a refresh does not write into, or
-// stored figures never counted, which one refresh does not count; and the
+// registered after it and never refreshed, with no step; and the
 // inventory's real $0 when it was measured before, or registered before
-// and never refreshed.
+// and never refreshed. It reads the storage, the path and the usage alone.
 func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	const listed = "2026-11-29T09:06:00.000000000Z"
@@ -130,34 +125,46 @@ func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 		{"measured after", measured("2026-11-29T09:07:00.000000000Z", "prefix"), "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was measured after it\n"},
 		{"measured absent after", measured("2026-11-29T09:07:00.000000000Z", "absent"), "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
 		{"measured before", measured("2026-11-29T09:05:00.000000000Z", "prefix"), "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
-		{"registered after, never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it; run varve refresh archive:proj/run-2/\n"},
-		{"registered after, never refreshed, not read live", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n"},
-		{"registered after, never refreshed, imported", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n"},
-		{"registered after, never refreshed, never counted", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n"},
+		{"registered after, never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n"},
 		{"registered before, never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:05:00.000000000Z"}`, "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
 	} {
-		live := `,"live_listing":true`
-		if strings.HasSuffix(test.name, "not read live") {
-			live = ""
-		}
-		ownership := "managed"
-		if strings.HasSuffix(test.name, "imported") {
-			ownership = "external"
-		}
-		files := "10"
-		if strings.HasSuffix(test.name, "never counted") {
-			files = "null"
-		}
-		server, _ := serveRoutes(t, map[string][]standInAnswer{
-			"GET /api/v1/storage/archive":                   {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"` + live + `}`)},
-			"GET /api/v1/storage/" + id + "/path":           {ok(test.path)},
-			"GET /api/v1/storage/" + id + "/usage":          {ok(usage)},
-			"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"id":"` + standInInventoryID + `","ownership":"` + ownership + `","scope_prefix":null}`)},
-			"POST /api/v1/paths/query":                      {ok(`{"items":[],"next_cursor":null,"total":0,"summary":{"basis":"partition","storages":[],"path_count":2,"file_count":` + files + `,"uncounted_count":2}}`)},
+		server, stand := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `","live_listing":true}`)},
+			"GET /api/v1/storage/" + id + "/path":  {ok(test.path)},
+			"GET /api/v1/storage/" + id + "/usage": {ok(usage)},
 		})
 		got := runAgainst(t, server, "show", "archive:proj/run-2/")
 		if got.exit != 0 || !strings.HasSuffix(got.stdout, test.want) {
 			t.Errorf("%s: %+v; want the last line %q", test.name, got, test.want)
+		}
+		for _, sent := range stand.sent {
+			if !strings.HasPrefix(sent.route, "GET /api/v1/storage/") {
+				t.Errorf("%s: asks %s", test.name, sent.route)
+			}
+		}
+	}
+}
+
+// TestShowCostUncountedStep is show's Cost line for a path above what a
+// read counts whose stored figures are not counted: the inventory count
+// of its Bucket as the step, but on a read-only server, which gets none.
+func TestShowCostUncountedStep(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	const line = "Cost:           not known: its stored figures are not counted for the inventory in use and the paths registered now"
+	for _, readOnly := range []bool{false, true} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+			"GET /api/v1/storage/" + id + "/path":  {ok(`{"path":"lake/","registered_at":"2026-11-29T09:05:00.000000000Z"}`)},
+			"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"path": "lake/", "reason": "figures_not_counted", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)},
+			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
+		})
+		want := line + "; run varve inventory count archive\n"
+		if readOnly {
+			want = line + "\n"
+		}
+		got := runAgainst(t, server, "show", "archive:lake/")
+		if got.exit != 0 || !strings.HasSuffix(got.stdout, want) {
+			t.Errorf("read-only %t: %+v; want the last line %q", readOnly, got, want)
 		}
 	}
 }
@@ -274,131 +281,38 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 	}
 }
 
-// A path of a Bucket on the partition rule with no stored figures adds
-// nothing until an inventory count stores them: the note says it has no
-// figures yet, and that its files are not in FILES or SIZE, or are, under
-// the registered path above it that adds them. Where none of the Bucket's
-// stored figures are counted, its step is the count, of a listing of the
-// whole Bucket, but on a read-only server, and none for an imported
-// listing of one prefix, which no count reads, nor where a path the filter
-// matches was registered after the listing ended and never refreshed, or
-// refreshed after it: the count may leave it with no figure. Where the Bucket's figures are counted, a path with no stored
-// figures of its own gets no step: whether a count or a refresh gives it
-// figures depends on what the listing holds there, which no step reads.
-func TestFindGroupUncountedNote(t *testing.T) {
-	const listed = "2026-11-29T09:00:00.000000000Z"
-	for _, test := range []struct{ counts, want string }{
-		{`"uncounted_count": 2, "counted_above_count": 0`, "note: owner: 2 paths have no figures yet and are not in FILES or SIZE\n"},
-		{`"uncounted_count": 0, "counted_above_count": 1`, "note: owner: 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it\n"},
+// TestFindGroupNotesGiveNoStep is the notes of the paths of a group that
+// add no figure of their own: those never refreshed, said as registered
+// after the inventory in use, which lists nothing there, where every
+// storage of the group is a Bucket on the partition rule; those with no
+// figures yet; and those whose files the path above them adds. None gives
+// a step, and find asks nothing more to write them.
+func TestFindGroupNotesGiveNoStep(t *testing.T) {
+	for _, test := range []struct {
+		name, basis, counts, want string
+	}{
+		{"never refreshed", "subtree", `"unobserved_count": 2, "uncounted_count": 0, "counted_above_count": 0`,
+			"note: owner: 2 paths were never refreshed and are not in FILES or SIZE\n"},
+		{"registered after the inventory", "partition", `"unobserved_count": 1, "uncounted_count": 0, "counted_above_count": 0`,
+			"note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n"},
+		{"no figures", "partition", `"unobserved_count": 0, "uncounted_count": 2, "counted_above_count": 1`,
+			"note: owner: 2 paths have no figures yet and are not in FILES or SIZE; an inventory count stores figures (varve inventory count --help)\n" +
+				"note: owner: 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it; an inventory count stores figures (varve inventory count --help)\n"},
 	} {
-		groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 2, "file_count": null, "size_bytes": null, "unobserved_count": 0, ` + test.counts + `, "cost_unknown_count": 2}]}}}`
-		for _, inventory := range []string{`"ownership": "managed", "scope_prefix": null`, `"ownership": "external", "scope_prefix": null`, `"ownership": "external", "scope_prefix": "proj/"`} {
-			for _, state := range []string{"never counted", "registered after", "counted"} {
-				for _, readOnly := range []bool{false, true} {
-					var asked []string
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-						asPathsQuery(t, r)
-						w.Header().Set("Content-Type", "application/json")
-						switch r.URL.Path {
-						case "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":
-							_, _ = io.WriteString(w, `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "live_listing": true, "inventory_id": "`+standInInventoryID+`"}`)
-						case "/api/v1/inventories/" + standInInventoryID:
-							_, _ = io.WriteString(w, `{"id": "`+standInInventoryID+`", `+inventory+`, "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "`+listed+`"}}`)
-						case "/api/v1/record":
-							_, _ = fmt.Fprintf(w, `{"server": {"read_only": %t, "features": []}}`, readOnly)
-						case "/api/v1/paths/query":
-							body, _ := io.ReadAll(r.Body)
-							asked = append(asked, string(body))
-							switch {
-							case strings.Contains(string(body), `"group_by"`):
-								_, _ = io.WriteString(w, groups)
-							case strings.Contains(string(body), `"summary"`):
-								files := "null"
-								if state == "counted" {
-									files = "10"
-								}
-								_, _ = fmt.Fprintf(w, `{"items": [], "next_cursor": null, "total": 0, "summary": {"basis": "partition", "storages": [], "path_count": 2, "file_count": %s, "uncounted_count": 2}}`, files)
-							case state == "registered after" && strings.Contains(string(body), `"limit":1}`):
-								_, _ = io.WriteString(w, `{"items": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "new/"}], "next_cursor": null, "total": 1}`)
-							default:
-								_, _ = io.WriteString(w, `{"items": [], "next_cursor": null, "total": 0}`)
-							}
-						default:
-							asked = append(asked, r.Method+" "+r.URL.Path)
-							w.WriteHeader(http.StatusNotFound)
-							_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "no route", "details": {}, "request_id": null}}`)
-						}
-					}))
-					t.Cleanup(server.Close)
-
-					_, stderr, exit := runCommand(t, []string{"find", "--group-by", "owner", "--endpoint", server.URL})
-					want := test.want
-					prefix := strings.Contains(inventory, "proj/")
-					if !readOnly && !prefix && state == "never counted" {
-						want += "  to count the figures of archive: varve --endpoint " + server.URL + " inventory count archive\n"
-					}
-					name := fmt.Sprintf("%s, %s, read-only %t", inventory, state, readOnly)
-					if exit != exitDone || !strings.HasSuffix(stderr, want) || strings.Contains(stderr, "never refreshed") || strings.Count(stderr, "  to ") != strings.Count(want, "  to ") {
-						t.Errorf("%s: exit %d, stderr = %q, want %q", name, exit, stderr, want)
-					}
-					for _, request := range asked {
-						if strings.HasPrefix(request, "GET ") {
-							t.Errorf("%s: asks %s", name, request)
-						}
-					}
-					if !readOnly && state != "counted" && !prefix {
-						term := `"(registered:\u003e=2026-11-29T09:00:00.000000001Z refresh:never) OR refreshed:\u003e=2026-11-29T09:00:00.000000001Z"`
-						if !slices.ContainsFunc(asked, func(query string) bool {
-							return strings.Contains(query, `"query":`+term) && strings.Contains(query, `"limit":1}`)
-						}) {
-							t.Errorf("%s: queries %q, want one of a path matching %s", name, asked, term)
-						}
-					}
-				}
-			}
+		groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "` + test.basis + `", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "` + test.basis + `", "pricing": null}], "values": [{"value": "nina", "path_count": 3, "file_count": null, "size_bytes": null, ` + test.counts + `, "cost_unknown_count": 3}]}}}`
+		server, stand := serveRoutes(t, map[string][]standInAnswer{
+			"POST /api/v1/paths/query":                      {ok(groups)},
+			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":   {ok(`{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "live_listing": true, "inventory_id": "` + standInInventoryID + `"}`)},
+			"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"id": "` + standInInventoryID + `", "ownership": "managed", "status": "running", "result": null}`)},
+		})
+		got := runAgainst(t, server, "find", "--group-by", "owner")
+		if got.exit != exitDone || !strings.HasSuffix(got.stderr, test.want) || strings.Contains(got.stderr, "  to ") {
+			t.Errorf("%s: %+v; want the notes\n%s", test.name, got, test.want)
 		}
-	}
-}
-
-// A Bucket with no inventory in use, read live, whose root and other paths
-// were never refreshed: a refresh of the root lists the Bucket anew, a new
-// inventory whose figures need a count, so the step measures the first
-// other path, and none where the root is the only one.
-func TestFindGroupBucketRootIsNoStep(t *testing.T) {
-	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "subtree", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "subtree", "pricing": null}], "values": [{"value": "nina", "path_count": 2, "file_count": null, "size_bytes": null, "unobserved_count": 2, "uncounted_count": 0, "counted_above_count": 0, "cost_unknown_count": 2}]}}}`
-	for _, candidates := range []string{`{"path": ""}, {"path": "numbered/"}`, `{"path": ""}`} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			asPathsQuery(t, r)
-			w.Header().Set("Content-Type", "application/json")
-			switch r.URL.Path {
-			case "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":
-				_, _ = io.WriteString(w, `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "inventory_id": null, "live_listing": true}`)
-			case "/api/v1/record":
-				_, _ = io.WriteString(w, `{"server": {"read_only": false, "features": []}}`)
-			case "/api/v1/paths/query":
-				body, _ := io.ReadAll(r.Body)
-				switch {
-				case strings.Contains(string(body), `"group_by"`):
-					_, _ = io.WriteString(w, groups)
-				case strings.Contains(string(body), `"summary"`):
-					_, _ = io.WriteString(w, `{"items": [], "next_cursor": null, "total": 0, "summary": {"basis": "subtree", "storages": [], "path_count": 1, "unobserved_count": 1}}`)
-				default:
-					_, _ = io.WriteString(w, `{"items": [`+strings.ReplaceAll(candidates, `{"path"`, `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path"`)+`], "next_cursor": null, "total": 2}`)
-				}
-			default:
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "no route", "details": {}, "request_id": null}}`)
+		for _, sent := range stand.sent {
+			if sent.route == "POST /api/v1/paths/query" && !strings.Contains(sent.body, `"group_by"`) || sent.route == "GET /api/v1/record" {
+				t.Errorf("%s: asks %s %s", test.name, sent.route, sent.body)
 			}
-		}))
-		t.Cleanup(server.Close)
-
-		_, stderr, exit := runCommand(t, []string{"find", "--group-by", "owner", "--endpoint", server.URL})
-		want := "note: owner: 2 paths were never refreshed and are not in FILES or SIZE\n"
-		if strings.Contains(candidates, "numbered/") {
-			want += "  to measure the first: varve --endpoint " + server.URL + " refresh archive:numbered/\n"
-		}
-		if exit != exitDone || !strings.HasSuffix(stderr, want) || strings.Count(stderr, "  to ") != strings.Count(want, "  to ") {
-			t.Errorf("candidates %s: exit %d, stderr %q, want\n%s", candidates, exit, stderr, want)
 		}
 	}
 }
@@ -415,84 +329,5 @@ func TestFindGroupFilesystemUnobservedNote(t *testing.T) {
 	got := runAgainst(t, server, "find", "--group-by", "owner")
 	if !strings.Contains(got.stderr, "note: owner: 1 path was never refreshed and is not in FILES or SIZE\n") || strings.Contains(got.stderr, "inventory count") {
 		t.Errorf("stderr = %q", got.stderr)
-	}
-}
-
-// A path of a Bucket registered, or relinked, after the inventory in use
-// was listed, never refreshed, of which the inventory lists nothing, adds
-// nothing to find --group-by: the note says it was never refreshed and
-// gives the refresh of the first such path as the step, which reads it
-// into the inventory, and no inventory count, which cannot give it a
-// figure. Where the storage is not read live, the note says the inventory
-// lists nothing there, and gives no step: a new inventory needs a count
-// after it. A candidate the summary counts as known is passed over, and a
-// read-only server gets no step.
-func TestFindGroupBucketNeverRefreshedNote(t *testing.T) {
-	for _, live := range []bool{true, false} {
-		findGroupBucketNeverRefreshedNote(t, live)
-	}
-}
-
-func findGroupBucketNeverRefreshedNote(t *testing.T, live bool) {
-	const listed = "2026-11-29T09:00:00.000000000Z"
-	storage := fmt.Sprintf(`{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "live_listing": %t}`, live)
-	inventory := `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "ownership": "managed", "status": "completed", "result": {"coverage": "full", "file_count": 1, "listing_finished_at": "` + listed + `"}}`
-	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "partition", "pricing": null}], "values": [{"value": "nina", "path_count": 1, "file_count": null, "size_bytes": null, "unobserved_count": 1, "uncounted_count": 0, "counted_above_count": 0, "cost_unknown_count": 1}]}}}`
-	candidates := `{"items": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "moved/"}, {"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "numbered/"}], "next_cursor": null, "total": 2}`
-	for _, readOnly := range []bool{false, true} {
-		var asked []string
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			asPathsQuery(t, r)
-			w.Header().Set("Content-Type", "application/json")
-			switch r.URL.Path {
-			case "/api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":
-				_, _ = io.WriteString(w, storage)
-			case "/api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0":
-				_, _ = io.WriteString(w, inventory)
-			case "/api/v1/record":
-				_, _ = fmt.Fprintf(w, `{"server": {"read_only": %t, "features": []}}`, readOnly)
-			case "/api/v1/paths/query":
-				body, _ := io.ReadAll(r.Body)
-				switch {
-				case strings.Contains(string(body), `"group_by"`):
-					_, _ = io.WriteString(w, groups)
-				case strings.Contains(string(body), `"summary"`):
-					asked = append(asked, string(body))
-					// moved/ holds objects the inventory lists: it is known.
-					unobserved := 0
-					if strings.Contains(string(body), `"under_path":"numbered/"`) {
-						unobserved = 1
-					}
-					_, _ = fmt.Fprintf(w, `{"items": [], "next_cursor": null, "total": 0, "summary": {"basis": "partition", "storages": [], "path_count": 1, "unobserved_count": %d}}`, unobserved)
-				case strings.Contains(string(body), "refresh:never"):
-					asked = append(asked, string(body))
-					_, _ = io.WriteString(w, candidates)
-				default:
-					_, _ = io.WriteString(w, `{"items": [], "next_cursor": null, "total": 0}`)
-				}
-			default:
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = io.WriteString(w, `{"error": {"code": "NOT_FOUND", "message": "no route", "details": {}, "request_id": null}}`)
-			}
-		}))
-		t.Cleanup(server.Close)
-
-		_, stderr, exit := runCommand(t, []string{"find", "--group-by", "owner", "--endpoint", server.URL})
-		want := "note: owner: 1 path was never refreshed and is not in FILES or SIZE\n"
-		switch {
-		case readOnly:
-		case live:
-			want += "  to measure it: varve --endpoint " + server.URL + " refresh archive:numbered/\n"
-		default:
-			// A refresh would read the inventory in use again, which lists
-			// nothing there, and a new inventory needs a count after it.
-			want = "note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n"
-		}
-		if exit != exitDone || !strings.Contains(stderr, want) || strings.Contains(stderr, "inventory count") || strings.Contains(stderr, "inventory create") || readOnly && strings.Contains(stderr, "to measure") {
-			t.Errorf("read-only %t: exit %d, stderr %q; want\n%s", readOnly, exit, stderr, want)
-		}
-		if !readOnly && (len(asked) != 3 || !strings.Contains(asked[0], `"registered:\u003e=2026-11-29T09:00:00.000000001Z refresh:never"`)) {
-			t.Errorf("queries %q; want the candidates registered after the listing, then a summary of each until one is unobserved", asked)
-		}
 	}
 }

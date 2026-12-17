@@ -188,7 +188,7 @@ func (figures StoredFigures) stored(path string) *usage.Stored {
 // child is the entry that the complete profile of the nearest registered
 // path above path, a path that is not registered, gives it as one of its
 // immediate child folders, with that path's stored figures; nil where
-// none does, or where that profile's list of child folders is capped.
+// none does.
 func (figures StoredFigures) child(id extid.StorageID, path string) (*usage.ProfileChild, *usage.Stored) {
 	if !figures.Complete || figures.Registered {
 		return nil, nil
@@ -199,9 +199,6 @@ func (figures StoredFigures) child(id extid.StorageID, path string) (*usage.Prof
 		profile, found := figures.Profiles[above]
 		if !found {
 			continue
-		}
-		if profile.Children.Capped {
-			return nil, nil
 		}
 		for _, child := range profile.Children.Top {
 			if above+child.Key() == path {
@@ -220,8 +217,7 @@ func (figures StoredFigures) child(id extid.StorageID, path string) (*usage.Prof
 // it, or, for a folder the profile does not name, what it leaves unnamed
 // (Other), or one object, a folder that holds only its own key's being
 // counted among the direct ones; else the inventory's count, the root's
-// own. It is nil when none is known. A named child has whole figures even
-// in a capped list (ProfileChildren).
+// own. It is nil when none is known.
 func (figures StoredFigures) files(id extid.StorageID, path string) (*int64, bool) {
 	if profile, ok := figures.Profiles[path]; ok {
 		return &profile.Total.Files, true
@@ -455,7 +451,7 @@ func (s *Service) usageReadRows(ctx context.Context, id extid.StorageID, bucket 
 // one object directly in it that may be a folder holding only its own key.
 func mayHoldOneFolder(profile usage.Profile) bool {
 	folders, direct := profile.Children.Folders, profile.Direct.Files
-	return folders == 1 && direct == 0 || folders == 0 && direct == 1 || profile.Children.Capped
+	return folders == 1 && direct == 0 || folders == 0 && direct == 1
 }
 
 // usageFileLimit is USAGE_FILE_LIMIT for a usage report of path, for

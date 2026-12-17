@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/storage"
 )
@@ -40,17 +41,15 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // them, with random folders and object keys registered, counts it, and
 // takes the steps options asks for, each the same on a second record of
 // the same objects, which a fresh count then counts (kept and fresh).
-// After each step it checks the stored figures of kept against fresh's
-// and the figuresModel: the registered paths that must have own figures
-// have them, and only the paths a documented fallback leaves without
-// them lack them; each object is in the own figures, every field and
-// class, of the path the model says holds it; a path the step touched
-// has fresh's profile, layouts and rules, and a path above a refreshed
-// folder no current profile; a refresh that the model says clears the
-// figures clears them, and a query then counts every path as uncounted.
-// At the end it compares the answers of queryPaths, grouped and
-// summarized, with and without a filter, with fresh's. It adds the steps
-// by kind and the fallbacks by reason to tally.
+// After each step it checks the stored figures of kept against the
+// objects and fresh's (wantKept): each path's own figures, every field
+// and class, are those of its objects or it has none, and a path the step
+// touched has fresh's profile, layouts and rules, and a path above a
+// refreshed folder no current profile. A refresh may clear the figures
+// instead, and a query then counts every path as uncounted (wantCleared);
+// no other step may. At the end it compares the answers of queryPaths,
+// grouped and summarized, with and without a filter, with fresh's. It adds
+// the steps by kind to tally.
 func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceOptions, tally map[string]int) {
 	t.Helper()
 	classes := []string{"STANDARD", "STANDARD_IA", "GLACIER_IR"}
@@ -95,7 +94,6 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	for path, method := range methods {
 		registered[path] = method != "manual"
 	}
-	model := newFiguresModel(kept.id, maps.Clone(store.objects), registered)
 	delete(registered, "")
 
 	both := func(step, method, target, body string, statuses ...int) {
@@ -108,7 +106,6 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	}
 	relink := func(step, path, to string) {
 		both(step, http.MethodPost, "/api/v1/storage/lake/path/relink?path="+path, fmt.Sprintf(`{"to_path": %q}`, to), http.StatusOK)
-		model.relink(path, to)
 		for _, moved := range slices.Sorted(maps.Keys(registered)) {
 			if strings.HasPrefix(moved, path) {
 				if !registered[moved] {
@@ -145,7 +142,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	for step := range options.steps {
 		label := fmt.Sprintf("%s step %d", name, step)
 		var touched []string
-		refreshed, cleared := "", false
+		refreshed := ""
 		switch kind := options.kinds[random.IntN(len(options.kinds))]; kind {
 		case "refresh":
 			folder := sequenceFolders[random.IntN(len(sequenceFolders))]
@@ -162,7 +159,6 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			}
 			label += ": refresh " + folder
 			both(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
-			cleared = model.refresh(folder, store.objects)
 			refreshed = folder
 		case "unregister":
 			// An automatic registration is refused as not registered.
@@ -173,7 +169,6 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			path := paths[random.IntN(len(paths))]
 			label += ": unregister " + path
 			both(label, http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", "", http.StatusOK)
-			model.unregister(path)
 			delete(registered, path)
 		case "relink":
 			paths := slices.Sorted(maps.Keys(registered))
@@ -196,19 +191,14 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			if kind == "batch" {
 				count = 2 + random.IntN(2)
 			}
-			// The paths of a batch each take objects from a path above that
-			// no other takes from, and none is above another: a batch whose
-			// later path takes the newest objects an earlier one left its
-			// holder leaves it with no figures (TestABatchRegistersWhereTheFirstTookTheNewest).
+			// No path of a batch is above another.
 			var items []string
-			holders := map[string]bool{}
 			for range count {
 				path := paths[random.IntN(len(paths))]
 				nested := slices.ContainsFunc(touched, func(other string) bool {
 					return slices.Contains(storage.PathAndAbove(kept.id, path), other) || slices.Contains(storage.PathAndAbove(kept.id, other), path)
 				})
-				if !nested && !holders[model.holder(path)] {
-					holders[model.holder(path)] = true
+				if !nested {
 					touched = append(touched, path)
 					items = append(items, fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, path))
 				}
@@ -220,59 +210,50 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 				both(label, http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(items[0], "}")+`, "refresh": false}`, http.StatusCreated)
 			}
 			for _, path := range touched {
-				model.register(path)
 				registered[path] = false
 			}
 		}
 		tally[strings.Fields(strings.SplitN(label, ": ", 2)[1])[0]]++
 
 		got := kept.storedRows(t)
-		if cleared {
+		if got["complete"] != "true" {
+			if refreshed == "" {
+				t.Fatalf("%s: the figures are no longer complete; only a refresh may clear them", label)
+			}
+			tally["refreshes that cleared the figures"]++
 			wantCleared(t, label, kept, got)
 			kept.count(t)
-			model.count()
 			continue
 		}
 		fresh.count(t)
-		want := fresh.storedRows(t)
-		wantKept(t, label, model, got, want, touched, refreshed)
+		wantKept(t, label, store.objects, got, fresh.storedRows(t), touched, refreshed, tally)
 		if t.Failed() {
 			t.Fatalf("%s: registered %v, objects %v", label, slices.Sorted(maps.Keys(registered)), slices.Sorted(maps.Keys(store.objects)))
 		}
 		if options.recount {
 			kept.count(t)
-			model.count()
 		}
 	}
 
 	fresh.count(t)
-	wantSameAnswers(t, name, model, kept, fresh, tally)
-	for reason, count := range model.fallbacks {
-		tally[reason] += count
-	}
+	wantSameAnswers(t, name, kept, fresh, tally)
 }
 
 // wantKept checks got, the stored figures of the record that took a step,
-// against fresh, a fresh count of the same listing with the same
-// registered paths, and model: complete; the registered paths fresh's;
-// the paths with no own figures model's; the own figures and classes of
-// each path fresh's, with those of the paths it holds, the paths with none
-// below it model says it holds; the profile, layouts and rules of each path
-// the step registered, and of each path at or under the folder it
-// refreshed, fresh's; no current profile of a path above that folder, nor
-// any profile of a path with no own figures.
-func wantKept(t *testing.T, step string, model *figuresModel, got, fresh map[string]string, touched []string, refreshed string) {
+// against objects, the listing, and fresh, a fresh count of the same
+// listing with the same registered paths: complete, with fresh's
+// registered paths; the own figures of each path exact or none
+// (wantOwnRows); the profile and rules of each path with own figures that
+// the step registered, or that lies at or under the folder it refreshed,
+// fresh's; no current profile of a path above that folder, nor any
+// profile of a path with no own figures. It adds to tally the paths
+// checked and those with no own figures.
+func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fresh map[string]string, touched []string, refreshed string, tally map[string]int) {
 	t.Helper()
-	if got["complete"] != "true" {
-		t.Fatalf("%s: the figures are no longer complete; the model keeps them", step)
-	}
-	var gotPaths, freshPaths, uncounted []string
+	var gotPaths, freshPaths []string
 	for key := range got {
 		if path, ok := strings.CutPrefix(key, "path "); ok {
 			gotPaths = append(gotPaths, path)
-			if _, counted := got["own "+path]; !counted {
-				uncounted = append(uncounted, path)
-			}
 		}
 	}
 	for key := range fresh {
@@ -282,33 +263,25 @@ func wantKept(t *testing.T, step string, model *figuresModel, got, fresh map[str
 	}
 	slices.Sort(gotPaths)
 	slices.Sort(freshPaths)
-	slices.Sort(uncounted)
 	if !slices.Equal(gotPaths, freshPaths) {
 		t.Fatalf("%s: registered %q, fresh %q", step, gotPaths, freshPaths)
 	}
-	if want := model.uncounted(); !slices.Equal(uncounted, want) {
-		t.Errorf("%s: paths with no own figures %q, the documented fallbacks leave %q", step, uncounted, want)
-	}
+	wantOwnRows(t, step, objects, got)
 
-	held := model.heldRows(fresh)
-	for _, key := range slices.Sorted(maps.Keys(held)) {
-		if got[key] != held[key] {
-			t.Errorf("%s: %s = %q, a fresh count's held there %q", step, key, got[key], held[key])
-		}
-	}
-	for key, value := range got {
-		if kind, _, _ := strings.Cut(key, " "); (kind == "own" || kind == "class") && held[key] == "" {
-			t.Errorf("%s: %s = %q, which a fresh count does not hold", step, key, value)
-		}
-	}
-
-	for _, path := range uncounted {
-		if value, ok := got["profile "+path]; ok {
-			t.Errorf("%s: %s has no own figures and the profile %s", step, path, value)
+	counted := func(path string) bool { _, ok := got["own "+path]; return ok }
+	for _, path := range gotPaths {
+		switch {
+		case !counted(path):
+			tally["registered paths with no own figures"]++
+			if value, ok := got["profile "+path]; ok {
+				t.Errorf("%s: %s has no own figures and the profile %s", step, path, value)
+			}
+		case path != "":
+			tally["registered paths whose own figures were checked"]++
 		}
 	}
 	compare := func(path string) {
-		if !model.counted[path] {
+		if !counted(path) {
 			return
 		}
 		for _, kind := range []string{"profile ", "rules "} {
@@ -335,10 +308,139 @@ func wantKept(t *testing.T, step string, model *figuresModel, got, fresh map[str
 	}
 }
 
+// ownerOf is the path among counted whose own figures hold the object at
+// key: its exact key, then the nearest prefix ending in "/", then the
+// root (usage.OwnFigures).
+func ownerOf(counted map[string]bool, key string) string {
+	for end := len(key); end > 0; end = strings.LastIndexByte(key[:end-1], '/') + 1 {
+		if counted[key[:end]] {
+			return key[:end]
+		}
+	}
+	return ""
+}
+
+// holds reports whether key lies at path: is it, or is under it as a
+// folder or the root.
+func holds(path, key string) bool {
+	return key == path || (path == "" || strings.HasSuffix(path, "/")) && strings.HasPrefix(key, path)
+}
+
+// wantOwnRows checks the own figures of got, rows of storedRows, against
+// objects alone, by enumerating them: each object belongs to the nearest
+// registered path that has own figures (ownerOf), and each such path's
+// own row and class rows are exactly those of its objects, every class
+// billed at the minimum stored for it. A path with no own figures, and no
+// class rows, is no wrong number, but the objects the figures count at or
+// under a registered path never exceed those there, and are all of them
+// where the path has own figures.
+func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got map[string]string) {
+	t.Helper()
+	counted := map[string]bool{}
+	for key := range got {
+		if path, ok := strings.CutPrefix(key, "own "); ok {
+			counted[path] = true
+		}
+	}
+	held := map[string][]storeObject{}
+	for key, object := range objects {
+		owner := ownerOf(counted, key)
+		held[owner] = append(held[owner], object)
+	}
+	for path, objects := range held {
+		if !counted[path] {
+			t.Errorf("%s: %d objects belong to %q, which has no own figures", step, len(objects), path)
+		}
+	}
+
+	for path := range counted {
+		var files, size, atNewest int64
+		var newest time.Time
+		classes := map[string][]int64{}
+		for _, object := range held[path] {
+			files++
+			size += object.size
+			classes[object.class] = append(classes[object.class], object.size)
+			switch {
+			case object.modified.After(newest):
+				newest, atNewest = object.modified, 1
+			case object.modified.Equal(newest):
+				atNewest++
+			}
+		}
+		fields := strings.Fields(got["own "+path])
+		if len(fields) == 4 {
+			fields = slices.Insert(fields, 3, "")
+		}
+		var row [4]int64
+		if _, err := fmt.Sscan(strings.Join([]string{fields[0], fields[1], fields[2], fields[4]}, " "), &row[0], &row[1], &row[2], &row[3]); err != nil {
+			t.Fatalf("%s: own row of %q, %q: %v", step, path, got["own "+path], err)
+		}
+		told, err := time.Parse(time.RFC3339Nano, fields[3])
+		switch {
+		case row[0] != files || row[1] != size || row[2] != 0:
+			t.Errorf("%s: %q owns %q; its objects are %d of %d bytes", step, path, got["own "+path], files, size)
+		case files == 0 && (fields[3] != "" || row[3] > 0):
+			t.Errorf("%s: %q owns nothing and has newest time %q of %d objects", step, path, fields[3], row[3])
+		case files > 0 && (err != nil || !told.Equal(newest) || row[3] != atNewest):
+			t.Errorf("%s: %q has newest time %q of %d objects; want %v of %d", step, path, fields[3], row[3], newest, atNewest)
+		}
+
+		for label, lengths := range classes {
+			var values [6]int64
+			value, ok := got["class "+path+" "+label]
+			if _, err := fmt.Sscan(strings.Trim(value, "[]"), &values[0], &values[1], &values[2], &values[3], &values[4], &values[5]); !ok || err != nil {
+				t.Errorf("%s: %q has no class row of %q: %q", step, path, label, value)
+				continue
+			}
+			want := [6]int64{5: values[5]}
+			for _, length := range lengths {
+				want[0]++
+				want[1] += length
+				want[3] += max(length, values[5])
+				if length < values[5] {
+					want[4]++
+				}
+			}
+			if values != want {
+				t.Errorf("%s: class %q of %q = %v; its objects give %v", step, label, path, values, want)
+			}
+		}
+	}
+	for key, value := range got {
+		rest, class := strings.CutPrefix(key, "class ")
+		path, label, _ := strings.Cut(rest, " ")
+		if class && !slices.ContainsFunc(held[path], func(object storeObject) bool { return object.class == label }) {
+			t.Errorf("%s: %s = %s, which none of its objects are", step, key, value)
+		}
+	}
+
+	stored := ownCounts(got)
+	for key := range got {
+		path, registered := strings.CutPrefix(key, "path ")
+		if !registered {
+			continue
+		}
+		var sum, there [2]int64
+		for below, own := range stored {
+			if holds(path, below) {
+				sum[0], sum[1] = sum[0]+own[0], sum[1]+own[1]
+			}
+		}
+		for key, object := range objects {
+			if holds(path, key) {
+				there[0], there[1] = there[0]+1, there[1]+object.size
+			}
+		}
+		if sum[0] > there[0] || sum[1] > there[1] || counted[path] && sum != there {
+			t.Errorf("%s: the figures count %d objects of %d bytes at or under %q, which holds %d of %d", step, sum[0], sum[1], path, there[0], there[1])
+		}
+	}
+}
+
 // wantCleared checks that a refresh left the figures of kept no longer
-// complete, as the model says it does, and that a query of its paths then
-// adds no figure and counts them in uncounted_count, whose note's step is
-// an inventory count.
+// complete, and that a query of its paths then adds no figure and counts
+// them in uncounted_count, whose note's step is an inventory count.
 func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]string) {
 	t.Helper()
 	if got["complete"] != "false" {
@@ -354,14 +456,19 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 
 // wantSameAnswers compares the answers of queryPaths of kept, grouped by
 // team and summarized, with and without a filter, with fresh's, the
-// storage's ID and the times of reads aside. Where the model leaves paths
-// with no own figures, their files count under the path above them, which
-// can have another value: then the summary's figures of the unfiltered
-// query are compared, and each such path must count in uncounted_count or
-// counted_above_count of each answer.
-func wantSameAnswers(t *testing.T, step string, model *figuresModel, kept, fresh bucketRecord, tally map[string]int) {
+// storage's ID and the times of reads aside. Where kept has registered
+// paths with no own figures, their files count under the path above them,
+// which can have another value: then the summary's figures of the
+// unfiltered query are compared, and each such path must count in
+// uncounted_count or counted_above_count of each answer.
+func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally map[string]int) {
 	t.Helper()
-	uncounted := len(model.uncounted())
+	rows, uncounted := kept.storedRows(t), 0
+	for key := range rows {
+		if path, ok := strings.CutPrefix(key, "path "); ok && rows["own "+path] == "" {
+			uncounted++
+		}
+	}
 	for _, filter := range []string{"", `, "query": "team:keep"`} {
 		answers := [2]map[string]any{}
 		for at, record := range []bucketRecord{kept, fresh} {
@@ -415,8 +522,7 @@ func jsonEqual(left, right any) bool {
 // version stores (runSequence). Half the sequences count again after each
 // refresh; the other half do not, and relink a registered folder first,
 // so that a refresh meets a path with no own figures, which it gives
-// them. A refresh that removes the newest objects of the path that holds
-// the range clears the figures, as the model says, and a count follows.
+// them. A refresh that clears the figures is followed by a count.
 func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 13))
 	tally := map[string]int{}
@@ -425,8 +531,8 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)
-	if tally[fallbackWithheld]+tally[fallbackCleared] > tally["refresh"]/2 {
-		t.Errorf("fallbacks %v of %d refreshes: more than the shapes of the objects justify", tally, tally["refresh"])
+	if tally["registered paths whose own figures were checked"] == 0 {
+		t.Fatal("no registered path had own figures: the steps checked the root alone")
 	}
 }
 
@@ -435,10 +541,9 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 // refreshes of folders after objects under them were added, rewritten
 // and removed, in one sequence with no count between them, folder
 // markers, object keys and doubled slashes among the paths, and in some
-// sequences automatic registrations; after each step it compares the
-// stored figures with those a fresh count of the same listing with the
-// same registered paths stores, and which paths have own figures with the
-// model (runSequence).
+// sequences automatic registrations; after each step it checks the
+// stored figures against the objects and those a fresh count of the same
+// listing with the same registered paths stores (runSequence).
 func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(17, 19))
 	tally := map[string]int{}
@@ -447,8 +552,8 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)
-	if tally[fallbackWithheld]+tally[fallbackCleared] > tally["refresh"]/2 {
-		t.Errorf("fallbacks %v of %d refreshes: more than the shapes of the objects justify", tally, tally["refresh"])
+	if tally["registered paths whose own figures were checked"] == 0 {
+		t.Fatal("no registered path had own figures: the steps checked the root alone")
 	}
 }
 

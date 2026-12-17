@@ -6,7 +6,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -461,7 +460,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		}
 	}
 
-	err = queries.DeleteProfilesAround(ctx, sqlcgen.DeleteProfilesAroundParams{StoragePk: storagePK, ReplacedPath: prefix, ResourceKind: resourceKind(update.Read.StorageID)})
+	err = queries.DeleteProfilesAround(ctx, sqlcgen.DeleteProfilesAroundParams{StoragePk: storagePK, ReplacedPath: prefix})
 	if err != nil {
 		return false, classify(err)
 	}
@@ -523,36 +522,18 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 	return rest
 }
 
-// insertProfile stores a path's profile, encoded, with its layouts, nil
-// for none, of the inventory at manifest.
+// insertProfile encodes a path's profile with its layouts, nil for none,
+// and stores them (insertEncodedProfile).
 func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, coverage storage.InventoryCoverage, profile usage.Profile, layouts []byte) error {
-	encoded, err := json.Marshal(profile)
+	encodedProfile, encodedLayouts, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	if encoded, err = encodeStoredJSON("profile", encoded); err != nil {
-		return err
-	}
-	if layouts != nil {
-		if layouts, err = encodeStoredJSON("layouts summary", layouts); err != nil {
-			return err
-		}
-	}
-	err = queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
-		StoragePk:      storagePK,
-		Path:           path,
-		InventoryID:    inventory[:],
-		ManifestSha256: manifest,
-		Coverage:       string(coverage),
-		ProfileVersion: usage.ProfileVersion,
-		Producer:       usage.ProfileProducer,
-		Profile:        encoded,
-		Layouts:        layouts,
-	})
-	return classify(err)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, coverage, encodedProfile, encodedLayouts)
 }
 
-// insertRules stores a path's rules, encoded, nil for none.
+// insertRules encodes a path's rules, nil for none, and stores them
+// (insertEncodedRules).
 func insertRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, format int, rules []byte) error {
 	if rules == nil {
 		return nil
@@ -561,13 +542,5 @@ func insertRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 	if err != nil {
 		return err
 	}
-	err = queries.InsertLayoutRules(ctx, sqlcgen.InsertLayoutRulesParams{
-		StoragePk:      storagePK,
-		Path:           path,
-		RulesFormat:    int64(format),
-		Rules:          encoded,
-		InventoryID:    inventory[:],
-		ManifestSha256: manifest,
-	})
-	return classify(err)
+	return insertEncodedRules(ctx, queries, storagePK, path, inventory, manifest, format, encoded)
 }

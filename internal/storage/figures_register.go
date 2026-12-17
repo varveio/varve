@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -106,19 +105,9 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 	if source == nil || path == "" || slices.Contains(source.Paths, path) {
 		return nil, nil
 	}
-	request := usage.FiguresRequest{
-		Workers:   runtime.GOMAXPROCS(0),
-		Truncated: source.Coverage != InventoryCoverageFull,
-		Reference: listingFinishedAt(&source.Handle),
-	}
-	if source.Bucket != nil {
-		cost, err := bucketStorageCost(*source.Bucket)
-		if err != nil {
-			return nil, nil
-		}
-		if cost != nil {
-			request.ClassMinimums = cost.prices.ClassMinimums()
-		}
+	request, err := figuresRequest(source)
+	if err != nil {
+		return nil, nil
 	}
 	// A count samples each path's names with the limit its paths set
 	// (layoutRead.adopt): those registered now, this one, and the root.

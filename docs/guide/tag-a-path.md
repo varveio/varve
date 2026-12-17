@@ -120,7 +120,7 @@ and its hover names it whole.
 The storage's header attributes lead the line under a path's title and
 set the order of prefixes and keys. Set them as the root's attribute
 `ui.header-attributes`. Attributes named `description.*`, such as
-`description.source`, show as a line under the path's description.
+`description.source`, also show as a line under the path's description.
 
 Use a tag for what is true of everything below a path, such as its owner.
 Use an attribute for what describes the path itself, such as a run's

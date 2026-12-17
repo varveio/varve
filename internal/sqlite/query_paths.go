@@ -584,10 +584,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	if err != nil {
 		return nil, nil, nil, classify(err)
 	}
-	manifest := handle.ManifestSHA256
-	if !stamp.InventoryManifestSha256.Valid || stamp.InventoryManifestSha256.String != manifest ||
-		!stamp.FiguresManifestSha256.Valid || stamp.FiguresManifestSha256.String != manifest ||
-		!stamp.FiguresRegistrationGeneration.Valid || stamp.FiguresRegistrationGeneration.Int64 != stamp.RegistrationGeneration {
+	if !figuresComplete(stamp) {
 		return nil, nil, nil, nil
 	}
 	rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, Prefix: ""})

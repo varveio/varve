@@ -18,18 +18,22 @@ here, get neither.
 
 A new path of a Bucket whose stored figures are complete (*Stored
 figures* in spec/api/getUsage.md) gets its stored figures in the write
-that registers it, whatever `refresh` says: before the write, the keys
-at or under it are read from the inventory in use, in key order, and
-those of the registered path above it where `buildFigures` says (*When
-stored figures are cleared*). The read takes as long as those keys take,
-whatever their number. A request canceled while it reads registers
-nothing. Where the read cannot be made, the path is registered with no
-stored figures, and the figures of every other path stay complete. Every
-operation that registers a path does the same; `applyPathBatch` reads
-each new path in the items' order. Where an earlier item took files
-from the path above that a later item also holds, the later path can
-be left with no stored figures of its own; an inventory count gives it
-them.
+that registers it, whatever `refresh` says. Before the write, the keys
+at or under it are read from the inventory in use. That alone may leave
+unknown the newest modification time of the nearest registered path
+above it that has own figures. The keys at or under that path are then
+read too, if it holds at most 1,000,000 objects. The read takes as long as those keys
+take, whatever their number. A request canceled while it reads
+registers nothing.
+
+Where the read cannot be made, or cannot keep the figures exact, the
+path is registered with no stored figures, and the figures of every
+other path stay complete (`buildFigures`, *When stored figures are
+cleared*). Every operation that registers a path does the same;
+`applyPathBatch` reads each new path in the items' order. Where an
+earlier item took files from the path above that a later item also
+holds, the later path can be left with no stored figures of its own; an
+inventory count gives it them.
 
 A new path then gets a first observation of that path alone, unless
 `refresh` is false: from the inventory in use when it lists the

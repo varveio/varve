@@ -21,10 +21,14 @@ For a Filesystem, read its inventory in use for the request.
 Counts, sizes and modification times describe the files the inventory lists.
 The observation time is the end of its listing.
 Count a path as truncated when the inventory could not read everything it holds.
-When a Bucket's stored figures are not counted for the inventory in use and the paths registered now, or were counted at a class minimum other than the one the Bucket's price line has now, no path of the storage adds: each adds nothing and is counted in `uncounted_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
-Registering and unregistering a path, and a refresh of the keys under a folder, keep them counted ([`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared)).
-A path whose registration could not store its figures has none: it adds nothing and is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`, and its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.
-It is counted in `counted_above_count` where that path adds in the answer, its files in the value of that path, and in `uncounted_count` where it does not, as when the scope leaves it out: no figure of the answer then has its files.
+A Bucket's stored figures may not be counted for the inventory in use and the paths registered now, or may have been counted at a class minimum other than the one the Bucket's price line has now.
+Then no path of the storage adds: each adds nothing and is counted in `uncounted_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+Registering and unregistering a path, and a refresh of the keys under a folder, keep them counted, but in the cases [`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared) names.
+A path whose registration could not store its figures has none, and adds nothing.
+It is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+Its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.
+Such a path is counted in `counted_above_count` where the path holding its files adds in the answer, its files in the value of that path.
+It is counted in `uncounted_count` where the path holding its files does not add, as when the scope leaves it out: no figure of the answer then has its files.
 An inventory count gives either its figures, unless it leaves the path one that the next paragraph counts in `unobserved_count` or `truncated_count`.
 
 A path adds its own
@@ -35,8 +39,8 @@ end of the inventory's listing and does not name that inventory
 (`Observation.inventory_id`) adds nothing and is counted in
 `truncated_count`, and a path registered after that end, never
 refreshed, of which the inventory lists nothing, at the path or below
-it, adds nothing and is counted in `unobserved_count`: nothing says
-what it holds, and a zero is shown only where it is known. An automatic
+it, adds nothing and is counted in `unobserved_count`. Nothing says
+what such a path holds, and a zero is shown only where it is known. An automatic
 registration is never such a path: the count that made it read the
 inventory there. A relink
 registers the path anew. On a Bucket, a refresh of such a folder reads
@@ -50,7 +54,8 @@ Count each of these two cases in `cost_unknown_count`, `size_unknown_count` and 
 ## Count everything inside a match once
 
 Under `partition`, a registered path the filter does not match, manual or automatic, adds its own files to the nearest path above it that the filter matches.
-It stays out when one of the filter's tag conditions fails on it: read each tag condition with that path's tags, its effective value of a key, and for a `direct:` condition the value set nearest it, from it up to the matching path.
+It stays out when one of the filter's tag conditions fails on it.
+Read each tag condition with that path's tags, its effective value of a key, and for a `direct:` condition the value set nearest it, from it up to the matching path.
 Read every other condition as the matching path meets it, so no condition on attributes, the path, text, sizes, files, dates or `registration_method`, negated or not, leaves a path out.
 A path under no matching path adds nothing, and the storages and scope of the filter bound every path.
 Each file still counts once: a path adds its own files to itself when it matches, and otherwise to the nearest matching path alone.

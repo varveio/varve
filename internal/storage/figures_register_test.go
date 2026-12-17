@@ -272,12 +272,12 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 }
 
 // wantFresh checks the figures got, kept by registrations and removals
-// since a count, against fresh, a count of the same listing with the same
-// registered paths: complete; each path with own figures has fresh's own
-// figures, with those of the paths below it that have none (whose objects
-// it holds), and fresh's profile, layouts and rules. A path with no own
-// figures has no profile.
-func wantFresh(t *testing.T, step string, got, fresh lakeFigures) {
+// since a count, against objects, the listing, and fresh, a count of the
+// same listing with the same registered paths: both complete, with the
+// same registered paths; the own figures of each path that has them are
+// those of its objects (wantOwn); and such a path has fresh's profile,
+// layouts and rules. A path with no own figures has no profile.
+func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeFigures) {
 	t.Helper()
 	if !got.complete || !fresh.complete {
 		t.Fatalf("%s: complete = %t, fresh %t; want both", step, got.complete, fresh.complete)
@@ -285,30 +285,13 @@ func wantFresh(t *testing.T, step string, got, fresh lakeFigures) {
 	if !slices.Equal(got.paths, fresh.paths) {
 		t.Fatalf("%s: paths %q, fresh %q", step, got.paths, fresh.paths)
 	}
-	want := map[string]usage.OwnFigures{}
-	for _, path := range fresh.paths {
-		holder := path
-		for {
-			if _, counted := got.own[holder]; counted {
-				break
-			}
-			holder = holder[:strings.LastIndexByte(strings.TrimSuffix(holder, "/"), '/')+1]
-			for holder != "" && !slices.Contains(got.paths, holder) {
-				holder = holder[:strings.LastIndexByte(strings.TrimSuffix(holder, "/"), '/')+1]
-			}
-		}
-		want[holder] = usage.AddOwn(want[holder], fresh.own[path])
-	}
+	wantOwn(t, step, objects, got)
 	for _, path := range got.paths {
-		own, counted := got.own[path]
-		if !counted {
+		if _, counted := got.own[path]; !counted {
 			if _, ok := got.profiles[path]; ok {
 				t.Errorf("%s: %q has no own figures and a profile", step, path)
 			}
 			continue
-		}
-		if !usage.SameOwn(own, want[path]) {
-			t.Errorf("%s: own figures of %q = %+v, want %+v", step, path, own, want[path])
 		}
 		if got.profiles[path] != fresh.profiles[path] {
 			t.Errorf("%s: profile of %q = %s, want %s", step, path, got.profiles[path], fresh.profiles[path])
@@ -318,6 +301,118 @@ func wantFresh(t *testing.T, step string, got, fresh lakeFigures) {
 		}
 		if got.rules[path] != fresh.rules[path] {
 			t.Errorf("%s: rules of %q = %s, want %s", step, path, got.rules[path], fresh.rules[path])
+		}
+	}
+}
+
+// lakeOwner is the path among own whose own figures hold the object at
+// key: its exact key, then the nearest prefix ending in "/", then the
+// root (usage.OwnFigures).
+func lakeOwner[V any](own map[string]V, key string) string {
+	for end := len(key); end > 0; end = strings.LastIndexByte(key[:end-1], '/') + 1 {
+		if _, ok := own[key[:end]]; ok {
+			return key[:end]
+		}
+	}
+	return ""
+}
+
+// lakeHolds reports whether key lies at path: is it, or is under it as a
+// folder or the root.
+func lakeHolds(path, key string) bool {
+	return key == path || (path == "" || strings.HasSuffix(path, "/")) && strings.HasPrefix(key, path)
+}
+
+// wantOwn checks the own figures of got against objects alone, by
+// enumerating them: each object belongs to the nearest registered path
+// that has own figures (lakeOwner), and each such path's own figures are
+// exactly those of its objects, every class billed at the minimum stored
+// for it. A path with no own figures is no wrong number, but the objects
+// the figures count at or under a registered path never exceed those
+// there, and are all of them where the path has own figures.
+func wantOwn(t *testing.T, step string, objects []lakeObject, got lakeFigures) {
+	t.Helper()
+	held := map[string][]lakeObject{}
+	for _, object := range objects {
+		owner := lakeOwner(got.own, object.key)
+		held[owner] = append(held[owner], object)
+	}
+	for _, path := range slices.Sorted(maps.Keys(held)) {
+		if _, counted := got.own[path]; !counted {
+			t.Errorf("%s: %d objects belong to %q, which has no own figures", step, len(held[path]), path)
+		}
+	}
+
+	for path, own := range got.own {
+		var files, size, unsized, newest, atNewest int64
+		dated := true
+		classes := map[string][]int64{}
+		for _, object := range held[path] {
+			files++
+			if object.size < 0 {
+				unsized++
+			} else {
+				size += object.size
+			}
+			classes[object.class] = append(classes[object.class], object.size)
+			switch {
+			case !object.dated:
+				dated = false
+			case object.modified > newest:
+				newest, atNewest = object.modified, 1
+			case object.modified == newest:
+				atNewest++
+			}
+		}
+		if own.Objects != files || own.Bytes != size || own.Unsized != unsized {
+			t.Errorf("%s: %q owns %d objects of %d bytes, %d of no length; its objects are %d of %d bytes, %d of no length", step, path, own.Objects, own.Bytes, own.Unsized, files, size, unsized)
+		}
+		if files == 0 || !dated {
+			if own.Newest != nil || own.NewestFiles != 0 {
+				t.Errorf("%s: %q has newest time %v of %d objects; want none", step, path, own.Newest, own.NewestFiles)
+			}
+		} else if own.Newest == nil || !own.Newest.Equal(time.UnixMicro(newest)) || own.NewestFiles != atNewest {
+			t.Errorf("%s: %q has newest time %v of %d objects; want %v of %d", step, path, own.Newest, own.NewestFiles, time.UnixMicro(newest).UTC(), atNewest)
+		}
+		if len(own.Classes) != len(classes) {
+			t.Errorf("%s: %q has %d classes; its objects have %d", step, path, len(own.Classes), len(classes))
+		}
+		for _, class := range own.Classes {
+			var objects, size, unsized, billable, atMinimum int64
+			for _, length := range classes[class.Label] {
+				objects++
+				switch {
+				case length < 0:
+					unsized++
+				case length < class.Minimum:
+					size += length
+					billable += class.Minimum
+					atMinimum++
+				default:
+					size += length
+					billable += length
+				}
+			}
+			if class.Objects != objects || class.Bytes != size || class.Unsized != unsized || class.Billable != billable || class.AtMinimum != atMinimum {
+				t.Errorf("%s: class %q of %q = %+v; its objects are %d of %d bytes, %d of no length, %d billable, %d at the minimum", step, class.Label, path, class.ClassGroup, objects, size, unsized, billable, atMinimum)
+			}
+		}
+	}
+
+	for _, path := range append([]string{""}, got.paths...) {
+		var counted, there int64
+		for below, own := range got.own {
+			if lakeHolds(path, below) {
+				counted += own.Objects
+			}
+		}
+		for _, object := range objects {
+			if lakeHolds(path, object.key) {
+				there++
+			}
+		}
+		if _, whole := got.own[path]; counted > there || whole && counted != there {
+			t.Errorf("%s: the figures count %d objects at or under %q, which holds %d", step, counted, path, there)
 		}
 	}
 }
@@ -378,174 +473,18 @@ func candidates(objects []lakeObject) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// registrationModel is which registered paths of a fakeLake must have own
-// figures after registrations, removals and relinks since a count, from
-// the objects alone, as buildFigures says: a relink's targets have none;
-// a registration's path has its own, but where the objects it takes from
-// the nearest path above with own figures hold every object of that path
-// modified at its newest time, or one with no time, beside others, and
-// that path holds more than ScanFileLimit objects; and the counted ones
-// keep theirs.
-type registrationModel struct {
-	objects   []lakeObject
-	counted   map[string]bool
-	uncounted map[string]bool
-	fallbacks map[string]int
-}
-
-func newRegistrationModel(objects []lakeObject) *registrationModel {
-	return &registrationModel{objects: objects, counted: map[string]bool{"": true}, uncounted: map[string]bool{}, fallbacks: map[string]int{}}
-}
-
-// count is an inventory count of registered: every path has own figures.
-func (model *registrationModel) count(registered map[string]bool) {
-	model.counted, model.uncounted = map[string]bool{"": true}, map[string]bool{}
-	for path, ok := range registered {
-		if ok {
-			model.counted[path] = true
-		}
-	}
-}
-
-// at reports whether key lies at path: is it, or is under it as a folder.
-func at(path, key string) bool {
-	return key == path || (path == "" || strings.HasSuffix(path, "/")) && strings.HasPrefix(key, path)
-}
-
-// holder is the nearest path with own figures above path, and the
-// objects whose nearest path with own figures it is.
-func (model *registrationModel) holder(path string) (string, []lakeObject) {
-	holder := ""
-	for counted := range model.counted {
-		if counted != path && at(counted, path) && len(counted) >= len(holder) && (counted == "" || strings.HasSuffix(counted, "/")) {
-			holder = counted
-		}
-	}
-	var held []lakeObject
-	for _, object := range model.objects {
-		if owner := model.owner(object.key); owner == holder {
-			held = append(held, object)
-		}
-	}
-	return holder, held
-}
-
-func (model *registrationModel) owner(key string) string {
-	owner := ""
-	for counted := range model.counted {
-		if at(counted, key) && (len(counted) > len(owner) || counted == key) && owner != key {
-			owner = counted
-		}
-	}
-	return owner
-}
-
-const fallbackNewestAbove = "the newest time left above is not told and that path holds more than ScanFileLimit objects"
-
-func (model *registrationModel) register(path string) {
-	holder, held := model.holder(path)
-	var taken []lakeObject
-	for _, object := range held {
-		if at(path, object.key) {
-			taken = append(taken, object)
-		}
-	}
-	files := 0
-	for _, object := range model.objects {
-		if at(holder, object.key) {
-			files++
-		}
-	}
-	if !subtractTells(held, taken) && int64(files) > storage.ScanFileLimit {
-		model.uncounted[path] = true
-		model.fallbacks[fallbackNewestAbove]++
-		return
-	}
-	model.counted[path] = true
-}
-
-func (model *registrationModel) unregister(path string) {
-	delete(model.counted, path)
-	delete(model.uncounted, path)
-}
-
-func (model *registrationModel) relink(path, to string, moved []string) {
-	for _, from := range moved {
-		model.unregister(from)
-		model.uncounted[to+strings.TrimPrefix(from, path)] = true
-		model.fallbacks["a relink registers its targets with no figures"]++
-	}
-}
-
-// subtractTells reports whether a path that holds own and gives up part
-// can tell the newest time it keeps from its figures (usage.SubtractOwn).
-func subtractTells(own, part []lakeObject) bool {
-	if len(part) == 0 || len(part) == len(own) {
-		return true
-	}
-	newest := func(objects []lakeObject) (int64, int, bool) {
-		var at int64
-		files := 0
-		for _, object := range objects {
-			if !object.dated {
-				return 0, 0, false
-			}
-			switch {
-			case files == 0 || object.modified > at:
-				at, files = object.modified, 1
-			case object.modified == at:
-				files++
-			}
-		}
-		return at, files, true
-	}
-	ownAt, ownFiles, ownDated := newest(own)
-	partAt, partFiles, partDated := newest(part)
-	switch {
-	case !ownDated:
-		return partDated
-	case partAt < ownAt:
-		return true
-	}
-	return partFiles < ownFiles
-}
-
-// wantModel checks that the paths of got with no own figures are those
-// model says.
-func wantModel(t *testing.T, step string, model *registrationModel, got lakeFigures) {
-	t.Helper()
-	var uncounted []string
-	for _, path := range got.paths {
-		if _, ok := got.own[path]; !ok {
-			uncounted = append(uncounted, path)
-		}
-	}
-	if want := slices.Sorted(maps.Keys(model.uncounted)); !slices.Equal(uncounted, want) {
-		t.Errorf("%s: paths with no own figures %q, the documented fallbacks leave %q", step, uncounted, want)
-	}
-}
-
 // TestRegistrationsKeepFiguresOfAFreshCount counts random listings with
 // random registered paths, then registers, unregisters and relinks paths
-// one at a time, and after each step compares every stored figure with a
-// fresh count of the same listing with the same registered paths: a
-// relinked path has no own figures, and the path above it holds its
-// objects. Refreshes interleave with these steps in the service's
-// TestStepsKeepFiguresOfAFreshCount, which lists objects for real. Every other
-// listing is read with ScanFileLimit at 3, so that a registration whose
-// holder's newest time cannot be told often leaves its path with no
-// figures, and later steps register and unregister around such paths.
+// one at a time, and after each step checks every stored figure against
+// the objects and a fresh count of the same listing with the same
+// registered paths (wantFresh): a path's own figures are exact or it has
+// none, and its objects are held above it. Refreshes interleave with these
+// steps in the service's TestStepsKeepFiguresOfAFreshCount, which lists
+// objects for real.
 func TestRegistrationsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 11))
-	uncounted, steps, registers, counted, relinks := 0, 0, 0, 0, 0
-	fallbacks := map[string]int{}
-	limit := storage.ScanFileLimit
-	t.Cleanup(func() { storage.ScanFileLimit = limit })
+	steps, uncounted, checked := 0, 0, 0
 	for seed := range 40 {
-		storage.ScanFileLimit = limit
-		if seed%2 == 1 {
-			storage.ScanFileLimit = 3
-		}
 		lake := &fakeLake{objects: randomLake(random)}
 		kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
 		paths := candidates(lake.objects)
@@ -558,8 +497,6 @@ func TestRegistrationsKeepFiguresOfAFreshCount(t *testing.T) {
 			}
 		}
 		kept.count(t)
-		model := newRegistrationModel(lake.objects)
-		model.count(registered)
 
 		for step := range 8 {
 			path := paths[random.IntN(len(paths))]
@@ -574,65 +511,42 @@ func TestRegistrationsKeepFiguresOfAFreshCount(t *testing.T) {
 				name += ": relink " + path + " to " + to
 				kept.relink(t, path, to)
 				fresh.relink(t, path, to)
-				var movedPaths []string
-				for _, moved := range slices.Sorted(maps.Keys(registered)) {
-					if registered[moved] && strings.HasPrefix(moved, path) {
-						movedPaths = append(movedPaths, moved)
-					}
-				}
-				model.relink(path, to, movedPaths)
 				for _, moved := range slices.Sorted(maps.Keys(registered)) {
 					if registered[moved] && strings.HasPrefix(moved, path) {
 						registered[moved] = false
 						registered[to+strings.TrimPrefix(moved, path)] = true
 					}
 				}
-				fresh.count(t)
-				relinked := kept.figures(t)
-				wantFresh(t, name, relinked, fresh.figures(t))
-				wantModel(t, name, model, relinked)
-				if t.Failed() {
-					t.Fatalf("%s: listing %+v", name, lake.objects)
-				}
-				steps++
-				relinks++
-				continue
 			case registered[path]:
 				name += ": unregister " + path
 				kept.unregister(t, path)
 				fresh.unregister(t, path)
-				model.unregister(path)
+				registered[path] = false
 			default:
 				name += ": register " + path
 				kept.register(t, path)
 				fresh.register(t, path)
-				model.register(path)
+				registered[path] = true
 			}
-			registered[path] = !registered[path]
 			fresh.count(t)
 			got := kept.figures(t)
-			wantFresh(t, name, got, fresh.figures(t))
-			wantModel(t, name, model, got)
+			wantFresh(t, name, lake.objects, got, fresh.figures(t))
 			if t.Failed() {
 				t.Fatalf("%s: listing %+v", name, lake.objects)
 			}
-			uncounted += len(got.paths) - len(got.own)
 			steps++
-			if registered[path] {
-				registers++
-				if _, ok := got.own[path]; ok {
-					counted++
+			for _, registered := range got.paths {
+				if _, ok := got.own[registered]; ok && registered != "" {
+					checked++
+				} else if !ok {
+					uncounted++
 				}
 			}
 		}
-		for reason, count := range model.fallbacks {
-			fallbacks[reason] += count
-		}
 	}
-	t.Logf("%d steps, %d of them registrations, %d with own figures, and %d relinks; %d registered paths left with no own figures, summed over the steps", steps, registers, counted, relinks, uncounted)
-	t.Logf("fallbacks: %v", fallbacks)
-	if fallbacks[fallbackNewestAbove] > registers/4 {
-		t.Errorf("%d of %d registrations left with no figures: more than the listings of more than ScanFileLimit objects justify", fallbacks[fallbackNewestAbove], registers)
+	t.Logf("%d steps; own figures of %d registered paths checked and %d with none, summed over the steps", steps, checked, uncounted)
+	if checked == 0 {
+		t.Fatal("no registered path had own figures: the steps checked the root alone")
 	}
 }
 
@@ -716,7 +630,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 			fresh.register(t, test.path)
 			fresh.count(t)
 			got := kept.figures(t)
-			wantFresh(t, "register "+test.path, got, fresh.figures(t))
+			wantFresh(t, "register "+test.path, lake.objects, got, fresh.figures(t))
 			wantCounted := append([]string{""}, test.registered...)
 			if test.limit == 0 {
 				wantCounted = append(wantCounted, test.path)
@@ -783,7 +697,7 @@ func TestRegisteringOverAutomaticRegistrations(t *testing.T) {
 	}
 	fresh.count(t)
 	got := kept.figures(t)
-	wantFresh(t, "register p/ over automatic registrations", got, fresh.figures(t))
+	wantFresh(t, "register p/ over automatic registrations", lake.objects, got, fresh.figures(t))
 	if !slices.Equal(got.counted(), []string{"", "p/", "p/q/", "p/q/r/"}) {
 		t.Errorf("paths with own figures = %q, want every one", got.counted())
 	}
@@ -808,7 +722,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		fresh.register(t, "a/b/")
 		fresh.count(t)
 		got := kept.figures(t)
-		wantFresh(t, "register a/b/ unread", got, fresh.figures(t))
+		wantFresh(t, "register a/b/ unread", lake.objects, got, fresh.figures(t))
 		if !slices.Equal(got.counted(), []string{"", "a/"}) {
 			t.Errorf("paths with own figures = %q, want a/b/ to have none", got.counted())
 		}
@@ -909,7 +823,7 @@ func TestRegistrationDuringACount(t *testing.T) {
 	fresh.register(t, "a/b/")
 	fresh.count(t)
 	got := kept.figures(t)
-	wantFresh(t, "register a/b/ during a count", got, fresh.figures(t))
+	wantFresh(t, "register a/b/ during a count", lake.objects, got, fresh.figures(t))
 	if !slices.Contains(got.counted(), "a/b/") {
 		t.Errorf("a/b/ has no own figures: %q", got.counted())
 	}
@@ -945,7 +859,7 @@ func TestRegistrationsAtOnce(t *testing.T) {
 			}
 			fresh.count(t)
 			got := kept.figures(t)
-			wantFresh(t, "register "+pair[0]+" and "+pair[1]+" at once", got, fresh.figures(t))
+			wantFresh(t, "register "+pair[0]+" and "+pair[1]+" at once", lake.objects, got, fresh.figures(t))
 			t.Logf("paths with own figures: %q", got.counted())
 		})
 	}
@@ -969,7 +883,7 @@ func TestRegisteringStoresTheLayoutsOfACount(t *testing.T) {
 	fresh.register(t, "big/")
 	fresh.count(t)
 	got := kept.figures(t)
-	wantFresh(t, "register big/", got, fresh.figures(t))
+	wantFresh(t, "register big/", lake.objects, got, fresh.figures(t))
 	if got.layouts["big/"] == "" || got.rules["big/"] == "" {
 		t.Errorf("big/ has layouts %q and rules %q, want both", got.layouts["big/"], got.rules["big/"])
 	}

@@ -24,11 +24,11 @@ import { useStorageDisplay } from "../views/model";
 import { AttributesField } from "./AttributesField";
 import { DescriptionField, useClamp } from "./DescriptionField";
 import { kindLabels } from "./kindLabels";
-import { type EditSwitch, useEditSwitch } from "./MetadataForm";
+import { useEditSwitch } from "./MetadataForm";
 import { lengthLabel, ON_DISK } from "./metrics";
 import { Detail, observationFacts, RefreshDetails } from "./Observation";
 import { useOfferAddTag } from "./addTag";
-import { bylineKeys, foldLayout, isCategorical, isLong, keyPrefix, recordLayout, shortKey, tagLayout, type RecordLayout } from "./recordRows";
+import { bylineKeys, foldLayout, isCategorical, isLong, keyPrefix, recordLayout, shortKey, tagLayout } from "./recordRows";
 import { ExactTime, RelativeTime } from "./RelativeTime";
 import { TagsEditor, tagsSave } from "./TagsField";
 
@@ -112,7 +112,7 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
       ? <p className="secondary">Nothing is recorded about this path beyond its figures.</p>
       : <>
         <TagsPart canEdit={canEdit} entryNote={storage.kind === "filesystem" && <FilesystemsBelowLine filesystems={filesystems} path={path} storageID={storage.id} />} offersAdd={offersAdd} path={path} storage={storage} tags={tags} />
-        <AttributesPart attributes={attributes} canEdit={canEdit} described={Boolean(row.description)} layout={layout} path={path} storage={storage} />
+        <AttributesPart attributes={attributes} canEdit={canEdit} layout={layout} path={path} storage={storage} />
       </>}
     <RefreshDetails id={detailsID} row={row}>
       <Detail label="Storage" value={<>{storage.name} <span className="secondary">· {storageLabel(storage.kind, storage.provider)}{storage.machine && ` on ${storage.machine}`}</span></>} />
@@ -127,15 +127,16 @@ export function PathRecord({ canEdit, detailsID, extras, filesystems, layout, of
 }
 
 /**
- * DescriptionByline says where a path's description came from, by its `description.` attributes
- * (bylineKeys): "Description from VALUE" for `description.source`, then each other one by its
- * short key and value. Its hover names the whole keys. With none of them it is nothing.
+ * DescriptionByline sums up where a path's description came from, by its `description.`
+ * attributes (bylineKeys) with a value: "Description from VALUE" for `description.source`, then
+ * each other one by its short key and value. Its hover names the whole keys. With none of them it
+ * is nothing. Each stays a row of the attributes, link and copy button included.
  */
 export function DescriptionByline({ attributes }: { attributes?: Record<string, unknown> | null }) {
-  const keys = bylineKeys(attributes ?? {}, true);
+  const value = (key: string) => formatAttribute(key, attributes![key]).text;
+  const keys = bylineKeys(attributes ?? {}).filter((key) => value(key).trim() !== "");
   if (keys.length === 0) return null;
 
-  const value = (key: string) => formatAttribute(key, attributes![key]).text;
   const parts = keys.map((key) => key === "description.source" ? `from ${value(key)}` : `${shortKey(key)} ${value(key)}`);
   return <p className="description-byline" title={keys.map((key) => `${key}: ${value(key)}`).join("\n")}>Description {parts.join(" · ")}</p>;
 }
@@ -237,15 +238,19 @@ function InheritedCaption({ source, storage }: { source: string; storage: PathSt
 
 /**
  * AttributesPart is a path's own attributes, each shown by its key's unit and laid out by
- * recordLayout, the storage's header attributes first in their group. Where the path has a
- * description, its `description.` attributes are that description's byline and not rows here.
- * With none and no edit rights it is left out.
+ * recordLayout, the storage's header attributes first in their group. A flat section is one `dl`
+ * of whole keys; otherwise the keys with no prefix are one `dl` and each prefix's group its own,
+ * under its heading. A row sits beside its key, in one key column for its group as wide as its
+ * longest key; a row whose value or key is long (isLong) stacks alone, key over value, in the
+ * group's order. Its `description.` attributes are rows here too, though the description's byline
+ * sums them up. On a page a section of more than FOLD_ABOVE rows shows its first FOLD_SHOWS and a
+ * button that says how many more, and of which prefixes where every hidden row has one, which
+ * opens the rest in place. Where the person may edit it, one Edit (or, while empty, "+ Add") swaps
+ * the rows for the editor. With none and no edit rights it is left out.
  */
-function AttributesPart({ attributes, canEdit, described, layout, path, storage }: {
+function AttributesPart({ attributes, canEdit, layout, path, storage }: {
   attributes: Record<string, unknown>;
   canEdit: boolean;
-  /** described says the path has a description, which its byline goes under. */
-  described: boolean;
   layout: "card" | "page";
   path: string;
   storage: PathStorage;
@@ -253,8 +258,10 @@ function AttributesPart({ attributes, canEdit, described, layout, path, storage 
   const { headerAttributes } = useStorageDisplay(storage.id);
   const edit = useEditSwitch(canEdit, [...pathKeys.path(storage.id, path), "attributes"]);
   const links = useLinkResolver(storage.id);
-  const byline = new Set(bylineKeys(attributes, described));
-  const shown: ShownRow[] = Object.entries(attributes).filter(([key]) => !byline.has(key)).map(([key, value]) => {
+  const headingID = useId();
+  const listID = useId();
+  const [all, setAll] = useState(false);
+  const shown: ShownRow[] = Object.entries(attributes).map(([key, value]) => {
     const formatted = formatAttribute(key, value, links);
     // A link shortened in its middle is shortened again to fit a page's column on one line.
     const shortened = formatted.text.includes("…") && Boolean(formatted.href);
@@ -277,74 +284,44 @@ function AttributesPart({ attributes, canEdit, described, layout, path, storage 
   const rows = recordLayout(shown, headerAttributes ?? []);
   if (rows.total === 0 && !canEdit) return null;
 
-  return <RecordSection
-    edit={edit}
-    editor={(close) => <AttributesField attributes={attributes} onClose={close} path={path} storageID={storage.id} />}
-    layout={layout}
-    noun="attribute"
-    rows={rows}
-    title="Attributes"
-  />;
-}
-
-/**
- * RecordSection is one titled section of a record, laid out by recordLayout: a flat section is one
- * `dl` of whole keys; otherwise the keys with no dot are one `dl` and each prefix's group its own,
- * under its heading. A row sits beside its key, in one key column for its group as wide as its
- * longest key; a row whose value or key is long (isLong) stacks alone, key over value, in the
- * group's order. On a page a section of
- * more than FOLD_ABOVE rows shows its first FOLD_SHOWS and a button that says how many more and
- * of which prefixes, which opens the rest in place. Where the person may edit it, one Edit (or,
- * while empty, "+ Add") swaps the rows for `editor`.
- */
-function RecordSection({ edit, editor, layout, noun, rows, title }: {
-  edit: EditSwitch;
-  editor(close: () => void): ReactNode;
-  layout: "card" | "page";
-  noun: "attribute";
-  rows: RecordLayout<ShownRow>;
-  title: string;
-}) {
-  const headingID = useId();
-  const listID = useId();
-  const [all, setAll] = useState(false);
   const fold = foldLayout(rows);
   const folds = layout === "page" && fold.hidden > 0;
   const groups = folds && !all ? fold.groups : rows.groups;
-
   const label = (item: ShownRow, prefix?: string) => rows.flat || prefix === undefined ? item.key : shortKey(item.key);
   const row = (item: ShownRow, prefix?: string) => {
     const text = label(item, prefix);
-    return <RecordRow key={item.key} label={rows.flat || prefix === undefined ? <WholeKey value={item.key} /> : text} long={isLong(item.text, text, layout)} noun={noun} row={item} />;
+    return <RecordRow key={item.key} label={rows.flat || prefix === undefined ? <WholeKey value={item.key} /> : text} long={isLong(item.text, text, layout)} row={item} />;
   };
 
-  return <section aria-labelledby={headingID} className="record-section" data-reveal data-section={`${noun}s`}>
+  return <section aria-labelledby={headingID} className="record-section" data-reveal data-section="attributes">
     <div className="record-section-head">
-      <h3 id={headingID}>{title}{rows.total > 0 && <> <span className="record-tally">{rows.total.toLocaleString()}</span></>}</h3>
-      {rows.total > 0 && edit.edit(`Edit ${noun}s`)}
+      <h3 id={headingID}>Attributes{rows.total > 0 && <> <span className="record-tally">{rows.total.toLocaleString()}</span></>}</h3>
+      {rows.total > 0 && edit.edit("Edit attributes")}
     </div>
-    {edit.editing ? editor(edit.close) : rows.total === 0 ? edit.canEdit ? edit.add(`+ Add ${noun}`) : <p className="secondary">No {noun}s.</p> : <>
-      <div className="record-list" id={listID}>
-        {rows.flat
-          ? <dl className="record-rows">{groups.flatMap((group) => group.rows.map((item) => row(item)))}</dl>
-          : groups.map((group) => group.prefix === undefined
-            ? <dl className="record-rows" key="">{group.rows.map((item) => row(item))}</dl>
-            : <RecordGroup headingID={`${headingID}-${group.prefix}`} key={group.prefix} prefix={group.prefix}>{group.rows.map((item) => row(item, group.prefix))}</RecordGroup>)}
-      </div>
-      {folds && <button
-        aria-controls={listID}
-        aria-expanded={all}
-        aria-label={all ? `Show fewer ${noun}s` : `Show ${fold.hidden} more ${noun}s${fold.prefixes.length ? `, of ${fold.prefixes.join(", ")}` : ""}`}
-        className="record-group-more"
-        onClick={() => setAll(!all)}
-        type="button"
-      >{all ? "Show fewer" : `Show ${fold.hidden} more${fold.prefixes.length ? ` (${fold.prefixes.join(", ")})` : ""}`}</button>}
-    </>}
+    {edit.editing ? <AttributesField attributes={attributes} onClose={edit.close} path={path} storageID={storage.id} />
+      : rows.total === 0 ? edit.canEdit ? edit.add("+ Add attribute") : <p className="secondary">No attributes.</p> : <>
+        <div className="record-list" id={listID}>
+          {rows.flat
+            ? <dl className="record-rows">{groups.flatMap((group) => group.rows.map((item) => row(item)))}</dl>
+            : groups.map((group) => group.prefix === undefined
+              ? <dl className="record-rows" key="">{group.rows.map((item) => row(item))}</dl>
+              : <RecordGroup key={group.prefix} prefix={group.prefix}>{group.rows.map((item) => row(item, group.prefix))}</RecordGroup>)}
+        </div>
+        {folds && <button
+          aria-controls={listID}
+          aria-expanded={all}
+          aria-label={all ? "Show fewer attributes" : `Show ${fold.hidden} more attributes${fold.prefixes.length ? `, of ${fold.prefixes.join(", ")}` : ""}`}
+          className="record-group-more"
+          onClick={() => setAll(!all)}
+          type="button"
+        >{all ? "Show fewer" : `Show ${fold.hidden} more${fold.prefixes.length ? ` (${fold.prefixes.join(", ")})` : ""}`}</button>}
+      </>}
   </section>;
 }
 
 /** RecordGroup is one prefix's rows under its heading, the prefix written once as it is typed: `nextflow.`. */
-function RecordGroup({ children, headingID, prefix }: { children: ReactNode; headingID: string; prefix: string }) {
+function RecordGroup({ children, prefix }: { children: ReactNode; prefix: string }) {
+  const headingID = useId();
   return <div aria-labelledby={headingID} className="record-group" role="group">
     <h4 className="record-group-head" id={headingID}><code>{prefix}.</code></h4>
     <dl className="record-rows">{children}</dl>
@@ -362,10 +339,10 @@ function WholeKey({ value }: { value: string }) {
  * value; its hover and a copy button give the whole key. A `long` row puts the key on its own
  * line and the value under it; a `long` value is clamped to three lines, with a copy button.
  */
-function RecordRow({ label, long, noun, row }: { label: ReactNode; long: boolean; noun: string; row: ShownRow }) {
+function RecordRow({ label, long, row }: { label: ReactNode; long: boolean; row: ShownRow }) {
   return <div className="record-row" data-long={long || undefined} data-reveal>
     <dt title={row.key}><span className="record-key">{label}</span><CopySelector label={`Copy key ${row.key}`} value={row.key} /></dt>
-    <dd>{long ? <LongValue name={`${noun} ${row.key}`} row={row} /> : row.mono ? <span className="font-mono">{row.content}</span> : row.content}</dd>
+    <dd>{long ? <LongValue name={`attribute ${row.key}`} row={row} /> : row.mono ? <span className="font-mono">{row.content}</span> : row.content}</dd>
   </div>;
 }
 

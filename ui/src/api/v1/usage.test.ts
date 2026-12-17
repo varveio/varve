@@ -52,14 +52,13 @@ it("refuses a storage segment that would name another route, before any request"
 });
 
 describe("notSized", () => {
-  const refusal = (reason: string, exact = true) => new APIFailure({ code: "USAGE_FILE_LIMIT", message: "too large", details: { reason, limit_files: 1_000_000, exact }, request_id: null }, 422);
+  const refusal = (reason: string) => new APIFailure({ code: "USAGE_FILE_LIMIT", message: "too large", details: { reason, limit_files: 1_000_000, exact: true }, request_id: null }, 422);
 
   it("says a folder that is not registered is not sized, with the limit", () => {
-    expect(notSized(refusal("not_registered"))).toEqual({ limit: 1_000_000, exact: true });
-    expect(notSizedText({ limit: 1_000_000, exact: true }, true)).toBe("Not sized: more than 1,000,000 objects. Run an inventory count to size it.");
-    expect(notSizedText(notSized(refusal("not_registered", false))!, true)).toBe("Not sized: in a folder of more than 1,000,000 objects. Run an inventory count to size it.");
+    expect(notSized(refusal("not_registered"))).toEqual({ limit: 1_000_000 });
+    expect(notSizedText({ limit: 1_000_000 }, true)).toBe("Not sized: more than 1,000,000 objects. Run an inventory count to size it.");
     // A read-only server counts nothing: it is not offered.
-    expect(notSizedText({ limit: 1_000_000, exact: true }, false)).toBe("Not sized: more than 1,000,000 objects.");
+    expect(notSizedText({ limit: 1_000_000 }, false)).toBe("Not sized: more than 1,000,000 objects.");
   });
 
   it("leaves every other refusal a failure", () => {

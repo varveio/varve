@@ -180,11 +180,7 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	// A read-only server counts nothing, so no step counts through one.
 	writes := !s.serverReadOnly(ctx)
 	if details.text("reason") == "not_registered" {
-		sentence := target + " is not sized: it holds more than " + limit + " objects, and it is not registered"
-		if exact, _ := details["exact"].(bool); !exact {
-			sentence = target + " is not sized: it lies in a folder of more than " + limit + " objects that is not registered"
-		}
-		text := failureText{sentence: sentence}
+		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
 			text.steps = []step{{"to size it", count}}
 		}

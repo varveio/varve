@@ -249,28 +249,17 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		return FiguresBuild{}, inventoryNotUsable(id, *inventory)
 	}
 
-	truncated := source.Coverage != InventoryCoverageFull
 	first := firstPaths(source, options)
-	request := usage.FiguresRequest{
-		Paths:     first,
-		Workers:   runtime.GOMAXPROCS(0),
-		Truncated: truncated,
-		Reference: listingFinishedAt(&source.Handle),
+	request, err := figuresRequest(&source)
+	if err != nil {
+		return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
 	}
-	if !truncated {
+	request.Paths = first
+	if !request.Truncated {
 		// More folders found than the limit fail the build: it keeps the
 		// figures of no more, and of none it cannot register.
 		request.FolderMinimum, request.FoundLimit = options.RegisterMinObjects, options.limit()
 		request.Nameable = func(folder string) bool { return storagepath.Valid(id, folder) }
-	}
-	if source.Bucket != nil {
-		cost, err := bucketStorageCost(*source.Bucket)
-		if err != nil {
-			return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
-		}
-		if cost != nil {
-			request.ClassMinimums = cost.prices.ClassMinimums()
-		}
 	}
 
 	count := func(request usage.FiguresRequest) (usage.Figures, error) {
@@ -389,7 +378,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 
 	capped := 0
 	for _, path := range figures.Paths {
-		if path.Profile.Extensions.Capped || path.Profile.Children.Capped {
+		if path.Profile.Extensions.Capped {
 			capped++
 		}
 	}
@@ -417,6 +406,28 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		},
 		Elapsed: s.now().Sub(start),
 	}, nil
+}
+
+// figuresRequest is what every count of source asks, on every processor:
+// truncated where its listing is, against the listing's end, and at the
+// class minimums of the Bucket's rate card where it has one. Its error is
+// the rate card's.
+func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
+	request := usage.FiguresRequest{
+		Workers:   runtime.GOMAXPROCS(0),
+		Truncated: source.Coverage != InventoryCoverageFull,
+		Reference: listingFinishedAt(&source.Handle),
+	}
+	if source.Bucket != nil {
+		cost, err := bucketStorageCost(*source.Bucket)
+		if err != nil {
+			return usage.FiguresRequest{}, err
+		}
+		if cost != nil {
+			request.ClassMinimums = cost.prices.ClassMinimums()
+		}
+	}
+	return request, nil
 }
 
 // figuresRead is the read of the root and every registered path that a

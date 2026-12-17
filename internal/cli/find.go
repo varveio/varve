@@ -710,9 +710,7 @@ func (s *session) writeGroups(ctx context.Context, writer io.Writer, filter apiv
 		if group.Overlaps {
 			s.app.note(s.command, "the values of "+key+" overlap: a file may be counted under two of them")
 		}
-		if err := s.noteGroupUnobserved(ctx, filter, key, group); err != nil {
-			return err
-		}
+		s.noteGroupUnobserved(key, group)
 		mixed = mixed || group.Basis == apiv1.PathGroupBasisMixed
 	}
 	if mixed {
@@ -802,297 +800,65 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 }
 
 // noteGroupUnobserved writes the notes of the paths of a key's printed
-// values that add no figure of their own, counted in PATHS, each with the
-// step that gives them one where a step does (figuresStep), but on a
-// read-only server: those never refreshed (unobserved_count), not in
-// FILES or SIZE; those of a Bucket with no stored figures whose files no
-// path adds (uncounted_count), and those whose files the registered path
-// above them adds (counted_above_count).
-func (s *session) noteGroupUnobserved(ctx context.Context, filter apiv1.PathFilter, key string, group apiv1.PathGroup) error {
+// values that add no figure of their own, counted in PATHS: those never
+// refreshed (unobserved_count), not in FILES or SIZE; those of a Bucket
+// with no stored figures whose files no path adds (uncounted_count); and
+// those whose files the registered path above them adds
+// (counted_above_count). The last two say an inventory count stores
+// figures (figuresSource). The notes give no step: the answer alone does
+// not say which command would give such a path figures.
+func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
 	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
 		uncounted += value.UncountedCount
 		above += value.CountedAboveCount
 	}
-	if unobserved+uncounted+above == 0 || s.app.format == formatTSV || s.app.format == formatJSON {
-		return nil
-	}
-
-	readOnly := s.serverReadOnly(ctx)
-	var buckets, partition []apiv1.StorageID
-	for _, storage := range group.Storages {
-		if !strings.HasPrefix(string(storage.StorageID), string(extid.Bucket)+"_") {
-			continue
-		}
-		buckets = append(buckets, storage.StorageID)
-		if storage.Basis == apiv1.PathGroupStorageBasisPartition {
-			partition = append(partition, storage.StorageID)
-		}
+	if s.app.format == formatTSV || s.app.format == formatJSON {
+		return
 	}
 
 	if unobserved > 0 {
-		var steps []step
-		listedNothing := false
-		if !readOnly {
-			found, err := s.unfiguredPath(ctx, filter, buckets)
-			if err != nil {
-				return err
-			}
-			if found != nil {
-				if measure, ok := s.figuresStep(ctx, found.storage, found.target, unobserved > 1, false, true); ok {
-					steps = append(steps, measure)
-				}
-				listedNothing = found.storage.InventoryID != nil && !found.storage.LiveListing
-			}
-		}
 		sentence := key + ": 1 path was never refreshed and is not in FILES or SIZE"
 		if unobserved > 1 {
 			sentence = key + ": " + costGroupedDigits(unobserved) + " paths were never refreshed and are not in FILES or SIZE"
 		}
-		if listedNothing {
+		if listedNothing(group) {
 			sentence = key + ": 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE"
 			if unobserved > 1 {
 				sentence = key + ": " + costGroupedDigits(unobserved) + " paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE"
 			}
 		}
-		s.app.note(s.command, sentence, steps...)
-	}
-	if uncounted+above == 0 {
-		return nil
-	}
-
-	var steps []step
-	if !readOnly {
-		var err error
-		if steps, err = s.uncountedSteps(ctx, filter, partition, uncounted+above > 1); err != nil {
-			return err
-		}
+		s.app.note(s.command, sentence)
 	}
 	if uncounted > 0 {
 		sentence := key + ": 1 path has no figures yet and is not in FILES or SIZE"
 		if uncounted > 1 {
 			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no figures yet and are not in FILES or SIZE"
 		}
-		s.app.note(s.command, sentence, steps...)
+		s.app.note(s.command, sentence+figuresSource)
 	}
 	if above > 0 {
 		sentence := key + ": 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it"
 		if above > 1 {
 			sentence = key + ": " + costGroupedDigits(above) + " paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them"
 		}
-		s.app.note(s.command, sentence, steps...)
+		s.app.note(s.command, sentence+figuresSource)
 	}
-	return nil
 }
 
-// uncountedSteps are the steps of the notes of uncounted_count and
-// counted_above_count, one for each Bucket of buckets in turn where one
-// command gives its paths figures (figuresStep): the count of a Bucket
-// none of whose stored figures are counted, where no path the filter
-// matches may be one the count leaves with no figure (countLeavesOut). A
-// path with no stored figures of its own in a Bucket whose figures are
-// counted gets none: whether a count or a refresh gives it figures
-// depends on what the listing holds there, which no step reads.
-func (s *session) uncountedSteps(ctx context.Context, filter apiv1.PathFilter, buckets []apiv1.StorageID, several bool) ([]step, error) {
-	var steps []step
-	for _, id := range buckets {
-		uncounted, err := s.bucketUncounted(ctx, id, filter.IncludeAutomatic)
-		if err != nil {
-			return nil, err
-		}
-		if !uncounted {
-			continue
-		}
-		storage, err := s.getStorage(ctx, string(id))
-		if err != nil {
-			return nil, err
-		}
-		leftOut, err := s.countLeavesOut(ctx, filter, *storage)
-		if err != nil {
-			return nil, err
-		}
-		if measure, ok := s.figuresStep(ctx, *storage, "", several, true, leftOut); ok {
-			steps = append(steps, measure)
-		}
-	}
-	return steps, nil
-}
+// figuresSource ends the notes of paths with no figures of their own: it
+// says where figures come from and names no storage, as the answer alone
+// does not say which Bucket a count would take.
+const figuresSource = "; an inventory count stores figures (varve inventory count --help)"
 
-// bucketUncounted reports whether none of the stored figures of the
-// Bucket id are counted for the inventory in use and the paths registered
-// now (storage.FiguresStepFor, uncounted): the summary of its paths, the
-// automatic registrations among them as includeAutomatic says, has no
-// file count and counts some in uncounted_count. It reads the record
-// alone.
-func (s *session) bucketUncounted(ctx context.Context, id apiv1.StorageID, includeAutomatic *bool) (bool, error) {
-	ids := []apiv1.StorageID{id}
-	include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeSummary}
-	whole, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &apiv1.PathFilter{StorageIds: &ids, IncludeAutomatic: includeAutomatic}, Include: &include})
-	if err != nil {
-		return false, err
-	}
-	return whole.Summary != nil && whole.Summary.FileCount == nil && whole.Summary.UncountedCount > 0, nil
-}
-
-// countLeavesOut reports whether a path of the Bucket of that filter matches
-// may have no figure after a count (storage.FiguresStepFor, unlisted):
-// one registered after the listing of the inventory in use ended and
-// never refreshed, of which the listing may hold nothing, and one
-// refreshed after the listing ended, whose newer observation the count
-// keeps. It reads one path of the record, and no listing; a listing whose
-// end is not known may leave out any path.
-func (s *session) countLeavesOut(ctx context.Context, filter apiv1.PathFilter, of apiv1.Storage) (bool, error) {
-	listed, ok, err := s.inventoryListedAt(ctx, of)
-	if err != nil || !ok {
-		return true, err
-	}
-	if filter.UnderPath != nil && filter.StorageIds != nil && !slices.Contains(*filter.StorageIds, of.ID) {
-		return false, nil
-	}
-
-	// A Timestamp has nanosecond precision, so the first instant after
-	// listed is a nanosecond later.
-	after := listed.Add(time.Nanosecond)
-	text := "(" + timeTerm("registered", ">=", after) + " refresh:never) OR " + timeTerm("refreshed", ">=", after)
-	if filter.Query != nil {
-		text = pathquery.And(*filter.Query, text)
-	}
-	ids := []apiv1.StorageID{of.ID}
-	candidates := filter
-	candidates.StorageIds = &ids
-	candidates.Query = &text
-	limit := 1
-	answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &candidates, Limit: &limit})
-	if err != nil {
-		return true, err
-	}
-	return len(answer.Items) > 0, nil
-}
-
-// unfiguredCandidates is how many paths never refreshed unfiguredPath
-// reads of each Bucket.
-const unfiguredCandidates = 10
-
-// unfigured is a registered path that a grouped answer gives no figure:
-// its storage, its path and its target.
-type unfigured struct {
-	storage apiv1.Storage
-	path    string
-	target  string
-}
-
-// unfiguredPath is the first path, in path order, of a Bucket of buckets
-// that filter matches and the summary of the paths at or under it counts
-// in unobserved_count: one never refreshed, and, where the Bucket has an
-// inventory in use, registered after its listing ended, which lists
-// nothing there. The root is passed over: no refresh measures it. It is
-// nil where none of the first few of each Bucket is one.
-func (s *session) unfiguredPath(ctx context.Context, filter apiv1.PathFilter, buckets []apiv1.StorageID) (*unfigured, error) {
-	for _, id := range buckets {
-		if filter.UnderPath != nil && filter.StorageIds != nil && !slices.Contains(*filter.StorageIds, id) {
-			continue
-		}
-		storage, err := s.getStorage(ctx, string(id))
-		if err != nil {
-			return nil, err
-		}
-		text := "refresh:never"
-		if storage.InventoryID != nil {
-			listed, ok, err := s.inventoryListedAt(ctx, *storage)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
-			// A Timestamp has nanosecond precision, so the first instant
-			// after listed is a nanosecond later.
-			text = pathquery.And(timeTerm("registered", ">=", listed.Add(time.Nanosecond)), text)
-		}
-
-		candidates := filter
-		ids := []apiv1.StorageID{id}
-		candidates.StorageIds = &ids
-		if filter.Query != nil {
-			text = pathquery.And(*filter.Query, text)
-		}
-		candidates.Query = &text
-		limit, sort := unfiguredCandidates, "path"
-		answer, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &candidates, Limit: &limit, Sort: &sort})
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range answer.Items {
-			path := item.Path
-			if path == "" {
-				// A refresh of the root lists the Bucket anew: a new
-				// inventory, whose figures need a count.
-				continue
-			}
-			one := apiv1.PathFilter{StorageIds: &ids, UnderPath: &path, IncludeAutomatic: filter.IncludeAutomatic}
-			include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeSummary}
-			summary, _, err := s.queryPaths(ctx, apiv1.PathQuery{Filter: &one, Include: &include})
-			if err != nil {
-				return nil, err
-			}
-			if summary.Summary != nil && summary.Summary.UnobservedCount > 0 {
-				return &unfigured{storage: *storage, path: path, target: s.addressed(ctx, *storage, "").at(path)}, nil
-			}
-		}
-	}
-	return nil, nil
-}
-
-// inventoryKind is what the inventory in use of a Bucket is, read from
-// the record (getInventory).
-func (s *session) inventoryKind(ctx context.Context, of apiv1.Storage) (storage.InventoryKind, error) {
-	if of.InventoryID == nil {
-		return storage.InventoryKindNone, nil
-	}
-	response, err := s.client.GetInventoryWithResponse(ctx, *of.InventoryID)
-	if err != nil {
-		return "", err
-	}
-	if response.JSON200 == nil {
-		return "", unexpected(response.Status())
-	}
-	switch inventory := response.JSON200; {
-	case inventory.Ownership == apiv1.InventoryOwnershipManaged:
-		return storage.InventoryKindManaged, nil
-	case inventory.ScopePrefix != nil:
-		return storage.InventoryKindImportedPrefix, nil
-	}
-	return storage.InventoryKindImportedWhole, nil
-}
-
-// figuresStep is the step that gives a registered path of the Bucket of,
-// with no figure, its figures, by the one operation that does
-// (storage.FiguresStepFor, with uncounted and unlisted): the refresh of
-// target, an unlisted path, or the inventory count of the Bucket. It is
-// false where no one command does, on a read-only server too. several
-// names target the first of the paths. An inventory that cannot be read
-// gives no step.
-func (s *session) figuresStep(ctx context.Context, of apiv1.Storage, target string, several, uncounted, unlisted bool) (step, bool) {
-	if s.serverReadOnly(ctx) {
-		return step{}, false
-	}
-	kind, err := s.inventoryKind(ctx, of)
-	if err != nil {
-		return step{}, false
-	}
-	label := s.storageLabel(ctx, string(of.ID))
-	switch storage.FiguresStepFor(kind, of.LiveListing, false, uncounted, unlisted) {
-	case storage.FiguresStepRefresh:
-		measure := "to measure it"
-		if several {
-			measure = "to measure the first"
-		}
-		return step{measure, commandLine(programName+" refresh", target)}, true
-	case storage.FiguresStepCount:
-		return step{"to count the figures of " + printable(label), commandLine(programName+" inventory count", label)}, true
-	}
-	return step{}, false
+// listedNothing reports whether every storage of group is a Bucket on the
+// partition rule. A path of such a Bucket counted in unobserved_count was
+// registered after the inventory in use, which lists nothing there.
+func listedNothing(group apiv1.PathGroup) bool {
+	return group.Basis == apiv1.PathGroupBasisPartition && !slices.ContainsFunc(group.Storages, func(storage apiv1.PathGroupStorage) bool {
+		return !strings.HasPrefix(string(storage.StorageID), string(extid.Bucket)+"_")
+	})
 }
 
 func groupCountColumn(header, name string, count func(groupRow) int64) column[groupRow] {

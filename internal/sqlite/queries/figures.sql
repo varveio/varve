@@ -92,7 +92,9 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 
 -- name: ClearOwnFiguresAround :exec
 -- The own figures of every registered path at, under or above
--- replaced_path, by the rule of the storage's kind.
+-- replaced_path, by a Bucket's rule: only a Bucket has stored figures
+-- (PublishFigures), so this and the two statements below leave a
+-- Filesystem's paths as they are.
 UPDATE paths
 SET
   own_file_count = NULL,
@@ -107,20 +109,10 @@ WHERE storage_pk = sqlc.arg(storage_pk)
     path = sqlc.arg(replaced_path)
     OR path = ''
     OR sqlc.arg(replaced_path) = ''
-    OR sqlc.arg(resource_kind) = 'filesystem'
-      AND (
-        path >= sqlc.arg(replaced_path) || '/'
-          AND path < sqlc.arg(replaced_path) || '0'
-        OR sqlc.arg(replaced_path) >= path || '/'
-          AND sqlc.arg(replaced_path) < path || '0'
-      )
-    OR sqlc.arg(resource_kind) = 'bucket'
-      AND (
-        substr(sqlc.arg(replaced_path), -1) = '/'
-          AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
-        OR substr(path, -1) = '/'
-          AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
-      )
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
 -- name: DeleteOwnClassesAround :exec
@@ -130,20 +122,10 @@ WHERE storage_pk = sqlc.arg(storage_pk)
     path = sqlc.arg(replaced_path)
     OR path = ''
     OR sqlc.arg(replaced_path) = ''
-    OR sqlc.arg(resource_kind) = 'filesystem'
-      AND (
-        path >= sqlc.arg(replaced_path) || '/'
-          AND path < sqlc.arg(replaced_path) || '0'
-        OR sqlc.arg(replaced_path) >= path || '/'
-          AND sqlc.arg(replaced_path) < path || '0'
-      )
-    OR sqlc.arg(resource_kind) = 'bucket'
-      AND (
-        substr(sqlc.arg(replaced_path), -1) = '/'
-          AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
-        OR substr(path, -1) = '/'
-          AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
-      )
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
 -- name: DeleteProfilesAround :exec
@@ -153,20 +135,10 @@ WHERE storage_pk = sqlc.arg(storage_pk)
     path = sqlc.arg(replaced_path)
     OR path = ''
     OR sqlc.arg(replaced_path) = ''
-    OR sqlc.arg(resource_kind) = 'filesystem'
-      AND (
-        path >= sqlc.arg(replaced_path) || '/'
-          AND path < sqlc.arg(replaced_path) || '0'
-        OR sqlc.arg(replaced_path) >= path || '/'
-          AND sqlc.arg(replaced_path) < path || '0'
-      )
-    OR sqlc.arg(resource_kind) = 'bucket'
-      AND (
-        substr(sqlc.arg(replaced_path), -1) = '/'
-          AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
-        OR substr(path, -1) = '/'
-          AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
-      )
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
 -- name: CarryProfilesToVersion :exec

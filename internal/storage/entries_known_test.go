@@ -44,7 +44,7 @@ func TestKnownPrefixesFromALevelProfile(t *testing.T) {
 		want    []string
 	}{
 		{"named folders of the version", LevelFigures{Profile: &profile, Version: version}, []string{"lvl/b/", "lvl/c/"}},
-		{"a capped list names some", LevelFigures{Profile: &usage.Profile{Children: usage.ProfileChildren{Top: profile.Children.Top[:1], Capped: true}}, Version: version}, []string{"lvl/b/"}},
+		{"a list names some", LevelFigures{Profile: &usage.Profile{Children: usage.ProfileChildren{Top: profile.Children.Top[:1]}}, Version: version}, []string{"lvl/b/"}},
 		{"another version", LevelFigures{Profile: &profile, Version: InventoryVersion{InventoryID: inventory, ManifestSHA256: "second"}}, nil},
 		{"no profile", LevelFigures{}, nil},
 	} {

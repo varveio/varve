@@ -10,19 +10,19 @@ The next request works its answer out again, but where `buildFigures` stored the
 ## What is read
 
 With omitted `source` or `source=inventory`, read the inventory in use.
-For the root or a registered path of a Bucket whose stored figures are
-complete (*Stored figures* in getUsage.md), an automatic registration
-among them (*Automatic registrations* in wire-rules.md), answer from the layouts
-`buildFigures` stored beside its stored figures, where it stored some, and read
-no listing: no limit of the read applies. A counted answer is given
-whatever the files under the path. An estimate
+The root or a registered path of a Bucket may have stored figures that
+are complete (*Stored figures* in getUsage.md), an automatic registration
+among them (*Automatic registrations* in wire-rules.md). Answer it from the
+layouts `buildFigures` stored beside those figures, where it stored some,
+and read no listing: no limit of the read applies. A counted answer is
+given whatever the files under the path. An estimate
 (`PathLayouts.estimate`; *Stored layouts* in buildFigures.md) is given
 only for a path of more than 1,000,000 objects. A path of fewer whose
 stored layouts are an estimate is read as a path with none is, and
-its answer counted; where that read is refused, by a read-only server
-that reads no inventory kept in an object store (`Server`, *A
-read-only server*) or as a listing that cannot be read as recorded,
-the estimate is the answer.
+its answer counted. Where that read is refused, the estimate is the
+answer: by a read-only server that reads no inventory kept in an object
+store (`Server`, *A read-only server*), or as a listing that cannot be
+read as recorded.
 Any other path of a Bucket counted to hold more than 1,000,000 objects is not read unless `read_large` asks for the read ([A large path](#a-large-path)).
 With either inventory request and no inventory in use, return `INVENTORY_REQUIRED` with reason `no_inventory` without opening a folder or contacting a provider.
 
@@ -252,7 +252,8 @@ The rows are in the answer all the same.
 ## A large path
 
 A path of a Bucket with no stored answer is counted before it is read.
-The count is the record's, as [How much it reads](#how-much-it-reads) says, a count of 0 included, or else the objects at or under the path that the inventory's key index places, counted from where their keys lie without reading any object.
+The count is the record's, as [How much it reads](#how-much-it-reads) says, a count of 0 included.
+Without one, it is the objects at or under the path that the inventory's key index places, counted from where their keys lie without reading any object.
 Where it is more than 1,000,000, the request is refused with `LAYOUTS_ROW_LIMIT` before any object is read: every one of those objects is an entry, more than a read takes.
 Its `details` has `entries_read` 0, `limit_rows` 1000000, `file_count`, the count, and `reason`:
 
@@ -265,16 +266,19 @@ Its `details` has `entries_read` 0, `limit_rows` 1000000, `file_count`, the coun
 `not_registered` and `figures_not_counted` name the causes `USAGE_FILE_LIMIT` names so; `prefix_listing` is this operation's own.
 A client must accept a `reason` it does not know.
 Where neither the record nor the key index counts the path, it is read as any path is, under the limits of [How much it reads](#how-much-it-reads).
-The count and the read are of one version of the inventory in use: where it moves to another version between them, the request is decided again, once, at the version in use then, and a second move answers `UNAVAILABLE`.
+The count and the read are of one version of the inventory in use.
+Where the inventory in use moves to another version between them, the request is decided again at the version in use then, and answers `UNAVAILABLE` if it keeps moving.
 
 With `read_large=true` the path is read whatever its count, with no limit on entries, within the 30 seconds of [How long it reads](#how-long-it-reads).
-Where its first read of the objects has not ended once a sixth of the time left is spent, it stops before an object that remains, having read at least one, and the answer summarizes the objects read by then, with `read_stopped` (`PathLayouts`, [read_stopped](schemas/PathLayouts.md#read_stopped)).
+Where its first read of the objects would leave too little of that time to finish the summary, it stops before an object that remains, having read at least one.
+The answer then summarizes the objects read by then, with `read_stopped` (`PathLayouts`, [read_stopped](schemas/PathLayouts.md#read_stopped)).
 A stored answer, and a refusal by the record's own count, read no part of the listing.
 A read-only server counts a request among its reads of inventories from when it first reads the listing, its key index included (`Server`, [A read-only server](schemas/Server.md#a-read-only-server)).
 
 ## How long it reads
 
-The operation bounds a read of the inventory in use at 30 seconds, whoever calls it, from when it first reads the listing; on a read-only server, from when the request has its turn among the reads of inventories, so that a wait for it spends none of them, and a wait that fails answers `UNAVAILABLE`.
+The operation bounds a read of the inventory in use at 30 seconds, whoever calls it, from when it first reads the listing.
+On a read-only server, the 30 seconds start when the request has its turn among the reads of inventories, so that a wait for it spends none of them; a wait that fails answers `UNAVAILABLE`.
 Without `max_duration_seconds`, a live listing has no fixed time limit.
 If a positive `max_duration_seconds` stops a live listing, return the counted figures with `coverage=truncated` and no `unread_entries_only`.
 If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no layouts.
@@ -295,5 +299,6 @@ If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUT
 
 For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `LAYOUTS_ROW_LIMIT` before opening the listing.
 For this preflight refusal, give `entries_read` of 0 and the recorded `file_count`; for a Bucket, also its `reason` ([A large path](#a-large-path)).
-The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them, from the figures an inventory count stored from the listing as it is now (`buildFigures`), at a registered path, and at a folder that the stored figures of the nearest registered path above it name as one of its child folders.
+The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them from the figures an inventory count stored from the listing as it is now (`buildFigures`).
+It counts them so at a registered path, and at a folder that the stored figures of the nearest registered path above it name as one of its child folders.
 A narrower folder or prefix holds fewer.

@@ -71,6 +71,23 @@ that disagrees with the read leaves the stamp behind, as before.
 [Registration and removal](../../internal/sqlite/figures_registration.go) ·
 [TestRegistrationsKeepFiguresOfAFreshCount](../../internal/storage/figures_register_test.go)
 
+A registration leaves the new path with no own figures, and keeps the
+stamp, in these cases: the listing cannot be read by this server; a
+registered path under it gained or lost own figures during the read; the
+newest time left above is not told and the path above holds more than
+`storage.ScanFileLimit` objects; or the path above counted a storage
+class at another minimum, as after a change of the price list. A
+registered path under the new one with no own figures stays so, and its
+objects count as the new path's own (`FiguresSource.Uncounted`). Where
+the read and the record disagree on the same objects
+(`usage.OwnInconsistent`), the write leaves the stamp behind. An
+unregistration or a relink that cannot fold a path's own figures into the
+path above (`foldOwn`), because a class of the two was counted at another
+minimum, also leaves the stamp behind.
+[registrationFigures and readHolder](../../internal/storage/figures_register.go) ·
+[publishRegistration and foldOwn](../../internal/sqlite/figures_registration.go) ·
+[TestGroupsCountAPathWithNoFiguresAboveIt](../../internal/service/figures_refresh_test.go)
+
 Replacing the handle, or clearing it, clears every stored figure of the
 storage. A new version of the inventory in use that a refresh of a
 Bucket's folder wrote keeps them complete: the refresh asks the version's
@@ -83,7 +100,22 @@ folder, carries the others to the new manifest and stamps it
 ([keepVersionFigures](../../internal/sqlite/figures_registration.go)).
 Where it cannot, the version clears the figures of the paths at, under
 and above the folder, carries the profiles it leaves to its manifest, and
-clears the stamp.
+clears the stamp. It cannot when the range could not be counted, when
+the record disagrees with the count of the range as it was, when the
+version also lists the folder holding the refreshed path again
+(`ReplacedHolder`), or when the holder above the folder could not tell
+its newest time. A version that does not keep the other paths' figures
+(`KeepsOthers`), as when it judges the inventory's coverage otherwise
+than the record, clears every stored figure of the storage.
+
+Where giving a registered path of the range with no own figures its own
+would leave the holder unable to tell its newest time, the version first
+withholds them (`withheldGains`): each such path with no path of the
+range with own figures above it keeps none, and the holder keeps its
+objects. Only if the holder still cannot tell its newest time does the
+version clear the figures.
+[keepVersionFigures and withheldGains](../../internal/sqlite/figures_registration.go) ·
+[TestRefreshGivesFiguresToAPathWithNone](../../internal/service/figures_refresh_test.go)
 
 With its rules of automatic registration, the build counts the folders
 above manual registrations, and keeps every folder of at least a number of
@@ -158,7 +190,16 @@ or the inventory's key index (`usageReadRows`). Above it, a path that is
 not registered is answered whole from the entry for it among the child
 folders of the profile above (`StoredFigures.child`,
 `usage.FromStoredChild`). Grouped totals read the own figures and class
-rows; a profile of another `profile_version` counts as absent.
+rows; a profile of another `profile_version` counts as absent. A usage
+report from stored figures reads them, the paths and the inventory in use
+in one snapshot; where the inventory or its version moved since the
+request began, it reads again, up to `summarizeAttempts`, three reads in
+all, and then answers `UNAVAILABLE`. A read of the listing takes each folder
+it holds from one budget (`Request.FolderLimit`), and each worker's tally
+of a folder takes one, so one folder read by several workers counts more
+than once.
+[Summarize](../../internal/storage/usage_summary.go) ·
+[folderBudget](../../internal/usage/folders.go)
 [Usage from stored figures](../../internal/storage/stored_usage.go) ·
 [Answer](../../internal/usage/stored.go) ·
 [Reader](../../internal/sqlite/stored_figures.go)

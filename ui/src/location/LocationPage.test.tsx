@@ -712,7 +712,7 @@ function openKey(relativePath: string, usageOf: (path: string) => unknown, under
 
 const nothingAt = { ...atlasUsage, kind: null, entry: null, children: [], registered: [], subtree: { ...atlasUsage.subtree, file_count: 0, size_bytes: 0 } };
 
-it("shows a path registered after the inventory, which lists nothing there, as empty, with show's cost statement and step and no error", async () => {
+it("shows a path registered after the inventory, which lists nothing there, as empty, with show's cost statement and no error", async () => {
   // The refusal is what `varve serve` answers for a listing of a path its inventory does not have.
   const path = "projects/new/";
   const registered = { ...archiveRoot, path, registered_at: "2026-11-25T09:00:00.000000000Z", observation: null };
@@ -726,8 +726,6 @@ it("shows a path registered after the inventory, which lists nothing there, as e
   expect(screen.getByLabelText("Path facts").textContent).not.toMatch(/\$/);
 
   expect(await screen.findByRole("heading", { name: "No files at this level" })).toBeTruthy();
-  // archive is not read live: a refresh would read the same inventory again, and a new inventory
-  // needs a count after it, so no one command gives the path figures and the note gives no step.
   expect(within(cost).queryByRole("button")).toBeNull();
   expect(screen.queryByText("The listing could not be read.")).toBeNull();
   expect(screen.queryByText(/selected path does not exist/)).toBeNull();

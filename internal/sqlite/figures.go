@@ -308,17 +308,9 @@ func encodeFigures(publication storage.FiguresPublication) (encodedFigures, erro
 		rules:    make(map[string][]byte, len(publication.Rules)),
 	}
 	for path, figures := range publication.Figures.Paths {
-		profile, err := json.Marshal(figures.Profile)
-		if err != nil {
+		var err error
+		if encoded.profiles[path], encoded.layouts[path], err = encodeProfile(figures.Profile, publication.Layouts[path]); err != nil {
 			return encodedFigures{}, err
-		}
-		if encoded.profiles[path], err = encodeStoredJSON("profile", profile); err != nil {
-			return encodedFigures{}, err
-		}
-		if layouts := publication.Layouts[path]; layouts != nil {
-			if encoded.layouts[path], err = encodeStoredJSON("layouts summary", layouts); err != nil {
-				return encodedFigures{}, err
-			}
 		}
 	}
 	for path, rules := range publication.Rules {
@@ -330,22 +322,45 @@ func encodeFigures(publication storage.FiguresPublication) (encodedFigures, erro
 	return encoded, nil
 }
 
+// encodeProfile is the stored form of a path's profile and of its
+// layouts, nil for none (encodeStoredJSON).
+func encodeProfile(profile usage.Profile, layouts []byte) (encodedProfile, encodedLayouts []byte, err error) {
+	if encodedProfile, err = json.Marshal(profile); err != nil {
+		return nil, nil, err
+	}
+	if encodedProfile, err = encodeStoredJSON("profile", encodedProfile); err != nil {
+		return nil, nil, err
+	}
+	if layouts != nil {
+		if encodedLayouts, err = encodeStoredJSON("layouts summary", layouts); err != nil {
+			return nil, nil, err
+		}
+	}
+	return encodedProfile, encodedLayouts, nil
+}
+
 // writePathFigures writes one path's own figures, its class rows and its
 // profile with its layouts, encoded.
 func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, publication storage.FiguresPublication, encoded encodedFigures) error {
 	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own, publication.Coverage); err != nil {
 		return err
 	}
+	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, publication.Coverage, encoded.profiles[path], encoded.layouts[path])
+}
+
+// insertEncodedProfile stores a path's profile and its layouts, nil for
+// none, both encoded, of the inventory at manifest.
+func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, coverage storage.InventoryCoverage, profile, layouts []byte) error {
 	err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
 		StoragePk:      storagePK,
 		Path:           path,
-		InventoryID:    publication.InventoryID[:],
-		ManifestSha256: publication.ManifestSHA256,
-		Coverage:       string(publication.Coverage),
+		InventoryID:    inventory[:],
+		ManifestSha256: manifest,
+		Coverage:       string(coverage),
 		ProfileVersion: usage.ProfileVersion,
 		Producer:       usage.ProfileProducer,
-		Profile:        encoded.profiles[path],
-		Layouts:        encoded.layouts[path],
+		Profile:        profile,
+		Layouts:        layouts,
 	})
 	return classify(err)
 }
@@ -402,19 +417,24 @@ func writeLayoutRules(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 		if _, ok := publication.Figures.Paths[path]; !ok {
 			return fmt.Errorf("sqlite: rules of %q, which has no figures", path)
 		}
-		err := queries.InsertLayoutRules(ctx, sqlcgen.InsertLayoutRulesParams{
-			StoragePk:      storagePK,
-			Path:           path,
-			RulesFormat:    int64(publication.RulesFormat),
-			Rules:          rules[path],
-			InventoryID:    publication.InventoryID[:],
-			ManifestSha256: publication.ManifestSHA256,
-		})
-		if err != nil {
-			return classify(err)
+		if err := insertEncodedRules(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, publication.RulesFormat, rules[path]); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// insertEncodedRules stores a path's rules, encoded, in format.
+func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, format int, rules []byte) error {
+	err := queries.InsertLayoutRules(ctx, sqlcgen.InsertLayoutRulesParams{
+		StoragePk:      storagePK,
+		Path:           path,
+		RulesFormat:    int64(format),
+		Rules:          rules,
+		InventoryID:    inventory[:],
+		ManifestSha256: manifest,
+	})
+	return classify(err)
 }
 
 // clearStorageFigures clears every stored figure of a storage: its paths'
@@ -446,16 +466,15 @@ func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 	}
 
 	replaced := update.ReplacedPath()
-	kind := resourceKind(update.Read.StorageID)
-	err := queries.ClearOwnFiguresAround(ctx, sqlcgen.ClearOwnFiguresAroundParams{StoragePk: storagePK, ReplacedPath: replaced, ResourceKind: kind})
+	err := queries.ClearOwnFiguresAround(ctx, sqlcgen.ClearOwnFiguresAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
 	if err != nil {
 		return classify(err)
 	}
-	err = queries.DeleteOwnClassesAround(ctx, sqlcgen.DeleteOwnClassesAroundParams{StoragePk: storagePK, ReplacedPath: replaced, ResourceKind: kind})
+	err = queries.DeleteOwnClassesAround(ctx, sqlcgen.DeleteOwnClassesAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
 	if err != nil {
 		return classify(err)
 	}
-	err = queries.DeleteProfilesAround(ctx, sqlcgen.DeleteProfilesAroundParams{StoragePk: storagePK, ReplacedPath: replaced, ResourceKind: kind})
+	err = queries.DeleteProfilesAround(ctx, sqlcgen.DeleteProfilesAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
 	if err != nil {
 		return classify(err)
 	}

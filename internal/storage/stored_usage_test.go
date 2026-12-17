@@ -11,7 +11,7 @@ import (
 )
 
 // The record's count of a path: a child folder the nearest registered
-// path's profile names has its own count, also in a capped list; a folder
+// path's profile names has its own count; a folder
 // it does not name is bounded by what the list leaves unnamed, or one
 // object when that is a folder holding only its own key; an exact key
 // holds one object at most; and a path with no profile above it has the
@@ -24,7 +24,7 @@ func TestStoredFiguresCountAPathByTheProfileAbove(t *testing.T) {
 	inventory := int64(5_000_000)
 	root := usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 5_000_000}}}
 	root.Direct.Files = 1_500_000
-	root.Children = usage.ProfileChildren{Top: []usage.ProfileChild{named("small/", 500), named("big/", 3_000_000)}, Other: usage.ProfileCount{Files: 0}, Folders: 2, Capped: true}
+	root.Children = usage.ProfileChildren{Top: []usage.ProfileChild{named("small/", 500), named("big/", 3_000_000)}, Other: usage.ProfileCount{Files: 0}, Folders: 2}
 	figures := StoredFigures{Profiles: map[string]usage.Profile{"": root}, InventoryFiles: &inventory}
 
 	for _, test := range []struct {

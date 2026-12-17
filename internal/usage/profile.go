@@ -44,9 +44,7 @@ type Profile struct {
 	// Direct is the objects directly in the path, as a usage report's
 	// Bucket direct figures count them (BucketDirect): those whose key has
 	// no "/" after the path, the path's own key included, and each object
-	// whose key is a child folder's own when nothing else is under it. It
-	// is whole unless Children is capped: a folder left unnamed may be one
-	// such object.
+	// whose key is a child folder's own when nothing else is under it.
 	Direct ProfileDirect `json:"direct"`
 
 	// Sizes counts the objects of known length by the size bands of a
@@ -145,14 +143,11 @@ type ProfileClass struct {
 // children are (a folder that holds only the object at its own key is in
 // Direct): the 256 leading ones by bytes in Top, and the rest, with the
 // objects directly in the path left out, added up in Other. Folders counts
-// them all, and a folder in Top has its whole figures. Capped is never set
-// by this build, which counts every folder exactly; a profile an earlier
-// build stored may have it.
+// them all, and a folder in Top has its whole figures.
 type ProfileChildren struct {
 	Top     []ProfileChild `json:"top"`
 	Other   ProfileCount   `json:"other"`
 	Folders int64          `json:"folders"`
-	Capped  bool           `json:"capped"`
 }
 
 // ProfileChild is one immediate child folder and every object under it,

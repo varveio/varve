@@ -1,15 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
-import { useCanWrite } from "../app/access";
 import type { PathUsage } from "../api/v1/usage";
 import type { PathRow } from "../explorer/legacyRows";
 import { utcTime } from "../paths/RelativeTime";
-import { bucketUncounted, StepStrip, stepFor } from "../record/groupNotes";
 
 /**
  * A registered path of a Bucket has a cost line in `varve show` read from the inventory in use
  * (`getUsage`). Where that inventory lists nothing at the path and the path's own record is newer,
- * the inventory's zero is no figure for it: the cost is not known, and show says why, and how to
- * measure a path registered after the inventory.
+ * the inventory's zero is no figure for it: the cost is not known, and show says why.
  */
 
 /** UnlistedCost is why a path's cost is not known: registered, or measured, after an inventory that lists nothing there. */
@@ -39,28 +35,8 @@ export function unlistedCost(usage: Pick<PathUsage, "kind" | "observed_at">, row
   return row.kind !== "absent" && row.observed_at !== null && after(row.observed_at, usage.observed_at) ? "measured" : undefined;
 }
 
-/**
- * UnlistedCostNote says, as show's Cost line says, that a path's cost is not known and why, and
- * for a path registered after the inventory the step that gives it figures where one command does
- * (`figuresStep`), but on a read-only server: a refresh where its storage is read live, the refresh
- * writes into its managed inventory and the Bucket's stored figures are counted, which one refresh
- * does not do (`bucketUncounted`). It reads the record, and no listing.
- */
-export function UnlistedCostNote({ path, reason, storage, usage }: {
-  path: string;
-  reason: UnlistedCost;
-  storage: { id: string; slug: string | null; live_listing?: boolean; inventory_id?: string | null };
-  usage: Pick<PathUsage, "observed_at">;
-}) {
-  const canWrite = useCanWrite();
-  const step = useQuery({
-    queryKey: ["figures-step", storage.id, storage.inventory_id ?? null, storage.live_listing ?? false, path],
-    queryFn: async ({ signal }) => stepFor(storage, path, false, await bucketUncounted(storage.id, undefined, signal), signal),
-    enabled: reason === "registered" && canWrite,
-  });
+/** UnlistedCostNote says, as show's Cost line says, that a path's cost is not known and why, with no command, as show gives none. */
+export function UnlistedCostNote({ reason, usage }: { reason: UnlistedCost; usage: Pick<PathUsage, "observed_at"> }) {
   const when = utcTime(usage.observed_at) ?? usage.observed_at;
-  return <div aria-label="Cost" className="path-cost-note" role="note">
-    <p className="meta m-0">Cost not known: the inventory as of {when} lists nothing here, and the path was {reason} after it.</p>
-    {reason === "registered" && canWrite && step.data && <StepStrip step={step.data} />}
-  </div>;
+  return <p aria-label="Cost" className="meta m-0" role="note">Cost not known: the inventory as of {when} lists nothing here, and the path was {reason} after it.</p>;
 }

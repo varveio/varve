@@ -203,6 +203,39 @@ registered below it and each folder above that limit.
 [TestCountLeavesSmallPathsExact](../../internal/service/figures_layouts_test.go) ·
 [TestPathLayoutsReadsASmallPathOverItsEstimate](../../internal/storage/path_summary_test.go)
 
+A build sizes each path's sample so that the samples of every path hold
+at most about `layoutBudget`, 4,000,000 names: about 0.8 GB at about 100
+bytes a name with its key. A path's limit (`layoutLimit`) is that budget
+shared among the paths, the root included, kept between 256
+(`layoutLimitLeast`) and 4,096 (`layoutLimitMost`); the answer reports it
+as `sample_limit`. Past 15,625 paths each sample holds 256 names and the
+budget gives way: 20,000 paths hold 5,120,000 names. Each sample also
+keeps up to 32 of its largest files (`heavySlots`), up to 640,000 more
+names for 20,000 paths. A registration and a refresh of a folder sample
+with the limit the registered paths set then, as a count would.
+[layoutBudget and layoutLimit](../../internal/storage/figures_layouts.go) ·
+[TestLayoutSamplesStayWithinTheBudget](../../internal/storage/figures_layouts_test.go)
+
+With `layout_counts` `reuse`, `layoutRead.settle` chooses between the
+count against stored rules and the rules learned from the sample now. It
+measures both on the path's sample (`Rules.Coverage`), repeated folders
+included, as an estimate's shares are made. The new rules replace the
+stored ones only when they hold more of the sampled files by more than
+`coverageMargin`: three standard errors of a share near a half,
+`3 * 0.5 / sqrt(n)` for `n` uniform names, and never less than
+`layoutCoverageGain`, 0.02. That is 0.094 with 256 names and 0.023 with
+4,096. The count is still shown, unless the new rules also hold more
+than the count matched by the same margin: the estimate is then shown.
+[settle and coverageMargin](../../internal/storage/figures_layouts.go) ·
+[TestStoredRulesAtSmallSamples](../../internal/storage/figures_layouts_test.go)
+
+A count against rules bounds the evidence of a numeric field by the
+objects of the listing it reads, not by those the rules were learned
+from, so that counting the same files gives the same answer on any
+ranges and as a read of the inventory does.
+[Count on lanes](../../internal/pathsummary/count.go) ·
+[TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
+
 ## Not built
 
 A listing of names alone gives `NOT_IMPLEMENTED`.

@@ -2531,9 +2531,9 @@ components:
         | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
         | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
         | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-        | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit; for a path of a Bucket refused before any object is read (*A large path*), `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`, and `reason`: `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts); a client must accept another `reason`; `read_large` reads such a path |
-        | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer; or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`: `not_registered` (the path is not registered, and so not sized, whatever is asked), `needs_files` (a `query`, a `depth` above 1, `view=largest`, a `sort` other than by size where the stored figures leave child folders out, or stored figures whose list of child folders names fewer than there are and does not add up the rest, asked of a path whose stored figures are complete or that the figures above it count whole; a list of 256 folders and `children_left_out` is no such list), `figures_not_counted` (the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked), `prefix_listing` (in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures) or `many_folders` (the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact`) |
-        | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending, and the level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it: such an order sums every key prefix of the level, which reads every object under it, and holds every entry, and the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
+        | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
+        | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
+        | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
         | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
         | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
         | `CANCELED` | 499 | The caller gave up | |
@@ -4314,7 +4314,11 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: The matching paths with this value that the list shows; its figures also count the automatic registrations with it that the list leaves out, and on `partition` the registered paths with it inside a matching path that the filter does not match.
+          description: >-
+            The matching paths with this value that the list shows. Its
+            figures also count the automatic registrations with it that the
+            list leaves out, and on `partition` the registered paths with it
+            inside a matching path that the filter does not match.
         file_count:
           type: integer
           format: int64
@@ -4406,11 +4410,11 @@ components:
           minimum: 0
           description: >-
             Paths with this value that were never refreshed and so add
-            nothing to the sizes, and of which nothing says what they hold:
-            in a storage on the `subtree` rule, each such path; on
-            `partition`, one registered after the end of the inventory's
-            listing of which the inventory lists nothing, nothing at the
-            path and nothing below it (`PathGroup`). A relink registers the
+            nothing to the sizes, and of which nothing says what they hold.
+            In a storage on the `subtree` rule, that is each such path. On
+            `partition`, it is one registered after the end of the
+            inventory's listing of which the inventory lists nothing, at the
+            path or below it (`PathGroup`). A relink registers the
             path anew. Such a path does not itself keep the paths
             below it from adding: each adds unless a path with a
             measurement is above it in the same value (`PathGroup`). So a
@@ -4422,28 +4426,28 @@ components:
           minimum: 0
           description: >-
             Paths with this value in a Bucket on the `partition` rule that
-            have no stored figures and whose files no path of the answer
-            adds: every path of a Bucket whose stored figures are not
-            counted for the inventory in use and the paths registered now,
-            and a path whose registration stored none where the registered
-            path above it that holds its files adds nothing here. Each adds
-            nothing. An inventory count of a listing of the whole Bucket gives
-            each figures (`buildFigures`), but one registered after the end of
-            the listing and never refreshed of which the listing holds
-            nothing, which it counts in `unobserved_count` then, and one
-            whose refresh after the end of the listing was not written into
-            that listing, whose newer observation it keeps and counts in
-            `truncated_count`. No count takes a listing of one prefix
-            (reason `outside_prefix`).
+            have no stored figures, and whose files no path of the answer
+            adds. Such a path is any path of a Bucket whose stored figures
+            are not counted for the inventory in use and the paths
+            registered now. It is also a path whose registration stored
+            none, where the registered path above it that holds its files
+            adds nothing here. Each adds nothing. An inventory count of a
+            listing of the whole Bucket gives each figures (`buildFigures`),
+            with two exceptions. It counts one registered after the end of
+            the listing, never refreshed, of which the listing holds nothing,
+            in `unobserved_count`. It keeps the newer observation of one whose
+            refresh after the end of the listing was not written into that
+            listing, and counts it in `truncated_count`. No count takes a
+            listing of one prefix (reason `outside_prefix`).
         counted_above_count:
           type: integer
           format: int64
           minimum: 0
           description: >-
-            Paths with this value whose registration stored no figures of
-            their own, in a Bucket whose stored figures are counted, and
-            whose files the nearest registered path above them that has
-            figures adds, in the value of that path. Each adds nothing
+            Paths with this value, in a Bucket whose stored figures are
+            counted, whose registration stored no figures of their own. The
+            nearest registered path above each that has figures adds its
+            files, in the value of that path. Each adds nothing
             itself. An inventory count gives each figures of its own
             (`buildFigures`), but the paths `uncounted_count` names that it
             does not.
@@ -10947,8 +10951,8 @@ components:
           format: int64
           minimum: 0
           description: >-
-            The paths whose stored figures have a list of extensions or child folders cut
-            at its limit. Such a list names fewer than it could, and something
+            The paths whose stored figures have a list of extensions cut at its
+            limit. Such a list names fewer than it could, and something
             left in its rest may be larger than something it names. Every
             figure it gives beside a name is whole.
         automatic:
@@ -11047,19 +11051,20 @@ components:
           format: int64
           minimum: 0
           description: >-
-            Of the estimated paths, those the build would have
-            counted against rules, the root, a folder with nothing
-            registered below it or a folder of more than 1,000,000
-            objects, but had none for: with `reuse`, no build
-            stored rules for them yet. Their rules are stored, and the next
-            build with `reuse` counts them. 0 with `off` and `full`.
+            Of the estimated paths, those the build would have counted
+            against rules but had none for: with `reuse`, no build stored
+            rules for them yet. Such a path is the root, a folder with
+            nothing registered below it or a folder of more than 1,000,000
+            objects. Their rules are stored, and the next build with `reuse`
+            counts them. 0 with `off` and `full`.
         sample_limit:
           type: integer
           format: int64
           minimum: 1
           description: >-
-            The most names of the uniform sample of one path; each sample
-            also holds up to 32 of its largest files.
+            The most names of the uniform sample of one path, lower where
+            the paths are many; each sample also holds some of the path's
+            largest files besides.
         layout_counts:
           type: string
           enum: [off, reuse, full]

@@ -106,20 +106,19 @@ other summary limits do.
 |---|---|
 | `figures_not_counted` | `TARGET holds more than N files, and its stored figures are not counted for the inventory in use and the paths registered now` |
 | `needs_files` | `TARGET holds more than N files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file` |
-| `not_registered` | `TARGET is not sized: it holds more than N objects, and it is not registered`; where `details.exact` is false, which a server of this release never sends, `TARGET is not sized: it lies in a folder of more than N objects that is not registered` |
+| `not_registered` | `TARGET is not sized: it holds more than N objects, and it is not registered` |
 
 `du` gives `not_registered` as this refusal, exit 1, in every format: in
 JSON a failed operation prints nothing on standard output
 ([*A failure in JSON*](output-formats.md#a-failure-in-json)), and the
 exit code means the same in each format. `show` says it on its Cost
 line: `not known: not sized, it holds more than N objects`. For
-`needs_files` the Cost line is `not known: its stored figures leave some
-of its folders unnamed`, and for `figures_not_counted` `not known: its
+`figures_not_counted` the Cost line is `not known: its
 stored figures are not counted for the inventory in use and the paths
 registered now; run varve inventory count STORAGE`, with the connection
-flags the command was given, where that count is the [step that measures
-the path](commands/find.md#the-step-that-measures-a-path), and without
-`; run` and the command where there is none, as on a read-only server.
+flags the command was given. The command is advice: the count stores the
+figures the answer says are not counted. On a read-only server the line
+ends before `; run`.
 While an imported listing of one prefix is in use, the reason is
 `prefix_listing`, of which the command knows no sentence: it prints the
 server's message and no step, and `show` leaves its Cost line out with

@@ -49,8 +49,8 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      The paths whose stored figures have a list of extensions or child folders cut
-      at its limit. Such a list names fewer than it could, and something
+      The paths whose stored figures have a list of extensions cut at its
+      limit. Such a list names fewer than it could, and something
       left in its rest may be larger than something it names. Every
       figure it gives beside a name is whole.
   automatic:

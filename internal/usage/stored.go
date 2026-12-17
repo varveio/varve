@@ -34,11 +34,6 @@ const (
 	// UnansweredTree is a tree deeper than the path's immediate children,
 	// or every folder at every depth (Request.Largest).
 	UnansweredTree Unanswered = "tree"
-	// UnansweredChildren is a list of child folders that the profile
-	// could not name whole (ProfileChildren.Capped): a folder it left
-	// unnamed may also be an object directly in the path, so neither the
-	// children nor the direct objects are whole.
-	UnansweredChildren Unanswered = "children"
 	// UnansweredFigures is stored figures that do not fit the request:
 	// counted at other class minimums or against another listing end, of
 	// a registered path missing from them, or of a Filesystem.
@@ -66,8 +61,7 @@ func (err *UnansweredError) Error() string {
 // folder alone, and a timeline finer than a month. It refuses, with an
 // UnansweredError, a request no answer from stored figures can give: a
 // filter, a tree below the immediate children, the largest view, a
-// Filesystem's measures, figures that do not fit the request, and a
-// profile whose child list is capped.
+// Filesystem's measures, and figures that do not fit the request.
 //
 // The child folders are the profile's 256 leading ones; Other and
 // OtherChildren hold the rest. A timeline at ResolutionAuto takes the
@@ -374,8 +368,6 @@ func storedRefusal(request Request, profile Profile) error {
 		return &UnansweredError{Reason: UnansweredFilter, Detail: "a filter needs each file"}
 	case request.Largest || request.ChildDepth > 1:
 		return &UnansweredError{Reason: UnansweredTree, Detail: "stored figures hold the immediate children alone"}
-	case profile.Children.Capped:
-		return &UnansweredError{Reason: UnansweredChildren, Detail: "the profile could not name every child folder"}
 	case !request.Reference.IsZero() && !request.Reference.Equal(profile.Reference):
 		return &UnansweredError{Reason: UnansweredFigures, Detail: "the profile was counted against another listing end"}
 	}
@@ -428,8 +420,7 @@ func storedPanels(request Request, result *Result, classes *classIndex, owners [
 // each with its whole figures, as FromStored gives them, with their objects
 // by storage class counted at classMinimums. A folder holding only the
 // object at its own key is no child folder (ProfileChildren), and Exact
-// marks one that holds that object and more. A list capped at its limit
-// still names each folder it holds whole. It refuses, with an
+// marks one that holds that object and more. It refuses, with an
 // UnansweredError, class rows counted at other minimums than
 // classMinimums, whose costs would differ.
 func StoredChildren(profile Profile, classMinimums map[string]int64) ([]Folder, error) {

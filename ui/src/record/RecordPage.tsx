@@ -554,7 +554,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
       />
     </div>
     {automaticLine}
-    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} filters={filters} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
+    {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
       <div aria-busy={kept || staleRows ? true : undefined} data-testid="record-list-panel" className="path-subgrid path-list-panel" data-stale={kept || staleRows ? "" : undefined}>

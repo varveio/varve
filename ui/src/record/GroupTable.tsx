@@ -9,7 +9,7 @@ import { Bar } from "../overview/charts";
 import { keyLeaf } from "./fields";
 import { GroupNotes } from "./groupNotes";
 import { additive, type Basis, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, type Grouping, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
-import type { PathGroupValue, RecordFilters } from "./model";
+import type { PathGroupValue } from "./model";
 
 /** GroupSort is the table's order: by value, by the measure, or by paths, each either way. */
 type GroupSort = { by: "value" | "measure" | "paths"; desc: boolean };
@@ -79,12 +79,10 @@ function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAns
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
  * rows. A value, or a cell, opens the list of its paths. Notes under it say what its figures leave out.
  */
-export function GroupTable({ answer, basis, filters, group, hrefFor, loading, search }: {
+export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
   answer: UseQueryResult<GroupAnswer | null>;
   basis: Basis;
-  /** The filters the table was read with, which the steps of its notes are looked for with. */
-  filters: RecordFilters;
   group: Grouping;
   hrefFor(next: RecordSearch): string;
   /** The answer is being read and none is held to show: the rows are placeholders. */
@@ -167,6 +165,6 @@ export function GroupTable({ answer, basis, filters, group, hrefFor, loading, se
       </table>
     </div>
     <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
-    {!loading && data && <GroupNotes answer={data} filters={filters} group={group} />}
+    {!loading && data && <GroupNotes answer={data} group={group} />}
   </section>;
 }

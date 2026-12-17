@@ -26,19 +26,20 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      Of the estimated paths, those the build would have
-      counted against rules, the root, a folder with nothing
-      registered below it or a folder of more than 1,000,000
-      objects, but had none for: with `reuse`, no build
-      stored rules for them yet. Their rules are stored, and the next
-      build with `reuse` counts them. 0 with `off` and `full`.
+      Of the estimated paths, those the build would have counted
+      against rules but had none for: with `reuse`, no build stored
+      rules for them yet. Such a path is the root, a folder with
+      nothing registered below it or a folder of more than 1,000,000
+      objects. Their rules are stored, and the next build with `reuse`
+      counts them. 0 with `off` and `full`.
   sample_limit:
     type: integer
     format: int64
     minimum: 1
     description: >-
-      The most names of the uniform sample of one path; each sample
-      also holds up to 32 of its largest files.
+      The most names of the uniform sample of one path, lower where
+      the paths are many; each sample also holds some of the path's
+      largest files besides.
   layout_counts:
     type: string
     enum: [off, reuse, full]

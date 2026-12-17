@@ -220,15 +220,15 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 	if limit, notSized := usageLimit(err, "not_registered"); notSized {
 		return pathCost{line: "not known: not sized, it holds more than " + FormatCount(limit) + " objects"}
 	}
-	if _, limited := usageLimit(err, "needs_files"); limited {
-		// Depth 0 needs no file: the path's stored list of child folders
-		// was cut short, which leaves its direct objects unknown.
-		return pathCost{line: "not known: its stored figures leave some of its folders unnamed"}
-	}
 	if _, limited := usageLimit(err, "figures_not_counted"); limited {
 		// The path holds more than a read counts one by one, and its
 		// stored figures are not counted (getUsage, *Stored figures*).
-		return pathCost{line: s.withFiguresStep(ctx, at, "not known: its stored figures are not counted for the inventory in use and the paths registered now", true)}
+		line := "not known: its stored figures are not counted for the inventory in use and the paths registered now"
+		if !s.serverReadOnly(ctx) {
+			count := commandLine(programName+" inventory count", at.label())
+			line += "; run " + s.app.connected(s.command, []step{{text: count}})[0].text
+		}
+		return pathCost{line: line}
 	}
 	if err != nil {
 		s.app.warn(s.command, "the cost of "+printableTarget(at.address())+" could not be read: "+err.Error())
@@ -240,7 +240,7 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
 	}
 	if registeredAfterUnlisted(usage, path) {
-		return pathCost{line: s.withFiguresStep(ctx, at, "not known: the inventory as of "+lineTime(usage.ObservedAt)+" lists nothing here, and the path was registered after it", false)}
+		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was registered after it"}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {
@@ -262,39 +262,6 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 		result.inInventory = usage.Path != ""
 	}
 	return result
-}
-
-// withFiguresStep is line, and "; run" with the command find prints for
-// the path at (figuresStep) where one command gives it figures, by what the
-// record says of the path and its Bucket. With notCounted, a path of more
-// files than a read counts whose stored figures are not counted: a count
-// gives it figures where it leaves out no path at or under it
-// (countLeavesOut). Otherwise a path the inventory in use lists nothing at,
-// registered after it and never refreshed: a refresh gives it figures
-// where the Bucket's stored figures are counted (bucketUncounted), and
-// one refresh counts none. A read-only server, and a record that cannot
-// be read, give no step.
-func (s *session) withFiguresStep(ctx context.Context, at resolved, line string, notCounted bool) string {
-	if s.serverReadOnly(ctx) {
-		return line
-	}
-	uncounted, unlisted := notCounted, !notCounted
-	var err error
-	if notCounted {
-		ids := []apiv1.StorageID{at.storage.ID}
-		unlisted, err = s.countLeavesOut(ctx, apiv1.PathFilter{StorageIds: &ids, UnderPath: &at.path}, at.storage)
-	} else {
-		uncounted, err = s.bucketUncounted(ctx, at.storage.ID, nil)
-	}
-	if err != nil {
-		return line
-	}
-
-	measure, ok := s.figuresStep(ctx, at.storage, at.address(), false, uncounted, unlisted)
-	if !ok {
-		return line
-	}
-	return line + "; run " + s.app.connected(s.command, []step{{text: measure.text}})[0].text
 }
 
 // costQualifiers are the lines under the first of show's Cost line: the

@@ -1,9 +1,7 @@
 # Folders moved in the Bucket after its inventory was listed, and their
 # registrations relinked to where they went, have no figures of their
-# own until something reads their keys. show, which reads the inventory
-# at the folder, gives its refresh as the step; find, which reads no
-# listing to tell a moved folder from one a count gives figures, gives
-# none. A refresh of a moved folder, or of
+# own until something reads their keys. find and show note them, with no
+# command. A refresh of a moved folder, or of
 # the folder above it, reads them, and leaves the figures a count of the
 # new inventory would store: each moved folder its own files, and the
 # folder above the files the inventory still lists there.
@@ -46,16 +44,15 @@ cp stdout groups.json
 exec jq -c -f totals.jq groups.json
 stdout '^\[\["bob",null,null\],\["dana",1057,44\],\["gil",null,null\]\]$'
 
-# find notes the moved folders with no step; show gives the refresh that
-# reads one.
+# find and show note the moved folders with no step.
 varve find lake: --group-by owner
-stderr '^note: owner: 2 paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them\n'
+stderr '^note: owner: 2 paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them; an inventory count stores figures \(varve inventory count --help\)\n'
 ! stderr '  to '
 varve find lake:reg/mid/f2/ --group-by owner
-stderr '^note: owner: 1 path has no figures yet and is not in FILES or SIZE\n'
+stderr '^note: owner: 1 path has no figures yet and is not in FILES or SIZE; an inventory count stores figures \(varve inventory count --help\)\n'
 ! stderr '  to '
 varve show lake:reg/mid/f2/
-stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it; run varve refresh lake:reg/mid/f2/$'
+stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it$'
 
 # A refresh of reg/mid/f2/ reads its keys: f2/ has its own, and reg/ keeps
 # the old keys the inventory still lists.

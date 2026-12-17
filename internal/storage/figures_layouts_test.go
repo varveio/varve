@@ -187,14 +187,11 @@ func TestLayoutSamplesMergeInAnyOrder(t *testing.T) {
 	}
 }
 
-// With samples of 256 names, a count against stored rules stands while
-// the files do not change, though rules learned anew differ, build after
-// build; where the stored rules no longer hold the files, the new rules are
-// kept and their estimate shown.
+// With samples of the fewest names, as of a build of many paths, a count
+// against stored rules stands while the files do not change, though rules
+// learned anew differ, build after build; where the stored rules no longer
+// hold the files, the new rules are kept and their estimate shown.
 func TestStoredRulesAtSmallSamples(t *testing.T) {
-	previous := layoutBudget
-	layoutBudget = 256
-	defer func() { layoutBudget = previous }()
 	paths := []string{"data/"}
 	now := append(layoutObjects("data/run-%05d/part.parquet", 16000), layoutObjects("data/misc/%x.tmp", 4000)...)
 	ctx := context.Background()
@@ -202,10 +199,7 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 	// build reads objects counting against rules and returns what it
 	// stores of data/, and the rules it keeps for it.
 	build := func(objects []layoutObject, rules *pathsummary.Rules, seed uint64) (int, *pathsummary.Rules) {
-		read := newLayoutRead(layoutLimit(len(paths)+1), true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
-		if read.sampleLimit() != 256 {
-			t.Fatalf("limit %d", read.sampleLimit())
-		}
+		read := newLayoutRead(layoutLimitLeast, true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
 		figures := readLayouts(t, read, paths, objects, 2, seed)
 		got, err := read.outcome(ctx, figures, read, map[string]*pathsummary.Rules{"data/": rules}, LayoutCountsReuse, 2)
 		if err != nil {
@@ -230,7 +224,7 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 
 	// Rules learned from another sample of the same files.
 	learnFrom := func(objects []layoutObject, every int) *pathsummary.Rules {
-		s := pathsummary.NewSampler(256)
+		s := pathsummary.NewSampler(layoutLimitLeast)
 		for i, object := range objects {
 			if i%every == 0 {
 				if err := s.Add(object.key, object.size); err != nil {
@@ -297,7 +291,7 @@ func (keyBatch) Identity(int) usage.Identity     { return usage.Identity{} }
 func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 	previous := layoutBudget
 	layoutBudget = 40_000
-	defer func() { layoutBudget = previous }()
+	t.Cleanup(func() { layoutBudget = previous })
 
 	// Five branches of chains of 20 folders, 4,096 files in the deepest
 	// and 1,000 in each other but the first.
@@ -324,7 +318,7 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 		}
 		return names
 	}
-	build := func(workers int) (layoutOutcome, int) {
+	build := func(workers int) layoutOutcome {
 		read := newLayoutRead(limit, true, nil, int64(len(objects)))
 		request := usage.FiguresRequest{FolderMinimum: minimum, Workers: workers}
 		read.request(&request)
@@ -356,16 +350,13 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 		if names := held(slices.Collect(maps.Values(read.owners))); names > layoutBudget+32*len(read.owners) {
 			t.Errorf("%d workers: the folded samples hold %d names in %d", workers, names, len(read.owners))
 		}
-		return outcome, read.sampleLimit()
+		return outcome
 	}
-	one, oneLimit := build(1)
+	one := build(1)
 	for _, workers := range []int{3, 8} {
-		if got, gotLimit := build(workers); gotLimit != oneLimit || !reflect.DeepEqual(got, one) {
-			t.Errorf("%d workers: limit %d, layouts differ from one range's, of limit %d", workers, gotLimit, oneLimit)
+		if got := build(workers); !reflect.DeepEqual(got, one) {
+			t.Errorf("%d workers: the layouts differ from one range's", workers)
 		}
-	}
-	if oneLimit > layoutLimit(101) {
-		t.Errorf("samples of %d names for 101 paths", oneLimit)
 	}
 }
 

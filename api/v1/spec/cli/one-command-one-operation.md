@@ -55,19 +55,6 @@ With an inventory in use, the read is `listEntries` of `PATH` with `limit: 1`, w
 | `--refresh` of `ls`, `du` and `summary` | Before the refresh, which is then of the path the read named. |
 | `untag`, and `edit` with removals alone | After the operation, where it answered a null `registration`, to name `PATH/` in the note's step when the read named it. |
 
-## The step that gives a path figures
-
-Where `find --group-by` notes paths that add no figure of their own, and where `show`'s Cost line says a path has none, the command prints the one step that gives the path figures, where one does ([*The step that measures a path*](commands/find.md#the-step-that-measures-a-path)).
-On a server that writes, it reads `getStorage` and `getInventory` for each Bucket the step is for, to know whether the Bucket is read live and what its inventory in use is.
-`find --group-by` also asks `queryPaths`, after its operation:
-
-- for the paths never refreshed, the first few such paths of each Bucket of its groups, and the `summary` of the paths at or under each, until one counts in `unobserved_count`, to name it in the step;
-- for the paths with no figures, the `summary` of every path of each Bucket of its groups on the `partition` rule, to know whether none of its stored figures are counted, and, for such a Bucket, one path it matches registered after the listing of the inventory in use ended and never refreshed, or refreshed after it, which a count may leave with no figure.
-
-`show` asks `queryPaths` too, after `getUsage`, where its Cost line has no figure for the path: for a path registered after the inventory, the `summary` of every path of the Bucket, to know whether none of its stored figures are counted; where its stored figures are not counted, one path at or under it of the kind `find` asks for, which a count may leave with no figure.
-
-These reads read the record alone, never a listing, and a read-only server gets none of them.
-
 ## Pages
 
 With `--all`, a command whose `--all` sends `every page, by

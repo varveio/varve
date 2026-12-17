@@ -362,7 +362,7 @@ export function LocationPage({ location, now, search }: {
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}
           listing={showsInventory && run ? { controls: INVENTORY_DETAILS_ID, expanded: inventoryDetails, onToggle: () => setInventoryDetails((shown) => !shown) } : undefined}
           cost={sameReading && !unlisted ? headerCost(location.resource.slug, usage.data) : undefined}
-          costNote={unlisted && usage.data && <UnlistedCostNote path={location.relativePath} reason={unlisted} storage={storage.data ?? location.resource} usage={usage.data} />}
+          costNote={unlisted && usage.data && <UnlistedCostNote reason={unlisted} usage={usage.data} />}
           end={showsInventory && count.data ? <><span className="header-figure">{count.data.toLocaleString()}</span> registered {count.data === 1 ? "path" : "paths"}</> : undefined}
           relativePath={location.relativePath}
           resource={location.resource}

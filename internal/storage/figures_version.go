@@ -6,7 +6,6 @@ package storage
 import (
 	"context"
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -95,19 +94,9 @@ func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versio
 	if err != nil || source == nil {
 		return nil, err
 	}
-	request := usage.FiguresRequest{
-		Workers:   runtime.GOMAXPROCS(0),
-		Truncated: source.Coverage != InventoryCoverageFull,
-		Reference: listingFinishedAt(&source.Handle),
-	}
-	if source.Bucket != nil {
-		cost, err := bucketStorageCost(*source.Bucket)
-		if err != nil {
-			return nil, nil
-		}
-		if cost != nil {
-			request.ClassMinimums = cost.prices.ClassMinimums()
-		}
+	request, err := figuresRequest(source)
+	if err != nil {
+		return nil, nil
 	}
 	old := request
 	for _, path := range source.Paths {

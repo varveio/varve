@@ -61,10 +61,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		return figures, nil
 	}
 	manifest := stamp.HandleManifestSha256.String
-	figures.Complete = stamp.InventoryManifestSha256.Valid && stamp.InventoryManifestSha256.String == manifest &&
-		stamp.FiguresManifestSha256.Valid && stamp.FiguresManifestSha256.String == manifest &&
-		stamp.FiguresRegistrationGeneration.Valid &&
-		stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
+	figures.Complete = figuresComplete(stamp)
 
 	var above []string
 	ancestors := storage.AncestorsFor(extid.Bucket, path)
@@ -204,15 +201,10 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	if err != nil {
 		return storage.LevelFigures{}, classify(err)
 	}
-	manifest := stamp.HandleManifestSha256.String
-	complete := id.Type == extid.Bucket && stamp.InventoryID != nil && stamp.HandleManifestSha256.Valid &&
-		stamp.InventoryManifestSha256.String == manifest &&
-		stamp.FiguresManifestSha256.String == manifest &&
-		stamp.FiguresRegistrationGeneration.Valid &&
-		stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
-	if !complete {
+	if id.Type != extid.Bucket || !figuresComplete(stamp) {
 		return level, nil
 	}
+	manifest := stamp.HandleManifestSha256.String
 	inventory, err := optionalInventoryID(stamp.InventoryID)
 	if err != nil {
 		return storage.LevelFigures{}, err
@@ -270,10 +262,7 @@ func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path 
 	}
 	manifest := stamp.HandleManifestSha256.String
 	layouts.ManifestSHA256 = manifest
-	layouts.Complete = stamp.InventoryManifestSha256.Valid && stamp.InventoryManifestSha256.String == manifest &&
-		stamp.FiguresManifestSha256.Valid && stamp.FiguresManifestSha256.String == manifest &&
-		stamp.FiguresRegistrationGeneration.Valid &&
-		stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
+	layouts.Complete = figuresComplete(stamp)
 	summary, err := queries.GetPathLayouts(ctx, sqlcgen.GetPathLayoutsParams{
 		StoragePk:      storagePK,
 		Path:           path,

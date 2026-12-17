@@ -59,8 +59,8 @@ export const usageQuery = (storageID: string, path: string) => queryOptions({
   staleTime: 0,
 });
 
-/** NotSized is a path a request does not size: the most objects it sizes one by one, and whether the path itself holds more (`exact`) or a folder holding it does. */
-export type NotSized = { limit: number; exact: boolean };
+/** NotSized is a path a request does not size: the most objects it sizes one by one. */
+export type NotSized = { limit: number };
 
 /**
  * notSized says when `error` is the refusal of a path that is not sized: it holds more objects than
@@ -70,12 +70,12 @@ export type NotSized = { limit: number; exact: boolean };
 export function notSized(error: unknown): NotSized | undefined {
   if (!(error instanceof APIFailure) || error.code !== "USAGE_FILE_LIMIT" || error.body.details?.reason !== "not_registered") return undefined;
   const limit = error.body.details?.limit_files;
-  return typeof limit === "number" ? { limit, exact: error.body.details?.exact === true } : undefined;
+  return typeof limit === "number" ? { limit } : undefined;
 }
 
 /** notSizedText says a path is not sized and, where the server writes, how to size it. */
-export function notSizedText({ limit, exact }: NotSized, writes: boolean) {
-  const why = exact ? `more than ${limit.toLocaleString()} objects` : `in a folder of more than ${limit.toLocaleString()} objects`;
+export function notSizedText({ limit }: NotSized, writes: boolean) {
+  const why = `more than ${limit.toLocaleString()} objects`;
   return writes ? `Not sized: ${why}. Run an inventory count to size it.` : `Not sized: ${why}.`;
 }
 

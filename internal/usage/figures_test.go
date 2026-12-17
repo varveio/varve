@@ -328,8 +328,8 @@ func TestProfileListsAreExact(t *testing.T) {
 		}
 		profile := figures.Paths[""].Profile
 		children := profile.Children
-		if len(children.Top) != ListedChildren || children.Folders != int64(len(folders)) || children.Capped {
-			t.Errorf("%d ranges: %d folders listed of %d, capped %t", workers, len(children.Top), children.Folders, children.Capped)
+		if len(children.Top) != ListedChildren || children.Folders != int64(len(folders)) {
+			t.Errorf("%d ranges: %d folders listed of %d", workers, len(children.Top), children.Folders)
 		}
 		for index, child := range children.Top {
 			if child.Name != largest[index] || child.ProfileCount != profileCount(folders[largest[index]]) {
