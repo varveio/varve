@@ -3710,7 +3710,7 @@ export interface components {
             descriptors: components["schemas"]["Measure"];
             /** @description The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first. */
             descriptor_files: components["schemas"]["LayoutDescriptor"][];
-            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read, 32 of the 256 largest in a stored answer (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
+            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
             immediate_folders: components["schemas"]["LayoutFolder"][];
             /**
              * @description The folders directly under the path that the rows say
