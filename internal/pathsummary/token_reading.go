@@ -28,22 +28,33 @@ const idKind = 'k'
 // other scripts stay literal and bound tokens. A character is never
 // split.
 func tokenBytes(dst []bool, s string) []bool {
+	n := len(dst)
+	dst = slices.Grow(dst, len(s))[:n+len(s)]
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < utf8.RuneSelf {
-			dst = append(dst, digit(c) || letter(c))
+			dst[n+i] = asciiToken[c]
 			i++
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		in := r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsMark(r))
-		for range size {
-			dst = append(dst, in)
+		for k := range size {
+			dst[n+i+k] = in
 		}
 		i += size
 	}
 	return dst
 }
+
+// asciiToken reports whether each ASCII byte is in a token: a digit or a
+// letter.
+var asciiToken = func() (t [utf8.RuneSelf]bool) {
+	for c := range byte(utf8.RuneSelf) {
+		t[c] = digit(c) || letter(c)
+	}
+	return t
+}()
 
 // captureSpan is a capture of a name's scan: its bytes in the name, its
 // kind and value, and whether it crosses a byte outside a token.
@@ -62,12 +73,23 @@ func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == o
 // rules (project), keeping its buffers from one name to the next. A name
 // may be borrowed: each call first clears the strings that the buffers
 // hold of the name before, so that they do not keep its memory alive, as
-// tokenBuffer.scanTokens does. The zero value is ready to use.
+// tokenBuffer.scanTokens does. A part either call returns holds the
+// reader's buffers until its next call of the same method, and the last
+// shape it made, so that consecutive names of one shape share it: a
+// caller that keeps the values clones them. The zero value is ready to
+// use.
 type tokenReader struct {
 	inToken []bool
 	spans   []captureSpan
 	shape   []byte
 	values  []string
+	// readShape is the shape read last made.
+	readShape string
+
+	kinds     []byte
+	projected []string
+	// projectedShape is the shape project last made of kinds.
+	projectedShape string
 }
 
 // read is the id reading of s, a file name whose scan is p: each token of
@@ -164,7 +186,10 @@ func (r *tokenReader) read(s string, p part) part {
 	if !changed {
 		return p
 	}
-	return part{shape: string(b), values: slices.Clone(values)}
+	if string(b) != r.readShape {
+		r.readShape = string(b)
+	}
+	return part{shape: r.readShape, values: values}
 }
 
 // readable reports whether the id reading reads file name s: not a hidden
@@ -268,9 +293,9 @@ func (c *idCount) counter() bool {
 // becomes literal. It reports false where they disagree. The result's
 // shape has the rule's route where it reports true.
 func (r *tokenReader) project(t part, shape string) (part, bool) {
-	clear(r.values)
-	values := r.values[:0]
-	defer func() { r.values = values }()
+	clear(r.projected)
+	values := r.projected[:0]
+	defer func() { r.projected = values }()
 	// The result's shape is shape with the kinds of t's captures; kinds
 	// is a copy of shape once one of them differs.
 	var kinds []byte
@@ -298,7 +323,8 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 			}
 			if kind != shape[ri+1] {
 				if kinds == nil {
-					kinds = []byte(shape)
+					kinds = append(r.kinds[:0], shape...)
+					r.kinds = kinds
 				}
 				kinds[ri+1] = kind
 			}
@@ -314,9 +340,12 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 		return part{}, false
 	}
 	if kinds != nil {
-		shape = string(kinds)
+		if string(kinds) != r.projectedShape {
+			r.projectedShape = string(kinds)
+		}
+		shape = r.projectedShape
 	}
-	return part{shape: shape, values: slices.Clone(values)}, true
+	return part{shape: shape, values: values}, true
 }
 
 // readTokens is the reading of a file name s, scanned as p, that a rule
@@ -448,16 +477,22 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 	places := make([][]idCount, len(leaves))
 	families := map[string][]idCount{}
 	var reader tokenReader
+	// The family of the last shape read, which consecutive names share.
+	var last string
+	var f []idCount
 	for j, l := range leaves {
 		t := reader.read(l.name, l.scan)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
 			continue
 		}
-		route := routeShape(t.shape)
-		f := families[route]
-		if f == nil {
-			f = make([]idCount, len(t.values))
-			families[route] = f
+		t.values = slices.Clone(t.values)
+		if f == nil || t.shape != last {
+			route := routeShape(t.shape)
+			last, f = t.shape, families[route]
+			if f == nil {
+				f = make([]idCount, len(t.values))
+				families[route] = f
+			}
 		}
 		readings[j], places[j] = t, f
 		i := 0
