@@ -113,7 +113,3 @@ func goldenOf(t *testing.T) goldenRecord {
 	r.Estimate, r.Compute = json.RawMessage(encode(t, estimate)), json.RawMessage(encode(t, computed))
 	return r
 }
-
-// Whole keys and names that a prefix makes eligible split the slots evenly
-// when both are many, and either lends the other the slots it leaves
-// unused, whichever arrives first and however the files are merged.
