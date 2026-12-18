@@ -20,7 +20,7 @@ waitfor tcp 127.0.0.1:$S3
 varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
 varve register lake:reg/ --tag owner=dana
 varve inventory create lake
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 varve register lake:reg/mid/ --tag owner=dee
 varve refresh lake:reg/
 

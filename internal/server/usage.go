@@ -53,7 +53,7 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 	if live {
 		summary, err = ops.backend.Service.SummarizeLive(ctx, id, path, asked.query, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	} else {
-		err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, func(resolved string) (*extid.Payload, error) {
+		err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 			var err error
 			summary, err = ops.backend.Service.Summarize(ctx, id, resolved, asked.query)
 			return summary.InventoryID, err

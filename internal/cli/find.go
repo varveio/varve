@@ -42,13 +42,15 @@ type findFlags struct {
 	modifiedSince   string
 	modifiedUntil   string
 	includeVarve    bool
-	queryText       string
-	sort            string
-	reverse         bool
-	groupBy         []string
-	groupSort       string
-	groupLimit      string
-	paging          pageFlags
+	// includeAutomatic lists the automatic registrations too.
+	includeAutomatic bool
+	queryText        string
+	sort             string
+	reverse          bool
+	groupBy          []string
+	groupSort        string
+	groupLimit       string
+	paging           pageFlags
 }
 
 func (f *findFlags) add(command *cobra.Command, groups bool) {
@@ -67,6 +69,7 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	stringFlag(command, &f.modifiedSince, "modified-since", "", formTime, "Only paths with a file modified at or after TIME")
 	stringFlag(command, &f.modifiedUntil, "modified-before", "", formTime, "Only paths with no file modified at or after TIME")
 	command.Flags().BoolVar(&f.includeVarve, "include-varve", false, "Also the folders Varve registers for itself")
+	command.Flags().BoolVar(&f.includeAutomatic, "include-automatic", false, "Also the folders an inventory count registered automatically")
 	stringFlag(command, &f.queryText, "query", "q", "QUERY", "Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB")
 	stringFlag(command, &f.sort, "sort", "", "FIELD", "Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY")
 	command.Flags().BoolVar(&f.reverse, "reverse", false, "The other way round")
@@ -100,6 +103,9 @@ func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 	if f.includeVarve {
 		include := true
 		filter.IncludeVarve = &include
+	}
+	if f.includeAutomatic {
+		filter.IncludeAutomatic = new(true)
 	}
 
 	query := apiv1.PathQuery{Filter: &filter, Limit: f.paging.limitValue()}
@@ -415,6 +421,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		}
 
 		var groups map[string]apiv1.PathGroup
+		var omitted int64
 		var rows []pathRow
 		result, err := readEachPage(all, func(cursor *string) ([]byte, error) {
 			query.Cursor = cursor
@@ -422,7 +429,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if err != nil {
 				return nil, err
 			}
-			groups = answer.Groups
+			groups, omitted = answer.Groups, answer.OmittedAutomaticCount
 			return body, nil
 		}, func(items []apiv1.PathQueryItem, answered pageInfo) error {
 			pageRows := make([]pathRow, len(items))
@@ -445,15 +452,24 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if err := s.writeGroups(ctx, out, *query.GroupBy, groups); err != nil {
 				return err
 			}
-			return s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups)
+			if err := s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		if len(rows) == 0 && a.format != formatJSON && !stream.streaming {
 			if view.folder && a.format != formatTSV {
 				s.noteNoneUnder(ctx, *typed, s.target, "no registered paths at or under ")
+				a.noteOmittedAutomatic(command, omitted)
 				return nil
 			}
-			return writeNoRow(s, out, columns)
+			if err := writeNoRow(s, out, columns); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		list := figuresOfRows(rows, func(r pathRow) string { return r.storageID })
@@ -465,9 +481,22 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		list.note(a, command)
 		s.notePathRows(list, stream.columns, rows)
 		noteUntyped(a, command, rows, target)
+		a.noteOmittedAutomatic(command, omitted)
 
 		return nil
 	})
+}
+
+// noteOmittedAutomatic says how many automatic registrations the answer
+// left out, and how to list them.
+func (a *app) noteOmittedAutomatic(command *cobra.Command, omitted int64) {
+	switch omitted {
+	case 0:
+	case 1:
+		a.note(command, "1 automatic registration is hidden; --include-automatic lists it")
+	default:
+		a.note(command, FormatCount(omitted)+" automatic registrations are hidden; --include-automatic lists them")
+	}
 }
 
 func matchFields(match *apiv1.PathMatch) string {

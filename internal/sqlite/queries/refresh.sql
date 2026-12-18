@@ -30,7 +30,8 @@ SELECT
   path,
   observed_at,
   coverage,
-  registered_at
+  registered_at,
+  registration_method
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND (

@@ -150,6 +150,28 @@ func attributeCondition(f field, term *termNode) (node, error) {
 // state, cut at the same bounds as the member the term lowers to at the
 // top level.
 func (lw *lowering) factCondition(f field, term *termNode) (node, error) {
+	if term.kind == fieldRegistrationMethod {
+		methods, err := lw.registrationMethods(term)
+		if err != nil {
+			return nil, err
+		}
+		wanted := make([]any, len(methods))
+		for index, method := range methods {
+			wanted[index] = string(method)
+		}
+		return &oneOf{f, wanted}, nil
+	}
+	if term.kind == fieldAutomatic {
+		values, err := lw.automaticValues(term)
+		if err != nil {
+			return nil, err
+		}
+		wanted := make([]any, len(values))
+		for index, value := range values {
+			wanted[index] = value
+		}
+		return &oneOf{f, wanted}, nil
+	}
 	if term.kind == fieldRefresh {
 		states, err := refreshStates(term)
 		if err != nil {

@@ -144,7 +144,7 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	// A path without its final slash is decided first (readResolved).
 	var summary pathsummary.Summary
 	var record storage.InventoryRecord
-	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, func(resolved string) (*extid.Payload, error) {
+	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
 		if summary, record, err = ops.backend.Service.PathLayouts(ctx, id, path); err != nil {

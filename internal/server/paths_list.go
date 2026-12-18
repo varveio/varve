@@ -79,6 +79,7 @@ func pathList(id extid.StorageID, params apiv1.ListPathsParams) (storage.PathLis
 		return storage.PathList{}, listRequest{}, invalidPath(list.Ancestor)
 	}
 	list.Nearest = params.NearestDescendants != nil && *params.NearestDescendants
+	list.IncludeAutomatic = params.IncludeAutomatic != nil && *params.IncludeAutomatic
 	limit, err := storagePageLimit(params.Limit)
 	if err != nil {
 		return storage.PathList{}, listRequest{}, err
@@ -92,7 +93,8 @@ func pathList(id extid.StorageID, params apiv1.ListPathsParams) (storage.PathLis
 		Nearest    bool             `json:"nearest"`
 		Sort       storage.PathSort `json:"sort,omitempty"`
 		Descending bool             `json:"descending,omitempty"`
-	}{id.String(), list.Ancestor, list.Nearest, cursorPathSort(list.Sort), list.Descending})
+		Automatic  bool             `json:"include_automatic,omitempty"`
+	}{id.String(), list.Ancestor, list.Nearest, cursorPathSort(list.Sort), list.Descending, list.IncludeAutomatic})
 	cursor := listRequest{Operation: "listPaths", Filter: string(filter), Limit: limit}
 
 	if params.Cursor == nil {

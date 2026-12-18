@@ -8,11 +8,13 @@ export type Entry = components["schemas"]["Entry"];
 export type EntryPage = components["schemas"]["EntryPage"];
 
 /** EntryRequest is what `listEntries` asks besides the storage: the level, its source, order and page. */
-export type EntryRequest = Pick<NonNullable<operations["listEntries"]["parameters"]["query"]>, "path" | "source" | "sort" | "direction" | "limit" | "cursor">;
+export type EntryRequest = Pick<NonNullable<operations["listEntries"]["parameters"]["query"]>, "path" | "source" | "sort" | "direction" | "limit" | "cursor" | "include_automatic">;
 
 /**
  * listEntries reads one page of the entries directly inside a Filesystem folder or under a Bucket
- * prefix. The next page is the same request with the answer's `next_cursor` as its `cursor`.
+ * prefix. The next page is the same request with the answer's `next_cursor` as its `cursor`. With
+ * `include_automatic`, an entry that is an automatic registration has it as its `registration`,
+ * which a page marks as automatic; without it, the entry is a folder that is not registered.
  */
 export async function listEntries(storage: string, request: EntryRequest = {}, signal?: AbortSignal) {
   return get<EntryPage>(route`/storage/${storage}/entries`, request, signal);

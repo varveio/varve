@@ -146,10 +146,11 @@ func TestShowPrintsKeyWithAtSign(t *testing.T) {
 	if got.exit != 1 {
 		t.Errorf("show = %+v, want exit 1", got)
 	}
-	// The key is not registered, so show asks for its folder, then for the
-	// root that the refusal names.
-	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); !slices.Equal(sent, []string{"path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}) {
-		t.Errorf("sent queries %q, want the key exactly, its folder, then the root", sent)
+	// The key is not registered, so show asks whether it is an automatic
+	// registration, whether its folder is registered, and for the root
+	// that the refusal names.
+	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); !slices.Equal(sent, []string{"path=DEMO_TOKEN%40part", "include_automatic=true&path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}) {
+		t.Errorf("sent queries %q, want the key exactly, as an automatic registration, its folder, then the root", sent)
 	}
 }
 

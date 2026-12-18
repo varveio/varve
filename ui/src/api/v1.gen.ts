@@ -25,7 +25,7 @@ export interface paths {
         };
         /**
          * Get a registered path
-         * @description Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+         * @description Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any. An automatic registration is answered so too, unless `include_automatic` is true.
          *     A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
          */
         get: operations["getPath"];
@@ -34,7 +34,7 @@ export interface paths {
         /**
          * Remove a path's registration
          * @description Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
          *     The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          */
         delete: operations["unregisterPath"];
@@ -126,7 +126,8 @@ export interface paths {
          * @description Use this after moving data with another tool. Varve moves the
          *     registration and those below it to `to_path` in one transaction, keeping
          *     their relative paths and direct metadata. It refuses destinations with
-         *     existing registrations at or below them.
+         *     existing registrations at or below them, an automatic registration
+         *     aside, which it drops.
          *
          *     Varve checks path metadata on locally readable Filesystems and leaves
          *     the data in place. The new registrations have no observations and
@@ -161,7 +162,7 @@ export interface paths {
         };
         /**
          * List registered paths in one storage
-         * @description Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch.
+         * @description Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch. It leaves out the automatic registrations unless `include_automatic` is true, as if their folders were not registered: the first registered path on a branch is then the first manual one (*Automatic registrations* in spec/api/wire-rules.md).
          *     Varve sorts the entire selection before paging, by path bytes by default.
          */
         get: operations["listPaths"];
@@ -242,7 +243,7 @@ export interface paths {
         /**
          * Search and group registered paths
          * @description Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-         *     Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+         *     Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
          */
         post: operations["queryPaths"];
         delete?: never;
@@ -923,6 +924,12 @@ export interface paths {
          *     read, and nothing is stored when the inventory in use or the
          *     registered paths change while it is read.
          *
+         *     By default it also registers every folder above a registered path
+         *     (`register_parents`) and every folder of at least 1,000,000 objects
+         *     (`register_min_objects`), so that each has stored figures, and
+         *     unregisters the automatic registrations no rule keeps, in the same
+         *     write and the same one read of the listing.
+         *
          *     The read can take minutes for a large Bucket. Reading a remote
          *     listing can bill the account that hosts it.
          *
@@ -1172,6 +1179,7 @@ export interface components {
          *     | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
          *     | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
          *     | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
+         *     | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
@@ -1180,7 +1188,7 @@ export interface components {
          * @example PATH_NOT_REGISTERED
          * @enum {string}
          */
-        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "LAYOUTS_TIME_LIMIT" | "LAYOUTS_ROW_LIMIT" | "USAGE_FILE_LIMIT" | "SORT_ROW_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
+        ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "LAYOUTS_TIME_LIMIT" | "LAYOUTS_ROW_LIMIT" | "USAGE_FILE_LIMIT" | "SORT_ROW_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
          * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
@@ -1411,7 +1419,7 @@ export interface components {
             unmeasured_entries: number;
         };
         /**
-         * @description A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there. It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
+         * @description A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that a build of stored figures registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
          * @example {
          *       "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *       "path": "atlas",
@@ -1440,6 +1448,7 @@ export interface components {
          *         }
          *       },
          *       "attributes": {},
+         *       "registration_method": "manual",
          *       "observation": {
          *         "observed_at": "2026-11-25T16:48:41.192735911Z",
          *         "source": "live",
@@ -1469,9 +1478,9 @@ export interface components {
             storage_id: components["schemas"]["StorageID"];
             /** @description The path inside the storage; empty for the root. */
             path: string;
-            /** @description When the path was registered. */
+            /** @description When the path was registered; for one that went from an automatic registration to a manual one, when it did. */
             registered_at: components["schemas"]["Timestamp"];
-            /** @description When its description, tags or attributes last changed. A refresh does not move it. */
+            /** @description When its description, tags or attributes last changed, or it went from an automatic registration to a manual one. A refresh does not move it. */
             updated_at: components["schemas"]["Timestamp"];
             /** @description Free text about this path alone; null when there is none. */
             description: string | null;
@@ -1480,6 +1489,22 @@ export interface components {
             /** @description Every tag that applies to this path: its own, and for each other key the value of the nearest path above it in the same storage that sets the key, *above* as spec/api/wire-rules.md defines it. A value set here always wins. Nothing is inherited from a machine or a cloud account. */
             readonly effective_tags: components["schemas"]["EffectiveTags"];
             attributes: components["schemas"]["Attributes"];
+            /**
+             * @description How the path came to be registered: `manual`, by a request that
+             *     registered it or wrote a description, a tag or an attribute on
+             *     it; or automatically, by `buildFigures`, so that the folder has
+             *     stored figures, and a later build may unregister it:
+             *     `object_count`, a folder of a Bucket of at least `register_min_objects`
+             *     objects, or `parent`, a folder above a manual registration
+             *     (`register_parents`). A request that registers an automatic
+             *     registration, or writes a description, a tag or an attribute on
+             *     it, makes it `manual` for good. Later releases may add methods: a
+             *     client must accept one it does not know, as an automatic
+             *     registration.
+             *
+             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             */
+            readonly registration_method: string;
             /** @description What the last refresh found; null when the path was never refreshed. */
             readonly observation: (components["schemas"]["Observation"] | components["schemas"]["NullValue"]) | null;
         };
@@ -1697,6 +1722,7 @@ export interface components {
          *           }
          *         },
          *         "attributes": {},
+         *         "registration_method": "manual",
          *         "observation": null
          *       },
          *       "created": true,
@@ -1709,9 +1735,9 @@ export interface components {
          *     }
          */
         PathWriteResult: {
-            /** @description The path as it is stored after the call. Null only for a patch that removes things from a path that is not registered. */
+            /** @description The path as it is stored after the call. Null only for a patch that removes things from a path that is not registered, an automatic registration among them. */
             registration: (components["schemas"]["Path"] | components["schemas"]["NullValue"]) | null;
-            /** @description True when this call registered the path. */
+            /** @description True when this call registered the path, as it does a path that was an automatic registration (*Automatic registrations* in spec/api/wire-rules.md). */
             created: boolean;
             /** @description True when this call changed anything that is stored. */
             changed: boolean;
@@ -1942,7 +1968,7 @@ export interface components {
          */
         PathListSort: "path" | "registered" | "refreshed" | "size" | "file_size" | "on_disk" | "files" | "modified" | "kind" | "tags";
         /**
-         * @description Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
+         * @description Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine`, `include_varve` and `include_automatic` say where; `query` says which. All of it is answered from the record. Every filter leaves out the automatic registrations (`Path.registration_method`) unless `include_automatic` is true or its `query` reads `registration_method` or `automatic`; the answer counts those it leaves out (`PathQueryResult.omitted_automatic_count`).
          * @example {
          *       "storage_ids": [
          *         "fs_d6jc2s8fctc5g3p2m7g0"
@@ -1977,6 +2003,11 @@ export interface components {
              */
             include_varve?: boolean;
             /**
+             * @description Match the automatic registrations as well (`Path.registration_method`), which every query leaves out otherwise, unless its `query` reads `registration_method` or `automatic`. A query that leaves them out takes each as a folder that is not registered, and counts its objects as before it was registered (*Automatic registrations* in spec/api/wire-rules.md).
+             * @default false
+             */
+            include_automatic?: boolean;
+            /**
              * @description Conditions in Varve's search syntax, the text of the UI's search
              *     bar and of `varve find --query`:
              *     `env:prod @task.exit-code:137,143 -stage:tmp size:>10GiB`. It is
@@ -1989,7 +2020,10 @@ export interface components {
              *     - Fields: `KEY`, a tag's effective value, set or inherited;
              *       `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
              *       `path`, `size` (the shown size), `file_size`, `on_disk`,
-             *       `files`, `modified`, `registered`, `refreshed` and `refresh`.
+             *       `files`, `modified`, `registered`, `refreshed`, `refresh` and
+             *       `registration_method` (`manual`, `object_count`, `parent`) and
+             *       its shorthand `automatic` (`true`, any method but `manual`;
+             *       `false`, `manual`).
              *       A built-in word used as a tag key is quoted: `"size":large`.
              *     - Matches: `v`; `a,b`, any of them; `*`, any characters;
              *       `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both
@@ -2040,6 +2074,7 @@ export interface components {
          * @example {
          *       "items": [],
          *       "total": 2,
+         *       "omitted_automatic_count": 0,
          *       "next_cursor": null,
          *       "groups": {
          *         "retention": {
@@ -2107,6 +2142,11 @@ export interface components {
              * @description How many paths match, on every page together.
              */
             total: number;
+            /**
+             * Format: int64
+             * @description How many automatic registrations (`Path.registration_method`) the filter matches and leaves out, as every filter does unless its `include_automatic` is true or its `query` reads `registration_method` or `automatic`; 0 when it lists them. The same on every page. `total`, and the `path_count` of `groups` and `summary`, count none of them; the figures of `groups` and `summary` take each as a folder that is not registered and count its objects as before it was registered (*Automatic registrations* in spec/api/wire-rules.md).
+             */
+            omitted_automatic_count: number;
             next_cursor: string | null;
             /** @description One group for each key of `group_by`, also when no path matches; empty when no grouping was asked for. */
             groups?: {
@@ -2136,6 +2176,7 @@ export interface components {
          *         }
          *       },
          *       "attributes": {},
+         *       "registration_method": "manual",
          *       "observation": {
          *         "observed_at": "2026-11-24T03:10:00.000000000Z",
          *         "source": "inventory",
@@ -2306,7 +2347,7 @@ export interface components {
             value: string | null;
             /**
              * Format: int64
-             * @description The matching paths with this value. On `partition`, its figures also count the registered paths with it inside a matching path that the filter does not match.
+             * @description The matching paths with this value that the list shows. Its figures also count the automatic registrations with it that the list leaves out, and on `partition` the registered paths with it inside a matching path that the filter does not match.
              */
             path_count: number;
             /**
@@ -2344,7 +2385,7 @@ export interface components {
              * @description Paths with this value that have no space on disk to add, those of `size_unknown_count` and each path in a Bucket that adds its lengths (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md).
              */
             allocation_unknown_count: number;
-            /** @description What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0. */
+            /** @description What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0. */
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: int64
@@ -2473,7 +2514,7 @@ export interface components {
             storages: components["schemas"]["PathGroupStorage"][];
             /**
              * Format: int64
-             * @description The matching paths, `total`.
+             * @description The matching paths the list shows, `total`; its figures also count the automatic registrations it leaves out (`omitted_automatic_count`).
              */
             path_count: number;
             /** Format: int64 */
@@ -2490,7 +2531,7 @@ export interface components {
             size_unknown_count: number;
             /** Format: int64 */
             allocation_unknown_count: number;
-            /** @description Null only when no path that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md); `storages` gives the prices. */
+            /** @description Null only when no matching path has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md); `storages` gives the prices. */
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /** Format: int64 */
             cost_unknown_count: number;
@@ -2747,6 +2788,7 @@ export interface components {
          *       "items": [],
          *       "total": 0,
          *       "next_cursor": null,
+         *       "omitted_automatic_count": 0,
          *       "listing": {
          *         "source": "live",
          *         "inventory_id": null,
@@ -2767,6 +2809,11 @@ export interface components {
             total: number | null;
             /** @description A cursor continues with the source that issued it. */
             next_cursor: string | null;
+            /**
+             * Format: int64
+             * @description How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page leaves null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
+             */
+            omitted_automatic_count: number;
             listing: components["schemas"]["EntryListing"];
             /** @description Why the page may be incomplete, and what it shows without a length, as counts without names; empty when neither. Each code's `EntryWarning` says what its `count` counts. */
             warnings: components["schemas"]["EntryWarning"][];
@@ -5074,7 +5121,7 @@ export interface components {
                 storage_slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
                 /** @description The target's display address for a Filesystem without a slug, when it has a machine spelling. */
                 address?: string;
-                /** @description The registered path at the place or the nearest above it; null when there is none. */
+                /** @description The manual registration at the place or the nearest above it, an automatic registration being a folder that is not registered; null when there is none. */
                 nearest: {
                     target: components["schemas"]["StoragePath"];
                     /** @description The registration's display address for a Filesystem without a slug, when it has a machine spelling. */
@@ -5097,7 +5144,7 @@ export interface components {
                 bucket_count: number;
                 /**
                  * Format: int64
-                 * @description The registered paths the record holds, in every storage, as `queryPaths` counts them with no filter: the roots are among them, and Varve's own paths are not (`include_varve`).
+                 * @description The registered paths the record holds, in every storage, as `queryPaths` counts them with no filter: the roots are among them, and Varve's own paths and the automatic registrations are not (`include_varve`, `Path.registration_method`).
                  */
                 registered_path_count: number;
             };
@@ -5999,6 +6046,49 @@ export interface components {
             /** @description The digest the listing's manifest must have. Without it any manifest at the location is taken. */
             expected_manifest_digest?: components["schemas"]["ManifestDigest"];
         };
+        /**
+         * @description What a build registers on its own. Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+         * @example {
+         *       "register_min_objects": 1000000
+         *     }
+         */
+        BuildFiguresRequest: {
+            /**
+             * Format: int64
+             * @description Register every folder of the Bucket, a key prefix ending in `/`,
+             *     that holds at least this many objects, so that each has stored
+             *     figures, and unregister the automatic registrations that hold
+             *     fewer than half as many (`Path.registration_method`). Absent, it
+             *     is 1,000,000, the most files a summary reads one by one: every
+             *     folder too large for it to read on request gets stored figures,
+             *     which answer a usage report however large it is
+             *     (`USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
+             *     registrations it made as they are.
+             *
+             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             * @default 1000000
+             */
+            register_min_objects?: number | null;
+            /**
+             * @description Register every folder above a manual registration of the Bucket,
+             *     each key prefix ending in `/` above its path, the root aside, and
+             *     unregister those it registered that are no longer above one. Each
+             *     folder on the way down to a registered path then has stored
+             *     figures, which answer a usage report of it however many files it
+             *     holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
+             *     False leaves the registrations it made as they are.
+             *
+             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             * @default true
+             */
+            register_parents?: boolean;
+            /**
+             * Format: int64
+             * @description With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the build may leave the Bucket with; past it the build stores nothing and answers `REGISTRATION_LIMIT`.
+             * @default 10000
+             */
+            register_limit?: number;
+        };
         /** @description What `buildFigures` counted from a Bucket's inventory in use and stored. */
         FiguresBuild: {
             /** @description The Bucket's ID. */
@@ -6011,6 +6101,11 @@ export interface components {
              * @description The registered paths given stored figures, the root included.
              */
             path_count: number;
+            /**
+             * Format: int64
+             * @description Of `path_count`, the automatic registrations (`Path.registration_method`); the rest are the manual registrations and the root, as `getRecord`'s status counts registered paths.
+             */
+            automatic_path_count: number;
             /**
              * Format: int64
              * @description Every object of the listing.
@@ -6033,11 +6128,45 @@ export interface components {
              * @description The paths whose stored figures have a list of extensions cut at its limit. Such a list names fewer than it could, and something left in its rest may be larger than something it names. Every figure it gives beside a name is whole.
              */
             capped_path_count: number;
+            /** @description What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null. */
+            automatic: (components["schemas"]["AutomaticRegistrations"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: double
              * @description How long the count and the write took, in seconds.
              */
             elapsed_seconds: number;
+        };
+        /** @description What a build with `register_min_objects` or `register_parents` registered and unregistered on its own. */
+        AutomaticRegistrations: {
+            /**
+             * Format: int64
+             * @description The `register_min_objects` of the request; null when it has none.
+             */
+            register_min_objects: number | null;
+            /** @description The `register_parents` of the request. */
+            register_parents: boolean;
+            /**
+             * Format: int64
+             * @description The folders it registered.
+             */
+            registered_count: number;
+            /**
+             * Format: int64
+             * @description The automatic registrations it unregistered.
+             */
+            removed_count: number;
+            /**
+             * Format: int64
+             * @description The automatic registrations it kept.
+             */
+            kept_count: number;
+            /**
+             * Format: int64
+             * @description The folders of at least `register_min_objects` objects it left unregistered because no path can name their key prefix: it is not UTF-8, or holds a NUL byte.
+             */
+            invalid_name_count: number;
+            /** @description True when the listing's coverage is truncated and `register_min_objects` was given: a lower bound shows no folder smaller than it was, nor gone, so the rule by object count registered and unregistered nothing. */
+            truncated: boolean;
         };
         /**
          * @description How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does, and which of them a refresh of a root takes.
@@ -6131,6 +6260,7 @@ export interface components {
          *           }
          *         },
          *         "attributes": {},
+         *         "registration_method": "manual",
          *         "observation": {
          *           "observed_at": "2026-11-26T09:02:31.550012873Z",
          *           "source": "live",
@@ -6423,6 +6553,21 @@ export interface components {
          */
         IncludeVarveParam: boolean;
         /**
+         * @description Match the automatic registrations as well, as `PathFilter.include_automatic` does.
+         * @example false
+         */
+        IncludeAutomaticParam: boolean;
+        /**
+         * @description List the automatic registrations too, each as the registered path it is. Without it they are left out before `nearest_descendants` chooses, so that it goes on below one to the paths under it.
+         * @example false
+         */
+        ListIncludeAutomaticParam: boolean;
+        /**
+         * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+         * @example false
+         */
+        ReadIncludeAutomaticParam: boolean;
+        /**
          * @description A tag key.
          * @example retention
          */
@@ -6582,6 +6727,11 @@ export interface operations {
                 path: components["parameters"]["PathParam"];
                 /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
                 exact?: components["parameters"]["ExactParam"];
+                /**
+                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+                 * @example false
+                 */
+                include_automatic?: components["parameters"]["ReadIncludeAutomaticParam"];
             };
             header?: never;
             path: {
@@ -6785,6 +6935,11 @@ export interface operations {
                  * @example false
                  */
                 nearest_descendants?: components["parameters"]["NearestDescendantsParam"];
+                /**
+                 * @description List the automatic registrations too, each as the registered path it is. Without it they are left out before `nearest_descendants` chooses, so that it goes on below one to the paths under it.
+                 * @example false
+                 */
+                include_automatic?: components["parameters"]["ListIncludeAutomaticParam"];
                 /** @description What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself. */
                 sort?: components["parameters"]["PathSortParam"];
                 /** @description The order of `sort`. */
@@ -6930,6 +7085,11 @@ export interface operations {
                  * @example false
                  */
                 include_varve?: components["parameters"]["IncludeVarveParam"];
+                /**
+                 * @description Match the automatic registrations as well, as `PathFilter.include_automatic` does.
+                 * @example false
+                 */
+                include_automatic?: components["parameters"]["IncludeAutomaticParam"];
                 /**
                  * @description `PathFilter.query`.
                  * @example project:atlas -owner:*
@@ -7317,6 +7477,11 @@ export interface operations {
                  * @example eyJhZnRlciI6ImF0bGFzL3J1bnMvNDIifQ
                  */
                 cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+                 * @example false
+                 */
+                include_automatic?: components["parameters"]["ReadIncludeAutomaticParam"];
             };
             header?: never;
             path: {
@@ -8239,7 +8404,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BuildFiguresRequest"];
+            };
+        };
         responses: {
             /** @description What was counted and stored. */
             200: {

@@ -182,9 +182,10 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	if details.text("reason") == "not_registered" {
 		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
-			// A registration stores its figures where it can read them
-			// exactly, and leaves them to a count otherwise.
-			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}, {"if it is still not sized", count}}
+			// A count registers every folder this large, but not from
+			// a truncated inventory or above its own minimum:
+			// registering the path always sizes it.
+			text.steps = []step{{"to size it", count}, {"if it is still not sized", commandLine(programName+" register", s.pathTarget(ctx, details))}}
 		}
 		return text
 	}
@@ -771,6 +772,8 @@ var memberFlags = map[string]string{
 	"settings.path":            "path",
 	"inventory_id":             "inventory",
 	"provider_account_id":      "account-id",
+	"register_limit":           "register-limit",
+	"register_min_objects":     "register-min-objects",
 	"slug":                     "slug",
 }
 

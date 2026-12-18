@@ -275,7 +275,7 @@ func assertInventoryCost(t *testing.T, cost *apiv1.EstimatedStorageCost, amount 
 // inventory count does after paths were registered.
 func countPricedFigures(t *testing.T, client *apiv1.ClientWithResponses, slug string) {
 	t.Helper()
-	got, err := client.BuildFiguresWithResponse(t.Context(), slug)
+	got, err := client.BuildFiguresWithResponse(t.Context(), slug, apiv1.BuildFiguresRequest{})
 	if err != nil || got.JSON200 == nil {
 		t.Fatalf("inventory count: %v %v", got, err)
 	}
@@ -347,7 +347,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	if _, err := store.AttachInventoryHandle(ctx, bucket, handle, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := record.backend.Service.BuildFigures(ctx, bucket); err != nil {
+	if _, err := record.backend.Service.BuildFigures(ctx, bucket, storage.FiguresOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	client, err := apiclient.Local(NewAPIHandler(record.backend))

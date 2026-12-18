@@ -189,6 +189,13 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 	// The tags set on a path that the filter reads are read for the paths
 	// inside a match too (insideRule).
 	loadFilter := loadedTagKeys(request, slices.Concat(request.GroupKeys, slices.Collect(maps.Keys(request.Filter.DirectTags)))...)
+	// Where the list leaves automatic registrations out, the figures take
+	// each as a folder that is not registered: its objects count where the
+	// manual registration above it counts them, inside a match
+	// (insideRule.deferred), and nowhere where none above is in the
+	// query's place, as before it was registered.
+	unlist := candidateFilter.LeaveOutAutomatic
+	candidateFilter.LeaveOutAutomatic = false
 
 	if len(request.GroupUnfilteredKeys) > 0 {
 		result.GroupOnly = make(map[int]string)
@@ -201,7 +208,13 @@ func selectGroupMembers(ctx context.Context, tx *sql.Tx, resources []selectedSto
 			return err
 		}
 		rule := newInsideRule(resource, tags, groupTags, request)
+		rule.unlisted = unlist
 		rules[resource.ID] = rule
+		if resource.ID.Type == extid.Bucket {
+			if err := rule.readAutomatic(ctx, sqlcgen.New(tx)); err != nil {
+				return err
+			}
+		}
 		rows, err := queryGroupCandidates(ctx, tx, resource, candidateFilter, nil)
 		if err != nil {
 			return err
@@ -326,10 +339,17 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 				continue
 			}
 		}
+		_, automatic := rule.automatic[candidate.Path]
+		if automatic && rule.unlisted {
+			continue
+		}
+		deferred := rule.deferred(candidate.Path, row, only)
 		if only != "" {
 			result.GroupOnly[len(result.GroupMembers)] = only
 		}
-		rule.members[candidate.Path] = insideMember{only: only, row: row}
+		if !deferred {
+			rule.members[candidate.Path] = insideMember{only: only, row: row}
+		}
 
 		values := make([]*string, len(keys))
 		for index, key := range keys {
@@ -343,6 +363,8 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 			RegisteredAt: candidate.RegisteredAt,
 			Observation:  candidate.Observation,
 			Values:       values,
+			Deferred:     deferred,
+			Automatic:    automatic,
 		})
 	}
 
@@ -428,6 +450,9 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 		keyed[key] = map[extid.StorageID][]string{}
 	}
 	for index, member := range members {
+		if member.Deferred {
+			continue
+		}
 		only, isOnly := groupOnly[index]
 		if !isOnly {
 			matches[member.StorageID] = append(matches[member.StorageID], member.Path)
@@ -563,7 +588,8 @@ func readPaths(sets map[string][]string, inside map[string][]string) []string {
 // figures are the same in every set: a set counts each object inside its
 // members once, and no other. A path with no object has own figures of
 // 0, listed where a registered path below it has an object
-// (storage.GroupOwn.Listed).
+// (storage.GroupOwn.Listed). An automatic registration's own figures
+// are thus those of the member it is inside, as before it was made.
 func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord, sets map[string][]string, rule *insideRule) (owned map[string]*storage.GroupOwn, inside map[string][]string, holders map[string]string, err error) {
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
@@ -654,6 +680,7 @@ func addInside(ctx context.Context, tx *sql.Tx, result *storage.PathQueryResult,
 		return err
 	}
 	for _, path := range slices.Sorted(maps.Keys(inside)) {
+		_, automatic := rule.automatic[path]
 		member := storage.GroupMember{
 			StorageID:    id,
 			Path:         path,
@@ -663,6 +690,8 @@ func addInside(ctx context.Context, tx *sql.Tx, result *storage.PathQueryResult,
 			Unlisted:     true,
 			Inside:       true,
 			InsideOf:     inside[path],
+			Automatic:    automatic,
+			AsFolder:     automatic && rule.unlisted,
 		}
 		if len(rule.attributes) > 0 {
 			member.Attributes = make([]any, len(rule.attributes))

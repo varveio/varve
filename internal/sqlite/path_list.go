@@ -70,6 +70,11 @@ func orderedPaths(ctx context.Context, tx *sql.Tx, storagePK int64, list storage
 		if err != nil {
 			return nil, err
 		}
+		if !list.IncludeAutomatic {
+			if paths, err = withoutAutomatic(ctx, sqlcgen.New(tx), storagePK, paths); err != nil {
+				return nil, err
+			}
+		}
 		paths = list.Selected(paths)
 		switch list.Sort {
 		case storage.PathSortTags:
@@ -150,6 +155,9 @@ func pathsByScalar(ctx context.Context, tx *sql.Tx, storagePK int64, list storag
 	args := []any{storagePK}
 	if selected == nil {
 		appendAncestorCondition(&statement, &args, list.Storage.Type, list.Ancestor)
+		if !list.IncludeAutomatic {
+			statement.WriteString("\n  AND registration_method = 'manual'")
+		}
 	} else {
 		statement.WriteString("\n  AND path IN (SELECT value FROM json_each(?))")
 		args = append(args, jsonArgument(selected))
@@ -182,6 +190,20 @@ func pathsByScalar(ctx context.Context, tx *sql.Tx, storagePK int64, list storag
 		positions = append(positions, position)
 	}
 	return positions, classify(rows.Err())
+}
+
+// withoutAutomatic is paths, in their order, without the automatic
+// registrations of the storage.
+func withoutAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, paths []string) ([]string, error) {
+	rows, err := queries.ListAutomaticPaths(ctx, storagePK)
+	if err != nil || len(rows) == 0 {
+		return paths, classify(err)
+	}
+	automatic := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		automatic[row.Path] = true
+	}
+	return slices.DeleteFunc(paths, func(path string) bool { return automatic[path] }), nil
 }
 
 // pathsAtOrUnder reads the paths of one storage at or under ancestor in

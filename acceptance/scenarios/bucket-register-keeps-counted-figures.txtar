@@ -21,7 +21,7 @@ varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint
 varve register lake:reg/ --tag owner=dana
 varve inventory create lake
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 # Each value of owner, with its files and bytes: the root's own file has
 # no owner.

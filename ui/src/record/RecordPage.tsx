@@ -30,7 +30,7 @@ import { usePrefetchKeys } from "./useKeys";
 import { ColumnsMenu } from "./ColumnsMenu";
 import { columnsValue, parseColumns } from "./fields";
 import { QueryBar, type QueryBarHandle, queryFault } from "./QueryBar";
-import { fieldValues, queryWords, syntaxHint, tagField, tokenizeQuery, withFieldValues } from "./query";
+import { fieldValues, queryWords, readsAutomatic, syntaxHint, tagField, tokenizeQuery, withFieldValues } from "./query";
 import { AllRow, downloadText, rowsCSV } from "./totals";
 import { groupedView, grouping, groupTableQuery, measureToken, withGrouping } from "./group";
 import { GroupByMenu, MeasureSelect } from "./GroupControls";
@@ -57,7 +57,7 @@ function recordQuerySort({ field, dir }: Sort, onDisk: boolean): RecordQuerySort
 }
 
 /** SizeStream is one kind of storage's rows read so far. */
-type SizeStream = { items: PathQueryResult["items"]; cursor: string | null; total: number };
+type SizeStream = { items: PathQueryResult["items"]; cursor: string | null; total: number; omitted: number };
 type MixedSizeCursor = { filesystem: SizeStream; bucket: SizeStream };
 type RecordCursor = string | MixedSizeCursor;
 type RecordPageResult = Omit<PathQueryResult, "next_cursor"> & { next_cursor: RecordCursor | null };
@@ -68,7 +68,7 @@ async function readMixedSizes(filters: RecordFilters, storageIDs: string[], dir:
     const page = await recordPage({ ...filters, storageIDs: storageIDs.filter((id) => resourceKind(id) === kind) },
       { field: kind === "filesystem" ? "on_disk" : "file_size", dir }, signal, next);
     if (next && next === page.next_cursor) throw new Error("record cursor did not advance");
-    return { items: page.items, cursor: page.next_cursor, total: page.total };
+    return { items: page.items, cursor: page.next_cursor, total: page.total, omitted: page.omitted_automatic_count };
   };
   let [filesystem, bucket] = cursor ? [cursor.filesystem, cursor.bucket] : await Promise.all([read("filesystem"), read("bucket")]);
   let fsIndex = 0;
@@ -105,7 +105,7 @@ async function readMixedSizes(filters: RecordFilters, storageIDs: string[], dir:
     bucket: { ...bucket, items: bucket.items.slice(bkIndex) },
   };
   const more = next.filesystem.cursor || next.bucket.cursor || next.filesystem.items.length || next.bucket.items.length;
-  return { items, total: filesystem.total + bucket.total, next_cursor: more ? next : null, groups: {} };
+  return { items, total: filesystem.total + bucket.total, omitted_automatic_count: filesystem.omitted + bucket.omitted, next_cursor: more ? next : null, groups: {} };
 }
 
 /** RecordMachineChoice is one choice of the Machine filter and what it narrows the list to. */
@@ -327,9 +327,12 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     query: query || undefined,
     // The list asks only for the attributes its columns show.
     itemAttributes: attributeKeys,
-  }), [attributeKeys, machineID, scope?.path, query, storageIDs]);
-  // The rows of tag values are chosen from the whole population here, not the filtered one.
-  const scopeFilters = useMemo<RecordFilters>(() => ({ machineID, pathPrefix: scope?.path, storageIDs }), [machineID, scope?.path, storageIDs]);
+    automatic: search.auto === "1",
+  }), [attributeKeys, machineID, scope?.path, query, search.auto, storageIDs]);
+  // The rows of tag values are chosen from the whole population here, not the filtered one: with
+  // the automatic registrations where the list shows them, so that what matches is never more.
+  const automaticListed = search.auto === "1" || Boolean(query && readsAutomatic(query));
+  const scopeFilters = useMemo<RecordFilters>(() => ({ machineID, pathPrefix: scope?.path, storageIDs, automatic: automaticListed }), [automaticListed, machineID, scope?.path, storageIDs]);
   // A grouped table reads its own total, the summary of its paths, and no list or rows of values.
   // On a storage's pages its featured keys lead every list of keys.
   const storageDisplay = useStorageDisplay(scope?.storageID);
@@ -341,6 +344,11 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const nestBlocked = nestBlock(search);
   const nested = Boolean(scope && search.nest && !nestBlocked);
   const nestedList = useNestedList(scope?.storageID ?? "", scope?.path ?? "", nested);
+  // Nested follows the list's setting: its count is of what it shows, and it says what it leaves out.
+  const showAutomatic = search.auto === "1";
+  const nestedScope = { ...scopeFilters, automatic: showAutomatic };
+  const nestedCount = useQuery({ ...scopeCountQuery(nestedScope), enabled: machineReady && nested });
+  const nestedOmitted = useQuery({ ...scopeCountQuery(nestedScope), select: (counts) => counts.omitted, enabled: machineReady && nested && !showAutomatic });
   const links = useLinkResolver();
   const listStorages = storageIDs ?? machineChoice?.storageIDs ?? storageItems.map((item) => item.id);
   const hasFilesystems = listStorages.some((id) => resourceKind(id) === "filesystem");
@@ -375,7 +383,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const listRead = record.isSuccess || loadMoreError;
   const list = { error: loadMoreError ? null : record.error, isPending: record.isPending, isPlaceholderData: record.isPlaceholderData, isSuccess: listRead };
   // What the page counts: the table's paths when grouped, the location's when nested, else the list's.
-  const counted = group ? grouped : nested ? scopeCount : list;
+  const counted = group ? grouped : nested ? nestedCount : list;
 
   // The toolbar's key pickers open on keys already read, asked once the page has its figures.
   usePrefetchKeys(scopeFilters, machineReady && counted.isSuccess);
@@ -396,7 +404,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const rows = recordRows(rawRows);
   const promoted = useHeldColumns(promotedTags(rows), nested ? `${scope?.storageID}\u0000${scope?.path}` : undefined);
   const columns = rowColumns(display, showsLocation, promoted, hasFilesystems, fields);
-  const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (scopeCount.data ?? 0) : (record.data?.pages.at(-1)?.total ?? 0);
+  const total = group ? (grouped.data?.summary?.path_count ?? 0) : nested ? (nestedCount.data ?? 0) : (record.data?.pages.at(-1)?.total ?? 0);
   // A placeholder page's cursor belongs to the previous search and would be rejected; the list's
   // read kept while nested is not shown.
   const hasNextPage = !nested && !record.isPlaceholderData && record.hasNextPage;
@@ -471,13 +479,17 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   const listed = kept ? recordRows(kept.pages.flatMap((page) => page.items.map(rowFields))) : rows;
   const listedTotal = kept ? kept.pages.at(-1)?.total ?? 0 : total;
 
-  if (emptyRecord) return <EmptyRecordGuidance canAdd={canWrite} />;
-  if (scope && counted.isSuccess && total === 0 && !hasAnyFilters) {
+  // The server leaves the automatic registrations out of every list unless asked; a line above the
+  // list counts them, with the control that lists them too, and the one that leaves them out again.
+  const omittedAutomatic = (group ? grouped.data?.omittedAutomatic : nested ? nestedOmitted.data : record.data?.pages[0]?.omitted_automatic_count) ?? 0;
+
+  if (emptyRecord && !omittedAutomatic) return <EmptyRecordGuidance canAdd={canWrite} />;
+  if (scope && counted.isSuccess && total === 0 && !hasAnyFilters && !omittedAutomatic && search.auto !== "1") {
     return <NothingRegisteredInside action={{ href: `${scope.base}?view=files`, label: "Open Files" }} />;
   }
 
   const rowByKey = new Map(rows.map((row) => [rowKey(row), row]));
-  const pathRow = (row: RecordRow, visiblePath: string, nest?: ComponentProps<typeof PathListRow>["nest"]) => <PathListRow columns={columns} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory } : undefined} key={rowKey(row)} nest={nest} onOpen={(event) => inspector.open(row, event)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={visiblePath} />;
+  const pathRow = (row: RecordRow, visiblePath: string, nest?: ComponentProps<typeof PathListRow>["nest"], structure = false) => <PathListRow columns={columns} structure={structure} links={links} compact={compact} detailsRef={inspector.detailsRef(row)} display={display} linkSearch={scope ? { inventory: search.inventory } : undefined} key={rowKey(row)} nest={nest} onOpen={(event) => inspector.open(row, event)} onTag={addTag} row={row} selected={inspector.isSelected(row)} terms={terms} visiblePath={visiblePath} />;
 
   // A click on the refusal selects the part at fault in the bar.
   const queryProblem = fault && <p className="query-problem" id={queryProblemID} onClick={() => queryBar.current?.select(fault.start, fault.end)} role="alert">{fault.message}</p>;
@@ -501,6 +513,9 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
     hasGroups: Boolean(grouped.data?.rows.values.length),
   });
   const groupedMessage = view === "unreadable" ? unreadable : view === "error" ? failed : view === "empty" ? empty : undefined;
+  const automaticLine = !fault && (search.auto === "1"
+    ? <p className="record-automatic">Showing the folders an inventory count registered automatically<span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, auto: undefined })} size="xs" variant="ghost">Hide them</Button></p>
+    : omittedAutomatic > 0 && <p className="record-automatic">{`${omittedAutomatic.toLocaleString()} automatic ${omittedAutomatic === 1 ? "registration" : "registrations"} hidden`}<span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, auto: "1" })} size="xs" variant="ghost">Show</Button></p>);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 
   // The strip counts the whole population here and, under a query, how many of it match.
@@ -539,6 +554,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
         searchField={(edit) => <QueryBar {...edit} describedBy={fault ? queryProblemID : undefined} fault={fault} onApply={(text, { replace }) => void navigate(withQuery(search, text), false, replace)} previousVisitAt={previousVisitAt} query={query} ref={queryBar} short={shortPlaceholder} />}
       />
     </div>
+    {automaticLine}
     {group ? groupedMessage ?? <GroupTable answer={grouped} basis={hasFilesystems && !hasBuckets ? "allocated" : "length"} group={group} loading={view === "loading"} hrefFor={(next) => recordHref(next, base)} search={search} />
       // The column headings stick under the toolbar while the list fits; a list wider than the page scrolls sideways instead.
       : <section aria-labelledby="registered-paths-heading" data-testid="record-grid" className="path-list-grid" data-scrolls={gridScrolls || undefined} ref={setGrid} style={pathListStyle(columns)}>
@@ -555,7 +571,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
                     if (item.kind !== "row") return <NestLine item={item} key={`${item.kind}:${item.path}`} location={scope?.path ?? ""} onMore={() => nestedList.loadMore(item.path)} onRetry={() => nestedList.retry(item.path)} />;
                     const row = rowByKey.get(rowKey(item.row))!;
                     // A nested row shows its path from its parent row's, the folders skipped between them dim.
-                    return <NestedRow item={item} key={rowKey(row)} location={scope?.path ?? ""} onToggle={(open) => nestedList.toggle(row.path, open)}>{(nest) => pathRow(row, pathInside(row.path, item.parent), nest)}</NestedRow>;
+                    return <NestedRow automatic={showAutomatic} item={item} key={rowKey(row)} location={scope?.path ?? ""} onToggle={(open) => nestedList.toggle(row.path, open)}>{(nest, structure) => pathRow(row, pathInside(row.path, item.parent), nest, structure)}</NestedRow>;
                   }) : listed.map((row) => pathRow(row, scope ? pathInside(row.path, scope.path) : row.path || row.rootName || row.storageName))}
                 </ul></>}
       </div>

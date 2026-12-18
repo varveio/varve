@@ -51,6 +51,11 @@ type PathResolution struct {
 	key                       string
 	keyRegistered, registered bool
 
+	// includeAutomatic takes an automatic registration as registered
+	// (RegistrationMethod.Automatic); otherwise it is a key prefix that is
+	// not registered.
+	includeAutomatic bool
+
 	// inventory is the inventory in use and its version that said what is
 	// at the key, empty where none was read (Consulted).
 	inventory inventoryVersion
@@ -98,12 +103,14 @@ const resolveAttempts = 3
 // The record is read first; the inventory only where the record does not
 // register path: a lookup of the key in the version in use, and a page of
 // one entry under path+"/" where that is not registered, after admit,
-// whose refusal is the resolution's error. An inventory that cannot say whether the key is there keeps path, and the resolution
+// whose refusal is the resolution's error. An automatic registration is a
+// key prefix that is not registered, unless includeAutomatic. An inventory
+// that cannot say whether the key is there keeps path, and the resolution
 // is not conclusive. One the server does not read, a read-only server's inventory
 // kept in an object store, decides nothing: its READ_ONLY refusal is the
 // resolution's error, as it is a read's of the inventory.
-func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path string, admit Admit) (_ PathResolution, err error) {
-	resolution := PathResolution{Path: path, Conclusive: true}
+func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool, admit Admit) (_ PathResolution, err error) {
+	resolution := PathResolution{Path: path, Conclusive: true, includeAutomatic: includeAutomatic}
 	if !bucketObjectPath(id, path) || validatePath(id, path) != nil {
 		return resolution, nil
 	}
@@ -196,7 +203,7 @@ func (s *Service) Holds(ctx context.Context, id extid.StorageID, resolution Path
 		return true, nil
 	}
 
-	now, err := s.ResolvePath(ctx, id, resolution.key, admit)
+	now, err := s.ResolvePath(ctx, id, resolution.key, resolution.includeAutomatic, admit)
 	if err != nil {
 		return false, err
 	}
@@ -207,10 +214,10 @@ func (s *Service) Holds(ctx context.Context, id extid.StorageID, resolution Path
 // key prefix, are registered.
 func (s *Service) readResolutionRecord(ctx context.Context, id extid.StorageID, resolution *PathResolution) error {
 	var err error
-	if resolution.keyRegistered, err = s.pathRegistered(ctx, id, resolution.key); err != nil || resolution.keyRegistered {
+	if resolution.keyRegistered, err = s.pathRegistered(ctx, id, resolution.key, resolution.includeAutomatic); err != nil || resolution.keyRegistered {
 		return err
 	}
-	resolution.registered, err = s.pathRegistered(ctx, id, resolution.key+"/")
+	resolution.registered, err = s.pathRegistered(ctx, id, resolution.key+"/", resolution.includeAutomatic)
 	return err
 }
 
@@ -221,14 +228,15 @@ func choosePath(path string, folder bool) string {
 	return path
 }
 
-// pathRegistered reports whether path is a registered path of id.
-func (s *Service) pathRegistered(ctx context.Context, id extid.StorageID, path string) (bool, error) {
-	_, err := s.repository.GetRegisteredPath(ctx, id.Owner(), path)
+// pathRegistered reports whether path is a registered path of id, an
+// automatic registration only with includeAutomatic.
+func (s *Service) pathRegistered(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool) (bool, error) {
+	record, err := s.repository.GetRegisteredPath(ctx, id.Owner(), path)
 	switch {
 	case errors.Is(err, ErrPathRecordNotFound):
 		return false, nil
 	case err != nil:
 		return false, mapStorageNotFound(id, err)
 	}
-	return true, nil
+	return includeAutomatic || !record.RegistrationMethod.Automatic(), nil
 }

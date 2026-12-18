@@ -78,7 +78,7 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 		}
 		items = append(items, entry)
 	}
-	if _, err := s.joinRegistrations(ctx, id, items); err != nil {
+	if _, err := s.joinRegistrations(ctx, id, items, request.IncludeAutomatic); err != nil {
 		return nil, nil, nil, 0, false, err
 	}
 	for index := range items {

@@ -149,6 +149,7 @@ type Path struct {
 	OwnLastModifiedAt        sql.NullString `db:"own_last_modified_at"`
 	OwnNewestFiles           sql.NullInt64  `db:"own_newest_files"`
 	OwnCoverage              sql.NullString `db:"own_coverage"`
+	RegistrationMethod       string         `db:"registration_method"`
 }
 
 type PathAttribute struct {

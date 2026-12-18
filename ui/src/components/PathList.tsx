@@ -4,7 +4,7 @@ import { LocationLink } from "./LocationLink";
 import { ArrowDown, ArrowUp, ArrowUpDown, PanelRight } from "lucide-react";
 import { type CSSProperties, Fragment, type MouseEvent, type ReactNode, type Ref, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Filesystem } from "../storage/machines";
-import type { PathRow } from "../explorer/legacyRows";
+import { registeredAutomatically, type PathRow } from "../explorer/legacyRows";
 import { resourceHref, type RecordSearch, type StorageAddress } from "../navigation";
 import { sizeLabel } from "../overview/cost";
 import { APPARENT_SIZE, apparentSizeFact, formatBytes, onDiskText, savedSizeBound, sizeFacts, sizeHeading, swathRunSuffix } from "../paths/metrics";
@@ -196,6 +196,9 @@ export function resourceKind(storageID: string) {
  */
 export type PathListRowData = PathRow & { location?: string[]; selectorRef: StorageAddress; storageName: string; storageRef: StorageAddress };
 
+/** AUTOMATIC_TITLE says what an automatic registration is, wherever one is marked. */
+export const AUTOMATIC_TITLE = "Not registered: an inventory count keeps figures for this folder. A description, tag or attribute registers it.";
+
 // A press on one of these is the control's own action, not a request for the row's details.
 /** ROW_CONTROLS are the elements inside a row that keep their own click instead of opening the row. */
 export const ROW_CONTROLS = "a, button, input, select, textarea, label, summary, [role='button']";
@@ -216,7 +219,7 @@ export function tagCountLabel(count: number) {
  * alone, the last part in bold. The DOM follows the visual order, so Tab walks path, copy,
  * Details, tags, then the cells.
  */
-export function PathListRow({ columns, compact = false, detailsRef, display, kindIcon = false, linkSearch = {}, links, nest, note, onOpen, onTag, row, selected, terms, visiblePath }: {
+export function PathListRow({ columns, compact = false, detailsRef, display, kindIcon = false, linkSearch = {}, links, nest, note, onOpen, onTag, row, selected, structure = false, terms, visiblePath }: {
   columns: RowColumns; compact?: boolean; detailsRef?: Ref<HTMLButtonElement>; display: ListDisplay; linkSearch?: RecordSearch;
   /** Leads the row with its folder or file icon, as Files' rows are; a list of registered paths has none. */
   kindIcon?: boolean;
@@ -230,7 +233,10 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
   nest?: { below?: ReactNode; depth: number; disclosure: ReactNode; title: string };
   /** Quiet text after the description, such as what lies in volumes inside the path. */
   note?: ReactNode;
-  onOpen?(event: MouseEvent): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean; terms: string[]; visiblePath: string;
+  onOpen?(event: MouseEvent): void; onTag(key: string, value: string): void; row: PathListRowData; selected?: boolean;
+  /** A folder a nested list shows only to hold the registered paths under it: an automatic registration it leaves out, shown as a plain folder. */
+  structure?: boolean;
+  terms: string[]; visiblePath: string;
 }) {
   const facts = measuredFacts(row);
   const diskNote = otherDiskNote(row.exclusions?.nested_mount ?? 0);
@@ -286,7 +292,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
     onOpen?.(event);
   }
 
-  return <li className="path-subgrid path-list-row" data-reveal aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
+  return <li className="path-subgrid path-list-row" data-structure={structure || undefined} data-reveal aria-level={nest && nest.depth + 1} data-depth={nest?.depth} style={nest && { "--nest-depth": nest.depth } as CSSProperties} data-inspectable={onOpen ? true : undefined} data-selected={selected || undefined} aria-label={row.registered_at ? undefined : `${row.description ?? (row.path || "/")}; registered_at is null`} onClick={onOpen ? openFromRow : undefined}>
     <div className="path-identity">
       <div className="path-name">{kindIcon && <PathKindIcon kind={row.kind} />}{nest?.disclosure}
         {/* The path and its marker share one line; the path is cut in its middle, never wrapped. */}
@@ -294,6 +300,9 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
           {locationLead.length > 0 && <LocationPrefix parts={locationLead} />}
           <LocationLink className="path-link" aria-label={pathName} href={href} title={`Open ${nest?.title ?? visiblePath}`}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
           <ObservationMarker kind={row.kind} />
+          {registeredAutomatically(row) && (structure
+            ? <span className="path-automatic" title="A folder that holds registered paths; an inventory count registered it automatically">folder</span>
+            : <span className="path-automatic" title={AUTOMATIC_TITLE}>automatic</span>)}
         </span>
         <CopySelector value={selector} />
         {nest?.below}

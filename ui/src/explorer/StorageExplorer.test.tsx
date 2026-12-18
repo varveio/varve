@@ -144,7 +144,7 @@ function about() {
 }
 
 it("reads the location's own path with getPath, its registered time from the contract", async () => {
-  const target = `/api/v1/storage/${pathRun42.storage_id}/path?path=atlas%2Fruns%2F42`;
+  const target = `/api/v1/storage/${pathRun42.storage_id}/path?path=atlas%2Fruns%2F42&include_automatic=true`;
   const fetcher = vi.fn(async (input: string) => Response.json(input === target ? pathRun42 : { items: [], total: 0, next_cursor: null }));
   vi.stubGlobal("fetch", fetcher);
 
@@ -1833,7 +1833,7 @@ it("reads a Bucket path with a dot segment by its literal key and removes unsupp
 
   renderExplorer({ writes: false, kind: "bucket", resource: { id: "bk_00000000000000000000", slug: "archive" }, relativePath: "a/../b/" });
 
-  await waitFor(() => expect(fetcher.mock.calls.map(([input]) => String(input))).toContain("/api/v1/storage/bk_00000000000000000000/path?path=a%2F..%2Fb%2F"));
+  await waitFor(() => expect(fetcher.mock.calls.map(([input]) => String(input))).toContain("/api/v1/storage/bk_00000000000000000000/path?path=a%2F..%2Fb%2F&include_automatic=true"));
   expect(screen.queryByText(/cannot safely address this bucket path/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
@@ -3467,9 +3467,9 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
         prefix("logs/"),
         { ...prefix("raw/"), path: null, display_name: "r\uFFFD/", raw_key: "cv8v" },
       ],
-      total: null, next_cursor: "next", listing, warnings: [{ code: "not_sized", count: 4 }],
+      total: null, next_cursor: "next", omitted_automatic_count: 0, listing, warnings: [{ code: "not_sized", count: 4 }],
     },
-    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, listing, warnings: [{ code: "not_sized", count: 1 }] },
+    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, omitted_automatic_count: 0, listing, warnings: [{ code: "not_sized", count: 1 }] },
   };
   const orders: (string | null)[] = [];
   const sized: string[] = [];

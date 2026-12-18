@@ -17,7 +17,7 @@ import (
 //
 //	prod/            kind=product, owner=dana, visibility=public  1 own
 //	prod/assets/     kind=asset                                   2 own
-//	prod/assets/big/                                              4 own
+//	prod/assets/big/ registered by object count                   4 own
 //	prod/lee/        owner=lee                                    3 own
 //	prod/private/    visibility=private                           2 own
 //	nested/          kind=product                                 1 own
@@ -43,11 +43,10 @@ func productLake(t *testing.T) bucketRecord {
 	add("nested/inner/", 1)
 	add("nested/inner/x/", 2)
 	add("plain/", 2)
-	record := newBucketRecord(t, objects)
+	record := largeLake(t, objects)
 	for _, registration := range []string{
 		`{"path": "prod/", "attributes": {"kind": "product"}, "tags": {"owner": "dana", "visibility": "public"}}`,
 		`{"path": "prod/assets/", "attributes": {"kind": "asset"}}`,
-		`{"path": "prod/assets/big/"}`,
 		`{"path": "prod/lee/", "tags": {"owner": "lee"}}`,
 		`{"path": "prod/private/", "tags": {"visibility": "private"}}`,
 		`{"path": "nested/", "attributes": {"kind": "product"}}`,
@@ -60,7 +59,10 @@ func productLake(t *testing.T) bucketRecord {
 			t.Fatalf("register %s = %d %v", body, status, answer)
 		}
 	}
-	record.count(t)
+	record.build(t, `{"register_min_objects": 4}`)
+	if methods, _ := record.methods(t); methods["prod/assets/big/"] != "object_count" {
+		t.Fatalf("registrations %v, want prod/assets/big/ by object count", methods)
+	}
 	return record
 }
 
@@ -102,11 +104,12 @@ func (record bucketRecord) filterTotals(t *testing.T, filter, key string) (float
 }
 
 // On stored figures a filter counts every object inside the paths it
-// matches, once: a registered path it does not match adds its objects to
-// the nearest one it does, unless one of the filter's tag conditions fails
-// on that path's tags, a value set on it or between them overriding the
-// matching path's. Attributes, direct tags written above it, and the other
-// conditions are the matching path's alone.
+// matches, once: a registered path it does not match, manual or
+// automatic, adds its objects to the nearest one it does, unless one of
+// the filter's tag conditions fails on that path's tags, a value set on
+// it or between them overriding the matching path's. Attributes, direct
+// tags written above it, and the other conditions are the matching
+// path's alone.
 func TestFilterCountsEverythingInsideAMatch(t *testing.T) {
 	record := productLake(t)
 	for _, check := range []struct {
@@ -206,7 +209,7 @@ func TestFilterInsideAMatchAddsNoZeroOfAnUnlistedPath(t *testing.T) {
 	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", `{"path": "prod/ghost/", "refresh": false}`); status != http.StatusCreated {
 		t.Fatalf("register prod/ghost/ = %d %v", status, answer)
 	}
-	record.count(t)
+	record.build(t, `{"register_min_objects": 4}`)
 
 	summary := at(record.queryAnswer(t, `{"include": ["summary"], "filter": {"query": "@kind:product"}}`), "summary").(map[string]any)
 	if summary["file_count"] != float64(16) || summary["unobserved_count"] != float64(1) || summary["size_unknown_count"] != float64(1) {

@@ -318,6 +318,19 @@ type GroupMember struct {
 	// group of any other it adds nothing.
 	Inside   bool
 	InsideOf []string
+	// Deferred is an automatic registration the list shows whose objects
+	// count where the manual registration above it counts them: it counts
+	// as a path and adds nothing, and is inside a match, as a member of
+	// its own, when that registration's objects count in one.
+	Deferred bool
+	// Automatic is an automatic registration: the count that made it read
+	// what the inventory holds there, so that the inventory is never
+	// silent on it (unlistedSinceInventory). AsFolder is one a query that
+	// leaves them out takes as a folder that is not registered: it adds
+	// the own figures it has, where they count, and counts in no count of
+	// paths (PathCounts).
+	Automatic bool
+	AsFolder  bool
 }
 
 // GroupSort is what a group's values are ordered by, largest first.
@@ -412,7 +425,7 @@ func GroupPaths(members []GroupMember, keyIndex int, order GroupSort, limit int)
 	index := indexMembers(members)
 	figures := make([]*subtreeFigure, len(members))
 	for at, member := range members {
-		if member.Own == nil {
+		if member.Own == nil && !member.Deferred {
 			figures[at] = figureOf(member.Observation)
 		}
 	}
@@ -441,6 +454,10 @@ func GroupPaths(members []GroupMember, keyIndex int, order GroupSort, limit int)
 			} else {
 				values[*value] = total
 			}
+		}
+		if member.Deferred {
+			total.PathCount++
+			continue
 		}
 		var figure *subtreeFigure
 		if adds[at] {
@@ -560,7 +577,7 @@ func holderAdds(index memberIndex, members []GroupMember, at int) bool {
 		return false
 	}
 	holder := members[other]
-	return holder.counts() && ownFigureOf(holder) == ownAdds
+	return holder.counts() && !holder.Deferred && ownFigureOf(holder) == ownAdds
 }
 
 // ownFigure is what a member's stored own figures give a group: they add,
@@ -690,6 +707,14 @@ func (total *PathGroupValue) add(member GroupMember, figure *subtreeFigure, abov
 	if !member.Unlisted {
 		total.PathCount++
 	}
+	if member.AsFolder {
+		own := member.Own
+		if own == nil || own.Uncounted || own.OutsideScope {
+			return nil
+		}
+		total.ObjectsAtMinimum += own.atMinimum
+		return total.addFigure(member, ownSubtree(own), own.Observed, own.cost)
+	}
 	switch ownFigureOf(member) {
 	case ownUncounted:
 		total.addUnknown()
@@ -814,10 +839,11 @@ func measuredAfterInventory(member GroupMember) bool {
 // all under registered paths below it, keeps its real 0, and so does a
 // path registered before the listing ended, of which it lists nothing. A
 // refresh of a path records what it holds, of a Bucket's folder into the
-// inventory in use.
+// inventory in use. An automatic registration is never one: the count
+// that made it read the inventory there.
 func unlistedSinceInventory(member GroupMember) bool {
 	own := member.Own
-	if own == nil || own.Observed == nil || member.Observation != nil {
+	if own == nil || own.Observed == nil || member.Observation != nil || member.Automatic {
 		return false
 	}
 

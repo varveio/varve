@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -64,9 +65,13 @@ func (s *Service) usageInput(id extid.StorageID, path string) (usage.Request, er
 	return input, nil
 }
 
-// usageRegistrations are the storage's registrations that a usage report
-// of path counts by: every one when all is set, and otherwise those whose
-// bytes begin with path, which hold every one at or under it.
+// usageRegistrations are the storage's manual registrations that a usage
+// report of path counts by: every one when all is set, and otherwise those
+// whose bytes begin with path, which hold every one at or under it. A
+// report counts by the manual registrations alone, whether it is answered
+// from stored figures (manualRegistrations) or by reading the listing: an
+// automatic registration's objects are those of the nearest chosen one
+// above it.
 func (s *Service) usageRegistrations(ctx context.Context, id extid.StorageID, path string, all bool) ([]Registration, error) {
 	prefix := path
 	if all {
@@ -76,8 +81,11 @@ func (s *Service) usageRegistrations(ctx context.Context, id extid.StorageID, pa
 	if errors.Is(err, ErrStorageNotFound) {
 		return nil, mapStorageNotFound(id, err)
 	}
+	if err != nil {
+		return nil, err
+	}
 
-	return registrations, err
+	return slices.DeleteFunc(registrations, func(registration Registration) bool { return registration.Automatic }), nil
 }
 
 // directoryPrefix is the key prefix of the entries under a Filesystem

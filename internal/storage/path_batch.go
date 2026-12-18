@@ -219,7 +219,7 @@ func (prepared preparedBatch) preview() []PathBatchOutcome {
 
 		path := item.write.Path
 		switch {
-		case item.state.Registration == nil:
+		case item.state.Registration == nil || item.state.Registration.RegistrationMethod.Automatic():
 			outcomes[index] = PathBatchOutcome{Status: PathBatchCreated, Write: PathWrite{Path: path, Created: true, Changed: true}}
 		case patchChanges(item.state, item.write):
 			outcomes[index] = PathBatchOutcome{Status: PathBatchUpdated, Write: PathWrite{Path: path, Changed: true}}
@@ -231,9 +231,9 @@ func (prepared preparedBatch) preview() []PathBatchOutcome {
 	return outcomes
 }
 
-// patchChanges reports whether writing the input to a registered path
-// would change anything stored, as the repository's write reports it:
-// a removal of a key the path has, a value it does not have, or a
+// patchChanges reports whether writing the input to a manual registration
+// would change anything stored, as the repository's write reports it: a
+// removal of a key the path has, a value it does not have, or a
 // description that differs. Removing a whole member leaves Varve's keys.
 func patchChanges(state MetadataState, write RegistrationWrite) bool {
 	input := write.Input

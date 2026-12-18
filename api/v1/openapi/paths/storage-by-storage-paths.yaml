@@ -8,12 +8,17 @@ get:
     Varve reads registrations from the record. Use `under_path` to select
     paths at or below a path. With `nearest_descendants`, Varve skips the
     starting path and returns the first registered path on each branch.
+    It leaves out the automatic registrations unless `include_automatic`
+    is true, as if their folders were not registered: the first
+    registered path on a branch is then the first manual one
+    (*Automatic registrations* in spec/api/wire-rules.md).
 
     Varve sorts the entire selection before paging, by path bytes by
     default.
   parameters:
     - $ref: '../components/parameters.yaml#/UnderPathParam'
     - $ref: '../components/parameters.yaml#/NearestDescendantsParam'
+    - $ref: '../components/parameters.yaml#/ListIncludeAutomaticParam'
     - $ref: '../components/parameters.yaml#/PathSortParam'
     - $ref: '../components/parameters.yaml#/PathDirectionParam'
     - $ref: '../components/parameters.yaml#/LimitParam'

@@ -25,6 +25,7 @@ PathRun42:
       git.commit: a1b2c3d
       seed: 7
       complete: true
+    registration_method: manual
     observation:
       observed_at: '2026-11-25T16:48:43.007311250Z'
       source: live
@@ -80,6 +81,7 @@ PathWriteResultRegistered:
           inherited_from: ''
       attributes:
         git.commit: a1b2c3d
+      registration_method: manual
       observation:
         observed_at: '2026-11-20T09:30:01.418220019Z'
         source: live
@@ -132,6 +134,7 @@ PathWriteResultRepeat:
           inherited_from: ''
       attributes:
         git.commit: a1b2c3d
+      registration_method: manual
       observation:
         observed_at: '2026-11-20T09:30:01.418220019Z'
         source: live
@@ -197,6 +200,7 @@ PathWriteResultEdited:
         git.commit: a1b2c3d
         seed: 7
         complete: true
+      registration_method: manual
       observation:
         observed_at: '2026-11-25T16:48:43.007311250Z'
         source: live
@@ -249,6 +253,7 @@ PathPageUnderAtlas:
             inherited: true
             inherited_from: ''
         attributes: {}
+        registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:41.192735911Z'
           source: live
@@ -293,6 +298,7 @@ PathPageUnderAtlas:
           git.commit: a1b2c3d
           seed: 7
           complete: true
+        registration_method: manual
         observation:
           observed_at: '2026-11-25T16:48:43.007311250Z'
           source: live

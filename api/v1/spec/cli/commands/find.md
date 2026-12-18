@@ -126,6 +126,14 @@ No row is exit 0, in every format.
 The human-readable note distinguishes an empty result from a command that printed nothing, as `paths` does for a folder with no registered path.
 In table and wide output, `search` with no row and `--group-by` with no value to print give the same note.
 
+## Report hidden automatic registrations
+
+Find, search and paths list no automatic registration unless --include-automatic is given or the query reads `registration_method` or `automatic`, whatever TARGET names ([`PathFilter`](../../api/schemas/PathFilter.md)).
+With `table` and `wide`, when the answer's `omitted_automatic_count` N is above 0, print one note on standard error, after every other note, rows or none, grouped or not:
+`note: N automatic registrations are hidden; --include-automatic lists them`.
+For one, print `note: 1 automatic registration is hidden; --include-automatic lists it`.
+With `tsv` and JSON, omit the note. The answer carries `omitted_automatic_count`.
+
 ## Match a measured size
 
 Compare a size bound with the figure the refresh measured, whatever the coverage (the `size` and `file_size` fields of [`PathFilter.query`](../../api/schemas/PathFilter.md#query)).

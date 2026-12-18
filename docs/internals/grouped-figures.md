@@ -24,9 +24,16 @@ of the nearest registered path above it that has them (`GroupInventory.Holders`)
 an unmatched registration counts when that registration is inside a matched path: the
 filter's tag conditions hold on its tags, read with the matched path's other facts
 (`insideRule`). It then joins the members as an unlisted member under its own values,
-in the sets it is inside. [insideRule](../../internal/sqlite/query_inside.go) A path
-is listed when it or a registered path below it owns an object, so an empty folder, or
-one whose files all belong to a deeper registration, keeps a measured zero.
+in the sets it is inside. [insideRule](../../internal/sqlite/query_inside.go) A query
+that leaves automatic registrations out takes none as a member: one is inside a match
+where the manual registration above it in the query's place is, and nowhere when none
+is, as its folder was before it was registered. A query that lists them takes one with
+a manual registration above it in the query's place as no match of its own, unless the
+filter selects it for its registration method (`deferred`): it is inside a match where
+that registration's objects are, and is a `Deferred` member, which counts as a path and
+adds nothing. A path is listed when it or a registered path below it owns an object, so
+an empty folder, or one whose files all belong to a deeper registration, keeps a
+measured zero.
 [storedGroupOwn](../../internal/sqlite/query_paths.go) ·
 [PriceGroupFigures](../../internal/storage/path_query.go) ·
 [TestGroupedTotalsFromStoredFigures](../../internal/service/stored_usage_test.go)

@@ -185,10 +185,10 @@ func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	return lakeRecord{service: service, store: store, id: id, lake: lake}
 }
 
-// count runs an inventory count.
+// count runs an inventory count that registers nothing automatically.
 func (record lakeRecord) count(t *testing.T) {
 	t.Helper()
-	if _, err := record.service.BuildFigures(t.Context(), record.id); err != nil {
+	if _, err := record.service.BuildFigures(t.Context(), record.id, storage.FiguresOptions{}); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 }
@@ -644,6 +644,43 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 	}
 }
 
+// TestRegisteringOverAutomaticRegistrations registers p/ by hand and
+// counts with registration by object count, which registers p/q/ and
+// p/q/r/, then unregisters p/ and registers it again: its read counts the
+// automatic ones under it, and its figures are a fresh count's.
+// Registering p/q/ by hand makes it a manual registration, answered as a
+// new one, and changes no figure.
+func TestRegisteringOverAutomaticRegistrations(t *testing.T) {
+	lake := &fakeLake{objects: slices.DeleteFunc(focusLake().objects, func(object lakeObject) bool { return !strings.HasPrefix(object.key, "p/") })}
+	kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
+	kept.register(t, "p/")
+	if _, err := kept.service.BuildFigures(t.Context(), kept.id, storage.FiguresOptions{RegisterMinObjects: 3, RegisterLimit: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if got := kept.figures(t).paths; !slices.Equal(got, []string{"", "p/", "p/q/", "p/q/r/"}) {
+		t.Fatalf("automatic registrations = %q", got)
+	}
+	before := kept.figures(t)
+	if written, err := kept.service.CreatePath(t.Context(), kept.id, "p/q/", storage.PathPatch{}); err != nil || !written.Created || !written.Changed {
+		t.Fatalf("register p/q/ by hand = (%+v, %v), want it registered anew", written, err)
+	}
+	if after := kept.figures(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("registering the automatic p/q/ by hand changed the figures: %+v, want %+v", after, before)
+	}
+
+	kept.unregister(t, "p/")
+	kept.register(t, "p/")
+	for _, path := range []string{"p/", "p/q/", "p/q/r/"} {
+		fresh.register(t, path)
+	}
+	fresh.count(t)
+	got := kept.figures(t)
+	wantFresh(t, "register p/ over automatic registrations", lake.objects, got, fresh.figures(t))
+	if !slices.Equal(got.counted(), []string{"", "p/", "p/q/", "p/q/r/"}) {
+		t.Errorf("paths with own figures = %q, want every one", got.counted())
+	}
+}
+
 // TestRegisteringWithoutARead registers a path where no read can keep the
 // figures exact. Where they are complete and the listing cannot be read
 // here, the path has no figures, its objects stay with the path above,
@@ -717,7 +754,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 			t.Fatal(err)
 		}
 		record := lakeRecord{service: kept, store: store, id: id, lake: lake}
-		if _, err := kept.BuildFigures(t.Context(), id); err == nil {
+		if _, err := kept.BuildFigures(t.Context(), id, storage.FiguresOptions{}); err == nil {
 			t.Fatal("a count of a listing of one prefix stored figures")
 		}
 		record.register(t, "a/b/")
@@ -755,7 +792,7 @@ func TestRegistrationDuringACount(t *testing.T) {
 		lake.counted = nil
 		kept.register(t, "a/b/")
 	}
-	_, err := kept.service.BuildFigures(t.Context(), kept.id)
+	_, err := kept.service.BuildFigures(t.Context(), kept.id, storage.FiguresOptions{})
 	assertCode(t, err, "INVENTORY_CONFLICT")
 
 	fresh.register(t, "a/b/")

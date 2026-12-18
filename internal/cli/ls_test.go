@@ -899,9 +899,20 @@ func TestLsSortRowLimit(t *testing.T) {
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage":   {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"path": "lake/", "reason": "figures_not_counted", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)},
 		"GET /api/v1/record":                                  {ok(`{"server": {"read_only": false, "features": []}}`)},
 	})
+	unregistered, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {tooLarge},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage":   {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"path": "lake/", "reason": "not_registered", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)},
+		"GET /api/v1/record":                                  {ok(`{"server": {"read_only": false, "features": []}}`)},
+	})
 	entries, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {refusal(http.StatusUnprocessableEntity, "SORT_ROW_LIMIT", `{"field": "sort", "limit_rows": 1000000, "reason": "entries"}`)},
+	})
+	whole, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {tooLarge},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage":   {ok(`{"path": "lake/", "totals_only": true, "children": []}`)},
 	})
 
 	// A level too large to size is offered du's folders in an order du
@@ -917,6 +928,21 @@ func TestLsSortRowLimit(t *testing.T) {
 		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
 			"  to list it by name: varve ls archive:lake/\n" +
 			"  to count its stored figures: varve inventory count archive\n",
+		exit: 1,
+	})
+	// A level not registered is sized by a count, or else by registering
+	// it, as a count of a truncated inventory registers no folder.
+	runAgainst(t, unregistered, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
+		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
+			"  to list it by name: varve ls archive:lake/\n" +
+			"  to size it: varve inventory count archive\n" +
+			"  if it is still not sized: varve register archive:lake/\n",
+		exit: 1,
+	})
+	// du of a level counted whole lists no folder: it is not offered.
+	runAgainst(t, whole, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
+		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
+			"  to list it by name: varve ls archive:lake/\n",
 		exit: 1,
 	})
 	runAgainst(t, objects, "ls", "archive:lake/", "--sort", "modified").check(t, commandRun{

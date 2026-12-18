@@ -6,6 +6,7 @@ package cli
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -158,5 +159,32 @@ func TestDuQueryErrorIsTheCLIs(t *testing.T) {
 	got := runAgainst(t, server, "du", "ftp://x", "-q", "files:>10")
 	if got.exit != exitUsage || len(stand.sent) != 0 || !strings.Contains(got.stderr, "scheme") {
 		t.Errorf("a mistaken TARGET and query: exit %d, %d requests, stderr %q; want the TARGET's mistake", got.exit, len(stand.sent), got.stderr)
+	}
+}
+
+// Find says how many automatic registrations the answer hid, after its
+// other notes, in table and wide alone.
+func TestFindNotesHiddenAutomaticRegistrations(t *testing.T) {
+	for _, tc := range []struct {
+		omitted string
+		args    []string
+		stderr  string
+	}{
+		{"3", nil, "note: no registered paths match\nnote: 3 automatic registrations are hidden; --include-automatic lists them\n"},
+		{"1", []string{"-o", "wide"}, "note: no registered paths match\nnote: 1 automatic registration is hidden; --include-automatic lists it\n"},
+		{"0", nil, "note: no registered paths match\n"},
+		{"3", []string{"-o", "json"}, ""},
+		{"3", []string{"-o", "tsv"}, ""},
+	} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"POST /api/v1/paths/query": {ok(`{"items":[],"total":0,"omitted_automatic_count":` + tc.omitted + `,"next_cursor":null,"groups":{}}`)},
+		})
+		got := runAgainst(t, server, append([]string{"find"}, tc.args...)...)
+		if got.exit != exitDone || got.stderr != tc.stderr {
+			t.Errorf("%v with %s hidden: exit %d, stderr %q, want %q", tc.args, tc.omitted, got.exit, got.stderr, tc.stderr)
+		}
+		if slices.Contains(tc.args, "json") && !strings.Contains(got.stdout, `"omitted_automatic_count": `+tc.omitted) {
+			t.Errorf("-o json: %q", got.stdout)
+		}
 	}
 }

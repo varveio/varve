@@ -3,7 +3,7 @@ import { listTagKeys, queryPaths, type PathQuery, type PathQueryResult } from ".
 import { insideFilter, recordPathQuery, tagGroupQuery, type RecordFilters, type RecordQuerySort, type PathGroup } from "./model";
 
 /** noPaths is the answer to filters that match nothing, which are not asked. */
-const noPaths: PathQueryResult = { items: [], total: 0, next_cursor: null, groups: {} };
+const noPaths: PathQueryResult = { items: [], total: 0, omitted_automatic_count: 0, next_cursor: null, groups: {} };
 
 /** noGroup is a key's group when no path matches, as the contract gives it. */
 const noGroup: PathGroup = { basis: "subtree", storages: [], overlaps: false, total_values: 0, values: [] };
@@ -68,15 +68,20 @@ export const tagGroupsQuery = (scope: RecordFilters, keys: string[], sort: "size
 
 /**
  * scopeCountQuery counts the registered paths of a scope, with no query: inside a location, never
- * the location itself, as its list shows them. The total of a one-path page is the count. It is
- * keyed under the record's reads, which every registration marks stale.
+ * the location itself, as its list shows them. The total of a one-path page is the count. The same
+ * read keeps the automatic registrations it leaves out (`PathQueryResult.omitted_automatic_count`),
+ * which `select: (counts) => counts.omitted` gives where no page shows them. It is keyed under the
+ * record's reads, which every registration marks stale.
  */
 export const scopeCountQuery = (scope: RecordFilters) => queryOptions({
   queryKey: [...recordKeys.all, "scope-count", insideFilter(scope)] as const,
   queryFn: async ({ signal }) => {
     const filter = insideFilter(scope);
-    return filter ? (await queryPaths({ filter, limit: 1 }, signal)).total : 0;
+    if (!filter) return { total: 0, omitted: 0 };
+    const answer = await queryPaths({ filter, limit: 1 }, signal);
+    return { total: answer.total, omitted: answer.omitted_automatic_count };
   },
+  select: (counts) => counts.total,
 });
 
 /** tagKeysQuery reads every tag key set on a registered path (`listTagKeys`). */

@@ -10,7 +10,8 @@ get:
     path without its final slash that is not registered, what the
     inventory in use has at it. If the path is unregistered, Varve returns
     `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if
-    any.
+    any. An automatic registration is answered so too, unless
+    `include_automatic` is true.
 
     A Bucket path without its final slash names its key prefix where
     nothing is at the key and the prefix exists (*A Bucket path without
@@ -18,6 +19,7 @@ get:
     `unregisterPath` take the path exactly as given.
   parameters:
     - $ref: '../components/parameters.yaml#/ExactParam'
+    - $ref: '../components/parameters.yaml#/ReadIncludeAutomaticParam'
   responses:
     '200':
       description: The registered path.
@@ -87,7 +89,9 @@ delete:
     Use `force` to discard a description, tags or attributes with the
     registration. Without it, `PATH_HAS_METADATA` tells you what the path
     has. To remove a root registration, remove its storage from the
-    record.
+    record. An automatic registration is refused as a folder that is not
+    registered, and stays (*Automatic registrations* in
+    spec/api/wire-rules.md).
 
     The path is taken exactly as given. Where a Bucket path without its
     final slash is not registered and a read would answer for its key

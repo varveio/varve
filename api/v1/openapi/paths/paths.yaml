@@ -26,6 +26,7 @@ get:
     - $ref: '../components/parameters.yaml#/PathQueryMachineParam'
     - $ref: '../components/parameters.yaml#/PathQueryMachinePathParam'
     - $ref: '../components/parameters.yaml#/IncludeVarveParam'
+    - $ref: '../components/parameters.yaml#/IncludeAutomaticParam'
     - $ref: '../components/parameters.yaml#/PathQueryQueryParam'
     - $ref: '../components/parameters.yaml#/PathQueryIncludeParam'
     - $ref: '../components/parameters.yaml#/PathQuerySortParam'

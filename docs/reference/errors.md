@@ -160,7 +160,7 @@ Sentence: `PATH is not registered`
 Steps:
 
 - With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](../../api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
-- For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder's name, when the path with that slash is registered (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path
+- For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder's name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path
 - Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.
 - Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing
 - For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](../../api/v1/spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).
@@ -424,7 +424,7 @@ Steps:
 
 - For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
 - For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
-- For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`), then `if it is still not sized: varve inventory count STORAGE`, STORAGE the storage slug: the registration stores its figures, or else the next count does
+- For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered
 - For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
 - On a read-only server, which counts nothing, no step that runs varve inventory count
 - For a `reason` the command does not know, the server's message and no step
@@ -439,6 +439,17 @@ Steps:
 
 - `to list it by name: varve ls TARGET`, TARGET as it was typed
 - For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes
+
+## [REGISTRATION_LIMIT](../../api/v1/cli/errors/REGISTRATION_LIMIT.yaml)
+
+Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
+
+Sentence: the message
+
+Steps:
+
+- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, STORAGE as it was typed and N twice `register_min_objects`
+- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, and L twice `register_limit`
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 

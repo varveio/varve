@@ -28,6 +28,7 @@ varve search TERM...
 | `--all` | Print every row. |
 | `--direct-tag KEY=VALUE` | Only paths the tag is set on directly. Repeatable. |
 | `--in TARGET` | Only paths at or under TARGET. |
+| `--include-automatic` | Also the folders an inventory count registered automatically. |
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--max-file-size SIZE` | Only paths whose files add up to at most SIZE. |

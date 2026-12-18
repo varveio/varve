@@ -264,6 +264,7 @@ type entryCursor struct {
 	Limit       int           `json:"l"`
 	MaxDuration time.Duration `json:"m,omitempty"`
 	Source      EntrySource   `json:"r"`
+	Automatic   bool          `json:"u,omitempty"`
 	Inventory   string        `json:"i,omitempty"`
 	Version     string        `json:"v,omitempty"`
 	After       entrySortKey  `json:"a"`
@@ -310,6 +311,7 @@ func entryPosition(id extid.StorageID, path string, request EntriesRequest, hand
 		cursor.Descending == request.Descending &&
 		cursor.Limit == request.Limit &&
 		cursor.MaxDuration == request.MaxDuration &&
+		cursor.Automatic == request.IncludeAutomatic &&
 		(request.Source == nil || *request.Source == cursor.Source)
 	if !matches || !validPosition(cursor.After, request.Sort) || (cursor.Source != EntrySourceLive && cursor.Source != EntrySourceInventory) {
 		return entryContinuation{}, "", invalidEntryCursor()
@@ -378,6 +380,7 @@ func encodeEntryCursor(after entrySortKey, token string, position entryContinuat
 		Limit:       request.Limit,
 		MaxDuration: request.MaxDuration,
 		Source:      source,
+		Automatic:   request.IncludeAutomatic,
 		After:       after,
 		Token:       token,
 	}

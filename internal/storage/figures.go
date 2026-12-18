@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -20,7 +21,9 @@ import (
 // and the binding its listing is read through, with its coverage and the
 // prefix it lists, nil for the whole storage; the Bucket, whose settings
 // give the class minimums; every registered path, the root included, in
-// byte order; and the registration generation those paths are at.
+// byte order, and those of them that are automatic registrations, by
+// their method (PathRecord.RegistrationMethod); and the registration
+// generation those paths are at.
 //
 // Complete says the storage's figures are counted for that inventory at
 // its handle's manifest and for those paths (StoredFigures.Complete), and
@@ -33,6 +36,7 @@ type FiguresSource struct {
 	Coverage    InventoryCoverage
 	ScopePrefix *string
 	Paths       []string
+	Automatic   map[string]RegistrationMethod
 	Generation  int64
 	Complete    bool
 	Uncounted   map[string]bool
@@ -42,6 +46,12 @@ type FiguresSource struct {
 // the inventory, manifest and registration generation they were counted
 // for (FiguresRecord.PublishFigures), with Read, the observation of every
 // registered path they give, as putting the inventory in use reads them.
+// Unregister are the automatic registrations the build removes, Register
+// the folders it registers automatically, at RegisteredAt, and Remethod
+// the automatic registrations it keeps by another rule than they were
+// made by, each with its method; the figures are of the paths they leave.
+// Planned is the method of each automatic registration the build planned
+// against: a removal or a move applies only while the row still has it.
 type FiguresPublication struct {
 	StorageID      extid.StorageID
 	InventoryID    extid.Payload
@@ -50,6 +60,11 @@ type FiguresPublication struct {
 	Coverage       InventoryCoverage
 	Figures        usage.Figures
 	Read           PathRead
+	Register       map[string]RegistrationMethod
+	Unregister     []string
+	Remethod       map[string]RegistrationMethod
+	Planned        map[string]RegistrationMethod
+	RegisteredAt   time.Time
 }
 
 // FiguresChange is why a publication of figures was refused: what it was
@@ -81,12 +96,15 @@ func (err *FiguresChangedError) Error() string {
 // the own figures, class rows and profile of every path, replacing any
 // the storage has, the handle's stamp of what they were counted for, the
 // inventory's totals where it has none, and the observations of the
-// publication's read, settled as a refresh's are; or, with a
-// FiguresChangedError when the inventory in use, its manifest or the
-// registration generation is not the publication's, nothing.
+// publication's read, settled as a refresh's are, and returns, from the
+// same transaction, how many automatic registrations the storage then
+// has; or, with a FiguresChangedError when the inventory in use, its
+// manifest or the registration generation is not the publication's,
+// nothing. One that a person registered, tagged or edited since the
+// snapshot is manual, and not counted, though no generation moved.
 type FiguresRecord interface {
 	FiguresSource(ctx context.Context, id extid.StorageID) (FiguresSource, error)
-	PublishFigures(ctx context.Context, publication FiguresPublication) error
+	PublishFigures(ctx context.Context, publication FiguresPublication) (int, error)
 }
 
 // FiguresReader counts the listing of a storage's inventory in use into
@@ -97,18 +115,22 @@ type FiguresReader interface {
 
 // FiguresBuild is what a build stored: the inventory and manifest it
 // counted, how many registered paths, the root included, it stored figures
-// for, every object it counted with their known bytes and those of no
-// length, the listing's coverage, how many profiles have a list capped at
-// its limit, and how long the build took.
+// for, AutomaticPaths of them automatic registrations, every object it
+// counted with their known bytes and those of no length, the listing's
+// coverage, how many profiles have a list capped at its limit, what it
+// registered automatically, nil when it applied no rule, and how long the
+// build took.
 type FiguresBuild struct {
 	InventoryID    extid.Payload
 	ManifestSHA256 string
 	Paths          int
+	AutomaticPaths int
 	Objects        int64
 	Bytes          int64
 	UnsizedObjects int64
 	Coverage       InventoryCoverage
 	CappedProfiles int
+	Automatic      *AutomaticRegistrations
 	Elapsed        time.Duration
 }
 
@@ -122,10 +144,19 @@ type FiguresBuild struct {
 // storage with no inventory in use is INVENTORY_REQUIRED, and an imported
 // listing of one prefix in use, which leaves the root and the paths above
 // it uncounted, is INVENTORY_NOT_USABLE with the reason outside_prefix.
-// It reads the listing once.
-func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (FiguresBuild, error) {
+// With a rule of automatic registration in options it counts the paths
+// those rules can name before reading (firstPaths) and, in the same read,
+// every folder of at least register_min_objects objects; it applies the rules to
+// what it counted (planAutomatic), folds the figures of the paths they
+// remove into the paths above them (usage.Figures.Fold), and publishes the
+// registrations in the write of the figures, so that a build that fails
+// registers nothing. It reads the listing once.
+func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options FiguresOptions) (FiguresBuild, error) {
 	start := s.now()
 	if err := requireStorageKind(id); err != nil {
+		return FiguresBuild{}, err
+	}
+	if err := options.check(); err != nil {
 		return FiguresBuild{}, err
 	}
 	record, recorded := s.repository.(FiguresRecord)
@@ -158,11 +189,18 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 		return FiguresBuild{}, inventoryNotUsable(id, *inventory)
 	}
 
+	first := firstPaths(source, options)
 	request, err := figuresRequest(&source)
 	if err != nil {
 		return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
 	}
-	request.Paths = source.Paths
+	request.Paths = first
+	if source.Coverage == InventoryCoverageFull {
+		// More folders found than the limit fail the build: it keeps the
+		// figures of no more, and of none it cannot register.
+		request.FolderMinimum, request.FoundLimit = options.RegisterMinObjects, options.limit()
+		request.Nameable = func(folder string) bool { return storagepath.Valid(id, folder) }
+	}
 
 	count := func(request usage.FiguresRequest) (usage.Figures, error) {
 		figures, err := reader.ReadFigures(ctx, id, source, request)
@@ -195,15 +233,30 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 		Coverage:       source.Coverage,
 		Figures:        figures,
 	}
+	var automatic *AutomaticRegistrations
+	if options.automatic() {
+		if automatic, err = s.registerAutomatic(source, options, &publication); err != nil {
+			return FiguresBuild{}, err
+		}
+		figures = publication.Figures
+	}
+	// The read is of the paths the build leaves, the automatic
+	// registrations included, as the figures are.
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
 		return FiguresBuild{}, err
 	}
 	var changed *FiguresChangedError
-	if err := record.PublishFigures(ctx, publication); err != nil {
+	// The automatic registrations the build leaves: those it registered,
+	// and those it kept that no person made manual while it read.
+	automaticPaths, err := record.PublishFigures(ctx, publication)
+	if err != nil {
 		if errors.As(err, &changed) {
 			return FiguresBuild{}, figuresConflict(id, *inventory, changed)
 		}
 		return FiguresBuild{}, err
+	}
+	if automatic != nil {
+		automatic.Kept = automaticPaths - automatic.Registered
 	}
 
 	capped := 0
@@ -214,6 +267,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 	}
 	root := figures.Paths[""].Profile.Total
 	return FiguresBuild{
+		AutomaticPaths: automaticPaths,
 		CappedProfiles: capped,
 		InventoryID:    *inventory,
 		ManifestSHA256: source.Handle.ManifestSHA256,
@@ -222,6 +276,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (Figures
 		Bytes:          root.Bytes,
 		UnsizedObjects: root.UnsizedFiles,
 		Coverage:       source.Coverage,
+		Automatic:      automatic,
 		Elapsed:        s.now().Sub(start),
 	}, nil
 }

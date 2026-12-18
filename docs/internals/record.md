@@ -15,7 +15,7 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | `machines`, `record_machine` | An integer key joins a machine to its Filesystems. The singleton selects the record's own machine. Its first Filesystem or a machine edit can create that machine. [Machine writer](../../internal/sqlite/machines.go) |
 | `storage_resources` | One Filesystem or Bucket, with optional selected inventory. A Filesystem has a machine and declared and current locators. A Bucket needs a slug and has no mount, marker or volume identity. Adding either storage registers its root. [Filesystem creation](../../internal/sqlite/filesystem_add.go) · [Bucket creation](../../internal/sqlite/bucket_create.go) |
 | `cloud_accounts`, `bucket_bindings` | Accounts have separate slugs. A binding relates one storage to its provider, namespace, Bucket name and optional account. Provider settings are JSON. [Account writer](../../internal/sqlite/cloud_accounts.go) |
-| `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
+| `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. `registration_method` says how the path came to be registered: `manual`, or `object_count` and `parent` for a Bucket folder a build registered automatically. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
 | `path_tags`, `path_attributes` | Direct metadata uses the composite path key plus metadata key. Attribute values are scalar JSON text. The `varve.inventory_id` attribute identifies the managed inventory folder. [Tag writer](../../internal/sqlite/tags.go) |
 | `inventories`, `inventory_handles` | The row records ownership, attempt, progress and result. The selected handle stores location, manifest digest and listing metadata. Change it together with the storage's selected inventory ID. [Selection](inventory-selection.md) |
 | `path_own_classes`, `path_profiles` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The profile is tagged, compressed JSON. [Stored figures](#stored-figures) |
@@ -115,6 +115,24 @@ objects. Only if the holder still cannot tell its newest time does the
 version clear the figures.
 [keepVersionFigures and withheldGains](../../internal/sqlite/figures_registration.go) ·
 [TestRefreshGivesFiguresToAPathWithNone](../../internal/service/figures_refresh_test.go)
+
+With its rules of automatic registration, the build counts the folders
+above manual registrations, and keeps every folder of at least a number of
+objects as it decides it. It then decides which folders to register and
+which automatic registrations to remove, each rule only its own, and which
+to move to the other rule's method
+([the rules](../../internal/storage/figures_automatic.go)), and gives the
+own objects of each path it does not keep to the nearest path above it
+that stays, with no second read. The write that publishes
+the figures first moves, removes and inserts those rows, each move and
+removal only while the row still has the method the build planned
+against, then stamps the handle with the generation the triggers leave
+after them. A metadata write on an automatic row sets
+`registration_method` to `manual` by trigger, and another build moves a
+row to its own rule, each in its own transaction; neither moves the
+generation, which is why the move and the removal are conditional. A
+removal, or a move of a row another build moved, that finds the row
+changed refuses the whole publication.
 
 A stored row is valid while it exists. To know that the figures of a Bucket
 are complete, read in one snapshot that:

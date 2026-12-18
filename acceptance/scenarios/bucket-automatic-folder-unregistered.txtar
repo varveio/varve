@@ -1,0 +1,86 @@
+# A folder an inventory count registers automatically, so that it has
+# stored figures, is not registered as far as a person can see: after
+# reg/mid/, which holds a registered path, is unregistered and a count
+# registers it again as a folder above a registered path, paths --nearest
+# lists the registered path under it, show refuses it as not registered,
+# saying that an inventory count keeps its figures, unregister and relink
+# refuse it as not registered and leave it, ls does not mark it and gives
+# it no registration, and find --group-by in it counts what it did before
+# it was registered. Asked for, the automatic registration is listed,
+# shown and marked. Registered by hand, it is registered then.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: the base of 1,058 objects, of which reg/mid/f/ holds
+# 1,053 and reg/mid/ itself 3 more.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve register lake:reg/mid/
+varve register lake:reg/mid/f/ --tag owner=eve
+varve inventory create lake
+varve unregister lake:reg/mid/ --force
+varve inventory count lake --no-register-min-objects
+stdout '1 automatic folder'
+varve paths lake:reg/ --include-automatic -o json
+cp stdout registered.json
+exec jq -r '.items[] | select(.registration_method == "parent") | .path' registered.json
+stdout '\Areg/mid/\n\z'
+
+varve paths lake:reg/ --nearest
+stdout '^lake:reg/mid/f/ '
+! stdout 'lake:reg/mid/ '
+varve paths lake:reg/ --nearest --include-automatic
+stdout '^lake:reg/mid/ '
+
+! varve show lake:reg/mid/
+status 1
+empty stdout
+stderr '\Aerror: lake:reg/mid/ is not registered\n  an inventory count keeps figures for this folder\n  to show them: varve show --include-automatic lake:reg/mid/\n'
+! varve show lake:reg/mid/ -o json
+status 1
+empty stdout
+stderr 'PATH_NOT_REGISTERED'
+varve show lake:reg/mid/ --include-automatic
+stdout '^Registered: +no; an inventory count keeps figures for this folder$'
+varve show lake:reg/mid/ --include-automatic -o json
+stdout '"registration_method": "parent"'
+! varve unregister lake:reg/mid/
+stderr '\Aerror: lake:reg/mid/ is not registered\n'
+! varve relink lake:reg/mid/ lake:reg/moved/
+stderr '\Aerror: lake:reg/mid/ is not registered\n'
+varve show lake:reg/mid/ --include-automatic -o json
+stdout '"registration_method": "parent"'
+! varve show lake:reg/mid/f.txt
+stderr '^  nearest registered path: lake:reg/$'
+
+varve ls lake:reg/ -o tsv --fields display_name,registered_at
+stdout '^mid/\t\\N$'
+varve ls lake:reg/ -o json
+cp stdout entries.json
+exec jq -e '.omitted_automatic_count == 1 and ([.items[] | select(.display_name == "mid/")][0].registration == null)' entries.json
+varve ls lake:reg/ -o tsv --fields display_name,registered_at --include-automatic
+stdout '^mid/\t20[0-9-]+T'
+
+# Before reg/mid/ was registered automatically, a scope at it counted
+# reg/mid/f/ alone: reg/mid/'s own 3 objects were reg/'s, outside it.
+varve find lake:reg/mid/ --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '\A\[\["eve",1,1053,28,1\]\]\n\z'
+
+varve register lake:reg/mid/
+stdout '^Registered lake:reg/mid/ '
+varve show lake:reg/mid/ -o json
+stdout '"registration_method": "manual"'
+
+-- totals.jq --
+[.groups.owner.values[] | [.value, .path_count, .file_count, .size_bytes, .allocation_unknown_count]] | sort_by(.[0] // "")

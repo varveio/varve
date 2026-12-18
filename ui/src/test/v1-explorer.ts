@@ -45,6 +45,7 @@ export function v1Path(row: Row): Path {
     tags: Object.fromEntries(Object.entries(tags).filter(([, tag]) => tag.inherited_from === null).map(([key, tag]) => [key, tag.value])),
     effective_tags: Object.fromEntries(Object.entries(tags).map(([key, tag]) => [key, { value: tag.value, inherited: tag.inherited_from !== null, inherited_from: tag.inherited_from }])),
     attributes: (row.attributes ?? {}) as Path["attributes"],
+    registration_method: "manual",
     observation: observed
       ? {
         observed_at: str(row.observed_at) ?? TIME,
@@ -96,6 +97,7 @@ export const pricedLivePage: EntryPage = {
   ],
   total: 2,
   next_cursor: null,
+  omitted_automatic_count: 0,
   warnings: [],
 };
 
@@ -110,7 +112,7 @@ function legacyChildren(storage: string, path: string, view: "contents" | "regis
   const parameters = new URLSearchParams({ view });
   for (const [name, value] of query) {
     if (name === "sort") parameters.set(name, legacySorts[value] ?? value);
-    else if (name !== "path" && name !== "under_path" && name !== "nearest_descendants") parameters.set(name, value);
+    else if (name !== "path" && name !== "under_path" && name !== "nearest_descendants" && name !== "include_automatic") parameters.set(name, value);
   }
 
   return `/api/storage/id/${storage}/children${legacyPath(path)}?${parameters}`;
@@ -218,6 +220,7 @@ export function v1Wire(handler: Handler): Handler {
       items: items.map((row) => v1Entry(row, path)),
       total: typeof page.total === "number" ? page.total : null,
       next_cursor: str(page.next_cursor),
+      omitted_automatic_count: 0,
       listing: { source: (listing.source ?? url.searchParams.get("source")) === "inventory" ? "inventory" : "live", inventory_id: str(listing.inventory_id), observed_at: str(listing.observed_at) ?? TIME, coverage: listing.coverage === "truncated" ? "truncated" : "full", nested_mount_count: typeof listing.nested_mount_count === "number" ? listing.nested_mount_count : undefined },
       warnings: (page.warnings ?? []) as EntryPage["warnings"],
       ...(page.pricing ? { pricing: page.pricing as EntryPage["pricing"] } : {}),

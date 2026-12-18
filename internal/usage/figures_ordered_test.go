@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // deepRows is a listing with a folder of many objects (big/), folders
@@ -62,7 +64,8 @@ func figuresJSON(t *testing.T, figures Figures) string {
 // The figures do not depend on how the listing is cut into ranges: one
 // range, a range for each object, a cut inside the largest folder, a cut
 // right before and right after a folder, and cuts at random places all
-// give byte-identical figures, whatever the objects a range logs before it counts a folder in full.
+// give byte-identical figures, with or without a folder minimum, and
+// whatever the objects a range logs before it counts a folder in full.
 func TestFiguresDoNotDependOnRanges(t *testing.T) {
 	previous := lightObjects
 	defer func() { lightObjects = previous }()
@@ -99,35 +102,72 @@ func figuresDoNotDependOnRanges(t *testing.T) {
 		cuts[fmt.Sprintf("random %d", trial)] = slices.Compact(some)
 	}
 
-	request := FiguresRequest{Paths: paths, ClassMinimums: figureMinimums, Reference: published}
-	lightest := lightObjects
-	lightObjects = 1 << 20
-	want, err := BuildFigures(t.Context(), cutRun{rows: rows}, request)
-	lightObjects = lightest
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantJSON := figuresJSON(t, want)
-	for name, at := range cuts {
-		got, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: at}, request)
+	for _, minimum := range []int64{0, 13, 100} {
+		request := FiguresRequest{Paths: paths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: minimum}
+		lightest := lightObjects
+		lightObjects = 1 << 20
+		want, err := BuildFigures(t.Context(), cutRun{rows: rows}, request)
+		lightObjects = lightest
 		if err != nil {
 			t.Fatal(err)
 		}
-		if gotJSON := figuresJSON(t, got); gotJSON != wantJSON {
-			t.Errorf("%s: figures differ from one range's\n%s\nwant\n%s", name, gotJSON, wantJSON)
+		wantJSON := figuresJSON(t, want)
+		for name, at := range cuts {
+			got, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: at}, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotJSON := figuresJSON(t, got); gotJSON != wantJSON {
+				t.Errorf("minimum %d, %s: figures differ from one range's\n%s\nwant\n%s", minimum, name, gotJSON, wantJSON)
+			}
 		}
 	}
 }
 
-// Each path's own objects and profile are those of a usage report of the
-// listing with those registered paths.
-func TestFiguresOwnObjectsAreThoseOfAUsageReport(t *testing.T) {
-	rows := deepRows()
-	figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{50, 51, 300, 600}}, FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published})
-	if err != nil {
-		t.Fatal(err)
+// bruteFolders counts every folder of rows, a key prefix ending in "/"
+// but the root, by brute force.
+func bruteFolders(rows []testRow) map[string]int64 {
+	counts := map[string]int64{}
+	for _, item := range rows {
+		for at, char := range item.Key {
+			if char == '/' {
+				counts[item.Key[:at+1]]++
+			}
+		}
 	}
-	checkOwnFigures(t, rows, figures)
+	return counts
+}
+
+// The folders a build finds are those a count of every folder finds, at
+// a minimum, one less, half of it and one less than half: each with its
+// objects, and each a path of the figures beside the registered ones. Each
+// path's own objects and profile are then those of a usage report of the
+// listing with those registered paths.
+func TestFiguresFindEveryFolderOfAMinimum(t *testing.T) {
+	rows := deepRows()
+	counts := bruteFolders(rows)
+	for _, minimum := range []int64{40, 39, 20, 19, 2} {
+		figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{50, 51, 300, 600}}, FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: minimum})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int64{}
+		for folder, objects := range counts {
+			if objects >= minimum {
+				want[folder] = objects
+			}
+		}
+		if !maps.Equal(figures.Folders, want) {
+			t.Errorf("minimum %d: folders %v, want %v", minimum, figures.Folders, want)
+		}
+		paths := append([]string{""}, figurePaths...)
+		paths = append(paths, slices.Collect(maps.Keys(want))...)
+		slices.Sort(paths)
+		if got := slices.Sorted(maps.Keys(figures.Paths)); !slices.Equal(got, slices.Compact(paths)) {
+			t.Errorf("minimum %d: paths %q, want %q", minimum, got, slices.Compact(paths))
+		}
+		checkOwnFigures(t, rows, figures)
+	}
 }
 
 // checkOwnFigures checks that each path's own objects and whole subtree are
@@ -202,6 +242,36 @@ func TestCheckOwnFiguresRefusesAnObjectOwnedTwice(t *testing.T) {
 	figures.Paths[""] = root
 	if len(ownFiguresMismatches(t, rows, figures)) == 0 {
 		t.Error("the root owning a/x beside a/ passed the check")
+	}
+}
+
+// Taking paths out of figures after the build (Figures.Fold) gives the
+// figures of a build without them: their own objects join the nearest path
+// above that stays.
+func TestFiguresFoldPathsAfterTheBuild(t *testing.T) {
+	rows := deepRows()
+	request := FiguresRequest{
+		Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: 20,
+	}
+	built, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{100, 400}}, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := []string{"big/", "big/z/", "a/b/", "a/x.txt"}
+	built.Fold(remove)
+
+	var stay []string
+	for path := range built.Paths {
+		stay = append(stay, path)
+	}
+	request.Paths, request.FolderMinimum = stay, 0
+	want, err := BuildFigures(t.Context(), cutRun{rows: rows}, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built.Folders = nil
+	if got, wantJSON := figuresJSON(t, built), figuresJSON(t, want); got != wantJSON {
+		t.Errorf("folded figures\n%s\nwant\n%s", got, wantJSON)
 	}
 }
 
@@ -283,7 +353,7 @@ func TestFiguresRefuseRangesOutOfOrder(t *testing.T) {
 		"past an empty range":           {keyRows("a/0", "b/0"), keyRows(), keyRows("a/5")},
 		"the empty key repeated":        {keyRows(""), keyRows("")},
 	} {
-		request := FiguresRequest{Paths: []string{"a/1"}}
+		request := FiguresRequest{Paths: []string{"a/1"}, FolderMinimum: 2}
 		if _, err := BuildFigures(t.Context(), listing, request); !errors.Is(err, ErrInvalidObject) {
 			t.Errorf("%s: %v, want %v", name, err, ErrInvalidObject)
 		}
@@ -291,4 +361,36 @@ func TestFiguresRefuseRangesOutOfOrder(t *testing.T) {
 	if _, err := BuildFigures(t.Context(), rangesListing{keyRows("a/0", "a/1"), keyRows(), keyRows("a/2")}, FiguresRequest{}); err != nil {
 		t.Errorf("ascending ranges with an empty one between: %v", err)
 	}
+}
+
+// Past FoundLimit a build keeps no figures of the folders it finds outside
+// the registered paths, and only counts them, once each, a folder read in
+// several ranges too; a folder whose name Nameable refuses it counts
+// apart and never keeps.
+func TestFiguresKeepFoundFoldersToTheLimit(t *testing.T) {
+	var rows []testRow
+	for folder := range 3000 {
+		for _, name := range []string{"x", "y"} {
+			rows = append(rows, row(fmt.Sprintf("f%04d/%s", folder, name), 1, time.Hour, ""))
+		}
+	}
+	rows = append(rows, row("\xff/x", 1, time.Hour, ""))
+	request := FiguresRequest{
+		Paths:         []string{"f0007/"},
+		FolderMinimum: 1,
+		FoundLimit:    10,
+		Nameable:      utf8.ValidString,
+	}
+	figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{1001, 3001, 4501}}, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(figures.Paths) != 12 || len(figures.Folders) != 11 || figures.Unkept != 2989 || figures.Unnamed != 1 {
+		t.Errorf("%d paths, %d folders, %d unkept, %d unnamed; want 12, 11 (10 found and f0007/), 2989 and 1",
+			len(figures.Paths), len(figures.Folders), figures.Unkept, figures.Unnamed)
+	}
+	if root := figures.Paths[""]; root.Profile.Total.Files != 6001 || figures.Objects != 6001 {
+		t.Errorf("root profile %d files of %d objects, want 6001", root.Profile.Total.Files, figures.Objects)
+	}
+	checkOwnFigures(t, rows, figures)
 }

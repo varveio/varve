@@ -287,6 +287,7 @@ const (
 	ErrorCodePATHISROOT            ErrorCode = "PATH_IS_ROOT"
 	ErrorCodePATHNOTREGISTERED     ErrorCode = "PATH_NOT_REGISTERED"
 	ErrorCodeREADONLY              ErrorCode = "READ_ONLY"
+	ErrorCodeREGISTRATIONLIMIT     ErrorCode = "REGISTRATION_LIMIT"
 	ErrorCodeSLUGINUSE             ErrorCode = "SLUG_IN_USE"
 	ErrorCodeSLUGREQUIRED          ErrorCode = "SLUG_REQUIRED"
 	ErrorCodeSORTROWLIMIT          ErrorCode = "SORT_ROW_LIMIT"
@@ -368,6 +369,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePATHNOTREGISTERED:
 		return true
 	case ErrorCodeREADONLY:
+		return true
+	case ErrorCodeREGISTRATIONLIMIT:
 		return true
 	case ErrorCodeSLUGINUSE:
 		return true
@@ -1843,6 +1846,30 @@ type AttributeWriteValue = any
 // Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
 type Attributes map[string]AttributeValue
 
+// AutomaticRegistrations What a build with `register_min_objects` or `register_parents` registered and unregistered on its own.
+type AutomaticRegistrations struct {
+	// InvalidNameCount The folders of at least `register_min_objects` objects it left unregistered because no path can name their key prefix: it is not UTF-8, or holds a NUL byte.
+	InvalidNameCount int64 `json:"invalid_name_count"`
+
+	// KeptCount The automatic registrations it kept.
+	KeptCount int64 `json:"kept_count"`
+
+	// RegisterMinObjects The `register_min_objects` of the request; null when it has none.
+	RegisterMinObjects *int64 `json:"register_min_objects"`
+
+	// RegisterParents The `register_parents` of the request.
+	RegisterParents bool `json:"register_parents"`
+
+	// RegisteredCount The folders it registered.
+	RegisteredCount int64 `json:"registered_count"`
+
+	// RemovedCount The automatic registrations it unregistered.
+	RemovedCount int64 `json:"removed_count"`
+
+	// Truncated True when the listing's coverage is truncated and `register_min_objects` was given: a lower bound shows no folder smaller than it was, nor gone, so the rule by object count registered and unregistered nothing.
+	Truncated bool `json:"truncated"`
+}
+
 // AzureAccountKind An Azure storage account's kind, in Azure's own spelling: general-purpose v2, or the legacy Blob Storage account.
 //
 // Example: StorageV2
@@ -1890,6 +1917,38 @@ type AzureRedundancy string
 type BootVolumeGroup struct {
 	// Firmlinks Each folder of `/` that is a folder of the Data volume, in the order of `machine_path`.
 	Firmlinks []Firmlink `json:"firmlinks"`
+}
+
+// BuildFiguresRequest What a build registers on its own. Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+//
+// Example: {"register_min_objects":1000000}
+type BuildFiguresRequest struct {
+	// RegisterLimit With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the build may leave the Bucket with; past it the build stores nothing and answers `REGISTRATION_LIMIT`.
+	RegisterLimit *int64 `json:"register_limit,omitempty"`
+
+	// RegisterMinObjects Register every folder of the Bucket, a key prefix ending in `/`,
+	// that holds at least this many objects, so that each has stored
+	// figures, and unregister the automatic registrations that hold
+	// fewer than half as many (`Path.registration_method`). Absent, it
+	// is 1,000,000, the most files a summary reads one by one: every
+	// folder too large for it to read on request gets stored figures,
+	// which answer a usage report however large it is
+	// (`USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
+	// registrations it made as they are.
+	//
+	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+	RegisterMinObjects wire.Field[int64] `json:"register_min_objects,omitzero"`
+
+	// RegisterParents Register every folder above a manual registration of the Bucket,
+	// each key prefix ending in `/` above its path, the root aside, and
+	// unregister those it registered that are no longer above one. Each
+	// folder on the way down to a registered path then has stored
+	// figures, which answer a usage report of it however many files it
+	// holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
+	// False leaves the registrations it made as they are.
+	//
+	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+	RegisterParents *bool `json:"register_parents,omitempty"`
 }
 
 // CloudAccount The level a provider bills and grants access by, recorded so that
@@ -2281,7 +2340,7 @@ type EntryListing struct {
 
 // EntryPage One page of the entries directly inside a folder or under a key prefix.
 //
-// Example: {"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
+// Example: {"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"omitted_automatic_count":0,"path":"atlas/runs","total":0,"warnings":[]}
 type EntryPage struct {
 	Items []Entry `json:"items"`
 
@@ -2292,6 +2351,9 @@ type EntryPage struct {
 
 	// NextCursor A cursor continues with the source that issued it.
 	NextCursor *string `json:"next_cursor"`
+
+	// OmittedAutomaticCount How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page leaves null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
+	OmittedAutomaticCount int64 `json:"omitted_automatic_count"`
 
 	// Path The folder or key prefix listed; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
@@ -2383,6 +2445,7 @@ type ErrorBody struct {
 	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 	// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 	// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
+	// | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
@@ -2447,6 +2510,7 @@ type ErrorBody struct {
 // | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 // | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 // | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
+// | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
@@ -2514,6 +2578,12 @@ type Exclusions struct {
 
 // FiguresBuild What `buildFigures` counted from a Bucket's inventory in use and stored.
 type FiguresBuild struct {
+	// Automatic What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
+	Automatic *AutomaticRegistrations `json:"automatic"`
+
+	// AutomaticPathCount Of `path_count`, the automatic registrations (`Path.registration_method`); the rest are the manual registrations and the root, as `getRecord`'s status counts registered paths.
+	AutomaticPathCount int64 `json:"automatic_path_count"`
+
 	// CappedPathCount The paths whose stored figures have a list of extensions cut at its limit. Such a list names fewer than it could, and something left in its rest may be larger than something it names. Every figure it gives beside a name is whole.
 	CappedPathCount int64 `json:"capped_path_count"`
 
@@ -3776,9 +3846,9 @@ type ObservedKind string
 // OpaqueStorageSettings defines model for OpaqueStorageSettings.
 type OpaqueStorageSettings map[string]any
 
-// Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there. It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
+// Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that a build of stored figures registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
-// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735911Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019334Z","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
+// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735911Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019334Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
 type Path struct {
 	// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 	//
@@ -3797,8 +3867,23 @@ type Path struct {
 	// Path The path inside the storage; empty for the root.
 	Path string `json:"path"`
 
-	// RegisteredAt When the path was registered.
+	// RegisteredAt When the path was registered; for one that went from an automatic registration to a manual one, when it did.
 	RegisteredAt Timestamp `json:"registered_at"`
+
+	// RegistrationMethod How the path came to be registered: `manual`, by a request that
+	// registered it or wrote a description, a tag or an attribute on
+	// it; or automatically, by `buildFigures`, so that the folder has
+	// stored figures, and a later build may unregister it:
+	// `object_count`, a folder of a Bucket of at least `register_min_objects`
+	// objects, or `parent`, a folder above a manual registration
+	// (`register_parents`). A request that registers an automatic
+	// registration, or writes a description, a tag or an attribute on
+	// it, makes it `manual` for good. Later releases may add methods: a
+	// client must accept one it does not know, as an automatic
+	// registration.
+	//
+	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+	RegistrationMethod string `json:"registration_method"`
 
 	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 	//
@@ -3808,7 +3893,7 @@ type Path struct {
 	// Tags The tags set on this path, exactly as written. This is the map a patch changes.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt When its description, tags or attributes last changed. A refresh does not move it.
+	// UpdatedAt When its description, tags or attributes last changed, or it went from an automatic registration to a manual one. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
@@ -3876,10 +3961,13 @@ type PathBatchResult struct {
 	StorageID StorageID `json:"storage_id"`
 }
 
-// PathFilter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
+// PathFilter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine`, `include_varve` and `include_automatic` say where; `query` says which. All of it is answered from the record. Every filter leaves out the automatic registrations (`Path.registration_method`) unless `include_automatic` is true or its `query` reads `registration_method` or `automatic`; the answer counts those it leaves out (`PathQueryResult.omitted_automatic_count`).
 //
 // Example: {"query":"project:atlas -owner:* file_size:\u003e=10GiB","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
 type PathFilter struct {
+	// IncludeAutomatic Match the automatic registrations as well (`Path.registration_method`), which every query leaves out otherwise, unless its `query` reads `registration_method` or `automatic`. A query that leaves them out takes each as a folder that is not registered, and counts its objects as before it was registered (*Automatic registrations* in spec/api/wire-rules.md).
+	IncludeAutomatic *bool `json:"include_automatic,omitempty"`
+
 	// IncludeVarve Match Varve's own paths as well, in a query that names neither `storage_ids` nor a `machine` with a `path`. Such a query leaves them out otherwise; a query that names one shows them whatever this says. spec/api/wire-rules.md says which paths they are.
 	IncludeVarve *bool `json:"include_varve,omitempty"`
 
@@ -3900,7 +3988,10 @@ type PathFilter struct {
 	// - Fields: `KEY`, a tag's effective value, set or inherited;
 	//   `direct:KEY`, a tag set on the path; `@KEY`, an attribute;
 	//   `path`, `size` (the shown size), `file_size`, `on_disk`,
-	//   `files`, `modified`, `registered`, `refreshed` and `refresh`.
+	//   `files`, `modified`, `registered`, `refreshed`, `refresh` and
+	//   `registration_method` (`manual`, `object_count`, `parent`) and
+	//   its shorthand `automatic` (`true`, any method but `manual`;
+	//   `false`, `manual`).
 	//   A built-in word used as a tag key is quoted: `"size":large`.
 	// - Matches: `v`; `a,b`, any of them; `*`, any characters;
 	//   `KEY:*`, present; `>v`, `>=v`, `<v`, `<=v`; `low..high`, both
@@ -4021,7 +4112,7 @@ type PathGroupValue struct {
 	// CountedAboveCount Paths with this value, in a Bucket whose stored figures are counted, whose registration stored no figures of their own. The nearest registered path above each that has figures adds its files, in the value of that path. Each adds nothing itself. An inventory count gives each figures of its own (`buildFigures`), but the paths `uncounted_count` names that it does not.
 	CountedAboveCount int64 `json:"counted_above_count"`
 
-	// EstimatedStorageCost What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0.
+	// EstimatedStorageCost What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
 	// FileCount Null when no path with this value adds a measurement (`PathGroup`); 0 is a count that was measured.
@@ -4036,7 +4127,7 @@ type PathGroupValue struct {
 	// OldestObservedAt The oldest of the reads the sizes come from: the observation of each path that adds under `subtree`, the end of the inventory's listing under `partition`. Null when nothing was read.
 	OldestObservedAt *Timestamp `json:"oldest_observed_at"`
 
-	// PathCount The matching paths with this value. On `partition`, its figures also count the registered paths with it inside a matching path that the filter does not match.
+	// PathCount The matching paths with this value that the list shows. Its figures also count the automatic registrations with it that the list leaves out, and on `partition` the registered paths with it inside a matching path that the filter does not match.
 	PathCount int64 `json:"path_count"`
 
 	// SizeBytes The lengths that are known of what the paths add (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md); null when no path adds, as `file_count` is, and when none of those lengths is known. When `file_count` is not null, it means the same whether this is null or not.
@@ -4218,7 +4309,7 @@ type PathQuery struct {
 	// Example: asc
 	Direction *Direction `json:"direction,omitempty"`
 
-	// Filter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine` and `include_varve` say where; `query` says which. All of it is answered from the record.
+	// Filter Which registered paths to ask about, and which of them match. `storage_ids`, `under_path`, `machine`, `include_varve` and `include_automatic` say where; `query` says which. All of it is answered from the record. Every filter leaves out the automatic registrations (`Path.registration_method`) unless `include_automatic` is true or its `query` reads `registration_method` or `automatic`; the answer counts those it leaves out (`PathQueryResult.omitted_automatic_count`).
 	//
 	// Example: {"query":"project:atlas -owner:* file_size:\u003e=10GiB","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"atlas"}
 	Filter *PathFilter `json:"filter,omitempty"`
@@ -4309,8 +4400,23 @@ type PathQueryItem struct {
 	// Path The path inside the storage; empty for the root.
 	Path string `json:"path"`
 
-	// RegisteredAt When the path was registered.
+	// RegisteredAt When the path was registered; for one that went from an automatic registration to a manual one, when it did.
 	RegisteredAt Timestamp `json:"registered_at"`
+
+	// RegistrationMethod How the path came to be registered: `manual`, by a request that
+	// registered it or wrote a description, a tag or an attribute on
+	// it; or automatically, by `buildFigures`, so that the folder has
+	// stored figures, and a later build may unregister it:
+	// `object_count`, a folder of a Bucket of at least `register_min_objects`
+	// objects, or `parent`, a folder above a manual registration
+	// (`register_parents`). A request that registers an automatic
+	// registration, or writes a description, a tag or an attribute on
+	// it, makes it `manual` for good. Later releases may add methods: a
+	// client must accept one it does not know, as an automatic
+	// registration.
+	//
+	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+	RegistrationMethod string `json:"registration_method"`
 
 	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 	//
@@ -4323,13 +4429,13 @@ type PathQueryItem struct {
 	// Tags The tags set on this path, exactly as written. This is the map a patch changes.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt When its description, tags or attributes last changed. A refresh does not move it.
+	// UpdatedAt When its description, tags or attributes last changed, or it went from an automatic registration to a manual one. A refresh does not move it.
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
 // PathQueryResult The answer to a `PathQuery`.
 //
-// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep"},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch"}]}},"items":[],"next_cursor":null,"total":2}
+// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep"},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch"}]}},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":2}
 type PathQueryResult struct {
 	// AttributeKeys With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise.
 	AttributeKeys *[]AttributeKeySummary `json:"attribute_keys,omitempty"`
@@ -4340,6 +4446,9 @@ type PathQueryResult struct {
 	// Items One page of matching paths; empty when `include` leaves `items` out.
 	Items      []PathQueryItem `json:"items"`
 	NextCursor *string         `json:"next_cursor"`
+
+	// OmittedAutomaticCount How many automatic registrations (`Path.registration_method`) the filter matches and leaves out, as every filter does unless its `include_automatic` is true or its `query` reads `registration_method` or `automatic`; 0 when it lists them. The same on every page. `total`, and the `path_count` of `groups` and `summary`, count none of them; the figures of `groups` and `summary` take each as a folder that is not registered and count its objects as before it was registered (*Automatic registrations* in spec/api/wire-rules.md).
+	OmittedAutomaticCount int64 `json:"omitted_automatic_count"`
 
 	// Summary With `summary` in `include`, the figures of every matching path together. Absent otherwise.
 	Summary *PathSummary `json:"summary,omitempty"`
@@ -4378,14 +4487,14 @@ type PathSummary struct {
 	CostUnknownCount  int64            `json:"cost_unknown_count"`
 	CountedAboveCount int64            `json:"counted_above_count"`
 
-	// EstimatedStorageCost Null only when no path that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md); `storages` gives the prices.
+	// EstimatedStorageCost Null only when no matching path has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md); `storages` gives the prices.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 	FileCount            *int64                `json:"file_count"`
 	LastModifiedAt       *Timestamp            `json:"last_modified_at"`
 	NewestObservedAt     *Timestamp            `json:"newest_observed_at"`
 	OldestObservedAt     *Timestamp            `json:"oldest_observed_at"`
 
-	// PathCount The matching paths, `total`.
+	// PathCount The matching paths the list shows, `total`; its figures also count the automatic registrations it leaves out (`omitted_automatic_count`).
 	PathCount        int64  `json:"path_count"`
 	SizeBytes        *int64 `json:"size_bytes"`
 	SizeUnknownCount int64  `json:"size_unknown_count"`
@@ -4746,12 +4855,12 @@ type PathUsageFields struct {
 
 // PathWriteResult What a register or an edit did, with the stored state.
 //
-// Example: {"changed":true,"created":true,"refresh":{"error":null,"outcome":"skipped","source":null},"registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":null,"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"}}
+// Example: {"changed":true,"created":true,"refresh":{"error":null,"outcome":"skipped","source":null},"registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":null,"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"}}
 type PathWriteResult struct {
 	// Changed True when this call changed anything that is stored.
 	Changed bool `json:"changed"`
 
-	// Created True when this call registered the path.
+	// Created True when this call registered the path, as it does a path that was an automatic registration (*Automatic registrations* in spec/api/wire-rules.md).
 	Created bool `json:"created"`
 
 	// Refresh Whether a write that registered a path also took its first observation, or took the new reading that a request asked for by name for a path registered already (`refresh: true` of `registerPath`). It says nothing of the look at the path itself that `registerPath` describes. The write stands whatever this says.
@@ -4759,7 +4868,7 @@ type PathWriteResult struct {
 	// Example: {"error":null,"outcome":"succeeded","source":"live"}
 	Refresh RegistrationRefresh `json:"refresh"`
 
-	// Registration The path as it is stored after the call. Null only for a patch that removes things from a path that is not registered.
+	// Registration The path as it is stored after the call. Null only for a patch that removes things from a path that is not registered, an automatic registration among them.
 	Registration *Path `json:"registration"`
 }
 
@@ -4902,7 +5011,7 @@ type RecordStatus struct {
 		// FilesystemCount The Filesystems the record holds, on every machine of it: the `kind` `filesystem` of `listStorage`.
 		FilesystemCount int64 `json:"filesystem_count"`
 
-		// RegisteredPathCount The registered paths the record holds, in every storage, as `queryPaths` counts them with no filter: the roots are among them, and Varve's own paths are not (`include_varve`).
+		// RegisteredPathCount The registered paths the record holds, in every storage, as `queryPaths` counts them with no filter: the roots are among them, and Varve's own paths and the automatic registrations are not (`include_varve`, `Path.registration_method`).
 		RegisteredPathCount int64 `json:"registered_path_count"`
 	} `json:"counts"`
 
@@ -4911,7 +5020,7 @@ type RecordStatus struct {
 		// Address The target's display address for a Filesystem without a slug, when it has a machine spelling.
 		Address *string `json:"address,omitempty"`
 
-		// Nearest The registered path at the place or the nearest above it; null when there is none.
+		// Nearest The manual registration at the place or the nearest above it, an automatic registration being a folder that is not registered; null when there is none.
 		Nearest *struct {
 			// Address The registration's display address for a Filesystem without a slug, when it has a machine spelling.
 			Address *string `json:"address,omitempty"`
@@ -4992,7 +5101,7 @@ type RefreshRequest struct {
 
 // RefreshResult What one refresh published. `updated_count` and `unchanged_count` together are the number of registered paths the read served: the path named, when it is registered, and every registered path it is above.
 //
-// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012873Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012873Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
+// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012873Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012873Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
 type RefreshResult struct {
 	// Coverage Whether this live read left anything out at or under the path named, when `registration` is null: `truncated` makes the `subtree` figures lower bounds. Otherwise the member is left out (`refreshPath`, *What the answer says of the folder* in spec/api/refreshPath-unregistered-folder.md).
 	Coverage *Coverage `json:"coverage,omitempty"`
@@ -6152,6 +6261,9 @@ type ExactParam = bool
 // ForceParam defines model for ForceParam.
 type ForceParam = bool
 
+// IncludeAutomaticParam defines model for IncludeAutomaticParam.
+type IncludeAutomaticParam = bool
+
 // IncludeVarveParam defines model for IncludeVarveParam.
 type IncludeVarveParam = bool
 
@@ -6166,6 +6278,9 @@ type InventoryStorageParam = string
 
 // LimitParam defines model for LimitParam.
 type LimitParam = int
+
+// ListIncludeAutomaticParam defines model for ListIncludeAutomaticParam.
+type ListIncludeAutomaticParam = bool
 
 // MachineOrOwnParam defines model for MachineOrOwnParam.
 type MachineOrOwnParam = string
@@ -6259,6 +6374,9 @@ type PublicBucketRegionParam = string
 
 // PublicBucketURIParam defines model for PublicBucketURIParam.
 type PublicBucketURIParam = string
+
+// ReadIncludeAutomaticParam defines model for ReadIncludeAutomaticParam.
+type ReadIncludeAutomaticParam = bool
 
 // RefreshParam defines model for RefreshParam.
 type RefreshParam = bool
@@ -6423,6 +6541,9 @@ type QueryPathsGetParams struct {
 
 	// IncludeVarve Count Varve's own paths as well, which brings in the `varve.` keys they carry. spec/api/wire-rules.md says which paths those are.
 	IncludeVarve *IncludeVarveParam `form:"include_varve,omitempty" json:"include_varve,omitempty"`
+
+	// IncludeAutomatic Match the automatic registrations as well, as `PathFilter.include_automatic` does.
+	IncludeAutomatic *IncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 
 	// Query `PathFilter.query`.
 	Query *PathQueryQueryParam `form:"query,omitempty" json:"query,omitempty"`
@@ -6600,6 +6721,9 @@ type ListEntriesParams struct {
 
 	// Cursor The `next_cursor` of the page before, with the same request otherwise.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+	IncludeAutomatic *ReadIncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 }
 
 // GetLayoutsParams defines parameters for GetLayouts.
@@ -6633,6 +6757,9 @@ type UnregisterPathParams struct {
 type GetPathParams struct {
 	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
+
+	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+	IncludeAutomatic *ReadIncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 
 	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).
 	Path PathParam `form:"path" json:"path"`
@@ -6669,6 +6796,9 @@ type ListPathsParams struct {
 
 	// NearestDescendants With `under_path`: `under_path` itself is left out first, and then every path that has another of the remaining paths above it. What is left is the first registered path on each branch below it.
 	NearestDescendants *NearestDescendantsParam `form:"nearest_descendants,omitempty" json:"nearest_descendants,omitempty"`
+
+	// IncludeAutomatic List the automatic registrations too, each as the registered path it is. Without it they are left out before `nearest_descendants` chooses, so that it goes on below one to the paths under it.
+	IncludeAutomatic *ListIncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 
 	// Sort What to order the paths by, as `PathQuery.sort` orders. Without it, path order. The order is settled over every path the request selects, after `under_path` and `nearest_descendants` have chosen them and before `limit` and `cursor` are applied: a page is a run of that one order, and no page is ordered by itself.
 	Sort *PathSortParam `form:"sort,omitempty" json:"sort,omitempty"`
@@ -6798,6 +6928,9 @@ type AddStorageJSONRequestBody = CreateStorageRequest
 
 // UpdateStorageApplicationMergePatchPlusJSONRequestBody defines body for UpdateStorage for application/merge-patch+json ContentType.
 type UpdateStorageApplicationMergePatchPlusJSONRequestBody = StoragePatch
+
+// BuildFiguresJSONRequestBody defines body for BuildFigures for application/json ContentType.
+type BuildFiguresJSONRequestBody = BuildFiguresRequest
 
 // CreateInventoryJSONRequestBody defines body for CreateInventory for application/json ContentType.
 type CreateInventoryJSONRequestBody = CreateInventoryRequest
@@ -7653,7 +7786,7 @@ type ClientInterface interface {
 	// QueryPathsWithBody Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -7663,7 +7796,7 @@ type ClientInterface interface {
 	// QueryPaths Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -7838,6 +7971,32 @@ type ClientInterface interface {
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntries(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// BuildFiguresWithBody Count the inventory in use into stored figures
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own figures, its
+	// own figures by storage class, and stored figures of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored figures, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/buildFigures.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
+	BuildFiguresWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// BuildFigures Count the inventory in use into stored figures
 	//
 	// Varve reads every object of a Bucket's inventory in use once and
@@ -7848,13 +8007,21 @@ type ClientInterface interface {
 	// read, and nothing is stored when the inventory in use or the
 	// registered paths change while it is read.
 	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored figures, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
 	// The read can take minutes for a large Bucket. Reading a remote
 	// listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/buildFigures.md, beside this file.
 	//
+	// Takes a body of the `application/json` content type.
+	//
 	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFigures(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*http.Response, error)
+	BuildFigures(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateInventoryWithBody Start an inventory of a whole Filesystem or Bucket
 	//
@@ -7986,7 +8153,7 @@ type ClientInterface interface {
 	// UnregisterPath Remove a path's registration
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
 	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
@@ -7994,7 +8161,7 @@ type ClientInterface interface {
 
 	// GetPath Get a registered path
 	//
-	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any. An automatic registration is answered so too, unless `include_automatic` is true.
 	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 	//
 	// Corresponds with GET /storage/{storage}/path (the `GetPath` operationId).
@@ -8083,7 +8250,8 @@ type ClientInterface interface {
 	// Use this after moving data with another tool. Varve moves the
 	// registration and those below it to `to_path` in one transaction, keeping
 	// their relative paths and direct metadata. It refuses destinations with
-	// existing registrations at or below them.
+	// existing registrations at or below them, an automatic registration
+	// aside, which it drops.
 	//
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
@@ -8106,7 +8274,8 @@ type ClientInterface interface {
 	// Use this after moving data with another tool. Varve moves the
 	// registration and those below it to `to_path` in one transaction, keeping
 	// their relative paths and direct metadata. It refuses destinations with
-	// existing registrations at or below them.
+	// existing registrations at or below them, an automatic registration
+	// aside, which it drops.
 	//
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
@@ -8126,7 +8295,7 @@ type ClientInterface interface {
 
 	// ListPaths List registered paths in one storage
 	//
-	// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch.
+	// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch. It leaves out the automatic registrations unless `include_automatic` is true, as if their folders were not registered: the first registered path on a branch is then the first manual one (*Automatic registrations* in spec/api/wire-rules.md).
 	// Varve sorts the entire selection before paging, by path bytes by default.
 	//
 	// Corresponds with GET /storage/{storage}/paths (the `ListPaths` operationId).
@@ -8631,7 +8800,7 @@ func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams,
 // QueryPathsWithBody Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -8651,7 +8820,7 @@ func (c *Client) QueryPathsWithBody(ctx context.Context, contentType string, bod
 // QueryPaths Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8976,6 +9145,42 @@ func (c *Client) ListEntries(ctx context.Context, storage StorageParam, params *
 	return c.Client.Do(req)
 }
 
+// BuildFiguresWithBody Count the inventory in use into stored figures
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own figures, its
+// own figures by storage class, and stored figures of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored figures, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/buildFigures.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
+func (c *Client) BuildFiguresWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBuildFiguresRequestWithBody(c.Server, storage, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // BuildFigures Count the inventory in use into stored figures
 //
 // Varve reads every object of a Bucket's inventory in use once and
@@ -8986,14 +9191,22 @@ func (c *Client) ListEntries(ctx context.Context, storage StorageParam, params *
 // read, and nothing is stored when the inventory in use or the
 // registered paths change while it is read.
 //
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored figures, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
 // The read can take minutes for a large Bucket. Reading a remote
 // listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/buildFigures.md, beside this file.
 //
+// Takes a body of the `application/json` content type.
+//
 // Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *Client) BuildFigures(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewBuildFiguresRequest(c.Server, storage)
+func (c *Client) BuildFigures(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBuildFiguresRequest(c.Server, storage, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9204,7 +9417,7 @@ func (c *Client) WriteStorageMarker(ctx context.Context, storage StorageParam, b
 // UnregisterPath Remove a path's registration
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
 // The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
@@ -9222,7 +9435,7 @@ func (c *Client) UnregisterPath(ctx context.Context, storage StorageParam, param
 
 // GetPath Get a registered path
 //
-// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any. An automatic registration is answered so too, unless `include_automatic` is true.
 // A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 //
 // Corresponds with GET /storage/{storage}/path (the `GetPath` operationId).
@@ -9361,7 +9574,8 @@ func (c *Client) RefreshPath(ctx context.Context, storage StorageParam, params *
 // Use this after moving data with another tool. Varve moves the
 // registration and those below it to `to_path` in one transaction, keeping
 // their relative paths and direct metadata. It refuses destinations with
-// existing registrations at or below them.
+// existing registrations at or below them, an automatic registration
+// aside, which it drops.
 //
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
@@ -9394,7 +9608,8 @@ func (c *Client) RelinkPathWithBody(ctx context.Context, storage StorageParam, p
 // Use this after moving data with another tool. Varve moves the
 // registration and those below it to `to_path` in one transaction, keeping
 // their relative paths and direct metadata. It refuses destinations with
-// existing registrations at or below them.
+// existing registrations at or below them, an automatic registration
+// aside, which it drops.
 //
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
@@ -9424,7 +9639,7 @@ func (c *Client) RelinkPath(ctx context.Context, storage StorageParam, params *R
 
 // ListPaths List registered paths in one storage
 //
-// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch.
+// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch. It leaves out the automatic registrations unless `include_automatic` is true, as if their folders were not registered: the first registered path on a branch is then the first manual one (*Automatic registrations* in spec/api/wire-rules.md).
 // Varve sorts the entire selection before paging, by path bytes by default.
 //
 // Corresponds with GET /storage/{storage}/paths (the `ListPaths` operationId).
@@ -10542,6 +10757,18 @@ func NewQueryPathsGetRequest(server string, params *QueryPathsGetParams) (*http.
 
 		}
 
+		if params.IncludeAutomatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_automatic", *params.IncludeAutomatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Query != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "query", *params.Query, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -11638,6 +11865,18 @@ func NewListEntriesRequest(server string, storage StorageParam, params *ListEntr
 
 		}
 
+		if params.IncludeAutomatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_automatic", *params.IncludeAutomatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -11652,8 +11891,19 @@ func NewListEntriesRequest(server string, storage StorageParam, params *ListEntr
 	return req, nil
 }
 
-// NewBuildFiguresRequest constructs an http.Request for the BuildFigures method
-func NewBuildFiguresRequest(server string, storage StorageParam) (*http.Request, error) {
+// NewBuildFiguresRequest calls the generic BuildFigures builder with application/json body
+func NewBuildFiguresRequest(server string, storage StorageParam, body BuildFiguresJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBuildFiguresRequestWithBody(server, storage, "application/json", bodyReader)
+}
+
+// NewBuildFiguresRequestWithBody constructs an http.Request for the BuildFigures method, with any body, and a specified content type
+func NewBuildFiguresRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11678,10 +11928,12 @@ func NewBuildFiguresRequest(server string, storage StorageParam) (*http.Request,
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -12052,6 +12304,18 @@ func NewGetPathRequest(server string, storage StorageParam, params *GetPathParam
 
 		}
 
+		if params.IncludeAutomatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_automatic", *params.IncludeAutomatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
 		} else {
@@ -12358,6 +12622,18 @@ func NewListPathsRequest(server string, storage StorageParam, params *ListPathsP
 		if params.NearestDescendants != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "nearest_descendants", *params.NearestDescendants, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeAutomatic != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_automatic", *params.IncludeAutomatic, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -13177,7 +13453,7 @@ type ClientWithResponsesInterface interface {
 	// QueryPathsWithBodyWithResponse Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13187,7 +13463,7 @@ type ClientWithResponsesInterface interface {
 	// QueryPathsWithResponse Search and group registered paths
 	//
 	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13378,6 +13654,32 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntriesWithResponse(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*ListEntriesResponse, error)
 
+	// BuildFiguresWithBodyWithResponse Count the inventory in use into stored figures
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own figures, its
+	// own figures by storage class, and stored figures of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored figures, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/buildFigures.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
+	BuildFiguresWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error)
+
 	// BuildFiguresWithResponse Count the inventory in use into stored figures
 	//
 	// Varve reads every object of a Bucket's inventory in use once and
@@ -13388,15 +13690,21 @@ type ClientWithResponsesInterface interface {
 	// read, and nothing is stored when the inventory in use or the
 	// registered paths change while it is read.
 	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored figures, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
 	// The read can take minutes for a large Bucket. Reading a remote
 	// listing can bill the account that hosts it.
 	//
 	// The full rules are in spec/api/buildFigures.md, beside this file.
 	//
-	// Returns a wrapper object for the known response body format(s).
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFiguresWithResponse(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error)
+	BuildFiguresWithResponse(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error)
 
 	// CreateInventoryWithBodyWithResponse Start an inventory of a whole Filesystem or Bucket
 	//
@@ -13530,7 +13838,7 @@ type ClientWithResponsesInterface interface {
 	// UnregisterPathWithResponse Remove a path's registration
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
 	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13540,7 +13848,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetPathWithResponse Get a registered path
 	//
-	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any. An automatic registration is answered so too, unless `include_automatic` is true.
 	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13631,7 +13939,8 @@ type ClientWithResponsesInterface interface {
 	// Use this after moving data with another tool. Varve moves the
 	// registration and those below it to `to_path` in one transaction, keeping
 	// their relative paths and direct metadata. It refuses destinations with
-	// existing registrations at or below them.
+	// existing registrations at or below them, an automatic registration
+	// aside, which it drops.
 	//
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
@@ -13654,7 +13963,8 @@ type ClientWithResponsesInterface interface {
 	// Use this after moving data with another tool. Varve moves the
 	// registration and those below it to `to_path` in one transaction, keeping
 	// their relative paths and direct metadata. It refuses destinations with
-	// existing registrations at or below them.
+	// existing registrations at or below them, an automatic registration
+	// aside, which it drops.
 	//
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
@@ -13674,7 +13984,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListPathsWithResponse List registered paths in one storage
 	//
-	// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch.
+	// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch. It leaves out the automatic registrations unless `include_automatic` is true, as if their folders were not registered: the first registered path on a branch is then the first manual one (*Automatic registrations* in spec/api/wire-rules.md).
 	// Varve sorts the entire selection before paging, by path bytes by default.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -16383,7 +16693,7 @@ func (c *ClientWithResponses) QueryPathsGetWithResponse(ctx context.Context, par
 // QueryPathsWithBodyWithResponse Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16399,7 +16709,7 @@ func (c *ClientWithResponses) QueryPathsWithBodyWithResponse(ctx context.Context
 // QueryPathsWithResponse Search and group registered paths
 //
 // Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
-// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
+// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16680,6 +16990,38 @@ func (c *ClientWithResponses) ListEntriesWithResponse(ctx context.Context, stora
 	return ParseListEntriesResponse(rsp)
 }
 
+// BuildFiguresWithBodyWithResponse Count the inventory in use into stored figures
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own figures, its
+// own figures by storage class, and stored figures of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored figures, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/buildFigures.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
+func (c *ClientWithResponses) BuildFiguresWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error) {
+	rsp, err := c.BuildFiguresWithBody(ctx, storage, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBuildFiguresResponse(rsp)
+}
+
 // BuildFiguresWithResponse Count the inventory in use into stored figures
 //
 // Varve reads every object of a Bucket's inventory in use once and
@@ -16690,16 +17032,22 @@ func (c *ClientWithResponses) ListEntriesWithResponse(ctx context.Context, stora
 // read, and nothing is stored when the inventory in use or the
 // registered paths change while it is read.
 //
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored figures, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
 // The read can take minutes for a large Bucket. Reading a remote
 // listing can bill the account that hosts it.
 //
 // The full rules are in spec/api/buildFigures.md, beside this file.
 //
-// Returns a wrapper object for the known response body format(s).
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *ClientWithResponses) BuildFiguresWithResponse(ctx context.Context, storage StorageParam, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error) {
-	rsp, err := c.BuildFigures(ctx, storage, reqEditors...)
+func (c *ClientWithResponses) BuildFiguresWithResponse(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error) {
+	rsp, err := c.BuildFigures(ctx, storage, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -16880,7 +17228,7 @@ func (c *ClientWithResponses) WriteStorageMarkerWithResponse(ctx context.Context
 // UnregisterPathWithResponse Remove a path's registration
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
 // The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Returns a wrapper object for the known response body format(s).
@@ -16896,7 +17244,7 @@ func (c *ClientWithResponses) UnregisterPathWithResponse(ctx context.Context, st
 
 // GetPathWithResponse Get a registered path
 //
-// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any. An automatic registration is answered so too, unless `include_automatic` is true.
 // A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -17017,7 +17365,8 @@ func (c *ClientWithResponses) RefreshPathWithResponse(ctx context.Context, stora
 // Use this after moving data with another tool. Varve moves the
 // registration and those below it to `to_path` in one transaction, keeping
 // their relative paths and direct metadata. It refuses destinations with
-// existing registrations at or below them.
+// existing registrations at or below them, an automatic registration
+// aside, which it drops.
 //
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
@@ -17046,7 +17395,8 @@ func (c *ClientWithResponses) RelinkPathWithBodyWithResponse(ctx context.Context
 // Use this after moving data with another tool. Varve moves the
 // registration and those below it to `to_path` in one transaction, keeping
 // their relative paths and direct metadata. It refuses destinations with
-// existing registrations at or below them.
+// existing registrations at or below them, an automatic registration
+// aside, which it drops.
 //
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
@@ -17072,7 +17422,7 @@ func (c *ClientWithResponses) RelinkPathWithResponse(ctx context.Context, storag
 
 // ListPathsWithResponse List registered paths in one storage
 //
-// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch.
+// Varve reads registrations from the record. Use `under_path` to select paths at or below a path. With `nearest_descendants`, Varve skips the starting path and returns the first registered path on each branch. It leaves out the automatic registrations unless `include_automatic` is true, as if their folders were not registered: the first registered path on a branch is then the first manual one (*Automatic registrations* in spec/api/wire-rules.md).
 // Varve sorts the entire selection before paging, by path bytes by default.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -19634,6 +19984,19 @@ func (siw *ServerInterfaceWrapper) QueryPathsGet(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "include_automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_automatic", r.URL.Query(), &params.IncludeAutomatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_automatic", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "query" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -20530,6 +20893,19 @@ func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "include_automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_automatic", r.URL.Query(), &params.IncludeAutomatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_automatic", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEntries(w, r, storage, params)
 	}))
@@ -20825,6 +21201,19 @@ func (siw *ServerInterfaceWrapper) GetPath(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// ------------- Optional query parameter "include_automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_automatic", r.URL.Query(), &params.IncludeAutomatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_automatic", Err: err})
+		}
+		return
+	}
+
 	// ------------- Required query parameter "path" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, true, "path", r.URL.Query(), &params.Path, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -21041,6 +21430,19 @@ func (siw *ServerInterfaceWrapper) ListPaths(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "nearest_descendants"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "nearest_descendants", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_automatic" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_automatic", r.URL.Query(), &params.IncludeAutomatic, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_automatic"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_automatic", Err: err})
 		}
 		return
 	}
@@ -22865,6 +23267,7 @@ func (response ListEntriesdefaultJSONResponse) VisitListEntriesResponse(w http.R
 
 type BuildFiguresRequestObject struct {
 	Storage StorageParam `json:"storage"`
+	Body    *BuildFiguresJSONRequestBody
 }
 
 type BuildFiguresResponseObject interface {
@@ -24575,6 +24978,16 @@ func (sh *strictHandler) BuildFigures(w http.ResponseWriter, r *http.Request, st
 	var request BuildFiguresRequestObject
 
 	request.Storage = storage
+
+	var body BuildFiguresJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.BuildFigures(ctx, request.(BuildFiguresRequestObject))

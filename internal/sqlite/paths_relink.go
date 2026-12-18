@@ -14,10 +14,12 @@ import (
 )
 
 // RelinkSources reads, in one snapshot, the registered path and every
-// registered path under it, in path order, each with the first key of
-// Varve's own it carries. A storage that is not recorded, or whose slug no
+// registered path under it but the automatic ones, which a relink drops,
+// in path order, each with the first key of Varve's own it carries. A storage that is not recorded, or whose slug no
 // longer is the one named, is storage.ErrStorageNotFound; the root is
-// storage.ErrPathIsRoot; a path with no row is storage.ErrPathRecordNotFound.
+// storage.ErrPathIsRoot; a path with no row, or an automatic registration,
+// which is taken as a folder that is not registered, is
+// storage.ErrPathRecordNotFound.
 func (store *Store) RelinkSources(ctx context.Context, named storage.NamedStorage, path string) ([]storage.RelinkSource, error) {
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -40,8 +42,11 @@ func (store *Store) RelinkSources(ctx context.Context, named storage.NamedStorag
 // sources again as RelinkSources does and calls check with them; an error
 // from check rolls back and is returned unwrapped. Then, when the target
 // of the first move or a registered path under it has a row, it refuses
-// with *storage.PathAlreadyRegisteredError naming the first. Otherwise
-// every move gets a new row at its target, made at now with no
+// with *storage.PathAlreadyRegisteredError naming the first: the
+// automatic registrations under the path, and at or under the target,
+// are unregistered first, as the next build of stored figures rebuilds
+// them. Otherwise every move gets a new row at its target, a manual
+// registration, made at now with no
 // observation and the description, tags and attributes of its source,
 // whose row is then deleted. The answer is each moved path's state as the
 // transaction left it, in the order of moves.
@@ -66,6 +71,12 @@ func (store *Store) RelinkPath(ctx context.Context, named storage.NamedStorage, 
 	}
 	figures, err := readRelinkFigures(ctx, queries, storagePK, moves[0].From, moves[0].To)
 	if err != nil {
+		return nil, err
+	}
+	if err := dropAutomatic(ctx, queries, storagePK, moves[0].From, moves[0].From, figures); err != nil {
+		return nil, err
+	}
+	if err := dropAutomatic(ctx, queries, storagePK, moves[0].To, "", figures); err != nil {
 		return nil, err
 	}
 	if err := refuseRegisteredTarget(ctx, queries, storagePK, named, moves[0].To); err != nil {
@@ -113,12 +124,15 @@ func relinkSources(ctx context.Context, queries *sqlcgen.Queries, named storage.
 	if err != nil {
 		return 0, nil, classify(err)
 	}
-	if len(rows) == 0 || rows[0].Path != path {
+	if len(rows) == 0 || rows[0].Path != path || storage.RegistrationMethod(rows[0].RegistrationMethod).Automatic() {
 		return 0, nil, storage.ErrPathRecordNotFound
 	}
 
 	sources := make([]storage.RelinkSource, 0, len(rows))
-	for _, row := range rows {
+	for index, row := range rows {
+		if index > 0 && storage.RegistrationMethod(row.RegistrationMethod).Automatic() {
+			continue
+		}
 		key, err := queries.GetFirstReservedKey(ctx, sqlcgen.GetFirstReservedKeyParams{
 			StoragePk:    storagePK,
 			Path:         row.Path,
@@ -131,6 +145,22 @@ func relinkSources(ctx context.Context, queries *sqlcgen.Queries, named storage.
 	}
 
 	return storagePK, sources, nil
+}
+
+// dropAutomatic unregisters the automatic registrations at or under
+// path but keep, each giving its own objects back to the nearest
+// registered path above it that has own figures (relinkFigures).
+func dropAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path, keep string, figures *relinkFigures) error {
+	dropped, err := queries.DeleteAutomaticAtOrUnder(ctx, sqlcgen.DeleteAutomaticAtOrUnderParams{StoragePk: storagePK, Keep: keep, Path: path})
+	if err != nil {
+		return classify(err)
+	}
+	for _, path := range dropped {
+		if err := figures.unregistered(ctx, queries, storagePK, path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refuseRegisteredTarget refuses a relink to toPath when it, or a

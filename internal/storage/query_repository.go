@@ -64,6 +64,14 @@ type PathFilter struct {
 	Terms []string
 	// Observed admits rows in any of these refresh states; empty admits all.
 	Observed []ObservedState
+	// Automatic, when set, admits only the automatic registrations, or
+	// only the manual ones (RegistrationMethod.Automatic);
+	// RegistrationMethods, when any, only those registered by one of them
+	// (PathRecord.RegistrationMethod). LeaveOutAutomatic leaves out the
+	// automatic registrations.
+	Automatic           *bool
+	RegistrationMethods []RegistrationMethod
+	LeaveOutAutomatic   bool
 	// TagsMissing lists tag keys the row must have no effective value for.
 	TagsMissing []string
 	// DirectTags matches values set on the exact path row.
@@ -134,6 +142,7 @@ type PathFacts struct {
 	ModifiedAt, RefreshedAt                          *time.Time
 	RegisteredAt                                     time.Time
 	Refresh                                          ObservedState
+	RegistrationMethod                               RegistrationMethod
 }
 
 // MachineScope selects the rows of a machine's Filesystems at or below an
@@ -285,8 +294,11 @@ type PathQueryResult struct {
 	Records []PathRecord
 	Tags    map[string][]TagRecord
 	Total   int64
-	HasMore bool
-	LastKey PathQuerySortKey
+	// OmittedAutomatic is how many automatic registrations the filter
+	// matches but for LeaveOutAutomatic, which leaves them out.
+	OmittedAutomatic int64
+	HasMore          bool
+	LastKey          PathQuerySortKey
 	// StorageSlugs are the recorded slugs of the page's storages.
 	StorageSlugs map[string]*string
 	// GroupMembers are the rows that match the filter or contribute to a group.

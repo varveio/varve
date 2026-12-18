@@ -99,7 +99,8 @@ SELECT
   p.observation_inventory_id,
   p.observation_run,
   p.version_inventory_id,
-  p.version_manifest_sha256
+  p.version_manifest_sha256,
+  p.registration_method
 FROM requested AS r
 JOIN paths AS p ON p.storage_pk = r.storage_pk
   AND p.path = r.path
@@ -160,6 +161,7 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 			&row.ObservationRun,
 			&row.VersionInventoryID,
 			&row.VersionManifestSha256,
+			&row.RegistrationMethod,
 		); err != nil {
 			return nil, classify(err)
 		}

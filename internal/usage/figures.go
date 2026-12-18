@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -70,7 +71,16 @@ type OrderedRange interface {
 // are the Bucket's registered paths; the root, "", is counted whether it
 // is among them or not. ClassMinimums are the least bytes the provider
 // bills for one object of a storage class, as Request.ClassMinimums.
-// Workers is how many ranges the listing is read in at once.
+// Workers is how many ranges the listing is read in at once. A positive
+// FolderMinimum also keeps, as a path of the figures, every folder, a key
+// prefix ending in "/", of at least that many objects (Figures.Folders). Of the folders it finds that are not among Paths, it
+// keeps none whose name Nameable, where not nil, refuses, and none past the
+// first FoundLimit, where positive: it only counts them (Figures.Unnamed,
+// Figures.Unkept), so that a caller that can keep no more than FoundLimit
+// learns how many there are without holding their figures. Which folders
+// take the first FoundLimit places depends on which range reaches them
+// first: once Unkept is positive, the paths and own figures are not those
+// of any other read, and a caller uses only the counts, to refuse.
 //
 // Reference is the end of the listing, which a usage report counts ages
 // and months against (Request.Reference), and UnreadEntries the entries
@@ -81,13 +91,25 @@ type FiguresRequest struct {
 	Workers       int
 	Reference     time.Time
 	UnreadEntries int64
+	FolderMinimum int64
+	FoundLimit    int64
+	Nameable      func(folder string) bool
 }
 
 // Figures is what BuildFigures counted: every object read, and the figures
-// of the root and of each registered path, by path.
+// of the root, of each registered path and of each folder it kept, by
+// path. Folders holds every folder of at least FiguresRequest.FolderMinimum
+// objects, registered or not, with its objects: those whose keys begin
+// with it. It is nil without a minimum. Unnamed and Unkept count the
+// folders of at least the minimum, outside the registered paths, that the
+// build found but kept neither in Paths nor in Folders: those whose names
+// FiguresRequest.Nameable refused, and those past FiguresRequest.FoundLimit.
 type Figures struct {
 	Objects int64
 	Paths   map[string]PathFigures
+	Folders map[string]int64
+	Unnamed int64
+	Unkept  int64
 }
 
 // PathFigures are one path's own figures, the profile of its whole
@@ -135,8 +157,8 @@ type OwnClass struct {
 // order. A range keeps the folders open at its key on a stack, each with
 // the counts of every object under it and of the objects it would own;
 // when the keys leave a folder its counts are known, and it is kept as a
-// path when it is registered, its profile then made, or else its own
-// objects join the folder above it.
+// path when it is registered or holds at least FolderMinimum objects, its
+// profile then made, or else its own objects join the folder above it.
 // The folders open where a range begins or ends may hold keys of another
 // range: their counts are added up across ranges in key order, and the
 // same rule applied to them once whole. The figures do not depend on the
@@ -145,7 +167,10 @@ type OwnClass struct {
 // and counted in full only in the nearest folder that may be kept
 // (figures_light.go). Memory grows with the depth of the folders, the
 // ranges and the paths kept, and a log of at most lightObjects objects a
-// range, not with objects or folders. A Filesystem's entry fails the build: its hard links can move a file's
+// range, not with objects or folders: with a FoundLimit, the paths kept
+// are at most the registered ones, the root and FoundLimit more, whatever
+// the listing. A
+// Filesystem's entry fails the build: its hard links can move a file's
 // owner between branches, which this count does not follow. So does a key
 // with a NUL, as in a usage report, keys out of order within a range or
 // across ranges, and sizes that add up past the largest figure
@@ -202,12 +227,15 @@ func BuildFigures(ctx context.Context, listing OrderedListing, request FiguresRe
 	return build.combine(workers)
 }
 
-// figuresBuild is what every range of one build reads and never writes.
+// figuresBuild is what every range of one build reads and never writes,
+// but for found, the folders outside the registered paths that its ranges
+// have kept for FolderMinimum so far, which bounds them (FoundLimit).
 type figuresBuild struct {
 	request    FiguresRequest
 	registered map[string]bool
 	exact      map[string]bool
 	reference  int64
+	found      atomic.Int64
 }
 
 func newFiguresBuild(request FiguresRequest) *figuresBuild {
@@ -227,10 +255,36 @@ func newFiguresBuild(request FiguresRequest) *figuresBuild {
 	return build
 }
 
+// kept reports whether a folder of total objects is a path of the
+// figures: a registered one, or one of at least FolderMinimum objects
+// that Nameable takes, while no more than FoundLimit are kept. It counts
+// a folder found and not kept in decided.
+func (build *figuresBuild) kept(path string, total int64, decided *owners) bool {
+	registered := build.registered[path]
+	minimum := build.request.FolderMinimum
+	switch {
+	case minimum <= 0 || total < minimum:
+		return registered
+	case registered:
+	case build.request.Nameable != nil && !build.request.Nameable(path):
+		decided.unnamed++
+		return false
+	case build.request.FoundLimit > 0 && build.found.Add(1) > build.request.FoundLimit:
+		decided.unkept++
+		return false
+	}
+	decided.found[path] = total
+	return true
+}
+
 // owners is where a range, or the combining of ranges, puts the paths it
-// decided: their figures.
+// decided: their figures, the folders of at least FolderMinimum objects
+// it kept, and how many it found and did not keep (Figures.Unnamed,
+// Figures.Unkept).
 type owners struct {
-	paths map[string]PathFigures
+	paths           map[string]PathFigures
+	found           map[string]int64
+	unnamed, unkept int64
 }
 
 // folderState is one folder open on a range's stack: every object under
@@ -317,7 +371,7 @@ func (build *figuresBuild) close(folder, parent *folderState, classes *classInde
 			classes: counts.classes.sparse(), exact: counts.exactKey,
 		}, nil)
 	}
-	if build.registered[folder.path] {
+	if build.kept(folder.path, total, decided) {
 		decided.paths[folder.path] = build.finalize(folder, classes)
 		return
 	}
@@ -387,7 +441,7 @@ func (build *figuresBuild) newWorker() *rangeWorker {
 	return &rangeWorker{
 		figuresBuild: build,
 		classes:      newClassIndex(build.request.ClassMinimums),
-		decided:      owners{paths: map[string]PathFigures{}},
+		decided:      owners{paths: map[string]PathFigures{}, found: map[string]int64{}},
 	}
 }
 
@@ -592,7 +646,7 @@ func (worker *rangeWorker) monthOf(micros int64) int32 {
 // Every registered path no range met has empty figures.
 func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 	classes := newClassIndex(build.request.ClassMinimums)
-	decided := owners{paths: map[string]PathFigures{}}
+	decided := owners{paths: map[string]PathFigures{}, found: map[string]int64{}}
 	whole := map[string]*folderState{}
 	var objects, bytes, billable int64
 	for _, worker := range workers {
@@ -608,6 +662,9 @@ func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 			return Figures{}, ErrStorageClasses
 		}
 		maps.Copy(decided.paths, worker.decided.paths)
+		maps.Copy(decided.found, worker.decided.found)
+		decided.unnamed += worker.decided.unnamed
+		decided.unkept += worker.decided.unkept
 		for _, piece := range worker.pieces {
 			folder := whole[piece.path]
 			if folder == nil {
@@ -649,7 +706,50 @@ func (build *figuresBuild) combine(workers []*rangeWorker) (Figures, error) {
 			decided.paths[path] = build.finalize(&folderState{path: path}, &classes)
 		}
 	}
-	return Figures{Objects: objects, Paths: decided.paths}, nil
+	figures := Figures{Objects: objects, Paths: decided.paths, Unnamed: decided.unnamed, Unkept: decided.unkept}
+	if build.request.FolderMinimum > 0 {
+		figures.Folders = decided.found
+	}
+	return figures, nil
+}
+
+// Fold takes the paths remove out of the figures: each one's own objects
+// join those of the nearest path above it that stays, the root at the
+// last. The profiles of the paths that stay, of their whole subtrees, do
+// not change. The root is not removed.
+func (figures *Figures) Fold(remove []string) {
+	removed := map[string]bool{}
+	for _, path := range remove {
+		if path != "" {
+			removed[path] = true
+		}
+	}
+	for path := range removed {
+		folded, ok := figures.Paths[path]
+		if !ok {
+			continue
+		}
+		above := ""
+		for end := strings.LastIndexByte(strings.TrimSuffix(path, "/"), '/') + 1; end > 0; end = strings.LastIndexByte(path[:end-1], '/') + 1 {
+			if _, ok := figures.Paths[path[:end]]; ok && !removed[path[:end]] {
+				above = path[:end]
+				break
+			}
+		}
+		into := figures.Paths[above]
+		into.foldOwn(folded)
+		figures.Paths[above] = into
+	}
+	for path := range removed {
+		delete(figures.Paths, path)
+	}
+}
+
+// foldOwn adds the own objects of other to those of figures (AddOwn), its
+// classes in the order of a build's.
+func (figures *PathFigures) foldOwn(other PathFigures) {
+	figures.Own = AddOwn(figures.Own, other.Own)
+	slices.SortFunc(figures.Own.Classes, func(left, right OwnClass) int { return compareGroups(left.Group, right.Group, RankByBytes) })
 }
 
 // addChecked adds a known size to sum, or refuses it with ErrSizeOverflow.

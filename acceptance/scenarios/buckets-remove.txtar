@@ -130,6 +130,7 @@ exec jq -e '.total == 3 and [.items[].slug] == ["archive-cn", "archive-lab", "ex
   "observation": null,
   "path": "atlas/2026/",
   "registered_at": "@REG@",
+  "registration_method": "manual",
   "storage_id": "@BK@",
   "tags": {},
   "updated_at": "@REG@"

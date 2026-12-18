@@ -337,6 +337,10 @@ type session struct {
 	// form: a receipt says when nothing is there (noteNothingThere).
 	typedLocal string
 
+	// markAutomatic is --include-automatic of ls: an automatic registration
+	// is marked REGISTERED (session.marked).
+	markAutomatic bool
+
 	// exact is --exact of a write: a Bucket path without its final slash
 	// is taken as typed, and its receipt has no note of it (noteFolder).
 	exact bool

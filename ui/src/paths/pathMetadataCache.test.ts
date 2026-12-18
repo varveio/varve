@@ -43,11 +43,12 @@ it("marks stale the effective tags a nested Filesystem's root compares with its 
 it("shows what the write stored on the cached row of its path at once", () => {
   const queryClient = new QueryClient();
   const key = rowKeys.path("fs_written", "atlas");
-  queryClient.setQueryData<Partial<PathRow>>(key, { path: "atlas", description: null, registered: false });
+  queryClient.setQueryData<Partial<PathRow>>(key, { path: "atlas", description: null, registered: true, registration_method: "parent" });
 
   void applyPathWrite(queryClient, "fs_written", result);
 
-  expect(queryClient.getQueryData<PathRow>(key)).toMatchObject({ description: "Atlas runs", registered: true });
+  // A description set on an automatic registration makes it manual.
+  expect(queryClient.getQueryData<PathRow>(key)).toMatchObject({ description: "Atlas runs", registered: true, registration_method: "manual" });
 });
 
 it("marks a storage's summaries stale with its other reads of the inventory, so none outlives a refresh into it", async () => {

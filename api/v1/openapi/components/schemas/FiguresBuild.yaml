@@ -1,7 +1,7 @@
 type: object
 description: |
   What `buildFigures` counted from a Bucket's inventory in use and stored.
-required: [storage_id, inventory_id, manifest_digest, path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, elapsed_seconds]
+required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, elapsed_seconds]
 properties:
   storage_id:
     type: string
@@ -16,6 +16,15 @@ properties:
     format: int64
     minimum: 1
     description: The registered paths given stored figures, the root included.
+  automatic_path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Of `path_count`, the automatic registrations
+      (`Path.registration_method`); the rest are the manual
+      registrations and the root, as `getRecord`'s status counts
+      registered paths.
   object_count:
     type: integer
     format: int64
@@ -44,6 +53,13 @@ properties:
       limit. Such a list names fewer than it could, and something
       left in its rest may be larger than something it names. Every
       figure it gives beside a name is whole.
+  automatic:
+    oneOf:
+      - $ref: 'AutomaticRegistrations.yaml'
+      - $ref: 'NullValue.yaml'
+    nullable: true
+    x-go-type: AutomaticRegistrations
+    description: What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
   elapsed_seconds:
     type: number
     format: double

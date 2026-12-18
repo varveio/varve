@@ -68,21 +68,23 @@ type goldenToken struct {
 // goldenFilter is how the server reads a query: what it lowers to, under
 // the table's own names, which are not wire members.
 type goldenFilter struct {
-	Terms             []string                `json:"terms,omitempty"`
-	EffectiveTags     map[string][]string     `json:"effective_tags,omitempty"`
-	DirectTags        map[string][]string     `json:"direct_tags,omitempty"`
-	MissingTags       []string                `json:"missing_tags,omitempty"`
-	ObservationStatus []string                `json:"observation_status,omitempty"`
-	ShownBytes        *goldenRange[int64]     `json:"shown_bytes,omitempty"`
-	SizeBytes         *goldenRange[int64]     `json:"size_bytes,omitempty"`
-	AllocatedBytes    *goldenRange[int64]     `json:"allocated_bytes,omitempty"`
-	FileCount         *goldenRange[int64]     `json:"file_count,omitempty"`
-	LastModifiedAt    *goldenRange[time.Time] `json:"last_modified_at,omitempty"`
-	RegisteredAt      *goldenRange[time.Time] `json:"registered_at,omitempty"`
-	ObservedAt        *goldenRange[time.Time] `json:"observed_at,omitempty"`
-	Extensions        []string                `json:"extensions,omitempty"`
-	MatchesNothing    bool                    `json:"matches_nothing,omitempty"`
-	Condition         string                  `json:"condition,omitempty"`
+	Terms               []string                `json:"terms,omitempty"`
+	EffectiveTags       map[string][]string     `json:"effective_tags,omitempty"`
+	DirectTags          map[string][]string     `json:"direct_tags,omitempty"`
+	MissingTags         []string                `json:"missing_tags,omitempty"`
+	ObservationStatus   []string                `json:"observation_status,omitempty"`
+	Automatic           *bool                   `json:"automatic,omitempty"`
+	RegistrationMethods []string                `json:"registration_methods,omitempty"`
+	ShownBytes          *goldenRange[int64]     `json:"shown_bytes,omitempty"`
+	SizeBytes           *goldenRange[int64]     `json:"size_bytes,omitempty"`
+	AllocatedBytes      *goldenRange[int64]     `json:"allocated_bytes,omitempty"`
+	FileCount           *goldenRange[int64]     `json:"file_count,omitempty"`
+	LastModifiedAt      *goldenRange[time.Time] `json:"last_modified_at,omitempty"`
+	RegisteredAt        *goldenRange[time.Time] `json:"registered_at,omitempty"`
+	ObservedAt          *goldenRange[time.Time] `json:"observed_at,omitempty"`
+	Extensions          []string                `json:"extensions,omitempty"`
+	MatchesNothing      bool                    `json:"matches_nothing,omitempty"`
+	Condition           string                  `json:"condition,omitempty"`
 }
 
 // goldenRange is a range of a figure or a time: GTE <= value < LT, a nil
@@ -126,6 +128,8 @@ type goldenFacts struct {
 	RefreshedAt    *time.Time `json:"refreshed_at,omitempty"`
 	RegisteredAt   time.Time  `json:"registered_at"`
 	Refresh        string     `json:"refresh"`
+	// RegistrationMethod is the path's, manual when it is not given.
+	RegistrationMethod string `json:"registration_method,omitempty"`
 }
 
 func readGolden(t testing.TB, path string) golden {
@@ -321,6 +325,10 @@ func lowered(query Query) *goldenFilter {
 		RegisteredAt:   rangeOf(query.Registered.GTE, query.Registered.LT, query.Registered.Given),
 		ObservedAt:     rangeOf(query.Refreshed.GTE, query.Refreshed.LT, query.Refreshed.Given),
 		MatchesNothing: query.MatchesNothing,
+		Automatic:      query.Automatic,
+	}
+	for _, method := range query.RegistrationMethods {
+		filter.RegistrationMethods = append(filter.RegistrationMethods, string(method))
 	}
 	for _, state := range query.Refresh {
 		filter.ObservationStatus = append(filter.ObservationStatus, string(state))
@@ -357,14 +365,18 @@ func holds(query Query, path goldenPathOf) bool {
 	row := storage.ConditionRow{Path: path.Path, Tags: path.Tags, DirectTags: path.Direct, Attributes: path.Attributes}
 	if facts := path.Facts; facts != nil {
 		row.Facts = &storage.PathFacts{
-			ShownBytes:     facts.ShownBytes,
-			SizeBytes:      facts.SizeBytes,
-			AllocatedBytes: facts.AllocatedBytes,
-			FileCount:      facts.FileCount,
-			ModifiedAt:     facts.ModifiedAt,
-			RefreshedAt:    facts.RefreshedAt,
-			RegisteredAt:   facts.RegisteredAt,
-			Refresh:        storage.ObservedState(facts.Refresh),
+			ShownBytes:         facts.ShownBytes,
+			SizeBytes:          facts.SizeBytes,
+			AllocatedBytes:     facts.AllocatedBytes,
+			FileCount:          facts.FileCount,
+			ModifiedAt:         facts.ModifiedAt,
+			RefreshedAt:        facts.RefreshedAt,
+			RegisteredAt:       facts.RegisteredAt,
+			Refresh:            storage.ObservedState(facts.Refresh),
+			RegistrationMethod: storage.RegisteredManually,
+		}
+		if facts.RegistrationMethod != "" {
+			row.Facts.RegistrationMethod = storage.RegistrationMethod(facts.RegistrationMethod)
 		}
 	}
 
@@ -539,7 +551,7 @@ func TestEveryWordIsReadOrRefusedInEachTable(t *testing.T) {
 	reads := map[string][2]bool{
 		"path": {true, false}, "size": {true, true}, "file_size": {true, true}, "on_disk": {true, true},
 		"files": {true, false}, "modified": {true, true}, "registered": {true, false}, "refreshed": {true, false},
-		"refresh": {true, false}, "ext": {false, true},
+		"refresh": {true, false}, "automatic": {true, false}, "registration_method": {true, false}, "ext": {false, true},
 		"direct": {}, "cost": {}, "is": {}, "has": {},
 		"shown_bytes": {}, "size_bytes": {}, "allocated_bytes": {}, "file_count": {}, "last_modified_at": {},
 		"registered_at": {}, "observed_at": {}, "file-size": {}, "on-disk": {},
@@ -616,5 +628,26 @@ func TestFileQueryRefusesWhatAFileHasNot(t *testing.T) {
 	_, err := Parse("ext:bam", time.Now())
 	if want := `ext: is a file's extension, read in a usage report's query; quote it, as "ext":…, for the tag`; err == nil || err.Error() != want {
 		t.Errorf("ext:bam in a paths query: got %v, want %q", err, want)
+	}
+}
+
+// A pattern in an automatic or registration_method term is refused with
+// the values that match every registration, not by leaving the term out,
+// which leaves the automatic registrations out.
+func TestAutomaticTermsRefuseAPattern(t *testing.T) {
+	for query, want := range map[string]string{
+		"automatic:*":           "automatic: takes true or false; for either, automatic:true,false",
+		"registration_method:*": "registration_method: takes a method, as manual, object_count or parent; for any of them, list them, as registration_method:manual,object_count,parent",
+	} {
+		_, err := Parse(query, time.Now())
+		var invalid *Error
+		if !errors.As(err, &invalid) || invalid.message != want {
+			t.Errorf("%s: got %v, want %q", query, err, want)
+		}
+	}
+	for _, query := range []string{"automatic:true,false", "registration_method:manual,object_count,parent"} {
+		if _, err := Parse(query, time.Now()); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
 	}
 }

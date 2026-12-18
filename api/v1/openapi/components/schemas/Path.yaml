@@ -2,8 +2,9 @@ type: object
 description: >-
   A registered path: an address in one storage that someone chose to
   record, with what they wrote about it and what Varve last measured
-  there. It is identified by its storage and its path and has no ID
-  of its own. What a person wrote (`description`, `tags`,
+  there, or a folder of a Bucket that a build of stored figures
+  registered on its own (`registration_method`). It is identified
+  by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`,
   `attributes`) and what Varve measured (`observation`) are kept
   apart; a refresh never changes the first, and an edit never changes
   the second.
@@ -16,6 +17,7 @@ required:
   - tags
   - effective_tags
   - attributes
+  - registration_method
   - observation
 properties:
   storage_id:
@@ -26,11 +28,11 @@ properties:
   registered_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When the path was registered.
+    description: When the path was registered; for one that went from an automatic registration to a manual one, when it did.
   updated_at:
     allOf:
       - $ref: 'Timestamp.yaml'
-    description: When its description, tags or attributes last changed. A refresh does not move it.
+    description: When its description, tags or attributes last changed, or it went from an automatic registration to a manual one. A refresh does not move it.
   description:
     type: string
     nullable: true
@@ -53,6 +55,23 @@ properties:
       machine or a cloud account.
   attributes:
     $ref: 'Attributes.yaml'
+  registration_method:
+    type: string
+    readOnly: true
+    description: |
+      How the path came to be registered: `manual`, by a request that
+      registered it or wrote a description, a tag or an attribute on
+      it; or automatically, by `buildFigures`, so that the folder has
+      stored figures, and a later build may unregister it:
+      `object_count`, a folder of a Bucket of at least `register_min_objects`
+      objects, or `parent`, a folder above a manual registration
+      (`register_parents`). A request that registers an automatic
+      registration, or writes a description, a tag or an attribute on
+      it, makes it `manual` for good. Later releases may add methods: a
+      client must accept one it does not know, as an automatic
+      registration.
+
+      The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
   observation:
     oneOf:
       - $ref: 'Observation.yaml'
@@ -84,6 +103,7 @@ example:
       inherited: true
       inherited_from: ''
   attributes: {}
+  registration_method: manual
   observation:
     observed_at: '2026-11-25T16:48:41.192735911Z'
     source: live

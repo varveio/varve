@@ -53,7 +53,7 @@ func usageRegistrations(ctx context.Context, queries *sqlcgen.Queries, storagePK
 
 	registrations := make([]storage.Registration, len(paths))
 	for index, path := range paths {
-		registrations[index] = storage.Registration{Path: path.Path, Tags: direct[path.Path]}
+		registrations[index] = storage.Registration{Path: path.Path, Tags: direct[path.Path], Automatic: storage.RegistrationMethod(path.RegistrationMethod).Automatic()}
 		if text, ok := path.Description.(string); ok {
 			registrations[index].Description = text
 		}

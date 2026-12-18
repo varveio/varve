@@ -228,7 +228,7 @@ func (s *session) interruptedRegistration(ctx context.Context, at resolved, err 
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
 	defer cancel()
 	response, readErr := s.client.GetPathWithResponse(read, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, Exact: new(true)})
-	if readErr != nil || response.JSON200 == nil {
+	if readErr != nil || response.JSON200 == nil || !s.marked(response.JSON200) {
 		return err
 	}
 	target := at.at(response.JSON200.Path)

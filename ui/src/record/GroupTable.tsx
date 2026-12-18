@@ -52,7 +52,7 @@ function ariaSort(by: GroupSort["by"], sort: GroupSort) {
  * paths, each once, for a storage measure; the registered paths themselves otherwise. It names
  * the values a table leaves out, by the order the server chose them in, and the columns.
  */
-function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns: number, other: boolean) {
+function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAnswer, shownColumns: number, other: boolean) {
   const { measure } = group;
   const parts = [storageMeasure(measure)
     ? `${measureLabel(measure)} counts the objects under these paths, each once, ${rows.basis === "partition" ? "under the nearest registered path, from the inventory" : "from each outermost path's last refresh"}; Paths counts registered paths.`
@@ -60,6 +60,8 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
     ? `Counts registered paths; ${measure.key} adds each path's own number once, nested or not.`
     : "Counts registered paths, by each one's effective value."];
   if (rows.overlaps && storageMeasure(measure)) parts.push("Paths with different values nest here, so an object can count under two values.");
+  // The figures still hold their objects, so leaving them out of Paths changes no total.
+  if (omittedAutomatic) parts.push(`Paths leaves out ${omittedAutomatic.toLocaleString()} ${omittedAutomatic === 1 ? "folder" : "folders"} an inventory count registered automatically; their objects still count in the figures.`);
   // The server keeps the values with the most paths for every measure but size and files.
   const shown = rows.values.length.toLocaleString();
   const total = rows.total_values.toLocaleString();

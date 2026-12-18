@@ -292,6 +292,9 @@ commands:
       - name: anonymous
         sends: 'source: live, anonymous: true'
         help: Read this public Bucket live without credentials
+      - name: include-automatic
+        sends: 'include_automatic: true; marks an automatic registration REGISTERED. [Rules](spec/cli/commands/ls.md#the-registered-column).'
+        help: Also mark REGISTERED the folders an inventory count registered automatically
       - *limit
       - *all
     excludes:
@@ -325,7 +328,7 @@ commands:
     operation: queryPaths
     operation_when:
       - 'without --nearest: `queryPathsGet` or `queryPaths` as for `find`, as `find TARGET` with no filter'
-      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder'
+      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder, past the automatic registrations unless --include-automatic'
     formats: [table, wide, tsv, json]
     description: |
       Varve lists registered paths at or below TARGET, or your current
@@ -344,6 +347,9 @@ commands:
       - name: nearest
         sends: 'Lists the first registered path on each branch below the target. [Rules](spec/cli/commands/paths.md#the-nearest-flag).'
         help: Only the first registered path on each branch below TARGET
+      - name: include-automatic
+        sends: 'filter.include_automatic: true; with --nearest, include_automatic=true, which takes them as the first registered path on a branch'
+        help: Also the folders an inventory count registered automatically
       - name: sort
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]
@@ -403,11 +409,15 @@ commands:
     arguments:
       - name: TARGET
         help: A registered path
+    flags:
+      - name: include-automatic
+        sends: 'include_automatic: true'
+        help: Also show a folder an inventory count registered automatically
     lines:
       - 'Path: the path as a TARGET'
       - 'Type as: When the displayed path needs a different form to type, show that form. [Rules](spec/cli/commands/show.md#the-type-as-line).'
       - 'Description: When set, show `description`.'
-      - 'Registered: `registered_at`'
+      - 'Registered: `registered_at` for `registration_method` `manual`; for an automatic registration, of any other method, which is not a registration of a person''s (*Automatic registrations* in spec/api/wire-rules.md), `no; an inventory count keeps figures for this folder`'
       - 'Tags: With effective tags, show each tag and where each inherited tag was set. [Rules](spec/cli/commands/show.md#the-tags-line).'
       - 'Attributes: With attributes, print one line for each, `key=value`, in key order.'
       - 'Path measured: the time of the last path measurement and whether it came from a live read or an inventory. [Rules](spec/cli/commands/show.md#the-path-measured-line).'
@@ -435,7 +445,8 @@ commands:
     description: |
       Varve searches registered paths. Omit TARGET to search the whole
       record. Use --include-varve to include Varve's own folders in that
-      search.
+      search, and --include-automatic to include the folders that
+      inventory count registered automatically.
 
       Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
       With --group-by, Varve totals the matches by tag value, each file
@@ -458,7 +469,9 @@ commands:
 
       Fields: KEY, a tag's value, set or inherited; direct:KEY, a tag
       set on the path; @KEY, an attribute; path, size, file_size,
-      on_disk, files, modified, registered, refreshed and refresh.
+      on_disk, files, modified, registered, refreshed, refresh,
+      registration_method (manual, object_count, parent) and automatic,
+      true for any method but manual.
       Quote a built-in word used as a tag key: "size":large.
       Matches: v; a,b for any of them; * for any characters; KEY:* for
       present; >v, >=v, <v, <=v; low..high, both ends included.
@@ -536,6 +549,9 @@ commands:
       - name: include-varve
         sends: 'filter.include_varve: true'
         help: Also the folders Varve registers for itself
+      - name: include-automatic
+        sends: 'filter.include_automatic: true'
+        help: Also the folders an inventory count registered automatically
       - name: query
         short: q
         value: QUERY
@@ -2191,16 +2207,57 @@ commands:
       reads its part of the inventory and stores its figures, and
       unregistering one gives its files to the path above, so the
       figures stay counted; putting another inventory in use clears them.
+
+      Varve also registers every folder above a registered path, so that
+      du answers each folder on the way down to it from stored figures,
+      however many files it holds, and unregisters those it
+      registered that no longer lie above one. This takes no extra read.
+      --no-register-parents leaves them as they are. These automatic
+      registrations are hidden from find and the browser's lists unless
+      asked for.
+
+      Varve also registers every folder of at least 1,000,000 objects, so
+      that every folder too large for du to read one by one on request,
+      more than 100,000,000 objects or 5,000,000 on a read-only server,
+      has stored figures, and unregisters those it registered that now
+      hold fewer than half as many.
+      --register-min-objects N takes another number, and
+      --no-register-min-objects leaves them as they are. Varve finds
+      those folders as it reads the inventory, once. Setting a
+      description, a tag or an attribute on an automatic registration
+      keeps it.
     arguments:
       - name: STORAGE
         help: A Bucket's slug or ID
+    flags:
+      - name: register-min-objects
+        value: N
+        sends: 'register_min_objects; below 1 or with --no-register-min-objects, a command-line mistake'
+        help: Register every folder of at least N objects (default 1,000,000)
+      - name: no-register-min-objects
+        sends: 'register_min_objects: null'
+        help: Register no folder by its count of objects
+      - name: register-parents
+        sends: 'register_parents: true; with --no-register-parents, a command-line mistake'
+        help: Register every folder above a registered path, as by default
+      - name: no-register-parents
+        sends: 'register_parents: false'
+        help: Leave the folders above registered paths as they are
+      - name: register-limit
+        value: N
+        sends: 'register_limit; below 1, or with both --no-register-parents and --no-register-min-objects, a command-line mistake'
+        help: Refuse to leave more than N automatic registrations (default 10,000)
+
     prints:
-      - '`Counted N objects into P registered paths of STORAGE from INVENTORY in S s`, P being `path_count`, the root included; `object` and `registered path` for one; STORAGE as it was typed, N and P with thousands separators, S with one decimal'
+      - '`Counted N objects into P registered paths and A automatic folders of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic folder` for one, and nothing after P for no automatic folder; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
       - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
       - 'then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one'
+      - 'then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`'
     examples:
       - varve inventory count archive
+      - varve inventory count archive --register-min-objects 5000000
+      - varve inventory count archive --no-register-parents
 
   - name: inventory cancel
     summary: Ask an active listing to stop
@@ -3107,7 +3164,7 @@ errors:
     sentence: '`PATH is not registered`'
     steps:
       - 'With `details.folder_path`, for a Bucket path typed without its final slash, `to name the folder: ` and the command as typed with that slash, and no other step. [Rules](spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).'
-      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is registered (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
+      - 'For `show` alone, of a Bucket path typed without its final slash and no `details.folder_path`, as where an object has the folder''s name, when the path with that slash is a manual registration (`getPath`), first `to show the registered folder: varve show TARGET`, TARGET that path'
       - 'Otherwise, with a nearest registration, print `nearest registered path: ` and `details.nearest_registered_path` as a TARGET.'
       - 'Otherwise `to register it: varve register PATH`, but on a read-only server, which registers nothing'
       - 'For `show` alone, when the nearest registration has effective tags, show the inherited tags after the steps. [Rules](spec/cli/errors-paths.md#inherited-tags-after-an-unregistered-path).'
@@ -3229,7 +3286,7 @@ errors:
     steps:
       - 'For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug'
       - 'For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead'
-      - 'For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`), then `if it is still not sized: varve inventory count STORAGE`, STORAGE the storage slug: the registration stores its figures, or else the next count does'
+      - 'For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered'
       - 'For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
       - 'On a read-only server, which counts nothing, no step that runs varve inventory count'
       - 'For a `reason` the command does not know, the server''s message and no step'
@@ -3238,6 +3295,11 @@ errors:
     steps:
       - '`to list it by name: varve ls TARGET`, TARGET as it was typed'
       - 'For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes'
+  - code: REGISTRATION_LIMIT
+    sentence: the message
+    steps:
+      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, STORAGE as it was typed and N twice `register_min_objects`'
+      - 'then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, and L twice `register_limit`'
   - code: CANCELED
     sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'
   - code: INTERNAL

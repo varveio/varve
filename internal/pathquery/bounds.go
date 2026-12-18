@@ -167,8 +167,13 @@ func orTag(term *termNode, v value, err error) error {
 		return err
 	}
 	field := term.key + " is a built-in field"
-	if term.kind == fieldRefresh {
+	switch term.kind {
+	case fieldRefresh:
 		field = refreshTakes
+	case fieldAutomatic:
+		field = automaticTakes
+	case fieldRegistrationMethod:
+		field = registrationMethodTakes
 	}
 	negation := ""
 	if term.negated {

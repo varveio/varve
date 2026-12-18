@@ -13,11 +13,12 @@ import (
 
 // pathsFlags are the controls of paths.
 type pathsFlags struct {
-	nearest bool
-	sort    string
-	reverse bool
-	fields  fieldFlags
-	paging  pageFlags
+	nearest          bool
+	includeAutomatic bool
+	sort             string
+	reverse          bool
+	fields           fieldFlags
+	paging           pageFlags
 }
 
 var pathsRules = rules{
@@ -34,6 +35,7 @@ func (a *app) newPaths() *cobra.Command {
 	operationCommand(command)
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&flags.nearest, "nearest", false, "Only the first registered path on each branch below TARGET")
+	command.Flags().BoolVar(&flags.includeAutomatic, "include-automatic", false, "Also the folders an inventory count registered automatically")
 	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"path", "registered", "refreshed", "size", "on_disk", "file_size", "files", "modified", "kind", "tags"}, "Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	flags.fields.add(command)
@@ -68,7 +70,7 @@ func (a *app) newPaths() *cobra.Command {
 		}
 
 		if !flags.nearest {
-			query := (&findFlags{reverse: flags.reverse, paging: flags.paging}).query(a.now())
+			query := (&findFlags{reverse: flags.reverse, includeAutomatic: flags.includeAutomatic, paging: flags.paging}).query(a.now())
 			if flags.sort != "" {
 				query.Sort = &flags.sort
 			}
@@ -93,6 +95,9 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 	nearest := true
 	path := at.path
 	params := apiv1.ListPathsParams{UnderPath: &path, NearestDescendants: &nearest, Limit: paging.limitValue()}
+	if flags.includeAutomatic {
+		params.IncludeAutomatic = &flags.includeAutomatic
+	}
 	if flags.sort != "" {
 		params.Sort = new(apiv1.PathListSort(flags.sort))
 	}

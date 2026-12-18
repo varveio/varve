@@ -108,7 +108,11 @@ export function groupQuery(filters: RecordFilters, group: Grouping): PathQuery |
 }
 
 /** GroupAnswer is what a table shows: the rows' group, the columns' totals and the whole. */
-export type GroupAnswer = { rows: PathGroup; columns?: PathGroup; summary: PathSummary | null };
+export type GroupAnswer = {
+  rows: PathGroup; columns?: PathGroup; summary: PathSummary | null;
+  /** The automatic registrations the table counts as no path, their objects counted under the path above them. */
+  omittedAutomatic?: number;
+};
 
 /**
  * groupTableQuery reads a table, keeping the previous one up while another is read. Without a
@@ -123,7 +127,7 @@ export function groupTableQuery(filters: RecordFilters, group: Grouping | undefi
       const answer = await queryPaths(query, signal);
       const rows = answer.groups?.[group.rows];
       if (!rows) return null;
-      return { rows, columns: group.columns ? answer.groups?.[group.columns] : undefined, summary: answer.summary ?? null };
+      return { rows, columns: group.columns ? answer.groups?.[group.columns] : undefined, summary: answer.summary ?? null, omittedAutomatic: answer.omitted_automatic_count };
     },
     enabled: Boolean(group),
     placeholderData: keepPreviousData,

@@ -72,7 +72,7 @@ func TestStoredJSONRoundTrip(t *testing.T) {
 	figures := publication.Figures.Paths["x/"]
 	figures.Profile = largeProfile(115 << 10)
 	publication.Figures.Paths["x/"] = figures
-	if err := record.store.PublishFigures(t.Context(), publication); err != nil {
+	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
 		t.Fatal(err)
 	}
 
@@ -146,7 +146,7 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 		figures := publication.Figures.Paths["x/"]
 		figures.Profile = profile
 		publication.Figures.Paths["x/"] = figures
-		err := record.store.PublishFigures(t.Context(), publication)
+		_, err := record.store.PublishFigures(t.Context(), publication)
 		return err
 	}
 	if err := publish(publication); err != nil {

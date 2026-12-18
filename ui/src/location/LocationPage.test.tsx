@@ -20,6 +20,37 @@ afterEach(() => {
 /** lensLabel is a lens tab's word, without its icon and its count. */
 const lensLabel = (link: HTMLElement) => [...link.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent;
 
+it("says a folder an inventory count registered is not registered, with the outline mark, what the count keeps and how it is registered", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  window.localStorage.clear();
+  fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, registration_method: "parent" } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const location = { kind: "bucket" as const, relativePath: "", resource: storageResource(archive, [], null, []) };
+  const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={{ view: "paths" }} /> });
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive"] }) });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+
+  const card = await screen.findByRole("complementary", { name: "Not registered: archive" });
+  const heading = await within(card).findByRole("heading", { level: 2, name: "Not registered" });
+  expect(heading.previousElementSibling?.getAttribute("fill")).toBe("none");
+  expect(card.querySelector(".registered-when")).toBeNull();
+  expect(within(card).getByText(/An inventory count keeps figures for this folder. A description, tag or attribute registers it/)).toBeTruthy();
+});
+
+it("gives the command that prints a folder an inventory count registered the flag that shows it", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  window.localStorage.clear();
+  fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, path: "atlas/", registration_method: "parent" } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const location = { kind: "bucket" as const, relativePath: "atlas/", resource: storageResource(archive, [], null, []) };
+  const root = createRootRoute({ component: () => <StorageLocationPage location={location} now={Date.now} search={{ view: "paths" }} /> });
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive/atlas/"] }), trailingSlash: "preserve" });
+  render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
+
+  const card = await screen.findByRole("complementary", { name: "Not registered: atlas/" });
+  expect(card.querySelector(".record-show-panel code")?.textContent).toBe("$ varve show --include-automatic archive:atlas/");
+});
+
 it("draws a registered path's Registered card beside its lenses, before them in reading order, with nothing that moves it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();

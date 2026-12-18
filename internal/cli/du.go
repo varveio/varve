@@ -625,13 +625,17 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
 	}
 	if usage.TotalsOnly {
-		// The stored figures above the path count it whole. A
-		// registration stores its figures where it can read them
-		// exactly, and leaves them to a count otherwise.
+		// The stored figures above the path count it whole. A count
+		// registers every folder that large, but not from a truncated
+		// inventory: registering the path, which always lists them, is
+		// the step there.
 		var steps []step
 		if !s.serverReadOnly(ctx) {
-			steps = append(steps, step{"to list them", commandLine(programName+" register", at.at(usage.Path))},
-				step{"if they are still not listed", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
+			list := commandLine(programName+" register", at.at(usage.Path))
+			if usage.Coverage == apiv1.CoverageFull {
+				list = commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))
+			}
+			steps = append(steps, step{"to list them", list})
 		}
 		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}

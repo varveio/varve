@@ -44,8 +44,8 @@ func TestDuTSVNeverLosesRowsSilently(t *testing.T) {
 }
 
 // du of a path that the stored figures above it count whole notes it in
-// table output, with what lists its folders: registering it, and a count
-// where its registration could not store its figures.
+// table output, with what lists its folders: from a complete inventory, a
+// count, which registers a folder that large.
 func TestDuNotesAPathCountedWhole(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
@@ -61,8 +61,7 @@ func TestDuNotesAPathCountedWhole(t *testing.T) {
 
 	got := runAgainst(t, server, "du", "archive:big/")
 	want := "note: archive:big/ is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed\n" +
-		"  to list them: varve register archive:big/\n" +
-		"  if they are still not listed: varve inventory count archive\n"
+		"  to list them: varve inventory count archive\n"
 	if got.exit != 0 || !strings.Contains(got.stderr, want) {
 		t.Errorf("du = %+v, want the note %q", got, want)
 	}

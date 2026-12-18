@@ -31,6 +31,7 @@ After its operation, a command may use these reads to print any of the following
 | `du` drawing its view receives `USAGE_FILE_LIMIT` with reason `needs_files` or `many_folders`, or `INVALID_REQUEST` on `view` | Call `getUsage` again at depth 1 with no view, to print the folders the stored figures or a read hold ([`du`](commands/du.md#two-forms)). |
 | `ls --sort` `size`, `file_size` or `files` receives `SORT_ROW_LIMIT` with reason `objects` | Call `getUsage` at depth 1 in that order, to print the `du` step only where it answers ([`ls`](commands/ls.md#sort-a-large-bucket-level)). |
 | `show` receives `PATH_NOT_REGISTERED` with non-null `details.nearest_registered_path` | Call `getPath` for that nearest registered path to print the tags the requested path inherits ([`errors`, `PATH_NOT_REGISTERED`](../../cli/errors/PATH_NOT_REGISTERED.yaml)). |
+| `show` without `--include-automatic` receives `PATH_NOT_REGISTERED` for a path of a Bucket with an inventory in use | Call `getPath` again with `include_automatic`, to say that an inventory count keeps figures for an automatic registration there ([`show`](commands/show.md)). |
 | `show` of a Bucket path that ends in no `/` receives `PATH_NOT_REGISTERED` without `details.folder_path` | Call `getPath` of `PATH/`, to print the step that shows the registered folder ([`show`](commands/show.md)). |
 
 For a TARGET typed as a bare word shaped like a slug or ID that names no entry in the working directory, either refusal below triggers a read.

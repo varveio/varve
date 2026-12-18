@@ -121,6 +121,7 @@ it("reads a registered path into the row's shape", () => {
     tags: { project: "atlas" },
     effective_tags: { project: { value: "atlas", inherited: false, inherited_from: null }, site: { value: "lab-2", inherited: true, inherited_from: "" } },
     attributes: { "git.commit": "abc" },
+    registration_method: "manual",
     observation: {
       observed_at: "2026-11-24T03:10:00.000000000Z",
       source: "inventory",
@@ -137,6 +138,7 @@ it("reads a registered path into the row's shape", () => {
     storage_id: path.storage_id,
     path: "atlas/2026/",
     registered: true,
+    registration_method: "manual",
     registered_at: path.registered_at,
     description: "Atlas results",
     attributes: { "git.commit": "abc" },

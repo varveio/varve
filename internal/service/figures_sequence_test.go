@@ -21,12 +21,14 @@ import (
 
 // sequenceOptions are what one sequence of steps on a counted Bucket does:
 // the kinds of step it takes, how many, whether it counts again after
-// each, and whether it relinks a registered folder before the first step, which
+// each, whether its first count registers folders automatically, and
+// whether it relinks a registered folder before the first step, which
 // leaves it with no own figures.
 type sequenceOptions struct {
 	kinds       []string
 	steps       int
 	recount     bool
+	automatic   bool
 	relinkFirst bool
 }
 
@@ -81,11 +83,18 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 		}
 	}
 	kept, fresh := newBucketRecordOn(t, store, manual...), newBucketRecordOn(t, store, manual...)
-	kept.count(t)
-	registered := map[string]bool{}
-	for _, path := range manual {
-		registered[path] = true
+	if options.automatic {
+		kept.build(t, `{"register_parents": true, "register_min_objects": 3}`)
+		fresh.build(t, `{"register_parents": true, "register_min_objects": 3}`)
+	} else {
+		kept.count(t)
 	}
+	methods, _ := kept.methods(t)
+	registered := map[string]bool{}
+	for path, method := range methods {
+		registered[path] = method != "manual"
+	}
+	delete(registered, "")
 
 	both := func(step, method, target, body string, statuses ...int) {
 		t.Helper()
@@ -99,15 +108,20 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 		both(step, http.MethodPost, "/api/v1/storage/lake/path/relink?path="+path, fmt.Sprintf(`{"to_path": %q}`, to), http.StatusOK)
 		for _, moved := range slices.Sorted(maps.Keys(registered)) {
 			if strings.HasPrefix(moved, path) {
-				registered[to+strings.TrimPrefix(moved, path)] = true
+				if !registered[moved] {
+					registered[to+strings.TrimPrefix(moved, path)] = false
+				}
 				delete(registered, moved)
 			}
 		}
 	}
-	// relinkable is a registered folder and a folder to move it to that
-	// neither holds, is under nor is above a registered path.
+	// relinkable is a manual registered folder and a folder to move it to
+	// that neither holds, is under nor is above a registered path.
 	relinkable := func(path string) (string, bool) {
-		if !strings.HasSuffix(path, "/") {
+		if !strings.HasSuffix(path, "/") || registered[path] {
+			return "", false
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(registered)), func(other string) bool { return strings.HasPrefix(other, path) && registered[other] }) {
 			return "", false
 		}
 		to := sequenceFolders[random.IntN(len(sequenceFolders))]
@@ -147,7 +161,8 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			both(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
 			refreshed = folder
 		case "unregister":
-			paths := slices.Sorted(maps.Keys(registered))
+			// An automatic registration is refused as not registered.
+			paths := slices.DeleteFunc(slices.Sorted(maps.Keys(registered)), func(path string) bool { return registered[path] })
 			if len(paths) == 0 {
 				continue
 			}
@@ -195,7 +210,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 				both(label, http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(items[0], "}")+`, "refresh": false}`, http.StatusCreated)
 			}
 			for _, path := range touched {
-				registered[path] = true
+				registered[path] = false
 			}
 		}
 		tally[strings.Fields(strings.SplitN(label, ": ", 2)[1])[0]]++
@@ -510,7 +525,7 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 13))
 	tally := map[string]int{}
 	for seed := range 24 {
-		options := sequenceOptions{kinds: []string{"refresh"}, steps: 5, recount: seed%2 == 0, relinkFirst: seed%2 == 1}
+		options := sequenceOptions{kinds: []string{"refresh"}, steps: 5, recount: seed%2 == 0, relinkFirst: seed%2 == 1, automatic: seed%3 == 0}
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)
@@ -523,15 +538,15 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 // registrations one at a time and by batch, removals, relinks and
 // refreshes of folders after objects under them were added, rewritten
 // and removed, in one sequence with no count between them, folder
-// markers, object keys and doubled slashes among the paths; after each
-// step it checks the
+// markers, object keys and doubled slashes among the paths, and in some
+// sequences automatic registrations; after each step it checks the
 // stored figures against the objects and those a fresh count of the same
 // listing with the same registered paths stores (runSequence).
 func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(17, 19))
 	tally := map[string]int{}
 	for seed := range 16 {
-		options := sequenceOptions{kinds: []string{"refresh", "unregister", "relink", "register", "batch"}, steps: 12}
+		options := sequenceOptions{kinds: []string{"refresh", "unregister", "relink", "register", "batch"}, steps: 12, automatic: seed%3 == 0}
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)

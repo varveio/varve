@@ -777,7 +777,20 @@ func TestAnInventoryCountSumsTheLengthsOfAnImport(t *testing.T) {
 func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 	record, _ := storedRecord(t)
 	// a/y/ lies in the registered a/, with tags; n/ holds the registered
-	// n/m/; q/ holds one folder.
+	// n/m/; q/ holds one folder. The count registered n/, above n/m/: its
+	// row is deleted, as no request deletes an automatic registration, and
+	// the figures are counted again without that rule.
+	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`DELETE FROM paths WHERE path = 'n/' AND registration_method = 'parent'`)
+	if closeErr := db.Close(); err != nil || closeErr != nil {
+		t.Fatalf("unregister n/: %v, %v", err, closeErr)
+	}
+	if status, answer := record.serve("POST", "/api/v1/storage/priced/figures", `{"register_parents": false}`); status != http.StatusOK {
+		t.Fatalf("inventory count: %d %v", status, answer)
+	}
 	paths := []string{"a/y/", "n/", "q/"}
 	whole := []string{"subtree", "folder_markers", "estimated_storage_cost", "classes", "registered", "unregistered", "described", "tags", "unfiltered", "kinds"}
 

@@ -48,7 +48,7 @@ import { Hint } from "../components/ui/hint";
 import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, ariaSort, SortHeading, useCompactList, useRowInspector } from "../components/PathList";
 import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
-import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredLayerQuery } from "./legacyRows";
+import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
 
 /**
  * StorageResource is one configured storage. A Filesystem's slug is null when it has none, and
@@ -255,6 +255,9 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
 }
 
 /** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
+/** AUTOMATIC_MARK names the mark of a folder an inventory count registered for its figures alone, which is not a registration a person made. */
+const AUTOMATIC_MARK = "Not registered; an inventory count keeps figures for this folder";
+
 const LISTED = "From the listing";
 
 function contentsSize(child: Child, lowerBounds: boolean): ContentsFact | null {
@@ -958,7 +961,9 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const placeholder = Boolean(share) && isPlaceholder(child);
   const noData = Boolean(share) && kind === "bucket" && folder && !placeholder && rowBytes(kind, child) === 0 && child.listing_stats !== null;
   const objects = noData && items ? { ...items, detail: undefined, source: `${items.text} ${items.text === "1" ? "object" : "objects"} of 0 B: the listing does not say whether they are empty-folder placeholders or empty files` } : items;
-  const mark = <Bookmark aria-hidden fill="currentColor" />;
+  // A folder an inventory count registered on its own takes the outline of the mark.
+  const automatic = registeredAutomatically(child);
+  const mark = <Bookmark aria-hidden fill={automatic ? "none" : "currentColor"} />;
 
   function openFromRow(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as Element;
@@ -983,7 +988,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
       {/* First, so it floats right on the cell's one line beside a description cut short. */}
       {below > 0 && <BelowLink count={below} href={resourceHref(kind, linkAddress(resource, child.path), child.path, { ...state, view: "paths" })} />}
       {child.registered
-        ? onOpen ? <Button aria-label={`Registered: ${shownName}`} className="row-mark" title="Registered. Show what the record says of it" onClick={onOpen} size="icon-xs" variant="ghost">{mark}</Button> : <span aria-label="Registered" className="row-mark" role="img">{mark}</span>
+        ? onOpen ? <Button aria-label={`${automatic ? AUTOMATIC_MARK : "Registered"}: ${shownName}`} className="row-mark" data-automatic={automatic || undefined} title={`${automatic ? AUTOMATIC_MARK : "Registered"}. Show what the record says of it`} onClick={onOpen} size="icon-xs" variant="ghost">{mark}</Button> : <span aria-label={automatic ? AUTOMATIC_MARK : "Registered"} className="row-mark" data-automatic={automatic || undefined} role="img">{mark}</span>
         : canRegister && page && <Button aria-label={`Register ${markedPath(kind, resource, child.path)}`} className="contents-register" disabled={register.isPending} onClick={() => register.mutate(child.path)} size="sm" variant="ghost">Register</Button>}
       {description && <span className="contents-description" title={description}>{description}</span>}
       {inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="contents-note" filesystems={inside} />}

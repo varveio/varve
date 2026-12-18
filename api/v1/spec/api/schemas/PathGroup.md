@@ -40,7 +40,9 @@ end of the inventory's listing and does not name that inventory
 `truncated_count`, and a path registered after that end, never
 refreshed, of which the inventory lists nothing, at the path or below
 it, adds nothing and is counted in `unobserved_count`. Nothing says
-what such a path holds, and a zero is shown only where it is known. A relink
+what such a path holds, and a zero is shown only where it is known. An automatic
+registration is never such a path: the count that made it read the
+inventory there. A relink
 registers the path anew. On a Bucket, a refresh of such a folder reads
 its keys into the inventory in use and gives it its figures; an
 inventory count does not, as it counts the same listing. A path
@@ -51,15 +53,13 @@ Count each of these two cases in `cost_unknown_count`, `size_unknown_count` and 
 
 ## Count everything inside a match once
 
-Under `partition`, a registered path the filter does not match adds its own files to the nearest path above it that the filter matches.
+Under `partition`, a registered path the filter does not match, manual or automatic, adds its own files to the nearest path above it that the filter matches.
 It stays out when one of the filter's tag conditions fails on it.
 Read each tag condition with that path's tags, its effective value of a key, and for a `direct:` condition the value set nearest it, from it up to the matching path.
-Read every other condition as the matching path meets it, so no condition on attributes, the path, text, sizes, files or dates, negated or not, leaves a path out.
+Read every other condition as the matching path meets it, so no condition on attributes, the path, text, sizes, files, dates or `registration_method`, negated or not, leaves a path out.
 A path under no matching path adds nothing, and the storages and scope of the filter bound every path.
 Each file still counts once: a path adds its own files to itself when it matches, and otherwise to the nearest matching path alone.
 In a group, a path that adds this way adds under its own effective value of the key.
-`path_count` counts the matching paths alone.
-The counts of paths whose figures are unknown, truncated or not priced count a path that adds this way only where its own figures are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it does not match in.
 
 The path `atlas/` has the attribute `kind: product` and holds 100 bytes, 95 of them under the registered path `atlas/zarr/`, which has `kind: asset`.
 The filter `@kind:product` totals 100 on either rule.
@@ -129,7 +129,7 @@ A path that adds nothing to the sizes, as one that was never refreshed, adds not
 
 `unpriced_bytes` sums the known parts: a path's `unpriced_bytes` in the known-cost case and its `size_bytes` in the unknown-cost case. It is null when none is known.
 `monthly_usd` is null when no path of the value added an amount. The cost then counts what is unpriced and states no amount.
-The cost itself is null only when no path of the value that adds, matched or not, has a known cost ([*Count everything inside a match once*](#count-everything-inside-a-match-once)).
+The cost itself is null only when no path of the value that adds, listed or not, has a known cost ([*Automatic registrations*](../wire-rules.md#automatic-registrations)).
 
 The amount is a lower bound whenever `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0, and no client shows it as the whole.
 A path with no known cost is not in the amount, also when it was never refreshed and so counts no file as unpriced.

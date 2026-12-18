@@ -4,10 +4,13 @@
 package sqlite
 
 import (
+	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -29,6 +32,14 @@ type insideRule struct {
 	// members are the matching paths: the group each counts in alone
 	// (only, "" for every one) and the row the condition read.
 	members map[string]insideMember
+	// request is the query's filter: the place of its rows and how they
+	// were registered.
+	request storage.PathFilter
+	// automatic are the storage's automatic registrations, each true when
+	// a manual registration above it is in the query's place, and
+	// unlisted says the list leaves them out (deferred).
+	automatic map[string]bool
+	unlisted  bool
 }
 
 type insideMember struct {
@@ -46,7 +57,72 @@ func newInsideRule(resource selectedStorage, tags *storageTags, filter groupTagF
 		keys:       request.GroupKeys,
 		attributes: request.GroupAttributes,
 		members:    map[string]insideMember{},
+		request:    request.Filter,
 	}
+}
+
+// readAutomatic reads the automatic registrations of the rule's Bucket and
+// which of them have a manual registration above them in the query's
+// place.
+func (rule *insideRule) readAutomatic(ctx context.Context, queries *sqlcgen.Queries) error {
+	rows, err := queries.ListAutomaticPaths(ctx, rule.resource.StoragePK)
+	if err != nil {
+		return classify(err)
+	}
+	rule.automatic = make(map[string]bool, len(rows))
+	for _, row := range rows {
+		rule.automatic[row.Path] = false
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+
+	paths, err := queries.ListStoragePaths(ctx, rule.resource.StoragePK)
+	if err != nil {
+		return classify(err)
+	}
+	registered := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		registered[path] = true
+	}
+	for path := range rule.automatic {
+		above := storage.AncestorsFor(extid.Bucket, path)
+		above.Next() // the path itself
+		for ancestor, ok := above.Next(); ok; ancestor, ok = above.Next() {
+			if _, automatic := rule.automatic[ancestor]; registered[ancestor] && !automatic {
+				rule.automatic[path] = rule.inPlace(ancestor)
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// deferred reports whether path, which the filter matches, is an
+// automatic registration whose objects count where they did before it was
+// registered: where the nearest manual registration above it, in the
+// query's place, counts them. It is then no match of the figures, unless
+// the filter matches it only for how it was registered (row is the one
+// the condition read, in the group of only), and is a path inside a match
+// like any other (insidePaths), or inside none.
+func (rule *insideRule) deferred(path string, row storage.ConditionRow, only string) bool {
+	if !rule.automatic[path] {
+		return false
+	}
+	if automatic := rule.request.Automatic; automatic != nil && *automatic {
+		return false
+	}
+	if methods := rule.request.RegistrationMethods; len(methods) > 0 && !slices.Contains(methods, storage.RegisteredManually) {
+		return false
+	}
+	if rule.condition == nil || row.Facts == nil {
+		return true
+	}
+	facts := *row.Facts
+	facts.RegistrationMethod = storage.RegisteredManually
+	row.Facts = &facts
+	_, manual := rule.filter.admits(rule.condition, row, only)
+	return manual
 }
 
 // inside reports whether path, which the filter does not match, is inside
@@ -54,7 +130,8 @@ func newInsideRule(resource selectedStorage, tags *storageTags, filter groupTagF
 // then counts in alone, "" for every one. The filter is read with path's
 // tags and ancestor's every other fact: its effective tags, and of a tag
 // the filter reads where it is set, the value set nearest it from it up to
-// ancestor. Its attributes, path, text, figures and times are ancestor's, so no condition on them leaves it out, negated
+// ancestor. Its attributes, path, text, figures, times and registration
+// method are ancestor's, so no condition on them leaves it out, negated
 // or not: an attribute describes the path it is set on alone. A path
 // outside the query's scope, or in Varve's own folders, is in no match.
 func (rule *insideRule) inside(path, ancestor string) (string, bool) {
@@ -138,6 +215,28 @@ func (rule *insideRule) inScope(path string) bool {
 		}
 	}
 	return false
+}
+
+// inPlace reports whether path is in the query's scope (inScope) and at
+// or under the filter's ancestor, or under it alone when the filter is
+// strictly under it, as appendFilterAncestor keeps a row.
+func (rule *insideRule) inPlace(path string) bool {
+	if !rule.inScope(path) {
+		return false
+	}
+	ancestor := rule.request.Ancestor
+	if ancestor == nil {
+		return true
+	}
+	if !storage.AtOrUnder(rule.resource.ID, *ancestor, path) {
+		return false
+	}
+	if !rule.request.StrictlyUnder {
+		return true
+	}
+	// A Bucket ancestor named without its trailing / names that prefix too.
+	prefix := rule.resource.ID.Type == extid.Bucket && *ancestor != "" && !strings.HasSuffix(*ancestor, "/")
+	return path != *ancestor && (!prefix || path != *ancestor+"/")
 }
 
 // values are path's effective values of the group keys.

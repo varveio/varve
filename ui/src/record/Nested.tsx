@@ -6,6 +6,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { type PathListRow, resourceKind } from "../components/PathList";
 import { Button } from "../components/ui/button";
 import { Hint } from "../components/ui/hint";
+import { registeredAutomatically } from "../explorer/legacyRows";
 import { useSeen } from "../storage/volumes";
 import { belowCountQuery, canHold, NEST_BLOCKED, type NestBlock, type NestItem, pathInside } from "./nest";
 
@@ -36,27 +37,34 @@ const COUNT_DWELL = 250;
  * asks only for the rows looked at, not those scrolled past; where there are some, a triangle
  * opens them in place and "312 below" follows the path. The triangle, and the path's tooltip,
  * give the path from the location, as two rows may end alike.
+ *
+ * It counts as the list shows: the manual registrations, and with `automatic` the automatic ones
+ * too. Without it an automatic registration stands only as the folder that holds manual ones,
+ * counted at once and shown as a plain folder (`structure`), and not at all when it holds none.
  */
-export function NestedRow({ children, item, location, onToggle }: {
-  children(nest: NestSlots): ReactNode;
+export function NestedRow({ automatic, children, item, location, onToggle }: {
+  automatic: boolean;
+  children(nest: NestSlots, structure: boolean): ReactNode;
   item: Extract<NestItem, { kind: "row" }>;
   /** The location's path, which the triangle's name and the path's tooltip start from. */
   location: string;
   onToggle(open: boolean): void;
 }) {
   const { row } = item;
+  const structure = !automatic && registeredAutomatically(row);
   const holds = canHold(resourceKind(row.storage_id), row);
   const [slot, seen] = useSeen<HTMLSpanElement>(holds, { dwell: COUNT_DWELL });
-  const count = useQuery({ ...belowCountQuery(row.storage_id, row.path), enabled: holds && seen });
+  const count = useQuery({ ...belowCountQuery(row.storage_id, row.path, automatic), enabled: holds && (seen || structure) });
   const below = holds ? count.data : undefined;
   const fromLocation = pathInside(row.path, location);
+  if (structure && (!holds || below === 0)) return null;
 
   return children({
     below: below ? <span className="nest-below">{below.toLocaleString()} below</span> : null,
     depth: item.depth,
     disclosure: <span className="nest-slot" ref={slot}>{below ? <NestToggle below={below} name={fromLocation} onToggle={onToggle} open={item.open} /> : null}</span>,
     title: fromLocation,
-  });
+  }, structure);
 }
 
 /** NestToggle is a nested row's triangle: click, Enter or Space opens and closes it, Right opens it and Left closes it. */

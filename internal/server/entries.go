@@ -47,7 +47,7 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 	exact := *entries.Source == storage.EntrySourceLive || request.Params.Exact != nil && *request.Params.Exact
 
 	var page storage.EntryPage
-	err = ops.readResolved(ctx, id, path, exact, func(resolved string) (*extid.Payload, error) {
+	err = ops.readResolved(ctx, id, path, exact, entries.IncludeAutomatic, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
 		page, err = ops.backend.Service.ListEntries(ctx, id, path, entries)
@@ -61,6 +61,7 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 		return nil, err
 	}
 	body.Path = path
+	body.OmittedAutomaticCount = page.OmittedAutomatic()
 
 	if body.Listing.Source == apiv1.SourceLive {
 		return liveEntriesResponse{body, ops.liveInventorySuggestion(ctx, id, true)}, nil
@@ -82,7 +83,7 @@ func (response liveEntriesResponse) VisitListEntriesResponse(w http.ResponseWrit
 // entriesRequest checks the parameters the generated decoder reads as
 // plain values against the rules of their schemas.
 func entriesRequest(params apiv1.ListEntriesParams) (storage.EntriesRequest, error) {
-	request := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: defaultEntryLimit, Cursor: params.Cursor}
+	request := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: defaultEntryLimit, Cursor: params.Cursor, IncludeAutomatic: params.IncludeAutomatic != nil && *params.IncludeAutomatic}
 	source := storage.EntrySourceInventory
 	if params.Source != nil {
 		if !params.Source.Valid() {

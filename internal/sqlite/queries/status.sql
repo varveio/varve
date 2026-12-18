@@ -7,13 +7,14 @@ WITH counted_paths AS (
     p.observation_inventory_id,
     p.version_inventory_id
   FROM paths AS p
-  WHERE NOT EXISTS (
-    SELECT 1
-    FROM json_each(sqlc.arg(own_folders), '$."' || p.storage_pk || '"') AS own
-    WHERE own.value = ''
-      OR p.path = own.value
-      OR (p.path >= own.value || '/' AND p.path < own.value || '0')
-  )
+  WHERE p.registration_method = 'manual'
+    AND NOT EXISTS (
+      SELECT 1
+      FROM json_each(sqlc.arg(own_folders), '$."' || p.storage_pk || '"') AS own
+      WHERE own.value = ''
+        OR p.path = own.value
+        OR (p.path >= own.value || '/' AND p.path < own.value || '0')
+    )
 ), newer_storages AS (
   SELECT
     s.storage_id,

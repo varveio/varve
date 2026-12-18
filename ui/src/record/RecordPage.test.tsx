@@ -270,6 +270,72 @@ it("says no registered path matches with the query, and offers to clear it or se
   await waitFor(() => expect(router.state.location.search.q).toBeUndefined());
 });
 
+it("hides the automatic registrations, says how many, and lists them marked on Show until Hide", async () => {
+  const user = userEvent.setup();
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: true, storageID: archive.id };
+  const paths = [
+    registered(archive, ""),
+    registered(archive, "runs/", { tags: { team: "ml" } }),
+    registered(archive, "runs/a/", { registration_method: "parent" }),
+    registered(archive, "big/", { registration_method: "object_count" }),
+  ];
+  const { listQueries, router } = renderRecord({ scope, paths });
+
+  await recordList();
+  expect(rowNames()).toEqual(["runs/"]);
+  const line = await screen.findByText("2 automatic registrations hidden");
+  expect(listQueries()[0].filter).toEqual({ storage_ids: [archive.id], under_path: "", strictly_under: true });
+
+  await user.click(within(line.parentElement!).getByRole("button", { name: "Show" }));
+  await waitFor(() => expect(router.state.location.search.auto).toBe("1"));
+  await waitFor(() => expect(rowNames()).toEqual(["runs/", "runs/a/", "big/"]));
+  expect(listQueries().at(-1)!.filter?.include_automatic).toBe(true);
+  const marked = within(screen.getByRole("list", { name: "Registered path list" })).getAllByRole("listitem").filter((item) => item.querySelector(".path-automatic"));
+  expect(marked.map((item) => item.querySelector(".path-link bdi")?.textContent)).toEqual(["runs/a/", "big/"]);
+
+  await user.click(screen.getByRole("button", { name: "Hide them" }));
+  await waitFor(() => expect(rowNames()).toEqual(["runs/"]));
+  expect(router.state.location.search.auto).toBeUndefined();
+});
+
+it("counts the automatic registrations in the strip's whole where the list shows them, so that a query never matches more than it", async () => {
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: true, storageID: archive.id };
+  const paths = [
+    registered(archive, ""),
+    registered(archive, "runs/"),
+    registered(archive, "runs/a/", { registration_method: "parent" }),
+    registered(archive, "big/", { registration_method: "object_count" }),
+  ];
+  renderRecord({ scope, paths, search: { q: "automatic:true" } });
+
+  await waitFor(() => expect(rowNames()).toEqual(["runs/a/", "big/"]));
+  expect(await screen.findByText("2 of 3 registered paths")).toBeTruthy();
+});
+
+it("reads Nested's count and the automatic registrations it hides in one request", async () => {
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: true, storageID: archive.id };
+  const paths = [
+    registered(archive, ""),
+    registered(archive, "runs/"),
+    registered(archive, "runs/a/", { registration_method: "parent" }),
+    registered(archive, "big/", { registration_method: "object_count" }),
+  ];
+  const { queries } = renderRecord({ scope, paths, search: { nest: "1" } });
+
+  expect(await screen.findByText("2 automatic registrations hidden")).toBeTruthy();
+  // The rows count the paths under each of them on their own.
+  const counts = queries.filter((query) => query.limit === 1 && query.sort === undefined && query.filter?.under_path === "");
+  expect(counts).toHaveLength(1);
+});
+
+it("offers the automatic registrations of a folder that holds no manual one", async () => {
+  const scope: RecordScope = { base: "/", path: "big", selfRegistered: true, storageID: work.id };
+  renderRecord({ scope, paths: [registered(work, "big"), registered(work, "big/x", { registration_method: "object_count" })] });
+
+  expect(await screen.findByText("1 automatic registration hidden")).toBeTruthy();
+  expect(screen.getByText("Nothing is registered under this path.")).toBeTruthy();
+});
+
 it("restores the applied query on Escape, then leaves the bar on a second Escape", async () => {
   const user = userEvent.setup();
   const { router } = renderRecord({ search: { q: "atlas" } });
@@ -1022,6 +1088,41 @@ it("offers List or Nested on a location's page, keeps the choice in nest=1, and 
   expect(screen.queryByRole("group", { name: "Show registered paths as" })).toBeNull();
 });
 
+it("follows Show and Hide when nested: a hidden automatic folder stands as a plain folder only where it holds registered paths", async () => {
+  const user = userEvent.setup();
+  const paths = [
+    registered(work, "a"),
+    registered(work, "a/auto", { registration_method: "parent" }),
+    registered(work, "a/auto/manual"),
+    registered(work, "lone", { registration_method: "object_count" }),
+  ];
+  const scope: RecordScope = { base: "/", path: "", selfRegistered: false, storageID: work.id };
+  const { router } = renderRecord({ paths, scope, search: { nest: "1" } });
+
+  const list = await recordList();
+  // lone holds no registered path: left out. The line counts both automatic folders.
+  await waitFor(() => expect(rowNames()).toEqual(["a"]));
+  expect(await screen.findByText("2 automatic registrations hidden")).toBeTruthy();
+  expect(screen.getByTestId("all-row").textContent).toContain("All 2 registered paths");
+  await user.click(await within(list).findByRole("button", { name: "Show the 1 registered path under a" }));
+  await waitFor(() => expect(rowNames()).toEqual(["a", "auto"]));
+  const folder = within(list).getAllByRole("listitem")[1];
+  expect(folder.dataset.structure).toBe("true");
+  expect(folder.querySelector(".path-automatic")?.textContent).toBe("folder");
+  await user.click(await within(folder).findByRole("button", { name: "Show the 1 registered path under a/auto" }));
+  await waitFor(() => expect(rowNames()).toEqual(["a", "auto", "manual"]));
+
+  await user.click(screen.getByRole("button", { name: "Show" }));
+  await waitFor(() => expect(router.state.location.search.auto).toBe("1"));
+  await waitFor(() => expect(rowNames()).toEqual(["a", "auto", "manual", "lone"]));
+  expect(screen.getByTestId("all-row").textContent).toContain("All 4 registered paths");
+  // The list is drawn again, the folder now marked as a registration.
+  expect(within(await recordList()).getAllByRole("listitem")[1].querySelector(".path-automatic")?.textContent).toBe("automatic");
+
+  await user.click(screen.getByRole("button", { name: "Hide them" }));
+  await waitFor(() => expect(rowNames()).toEqual(["a", "auto", "manual"]));
+});
+
 it("lists the nearest registered paths when nested, and opens a row's own in place, one read a level", async () => {
   const user = userEvent.setup();
   const paths = [
@@ -1037,7 +1138,7 @@ it("lists the nearest registered paths when nested, and opens a row's own in pla
 
   const list = await recordList();
   await waitFor(() => expect(rowNames()).toEqual(["atlas", "notes.txt"]));
-  expect(levelReads()).toEqual([`/api/v1/storage/${work.id}/paths?under_path=&nearest_descendants=true&limit=1000`]);
+  expect(levelReads()).toEqual([`/api/v1/storage/${work.id}/paths?under_path=&nearest_descendants=true&include_automatic=true&limit=1000`]);
   // The list's own query is not asked; its totals row counts the location's paths.
   expect(listQueries()).toEqual([]);
   expect(screen.getByTestId("all-row").textContent).toContain("All 5 registered paths");
@@ -1069,7 +1170,7 @@ it("lists the nearest registered paths when nested, and opens a row's own in pla
   expect(below?.previousElementSibling?.classList.contains("copy-selector")).toBe(true);
   expect(below?.nextElementSibling?.classList.contains("row-details")).toBe(true);
   expect(levelReads()).toHaveLength(2);
-  expect(levelReads()[1]).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&limit=1000`);
+  expect(levelReads()[1]).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&include_automatic=true&limit=1000`);
   expect(router.state.location.href).toBe(href);
 
   // Right opens, Left closes, from the keyboard.
@@ -1136,7 +1237,7 @@ it("pages a nested level below the location with its own Load more, named by tha
   expect(within(list).getByText("Showing 4 of 5 under atlas")).toBeTruthy();
   // The same button, still focused, for the next page.
   expect(document.activeElement).toBe(more);
-  expect(levelReads().at(-1)).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&limit=1000&cursor=c-2`);
+  expect(levelReads().at(-1)).toBe(`/api/v1/storage/${work.id}/paths?under_path=atlas&nearest_descendants=true&include_automatic=true&limit=1000&cursor=c-2`);
   await user.click(more);
   await waitFor(() => expect(rowNames()).toEqual(["atlas", "a", "b", "c", "d", "e", "beta"]));
   expect(within(list).queryByRole("button", { name: /^Load more/ })).toBeNull();

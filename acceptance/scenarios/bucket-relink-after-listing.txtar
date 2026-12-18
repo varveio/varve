@@ -23,12 +23,12 @@ varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint
 varve register lake:reg/mid/f-1/ --tag owner=nina
 varve register lake:empty/ --tag owner=zed
 varve inventory create lake
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 exec python3 lake.py delete reg/mid/f-1/c.txt
 exec python3 lake.py put moved/c.txt 5 STANDARD
 varve relink lake:reg/mid/f-1/ lake:moved/
-varve inventory count lake
+varve inventory count lake --no-register-parents --no-register-min-objects
 
 varve find lake: --group-by owner -o json
 cp stdout relinked.json
