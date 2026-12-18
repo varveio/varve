@@ -105,7 +105,7 @@ func (r *Rules) UnmarshalJSON(data []byte) error {
 		out := make([]*model, len(rows))
 		for i, row := range rows {
 			p := row.Rule
-			if p == nil || len(p.Fixed) != len(row.Captures) || (p.Folder == nil) == (len(p.Segments) == 0) {
+			if p == nil || len(p.Fixed) != len(row.Captures) || !p.wellFormed() {
 				return nil, fmt.Errorf("rule %d is malformed", i)
 			}
 			m := &model{path: modelPath(p), alternatives: slices.Clone(p.Alternatives), folder: p.Folder, guards: make([]Evidence, len(row.Captures))}

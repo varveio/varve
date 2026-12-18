@@ -92,6 +92,32 @@ func (f *FolderRule) match(key string) (member, tail string, ok bool) {
 	return member, tail, true
 }
 
+// wellFormed reports whether the rule is one a count can apply with
+// captures fields: a folder or no parent, literal inner components or
+// ownName, member names that each spell Key= where there is a key, and
+// one capture for the member, one for each ownName and one for the rest.
+func (f *FolderRule) wellFormed(captures int) bool {
+	literal := func(s string) bool { return !strings.ContainsAny(s, mark+ownName) }
+	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 {
+		return false
+	}
+	own := 0
+	for _, c := range f.Inner {
+		switch {
+		case c == ownName:
+			own++
+		case c == "" || !literal(c) || strings.Contains(c, "/"):
+			return false
+		}
+	}
+	for _, name := range f.Names {
+		if name == "" || strings.Contains(name, "/") || f.Key != "" && !strings.HasPrefix(name, f.Key+"=") {
+			return false
+		}
+	}
+	return captures == 2+own
+}
+
 // member is the capture of a member folder's name: its value after Key=,
 // a field named by the key, or the whole name.
 func (f *FolderRule) member(name string) part {

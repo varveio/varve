@@ -34,6 +34,59 @@ type Predicate struct {
 	Folder *FolderRule `json:"folder,omitempty"`
 }
 
+// wellFormed reports whether a count can apply p: a predicate of segments
+// whose paths each hold one capture for each entry of Fixed, at most
+// TemplateMaxFields, every capture mark followed by a kind, and whose
+// alternatives have the captures of Segments, segment by segment; or a
+// repeated folder that fits Fixed. Discovery makes only such predicates;
+// stored rules that hold another are refused when loaded.
+func (p *Predicate) wellFormed() bool {
+	if len(p.Fixed) > TemplateMaxFields {
+		return false
+	}
+	if p.Folder != nil {
+		return len(p.Segments) == 0 && len(p.Alternatives) == 0 && p.Folder.wellFormed(len(p.Fixed))
+	}
+	if len(p.Segments) == 0 {
+		return false
+	}
+	for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
+		if len(path) != len(p.Segments) {
+			return false
+		}
+		n := 0
+		for i, r := range path {
+			c, ok := shapeCaptures(r.Shape)
+			want, _ := shapeCaptures(p.Segments[i].Shape)
+			if !ok || c != want || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" {
+				return false
+			}
+			n += c
+		}
+		if n != len(p.Fixed) {
+			return false
+		}
+	}
+	return true
+}
+
+// shapeCaptures is the number of captures of a rule's shape, or false
+// where a capture mark is not followed by the kind of a capture.
+func shapeCaptures(shape string) (int, bool) {
+	n := 0
+	for i := 0; i < len(shape); i++ {
+		if shape[i] != 0 {
+			continue
+		}
+		if i+1 == len(shape) || shape[i+1] != 'q' && types[shape[i+1]] == "" {
+			return 0, false
+		}
+		n++
+		i++
+	}
+	return n, true
+}
+
 func (m *model) predicate() *Predicate {
 	if m.folder != nil {
 		return &Predicate{Folder: m.folder, Fixed: make([]string, len(m.guards))}
