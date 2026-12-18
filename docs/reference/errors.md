@@ -399,7 +399,7 @@ Sentence: Show the time limit and how many entries Varve read. [Rules](../../api
 
 Steps:
 
-- `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
+- `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has
 - Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
 
 ## [PATH_PATTERNS_READ_LIMIT](../../api/v1/cli/errors/PATH_PATTERNS_READ_LIMIT.yaml)
@@ -412,7 +412,7 @@ Steps:
 
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
 - With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](../../api/v1/spec/cli/errors-inventories.md#the-large-path-steps) alone
-- For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
+- For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](../../api/v1/spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has
 - For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.
 
 ## [USAGE_READ_LIMIT](../../api/v1/cli/errors/USAGE_READ_LIMIT.yaml)

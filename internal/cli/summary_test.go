@@ -238,6 +238,28 @@ func TestSummaryLiveFolderCommands(t *testing.T) {
 	}
 }
 
+// A live read that the time limit stops suggests its two steps on the
+// same live source.
+func TestSummaryLiveTimeLimitSteps(t *testing.T) {
+	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage":                                       {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/public-bucket/path-patterns":                   {limit},
+		"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `","live_listing":true}`)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
+	})
+	for _, tc := range []struct{ target, flags string }{
+		{"archive:public/", "--live"},
+		{"s3://example-public/public/", "--anonymous --s3-region eu-west-1 --max-duration 3s"},
+	} {
+		got := runAgainst(t, server, append([]string{"summary", tc.target}, strings.Fields(tc.flags)...)...)
+		if got.exit != 1 || !strings.Contains(got.stderr, "  to see its folders by size: varve du "+tc.flags+" "+tc.target+" --depth 1\n") ||
+			!strings.Contains(got.stderr, "  to summarize one folder of it: varve summary "+tc.flags+" "+tc.target+"FOLDER/\n") {
+			t.Errorf("%s: expected both steps to keep %q, got %+v", tc.target, tc.flags, got)
+		}
+	}
+}
+
 func TestSummaryFolderCommandControlByte(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -306,6 +328,10 @@ func TestSummaryTSVCoverage(t *testing.T) {
 	}
 }
 
+// standInInventoried is the stand-in Bucket with an inventory in use, so
+// that a summary of it reads the inventory.
+var standInInventoried = strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+
 // TestSummaryTimeLimit prints PATH_PATTERNS_TIME_LIMIT with its limit, the
 // entries read as a lower bound of what the prefix holds, and two ways on;
 // with -o json it is the error as the operation answered it.
@@ -313,7 +339,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
+		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
 	})
 
@@ -342,7 +368,7 @@ func TestSummaryRowLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 1000001, "limit_entries": 1000000}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
+		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
 	})
 
@@ -486,7 +512,7 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 	t.Setenv("VARVE_PATH_MAP", local+"=archive:lake/")
 	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
+		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
 	})
 
@@ -503,7 +529,7 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 // platform, here for a prefix with a control byte.
 func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false)
+	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false, nil)
 
 	want := commandLine(programName+" summary", "archive:la\x01ke/FOLDER/")
 	if got := text.steps[1].text; got != want {
@@ -516,7 +542,7 @@ func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 // read as flags when pasted.
 func TestSummaryTimeLimitStepsOfADashTarget(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true)
+	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true, nil)
 
 	for index, want := range []string{"varve du --depth 1 -- -data", "varve summary -- -data/FOLDER/"} {
 		if got := text.steps[index].text; got != want {
