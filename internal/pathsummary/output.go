@@ -573,7 +573,7 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 
 	overlap := slices.Contains(s.Inference.Reasons, folderOverlap)
 	if overlap && len(shown) > 0 {
-		p.put("  Some counts may overlap. The total counts each file once.")
+		p.put("  Some counts may overlap. The total counts each entry once.")
 	}
 	if s.FoldersCapped {
 		p.cappedRest(s, shown, overlap || options.Incomplete || options.Truncated)
