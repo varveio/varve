@@ -537,8 +537,9 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 }
 
 // sequenceSeeds is how many of n random sequences a test runs: a quarter
-// under the race detector, which the sequences, run one step at a time,
-// give nothing to find.
+// under the race detector, where each costs several times as much. The
+// sequences kept still take every option a seed chooses, and the reads
+// and workers under each step still run under the detector.
 func sequenceSeeds(n int) int {
 	if raceEnabled {
 		return n / 4

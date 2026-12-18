@@ -6,5 +6,5 @@
 package service
 
 // A randomized sequence costs several times as much under the race
-// detector and gives it no more to find, so those tests run fewer.
+// detector, so those tests run fewer of them.
 const raceEnabled = true
