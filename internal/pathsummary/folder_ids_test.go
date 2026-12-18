@@ -401,3 +401,38 @@ func TestKeptTokensBesideIDFolders(t *testing.T) {
 		checkDiscoveryIsCount(t, in)
 	}
 }
+
+// A year glued to a quarter is a date and a short code that shares a
+// character at one place is a code, not ids, in folder names and in file
+// names: 2023Q1 to 2024Q4, 1Q2023 to 4Q2024 and S1A to S9B stay as the
+// scan reads them.
+func TestDatesAndCodesAreNoIDs(t *testing.T) {
+	var quarters, leading, codes []string
+	for y := 2023; y <= 2024; y++ {
+		for q := 1; q <= 4; q++ {
+			quarters = append(quarters, fmt.Sprintf("%dQ%d", y, q))
+			leading = append(leading, fmt.Sprintf("%dQ%d", q, y))
+		}
+	}
+	for n := 1; n <= 9; n++ {
+		codes = append(codes, fmt.Sprintf("S%dA", n), fmt.Sprintf("S%dB", n))
+	}
+	for _, names := range [][]string{quarters, leading, codes} {
+		folders := idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+		var files []string
+		for _, n := range names {
+			files = append(files, "f/"+n+".csv", "f/"+n+".json")
+		}
+		slices.Sort(files)
+		for _, in := range [][]Example{folders, keysOf(files...)} {
+			s := checkedSummary(t, in)
+			for _, row := range s.Top {
+				for _, seg := range row.Rule.Segments {
+					if hasIDCapture(seg.Shape) {
+						t.Fatalf("%s reads %s as ids", row.Display(), names[0])
+					}
+				}
+			}
+		}
+	}
+}

@@ -131,8 +131,8 @@ func TestNonLettersStayLiteral(t *testing.T) {
 // before a letter (mayHoldIDs), a letter of any script: ids whose only
 // letters are Cyrillic are still read.
 func TestIDsOfOtherScriptsAreRead(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("1ж2.dat 3ж4.dat 5ж6.dat 7ж8.dat 9ж0.dat")...))
-	checkRows(t, s, "5 {1ж2,3ж4,5ж6,7ж8,9ж0}.dat")
+	s := checkedSummary(t, keysOf(strings.Fields("1ж2.dat 3я4.dat 5б6.dat 7ю8.dat 9д0.dat")...))
+	checkRows(t, s, "5 {1ж2,3я4,5б6,7ю8,9д0}.dat")
 }
 
 // Whether a place holds ids is decided among a group's own names: words
@@ -188,8 +188,10 @@ func TestOneDigitFoldersNeedOneForm(t *testing.T) {
 	checkRows(t, s, "12 c/{0,1,2,3}/{0,1,2}")
 }
 
-// The rows that codes, short numbers and words make: codes of letters and
-// digits of one width are ids, a quarter and a chromosome number are
+// The rows that codes, short numbers and words make: short codes that
+// share a letter at one place (H1N1, H3N2) make no field, words of
+// letters and digits of one width are ids, a quarter and a chromosome
+// number are
 // counters (chrX stays outside), folders of them are a category where each
 // repeats its files, nine folders of one file each make no row, and words
 // of one width make no row even with a digit in one of them.
@@ -208,7 +210,7 @@ func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 		names []string
 		rows  []string
 	}{
-		{strings.Fields("H1N1.txt H3N2.txt H5N1.txt H7N9.txt H9N2.txt"), []string{"5 {H1N1,H3N2,H5N1,H7N9,H9N2}.txt"}},
+		{strings.Fields("H1N1.txt H3N2.txt H5N1.txt H7N9.txt H9N2.txt"), nil},
 		{strings.Fields("black.txt white.txt br0wn.txt gr33n.txt a11ce.txt"), []string{"5 {a11ce,black,br0wn,gr33n,white}.txt"}},
 		{strings.Fields("alpha.dat bravo.dat delt4.dat gamma.dat omega.dat"), nil},
 		{strings.Fields("Q1.csv Q2.csv Q3.csv Q4.csv"), []string{"4 Q{1,2,3,4}.csv"}},

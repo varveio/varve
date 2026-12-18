@@ -230,6 +230,10 @@ type idCount struct {
 	// mixedWidths reports values of more than one width, wide a value
 	// of more than one character.
 	mixedWidths, wide bool
+	// first is the first value, and same the byte places at which every
+	// value of its length has its byte (shortCode).
+	first string
+	same  uint32
 }
 
 // add counts v where it is a value not yet counted, and reports its
@@ -265,7 +269,18 @@ func (c *idCount) count(v string) int {
 		afterDigit = afterDigit || withDigit
 	}
 	if c.n == 0 {
-		c.width = w
+		c.width, c.first = w, v
+		if len(v) < 32 {
+			c.same = 1<<len(v) - 1
+		}
+	}
+	if len(v) != len(c.first) {
+		c.same = 0
+	}
+	for i := 0; c.same>>i != 0; i++ {
+		if v[i] != c.first[i] {
+			c.same &^= 1 << i
+		}
 	}
 	c.n++
 	c.mixedWidths = c.mixedWidths || w != c.width
@@ -276,10 +291,28 @@ func (c *idCount) count(v string) int {
 	switch {
 	case !letters:
 		c.numbers++
-	case afterDigit:
+	case afterDigit && !yearQuarter(v):
 		c.mixed++
 	}
 	return w
+}
+
+// yearQuarter reports whether v is a year and a quarter glued together,
+// 2023Q1 or 1Q2023: a date, no id.
+func yearQuarter(v string) bool {
+	if len(v) != 6 {
+		return false
+	}
+	year := func(y string) bool { return digits(y) && y >= "1900" && y <= "2099" }
+	quarter := func(q, n byte) bool { return (q == 'Q' || q == 'q') && n >= '1' && n <= '4' }
+	return year(v[:4]) && quarter(v[4], v[5]) || year(v[2:]) && quarter(v[1], v[0])
+}
+
+// shortCode reports whether the values are a short code rather than ids:
+// shorter than tokenDistinct characters, with a character that every
+// value has at one place, as S in S1A to S9B.
+func (c *idCount) shortCode() bool {
+	return c.width < tokenDistinct && c.same != 0
 }
 
 // shaped reports whether the values may be ids: tokenDistinct of them or
@@ -290,11 +323,12 @@ func (c *idCount) shaped() bool {
 	return c.n >= tokenDistinct && !c.mixedWidths && 2*c.withDigit >= c.n
 }
 
-// ids reports whether the values are ids: shaped, and at least two and a
-// quarter of them neither digits alone nor a word and a counter, so that
-// one stray name among numbers or words is no id.
+// ids reports whether the values are ids: shaped, no short code, and at
+// least two and a quarter of them neither digits alone, a word and a
+// counter nor a year and a quarter, so that one stray name among numbers
+// or words is no id.
 func (c *idCount) ids() bool {
-	return c.shaped() && c.mixed >= 2 && 4*c.mixed >= c.n
+	return c.shaped() && !c.shortCode() && c.mixed >= 2 && 4*c.mixed >= c.n
 }
 
 // number reports whether the values are digits alone: a number, which
