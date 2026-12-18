@@ -230,8 +230,8 @@ type idCount struct {
 	// mixedWidths reports values of more than one width, wide a value
 	// of more than one character.
 	mixedWidths, wide bool
-	// first is the first value, and same the byte places at which every
-	// value of its length has its byte (shortCode).
+	// first is the first value, and same the places at which every value
+	// of its width has its character (shortCode).
 	first string
 	same  uint32
 }
@@ -270,17 +270,22 @@ func (c *idCount) count(v string) int {
 	}
 	if c.n == 0 {
 		c.width, c.first = w, v
-		if len(v) < 32 {
-			c.same = 1<<len(v) - 1
+		if w < 32 {
+			c.same = 1<<w - 1
 		}
 	}
-	if len(v) != len(c.first) {
+	if w != c.width {
 		c.same = 0
 	}
+	// The characters of v and of the first value, place by place.
+	a, b := v, c.first
 	for i := 0; c.same>>i != 0; i++ {
-		if v[i] != c.first[i] {
+		x, n := utf8.DecodeRuneInString(a)
+		y, m := utf8.DecodeRuneInString(b)
+		if x != y {
 			c.same &^= 1 << i
 		}
+		a, b = a[n:], b[m:]
 	}
 	c.n++
 	c.mixedWidths = c.mixedWidths || w != c.width

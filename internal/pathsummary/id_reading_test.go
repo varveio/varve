@@ -129,10 +129,13 @@ func TestNonLettersStayLiteral(t *testing.T) {
 
 // A folder's names are read as ids only where two of them have a digit
 // before a letter (mayHoldIDs), a letter of any script: ids whose only
-// letters are Cyrillic are still read.
+// letters are Cyrillic or Greek are still read.
 func TestIDsOfOtherScriptsAreRead(t *testing.T) {
 	s := checkedSummary(t, keysOf(strings.Fields("1ж2.dat 3я4.dat 5б6.dat 7ю8.dat 9д0.dat")...))
 	checkRows(t, s, "5 {1ж2,3я4,5б6,7ю8,9д0}.dat")
+	// Greek letters share their first byte, and no character at a place.
+	s = checkedSummary(t, keysOf(strings.Fields("1α2.dat 3β4.dat 5γ6.dat 7δ8.dat 9ε0.dat")...))
+	checkRows(t, s, "5 {1α2,3β4,5γ6,7δ8,9ε0}.dat")
 }
 
 // Whether a place holds ids is decided among a group's own names: words
