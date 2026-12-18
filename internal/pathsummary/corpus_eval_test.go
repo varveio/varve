@@ -29,7 +29,9 @@ import (
 // folder, at VARVE_LAYOUT_CACHE/<id>.tsv.gz. It writes to
 // VARVE_LAYOUT_OUT. VARVE_LAYOUT_LIMIT sets the sample of each folder
 // (4,096, a stored path's most); 0 runs Compute instead. VARVE_LAYOUT_ONLY
-// keeps the folders whose ids it lists, comma separated.
+// keeps the folders whose ids it lists, comma separated, and
+// VARVE_LAYOUT_WORKERS sets how many folders run at once. The corpus and
+// the results stay outside the repository.
 func TestCorpusEvaluate(t *testing.T) {
 	manifest := os.Getenv("VARVE_LAYOUT_CORPUS")
 	if manifest == "" {
@@ -57,8 +59,11 @@ func TestCorpusEvaluate(t *testing.T) {
 			only[id] = true
 		}
 	}
-	cache := os.Getenv("VARVE_LAYOUT_CACHE")
-	out, err := os.Create(os.Getenv("VARVE_LAYOUT_OUT"))
+	cache, outName := os.Getenv("VARVE_LAYOUT_CACHE"), os.Getenv("VARVE_LAYOUT_OUT")
+	if cache == "" || outName == "" {
+		t.Fatal("set VARVE_LAYOUT_CACHE and VARVE_LAYOUT_OUT with VARVE_LAYOUT_CORPUS")
+	}
+	out, err := os.Create(outName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +81,8 @@ func TestCorpusEvaluate(t *testing.T) {
 			for id := range work {
 				rows, err := readCorpusFolder(filepath.Join(cache, id+".tsv.gz"))
 				if err != nil {
+					// A folder whose listing was not cached is left out.
+					t.Log(id, err)
 					continue
 				}
 				line, err := evaluateFolder(id, rows, limit)
