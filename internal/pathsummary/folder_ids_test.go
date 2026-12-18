@@ -326,3 +326,26 @@ func TestIDFoldersBelowAnyParentAlike(t *testing.T) {
 		}
 	}
 }
+
+// A key=value folder keeps its key, which names its field: keys that look
+// like ids are not read as ids, and each keeps its own named field.
+func TestPartitionKeysAreNotIDs(t *testing.T) {
+	var keys []string
+	for i, kv := range strings.Fields("s1a=red s2b=blue s3c=green s4d=black s5e=white") {
+		for n := 1; n <= 3; n++ {
+			keys = append(keys, fmt.Sprintf("%s/part-%03d.bin", kv, n+i))
+		}
+	}
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	s := checkedSummary(t, in)
+	if len(s.Top) != 5 {
+		t.Fatal(rowTitles(s))
+	}
+	for _, row := range s.Top {
+		if hasIDCapture(row.Rule.Segments[0].Shape) || row.Fields[0].Name == nil || *row.Fields[0].Name == "" {
+			t.Fatalf("%s reads its key as an id: %q", row.Display(), row.Rule.Segments[0].Shape)
+		}
+	}
+	checkDiscoveryIsCount(t, in)
+}

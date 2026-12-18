@@ -97,11 +97,16 @@ type tokenReader struct {
 // one 'k' capture, letters, digits or both, unless the scan reads it
 // whole as captures other than plain numbers and short codes ('e'): a
 // date, a year or a hex id stays. A capture of p that spans more than one
-// token (a date, a UUID) stays, and the reading reads around it. Where no
+// token (a date, a UUID) stays, and the reading reads around it. A
+// key=value folder is not read so: its key names its field. Where no
 // token changes it returns p. It reads s and p only, so a name has one
 // reading in every sample and count.
 func (r *tokenReader) read(s string, p part, dir bool) part {
 	if !readable(s) {
+		return p
+	}
+	if _, ok := partition(s); ok && dir {
+		// A key=value folder names its field by its key, which stays.
 		return p
 	}
 	clear(r.spans)
