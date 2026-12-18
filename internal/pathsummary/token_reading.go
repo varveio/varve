@@ -210,16 +210,6 @@ func hasIDCapture(shape string) bool {
 	return strings.Contains(shape, idMark)
 }
 
-// wordForm reports whether v is letters then digits, or letters alone: a
-// word and a counter, which the scanner reads apart (fig1, tab2).
-func wordForm(v string) bool {
-	i := 0
-	for i < len(v) && !digit(v[i]) {
-		i++
-	}
-	return i > 0 && digits(v[i:]) || i == len(v)
-}
-
 // idCount counts the distinct values of one place of the id reading.
 type idCount struct {
 	seen map[string]bool
@@ -242,20 +232,36 @@ func (c *idCount) add(v string) {
 		c.seen = map[string]bool{}
 	}
 	c.seen[v] = true
-	w := utf8.RuneCountInString(v)
+	// One pass over v: its width in characters, which a token holds whole
+	// (tokenBytes), whether it has a digit, and whether it has a letter,
+	// and one after a digit, so that it is neither digits alone nor a word
+	// and a counter: letters then digits (fig1), or letters alone.
+	w := 0
+	withDigit, letters, afterDigit := false, false, false
+	for i := range len(v) {
+		if v[i]&0xC0 != 0x80 {
+			w++
+		}
+		if digit(v[i]) {
+			withDigit = true
+			continue
+		}
+		letters = true
+		afterDigit = afterDigit || withDigit
+	}
 	if c.n == 0 {
 		c.width = w
 	}
 	c.n++
 	c.mixedWidths = c.mixedWidths || w != c.width
 	c.wide = c.wide || w > 1
-	if strings.ContainsAny(v, "0123456789") {
+	if withDigit {
 		c.withDigit++
 	}
 	switch {
-	case digits(v):
+	case !letters:
 		c.numbers++
-	case !wordForm(v):
+	case afterDigit:
 		c.mixed++
 	}
 }
