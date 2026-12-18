@@ -80,18 +80,40 @@ whole folder.
 
 The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
 `key=value` folders as fields and leaves the rest of a name literal. A
-one-digit number is a field only where three values, or a wider number,
-appear at its place, and a one-digit folder only where three of those
-folders also hold one relative shape; until then the rule spells the
-digit. The id reading reads a token of letters and digits whole where a
-family's values at its place are ids: five or more, of one width, at least
-half with a digit, and at least a quarter neither digits alone nor a word
-and a counter (`9VXXA7HFT3RT5S69`, `01GDM`, `39f`, `bef`, `006`). It takes
-every name of each scanner key it touches or none, so a file goes to the
-row discovery chose. Families of words are not read. A file goes to the
-rule with the fewest free captures that accepts it.
-[numberDistinct](../../internal/pathsummary/discover.go) ·
-[idFamilies](../../internal/pathsummary/token_reading.go) ·
+one-digit number that it reads at the start of a file name, or as the one
+run of digits in a word (`M1`, `res1km`), is a field only where three
+values, or a wider number, appear at its place among sibling names; until
+then the rule spells the digit. A word of several runs of digits
+(`r1i1p1f1`) stays literal. A one-digit folder name is a field only where
+three such folders also hold one relative shape (`digitEvidence`). Other
+one-digit counters, short codes and decimals keep the sibling rules they
+had: a trailing counter or short code opens where every folder's siblings
+vary it alike.
+
+The id reading reads each run of letters and digits in a file name's stem,
+a token, as one capture of kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM`
+and `39f` beside `006` share a shape. Captures the scanner reads whole and
+that are not plain numbers or short codes, such as dates and hex ids,
+stay; hidden files and descriptors are not read so. A family is the names
+of one shape in this reading. At each token place, the family's distinct
+values decide what it is:
+
+- digits alone: a number, a field where a value is wider than one digit
+  or three values appear, spelled otherwise;
+- five values or more, of one width in characters, at least half with a
+  digit: ids, a field;
+- anything else: spelled, so that names that differ there fall into
+  different groups.
+
+A group is taken only where, among its own distinct values, at least two
+and a quarter of each id place's values are neither digits alone nor a
+word and a counter (`fig1`); where it holds every name of each scanner key
+it touches and joins two keys or more; and where no key that would make a
+row by itself holds half of it. So a count puts each file in the row
+discovery chose. Families of words are not read. A file goes to the rule
+with the fewest free captures that accepts it.
+[numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
+[idFamilies and idCount](../../internal/pathsummary/token_reading.go) ·
 [claimOrder](../../internal/pathsummary/rules.go) ·
 [getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
 [TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
@@ -199,12 +221,16 @@ profiles.
 [TestSummarizeFromSample](../../internal/pathsummary/summarize_test.go) ·
 [TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
-Rules also encode as versioned JSON. Loaded rules count a later listing
-exactly with `Rules.Recount` on one lane, or `Rules.Count` on several,
-whose lanes merge into the same summary.
+Rules also encode as versioned JSON, with `RulesFormat` and the
+algorithm name `sample-frozen-9`. Rules of another format or algorithm,
+or whose predicates a count could not apply, are refused when loaded and
+learned again; a stored summary keeps the algorithm name it was made
+with. Loaded rules count a later listing exactly with `Rules.Recount` on
+one lane, or `Rules.Count` on several, whose lanes merge into the same
+summary.
 [RulesFormat and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
 [Count](../../internal/pathsummary/count.go) ·
-[TestLoadedRulesCountAlike](../../internal/pathsummary/rules_json_test.go) ·
+[TestLoadedRulesCountAlike and TestMalformedRulesAreRefused](../../internal/pathsummary/rules_json_test.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
 
 `inventory analyze` uses these pieces to store every registered path's
@@ -253,6 +279,25 @@ from, so that counting the same files gives the same answer on any
 ranges and as a read of the inventory does.
 [Count on lanes](../../internal/pathsummary/count.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
+
+## Measuring a change
+
+`BenchmarkLearnAndRecount` measures the cost of learning rules from a
+sample of 4,096 names of a mixed listing of about 30,000 files and
+counting the listing against them, in time and allocations per run.
+[BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
+
+`TestCorpusEvaluate` measures discovery over a corpus of cached folder
+listings, which stays outside the repository, and is skipped unless
+`VARVE_LAYOUT_CORPUS` names the corpus's manifest: a JSON object whose
+`folders` each carry an `id`. Each folder's listing is a gzip TSV of size
+and key, relative to the folder, at `VARVE_LAYOUT_CACHE/<id>.tsv.gz`. It
+writes one JSON line per folder to `VARVE_LAYOUT_OUT`: whether the answer
+abstains, its coverage, its rows with their fields, and the time to learn
+and to count. Comparing the lines of two builds folder by folder shows
+which answers a change moves: folders shown or abstaining, coverage, and
+rows whose fields hold nearly as many values as files.
+[TestCorpusEvaluate](../../internal/pathsummary/corpus_eval_test.go)
 
 ## Not built
 
