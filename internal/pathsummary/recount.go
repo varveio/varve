@@ -22,10 +22,12 @@ type dirCache struct {
 	leaf             leafRun
 	reader           tokenReader
 	lastShape, route string
-	prefix           string
-	ready            bool
-	fields           int
-	rows             []directoryRow
+	// oneDigits is the oneDigit captures of lastShape.
+	oneDigits int
+	prefix    string
+	ready     bool
+	fields    int
+	rows      []directoryRow
 
 	// claims holds the rules' paths in claimOrder, so that a file two
 	// rules match is counted by the first.
@@ -87,13 +89,14 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	if d.lastShape != leaf.shape {
 		d.lastShape = strings.Clone(leaf.shape)
 		d.route = routeShape(d.lastShape)
+		d.oneDigits = strings.Count(d.lastShape, oneDigitMark)
 	}
 	// A name with more captures than a rule holds matches no row of the
 	// scan; a row that reads it otherwise may still take it with fewer,
 	// as discovery did.
 	// A oneDigit capture, which a rule may spell, need take no place.
-	over = d.fields+len(leaf.values)-strings.Count(leaf.shape, oneDigitMark) > TemplateMaxFields
-	oneDigits := hasOneDigit(leaf.shape)
+	over = d.fields+len(leaf.values)-d.oneDigits > TemplateMaxFields
+	oneDigits := d.oneDigits > 0
 	base := k[i:]
 	// The id reading of the name, read once where a row asks for it.
 	var tokens part
