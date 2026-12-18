@@ -37,17 +37,18 @@ type Predicate struct {
 // wellFormed reports whether a count can apply p: a predicate of segments
 // whose paths each hold one capture for each entry of Fixed, at most
 // TemplateMaxFields, every capture mark followed by a kind, and whose
-// alternatives have the captures of Segments, segment by segment; or a
-// repeated folder that fits Fixed. Discovery makes only such predicates;
-// stored rules that hold another are refused when loaded.
+// alternatives have the captures of Segments, segment by segment, at most
+// TemplateDepthLimit segments of them; or a repeated folder that fits
+// Fixed, none of whose entries pins a value. Discovery makes only such
+// predicates; stored rules that hold another are refused when loaded.
 func (p *Predicate) wellFormed() bool {
 	if len(p.Fixed) > TemplateMaxFields {
 		return false
 	}
 	if p.Folder != nil {
-		return len(p.Segments) == 0 && len(p.Alternatives) == 0 && p.Folder.wellFormed(len(p.Fixed))
+		return len(p.Segments) == 0 && len(p.Alternatives) == 0 && !slices.ContainsFunc(p.Fixed, func(v string) bool { return v != "" }) && p.Folder.wellFormed(len(p.Fixed))
 	}
-	if len(p.Segments) == 0 {
+	if len(p.Fixed) == 0 || len(p.Segments) == 0 || len(p.Segments) > TemplateDepthLimit {
 		return false
 	}
 	for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
@@ -58,7 +59,7 @@ func (p *Predicate) wellFormed() bool {
 		for i, r := range path {
 			c, ok := shapeCaptures(r.Shape)
 			want, _ := shapeCaptures(p.Segments[i].Shape)
-			if !ok || c != want || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" {
+			if !ok || c != want || r.Width < 0 || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" {
 				return false
 			}
 			n += c
@@ -70,21 +71,30 @@ func (p *Predicate) wellFormed() bool {
 	return true
 }
 
-// shapeCaptures is the number of captures of a rule's shape, or false
-// where a capture mark is not followed by the kind of a capture.
+// shapeCaptures is the number of captures of a segment rule's shape, or
+// false where a capture mark is not followed by a kind that a segment
+// rule holds: a route ('q' for numbers, dates and hex ids) or another
+// kind of the scan, not the relative path or member name of a repeated
+// folder ('r', 'f').
 func shapeCaptures(shape string) (int, bool) {
 	n := 0
 	for i := 0; i < len(shape); i++ {
 		if shape[i] != 0 {
 			continue
 		}
-		if i+1 == len(shape) || shape[i+1] != 'q' && types[shape[i+1]] == "" {
+		if i+1 == len(shape) || !segmentKind(shape[i+1]) {
 			return 0, false
 		}
 		n++
 		i++
 	}
 	return n, true
+}
+
+// segmentKind reports whether a segment rule's capture may have kind k:
+// a kind of the scan or the id reading that routeKind keeps.
+func segmentKind(k byte) bool {
+	return k == 'q' || types[k] != "" && routeKind(k) == k && k != 'r' && k != 'f'
 }
 
 func (m *model) predicate() *Predicate {

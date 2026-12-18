@@ -94,12 +94,24 @@ func (f *FolderRule) match(key string) (member, tail string, ok bool) {
 
 // wellFormed reports whether the rule is one a count can apply with
 // captures fields: a folder or no parent, literal inner components or
-// ownName, member names that each spell Key= where there is a key, and
-// one capture for the member, one for each ownName and one for the rest.
+// ownName, literal member names that each spell Key= and a value where
+// there is a key, relative shapes that each begin with the inner
+// components and hold a component after them, at most TemplateDepthLimit
+// components in its path, and one capture for the member, one for each
+// ownName and one for the rest.
 func (f *FolderRule) wellFormed(captures int) bool {
 	literal := func(s string) bool { return !strings.ContainsAny(s, mark+ownName) }
-	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 {
+	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 || len(f.Tails) == 0 {
 		return false
+	}
+	inner := ""
+	if len(f.Inner) > 0 {
+		inner = strings.Join(f.Inner, "/") + "/"
+	}
+	for _, t := range f.Tails {
+		if rest, ok := strings.CutPrefix(t, inner); !ok || rest == "" {
+			return false
+		}
 	}
 	own := 0
 	for _, c := range f.Inner {
@@ -111,11 +123,11 @@ func (f *FolderRule) wellFormed(captures int) bool {
 		}
 	}
 	for _, name := range f.Names {
-		if name == "" || strings.Contains(name, "/") || f.Key != "" && !strings.HasPrefix(name, f.Key+"=") {
+		if name == "" || !literal(name) || strings.Contains(name, "/") || f.Key != "" && (!strings.HasPrefix(name, f.Key+"=") || name == f.Key+"=") {
 			return false
 		}
 	}
-	return captures == 2+own
+	return captures == 2+own && len(f.path()) <= TemplateDepthLimit
 }
 
 // member is the capture of a member folder's name: its value after Key=,

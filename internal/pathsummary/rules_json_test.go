@@ -165,33 +165,81 @@ func TestRulesEncoding(t *testing.T) {
 	}
 }
 
-// Stored rules that no count could apply are refused when loaded, not
-// counted: a capture mark without a kind, captures that the fixed values
-// do not match, alternatives and repeated folders that do not fit them.
+// Stored rules that no count could apply, or would misread, are refused
+// when loaded, one case for each check; rules that discovery makes load.
 func TestMalformedRulesAreRefused(t *testing.T) {
-	const good = `{"format":2,"algorithm_version":"sample-frozen-9","prefix":"","rows":[%s],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
-	for _, row := range []string{
-		`{"rule":{"segments":[{"shape":"x\u0000"}],"fixed":[]},"captures":[]}`,
-		`{"rule":{"segments":[{"shape":"x\u0000"}],"fixed":[""]},"captures":[null]}`,
-		`{"rule":{"segments":[{"shape":"x\u0000Z.txt"}],"fixed":[""]},"captures":[null]}`,
-		`{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"\u0000q.csv"}],"fixed":[""]},"captures":[null]}`,
-		`{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"alternative_segments":[[{"shape":"run-\u0000q"},{"shape":"\u0000q.csv"}]],"fixed":[""]},"captures":[null]}`,
-		`{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"alternative_segments":[[{"shape":"\u0000q.csv"}]],"fixed":[""]},"captures":[null]}`,
-		`{"rule":{"segments":[{"shape":"\u0000q\u0000q","category":"lower"},{"shape":"out.csv"}],"fixed":["",""]},"captures":[null,null]}`,
-		`{"rule":{"segments":[{"shape":"\u0000q"}],"fixed":["","","","","","","","","","","","","","","","","",""]},"captures":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]}`,
-		`{"rule":{"segments":null,"fixed":["",""],"folder":{"parent":"","key":"day","names":["x","y"],"inner":[],"tails":["a.txt"]}},"captures":[null,null]}`,
-		`{"rule":{"segments":null,"fixed":[""],"folder":{"parent":"","names":["x","y"],"inner":[],"tails":["a.txt"]}},"captures":[null]}`,
-		`{"rule":{"segments":null,"fixed":["",""],"folder":{"parent":"p\u0000q/","names":["x","y"],"inner":[],"tails":["a.txt"]}},"captures":[null,null]}`,
-		`{"rule":{"segments":null,"fixed":["",""],"folder":{"parent":"","names":["x","y"],"inner":["\u0000q"],"tails":["\u0000q/a.txt"]}},"captures":[null,null]}`,
+	const (
+		file   = `{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}`
+		folder = `{"rule":{"segments":null,"fixed":["","",""],"folder":{"parent":"","key":"day","names":["day=1","day=2"],"inner":["\u0001"],"tails":["\u0001/a.txt"]}},"captures":[null,null,null]}`
+	)
+	segments := func(shapes ...string) string {
+		var parts []string
+		for _, s := range shapes {
+			parts = append(parts, `{"shape":"`+s+`"}`)
+		}
+		return strings.Join(parts, ",")
+	}
+	row := func(segs, extra string, fixed int) string {
+		f := strings.TrimSuffix(strings.Repeat(`"",`, fixed), ",")
+		c := strings.TrimSuffix(strings.Repeat(`null,`, fixed), ",")
+		return `{"rule":{"segments":[` + segs + `]` + extra + `,"fixed":[` + f + `]},"captures":[` + c + `]}`
+	}
+	folderRow := func(rule string, fixed string, captures int) string {
+		c := strings.TrimSuffix(strings.Repeat(`null,`, captures), ",")
+		return `{"rule":{"segments":null,"fixed":[` + fixed + `],"folder":` + rule + `},"captures":[` + c + `]}`
+	}
+	blob := func(rows []string, baseline []string) string {
+		b := "null"
+		if baseline != nil {
+			b = "[" + strings.Join(baseline, ",") + "]"
+		}
+		return `{"format":2,"algorithm_version":"sample-frozen-9","prefix":"","rows":[` + strings.Join(rows, ",") + `],"baseline":` + b + `,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+	}
+	deep := strings.TrimSuffix(strings.Repeat(`{"shape":"a"},`, TemplateDepthLimit), ",") + `,{"shape":"\u0000q"}`
+	many := make([]string, FrozenRouteLimit+1)
+	for i := range many {
+		many[i] = file
+	}
+	for _, c := range []struct {
+		name           string
+		rows, baseline []string
+		ok             bool
+	}{
+		{"rows of file names", []string{file}, nil, true},
+		{"a repeated folder first, a baseline beside it", []string{folder, file}, []string{file}, true},
+		{"a capture mark without a kind", []string{row(segments(`x\u0000`), "", 1)}, nil, false},
+		{"an unknown kind", []string{row(segments(`x\u0000Z.txt`), "", 1)}, nil, false},
+		{"a repeated folder's kind in a segment", []string{row(segments(`\u0000r`), "", 1)}, nil, false},
+		{"a kind that a route replaces", []string{row(segments(`x\u0000n.txt`), "", 1)}, nil, false},
+		{"more captures than fixed values", []string{row(segments(`run-\u0000q`, `\u0000q.csv`), "", 1)}, nil, false},
+		{"no capture", []string{row(segments(`out.csv`), "", 0)}, nil, false},
+		{"an alternative with other captures", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[[`+segments(`run-\u0000q`, `\u0000q.csv`)+`]]`, 1)}, nil, false},
+		{"an alternative of another length", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[[`+segments(`\u0000q.csv`)+`]]`, 1)}, nil, false},
+		{"a category with captures of the scan", []string{row(`{"shape":"\u0000q\u0000q","category":"lower"},{"shape":"out.csv"}`, "", 2)}, nil, false},
+		{"a negative hex width", []string{row(`{"shape":"\u0000s","hex_width":-1},{"shape":"out.csv"}`, "", 1)}, nil, false},
+		{"more fixed values than a rule holds", []string{row(segments(strings.Repeat(`\u0000q`, TemplateMaxFields+1)), "", TemplateMaxFields+1)}, nil, false},
+		{"deeper than a key may be", []string{row(deep, "", 1)}, nil, false},
+		{"a key the names do not spell", []string{folderRow(`{"parent":"","key":"day","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a key with no value", []string{folderRow(`{"parent":"","key":"day","names":["day=","day=2"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a member name with a mark", []string{folderRow(`{"parent":"","names":["x\u0000q","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"captures that the folder does not fit", []string{folderRow(`{"parent":"","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `""`, 1)}, []string{file}, false},
+		{"a parent with a mark", []string{folderRow(`{"parent":"p\u0000q/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"an inner component with a mark", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["\u0000q"],"tails":["\u0000q/a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"no relative shape", []string{folderRow(`{"parent":"","names":["x","y"],"inner":[],"tails":[]}`, `"",""`, 2)}, []string{file}, false},
+		{"a relative shape the inner components do not begin", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["wrong"],"tails":["real/a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a relative shape with nothing after the inner components", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["in"],"tails":["in/"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a fixed value in a repeated folder", []string{folderRow(`{"parent":"","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"x",""`, 2)}, []string{file}, false},
+		{"a repeated folder deeper than a key may be", []string{folderRow(`{"parent":"`+strings.Repeat("p/", TemplateDepthLimit)+`","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a repeated folder after a row of file names", []string{file, folder}, []string{file}, false},
+		{"a repeated folder in the baseline", []string{folder, file}, []string{folder}, false},
+		{"a repeated folder alone with no baseline", []string{folder}, nil, true},
+		{"a repeated folder and rows of file names with no baseline", []string{folder, file}, nil, false},
+		{"more rows than a count keeps", many, nil, false},
 	} {
 		var loaded Rules
-		if err := json.Unmarshal([]byte(fmt.Sprintf(good, row)), &loaded); err == nil {
-			t.Errorf("loaded %s", row)
+		err := json.Unmarshal([]byte(blob(c.rows, c.baseline)), &loaded)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
 		}
-	}
-	var loaded Rules
-	row := `{"rule":{"segments":null,"fixed":["","",""],"folder":{"parent":"","key":"day","names":["day=1","day=2"],"inner":["\u0001"],"tails":["\u0001/a.txt"]}},"captures":[null,null,null]}`
-	if err := json.Unmarshal([]byte(fmt.Sprintf(good, row)), &loaded); err != nil {
-		t.Fatal(err)
 	}
 }
