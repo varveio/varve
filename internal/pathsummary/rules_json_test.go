@@ -63,6 +63,22 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 	for _, f := range layoutFixtures {
 		scopes = append(scopes, scope{"layout " + f.name, "", fixtureFiles(t, f.name)})
 	}
+	// Every listing of repeated folders that the tests build, so that a
+	// check on loading never refuses rules that discovery learns.
+	for name, keys := range map[string][]Example{
+		"skewed snapshots": skewedSnapshots(),
+		"methylseq":        methylseqLike(),
+		"public":           publicListing(),
+		"overlap":          overlapListing(),
+		"empty member":     reportsWithAnEmptyMember(),
+		"displacing":       displacingFolders(),
+	} {
+		var files []file
+		for _, x := range keys {
+			files = append(files, file{x.Key, x.Size})
+		}
+		scopes = append(scopes, scope{name, "", sortedFiles(files)})
+	}
 
 	ctx := context.Background()
 	folders, baselines := 0, 0
@@ -237,8 +253,8 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"a repeated folder and rows of file names with an empty baseline", []string{folder, file}, []string{}, false},
 		{"a baseline with no repeated folder", []string{file}, []string{file}, false},
 		{"more alternatives than a count keeps", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[`+strings.TrimSuffix(strings.Repeat(`[`+segments(`run-\u0000q`, `out.txt`)+`],`, FrozenRouteLimit+1), ",")+`]`, 1)}, nil, false},
-		{"a parent with an empty component", []string{folderRow(`{"parent":"a//b/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
-		{"a parent of the root", []string{folderRow(`{"parent":"/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a parent with an empty component, as a key may have", []string{folderRow(`{"parent":"a//b/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
+		{"an empty member name, as a key may have", []string{folderRow(`{"parent":"reports/","names":["","live"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
 		{"more rows than a count keeps", many, nil, false},
 	} {
 		var loaded Rules
