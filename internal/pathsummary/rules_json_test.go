@@ -264,3 +264,40 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// Rules stored under another algorithm name or another format are refused
+// when loaded, whatever they hold, so that rules learned by a build that
+// read names otherwise are learned again.
+func TestRulesOfAnotherAlgorithmAreRefused(t *testing.T) {
+	s := NewSampler(InferenceSampleK)
+	for _, k := range []string{"runs/run-1/out.csv", "runs/run-2/out.csv", "runs/run-3/out.csv"} {
+		if err := s.Add(k, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded Rules
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	stored := `"algorithm_version":"` + frozenAlgorithm + `"`
+	if !strings.Contains(string(data), stored) {
+		t.Fatalf("no %s in %s", stored, data)
+	}
+	for _, other := range []string{`"algorithm_version":"sample-frozen-8"`, `"algorithm_version":"sample-frozen-10"`, `"algorithm_version":""`} {
+		if err := json.Unmarshal([]byte(strings.Replace(string(data), stored, other, 1)), &loaded); err == nil {
+			t.Fatalf("rules of %s load", other)
+		}
+	}
+	format := fmt.Sprintf(`"format":%d`, RulesFormat)
+	if err := json.Unmarshal([]byte(strings.Replace(string(data), format, fmt.Sprintf(`"format":%d`, RulesFormat+1), 1)), &loaded); err == nil {
+		t.Fatal("rules of another format load")
+	}
+}

@@ -21,7 +21,12 @@ const RulesFormat = 2
 
 // frozenAlgorithm names the way rules are learned and counted: the
 // algorithm_version of a count's answer and of stored rules, which load
-// only where it is this one.
+// only where it is this one. Another name is due for any change to what a
+// count makes of the same stored rules, since rules of the old name would
+// load and count otherwise: a change to how the scan reads a name (a UUID
+// inside a folder name), to how a rule reads a segment (the id reading of
+// file and folder names, tokenReader.fit and folderPart), to claimOrder,
+// or to the type or evidence of a field (a field of hex ids).
 const frozenAlgorithm = "sample-frozen-9"
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
