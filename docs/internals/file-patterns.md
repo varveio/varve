@@ -295,9 +295,13 @@ ranges and as a read of the inventory does.
 ## Measuring a change
 
 `BenchmarkLearnAndRecount` measures the cost of learning rules from a
-sample of 4,096 names of a mixed listing of about 26,000 files, a family
-of repeated folders among them, and counting the listing against them,
-in time and allocations per run.
+sample of 4,096 names of a listing and counting the listing against
+them, in time and allocations per run. `mixed` is about 26,000 files of
+every kind of name discovery reads, ids and one-digit numbers among
+them. `ordinary` is about 21,000 files of dates, counters, hex ids,
+UUIDs and partitions, in which discovery reads no id and no one-digit
+number, so that it shows what those readings cost where they find
+nothing. Both hold a family of repeated folders.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 `TestCorpusEvaluate` measures discovery over a corpus of cached folder
