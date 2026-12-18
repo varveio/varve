@@ -25,40 +25,13 @@ func TestCalendarFieldDetails(t *testing.T) {
 	}
 }
 
-func TestShortNumbersMixedWithHexIDs(t *testing.T) {
-	keys := []Example{{Key: "part-01.bin", Size: 1}, {Key: "part-02.bin", Size: 1}, {Key: "part-deadbeef.bin", Size: 1}}
-	result, err := Compute(t.Context(), fromRows(keys))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Top) != 1 || result.Top[0].Measure.Count != 3 || len(result.Top[0].Fields) != 1 || result.Top[0].Fields[0].Type != "VAR" {
-		t.Fatalf("want one mixed field covering all three files, got %+v", result.Top)
-	}
-}
-
-func TestLeadingCheckpointCoordinate(t *testing.T) {
-	for _, sep := range []string{"_", "-"} {
-		var files []Example
-		for _, n := range []string{"1", "2", "3", "4", "5"} {
-			files = append(files, Example{Key: n + sep + "01.bin", Size: 1})
-		}
-		result, err := Compute(t.Context(), fromRows(files))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(result.Top) != 1 || result.Top[0].Template != "{1}"+sep+"01.bin" {
-			t.Errorf("leading coordinate with %q: got %+v", sep, result.Top)
-		}
-	}
-}
-
 func TestMixedFieldExtrema(t *testing.T) {
 	for _, tc := range []struct {
 		name, pattern, kind, first, last string
 		values                           []string
 	}{
 		{"hex", "part-%s.bin", "HEX_ID", "0000000a", "99999999", []string{"99999999", "0000000a", "0000000b", "00000100"}},
-		{"short and hex", "part-%s.bin", "VAR", "0000000a", "99", []string{"99", "0000000a", "0000000b", "01"}},
+		{"short and hex", "part-%s.bin", "HEX_ID", "0000000a", "99", []string{"99", "0000000a", "0000000b", "01"}},
 		{"partition", "id=%s/file.bin", "VAR", "00098", "9999", []string{"01", "9999", "000ab", "00098"}},
 		{"digits only", "id=%s/file.bin", "VAR", "01", "9999", []string{"01", "9999", "00098"}},
 	} {

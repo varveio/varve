@@ -199,15 +199,15 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 		t.files = min(float64(h)+float64(t.m.Count-h)*expansion, float64(s.eligible.Count))
 		n := max(int64(math.Round(t.files)), t.m.Count)
 		t.m = Measure{Count: n, Unsized: n}
+		t.members, t.stats, t.equal = nil, nil, nil
 		// A sample cannot show that a capture the rule leaves free is the
 		// same in every file, nor its values.
 		fixed := models[i].row.Rule.Fixed
 		for j, f := range t.fields {
 			if j >= len(fixed) || fixed[j] == "" {
-				t.fields[j] = Evidence{Type: t.stats[j].fieldType(f.Type), Name: f.Name, Multiple: true}
+				t.fields[j] = Evidence{Type: f.Type, Name: f.Name, Multiple: true}
 			}
 		}
-		t.members, t.stats, t.equal = nil, nil, nil
 	}
 
 	frame := r.frame(false)

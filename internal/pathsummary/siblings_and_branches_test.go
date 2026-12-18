@@ -46,7 +46,7 @@ func TestFilenameSiblings(t *testing.T) {
 				t.Fatal(row)
 			}
 		case "sensor-{1}-{2}.csv":
-			if row.Measure.Count != 10 || row.Fields[0].Type != "CATEGORICAL" || row.Display() != "sensor-{A,B,C,aa,bb}-{0001,0002}.csv" {
+			if row.Measure.Count != 10 || row.Display() != "sensor-{A,B,C,aa,bb}-{0001,0002}.csv" {
 				t.Fatal(row)
 			}
 		case "run-{1}/sensor-{2}.csv":

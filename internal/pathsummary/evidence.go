@@ -229,10 +229,7 @@ func constant(v, typ string) Evidence {
 		typ = "TIMESTAMP_TEXT"
 	}
 	if typ == "SHORT_CODE" {
-		if uppercase(v) {
-			return Evidence{Type: typ, Min: v, Max: v, Complete: true, Codes: strings.Clone(v)}
-		}
-		typ = "CATEGORICAL"
+		return Evidence{Type: typ, Min: v, Max: v, Complete: true, Codes: strings.Clone(v)}
 	}
 	if len(v) > TemplateValueBytes {
 		return Evidence{Type: typ, longDigest: sha256.Sum256([]byte(v))}
@@ -243,9 +240,6 @@ func constant(v, typ string) Evidence {
 func widen(a, b string) string {
 	if a == b {
 		return a
-	}
-	if a == "SHORT_CODE" && b == "CATEGORICAL" || a == "CATEGORICAL" && b == "SHORT_CODE" {
-		return "CATEGORICAL"
 	}
 	numeric := func(t string) bool { return t == "COUNTER" || t == "YEAR" || t == "DATE_COMPACT" || t == "HEX_ID" }
 	if numeric(a) && numeric(b) {
