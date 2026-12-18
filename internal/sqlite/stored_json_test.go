@@ -18,24 +18,24 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// wantStoredJSONColumns finds the one column of stored JSON, the profile,
-// declared BLOB and not null.
+// wantStoredJSONColumns finds the three columns of stored JSON declared
+// BLOB, profile and rules not null and layouts nullable.
 func wantStoredJSONColumns(t *testing.T, db *sql.DB) {
 	t.Helper()
 	got := queryLines(t, db, `SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c."notnull"
 FROM sqlite_master AS m
 JOIN pragma_table_info(m.name) AS c
 WHERE m.type = 'table'
-  AND c.name = 'profile'
+  AND c.name IN ('profile', 'layouts', 'rules')
 ORDER BY 1`)
-	want := []string{"path_profiles.profile BLOB 1"}
+	want := []string{"path_layout_rules.rules BLOB 1", "path_profiles.layouts BLOB 0", "path_profiles.profile BLOB 1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("stored JSON columns = %q, want %q", got, want)
 	}
 }
 
 // largeJSON is a JSON object of at least size bytes, as repetitive as a
-// profile of many folders.
+// profile or a layouts summary of many folders.
 func largeJSON(size int) []byte {
 	var b strings.Builder
 	b.WriteString(`{"rows":[`)
@@ -63,12 +63,18 @@ func largeProfile(size int) usage.Profile {
 	}
 }
 
-// A profile comes back from the record as it was written, one of 115 KB
-// compressed to a small part of it, and a profile carried to a new
-// version of the inventory reads the same.
+// A profile, layouts summary and rule set each come back from the record
+// as they were written, a small one stored as it is and one of 115 KB
+// compressed to a small part of it; a path without layouts keeps a null
+// column, and a profile carried to a new version of the inventory reads
+// the same.
 func TestStoredJSONRoundTrip(t *testing.T) {
 	record := newFiguresRecord(t)
-	publication := record.publication(record.source(t))
+	publication := record.layoutPublication(record.source(t))
+	large := largeJSON(115 << 10)
+	publication.Layouts["x/"] = large
+	delete(publication.Layouts, "a/b/")
+	publication.Rules["x/"] = large
 	figures := publication.Figures.Paths["x/"]
 	figures.Profile = largeProfile(115 << 10)
 	publication.Figures.Paths["x/"] = figures
@@ -76,15 +82,41 @@ func TestStoredJSONRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stored := queryLines(t, record.store.db, `SELECT typeof(profile) || ' ' || hex(substr(profile, 1, 1)) || ' ' || length(profile)
+	stored := queryLines(t, record.store.db, `SELECT
+  path || ' ' || typeof(profile) || ' ' || hex(substr(profile, 1, 1)) || ' ' || length(profile) || ' ' ||
+  coalesce(typeof(layouts) || ' ' || hex(substr(layouts, 1, 1)) || ' ' || length(layouts), 'null')
 FROM path_profiles
-WHERE path = 'x/'`)
-	var profileBytes int
-	if len(stored) != 1 || !strings.HasPrefix(stored[0], "blob 01 ") {
-		t.Fatalf("stored = %q, want x/'s profile compressed", stored)
+WHERE path IN ('a/', 'a/b/', 'x/')
+ORDER BY path`)
+	if len(stored) != 3 || !strings.HasSuffix(stored[0], " blob 00 25") || !strings.HasSuffix(stored[1], " null") ||
+		!strings.HasPrefix(stored[2], "x/ blob 01 ") || !strings.Contains(stored[2], " blob 01 ") {
+		t.Fatalf("stored = %q, want a/'s layouts as they are, a/b/ without layouts and x/ compressed", stored)
 	}
-	if _, err := fmt.Sscanf(stored[0], "blob 01 %d", &profileBytes); err != nil || profileBytes > 30<<10 {
-		t.Errorf("x/'s profile is stored in %d bytes (%v), want it compressed from 115 KB", profileBytes, err)
+	var profileBytes, layoutsBytes, rulesBytes int
+	err := record.store.db.QueryRow(`SELECT length(p.profile), length(p.layouts), length(r.rules)
+FROM path_profiles AS p
+JOIN path_layout_rules AS r USING (storage_pk, path)
+WHERE path = 'x/'`).Scan(&profileBytes, &layoutsBytes, &rulesBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profileBytes > 30<<10 || layoutsBytes > 30<<10 || rulesBytes > 30<<10 {
+		t.Errorf("x/ is stored in %d, %d and %d bytes, want each compressed from 115 KB", profileBytes, layoutsBytes, rulesBytes)
+	}
+
+	layouts, err := record.store.StoredLayouts(t.Context(), record.id, "x/")
+	if err != nil || !bytes.Equal(layouts.Summary, large) {
+		t.Fatalf("layouts of x/ = %d bytes, %v; want the 115 KB written", len(layouts.Summary), err)
+	}
+	if layouts, err = record.store.StoredLayouts(t.Context(), record.id, "a/b/"); err != nil || layouts.Summary != nil {
+		t.Fatalf("layouts of a/b/ = %q, %v; want none", layouts.Summary, err)
+	}
+	if layouts, err = record.store.StoredLayouts(t.Context(), record.id, "a/"); err != nil || string(layouts.Summary) != `{"format":1,"path":"a/"}` {
+		t.Fatalf("layouts of a/ = %q, %v", layouts.Summary, err)
+	}
+	rules, err := record.store.LayoutRules(t.Context(), record.id)
+	if err != nil || !bytes.Equal(rules["x/"].Rules, large) || string(rules["a/"].Rules) != `{"format":1}` {
+		t.Fatalf("rules = %d entries, %v", len(rules), err)
 	}
 	wantProfile(t, record, "x/", figures.Profile)
 
@@ -92,7 +124,7 @@ WHERE path = 'x/'`)
 	walked := record.listed.Add(time.Hour)
 	size := int64(10)
 	prefix := storage.ObservationRecord{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 1, Bytes: size, SizeBytes: &size}}
-	_, err := record.store.PublishInventoryVersion(t.Context(), record.id, storage.InventoryVersionUpdate{
+	_, err = record.store.PublishInventoryVersion(t.Context(), record.id, storage.InventoryVersionUpdate{
 		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: firstManifest},
 		ManifestSHA256: secondManifest,
 		PublishedAt:    walked,
@@ -134,15 +166,39 @@ func wantProfile(t *testing.T, record figuresRecord, path string, want usage.Pro
 	}
 }
 
+// A layouts summary or a rule set that is not one JSON object is refused,
+// and the publication writes nothing.
+func TestPublishFiguresRefusesJSONThatIsNotAnObject(t *testing.T) {
+	for _, value := range []string{`[]`, `"rules"`, `null`, `{"a":1`, `{} {}`, ``, ` `} {
+		for _, column := range []string{"layouts", "rules"} {
+			t.Run(column+" "+value, func(t *testing.T) {
+				record := newFiguresRecord(t)
+				publication := record.layoutPublication(record.source(t))
+				if column == "layouts" {
+					publication.Layouts["a/"] = []byte(value)
+				} else {
+					publication.Rules["a/"] = []byte(value)
+				}
+				_, err := record.store.PublishFigures(t.Context(), publication)
+				if err == nil || !strings.Contains(err.Error(), "not a JSON object") {
+					t.Fatalf("publication = %v, want it refused", err)
+				}
+				wantStored(t, record, nil, nil, nil, false)
+			})
+		}
+	}
+}
+
 // SQLite refuses a stored JSON value that is text, too short or of an
 // unknown format. A value written past its checks with an unknown format,
 // or a compressed one cut short, is refused on read with an error that
 // names the column.
 func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 	record := newFiguresRecord(t)
-	publication := record.publication(record.source(t))
-	profile := largeProfile(4 << 10)
+	publication := record.layoutPublication(record.source(t))
+	large, profile := largeJSON(4<<10), largeProfile(4<<10)
 	publish := func(publication storage.FiguresPublication) error {
+		publication.Layouts["x/"], publication.Rules["x/"] = large, large
 		figures := publication.Figures.Paths["x/"]
 		figures.Profile = profile
 		publication.Figures.Paths["x/"] = figures
@@ -156,18 +212,33 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 		"UPDATE path_profiles SET profile = '{}' WHERE path = 'x/'",
 		"UPDATE path_profiles SET profile = X'00' WHERE path = 'x/'",
 		"UPDATE path_profiles SET profile = X'027B7D' WHERE path = 'x/'",
+		"UPDATE path_profiles SET layouts = X'7B7D' WHERE path = 'x/'",
+		"UPDATE path_layout_rules SET rules = X'' WHERE path = 'x/'",
+		"UPDATE path_layout_rules SET rules = X'FF7B7D' WHERE path = 'x/'",
 	} {
 		if _, err := record.store.db.Exec(statement); err == nil || !isConstraint(err) {
 			t.Errorf("%s = %v, want it refused", statement, err)
 		}
 	}
 
-	read := func() error {
-		_, err := record.store.StoredFigures(t.Context(), record.id, "x/", false)
-		return err
+	reads := map[string]func() error{
+		"layouts summary": func() error {
+			_, err := record.store.StoredLayouts(t.Context(), record.id, "x/")
+			return err
+		},
+		"rule set": func() error {
+			_, err := record.store.LayoutRules(t.Context(), record.id)
+			return err
+		},
+		"profile": func() error {
+			_, err := record.store.StoredFigures(t.Context(), record.id, "x/", false)
+			return err
+		},
 	}
-	if err := read(); err != nil {
-		t.Fatalf("profile before = %v", err)
+	for _, column := range []string{"layouts summary", "rule set", "profile"} {
+		if err := reads[column](); err != nil {
+			t.Fatalf("%s before = %v", column, err)
+		}
 	}
 	corrupt := []struct {
 		name, set string
@@ -185,7 +256,9 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 			defer func() { _ = tx.Rollback() }()
 			for _, statement := range []string{
 				"PRAGMA ignore_check_constraints = ON",
+				fmt.Sprintf("UPDATE path_profiles SET layouts = "+change.set+" WHERE path = 'x/'", "layouts"),
 				fmt.Sprintf("UPDATE path_profiles SET profile = "+change.set+" WHERE path = 'x/'", "profile"),
+				fmt.Sprintf("UPDATE path_layout_rules SET rules = "+change.set+" WHERE path = 'x/'", "rules"),
 				"PRAGMA ignore_check_constraints = OFF",
 			} {
 				if _, err := tx.Exec(statement); err != nil {
@@ -195,11 +268,14 @@ func TestStoredJSONRefusesAnUnknownOrCorruptValue(t *testing.T) {
 			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
 			}
-			if err := read(); err == nil || !strings.HasPrefix(err.Error(), "sqlite: a stored profile ") || strings.Contains(err.Error(), "zstd") {
-				t.Errorf("profile = %v, want an error that names the column alone", err)
+			for _, column := range []string{"layouts summary", "rule set", "profile"} {
+				err := reads[column]()
+				if err == nil || !strings.HasPrefix(err.Error(), "sqlite: a stored "+column+" ") || strings.Contains(err.Error(), "zstd") {
+					t.Errorf("%s = %v, want an error that names the column alone", column, err)
+				}
 			}
 
-			if err := publish(record.publication(record.source(t))); err != nil {
+			if err := publish(record.layoutPublication(record.source(t))); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -218,7 +294,7 @@ func TestStoredJSONEncoding(t *testing.T) {
 	if _, err := encodeStoredJSON("profile", largeJSON(storedJSONMaxBytes+1)); err == nil {
 		t.Error("a value above the limit was encoded")
 	}
-	if value, err := decodeStoredJSON("profile", nil); value != nil || err != nil {
+	if value, err := decodeStoredJSON("layouts summary", nil); value != nil || err != nil {
 		t.Errorf("null = %q, %v", value, err)
 	}
 	if value, err := decodeStoredJSON("profile", append([]byte{storedJSONPlain}, largeJSON(storedJSONMaxBytes+1)...)); value != nil || err == nil || err.Error() != "sqlite: a stored profile is corrupt" {

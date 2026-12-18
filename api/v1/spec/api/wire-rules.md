@@ -149,7 +149,7 @@ So, by default:
 
 An answer gives one trace of the automatic registrations it leaves out: how many it left out, in `omitted_automatic_count` of `queryPaths`, `queryPathsGet` and `listEntries`, so that a client can ask for them.
 
-An automatic registration's stored figures, which are what it is for, answer a usage report of the folder itself (`getUsage`), as for any registered path.
+Two answers serve an automatic registration's stored figures, which are what it is for: a usage report of the folder itself (`getUsage`) and its layouts (`getLayouts`) are answered from them, as for any registered path.
 A usage report still counts its registered paths, its unregistered and described objects and its tags by the manual registrations alone: an automatic registration's objects are those of the nearest manual registration above it.
 
 `removeStorage` removes every registration of the storage, automatic or not.

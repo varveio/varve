@@ -6,6 +6,7 @@ package pathsummary
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,5 +110,74 @@ func TestCrawlProductPairs(t *testing.T) {
 	groups := TableGroups(rows)
 	if len(groups) != 2 || !slices.Equal(groups[0], []int{0, 1}) || !slices.Equal(groups[1], []int{2}) {
 		t.Fatal(groups)
+	}
+}
+
+func TestRangeEvidenceIsBounded(t *testing.T) {
+	// A count whose files are unknown proves no gap from how far apart two
+	// values are: values 4,096 apart would each keep a chunk of their own.
+	const paths = 2_000_000
+	var c fieldCounter
+	for i := range paths {
+		c.add(strconv.Itoa(4096*i), true, math.MaxInt64, 1)
+	}
+	if len(c.chunks) > rangeChunks {
+		t.Fatalf("%d values kept %d chunks", paths, len(c.chunks))
+	}
+	// The range holds more numbers than there are files: some are missing,
+	// though how many is not known.
+	stats := c.summary(Evidence{Type: "COUNTER", Complete: true, Min: "0", Max: strconv.Itoa(4096 * (paths - 1))})
+	if stats.Range != "incomplete" || stats.Missing != nil {
+		t.Fatalf("sparse field: %+v", stats)
+	}
+}
+
+// A dense range past the bound is not checked; one within it is.
+func TestDenseRangeIsCheckedToTheBound(t *testing.T) {
+	for _, numbers := range []int{rangeChunks * 4096, rangeChunks*4096 + 1} {
+		var c fieldCounter
+		for n := range numbers {
+			c.add(strconv.Itoa(n), true, math.MaxInt64, 1)
+		}
+		stats := c.summary(Evidence{Type: "COUNTER", Complete: true, Min: "0", Max: strconv.Itoa(numbers - 1)})
+		want := "complete"
+		if numbers > rangeChunks*4096 {
+			want = "unchecked"
+		}
+		if stats.Range != want || (want == "complete") != (stats.Missing != nil && *stats.Missing == 0) {
+			t.Errorf("%d numbers: %+v, want %s", numbers, stats, want)
+		}
+	}
+}
+
+// The numbers missing are counted exactly from the values while every one
+// is kept, a number spelled two ways counting once, and from the chunks
+// past that.
+func TestMissingNumbersAreCountedExactly(t *testing.T) {
+	count := func(values []string) *FieldStatistics {
+		// Of files not known, so that no gap is proven from how far
+		// apart two values are, which gives the chunks up.
+		var c fieldCounter
+		for _, v := range values {
+			c.add(v, true, math.MaxInt64, 1)
+		}
+		return c.summary(Evidence{Type: "COUNTER", Complete: true, Min: values[0], Max: values[len(values)-1]})
+	}
+	if stats := count([]string{"1", "2", "3", "5", "8", "13"}); stats.Range != "incomplete" || stats.Missing == nil || *stats.Missing != 7 {
+		t.Errorf("1..13: %+v, want 7 missing", stats)
+	}
+	// 01 and 1 are one number: 2 and 3 are missing, not one number.
+	if stats := count([]string{"01", "1", "4"}); stats.Range != "incomplete" || stats.Missing == nil || *stats.Missing != 2 {
+		t.Errorf("01, 1, 4: %+v, want 2 missing", stats)
+	}
+
+	var values []string
+	for n := range 10_000 {
+		if n != 17 && n != 500 && n != 9_000 {
+			values = append(values, strconv.Itoa(n))
+		}
+	}
+	if stats := count(values); stats.MoreThan == 0 || stats.Range != "incomplete" || stats.Missing == nil || *stats.Missing != 3 {
+		t.Errorf("0..9999 but three: %+v, want 3 missing", stats)
 	}
 }

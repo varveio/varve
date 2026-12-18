@@ -151,7 +151,8 @@ var errReadLimit = errors.New("the read reached the server's time limit")
 // most readOnlyScans requests that read inventories are answered at once
 // (scanGate), each for at most InventoryReadLimit once admitted: that
 // limit, or a kept read's (flightDeadline), ends a read with UNAVAILABLE.
-// getPath takes its turn only where it reads an inventory to decide a path
+// A request for layouts takes its own turn only where it reads one
+// (scanGateKey), and getPath where it reads one to decide a path
 // (scanAdmitKey). The answer to a read is shown as readOnlyAnswer shows
 // it. The generated layer names an operation by its operationId with the
 // first letter in upper case.
@@ -176,6 +177,8 @@ func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 				}
 				defer leave()
 				ctx = admitted
+			} else if admitsInventoryReads(request) {
+				ctx = context.WithValue(ctx, scanGateKey{}, scans)
 			} else if groupsReadInventories(request) {
 				// A grouped query takes a turn where it reads the
 				// inventory in use of a Filesystem.
@@ -333,15 +336,45 @@ func groupsReadInventories(request any) bool {
 
 // readsInventories reports whether request is of an operation that may
 // read the inventories in use and takes its turn before its handler runs:
-// a usage report, a layouts summary and a page of entries
-// (storage.Service: Summarize, PathLayouts, ListEntries). A query of paths
-// reads the record alone.
+// a usage report and a page of entries (storage.Service: Summarize,
+// ListEntries). A query of paths reads the record alone.
 func readsInventories(request any) bool {
 	switch request.(type) {
-	case apiv1.GetUsageRequestObject, apiv1.GetLayoutsRequestObject, apiv1.ListEntriesRequestObject:
+	case apiv1.GetUsageRequestObject, apiv1.ListEntriesRequestObject:
 		return true
 	}
 	return false
+}
+
+// admitsInventoryReads reports whether request is of an operation that
+// takes its turn among the reads of inventories itself, only once it
+// reads the listing of one, its key index included: a layouts
+// summary (storage.Service.PathLayouts, LayoutsRequest.Begin), whose
+// stored answer and refusal by the record's own count read none.
+func admitsInventoryReads(request any) bool {
+	_, ok := request.(apiv1.GetLayoutsRequestObject)
+	return ok
+}
+
+// scanGateKey keys, in the context of a request admitsInventoryReads
+// reports, the gate of its read-only server.
+type scanGateKey struct{}
+
+// inventoryReadAdmission is how the operation of ctx's request takes its
+// turn among the reads of inventories of a read-only server, nil on a
+// server that bounds none.
+func inventoryReadAdmission(ctx context.Context) func(context.Context) (func(), error) {
+	if gate := inventoryReadGate(ctx); gate != nil {
+		return gate.enter
+	}
+	return nil
+}
+
+// inventoryReadGate is the gate of ctx's request where it takes its own
+// turns (scanGateKey), nil otherwise.
+func inventoryReadGate(ctx context.Context) *scanGate {
+	gate, _ := ctx.Value(scanGateKey{}).(*scanGate)
+	return gate
 }
 
 // readOnlyBounds refuses a read whose cost has no bound of its own: a

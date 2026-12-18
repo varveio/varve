@@ -822,6 +822,28 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
   expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
 });
 
+it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Try anyway is pressed", async () => {
+  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
+  const large = new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, file_count: 2345678, reason: "not_registered" });
+  const readLarge: string[] = [];
+  const { asked } = openKey("atlas/", () => notSized, 0, { answers: {
+    "/api/v1/record": { ...record, server: { features: ["layouts"], read_only: false } },
+    [`/api/v1/storage/${archive.id}/layouts`]: (url: URL) => {
+      readLarge.push(url.searchParams.get("read_large") ?? "");
+      return large;
+    },
+    [`/api/v1/storage/${archive.id}/entries`]: { items: [], next_cursor: null, total: 0, listing: null, warnings: [] },
+  } });
+
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
+  expect(asked().filter((path) => path === "/layouts")).toEqual(["/layouts"]);
+  expect(readLarge).toEqual([""]);
+
+  fireEvent.click(inside.getByRole("button", { name: "Try anyway" }));
+  await waitFor(() => expect(readLarge).toEqual(["", "true"]));
+});
+
 it("keeps Reset view on Registered paths where the address opened it by a query alone", async () => {
   openForReset("/s/archive/?q=kind%3Arun", 3);
 

@@ -771,6 +771,7 @@ var memberFlags = map[string]string{
 	"expected_manifest_digest": "expected-digest",
 	"settings.path":            "path",
 	"inventory_id":             "inventory",
+	"layout_counts":            "layout-counts",
 	"provider_account_id":      "account-id",
 	"register_limit":           "register-limit",
 	"register_min_objects":     "register-min-objects",

@@ -42,7 +42,7 @@ No other group has an example line.
 
 ## Display a field in a template
 
-In the row's `template`, replace each placeholder with what its field's profile proves, in braces.
+In the row's `template`, replace each placeholder with what its field details prove, in braces.
 Never leave a placeholder as its number. The report prints no bare `{1}`.
 The one part printed without braces is the value of a component `key=value` that has one value alone, which prints as that value (`day=2026-11-24`).
 
@@ -68,7 +68,7 @@ The words of a label, how many values are few, and how a date, a time or a numbe
 
 A range gives the smallest and the largest value seen. An unknown range means the listing does not establish whether every value in the range occurs.
 The description determines what two bare ends mean. They never say more than the answer establishes.
-Where the description says a bare span contains every number, a field whose `range_status` is `incomplete` cannot print its ends bare.
+Where the description says a bare span contains every number, a field whose `range_status` is not `complete` cannot print its ends bare.
 When printing ends in that case, put its count after them, or `>256 values` where `distinct` is null.
 A name with letters in place of a number of a range, such as chrX among chr1 to chr22, is in another row or outside the rows.
 

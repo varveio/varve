@@ -89,6 +89,10 @@ type usageListing struct {
 	scope              []byte
 	recorded, manifest string
 	close              func()
+
+	// version is the manifest of the version leased, which may be a
+	// later one than the handle asked for named (inventoryBrowser.acquire).
+	version string
 }
 
 // openUsageListing leases the inventory handle names and opens it for a
@@ -104,7 +108,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		lease.release()
 		return usageListing{}, err
 	}
-	listing := usageListing{id: id, inventory: handle.InventoryID, opened: opened, close: func() {
+	listing := usageListing{id: id, inventory: handle.InventoryID, opened: opened, version: lease.handle.ManifestSHA256, close: func() {
 		_ = lister.Close()
 		lease.release()
 	}}

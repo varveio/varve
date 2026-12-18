@@ -33,6 +33,7 @@ type FiguresOptions struct {
 	RegisterMinObjects int64
 	RegisterParents    bool
 	RegisterLimit      int64
+	LayoutCounts       LayoutCounts
 }
 
 // automatic reports whether the options apply a rule of automatic
@@ -52,6 +53,8 @@ func (options FiguresOptions) check() error {
 		return refuse("register_limit", "register_limit is a number of registrations of at least 1")
 	case options.RegisterLimit > 0 && !options.automatic():
 		return refuse("register_limit", "register_limit bounds what register_min_objects and register_parents register, and the request sets neither")
+	case !slices.Contains([]LayoutCounts{"", LayoutCountsOff, LayoutCountsReuse, LayoutCountsFull}, options.LayoutCounts):
+		return refuse("layout_counts", "layout_counts is off, reuse or full")
 	}
 	return nil
 }
@@ -155,7 +158,9 @@ func (s *Service) registerAutomatic(source FiguresSource, options FiguresOptions
 			remove = append(remove, path)
 		}
 	}
-	publication.Figures.Fold(remove)
+	if err := publication.Figures.Fold(remove); err != nil {
+		return nil, err
+	}
 	return &automatic, nil
 }
 

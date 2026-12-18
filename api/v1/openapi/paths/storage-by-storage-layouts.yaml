@@ -3,7 +3,7 @@ parameters:
 get:
   operationId: getLayouts
   tags: [contents]
-  summary: Summarize recurring file or object name patterns
+  summary: Summarize the repeating layouts of file or object names
   description: |
     Varve reads the inventory in use for
     one folder or key prefix and reports recurring name templates, counts,
@@ -15,7 +15,10 @@ get:
 
     Varve can return no templates if it finds too little repetition. It
     returns an error without layouts if an inventory read reaches the 30-second limit or
-    exceeds one million distinct entries under the path.
+    exceeds one million distinct entries under the path. A path of a
+    Bucket with no stored answer that the record or the inventory's
+    key index counts more than one million objects under is refused
+    before any is read, unless `read_large` asks for the read.
 
     A Bucket path without its final slash names its key prefix where
     nothing is at the key and the prefix exists (*A Bucket path without
@@ -28,6 +31,7 @@ get:
     - $ref: '../components/parameters.yaml#/SourceParam'
     - $ref: '../components/parameters.yaml#/AnonymousParam'
     - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
+    - $ref: '../components/parameters.yaml#/ReadLargeParam'
   responses:
     '200':
       description: The summary of the path.

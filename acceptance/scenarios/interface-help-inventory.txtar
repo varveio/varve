@@ -248,19 +248,31 @@ reads its part of the inventory and stores its figures, and
 unregistering one gives its files to the path above, so the
 figures stay counted; putting another inventory in use clears them.
 
+Varve also stores, for the root and each registered path, the
+layouts of its file names, as summary shows them: counted where a
+sample of the names holds every file, estimated otherwise; summary
+reads a path of at most 1,000,000 objects in place of an estimate.
+With --layout-counts reuse, Varve counts in the same read the files
+of the root, of each registered path with no registered path below
+it and of each registered folder of more than 1,000,000 objects
+against the rules an earlier count stored; with --layout-counts
+full, against the rules it learns, in a second read. Counting
+costs time: about as much again as the read for each path counted.
+
 Varve also registers every folder above a registered path, so that
-du answers each folder on the way down to it from stored figures,
-however many files it holds, and unregisters those it
+du and summary answer each folder on the way down to it from stored
+figures, however many files it holds, and unregisters those it
 registered that no longer lie above one. This takes no extra read.
 --no-register-parents leaves them as they are. These automatic
 registrations are hidden from find and the browser's lists unless
 asked for.
 
-Varve also registers every folder of at least 1,000,000 objects, so
-that every folder too large for du to read one by one on request,
-more than 100,000,000 objects or 5,000,000 on a read-only server,
-has stored figures, and unregisters those it registered that now
-hold fewer than half as many.
+Varve also registers every folder of at least 1,000,000 objects, the
+most files a summary reads one by one on request (du reads up to
+100,000,000, or 5,000,000 on a read-only server), so that every
+folder too large for either to read on request has stored figures,
+and unregisters those it registered that now hold fewer than half
+as many.
 --register-min-objects N takes another number, and
 --no-register-min-objects leaves them as they are. Varve finds
 those folders as it reads the inventory, once. Setting a
@@ -274,8 +286,10 @@ Examples:
   varve inventory count archive
   varve inventory count archive --register-min-objects 5000000
   varve inventory count archive --no-register-parents
+  varve inventory count archive --layout-counts reuse
 
 Flags:
+      --layout-counts MODE       Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)
       --no-register-min-objects  Register no folder by its count of objects
       --no-register-parents      Leave the folders above registered paths as they are
       --register-limit N         Refuse to leave more than N automatic registrations (default 10,000)

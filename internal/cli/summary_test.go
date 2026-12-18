@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -84,7 +85,7 @@ archive:nested/  129 files · 402.9 MiB
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			report.Path = tc.path
-			report.Abstained = tc.abstained
+			report.Abstained = &tc.abstained
 			report.UnreadEntriesOnly = tc.unread
 			var stdout, stderr bytes.Buffer
 			cmd := &cobra.Command{}
@@ -94,7 +95,7 @@ archive:nested/  129 files · 402.9 MiB
 			// only when the layouts are asked for.
 			cmd.Flags().Bool("layouts", !tc.abstained, "")
 			target := "archive:" + tc.path
-			if err := (&app{}).writeSummary(cmd, time.Time{}, target, target, &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+			if err := (&app{}).writeSummary(cmd, time.Time{}, target, target, "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := stdout.String(), tc.body; got != want {
@@ -121,7 +122,7 @@ func TestSummaryCounterEndpoints(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 	got := stdout.String()
@@ -165,7 +166,7 @@ func TestSummaryNextCommand(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
 	response := &apiv1.GetLayoutsResponse{JSON200: &report, Body: body}
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:a//", "s3://bucket/a//", response, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:a//", "s3://bucket/a//", "", response, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
@@ -197,7 +198,7 @@ func TestSummaryNextCommandKeepsEndpoint(t *testing.T) {
 	}
 
 	response := &apiv1.GetLayoutsResponse{JSON200: &report, Body: body}
-	if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", response, false); err != nil {
+	if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", response, false); err != nil {
 		t.Fatal(err)
 	}
 	endpoint := "'unix:/run/my varve'"
@@ -299,6 +300,129 @@ func TestSummaryRowLimit(t *testing.T) {
 	})
 }
 
+// TestSummaryLargePath prints LAYOUTS_ROW_LIMIT with a reason, a
+// path of a Bucket not read on request, with its count, or without one,
+// the step that reads it anyway and the step that stores its layouts by
+// the reason; --read-large sends read_large, and is refused with --live
+// and where no inventory is in use.
+func TestSummaryLargePath(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	archive := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "inventory_id": "` + standInInventoryID + `"}`
+	for _, tc := range []struct {
+		details, sentence, step string
+	}{
+		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "not_registered"}`,
+			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
+			"  to store its layouts: varve inventory count archive\n" +
+				"  if they are still not stored: varve register archive:lake/\n"},
+		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "figures_not_counted"}`,
+			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
+			"  to store its layouts: varve inventory count archive\n"},
+		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "prefix_listing"}`,
+			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
+			"  to list what it holds, a page at a time: varve ls archive:lake/\n"},
+		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "a_later_reason"}`,
+			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
+			""},
+	} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":                         {ok(archive)},
+			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {refusal(http.StatusUnprocessableEntity, "LAYOUTS_ROW_LIMIT", tc.details)},
+		})
+		runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
+			stderr: "error: " + tc.sentence + "\n" +
+				"  to read it anyway, within 30 seconds: varve summary archive:lake/ --read-large\n" + tc.step,
+			exit: 1,
+		})
+	}
+
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(archive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)},
+	})
+	runAgainst(t, server, "summary", "archive:lake/", "--read-large").check(t, commandRun{
+		stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
+			"  to see its folders by size: varve du archive:lake/ --depth 1\n" +
+			"  to summarize one folder of it: varve summary archive:lake/FOLDER/\n",
+		exit: 1,
+	})
+	if sent := stand.sent[len(stand.sent)-1]; !strings.Contains(sent.query, "read_large=true") {
+		t.Errorf("--read-large sent %q", sent.query)
+	}
+	if run := runAgainst(t, server, "summary", "archive:lake/", "--read-large", "--live"); run.exit != 2 || !strings.Contains(run.stderr, "--read-large and --live cannot be used together") {
+		t.Errorf("--read-large --live = %+v", run)
+	}
+	if run := runAgainst(t, server, "summary", "archive:lake/", "--read-large", "--anonymous"); run.exit != 2 || !strings.Contains(run.stderr, "--read-large and --anonymous cannot be used together") {
+		t.Errorf("--read-large --anonymous = %+v", run)
+	}
+
+	none, _ := serveRoutes(t, map[string][]standInAnswer{"GET /api/v1/storage/archive": {ok(standInArchive)}})
+	if run := runAgainst(t, none, "summary", "archive:lake/", "--read-large"); run.exit != 2 || !strings.HasPrefix(run.stderr, "error: --read-large reads the inventory in use\n") {
+		t.Errorf("--read-large with no inventory in use = %+v", run)
+	}
+}
+
+// TestSummaryLargePathSteps leaves out the steps that write the record for
+// a read-only server, and every step for a typed target that names a
+// secret, as the other summary limits do.
+func TestSummaryLargePathSteps(t *testing.T) {
+	details := failureDetails{"entries_read": float64(0), "limit_rows": float64(1000000), "file_count": float64(2345678), "reason": "not_registered"}
+	text := summaryLargeText(details, "archive:lake/", "archive:lake/", "archive", true)
+	if len(text.steps) != 1 || !strings.HasSuffix(text.steps[0].text, "--read-large") {
+		t.Errorf("read-only steps = %+v", text.steps)
+	}
+	secret := summaryLargeText(details, "s3://[redacted]@bucket/lake/", "s3://key:secret@bucket/lake/", "archive", false)
+	if len(secret.steps) != 0 || strings.Contains(secret.sentence, "secret") {
+		t.Errorf("secret target = %+v", secret)
+	}
+
+	// A target that begins with a dash follows every flag, after "--".
+	dash := summaryLargeText(details, "-lake/", "-lake/", "archive", false)
+	var lines []string
+	for _, step := range dash.steps {
+		lines = append(lines, step.text)
+	}
+	if want := []string{"varve summary --read-large -- -lake/", "varve inventory count archive", "varve register -- -lake/"}; !slices.Equal(lines, want) {
+		t.Errorf("steps of a dash target = %q, want %q", lines, want)
+	}
+}
+
+// TestSummaryReadStopped prints a summary whose read stopped early as lower
+// bounds, with the warning that names how many objects it read, of how many.
+func TestSummaryReadStopped(t *testing.T) {
+	measure := func(count, size int64) apiv1.Measure {
+		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
+	}
+	row := apiv1.LayoutRow{Template: "run-{1}.bin", Fields: []apiv1.LayoutField{{Placeholder: 1, Type: "counter"}}, Matched: measure(812000, 812000), Examples: []string{"run-1.bin"}}
+	report := apiv1.PathLayouts{
+		Path: "lake/", Coverage: apiv1.CoverageTruncated, Subtree: measure(812000, 812000), Direct: measure(812000, 812000), SampledFileCount: 65536,
+		Abstained: new(false), Rows: []apiv1.LayoutRow{row}, Covered: row.Matched, Outside: measure(0, 0), Descriptors: measure(0, 0),
+		ReadStopped: &apiv1.LayoutReadStopped{LimitSeconds: 30, FileCount: new(int64(2345678))},
+	}
+	for _, tc := range []struct {
+		total  *int64
+		stderr string
+	}{
+		{new(int64(2345678)), "warning: the read stopped early to answer within 30 seconds: these are the first 812,000 of 2,345,678 objects by name\n"},
+		{nil, "warning: the read stopped early to answer within 30 seconds: these are the first 812,000 objects by name\n"},
+	} {
+		report.ReadStopped.FileCount = tc.total
+		var stdout, stderr bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:lake/", "archive:lake/", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stdout.String(), "archive:lake/  at least 812,000 files") {
+			t.Errorf("stdout:\n%s", stdout.String())
+		}
+		if got := stderr.String(); got != tc.stderr {
+			t.Errorf("stderr = %q, want %q", got, tc.stderr)
+		}
+	}
+}
+
 // TestSummaryTimeLimitMappedLocal prints the du step of LAYOUTS_TIME_LIMIT
 // for a local path that VARVE_PATH_MAP maps to a Bucket with the path as it
 // was typed, and the folder step under the Bucket address it maps to.
@@ -363,7 +487,7 @@ func TestSummaryGroupsFromAnswer(t *testing.T) {
 		var stdout bytes.Buffer
 		cmd := &cobra.Command{}
 		cmd.SetOut(&stdout)
-		if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+		if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 			t.Fatal(err)
 		}
 		return stdout.String()
@@ -415,7 +539,7 @@ func TestSummaryAddsKnownSizes(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -453,7 +577,7 @@ func TestSummaryFilesystemPrintsSpaceOnDisk(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -517,7 +641,7 @@ func TestSummaryAllNamesUnknownSpaceOnDisk(t *testing.T) {
 	cmd.Flags().Bool("all", true, "")
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -579,12 +703,118 @@ func TestSummaryRelativePathField(t *testing.T) {
 	var stdout bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"  runs/{run-alpha,run-beta}/qc/{>256 paths}\n", "  days/day={2026-11-24,2026-11-25}/{16 paths}\n"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout = %q, want a line ending %q", stdout.String(), want)
+		}
+	}
+}
+
+// An estimate prints each layout's share of the files and no size, that
+// whether the layouts describe the target is not decided, and the step
+// that counts them; its TSV rows count nothing.
+func TestSummaryEstimate(t *testing.T) {
+	share := 0.75
+	r := &apiv1.PathLayouts{
+		Path:     "logs/",
+		Subtree:  apiv1.Measure{FileCount: new(int64(5000)), SizeBytes: new(int64(500000))},
+		Estimate: &apiv1.LayoutEstimate{EligibleFileCount: 5000, HeavyFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: 0.75},
+		Rows:     []apiv1.LayoutRow{{Template: "{1}.log", Group: 1, EstimatedFileShare: &share, Examples: []string{"00001.log"}}},
+	}
+	var table, tsv bytes.Buffer
+	if err := writeEstimate(&table, "", "lake:logs/", false, "varve inventory count lake --layout-counts full", r); err != nil {
+		t.Fatal(err)
+	}
+	want := "lake:logs/: 5,000 files, 488.3 KiB. Layouts estimated from a sample of 4,096 names; no file of a layout was counted.\n\n" +
+		"  FILES  LAYOUT\n    ~75%  {1}.log\n\n" +
+		"Together about 75% of the files. No share of the bytes is estimated, so whether these layouts describe lake:logs/ is not decided.\n" +
+		"To count them exactly: varve inventory count lake --layout-counts full\n"
+	if table.String() != want {
+		t.Errorf("table =\n%s\nwant\n%s", table.String(), want)
+	}
+	if err := writeSummaryTSV(&tsv, r, true); err != nil {
+		t.Fatal(err)
+	}
+	if tsv.String() != "{1}.log\t\\N\t\\N\t00001.log\t\\N\t\\N\n" {
+		t.Errorf("tsv = %q", tsv.String())
+	}
+}
+
+// An estimate's report has the notes of every summary around its rows: an
+// incomplete listing, and files whose length the listing leaves out of a
+// size.
+func TestSummaryEstimateNotes(t *testing.T) {
+	share := 0.5
+	report := apiv1.PathLayouts{
+		StorageID: "bk_d6jc2u0fctc5g3p2m7hg",
+		Coverage:  apiv1.CoverageTruncated,
+		Subtree:   apiv1.Measure{FileCount: new(int64(5000)), SizeBytes: new(int64(500000)), UnsizedFiles: 2},
+		Direct:    apiv1.Measure{FileCount: new(int64(0)), SizeBytes: new(int64(0))},
+		Estimate:  &apiv1.LayoutEstimate{EligibleFileCount: 5000, HeavyFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: share},
+		Rows:      []apiv1.LayoutRow{{Template: "{1}.log", Group: 1, EstimatedFileShare: &share}},
+	}
+	var stdout, stderr bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.Flags().Bool("fields", false, "")
+	cmd.Flags().Bool("all", false, "")
+	cmd.Flags().Bool("layouts", false, "")
+	cmd.Flags().Bool("folders", false, "")
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "lake:logs/", "lake:logs/", "varve inventory count lake --layout-counts full", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "~50%  {1}.log") || !strings.Contains(stdout.String(), "varve inventory count lake --layout-counts full") {
+		t.Errorf("stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "not complete") || !strings.Contains(stderr.String(), "2 files") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}
+
+// An estimate of a Bucket typed by its URI names the storage's slug in its
+// step, with the connection it was asked over; a listing that is not
+// complete prints its totals as lower bounds; a template keeps a space at
+// the end of a component visible; and a read-only server gets no step.
+func TestSummaryEstimateTypedByURI(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	const estimate = `{"storage_id": "` + id + `", "path": "logs/", "coverage": "truncated", "unread_entries_only": null, "outside": {"file_count": 0}, "descriptors": {"file_count": 0}, "direct": {"file_count": 0, "size_bytes": 0}, "covered": {"file_count": 0}, "subtree": {"file_count": 5000, "size_bytes": 500000}, "estimate": {"eligible_file_count": 5000, "heavy_file_count": 32, "uniform_sample_size": 4064, "covered_file_share": 0.5}, "rows": [{"template": "run /{1}.log", "group": 1, "estimated_file_share": 0.5, "examples": ["run /1.log"]}]}`
+	for _, readOnly := range []bool{false, true} {
+		routes := lsRedactRoutes(nil, nil)
+		routes["GET /api/v1/storage/"+id+"/layouts"] = []standInAnswer{ok(estimate)}
+		routes["GET /api/v1/record"] = []standInAnswer{ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": ["layouts"]}}`, readOnly))}
+		server, _ := serveRoutes(t, routes)
+
+		got := runAgainst(t, server, "--endpoint", server.URL, "summary", "s3://fixture-bucket/logs/")
+		if !strings.Contains(got.stdout, ": at least 5,000 files, at least 488.3 KiB.") || !strings.Contains(got.stdout, "  run\\u{20}/{1}.log\n") {
+			t.Errorf("read-only %t: stdout = %q, want lower bounds and the space escaped", readOnly, got.stdout)
+		}
+		step := "To count them exactly: varve --endpoint " + server.URL + " inventory count sample --layout-counts full\n"
+		if readOnly == strings.Contains(got.stdout, step) || strings.Contains(got.stdout, "inventory count s3") {
+			t.Errorf("read-only %t: stdout = %q, want the step %q only on a server that writes", readOnly, got.stdout, step)
+		}
+	}
+}
+
+// A field's range status and the numbers it misses come back into the
+// engine's evidence as the answer gives them, an unchecked range included.
+func TestTableFieldReadsMissingNumbers(t *testing.T) {
+	seven := int64(7)
+	for _, c := range []struct {
+		status  apiv1.LayoutFieldRangeStatus
+		missing *int64
+	}{
+		{apiv1.LayoutFieldRangeStatusIncomplete, &seven},
+		{apiv1.LayoutFieldRangeStatusIncomplete, nil},
+		{apiv1.LayoutFieldRangeStatusUnchecked, nil},
+	} {
+		distinct := 6
+		e := tableField(apiv1.LayoutField{Placeholder: 1, Type: apiv1.LayoutFieldTypeCounter, Min: new("1"), Max: new("13"), Distinct: &distinct, RangeStatus: &c.status, MissingCount: c.missing})
+		if st := e.Statistics; st == nil || st.Range != string(c.status) || st.Missing != c.missing {
+			t.Errorf("%s, %v: %+v", c.status, c.missing, e.Statistics)
 		}
 	}
 }

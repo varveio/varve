@@ -245,20 +245,49 @@ func TestCheckOwnFiguresRefusesAnObjectOwnedTwice(t *testing.T) {
 	}
 }
 
+// keySample is a sample that keeps every key, to check whose objects a
+// build gives each sample.
+type keySample struct{ keys []string }
+
+func (sample *keySample) Add(key []byte, _ int64) error {
+	sample.keys = append(sample.keys, string(key))
+	return nil
+}
+
+func (*keySample) Kept() {}
+
+func (sample *keySample) Merge(other FolderSample) error {
+	sample.keys = append(sample.keys, other.(*keySample).keys...)
+	return nil
+}
+
+func sampledKeys(figures Figures) map[string][]string {
+	keys := map[string][]string{}
+	for path, figure := range figures.Paths {
+		if figure.Sample != nil {
+			keys[path] = slices.Sorted(slices.Values(figure.Sample.(*keySample).keys))
+		}
+	}
+	return keys
+}
+
 // Taking paths out of figures after the build (Figures.Fold) gives the
-// figures of a build without them: their own objects join the nearest path
-// above that stays.
+// figures, and the samples of own objects, of a build without them: their
+// own objects join the nearest path above that stays.
 func TestFiguresFoldPathsAfterTheBuild(t *testing.T) {
 	rows := deepRows()
 	request := FiguresRequest{
 		Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: 20,
+		Sample: func() FolderSample { return &keySample{} },
 	}
 	built, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{100, 400}}, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	remove := []string{"big/", "big/z/", "a/b/", "a/x.txt"}
-	built.Fold(remove)
+	if err := built.Fold(remove); err != nil {
+		t.Fatal(err)
+	}
 
 	var stay []string
 	for path := range built.Paths {
@@ -272,6 +301,9 @@ func TestFiguresFoldPathsAfterTheBuild(t *testing.T) {
 	built.Folders = nil
 	if got, wantJSON := figuresJSON(t, built), figuresJSON(t, want); got != wantJSON {
 		t.Errorf("folded figures\n%s\nwant\n%s", got, wantJSON)
+	}
+	if got, wantKeys := sampledKeys(built), sampledKeys(want); !maps.EqualFunc(got, wantKeys, slices.Equal) {
+		t.Errorf("folded samples %v, want %v", got, wantKeys)
 	}
 }
 
@@ -345,7 +377,8 @@ func keyRows(keys ...string) memoryRange {
 // Keys must ascend across ranges as within one: a key repeated across a
 // cut, or a range that begins before the last key of the range before
 // it, an empty range between them or not, fails the build as one range
-// of the same keys does; so does the empty key twice.
+// of the same keys does, counted or only observed; so does the empty key
+// twice.
 func TestFiguresRefuseRangesOutOfOrder(t *testing.T) {
 	for name, listing := range map[string]rangesListing{
 		"a key repeated across the cut": {keyRows("a/0", "a/1"), keyRows("a/1", "a/2")},
@@ -353,15 +386,23 @@ func TestFiguresRefuseRangesOutOfOrder(t *testing.T) {
 		"past an empty range":           {keyRows("a/0", "b/0"), keyRows(), keyRows("a/5")},
 		"the empty key repeated":        {keyRows(""), keyRows("")},
 	} {
-		request := FiguresRequest{Paths: []string{"a/1"}, FolderMinimum: 2}
-		if _, err := BuildFigures(t.Context(), listing, request); !errors.Is(err, ErrInvalidObject) {
-			t.Errorf("%s: %v, want %v", name, err, ErrInvalidObject)
+		for _, request := range []FiguresRequest{
+			{Paths: []string{"a/1"}, FolderMinimum: 2},
+			{ObserveOnly: true, Observe: func() FiguresObserver { return countingObserver{} }},
+		} {
+			if _, err := BuildFigures(t.Context(), listing, request); !errors.Is(err, ErrInvalidObject) {
+				t.Errorf("%s (observe only %t): %v, want %v", name, request.ObserveOnly, err, ErrInvalidObject)
+			}
 		}
 	}
 	if _, err := BuildFigures(t.Context(), rangesListing{keyRows("a/0", "a/1"), keyRows(), keyRows("a/2")}, FiguresRequest{}); err != nil {
 		t.Errorf("ascending ranges with an empty one between: %v", err)
 	}
 }
+
+type countingObserver struct{}
+
+func (countingObserver) Object([]byte, int64) error { return nil }
 
 // Past FoundLimit a build keeps no figures of the folders it finds outside
 // the registered paths, and only counts them, once each, a folder read in
@@ -380,6 +421,7 @@ func TestFiguresKeepFoundFoldersToTheLimit(t *testing.T) {
 		FolderMinimum: 1,
 		FoundLimit:    10,
 		Nameable:      utf8.ValidString,
+		Sample:        func() FolderSample { return &keySample{} },
 	}
 	figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{1001, 3001, 4501}}, request)
 	if err != nil {

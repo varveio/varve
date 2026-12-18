@@ -1476,6 +1476,8 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .inside-split .inside-figure { color: var(--foreground); }
 .inside-more, .inside-inline { min-height: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--link); }
 .inside-more { align-self: flex-start; }
+/* A folder the server does not read on request: its quiet line, and under it the one control that reads it anyway. */
+.inside-large { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .inside-inline { display: inline; vertical-align: baseline; text-decoration: underline; text-underline-offset: 3px; }
 .inside-more:hover { text-decoration: underline; text-underline-offset: 4px; }
 .inside-skeleton { display: flex; flex-direction: column; gap: 10px; }

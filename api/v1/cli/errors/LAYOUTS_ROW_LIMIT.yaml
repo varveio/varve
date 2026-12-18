@@ -2,5 +2,6 @@
     sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
     steps:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
+      - 'With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](spec/cli/errors-inventories.md#the-large-path-steps) alone'
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'

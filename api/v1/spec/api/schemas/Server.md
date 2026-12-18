@@ -99,8 +99,9 @@ storage reports its stored settings all the same, its
 since each read of it can bill the account that hosts it. A request
 that would read one answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
-inventory: `listEntries`; `getUsage` where the figures an inventory
-count stored do not answer it; `getLayouts`; a query of paths (`queryPaths`, `queryPathsGet`) whose grouped figures
+inventory: `listEntries`; `getUsage` and `getLayouts` where the
+figures and layouts an inventory count stored do not answer them; a
+query of paths (`queryPaths`, `queryPathsGet`) whose grouped figures
 read a Filesystem's inventory in use; and a read given a Bucket path
 without its final slash that the inventory would decide (*A Bucket
 path without its final slash* in spec/api/wire-rules.md), unless
@@ -112,9 +113,15 @@ stored of it answers as on any server.
 `largest` view, which reads every folder under its path, and a
 `getRecord` status view with more than 16 `tag` conditions answer
 `INVALID_REQUEST` naming the parameter. It reads inventories for
-at most two requests at once: usage reports, layouts, entries,
+at most two requests at once: usage reports, layouts
+from when they first read the listing of an inventory, its
+key index included (a stored answer, or a refusal of a Bucket path by
+the record's own count, reads none and waits for no turn: `getLayouts`,
+*A large path*; a Filesystem path the record counts too many files
+under is refused once it has its turn, before its listing is opened),
+entries,
 the lookups that decide a Bucket path given without its final slash
-(`getPath`), and queries of paths whose grouped figures
+(`getPath`, `getLayouts`), and queries of paths whose grouped figures
 read a Filesystem's inventory in use. Another such request waits
 at most 15 seconds for its turn, among at most 16 that wait, and
 otherwise answers `UNAVAILABLE`. Once it has its turn, a request
@@ -126,7 +133,9 @@ the clients of all of them have gone. Each is given the answer when
 it is a success or a refusal that depends only on the request and
 the record (any 4xx but 408, 409, 429 and 499), and otherwise reads
 anew, once. One request reads at most about a million objects of a
-Bucket's inventory for layouts, and entries in name order read their
+Bucket's inventory for layouts, but one with `read_large`, which reads
+the path whole within the time a layouts read has (`getLayouts`, *A
+large path*), and entries in name order read their
 page. A level sorted otherwise and a usage report the stored figures
 cannot answer read at most 5,000,000 rows under their path, not the
 100,000,000 of a server that is not read-only, and are refused where
@@ -148,8 +157,9 @@ another connection commits to the record. It keeps a complete
 success of at most 8 MiB, within 64 MiB for all its answers, the
 least recently used given up first, and none for a request with
 `max_duration_seconds` or `anonymous` or whose answer depends on
-the time it is asked or on how fast it read: a page of entries
-whose time to size its key prefixes ended is not kept. It answers
+the time it is asked or on how fast it read: layouts read that
+stopped early (`PathLayouts.read_stopped`), and a page of entries
+whose time to size its key prefixes ended, are not kept. It answers
 from the record file and the inventory files it opened: replacing
 them under a running server is not supported; restart it.
 

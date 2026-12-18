@@ -18,7 +18,7 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. `registration_method` says how the path came to be registered: `manual`, or `object_count` and `parent` for a Bucket folder a build registered automatically. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
 | `path_tags`, `path_attributes` | Direct metadata uses the composite path key plus metadata key. Attribute values are scalar JSON text. The `varve.inventory_id` attribute identifies the managed inventory folder. [Tag writer](../../internal/sqlite/tags.go) |
 | `inventories`, `inventory_handles` | The row records ownership, attempt, progress and result. The selected handle stores location, manifest digest and listing metadata. Change it together with the storage's selected inventory ID. [Selection](inventory-selection.md) |
-| `path_own_classes`, `path_profiles` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The profile is tagged, compressed JSON. [Stored figures](#stored-figures) |
+| `path_own_classes`, `path_profiles`, `path_layout_rules` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree with the summary of its layouts beside it, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The rules a later build counts layouts against have a table of their own. The profile, layouts and rules are tagged, compressed JSON. [Stored figures](#stored-figures) |
 
 The `paths` observation writers publish in [refresh_path.go](../../internal/sqlite/refresh_path.go), [first_observation.go](../../internal/sqlite/first_observation.go) and [inventory_version.go](../../internal/sqlite/inventory_version.go), and clear observations by removing rows in [paths_relink.go](../../internal/sqlite/paths_relink.go), [paths_unregister.go](../../internal/sqlite/paths_unregister.go) and [storage_remove.go](../../internal/sqlite/storage_remove.go).
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
@@ -53,8 +53,9 @@ delete. A writer that registers or unregisters a Bucket's path while its
 figures are complete keeps them exact and stamps the handle with the
 generation it leaves, in its transaction. Registering reads first, with no
 transaction open, the keys at or under the new path in key order
-([the read](../../internal/storage/figures_register.go)): its own figures
-and profile, and the own figures of the registered paths under it. The write checks those against the record, gives the path its
+([the read](../../internal/storage/figures_register.go)): its own figures,
+profile, layouts and rules, and the own figures of the registered paths
+under it. The write checks those against the record, gives the path its
 figures, and takes its own objects from the nearest registered path above
 it that has own figures (`usage.SubtractOwn`). `own_newest_files`, the own
 files at the newest time, tells whether that time stays; where it cannot
@@ -149,9 +150,26 @@ profile's classes, hold at the `minimum_bytes` beside them: price them only
 when it equals the class minimum of the Bucket's current price list, which
 a change of its settings can move without clearing anything.
 
-The `profile` column of `path_profiles` is a BLOB of tagged JSON. The
-first byte is the format: `0x00` for the JSON as it is, `0x01` for the
-JSON as one zstd frame. Varve compresses a value unless it is under 128 bytes or
+The build also stores each path's layouts, the summary `getLayouts`
+answers from, in the `layouts` column of its profile's row, so that every
+writer that deletes a profile or carries it to a new version does the same
+to them. The rules it learned or counted by go to `path_layout_rules`,
+which a build replaces whole: a later build reads them to count layouts
+exactly. They are build input, neither summed nor displayed, and belong to
+the path rather than to an inventory, as counting against them is exact
+whatever listing they came from; only unregistering the path removes them.
+Keeping them apart keeps the profile rows, which every stored usage read
+loads, to what is displayed. A count against rules runs on the build's
+ranges and merges them, the same whatever the ranges.
+[Layouts in a build](../../internal/storage/figures_layouts.go) ·
+[Count on lanes](../../internal/pathsummary/count.go) ·
+[TestStoredLayoutsAnswerFilePatterns](../../internal/service/figures_layouts_test.go) ·
+[TestPublishFiguresStoresLayoutsAndRules](../../internal/sqlite/figures_layouts_test.go)
+
+The `profile` and `layouts` columns of `path_profiles` and the `rules`
+column of `path_layout_rules` are BLOBs of tagged JSON. The first byte
+is the format: `0x00` for the JSON as it is, `0x01` for the JSON as one
+zstd frame. Varve compresses a value unless it is under 128 bytes or
 compression does not shrink it. A `CHECK` constraint lets SQLite refuse
 a value of another format, but only Varve checks the JSON: before
 compressing, it refuses a value that is not one JSON object. A read
@@ -212,7 +230,7 @@ updates Varve's corresponding folder tags in the same transaction.
 
 ## Constraints across fields
 
-- The twelve domain tables are `STRICT`. A lossless conversion is allowed. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
+- The thirteen domain tables are `STRICT`. A lossless conversion is allowed. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
 - A path with an observation has a kind, source, time, coverage and five exclusion counts. Entry and subtree fields depend on the kind. Disk entry allocation belongs to files and subtree allocation to directories. Live files and directories require length. A directory or prefix requires a count. An object that is also a prefix has both entry and subtree facts.
 - A path with no observation has no figures. An absent path has full coverage and no sizes. Preserve the omission counts beside a known sum. A positive `unread_entries_only` requires truncated coverage.
 - Inventory observations record the inventory ID and run digest. A live observation written into an inventory version uses a separate ID and digest pair. Neither provenance ID has a foreign key, so deleting the source inventory leaves the observation intelligible. [Provenance tests](../../internal/sqlite/schema_amend_test.go)

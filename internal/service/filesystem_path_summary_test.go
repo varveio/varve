@@ -142,7 +142,7 @@ func TestFilesystemPathLayouts(t *testing.T) {
 				allocated = *result.Subtree.AllocatedBytes
 			}
 			if result.Subtree.FileCount == nil || *result.Subtree.FileCount != tc.count || result.Subtree.SizeBytes == nil || *result.Subtree.SizeBytes != tc.length ||
-				result.Coverage != tc.coverage || allocated != tc.allocated || len(result.Rows) != 0 || result.Abstained != (tc.count < 2) {
+				result.Coverage != tc.coverage || allocated != tc.allocated || len(result.Rows) != 0 || *result.Abstained != (tc.count < 2) {
 				t.Fatalf("summary %q = %+v, coverage %s", tc.scope, result.Subtree, result.Coverage)
 			}
 			if tc.scope == "runs/unread" && (result.UnreadEntriesOnly == nil || *result.UnreadEntriesOnly != 1) {
@@ -391,7 +391,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			_, _, err := service.PathLayouts(ctx, id, "")
+			_, err := service.PathLayouts(ctx, id, "", storage.LayoutsRequest{})
 			select {
 			case <-held:
 			default:
@@ -430,7 +430,7 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	_, _, err := service.PathLayouts(ctx, storageIDOf(t, disk), "")
+	_, err := service.PathLayouts(ctx, storageIDOf(t, disk), "", storage.LayoutsRequest{})
 	select {
 	case <-held:
 		t.Fatal("discovery asked for the second root page")
@@ -486,7 +486,7 @@ func TestPathLayoutsRefusesARecordedCountUnread(t *testing.T) {
 	}{{"", inventory.Result.FileCount}, {"dir", 2}} {
 		path, files := recorded.path, recorded.files
 		source.summaryRows = files - 1
-		_, _, err := service.PathLayouts(ctx, id, path)
+		_, err := service.PathLayouts(ctx, id, path, storage.LayoutsRequest{})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || refusal.Details()["entries_read"] != int64(0) ||
 			refusal.Details()["limit_rows"] != files-1 || refusal.Details()["file_count"] != files {

@@ -1,7 +1,7 @@
 type: object
 description: >-
   The descriptors of one name under the path of a
-  layouts report (`PathLayouts.outside_examples`).
+  layouts answer (`PathLayouts.outside_examples`).
 required: [name, nearest, matched]
 properties:
   name:

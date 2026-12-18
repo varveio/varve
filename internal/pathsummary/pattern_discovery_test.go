@@ -58,18 +58,18 @@ func TestLayoutTokens(t *testing.T) {
 }
 
 func TestHeavyFileSurvivesUniformCutoff(t *testing.T) {
-	var sample sampleSet
+	sample := NewSampler(InferenceSampleK)
 	for i := 0; i <= InferenceSampleK; i++ {
 		item := sampleItem{x: Example{Key: fmt.Sprintf("key-%06d", i), Size: 1}}
 		if i == InferenceSampleK {
 			item.x.Size = 1 << 40
 			item.hash[0] = 255
 		}
-		sample.add(item)
+		sample.addItem(item)
 	}
-	items, _ := sample.trainingSet(InferenceSampleK+1, map[string]bool{})
-	if len(items) != InferenceSampleK || !slices.ContainsFunc(items, func(it sampleItem) bool { return it.x.Size == 1<<40 }) {
-		t.Fatal("heavy file fell outside the sample")
+	items, _, _, err := sample.training("", map[string]bool{})
+	if err != nil || len(items) != InferenceSampleK || !slices.ContainsFunc(items, func(it sampleItem) bool { return it.x.Size == 1<<40 }) {
+		t.Fatal("heavy file fell outside the sample", err)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestDirectoryCategoryAcrossTitles(t *testing.T) {
 func TestSiblingWideningBeforeRecount(t *testing.T) {
 	var sample sampleHeap
 	for _, name := range []string{"part-01-20240301.csv", "part-02-20240302.csv", "part-01-20240301.json", "part-02-20240301.json"} {
-		sample = append(sample, sampleItem{x: Example{Key: name, Size: 1}, measure: Measure{Count: 1, Size: 1}})
+		sample = append(sample, sampleItem{x: Example{Key: name, Size: 1}})
 	}
 	models, _ := discoverSample(sample, map[string]bool{})
 	if len(models) != 2 {

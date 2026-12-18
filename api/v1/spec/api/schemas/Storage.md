@@ -133,7 +133,7 @@ read: the operation is refused with `INVENTORY_NOT_USABLE`
 and the reason `unreadable`, and nothing is published. The
 one exception is the first observation of a path being
 registered, which passes such an inventory over
-(`live_listing`). An answer from the figures
+(`live_listing`). An answer from the figures and layouts
 `buildFigures` stored for the inventory at its recorded
 manifest, and an answer a read-only server kept, read no
 listing and make no check (`importInventory`, *Reading it

@@ -69,6 +69,27 @@ func (e AzureRedundancy) Valid() bool {
 	}
 }
 
+// Defines values for BuildFiguresRequestLayoutCounts.
+const (
+	BuildFiguresRequestLayoutCountsFull  BuildFiguresRequestLayoutCounts = "full"
+	BuildFiguresRequestLayoutCountsOff   BuildFiguresRequestLayoutCounts = "off"
+	BuildFiguresRequestLayoutCountsReuse BuildFiguresRequestLayoutCounts = "reuse"
+)
+
+// Valid indicates whether the value is a known member of the BuildFiguresRequestLayoutCounts enum.
+func (e BuildFiguresRequestLayoutCounts) Valid() bool {
+	switch e {
+	case BuildFiguresRequestLayoutCountsFull:
+		return true
+	case BuildFiguresRequestLayoutCountsOff:
+		return true
+	case BuildFiguresRequestLayoutCountsReuse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CloudProvider.
 const (
 	CloudProviderAws   CloudProvider = "aws"
@@ -399,6 +420,27 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for FiguresLayoutsLayoutCounts.
+const (
+	FiguresLayoutsLayoutCountsFull  FiguresLayoutsLayoutCounts = "full"
+	FiguresLayoutsLayoutCountsOff   FiguresLayoutsLayoutCounts = "off"
+	FiguresLayoutsLayoutCountsReuse FiguresLayoutsLayoutCounts = "reuse"
+)
+
+// Valid indicates whether the value is a known member of the FiguresLayoutsLayoutCounts enum.
+func (e FiguresLayoutsLayoutCounts) Valid() bool {
+	switch e {
+	case FiguresLayoutsLayoutCountsFull:
+		return true
+	case FiguresLayoutsLayoutCountsOff:
+		return true
+	case FiguresLayoutsLayoutCountsReuse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GCSLocationType.
 const (
 	GCSLocationTypeDualRegion  GCSLocationType = "dual-region"
@@ -622,6 +664,7 @@ func (e InventoryStatus) Valid() bool {
 const (
 	LayoutFieldRangeStatusComplete   LayoutFieldRangeStatus = "complete"
 	LayoutFieldRangeStatusIncomplete LayoutFieldRangeStatus = "incomplete"
+	LayoutFieldRangeStatusUnchecked  LayoutFieldRangeStatus = "unchecked"
 )
 
 // Valid indicates whether the value is a known member of the LayoutFieldRangeStatus enum.
@@ -630,6 +673,8 @@ func (e LayoutFieldRangeStatus) Valid() bool {
 	case LayoutFieldRangeStatusComplete:
 		return true
 	case LayoutFieldRangeStatusIncomplete:
+		return true
+	case LayoutFieldRangeStatusUnchecked:
 		return true
 	default:
 		return false
@@ -1919,10 +1964,23 @@ type BootVolumeGroup struct {
 	Firmlinks []Firmlink `json:"firmlinks"`
 }
 
-// BuildFiguresRequest What a build registers on its own. Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+// BuildFiguresRequest What a build registers on its own, and which layouts it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no layout against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
 //
 // Example: {"register_min_objects":1000000}
 type BuildFiguresRequest struct {
+	// LayoutCounts Which layouts the build counts exactly. Every build samples the
+	// names under the root and each registered path and stores a summary
+	// of their layouts, counted where the sample holds every file and
+	// estimated otherwise. With `reuse`, the build also counts, in its
+	// one read, the files of the root, of each registered path with no
+	// registered path below it and of each registered folder of more
+	// than 1,000,000 objects against the rules a build stored for it
+	// before; with `full`, against the rules it learns, in a
+	// second read.
+	//
+	// The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+	LayoutCounts *BuildFiguresRequestLayoutCounts `json:"layout_counts,omitempty"`
+
 	// RegisterLimit With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the build may leave the Bucket with; past it the build stores nothing and answers `REGISTRATION_LIMIT`.
 	RegisterLimit *int64 `json:"register_limit,omitempty"`
 
@@ -1932,8 +1990,8 @@ type BuildFiguresRequest struct {
 	// fewer than half as many (`Path.registration_method`). Absent, it
 	// is 1,000,000, the most files a summary reads one by one: every
 	// folder too large for it to read on request gets stored figures,
-	// which answer a usage report however large it is
-	// (`USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
+	// which answer the layouts of it and a usage report however large it
+	// is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
 	// registrations it made as they are.
 	//
 	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
@@ -1950,6 +2008,19 @@ type BuildFiguresRequest struct {
 	// The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
 	RegisterParents *bool `json:"register_parents,omitempty"`
 }
+
+// BuildFiguresRequestLayoutCounts Which layouts the build counts exactly. Every build samples the
+// names under the root and each registered path and stores a summary
+// of their layouts, counted where the sample holds every file and
+// estimated otherwise. With `reuse`, the build also counts, in its
+// one read, the files of the root, of each registered path with no
+// registered path below it and of each registered folder of more
+// than 1,000,000 objects against the rules a build stored for it
+// before; with `full`, against the rules it learns, in a
+// second read.
+//
+// The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+type BuildFiguresRequestLayoutCounts string
 
 // CloudAccount The level a provider bills and grants access by, recorded so that
 // Buckets can say which they belong to.
@@ -2442,7 +2513,7 @@ type ErrorBody struct {
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
 	// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 	// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
 	// | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
@@ -2507,7 +2578,7 @@ type ErrorBody struct {
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 // | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
 // | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 // | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
 // | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
@@ -2596,6 +2667,15 @@ type FiguresBuild struct {
 	// InventoryID The inventory in use that was counted.
 	InventoryID string `json:"inventory_id"`
 
+	// Layouts The stored layouts a build wrote, one set for the root and each
+	// registered folder; a registration of an object's key has none.
+	//
+	// The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+	//
+	//
+	// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+	Layouts FiguresLayouts `json:"layouts"`
+
 	// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
 	//
 	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
@@ -2607,6 +2687,9 @@ type FiguresBuild struct {
 	// PathCount The registered paths given stored figures, the root included.
 	PathCount int64 `json:"path_count"`
 
+	// ReadCount How many times the build read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
+	ReadCount int64 `json:"read_count"`
+
 	// StorageID The Bucket's ID.
 	StorageID string `json:"storage_id"`
 
@@ -2616,6 +2699,35 @@ type FiguresBuild struct {
 	// UnsizedFiles The objects whose length the listing does not record, which add nothing to `total_bytes`.
 	UnsizedFiles int64 `json:"unsized_files"`
 }
+
+// FiguresLayouts The stored layouts a build wrote, one set for the root and each
+// registered folder; a registration of an object's key has none.
+//
+// The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+//
+// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+type FiguresLayouts struct {
+	// EstimatedCount The paths whose layouts were estimated from a sample.
+	EstimatedCount int64 `json:"estimated_count"`
+
+	// LayoutCounts The `layout_counts` the build ran with.
+	LayoutCounts FiguresLayoutsLayoutCounts `json:"layout_counts"`
+
+	// MissingRulesCount Of the estimated paths, those the build would have counted against rules but had none for: with `reuse`, no build stored rules for them yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their rules are stored, and the next build with `reuse` counts them. 0 with `off` and `full`.
+	MissingRulesCount int64 `json:"missing_rules_count"`
+
+	// RuleCountedCount The paths whose layouts were counted against rules, every file under the path read.
+	RuleCountedCount int64 `json:"rule_counted_count"`
+
+	// SampleLimit The most names of the uniform sample of one path, lower where the paths are many; each sample also holds some of the path's largest files besides.
+	SampleLimit int64 `json:"sample_limit"`
+
+	// WholeSampleCount The paths whose layouts were counted from a sample that held every file under the path.
+	WholeSampleCount int64 `json:"whole_sample_count"`
+}
+
+// FiguresLayoutsLayoutCounts The `layout_counts` the build ran with.
+type FiguresLayoutsLayoutCounts string
 
 // FilesystemID A `StorageID` that is a Filesystem's (`fs_`), where a member can name no Bucket. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 //
@@ -3033,7 +3145,7 @@ type LayoutBranch struct {
 	UnexplainedBytes int64 `json:"unexplained_bytes"`
 }
 
-// LayoutDescriptor The descriptors of one name under the path of a layouts report (`PathLayouts.outside_examples`).
+// LayoutDescriptor The descriptors of one name under the path of a layouts answer (`PathLayouts.outside_examples`).
 //
 // Example: {"matched":{"allocated_bytes":null,"file_count":1,"size_bytes":1208,"unmeasured_entries":0,"unsized_files":0},"name":"README.md","nearest":"README.md"}
 type LayoutDescriptor struct {
@@ -3047,14 +3159,34 @@ type LayoutDescriptor struct {
 	Nearest *string `json:"nearest"`
 }
 
-// LayoutField The profile of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
+// LayoutEstimate What an estimated summary rests on: the rows' share of the files,
+// estimated from a sample of the names, and no count or size of a row.
 //
-// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
+// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+//
+// Example: {"covered_file_share":0.0913,"eligible_file_count":17171126,"heavy_file_count":32,"uniform_sample_size":4096}
+type LayoutEstimate struct {
+	// CoveredFileShare The estimated share of the files under the path that the rows hold.
+	CoveredFileShare float64 `json:"covered_file_share"`
+
+	// EligibleFileCount The files under the path whose names can take part in the rows, counted.
+	EligibleFileCount int64 `json:"eligible_file_count"`
+
+	// HeavyFileCount The largest of those files, at most 32, each counted in the row it matches.
+	HeavyFileCount int64 `json:"heavy_file_count"`
+
+	// UniformSampleSize The names sampled evenly from the other eligible files, from which each row's share of them is estimated.
+	UniformSampleSize int64 `json:"uniform_sample_size"`
+}
+
+// LayoutField The field details of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
+//
+// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
 type LayoutField struct {
 	// CalendarTimestamp True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false.
 	CalendarTimestamp bool `json:"calendar_timestamp"`
 
-	// Distinct How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null.
+	// Distinct How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null, but in an estimate (`PathLayouts.estimate`), where both are.
 	Distinct *int `json:"distinct"`
 
 	// DistinctMoreThan 256 when more than 256 different values were seen, past which they are not counted; otherwise null.
@@ -3069,6 +3201,9 @@ type LayoutField struct {
 	// Min The smallest value seen, as it is spelled in a name: by number where the values are digits, by the instant where they are times with a zone, otherwise in the order of the bytes. With `max` it says how far the values reach, and `range_status` says whether every value between the two was seen. Null when a value was too long to keep, which is longer than 128 bytes; `max` is then null too.
 	Min *string `json:"min"`
 
+	// MissingCount How many whole numbers from `min` to `max` were not seen, counted exactly, two spellings of one number such as `01` and `1` being one: 0 where `range_status` is `complete`. Where it is `incomplete`, null when the count is not known, which can be only where `distinct` is null, or more than 9,223,372,036,854,775,807. Null for any other `range_status`.
+	MissingCount *int64 `json:"missing_count"`
+
 	// Name The key, when the part is the value of a component `key=value` (`day` for `day={1}`); otherwise null.
 	Name *string `json:"name"`
 
@@ -3080,12 +3215,13 @@ type LayoutField struct {
 	// type `counter`, `year` or `date_compact` whose `min` is
 	// not null. Null for every other field, of which nothing of
 	// the kind is said. A client must accept a word it does not
-	// know, and reads one as it reads `incomplete`.
+	// know, and reads one as it reads `unchecked`.
 	//
 	// | Status | What it says |
 	// |---|---|
 	// | `complete` | Every whole number from `min` to `max` was seen |
-	// | `incomplete` | One was not seen, or it could not be shown that all were |
+	// | `incomplete` | At least one was not seen |
+	// | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
 	RangeStatus *LayoutFieldRangeStatus `json:"range_status"`
 
 	// SameAsField The `placeholder` of an earlier field of the same row whose value is spelled as this one's is in every file the row counts, the first such; null when there is none. It is proven over all those files and never guessed from a sample: two fields that merely have the same smallest and largest values are not said to be the same.
@@ -3124,12 +3260,13 @@ type LayoutField struct {
 // type `counter`, `year` or `date_compact` whose `min` is
 // not null. Null for every other field, of which nothing of
 // the kind is said. A client must accept a word it does not
-// know, and reads one as it reads `incomplete`.
+// know, and reads one as it reads `unchecked`.
 //
 // | Status | What it says |
 // |---|---|
 // | `complete` | Every whole number from `min` to `max` was seen |
-// | `incomplete` | One was not seen, or it could not be shown that all were |
+// | `incomplete` | At least one was not seen |
+// | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
 type LayoutFieldRangeStatus string
 
 // LayoutFieldType What kind of text the values are. A client must accept a
@@ -3166,10 +3303,10 @@ type LayoutFieldValue struct {
 
 // LayoutFields Fields shared by recorded and public Bucket reads.
 type LayoutFields struct {
-	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
-	Abstained bool `json:"abstained"`
+	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
+	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathLayouts.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getLayouts`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -3199,7 +3336,14 @@ type LayoutFields struct {
 	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
 	Direct Measure `json:"direct"`
 
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	// Estimate Present when the rows were not counted but estimated from a
+	// sample, which only a stored answer of a large registered path
+	// or root is (`buildFigures`); absent when every figure is counted.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+	Estimate *LayoutEstimate `json:"estimate,omitempty"`
+
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
 	ImmediateFolders []LayoutFolder `json:"immediate_folders"`
 
 	// InventoryID The inventory read, or null for a live answer.
@@ -3229,7 +3373,7 @@ type LayoutFields struct {
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
 	Rows []LayoutRow `json:"rows"`
 
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the build's samples held (`buildFigures`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
 	SampledFileCount int64 `json:"sampled_file_count"`
 
 	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
@@ -3275,10 +3419,27 @@ type LayoutFolder struct {
 	Subtree Measure `json:"subtree"`
 }
 
+// LayoutReadStopped A read asked for with `read_large` that stopped before it read every
+// object under the path, so that it could answer within its time limit.
+//
+// The full rules are in spec/api/schemas/PathLayouts.md#read_stopped, beside this file.
+//
+// Example: {"file_count":2345678,"limit_seconds":30}
+type LayoutReadStopped struct {
+	// FileCount The objects under the path, as the record or the inventory's key index counts them without reading them; null when neither does. `subtree.file_count` is those the read summarized.
+	FileCount *int64 `json:"file_count"`
+
+	// LimitSeconds The time limit of the read, 30.
+	LimitSeconds int `json:"limit_seconds"`
+}
+
 // LayoutRow One layout of a summary: a template, and the files whose names have its form.
 //
-// Example: {"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"}
+// Example: {"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","missing_count":0,"name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","missing_count":8991,"name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"}
 type LayoutRow struct {
+	// EstimatedFileShare Given in an `estimate` alone: the estimated share of the files under the path that match the template. No share of bytes is estimated.
+	EstimatedFileShare *float64 `json:"estimated_file_share,omitempty"`
+
 	// Examples Paths of files the row counts, relative to the summary's `path`: the first three in the order of their bytes, or all of them when the row has fewer.
 	Examples []string `json:"examples"`
 
@@ -3288,7 +3449,7 @@ type LayoutRow struct {
 	// Group The group the row is shown in. Rows of one group, four at most, have templates that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own.
 	Group int `json:"group"`
 
-	// Matched The files that match the template. No file is counted in two rows.
+	// Matched The files that match the template. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given.
 	Matched Measure `json:"matched"`
 
 	// Template The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getLayouts.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's.
@@ -3440,7 +3601,7 @@ type MachineUsage struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
 		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
@@ -3612,7 +3773,7 @@ type Measure struct {
 	// AllocatedBytes The sum of the space on disk that the listing records for the entries of the set, folders and symbolic links among them (*A sum of what is known*). Null where the set has no space on disk to measure: in a Bucket, and in a `Measure` said to give lengths alone.
 	AllocatedBytes *int64 `json:"allocated_bytes"`
 
-	// FileCount How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+	// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 	FileCount *int64 `json:"file_count"`
 
 	// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
@@ -4168,10 +4329,10 @@ type PathGroupValue struct {
 //
 // The full rules are in spec/api/schemas/PathLayouts.md, beside this file.
 type PathLayouts struct {
-	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
-	Abstained bool `json:"abstained"`
+	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
+	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathLayouts.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getLayouts`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4201,7 +4362,14 @@ type PathLayouts struct {
 	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
 	Direct Measure `json:"direct"`
 
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	// Estimate Present when the rows were not counted but estimated from a
+	// sample, which only a stored answer of a large registered path
+	// or root is (`buildFigures`); absent when every figure is counted.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+	Estimate *LayoutEstimate `json:"estimate,omitempty"`
+
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
 	ImmediateFolders []LayoutFolder `json:"immediate_folders"`
 
 	// InventoryID The inventory read, or null for a live answer.
@@ -4228,10 +4396,13 @@ type PathLayouts struct {
 	// Path The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
+	// ReadStopped Present when a read asked for with `read_large` stopped early: the answer summarizes the objects it read, the first under the path in the order of their keys, and `coverage` is `truncated`. Absent otherwise.
+	ReadStopped *LayoutReadStopped `json:"read_stopped,omitempty"`
+
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
 	Rows []LayoutRow `json:"rows"`
 
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the build's samples held (`buildFigures`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
 	SampledFileCount int64 `json:"sampled_file_count"`
 
 	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -4553,7 +4724,7 @@ type PathUsage struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
 		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
@@ -4734,7 +4905,7 @@ type PathUsageFields struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
 		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
@@ -5820,7 +5991,7 @@ type UsageFigures struct {
 		// EstimatedStorageCost What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included.
 		EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
 
-		// FileCount How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+		// FileCount How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
 		FileCount *int64 `json:"file_count"`
 
 		// SizeBytes The sum of the lengths that the listing records for the files in the set (*A sum of what is known*); never a guess, and never a 0 that stands for one. A sum that is known to be 0, of no file or of empty files, is 0, except above the prefix of the inventory in use, where a size to which the listing adds nothing above 0 is null (*Read usage above the prefix* in spec/api/importInventory-reads.md). `file_count` means the same whether this is null or not.
@@ -6378,6 +6549,9 @@ type PublicBucketURIParam = string
 // ReadIncludeAutomaticParam defines model for ReadIncludeAutomaticParam.
 type ReadIncludeAutomaticParam = bool
 
+// ReadLargeParam defines model for ReadLargeParam.
+type ReadLargeParam = bool
+
 // RefreshParam defines model for RefreshParam.
 type RefreshParam = bool
 
@@ -6742,6 +6916,9 @@ type GetLayoutsParams struct {
 
 	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
+
+	// ReadLarge Read the inventory under a path of a Bucket counted to hold more than 1,000,000 objects, which a summary otherwise refuses before reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers within the 30-second limit: where its first pass would leave too little time to count, it stops early and summarizes the objects it read (`PathLayouts.read_stopped`). A stored answer is given as it is. `true` is refused with `INVALID_REQUEST` for a Filesystem and with `source: live`.
+	ReadLarge *ReadLargeParam `form:"read_large,omitempty" json:"read_large,omitempty"`
 }
 
 // UnregisterPathParams defines parameters for UnregisterPath.
@@ -8093,7 +8270,7 @@ type ClientInterface interface {
 	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
 	ImportInventory(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetLayouts Summarize recurring file or object name patterns
+	// GetLayouts Summarize the repeating layouts of file or object names
 	//
 	// Varve reads the inventory in use for
 	// one folder or key prefix and reports recurring name templates, counts,
@@ -8105,7 +8282,10 @@ type ClientInterface interface {
 	//
 	// Varve can return no templates if it finds too little repetition. It
 	// returns an error without layouts if an inventory read reaches the 30-second limit or
-	// exceeds one million distinct entries under the path.
+	// exceeds one million distinct entries under the path. A path of a
+	// Bucket with no stored answer that the record or the inventory's
+	// key index counts more than one million objects under is refused
+	// before any is read, unless `read_large` asks for the read.
 	//
 	// A Bucket path without its final slash names its key prefix where
 	// nothing is at the key and the prefix exists (*A Bucket path without
@@ -9327,7 +9507,7 @@ func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body
 	return c.Client.Do(req)
 }
 
-// GetLayouts Summarize recurring file or object name patterns
+// GetLayouts Summarize the repeating layouts of file or object names
 //
 // Varve reads the inventory in use for
 // one folder or key prefix and reports recurring name templates, counts,
@@ -9339,7 +9519,10 @@ func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body
 //
 // Varve can return no templates if it finds too little repetition. It
 // returns an error without layouts if an inventory read reaches the 30-second limit or
-// exceeds one million distinct entries under the path.
+// exceeds one million distinct entries under the path. A path of a
+// Bucket with no stored answer that the record or the inventory's
+// key index counts more than one million objects under is refused
+// before any is read, unless `read_large` asks for the read.
 //
 // A Bucket path without its final slash names its key prefix where
 // nothing is at the key and the prefix exists (*A Bucket path without
@@ -12127,6 +12310,18 @@ func NewGetLayoutsRequest(server string, storage StorageParam, params *GetLayout
 
 		}
 
+		if params.ReadLarge != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "read_large", *params.ReadLarge, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -13776,7 +13971,7 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
 	ImportInventoryWithResponse(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error)
 
-	// GetLayoutsWithResponse Summarize recurring file or object name patterns
+	// GetLayoutsWithResponse Summarize the repeating layouts of file or object names
 	//
 	// Varve reads the inventory in use for
 	// one folder or key prefix and reports recurring name templates, counts,
@@ -13788,7 +13983,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve can return no templates if it finds too little repetition. It
 	// returns an error without layouts if an inventory read reaches the 30-second limit or
-	// exceeds one million distinct entries under the path.
+	// exceeds one million distinct entries under the path. A path of a
+	// Bucket with no stored answer that the record or the inventory's
+	// key index counts more than one million objects under is refused
+	// before any is read, unless `read_large` asks for the read.
 	//
 	// A Bucket path without its final slash names its key prefix where
 	// nothing is at the key and the prefix exists (*A Bucket path without
@@ -17148,7 +17346,7 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 	return ParseImportInventoryResponse(rsp)
 }
 
-// GetLayoutsWithResponse Summarize recurring file or object name patterns
+// GetLayoutsWithResponse Summarize the repeating layouts of file or object names
 //
 // Varve reads the inventory in use for
 // one folder or key prefix and reports recurring name templates, counts,
@@ -17160,7 +17358,10 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 //
 // Varve can return no templates if it finds too little repetition. It
 // returns an error without layouts if an inventory read reaches the 30-second limit or
-// exceeds one million distinct entries under the path.
+// exceeds one million distinct entries under the path. A path of a
+// Bucket with no stored answer that the record or the inventory's
+// key index counts more than one million objects under is refused
+// before any is read, unless `read_large` asks for the read.
 //
 // A Bucket path without its final slash names its key prefix where
 // nothing is at the key and the prefix exists (*A Bucket path without
@@ -19221,7 +19422,7 @@ type ServerInterface interface {
 	// ImportInventory Import an existing listing as an external inventory
 	// (POST /storage/{storage}/inventories/import)
 	ImportInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
-	// GetLayouts Summarize recurring file or object name patterns
+	// GetLayouts Summarize the repeating layouts of file or object names
 	// (GET /storage/{storage}/layouts)
 	GetLayouts(w http.ResponseWriter, r *http.Request, storage StorageParam, params GetLayoutsParams)
 	// WriteStorageMarker Write a Filesystem marker on disk
@@ -21074,6 +21275,19 @@ func (siw *ServerInterfaceWrapper) GetLayouts(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_duration_seconds"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_duration_seconds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "read_large" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "read_large", r.URL.Query(), &params.ReadLarge, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "read_large"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "read_large", Err: err})
 		}
 		return
 	}
@@ -24064,7 +24278,7 @@ type StrictServerInterface interface {
 	// ImportInventory Import an existing listing as an external inventory
 	// (POST /storage/{storage}/inventories/import)
 	ImportInventory(ctx context.Context, request ImportInventoryRequestObject) (ImportInventoryResponseObject, error)
-	// GetLayouts Summarize recurring file or object name patterns
+	// GetLayouts Summarize the repeating layouts of file or object names
 	// (GET /storage/{storage}/layouts)
 	GetLayouts(ctx context.Context, request GetLayoutsRequestObject) (GetLayoutsResponseObject, error)
 	// WriteStorageMarker Write a Filesystem marker on disk

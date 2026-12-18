@@ -247,12 +247,12 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 // Bucket uses an inventory kept in an object store, with a/ and deep/
 // registered and its figures counted. What the record holds is answered:
 // the storage, a path, the inventories, a grouped query of the paths, and
-// the usage of the root and of each registered path, from what the count
-// stored. Every read that would read the inventory is refused READ_ONLY
-// for the reason remote_inventory, twice over: entries, layouts, the usage
-// of a folder the count stored nothing for, and the decision of a key
-// given without its final slash, an object's (a) or not (deep), which
-// exact reads as given. A live read and a change of the
+// the usage and layouts of the root and of each registered path, from what
+// the count stored. Every read that would read the inventory is refused
+// READ_ONLY for the reason remote_inventory, twice over: entries, the
+// usage and layouts of a folder the count stored nothing for, and the
+// decision of a key given without its final slash, an object's (a) or not
+// (deep), which exact reads as given. A live read and a change of the
 // record are refused as before. The store serves no request, from the
 // server's start on.
 func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
@@ -276,6 +276,9 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		{http.MethodGet, served.base + "/usage", ""},
 		{http.MethodGet, served.base + "/usage?path=a/", ""},
 		{http.MethodGet, served.base + "/usage?path=deep/", ""},
+		{http.MethodGet, served.base + "/layouts", ""},
+		{http.MethodGet, served.base + "/layouts?path=a/", ""},
+		{http.MethodGet, served.base + "/layouts?path=deep/", ""},
 	} {
 		if status, body := served.call(read.method, read.target, read.body); status != http.StatusOK {
 			t.Errorf("%s %s = %d %s, want it answered from the record", read.method, read.target, status, body)
@@ -291,10 +294,8 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 			served.base + "/entries?path=bulk/&sort=size",
 			served.base + "/usage?path=bulk/",
 			served.base + "/usage?path=deep/&depth=2",
-			served.base + "/layouts",
-			served.base + "/layouts?path=a/",
-			served.base + "/layouts?path=deep/",
 			served.base + "/layouts?path=bulk/",
+			served.base + "/layouts?path=bulk/&read_large=true",
 			served.base + "/path?path=a",
 			served.base + "/path?path=deep",
 			served.base + "/entries?path=deep",

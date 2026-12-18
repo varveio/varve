@@ -65,15 +65,15 @@ folder is inside one.
 
 Pass 1 samples eligible names to find repeating patterns. The sample
 can change which patterns are found.
-[trainingSet](../../internal/pathsummary/sample.go) ·
-[laneState.digest](../../internal/pathsummary/scanner.go) ·
+[Sampler and Sampler.training](../../internal/pathsummary/sample.go) ·
+[Learn](../../internal/pathsummary/learn.go) ·
 [TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go)
 
 Pass 2 uses the fixed candidates and credits each file to at most
 one row. Field profiles and examples come from this count over the
 whole folder.
 [discoverSample](../../internal/pathsummary/discover.go) ·
-[compute](../../internal/pathsummary/scanner.go) ·
+[Rules.recount](../../internal/pathsummary/learn.go) ·
 [dirCache.record](../../internal/pathsummary/recount.go) ·
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
 [TestFilesystemPathLayouts, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
@@ -98,7 +98,7 @@ in `allocated_bytes` for measures and file examples.
   deterministic priority fills the rest. A name picked both ways takes
   one place.
   [InferenceSampleK](../../internal/pathsummary/summary.go) ·
-  [heavySlots and trainingSet](../../internal/pathsummary/sample.go) ·
+  [heavySlots and Sampler.training](../../internal/pathsummary/sample.go) ·
   [TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go)
 - The second pass counts up to 50 candidates (`FrozenRouteLimit`) and
   the answer keeps up to 15 groups (`TemplateMaxRows`).
@@ -107,6 +107,18 @@ in `allocated_bytes` for measures and file examples.
   [publishRows](../../internal/pathsummary/scanner.go) ·
   [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
   [TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
+- A field of whole numbers keeps a bit for each number it has, in up to
+  1,024 chunks of 4,096 numbers (`rangeChunks`). A chunk measures about
+  550 bytes, so a field holds at most about 560 KB however many files are
+  counted, and checks a range of up to 4,194,304 numbers. A count has a
+  field for each numeric part of each row, at most 50 rows of 16 parts,
+  or about 450 MB at most. A field reaches its bound only with numbers
+  in 1,024 chunks, from at least 1,024 files. Past it, the range is
+  `unchecked`, unless it holds more numbers than files, which shows one
+  is missing. `missing_count` comes from the values while there are 256
+  or fewer, and from the chunks while they are kept.
+  [rangeChunks and fieldCounter.summary](../../internal/pathsummary/fields.go) ·
+  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go)
 - `truncated` coverage means the inventory had gaps or the folder read
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
@@ -126,6 +138,23 @@ in `allocated_bytes` for measures and file examples.
   [maxLinkedFiles](../../internal/service/filesystem_inventory_measure.go) ·
   [FilesystemLayouts and claim](../../internal/service/filesystem_path_summary.go) ·
   [TestFilesystemPathLayouts, identity cap](../../internal/service/filesystem_path_summary_test.go)
+- A path of a Bucket with no stored layouts is read on request only up to
+  `storage.ScanFileLimit` objects, counted by the record or else by the
+  listing's key index (`BucketFiles`) without reading them; one whose
+  count neither knows is read under the summary's own limits. Above it,
+  the answer is `LAYOUTS_ROW_LIMIT` with a reason. `read_large`
+  reads it anyway with no entry limit (`LargeBucketLayouts`): a first pass
+  past a sixth of the time left stops before an entry that remains, and
+  the recount reads the same first keys (`layoutScan`), so the answer
+  says `read_stopped`. The count and the read are of one version; a move
+  between them decides the summary again, once. A read-only server's
+  turn among inventory reads, and the 30 seconds, begin when the listing
+  is first read, its key index included (`LayoutsRequest.Begin`).
+  [PathLayouts and layoutsFileLimit](../../internal/storage/path_summary.go) ·
+  [LargeBucketLayouts and BucketFiles](../../internal/service/path_summary.go) ·
+  [TestPathLayoutsOfALargePath](../../internal/storage/path_summary_test.go) ·
+  [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_layouts_test.go) ·
+  [TestSummaryOfALargeFolder](../../internal/server/summary_large_test.go)
 - The inventory read's 30-second deadline (`layoutsLimit`) gives `LAYOUTS_TIME_LIMIT`
   instead of a summary. Its `entries_read` is a lower bound on the number
   of entries in the folder. It counts distinct entries read, including
@@ -134,6 +163,78 @@ in `allocated_bytes` for measures and file examples.
   [compute](../../internal/service/filesystem_path_summary.go) ·
   [layoutsLimit, GetLayouts and layoutsTimedOut](../../internal/server/summary.go) ·
   [TestSummaryTimeLimit](../../internal/server/summary_limit_test.go)
+
+## Layouts from one read
+
+The two passes are three pieces: a `Sampler` per scope, `Learn` and a
+count. Samplers of disjoint files merge exactly, so one read can feed a
+Sampler per registered path and fold each into the paths above it.
+[Sampler and Merge](../../internal/pathsummary/sample.go) ·
+[TestSamplerMergeIsExact](../../internal/pathsummary/sampler_test.go)
+
+`Rules.Summarize` then answers from memory. A scope whose files all fit
+in its Sampler is counted, as the second pass would count it. A larger
+scope gets an estimate labeled `sample_estimate`: rows of file names
+only, each with its estimated share of files, and no bytes or field
+profiles.
+[Rules.Summarize](../../internal/pathsummary/estimate.go) ·
+[TestSummarizeFromSample](../../internal/pathsummary/summarize_test.go) ·
+[TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
+
+Rules also encode as versioned JSON. Loaded rules count a later listing
+exactly with `Rules.Recount` on one lane, or `Rules.Count` on several,
+whose lanes merge into the same summary.
+[RulesFormat and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
+[Count](../../internal/pathsummary/count.go) ·
+[TestLoadedRulesCountAlike](../../internal/pathsummary/rules_json_test.go) ·
+[TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
+
+`inventory count` uses these pieces to store every registered path's
+layouts, which `summary` answers from with no read; see
+[the record](record.md#stored-figures). A stored estimate answers only a
+path of more than `storage.ScanFileLimit` objects: a smaller one is read
+on request, so a count never makes its summary less exact. The estimate
+answers it only where that read is refused: by a read-only server over
+an inventory in an object store, or for a listing that cannot be read.
+Counting against rules covers the root, each folder with nothing
+registered below it and each folder above that limit.
+[PathLayouts and listingRefused](../../internal/storage/path_summary.go) ·
+[layoutCountable](../../internal/storage/figures_layouts.go) ·
+[TestCountLeavesSmallPathsExact](../../internal/service/figures_layouts_test.go) ·
+[TestPathLayoutsReadsASmallPathOverItsEstimate](../../internal/storage/path_summary_test.go)
+
+A build sizes each path's sample so that the samples of every path hold
+at most about `layoutBudget`, 4,000,000 names: about 0.8 GB at about 100
+bytes a name with its key. A path's limit (`layoutLimit`) is that budget
+shared among the paths, the root included, kept between 256
+(`layoutLimitLeast`) and 4,096 (`layoutLimitMost`); the answer reports it
+as `sample_limit`. Past 15,625 paths each sample holds 256 names and the
+budget gives way: 20,000 paths hold 5,120,000 names. Each sample also
+keeps up to 32 of its largest files (`heavySlots`), up to 640,000 more
+names for 20,000 paths. A registration and a refresh of a folder sample
+with the limit the registered paths set then, as a count would.
+[layoutBudget and layoutLimit](../../internal/storage/figures_layouts.go) ·
+[TestLayoutSamplesStayWithinTheBudget](../../internal/storage/figures_layouts_test.go)
+
+With `layout_counts` `reuse`, `layoutRead.settle` chooses between the
+count against stored rules and the rules learned from the sample now. It
+measures both on the path's sample (`Rules.Coverage`), repeated folders
+included, as an estimate's shares are made. The new rules replace the
+stored ones only when they hold more of the sampled files by more than
+`coverageMargin`: three standard errors of a share near a half,
+`3 * 0.5 / sqrt(n)` for `n` uniform names, and never less than
+`layoutCoverageGain`, 0.02. That is 0.094 with 256 names and 0.023 with
+4,096. The count is still shown, unless the new rules also hold more
+than the count matched by the same margin: the estimate is then shown.
+[settle and coverageMargin](../../internal/storage/figures_layouts.go) ·
+[TestStoredRulesAtSmallSamples](../../internal/storage/figures_layouts_test.go)
+
+A count against rules bounds the evidence of a numeric field by the
+objects of the listing it reads, not by those the rules were learned
+from, so that counting the same files gives the same answer on any
+ranges and as a read of the inventory does.
+[Count on lanes](../../internal/pathsummary/count.go) ·
+[TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
 
 ## Not built
 
@@ -150,7 +251,7 @@ not built yet.
 Discovery does not prove it found every family of names. The lengths
 come from the inventory listing and are unchecked against the files
 on disk now.
-[trainingSet](../../internal/pathsummary/sample.go) ·
+[Sampler.training](../../internal/pathsummary/sample.go) ·
 [compute](../../internal/service/filesystem_path_summary.go) ·
 [TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go) ·
 [TestFilesystemPathLayouts, unknown length](../../internal/service/filesystem_path_summary_test.go)

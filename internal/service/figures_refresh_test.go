@@ -20,7 +20,8 @@ import (
 )
 
 // storedRows are the stored figures of lake, one line a row: "own PATH",
-// "class PATH CLASS" and "profile PATH", each with its values, a profile's without the end of the listing it was counted
+// "class PATH CLASS", "profile PATH" and "rules PATH", each with its
+// values, a profile's without the end of the listing it was counted
 // against, which is the record's own, "path PATH" with the registration method of each registered
 // path, and "complete" with whether the stamp is complete.
 func (record bucketRecord) storedRows(t *testing.T) map[string]string {
@@ -69,11 +70,11 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.layouts, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
-		var profile []byte
-		if err := r.Scan(&path, &current, &profile); err != nil {
+		var profile, layouts []byte
+		if err := r.Scan(&path, &current, &profile, &layouts); err != nil {
 			t.Fatal(err)
 		}
 		// The end of the listing counted from is the record's own.
@@ -89,7 +90,15 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		if profile, err = json.Marshal(fields); err != nil {
 			t.Fatal(err)
 		}
-		return "profile " + path, fmt.Sprintf("%t %x", current, sha256.Sum256(profile))
+		return "profile " + path, fmt.Sprintf("%t %x %x", current, sha256.Sum256(profile), sha256.Sum256(layouts))
+	})
+	read(`SELECT path, rules FROM path_layout_rules`, func(r *sql.Rows) (string, string) {
+		var path string
+		var rules []byte
+		if err := r.Scan(&path, &rules); err != nil {
+			t.Fatal(err)
+		}
+		return "rules " + path, fmt.Sprintf("%x", sha256.Sum256(rules))
 	})
 	read(`SELECT 'complete', coalesce(h.figures_manifest_sha256 = h.manifest_sha256 AND h.figures_registration_generation = s.registration_generation, 0) FROM inventory_handles AS h JOIN storage_resources AS s USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var key string
@@ -110,9 +119,9 @@ func (record bucketRecord) count(t *testing.T) {
 
 // wantRefreshKept checks got, the figures a refresh of prefix kept,
 // against fresh, a count of the same version: complete; every path's own
-// figures and class rows; the profile of each path at or under prefix;
-// none of the profile of a path above it, whose subtree changed; and the
-// profile of every other path. It reports
+// figures and class rows; the profile, layouts and rules of each path at
+// or under prefix; none of the profile of a path above it, whose subtree
+// changed; and the profile and layouts of every other path. It reports
 // whether the refresh kept the figures complete: one that could not tell a
 // figure clears them, which a count then restores.
 func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]string) bool {
@@ -129,6 +138,8 @@ func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]st
 			if value, ok := got[key]; ok && strings.HasPrefix(value, "true") {
 				t.Errorf("%s: %s is still current: its subtree changed", step, key)
 			}
+		case kind == "rules" && !strings.HasPrefix(path, prefix):
+			// Rules belong to the path and stay until a count learns others.
 		case got[key] != fresh[key]:
 			t.Errorf("%s: %s = %q, a fresh count stores %q", step, key, got[key], fresh[key])
 		}

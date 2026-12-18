@@ -74,9 +74,28 @@ Only `summary` receives this refusal. Use the [summary read limits](commands/sum
 | Source | Sentence |
 |---|---|
 | Inventory | `summary reads at most N entries: TARGET holds more`. Print N from `details.limit_rows` with commas between thousands. Print TARGET as a TARGET. |
+| Inventory, with `details.reason` | `summary does not read TARGET on request: it holds COUNT objects, more than N`. COUNT is `details.file_count` and N `details.limit_rows`, each with commas between thousands. |
 | Live read | `summary reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
 
-For example, `summary reads at most 1,000,000 entries: vaster: holds more`.
+For example, `summary reads at most 1,000,000 entries: vaster: holds more`, and
+`summary does not read vaster:runs/ on request: it holds 2,345,678 objects, more than 1,000,000`.
+
+## The large path steps
+
+A summary refused with `details.reason` (`getLayouts`, *A large path*)
+prints these steps, in this order, and no other:
+
+| Step | When |
+|---|---|
+| `to read it anyway, within 30 seconds: varve summary TARGET --read-large`, TARGET as typed | Always. |
+| `to store its layouts: varve inventory count STORAGE`, STORAGE the storage slug | `not_registered` or `figures_not_counted`, on a server that is not read-only |
+| `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: a count of a truncated inventory registers no folder by its objects |
+| `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
+
+A `reason` the command does not know gives the first step alone.
+
+A typed target that names a secret prints the sentence alone, as the
+other summary limits do.
 
 ## The usage file limit sentence
 

@@ -804,6 +804,19 @@ commands:
       Sampling names can miss or split layouts. An incomplete listing
       gives lower bounds. On a Filesystem, the report shows space on
       disk and counts each file once.
+
+      For the root or a registered path of a Bucket that inventory count
+      counted, Varve answers from the stored layouts where they are
+      counted, whatever the files under it. Where they are an estimate,
+      each layout's share of the files with no sizes and no verdict on
+      whether the layouts describe the path, Varve answers from them
+      only for a path of more than 1,000,000 objects, and reads a
+      smaller one where its inventory can be read.
+
+      Any other path of a Bucket that holds more than 1,000,000 objects
+      is not read: Varve says how to store its layouts. --read-large
+      reads it within 30 seconds, and may summarize only the first
+      objects by name.
     arguments:
       - name: TARGET
         help: A folder of a Filesystem or a key prefix of a Bucket, registered or not
@@ -827,6 +840,9 @@ commands:
         value: DURATION
         sends: max_duration_seconds
         help: Stop a live listing after this long
+      - name: read-large
+        sends: 'read_large: true'
+        help: Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds
       - name: fields
         help: Show field values, ranges and file counts under each displayed layout
       - name: all
@@ -838,6 +854,8 @@ commands:
     excludes:
       - [anonymous, refresh]
       - [layouts, folders]
+      - [read-large, live]
+      - [read-large, anonymous]
     columns:
       rows:
         - [TEMPLATE, template, 'tsv only; the row''s `template`, with its numbered placeholders as the answer has them and no range']
@@ -2208,19 +2226,31 @@ commands:
       unregistering one gives its files to the path above, so the
       figures stay counted; putting another inventory in use clears them.
 
+      Varve also stores, for the root and each registered path, the
+      layouts of its file names, as summary shows them: counted where a
+      sample of the names holds every file, estimated otherwise; summary
+      reads a path of at most 1,000,000 objects in place of an estimate.
+      With --layout-counts reuse, Varve counts in the same read the files
+      of the root, of each registered path with no registered path below
+      it and of each registered folder of more than 1,000,000 objects
+      against the rules an earlier count stored; with --layout-counts
+      full, against the rules it learns, in a second read. Counting
+      costs time: about as much again as the read for each path counted.
+
       Varve also registers every folder above a registered path, so that
-      du answers each folder on the way down to it from stored figures,
-      however many files it holds, and unregisters those it
+      du and summary answer each folder on the way down to it from stored
+      figures, however many files it holds, and unregisters those it
       registered that no longer lie above one. This takes no extra read.
       --no-register-parents leaves them as they are. These automatic
       registrations are hidden from find and the browser's lists unless
       asked for.
 
-      Varve also registers every folder of at least 1,000,000 objects, so
-      that every folder too large for du to read one by one on request,
-      more than 100,000,000 objects or 5,000,000 on a read-only server,
-      has stored figures, and unregisters those it registered that now
-      hold fewer than half as many.
+      Varve also registers every folder of at least 1,000,000 objects, the
+      most files a summary reads one by one on request (du reads up to
+      100,000,000, or 5,000,000 on a read-only server), so that every
+      folder too large for either to read on request has stored figures,
+      and unregisters those it registered that now hold fewer than half
+      as many.
       --register-min-objects N takes another number, and
       --no-register-min-objects leaves them as they are. Varve finds
       those folders as it reads the inventory, once. Setting a
@@ -2247,17 +2277,24 @@ commands:
         value: N
         sends: 'register_limit; below 1, or with both --no-register-parents and --no-register-min-objects, a command-line mistake'
         help: Refuse to leave more than N automatic registrations (default 10,000)
+      - name: layout-counts
+        value: MODE
+        one_of: [off, reuse, full]
+        sends: 'layout_counts: MODE, as typed'
+        help: 'Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)'
 
     prints:
       - '`Counted N objects into P registered paths and A automatic folders of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic folder` for one, and nothing after P for no automatic folder; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
       - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
       - 'then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one'
+      - 'then `Layouts: S from a whole sample, C counted, E estimated from samples of up to L names`, S `whole_sample_count`, C `rule_counted_count` and E `estimated_count`, each number with thousands separators; then `; U had no rules yet, which the next count with --layout-counts reuse counts` when `missing_rules_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2'
       - 'then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`'
     examples:
       - varve inventory count archive
       - varve inventory count archive --register-min-objects 5000000
       - varve inventory count archive --no-register-parents
+      - varve inventory count archive --layout-counts reuse
 
   - name: inventory cancel
     summary: Ask an active listing to stop
@@ -2979,7 +3016,7 @@ vocabulary:
     sentence: Names longer than 1,024 bytes take no part in the layouts.
   range-complete:
     term: Complete range
-    sentence: Every value in this range is present.
+    sentence: No number in this range is missing.
 
   # A machine's mounts (`listMachineMounts`, `Mount`).
   mounts:
@@ -3058,7 +3095,7 @@ exit_codes:
       The command line itself was wrong; nothing was sent, but for
       the read storage edit makes before it checks --s3-region and
       the reads relink makes to know that SRC and DST are in one storage.
-    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
+    detail: 'Checking `--s3-region` on storage edit requires `getStorage`. If both paths resolve to different storages, `relink` skips `relinkPath`. A flag whose fit depends on the storage a target names is checked after the reads that resolve the target, and before the operation: `--read-large` and `--max-duration` of a read that is live or not, and `du --tag` or `--query` of a public Bucket. [Rules](spec/cli/errors.md#decide-which-error-to-report)'
   - code: 130
     help: Interrupted.
     detail: 'It had not finished. `serve` and `ui` end with 0 when interrupted'
@@ -3279,6 +3316,7 @@ errors:
     sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
     steps:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
+      - 'With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](spec/cli/errors-inventories.md#the-large-path-steps) alone'
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'
   - code: USAGE_FILE_LIMIT
@@ -3298,8 +3336,8 @@ errors:
   - code: REGISTRATION_LIMIT
     sentence: the message
     steps:
-      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, STORAGE as it was typed and N twice `register_min_objects`'
-      - 'then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, and L twice `register_limit`'
+      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`'
+      - 'then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`'
   - code: CANCELED
     sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'
   - code: INTERNAL

@@ -185,11 +185,18 @@ func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, pat
 // where it reads an inventory to decide a path (getPath).
 type scanAdmitKey struct{}
 
-// admitOf is the turn ctx carries (scanAdmitKey), nil for none: deciding
-// a path without its final slash takes a turn where it reads.
+// admitOf is the turn ctx carries (scanAdmitKey), or the turn of an
+// operation that takes its own among the reads of inventories
+// (inventoryReadAdmission), nil for none: deciding a path without its
+// final slash takes a turn where it reads, under the same rule.
 func admitOf(ctx context.Context) storage.Admit {
-	admit, _ := ctx.Value(scanAdmitKey{}).(storage.Admit)
-	return admit
+	if admit, ok := ctx.Value(scanAdmitKey{}).(storage.Admit); ok {
+		return admit
+	}
+	if gate := inventoryReadGate(ctx); gate != nil {
+		return gate.admit
+	}
+	return nil
 }
 
 // servesPaths reports whether the handler has the domain and record the

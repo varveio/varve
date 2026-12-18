@@ -204,10 +204,13 @@ export function LocationPage({ location, now, search }: {
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
-  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && rootKnown && !isBigOverview(usage.data) });
-  // A folder of more files than a summary reads says so from its usage; its summary is not waited for.
+  // A Bucket's path is asked at any size: the server answers from the layouts `inventory count` stored,
+  // or reads a folder of at most a million objects, or says at once, reading nothing, why it does not.
+  const asked = location?.kind === "bucket";
+  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && (asked || rootKnown && !isBigOverview(usage.data)) });
+  // A folder of a Filesystem of more files than a summary reads says so from its usage; its summary is not waited for.
   const queryClient = useQueryClient();
-  const tooBig = summarized && isBigOverview(usage.data);
+  const tooBig = summarized && !asked && isBigOverview(usage.data);
   useEffect(() => {
     if (tooBig) void queryClient.cancelQueries({ queryKey: filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID).queryKey });
   }, [inventoryID, location?.relativePath, location?.resource.id, queryClient, tooBig]);
@@ -284,6 +287,7 @@ export function LocationPage({ location, now, search }: {
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
             {hasRun && <WhatsInside
+              inventoryID={inventoryID}
               key={JSON.stringify([location.resource.id, location.relativePath])}
               kind={location.kind}
               offered={features.includes("layouts")}

@@ -1,4 +1,4 @@
-import type { UseQueryResult } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useCanWrite } from "../app/access";
 import { ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useId, useState } from "react";
@@ -10,6 +10,7 @@ import { notSized, notSizedText, type PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { CommandStrip } from "../components/CommandLine";
 import { pathSelector } from "../components/PathRowParts";
+import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
@@ -44,13 +45,25 @@ function tooLittle(covered: Amount, total: Amount) {
   return files && !bytes ? "too few of the files" : bytes && !files ? "too few of the bytes" : "too little";
 }
 
-/** filePatternsQuery reads a path's summary (`getLayouts`) from the inventory `inventoryID`, which its key names. */
-export function filePatternsQuery(storageID: string, path: string, inventoryID: string | null | undefined) {
+/**
+ * filePatternsQuery reads a path's summary (`getLayouts`) from the inventory `inventoryID`, which its key names.
+ * With readLarge it asks for the read of a path the server does not read on request (`read_large`), which can take
+ * the operation's whole 30 seconds: it is asked once a person says so, and never again on its own.
+ */
+export function filePatternsQuery(storageID: string, path: string, inventoryID: string | null | undefined, readLarge = false) {
   return {
-    queryKey: ["layouts", storageID, path, inventoryID] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => get<PathLayouts>(route`/storage/${storageID}/layouts`, { path }, signal),
+    queryKey: readLarge ? ["layouts", storageID, path, inventoryID, "read_large"] as const : ["layouts", storageID, path, inventoryID] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => get<PathLayouts>(route`/storage/${storageID}/layouts`, readLarge ? { path, read_large: true } : { path }, signal),
     retry: false,
+    // Its answer is the person's, while the card shows: it is neither read again nor kept.
+    ...(readLarge ? { staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false } : {}),
   };
+}
+
+/** largeRefusal is a summary's refusal of a path of a Bucket it does not read on request (`LAYOUTS_ROW_LIMIT` with a `reason`): the count, null where unknown, and why no layouts are stored. */
+function largeRefusal(error: unknown) {
+  if (!(error instanceof APIFailure) || error.code !== "LAYOUTS_ROW_LIMIT" || typeof error.body.details.reason !== "string") return undefined;
+  return { files: Number(error.body.details.file_count ?? 0), reason: error.body.details.reason };
 }
 
 /**
@@ -75,9 +88,13 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
  * directly under the path and the files directly in it are the list under this card, so the card
  * leaves them out. It names the command that prints the same. It reads the inventory in use, and
  * says so plainly where there is none, where the inventory does not cover the path, where the
- * path holds more files than a summary reads, and where reading took too long.
+ * path holds more files than a summary reads, and where reading took too long. A folder of a Bucket
+ * that the server does not read on request it says so of in one line, with Try anyway, which reads it
+ * within the operation's time limit, once asked.
  */
-export function WhatsInside({ kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
+export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
+  /** inventoryID is the inventory in use, which the page's own summary read names in its key. */
+  inventoryID?: string | null;
   kind: StorageKind;
   /** offered says the server looks for layouts (its `layouts` feature). */
   offered: boolean;
@@ -107,21 +124,37 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
   const folderHref = (name: string) => resourceHref(kind, linkAddress(resource, folderPath(name)), folderPath(name));
 
   const outside = outsideInventoryScope(usage.error, resource.id) ?? outsideInventoryScope(patterns.error, resource.id);
-  const limit = patterns.error instanceof APIFailure && (patterns.error.code === "LAYOUTS_TIME_LIMIT" || patterns.error.code === "LAYOUTS_ROW_LIMIT") ? patterns.error : undefined;
-  // The command that prints this answer: the folders by size where a summary reads too many files.
-  const command = varveCommand([big || limit?.code === "LAYOUTS_ROW_LIMIT" ? "du" : "summary", target]);
-
+  // A folder of a Bucket the server does not read on request is read only once the person asks: Try anyway.
+  const large = largeRefusal(patterns.error);
+  // Try anyway is asked of one inventory: another one in use is asked again only by a person.
+  const [triedFor, setTriedFor] = useState<{ inventoryID: string | null } | undefined>();
+  const tried = triedFor !== undefined && triedFor.inventoryID === (inventoryID ?? null);
+  const anyway = useQuery({ ...filePatternsQuery(resource.id, relativePath, inventoryID, true), enabled: tried && large !== undefined });
+  const limit = !large && patterns.error instanceof APIFailure && (patterns.error.code === "LAYOUTS_TIME_LIMIT" || patterns.error.code === "LAYOUTS_ROW_LIMIT") ? patterns.error : undefined;
   // A summary of another inventory than the one the usage counts is not this page's: it waits for its own.
-  const summary = patterns.data && (!counted || patterns.data.inventory_id === counted.inventory_id) ? patterns.data : undefined;
-  const failed = patterns.error && !limit ? patterns.error : !summary && !counted ? usage.error : undefined;
+  const answered = patterns.data ?? (tried ? anyway.data : undefined);
+  const summary = answered && (!counted || answered.inventory_id === counted.inventory_id) ? answered : undefined;
+  // The command that prints this answer: the folders by size where a summary reads too many files and none was stored.
+  const command = varveCommand(large
+    ? ["summary", target, ...(tried ? ["--read-large"] : [])]
+    : [!summary && (big || limit?.code === "LAYOUTS_ROW_LIMIT") ? "du" : "summary", target]);
+  const failed = patterns.error && !limit && !large ? patterns.error : !summary && !counted ? usage.error : undefined;
 
   let body: ReactNode;
   if (outside !== null) {
     body = <p className="inside-lead">The inventory in use covers <code>{scopeAddress(kind, resource, outside)}</code> only, and this path is outside it.</p>;
-  } else if (summary && !big) {
-    const view = summaryView(summary, onDisk);
+  } else if (summary?.estimate) {
     body = <>
       {summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
+      <Estimate canWrite={canWrite} resource={resource} summary={summary} />
+    </>;
+  } else if (summary) {
+    // A summary of a path of any size is shown: one over the files a summary reads is the record's, or the one a person asked for.
+    const view = summaryView(summary, onDisk);
+    body = <>
+      {summary.read_stopped
+        ? <p className="inside-note">{stoppedText(summary)}</p>
+        : summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
       {view.view === "empty" && <p className="inside-lead">No files here.</p>}
       {view.view === "layouts" && <Layouts ambiguous={summary.caps.includes("ambiguous_title")} folderHref={folderHref} onDisk={onDisk} view={view} total={view.total} />}
       {view.view === "folders" && <>
@@ -142,6 +175,9 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
       </div>}
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
+  } else if (large) {
+    // A folder of a Bucket, or its root, that the server reads only when asked.
+    body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
   } else if (relativePath === "" && (big || limit?.code === "LAYOUTS_ROW_LIMIT")) {
     // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
     body = null;
@@ -173,7 +209,7 @@ export function WhatsInside({ kind, offered, patterns, relativePath, resource, r
     <div className="inside-card panel">
       {outside === null && rootSize === "pending" && <div aria-hidden className="command-strip inside-command"><Skeleton className="inside-skeleton-command" /></div>}
       {outside === null && rootSize !== "pending" && <CommandStrip className="inside-command" command={command}>
-        {(patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(patterns.data ?? counted)!.observed_at} /></span>}
+        {(summary ?? patterns.data ?? counted) && <span className="inside-source">inventory of <RelativeTime value={(summary ?? patterns.data ?? counted)!.observed_at} /></span>}
       </CommandStrip>}
       {body !== null && <div className="inside-body">{body}</div>}
     </div>
@@ -185,11 +221,63 @@ function Figure({ children }: { children: ReactNode }) {
 }
 
 /** InsideSkeleton holds the answer's place while it is read, which can take seconds under a big folder. */
-function InsideSkeleton() {
+function InsideSkeleton({ note = "Reading the inventory…" }: { note?: string }) {
   return <div aria-label="Reading what is inside" className="inside-skeleton" role="status">
     <Skeleton className="inside-skeleton-lead" />
     {[72, 88, 64, 80].map((width) => <Skeleton className="inside-skeleton-row" key={width} style={{ width: `${width}%` }} />)}
-    <span className="inside-note">Reading the inventory…</span>
+    <span className="inside-note">{note}</span>
+  </div>;
+}
+
+/** stoppedText says that a read asked for with Try anyway stopped early, and which objects its layouts are of (`read_stopped`). */
+function stoppedText(summary: PathLayouts) {
+  const stopped = summary.read_stopped!;
+  const read = (summary.subtree.file_count ?? 0).toLocaleString("en-US");
+  const of = stopped.file_count === null ? `the first ${read} objects` : `the first ${read} of ${stopped.file_count.toLocaleString("en-US")} objects`;
+  return `Stopped reading early to answer within ${stopped.limit_seconds} seconds: what follows is of ${of} by name, so every count and size is a lower bound.`;
+}
+
+/**
+ * LargeFolder is what Inside says of a folder of a Bucket the server does not read on request
+ * (`getLayouts`, *A large path*): one line with its count and Try anyway, and what keeps its
+ * layouts ready; once tried, the read while it lasts, or that it gave up without an answer.
+ */
+function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
+  anyway: UseQueryResult<PathLayouts>;
+  large: NonNullable<ReturnType<typeof largeRefusal>>;
+  onTry(): void;
+  resource: StorageResource;
+  /** root says the path is the Bucket's root, which the line names so. */
+  root: boolean;
+  /** target is the path as a command names it. */
+  target: string;
+  tried: boolean;
+}) {
+  const count = varveCommand(["inventory", "count", resource.slug ?? resource.id]).shown;
+  const register = varveCommand(["register", target]).shown;
+  // A count stores the layouts of a folder this large, registering it where it is not: not on a
+  // read-only server. A count of a truncated inventory registers no folder by its objects, so a
+  // folder that is not registered may need registering first.
+  const canWrite = useCanWrite();
+  const ready = canWrite && (large.reason === "not_registered" || large.reason === "figures_not_counted")
+    ? <> Running <code className="font-mono">{count}</code> keeps its layouts ready.{large.reason === "not_registered" && <> If they are still not stored, register it with <code className="font-mono">{register}</code> and count again.</>}</>
+    : null;
+  // An answer of another inventory than the page's is not this page's: it waits for its own.
+  if (tried && (anyway.isFetching || anyway.data)) return <InsideSkeleton note="Reading the inventory, for up to 30 seconds…" />;
+
+  const gaveUp = tried && anyway.error instanceof APIFailure && anyway.error.code === "LAYOUTS_TIME_LIMIT" ? anyway.error : undefined;
+  if (gaveUp) {
+    const read = Number(gaveUp.body.details.entries_read ?? 0).toLocaleString("en-US");
+    return <p className="inside-note">Gave up reading after {String(gaveUp.body.details.limit_seconds ?? 30)} seconds, having read {read} objects, before any layout was found.{ready} Its folders are listed below.</p>;
+  }
+  if (tried && anyway.error) return <AppError error={anyway.error} />;
+
+  return <div className="inside-large">
+    <p className="inside-note">
+      {`${root ? "This Bucket" : "This folder"} holds ${large.files.toLocaleString("en-US")} objects, too many to describe on the spot.`}
+      {ready}
+    </p>
+    <Button onClick={onTry} size="xs" variant="outline">Try anyway</Button>
   </div>;
 }
 
@@ -257,7 +345,7 @@ function Layouts({ ambiguous, folderHref, onDisk, total, view }: {
   </>;
 }
 
-/** LayoutRow is one line of the layouts table; it opens on its varying parts, as `--fields` profiles them, and its example files. */
+/** LayoutRow is one line of the layouts table; it opens on its varying parts, as `--fields` details them, and its example files. */
 function LayoutRow({ group }: { group: LayoutGroup }) {
   const [open, setOpen] = useState(false);
   const detailsID = useId();
@@ -285,7 +373,7 @@ function LayoutRow({ group }: { group: LayoutGroup }) {
             {group.members.length > 0 && <p className="inside-detail-head">in the <span className="font-mono">{group.members[index].suffix}</span> files</p>}
             {fields.length > 0 && <dl className="inside-fields">
               {fields.map((field, at) => <div key={at}>
-                <dt><span className="inside-brace font-mono" title={field.detail.includes("every one of") ? vocabulary["range-complete"].sentence : undefined}>{field.brace}</span></dt>
+                <dt><span className="inside-brace font-mono" title={field.detail.includes(", none missing") ? vocabulary["range-complete"].sentence : undefined}>{field.brace}</span></dt>
                 <dd>
                   <span className="inside-kind">{field.kind}</span> {field.detail}
                   {field.values.length > 0 && <> · commonest {field.values.map((value, n) => <Fragment key={value.value}>{n > 0 && ", "}<span className="font-mono inside-path">{value.value}</span> ({filesText(value.files)})</Fragment>)}</>}
@@ -299,6 +387,38 @@ function LayoutRow({ group }: { group: LayoutGroup }) {
         })}
       </td>
     </tr>}
+  </>;
+}
+
+/**
+ * Estimate is a stored summary whose layouts were estimated from a sample (`estimate`): each layout
+ * with its estimated share of the files and no size, never through the counted layouts view, the
+ * sentence that whether they sum the folder up is not decided, and, but on a read-only server, the
+ * command that counts them.
+ */
+function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource: StorageResource; summary: PathLayouts }) {
+  const estimate = summary.estimate!;
+  const about = (share: number) => share > 0 && share < 0.005 ? "<1%" : `~${Math.round(share * 100)}%`;
+  const count = varveCommand(["inventory", "count", resource.slug ?? resource.id, "--layout-counts", "full"]);
+  return <>
+    <p className="inside-lead">
+      {summary.rows.length === 0 ? "A sample of the names shows no layout here."
+        : <><Figure>{`${summary.rows.length === 1 ? "1 layout holds" : `${summary.rows.length} layouts hold`} ${about(estimate.covered_file_share) === "<1%" ? "under 1%" : `about ${about(estimate.covered_file_share).replace("~", "")}`}`}</Figure> of the {filesText(summary.subtree.file_count ?? 0)}</>}
+      <span className="inside-aside"> · estimated from {(estimate.heavy_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names</span>
+    </p>
+    {summary.rows.length > 0 && <table aria-label="Estimated layouts" className="inside-table">
+      <thead>
+        <tr><th className="inside-number" scope="col">Files</th><th className="inside-layout-head" scope="col">Layout</th></tr>
+      </thead>
+      <tbody>
+        {summary.rows.map((row) => <tr className="inside-row" key={row.template}>
+          <td className="inside-number">{about(row.estimated_file_share ?? 0)}</td>
+          <td className="font-mono"><Title title={row.template} /></td>
+        </tr>)}
+      </tbody>
+    </table>}
+    {/* A read-only server counts nothing: it offers no count. */}
+    <p className="inside-note">No file was counted and no share of the bytes is estimated, so whether these layouts sum this folder up is not decided.{canWrite && <> To count them exactly: <code className="font-mono">{count.shown}</code></>}</p>
   </>;
 }
 

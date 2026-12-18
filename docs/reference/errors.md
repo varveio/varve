@@ -411,6 +411,7 @@ Sentence: Report the entry limit and, for a live summary, how much Varve counted
 Steps:
 
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
+- With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](../../api/v1/spec/cli/errors-inventories.md#the-large-path-steps) alone
 - For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.
 
@@ -448,8 +449,8 @@ Sentence: the message
 
 Steps:
 
-- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, STORAGE as it was typed and N twice `register_min_objects`
-- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, and L twice `register_limit`
+- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`
+- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 

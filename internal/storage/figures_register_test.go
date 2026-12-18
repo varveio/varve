@@ -219,12 +219,14 @@ func (record lakeRecord) unregister(t *testing.T, path string) {
 
 // lakeFigures is what the record stores of a Bucket's figures: whether
 // they are complete, every registered path, and of each that has them,
-// its own figures and its profile, as JSON.
+// its own figures, its profile, its layouts and its rules, as JSON.
 type lakeFigures struct {
 	complete bool
 	paths    []string
 	own      map[string]usage.OwnFigures
 	profiles map[string]string
+	layouts  map[string]string
+	rules    map[string]string
 }
 
 func (record lakeRecord) figures(t *testing.T) lakeFigures {
@@ -234,7 +236,7 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 	if err != nil {
 		t.Fatal(err)
 	}
-	figures := lakeFigures{complete: stored.Complete, own: stored.Own, profiles: map[string]string{}}
+	figures := lakeFigures{complete: stored.Complete, own: stored.Own, profiles: map[string]string{}, layouts: map[string]string{}, rules: map[string]string{}}
 	for _, registration := range stored.Registrations {
 		figures.paths = append(figures.paths, registration.Path)
 	}
@@ -251,6 +253,20 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 			}
 			figures.profiles[path] = string(encoded)
 		}
+		layouts, err := record.store.StoredLayouts(ctx, record.id, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if layouts.Summary != nil {
+			figures.layouts[path] = string(layouts.Summary)
+		}
+	}
+	rules, err := record.store.LayoutRules(ctx, record.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, set := range rules {
+		figures.rules[path] = string(set.Rules)
 	}
 	return figures
 }
@@ -259,8 +275,8 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 // since a count, against objects, the listing, and fresh, a count of the
 // same listing with the same registered paths: both complete, with the
 // same registered paths; the own figures of each path that has them are
-// those of its objects (wantOwn); and such a path has fresh's profile. A
-// path with no own figures has no profile.
+// those of its objects (wantOwn); and such a path has fresh's profile,
+// layouts and rules. A path with no own figures has no profile.
 func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeFigures) {
 	t.Helper()
 	if !got.complete || !fresh.complete {
@@ -279,6 +295,12 @@ func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeF
 		}
 		if got.profiles[path] != fresh.profiles[path] {
 			t.Errorf("%s: profile of %q = %s, want %s", step, path, got.profiles[path], fresh.profiles[path])
+		}
+		if got.layouts[path] != fresh.layouts[path] {
+			t.Errorf("%s: layouts of %q = %s, want %s", step, path, got.layouts[path], fresh.layouts[path])
+		}
+		if got.rules[path] != fresh.rules[path] {
+			t.Errorf("%s: rules of %q = %s, want %s", step, path, got.rules[path], fresh.rules[path])
 		}
 	}
 }
@@ -704,6 +726,9 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		if !slices.Equal(got.counted(), []string{"", "a/"}) {
 			t.Errorf("paths with own figures = %q, want a/b/ to have none", got.counted())
 		}
+		if _, ok := got.layouts["a/b/"]; ok {
+			t.Error("a/b/ has layouts")
+		}
 	})
 	t.Run("never counted", func(t *testing.T) {
 		lake := focusLake()
@@ -837,5 +862,29 @@ func TestRegistrationsAtOnce(t *testing.T) {
 			wantFresh(t, "register "+pair[0]+" and "+pair[1]+" at once", lake.objects, got, fresh.figures(t))
 			t.Logf("paths with own figures: %q", got.counted())
 		})
+	}
+}
+
+// TestRegisteringStoresTheLayoutsOfACount registers a folder of more files
+// than a sample holds: its layouts are an estimate, with the rules learned
+// for it, the same as a fresh count stores.
+func TestRegisteringStoresTheLayoutsOfACount(t *testing.T) {
+	lake := &fakeLake{}
+	for run := range 50 {
+		for step := range 100 {
+			key := fmt.Sprintf("big/run-%03d/step-%02d.bin", run, step)
+			lake.objects = append(lake.objects, lakeObject{key: key, size: int64(1000 + step), class: "STANDARD", modified: 1_760_000_000_000_000 + int64(run), dated: true})
+		}
+	}
+	lake.objects = append(lake.objects, lakeObject{key: "top.bin", size: 1, class: "STANDARD", modified: 1_770_000_000_000_000, dated: true})
+	kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
+	kept.count(t)
+	kept.register(t, "big/")
+	fresh.register(t, "big/")
+	fresh.count(t)
+	got := kept.figures(t)
+	wantFresh(t, "register big/", lake.objects, got, fresh.figures(t))
+	if got.layouts["big/"] == "" || got.rules["big/"] == "" {
+		t.Errorf("big/ has layouts %q and rules %q, want both", got.layouts["big/"], got.rules["big/"])
 	}
 }

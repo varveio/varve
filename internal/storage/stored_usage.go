@@ -107,7 +107,7 @@ const (
 	// UsageLimitPrefixListing is the figures of a path while an imported
 	// listing of one prefix is in use, of which no inventory count stores
 	// figures: only a smaller question, or another listing, answers.
-	UsageLimitPrefixListing = "prefix_listing"
+	UsageLimitPrefixListing = LayoutsLimitPrefixListing
 )
 
 // StoredFigures is what the record holds to answer a usage report of one
@@ -414,15 +414,6 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket Bu
 		reason = UsageLimitPrefixListing
 	}
 	return nil, 0, usageFileLimit(id, path, rows, s.usageLimits().Rows, reason)
-}
-
-// bucketFileCounter counts the objects at or under a path of a Bucket in
-// the listing a handle names from where their keys lie, reading no
-// object: nil, and no error, where the listing cannot place them. It
-// counts the version handle names alone, and refuses with an error that
-// wraps ErrInventoryMoved where that version is gone.
-type bucketFileCounter interface {
-	BucketFiles(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (*int64, error)
 }
 
 // usageReadRows is how many rows of the inventory in use a read of path

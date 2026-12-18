@@ -53,10 +53,10 @@ from a total: what it keeps out of the rows is counted in
 | `ambiguous_title` | Two layouts or more would have been written as one template and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
 | `field_limit` | A layout has more varying parts than a row carries, which is 16, and is no row |
-| `folder_limit` | The path has more folders directly under it than `immediate_folders` keeps track of, which is 32 |
+| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`buildFigures`, *Stored layouts*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
 | `model_limit` | More layouts were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
-| `sample_limit` | More than 65,536 names could take part; the rows were learned from a sample of 65,536 |
+| `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the build's `sample_limit` and up to 32 large files (`buildFigures`, *Stored layouts*); the rows were learned from the sample |
 
 ## uncovered_branches
 
@@ -70,9 +70,60 @@ more than one file and of a known size above 0 whose
 `matched.size_bytes` is the largest, and otherwise none.
 Empty when there is none and when `subtree.size_bytes` is
 null or 0. A folder may be here and not among
-`immediate_folders`, which keeps track of 32. A client
+`immediate_folders`, which names 32 at most. A client
 that shows one says that a summary of that folder alone
 shows its layout.
+
+## estimate
+
+A stored answer of the root or of a registered path of a Bucket
+(`buildFigures`, *Stored layouts*) is an estimate where the build's
+sample of the names under the path did not hold every file and no
+count against rules replaced it. It is given only for a path of more
+than 1,000,000 objects, or for a path of fewer whose listing cannot be
+read: a path of fewer is otherwise read and counted (`getLayouts`,
+*What is read*). Its rows were learned from the
+sample, are rows of file names alone and never a repeated folder,
+and each gives `estimated_file_share`: its heavy files, the largest
+`heavy_file_count` eligible ones, counted, and its other files
+estimated from the `uniform_sample_size` names sampled evenly from
+the other eligible files, as their share of that sample times the
+eligible files that are not heavy, over `subtree.file_count`. The
+shares add up to `covered_file_share`, which is at most 1. No share
+of bytes is estimated: on files of very different sizes a sample
+cannot tell bytes apart.
+
+An estimate counts nothing that a sample cannot prove. Each row's
+`matched`, and `covered`, `outside` and `descriptors`, have a null
+`file_count` and `size_bytes`; a field has its `placeholder`, `name`
+and `type`, and no extremes, values, distinct count, range status or
+`same_as_field`; a placeholder stands wherever the rule does not fix
+the value, though the sample saw one alone; and the rows are grouped
+on what they show. `immediate_folders`, `outside_examples`,
+`descriptor_files` and `uncovered_branches` are empty. `subtree`,
+`direct`, `largest_files` and `outside_unnamed_count` are counted,
+over every file the build read, the name of a file as the listing
+spells its key. `abstained` is null: whether the rows describe the
+path weighs bytes, which an estimate does not, and files alone can
+mislead, as a layout of many small logs holding few of the bytes
+would. `algorithm_version` names the estimate.
+
+## read_stopped
+
+A read asked for with `read_large` (`getLayouts`, *A large
+path*) reads the objects under the path twice, the second time to
+count them against the rows learned the first time. Where the first
+read has not ended once a sixth of the time left to the read is
+spent, it stops before an object that remains, having read at least
+one, and the second read counts the objects read again and reads no
+other. The answer then
+summarizes those objects alone, the first under the path in the
+order of their keys, and they may not be like the others: every
+`Measure` is a lower bound, `coverage` is `truncated` and has no
+`unread_entries_only`, and `read_stopped` says that the read stopped,
+with the objects the record or the inventory's key index counts under
+the path. A read that has not answered when the time ends is
+`LAYOUTS_TIME_LIMIT`, as any read is.
 
 ## Related rules
 

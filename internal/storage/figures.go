@@ -6,12 +6,14 @@ package storage
 import (
 	"context"
 	"errors"
+	"math"
 	"runtime"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -23,7 +25,8 @@ import (
 // give the class minimums; every registered path, the root included, in
 // byte order, and those of them that are automatic registrations, by
 // their method (PathRecord.RegistrationMethod); and the registration
-// generation those paths are at.
+// generation those paths are at; and the objects the inventory records,
+// nil where it records none.
 //
 // Complete says the storage's figures are counted for that inventory at
 // its handle's manifest and for those paths (StoredFigures.Complete), and
@@ -38,6 +41,7 @@ type FiguresSource struct {
 	Paths       []string
 	Automatic   map[string]RegistrationMethod
 	Generation  int64
+	Objects     *int64
 	Complete    bool
 	Uncounted   map[string]bool
 }
@@ -65,6 +69,42 @@ type FiguresPublication struct {
 	Remethod       map[string]RegistrationMethod
 	Planned        map[string]RegistrationMethod
 	RegisteredAt   time.Time
+
+	// Layouts is each path's stored summary of its layouts
+	// (pathsummary.EncodeStored), written beside its profile; a path
+	// without one has none. Rules are the rules a later build counts
+	// against, by path, in RulesFormat (pathsummary.Rules), which replace
+	// every rule set the storage has.
+	Layouts     map[string][]byte
+	Rules       map[string][]byte
+	RulesFormat int
+}
+
+// StoredLayouts is what the record holds, in one snapshot, for an answer
+// of getLayouts from the stored layouts of path: the inventory in use
+// and the manifest of its handle, whether the storage's figures are
+// complete (StoredFigures.Complete), and the summary stored beside the
+// path's profile counted from that inventory at that manifest, nil for
+// none.
+type StoredLayouts struct {
+	InventoryID    *extid.Payload
+	ManifestSHA256 string
+	Complete       bool
+	Summary        []byte
+}
+
+// StoredLayoutsReader reads StoredLayouts for a path, and every rule set
+// stored for a storage's paths, by path, of the format it gives
+// (LayoutRules).
+type StoredLayoutsReader interface {
+	StoredLayouts(ctx context.Context, id extid.StorageID, path string) (StoredLayouts, error)
+	LayoutRules(ctx context.Context, id extid.StorageID) (map[string]LayoutRules, error)
+}
+
+// LayoutRules is one path's stored rules, in Format.
+type LayoutRules struct {
+	Format int
+	Rules  []byte
 }
 
 // FiguresChange is why a publication of figures was refused: what it was
@@ -131,7 +171,24 @@ type FiguresBuild struct {
 	Coverage       InventoryCoverage
 	CappedProfiles int
 	Automatic      *AutomaticRegistrations
+	Layouts        LayoutsBuilt
 	Elapsed        time.Duration
+}
+
+// LayoutsBuilt is what a build stored of layouts: the paths summarized
+// from a sample that held every file of the subtree, counted against
+// rules, and estimated from a sample, Uncounted of these being paths the
+// build would have counted but had no rules for yet; how many names each
+// path's sample held at most; the rules it counted by; and how many reads
+// the build made.
+type LayoutsBuilt struct {
+	Sampled   int
+	Counted   int
+	Estimated int
+	Uncounted int
+	Limit     int
+	Counts    LayoutCounts
+	Reads     int
 }
 
 // BuildFigures counts the listing of a Bucket's inventory in use, with no
@@ -150,7 +207,8 @@ type FiguresBuild struct {
 // what it counted (planAutomatic), folds the figures of the paths they
 // remove into the paths above them (usage.Figures.Fold), and publishes the
 // registrations in the write of the figures, so that a build that fails
-// registers nothing. It reads the listing once.
+// registers nothing. It reads the listing once, but for layouts counted
+// in a second read (LayoutCountsFull).
 func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options FiguresOptions) (FiguresBuild, error) {
 	start := s.now()
 	if err := requireStorageKind(id); err != nil {
@@ -220,10 +278,40 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		}
 		return figures, nil
 	}
+	mode := options.LayoutCounts
+	if mode == "" {
+		mode = LayoutCountsOff
+	}
+	var stored map[string]*pathsummary.Rules
+	if mode == LayoutCountsReuse {
+		reader, ok := s.repository.(StoredLayoutsReader)
+		if !ok {
+			return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored layouts cannot be read by this server", nil)
+		}
+		rows, err := reader.LayoutRules(ctx, id)
+		if err != nil {
+			return FiguresBuild{}, err
+		}
+		stored = storedRules(rows)
+	}
+	// A count's bound is the objects of the listing it reads: those the
+	// inventory records, or those the first read counted.
+	files := int64(math.MaxInt64)
+	if source.Objects != nil {
+		files = *source.Objects
+	}
+	// The read lowers the limit as it keeps more paths (layoutRead.keep).
+	limit := layoutLimit(len(layoutScopes(first)))
+	read := newLayoutRead(limit, true, stored, files)
+	read.request(&request)
 	figures, err := count(request)
+	if err == nil {
+		err = read.finish()
+	}
 	if err != nil {
 		return FiguresBuild{}, err
 	}
+	counted, countedRules, readCount := read, stored, 1
 
 	publication := FiguresPublication{
 		StorageID:      id,
@@ -240,6 +328,33 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		}
 		figures = publication.Figures
 	}
+	read.adopt(figures)
+	if mode == LayoutCountsFull {
+		// Learn in the read, count in a second of the same listing.
+		rules, err := read.learnedRules(ctx, figures, request.Workers)
+		if err != nil {
+			return FiguresBuild{}, err
+		}
+		if len(rules) > 0 {
+			// The second read only counts: it samples nothing and gives
+			// its objects to the counts alone (ObserveOnly).
+			second := newLayoutRead(limit, false, rules, figures.Objects)
+			second.request(&request)
+			request.FolderMinimum, request.ObserveOnly = 0, true
+			if _, err := count(request); err != nil {
+				return FiguresBuild{}, err
+			}
+			if err := second.finish(); err != nil {
+				return FiguresBuild{}, err
+			}
+			counted, countedRules, readCount = second, rules, 2
+		}
+	}
+	layouts, err := read.outcome(ctx, figures, counted, countedRules, mode, request.Workers)
+	if err != nil {
+		return FiguresBuild{}, err
+	}
+	publication.Layouts, publication.Rules, publication.RulesFormat = layouts.Layouts, layouts.Rules, pathsummary.RulesFormat
 	// The read is of the paths the build leaves, the automatic
 	// registrations included, as the figures are.
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
@@ -277,7 +392,16 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		UnsizedObjects: root.UnsizedFiles,
 		Coverage:       source.Coverage,
 		Automatic:      automatic,
-		Elapsed:        s.now().Sub(start),
+		Layouts: LayoutsBuilt{
+			Sampled:   layouts.Sampled,
+			Counted:   layouts.Counted,
+			Estimated: layouts.Estimated,
+			Limit:     read.sampleLimit(),
+			Counts:    mode,
+			Uncounted: layouts.Uncounted,
+			Reads:     readCount,
+		},
+		Elapsed: s.now().Sub(start),
 	}, nil
 }
 

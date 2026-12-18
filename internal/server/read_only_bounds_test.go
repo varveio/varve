@@ -55,38 +55,61 @@ func TestReadOnlyRefusesReadsPastItsBounds(t *testing.T) {
 	}
 }
 
+// admittedRead is a handler that takes its turn among the reads of
+// inventories itself, as a file pattern summary does once it reads the
+// files of one, then answers as next does.
+func admittedRead(next apiv1.StrictHandlerFunc) apiv1.StrictHandlerFunc {
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		admit := inventoryReadAdmission(ctx)
+		if admit == nil {
+			return nil, errors.New("no turn to take")
+		}
+		leave, err := admit(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer leave()
+		return next(ctx, w, r, request)
+	}
+}
+
 // TestReadOnlyReadsAtMostItsScansAtOnce holds one usage report in its read
-// and asks another: it waits until the first is done, while a read that is
-// no scan goes on.
+// and asks another, and a file pattern summary that reads files: each
+// waits until the first is done, while a read that is no scan goes on, and
+// so does a summary that reads no file, as a stored answer or the refusal
+// of a large path do.
 func TestReadOnlyReadsAtMostItsScansAtOnce(t *testing.T) {
-	entered, release := make(chan struct{}, 2), make(chan struct{})
+	entered, release := make(chan struct{}, 4), make(chan struct{})
 	held := func(context.Context, http.ResponseWriter, *http.Request, any) (any, error) {
 		entered <- struct{}{}
 		<-release
 		return "answered", nil
 	}
 	middleware := readOnlyMiddleware(newScanGate(1, readOnlyWaiting))
-	read := func(operation string, request any) <-chan error {
+	read := func(next apiv1.StrictHandlerFunc, operation string, request any) <-chan error {
 		done := make(chan error, 1)
 		go func() {
-			_, err := middleware(held, operation)(context.Background(), httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), request)
+			_, err := middleware(next, operation)(context.Background(), httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), request)
 			done <- err
 		}()
 		return done
 	}
 
-	first := read("GetUsage", apiv1.GetUsageRequestObject{})
+	first := read(held, "GetUsage", apiv1.GetUsageRequestObject{})
 	<-entered
-	second := read("GetLayouts", apiv1.GetLayoutsRequestObject{})
-	other := read("GetRecord", apiv1.GetRecordRequestObject{})
+	second := read(held, "GetUsage", apiv1.GetUsageRequestObject{})
+	summary := read(admittedRead(held), "GetLayouts", apiv1.GetLayoutsRequestObject{})
+	other := read(held, "GetRecord", apiv1.GetRecordRequestObject{})
+	stored := read(held, "GetLayouts", apiv1.GetLayoutsRequestObject{})
 	<-entered // the read that is no scan
+	<-entered // the summary that reads no file
 	select {
 	case <-entered:
 		t.Fatal("a second scan began while the first was read")
 	case <-time.After(100 * time.Millisecond):
 	}
 	close(release)
-	for _, done := range []<-chan error{first, second, other} {
+	for _, done := range []<-chan error{first, second, summary, other, stored} {
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
@@ -147,7 +170,11 @@ func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 		// The first may not hold its turn yet: ask until one is refused.
 		deadline := time.Now().Add(5 * time.Second)
 		for {
-			err := call(answered, test.operation, test.request)
+			next := answered
+			if test.operation == "GetLayouts" {
+				next = admittedRead(answered)
+			}
+			err := call(next, test.operation, test.request)
 			var failure *apierr.Error
 			if errors.As(err, &failure) && failure.Code() == apierr.CodeUnavailable {
 				break

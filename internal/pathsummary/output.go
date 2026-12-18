@@ -777,7 +777,7 @@ func fieldKind(kind string) string {
 func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 	st := f.Statistics
 	if st == nil {
-		return "no profile", nil
+		return "no details", nil
 	}
 
 	detail := plural(st.Distinct, "value")
@@ -785,15 +785,7 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		detail = fmt.Sprintf("more than %d values", st.MoreThan)
 	}
 	if f.Complete {
-		span := terminal(f.Min) + ".." + terminal(f.Max)
-		switch st.Range {
-		case "complete":
-			detail += ", every one of " + span
-		case "incomplete":
-			detail += ", " + span + ", not every one"
-		default:
-			detail += ", " + span
-		}
+		detail += ", " + terminal(f.Min) + ".." + terminal(f.Max) + missingWords(st)
 	}
 
 	distinct := int64(st.Distinct)
@@ -810,6 +802,24 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		values = append(values, terminal(v.Value)+" ("+files(v.Paths)+")")
 	}
 	return detail, values
+}
+
+// missingWords is what a field line says of the whole numbers of its range
+// that no name has, by the range's status: none, how many where that is
+// known, some, or that the range was not checked for them.
+func missingWords(st *FieldStatistics) string {
+	switch st.Range {
+	case "complete":
+		return ", none missing"
+	case "incomplete":
+		if st.Missing != nil && *st.Missing > 0 {
+			return ", " + count(*st.Missing) + " missing"
+		}
+		return ", some missing"
+	case "unchecked":
+		return ", not checked for gaps"
+	}
+	return ""
 }
 
 // display is the group's template as a line shows it: at level 0 with

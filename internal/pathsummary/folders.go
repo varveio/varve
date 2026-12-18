@@ -844,7 +844,7 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 				continue
 			}
 			claimed = append(claimed, int32(i))
-			g.addFolder(f, it.x.Key, member, tail, it.x, it.measure, uint64(len(items)))
+			g.addFolder(f, it.x.Key, member, tail, it.x, it.measure(), uint64(len(items)))
 		}
 	}
 	row := renderRow(path, &g)

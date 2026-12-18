@@ -41,24 +41,26 @@ Print `number` for `counter`.
 Print `name` for `var` and `categorical`.
 Otherwise print its `type` with a space for each `_`.
 
-A field with no profile has `no profile` in place of all that follows its kind.
-For a field with a profile, print `D values` after the kind, D being its `distinct`.
+A field with no details has `no details` in place of all that follows its kind.
+For a field with details, print `D values` after the kind, D being its `distinct`.
 Print `1 value` for one, or `more than D values` where `distinct_more_than` is D.
 
-When the profiled field's `min` and `max` are not null, append the range for its `range_status`.
+When the field's `min` and `max` are not null, append `, MIN..MAX` and what its `range_status` says of the whole numbers between them that no file has.
 
 | Status when both ends are present | Text after the count |
 |---|---|
-| `complete` | `, every one of MIN..MAX` |
-| `incomplete` | `, MIN..MAX, not every one` |
+| `complete` | `, MIN..MAX, none missing` |
+| `incomplete` with a `missing_count` of N | `, MIN..MAX, N missing` |
+| `incomplete` with no `missing_count` | `, MIN..MAX, some missing` |
+| `unchecked` | `, MIN..MAX, not checked for gaps` |
 | Otherwise | `, MIN..MAX` |
 
-Last, print ` · N files each` when the profiled field's `top_values` have one count N and D values of N files are every file of the row.
+Last, print ` · N files each` when the field's `top_values` have one count N and D values of N files are every file of the row.
 Use `1 file each` for one in that form.
 When the counts do not meet that condition, print ` · commonest ` and its `top_values` in their order.
 Print each as `VALUE (N files)`, joined by `, `.
 
-For example, a field line reads `                {01..12}          number  12 values, every one of 01..12 · 2,016 files each`.
+For example, a field line reads `                {01..12}          number  12 values, 01..12, none missing · 2,016 files each`.
 A line wider than the terminal leaves out its commonest values from the last, and is then fitted as any line is.
 
 ## Show every field under a layout

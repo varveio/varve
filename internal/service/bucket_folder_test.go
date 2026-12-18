@@ -5,6 +5,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -143,6 +144,16 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 		} {
 			response, err := client.GetLayoutsWithResponse(ctx, "priced", &apiv1.GetLayoutsParams{Path: &c.path, Exact: c.exact})
 			check(t, "getLayouts", c, answerOf(t, err, func() (int, string) { return response.StatusCode(), response.JSON200.Path }))
+		}
+
+		// pages, decided as the folder pages/ first, is then refused for
+		// its two objects, past a limit of one, without being read.
+		withScanLimit(t, 1)
+		path := "pages"
+		_, err := client.GetLayoutsWithResponse(ctx, "priced", &apiv1.GetLayoutsParams{Path: &path})
+		var refusal *apierr.Error
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || fmt.Sprint(refusal.Details()["file_count"], refusal.Details()["entries_read"]) != "2 0" {
+			t.Errorf("getLayouts of pages past the limit = %v %v", err, refusal)
 		}
 	})
 

@@ -6,8 +6,8 @@ package usage
 import "bytes"
 
 // A range counts most folders light. Only a folder kept as a path needs a
-// profile, and one of fewer objects than the folder minimum is kept only
-// when registered, so a folder opens light unless it is
+// profile and a sample, and one of fewer objects than the folder minimum
+// is kept only when registered, so a folder opens light unless it is
 // registered or open at the range's first key: it counts only what its
 // parent lists of it (childCounts), and its objects and the child folders
 // it closed wait in its range's log. When it closes, the log is its
@@ -17,7 +17,7 @@ import "bytes"
 // the stack become heavy, each counting the part of the log that is its
 // own (promote). Every object is so counted in full once, in the nearest
 // heavy folder, and only the few folders of many objects are merged into
-// their parents as the keys leave them.
+// their parents, profile and sample, as the keys leave them.
 //
 // The folders below a heavy one on the stack are heavy too, so the light
 // ones are a run at the top, the first of them the stack's heavy, and the
@@ -76,7 +76,7 @@ func (child *childCounts) add(object figureObject, self bool) {
 
 // logObject logs an object of the light folder at the top of the stack,
 // and counts in full the folders that may now be kept.
-func (worker *rangeWorker) logObject(key []byte, object figureObject, self, owned bool) {
+func (worker *rangeWorker) logObject(key []byte, object figureObject, self, owned bool) error {
 	top := len(worker.stack) - 1
 	worker.stack[top].light.add(object, self)
 	log := &worker.log
@@ -89,13 +89,16 @@ func (worker *rangeWorker) logObject(key []byte, object figureObject, self, owne
 		limit = int(minimum)
 	}
 	for worker.heavy < len(worker.stack) && len(log.objects) >= limit {
-		worker.promote()
+		if err := worker.promote(); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // promote counts in full the first light folder of the stack: the part of
 // the log that is its own, before the folder open below it, leaves the log.
-func (worker *rangeWorker) promote() {
+func (worker *rangeWorker) promote() error {
 	at := worker.heavy
 	folder, log := worker.stack[at], &worker.log
 	objects, children := len(log.objects), len(log.children)
@@ -103,19 +106,22 @@ func (worker *rangeWorker) promote() {
 		objects, children = worker.stack[at+1].logged, worker.stack[at+1].children
 	}
 	folder.heavy()
-	worker.replay(folder, at, log.objects[:objects], log.children[:children])
+	if err := worker.replay(folder, at, log.objects[:objects], log.children[:children]); err != nil {
+		return err
+	}
 	worker.heavy++
 	log.drop(objects, children)
 	for _, above := range worker.stack[at+1:] {
 		above.logged -= objects
 		above.children -= children
 	}
+	return nil
 }
 
 // closeLight closes folder, which is light, below parent: a light parent
 // lists it from its log, and a heavy one counts every logged object in
 // full, its own, and lists it.
-func (worker *rangeWorker) closeLight(folder, parent *folderState) {
+func (worker *rangeWorker) closeLight(folder, parent *folderState) error {
 	log := &worker.log
 	depth := len(worker.stack)
 	if depth > worker.heavy {
@@ -127,17 +133,20 @@ func (worker *rangeWorker) closeLight(folder, parent *folderState) {
 		exact := parent.light.exact
 		parent.light.merge(folder.light, nil)
 		parent.light.exact = exact
-		return
+		return nil
 	}
 	// Every logged object is folder's, and none is parent's directly.
-	worker.replay(parent, depth-1, log.objects, nil)
+	if err := worker.replay(parent, depth-1, log.objects, nil); err != nil {
+		return err
+	}
 	parent.subtree.children.addWhole(folder.path[len(parent.path):], folder.light, nil)
 	log.drop(len(log.objects), len(log.children))
+	return nil
 }
 
 // replay counts in full in folder, at depth on the stack, logged objects
 // of its subtree, and the child folders it closed among children.
-func (worker *rangeWorker) replay(folder *folderState, depth int, objects []loggedObject, children []loggedChild) {
+func (worker *rangeWorker) replay(folder *folderState, depth int, objects []loggedObject, children []loggedChild) error {
 	log := &worker.log
 	counts := &folder.subtree
 	for i := range objects {
@@ -156,6 +165,9 @@ func (worker *rangeWorker) replay(folder *folderState, depth int, objects []logg
 			continue
 		}
 		folder.own.add(logged.object)
+		if err := worker.sampleAdd(&folder.sample, key, logged.object.size); err != nil {
+			return err
+		}
 	}
 	for _, child := range children {
 		if child.depth == depth+1 {
@@ -164,6 +176,7 @@ func (worker *rangeWorker) replay(folder *folderState, depth int, objects []logg
 			counts.children.addWhole(child.path[len(folder.path):], whole, nil)
 		}
 	}
+	return nil
 }
 
 // drop takes the first objects and children out of the log, with their

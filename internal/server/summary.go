@@ -21,7 +21,7 @@ import (
 
 // Keep the route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous"}
+	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous", "read_large"}
 }
 
 // layoutsLimit bounds the read of one summary, as UsageTimeout bounds a
@@ -42,7 +42,10 @@ func (ops *operations) featuresWithLayouts() []string {
 }
 
 // GetLayouts describes repeating layouts under a Bucket prefix in its
-// current inventory. The time limit covers the whole operation: a caller that
+// current inventory. The time limit covers the reading of the inventory's
+// listing, from when it may begin (storage.LayoutsRequest.Begin): on a
+// read-only server, once the request has its turn among the reads of
+// inventories, which a wait that fails answers UNAVAILABLE. A caller that
 // gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
 // LAYOUTS_TIME_LIMIT, unless the read failed of itself.
@@ -57,19 +60,43 @@ func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	if request.Params.Anonymous != nil && !live {
 		return nil, invalidParameter("anonymous", "anonymous needs source live")
 	}
+	if request.Params.ReadLarge != nil && *request.Params.ReadLarge && live {
+		return nil, invalidParameter("read_large", "read_large reads the inventory in use, not storage live")
+	}
 	if live {
 		return ops.getLiveLayouts(ctx, request, budget)
 	}
 
-	readCtx, cancel := context.WithTimeoutCause(ctx, layoutsLimit, errLayoutsLimit)
-	defer cancel()
-	report, path, entriesRead, err := ops.getLayouts(readCtx, request)
+	// The limit runs from the first time the listing may be read: a read
+	// begun again, for a path decided again (readResolved), has what is
+	// left of it.
+	var readCtx context.Context
+	var deadline time.Time
+	begin := func(ctx context.Context) (context.Context, func(), error) {
+		leave := func() {}
+		if admit := inventoryReadAdmission(ctx); admit != nil {
+			var err error
+			if leave, err = admit(ctx); err != nil {
+				return nil, nil, err
+			}
+		}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(layoutsLimit)
+		}
+		limited, cancel := context.WithDeadlineCause(ctx, deadline, errLayoutsLimit)
+		readCtx = limited
+		return limited, func() {
+			cancel()
+			leave()
+		}, nil
+	}
+	report, path, entriesRead, err := ops.getLayouts(ctx, request, begin)
 
 	ended := err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	switch {
 	case ctx.Err() != nil:
 		return nil, domainError(ctx.Err(), request.Storage)
-	case ended && errors.Is(context.Cause(readCtx), errLayoutsLimit):
+	case ended && readCtx != nil && errors.Is(context.Cause(readCtx), errLayoutsLimit):
 		entries := entriesRead
 		var stopped *pathsummary.Stopped
 		if errors.As(err, &stopped) {
@@ -130,9 +157,10 @@ func (response liveLayoutsResponse) VisitGetLayoutsResponse(w http.ResponseWrite
 	return apiv1.GetLayouts200JSONResponse(response.PathLayouts).VisitGetLayoutsResponse(w)
 }
 
-// getLayouts resolves the storage and reads its summary under ctx. It
-// returns the path it read, the path as given until a read decides it.
-func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.PathLayouts, string, int64, error) {
+// getLayouts resolves the storage and reads its summary under ctx,
+// whose listing it reads from begin on. It returns the path it read, the
+// path as given until a read decides it.
+func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject, begin func(context.Context) (context.Context, func(), error)) (apiv1.PathLayouts, string, int64, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
 		return apiv1.PathLayouts{}, "", 0, err
@@ -141,20 +169,26 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	// A path without its final slash is decided first (readResolved).
-	var summary pathsummary.Summary
-	var record storage.InventoryRecord
+	// A path without its final slash is decided first, taking its own turn
+	// where it reads the inventory to decide (admitOf); the summary then
+	// takes its turn only where it reads the listing (Begin).
+	var layouts storage.Layouts
 	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
-		if summary, record, err = ops.backend.Service.PathLayouts(ctx, id, path); err != nil {
+		layouts, err = ops.backend.Service.PathLayouts(ctx, id, path, storage.LayoutsRequest{
+			ReadLarge: request.Params.ReadLarge != nil && *request.Params.ReadLarge,
+			Begin:     begin,
+		})
+		if err != nil {
 			return nil, err
 		}
-		return &record.ID, nil
+		return &layouts.Inventory.ID, nil
 	})
 	if err != nil {
 		return apiv1.PathLayouts{}, path, 0, err
 	}
+	summary, record := layouts.Summary, layouts.Inventory
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
 		return apiv1.PathLayouts{}, path, summary.EntriesRead, unanswerable("observed_at")
 	}
@@ -166,6 +200,12 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	report.ObservedAt = timestamp(record.Result.ListingFinishedAt)
 	report.Coverage = apiv1.Coverage(record.Result.Coverage)
 	report.UnreadEntriesOnly = record.Result.UnreadEntriesOnly
+	if layouts.Stopped {
+		// Where the read stops depends on how fast it read, not on the
+		// request and the record alone.
+		keepNoAnswer(ctx)
+		report.ReadStopped = &apiv1.LayoutReadStopped{LimitSeconds: int(layoutsLimit / time.Second), FileCount: layouts.Files}
+	}
 	return report, path, summary.EntriesRead, nil
 }
 
@@ -199,7 +239,7 @@ func layoutsRowLimitAt(err error, path string) error {
 // layoutReport keeps the engine's row order, which is the order a client shows.
 func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 	report := apiv1.PathLayouts{
-		Abstained:           s.Abstain,
+		Abstained:           &s.Abstain,
 		AlgorithmVersion:    s.Version,
 		CandidateCount:      s.Distinct,
 		Subtree:             filePatternMeasure(s.Total, s.OnDisk),
@@ -225,6 +265,19 @@ func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 		slices.Sort(report.Caps)
 	}
 
+	estimate := s.Inference.Estimate
+	if estimate != nil {
+		// An estimate counts neither the rows nor what lies outside them,
+		// and does not decide whether they describe the path.
+		report.Abstained = nil
+		report.Estimate = &apiv1.LayoutEstimate{
+			EligibleFileCount: estimate.Eligible,
+			HeavyFileCount:    estimate.Heavy,
+			UniformSampleSize: estimate.Uniform,
+			CoveredFileShare:  estimate.Covered,
+		}
+		report.Covered, report.Outside, report.Descriptors = uncountedMeasure(), uncountedMeasure(), uncountedMeasure()
+	}
 	for _, r := range s.Top {
 		row := apiv1.LayoutRow{
 			Template: r.Template,
@@ -232,6 +285,9 @@ func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 			Matched:  filePatternMeasure(r.Measure, s.OnDisk),
 			Examples: r.Examples,
 			Fields:   make([]apiv1.LayoutField, 0, len(r.Fields)),
+		}
+		if estimate != nil {
+			row.Matched, row.EstimatedFileShare = uncountedMeasure(), r.Share
 		}
 		for _, e := range r.Fields {
 			row.Fields = append(row.Fields, layoutField(e))
@@ -290,6 +346,7 @@ func layoutField(e pathsummary.Evidence) apiv1.LayoutField {
 	field.CalendarTimestamp = st.Timestamp
 	if st.Range != "" && field.Min != nil {
 		field.RangeStatus = new(apiv1.LayoutFieldRangeStatus(st.Range))
+		field.MissingCount = st.Missing
 	}
 	for _, v := range st.Top {
 		field.TopValues = append(field.TopValues, apiv1.LayoutFieldValue{Value: v.Value, FileCount: v.Paths})
@@ -308,6 +365,12 @@ func layoutFolders(s pathsummary.Summary) []apiv1.LayoutFolder {
 		folders = append(folders, folder)
 	}
 	return folders
+}
+
+// uncountedMeasure is the measure of a set an estimate does not count: no
+// count and no size.
+func uncountedMeasure() apiv1.Measure {
+	return apiv1.Measure{}
 }
 
 func layoutMeasure(m pathsummary.Measure) apiv1.Measure {

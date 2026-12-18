@@ -1,6 +1,6 @@
 type: object
 description: >-
-  The profile of one varying part of a row's
+  The field details of one varying part of a row's
   template: what was seen there, counted over every file the row
   counts and not over a sample. Every member is in every answer.
 required:
@@ -14,6 +14,7 @@ required:
   - distinct
   - distinct_more_than
   - range_status
+  - missing_count
   - fixed_width
   - calendar_timestamp
   - top_values
@@ -101,7 +102,8 @@ properties:
       How many different values were seen, counted exactly. Null
       when there are more than 256, which `distinct_more_than`
       then says: of this member and that one, exactly one is not
-      null.
+      null, but in an estimate (`PathLayouts.estimate`), where both
+      are.
   distinct_more_than:
     type: integer
     minimum: 1
@@ -118,13 +120,27 @@ properties:
       type `counter`, `year` or `date_compact` whose `min` is
       not null. Null for every other field, of which nothing of
       the kind is said. A client must accept a word it does not
-      know, and reads one as it reads `incomplete`.
+      know, and reads one as it reads `unchecked`.
 
       | Status | What it says |
       |---|---|
       | `complete` | Every whole number from `min` to `max` was seen |
-      | `incomplete` | One was not seen, or it could not be shown that all were |
-    enum: [complete, incomplete]
+      | `incomplete` | At least one was not seen |
+      | `unchecked` | None was found missing, but there were too many numbers from `min` to `max` to check them all |
+    enum: [complete, incomplete, unchecked]
+  missing_count:
+    type: integer
+    format: int64
+    minimum: 0
+    nullable: true
+    description: >-
+      How many whole numbers from `min` to `max` were not seen,
+      counted exactly, two spellings of one number such as `01`
+      and `1` being one: 0 where `range_status` is `complete`.
+      Where it is `incomplete`, null when the count is not
+      known, which can be only where `distinct` is null, or
+      more than 9,223,372,036,854,775,807. Null for any other
+      `range_status`.
   fixed_width:
     type: integer
     minimum: 0
@@ -162,6 +178,7 @@ example:
   distinct: 30
   distinct_more_than: null
   range_status: complete
+  missing_count: 0
   fixed_width: 3
   calendar_timestamp: false
   top_values:

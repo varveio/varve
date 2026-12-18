@@ -14,7 +14,7 @@ function measure(file_count: number, size_bytes: number | null) {
 function field(placeholder: number, type: Field["type"], given: Partial<Field> = {}): Field {
   return {
     placeholder, type, name: null, min: null, max: null, values: null, same_as_field: null, distinct: null, distinct_more_than: null,
-    range_status: null, fixed_width: null, calendar_timestamp: false, top_values: [], ...given,
+    range_status: null, missing_count: null, fixed_width: null, calendar_timestamp: false, top_values: [], ...given,
   };
 }
 
@@ -90,7 +90,7 @@ it("shows rows of one group as one layout with its endings, and a layout of one 
   expect(groups[0].members).toEqual([{ suffix: ".bam", amount: { files: 30, bytes: 9000 } }, { suffix: ".bam.bai", amount: { files: 30, bytes: 90 } }]);
 });
 
-it("profiles a row's varying parts as --fields does", () => {
+it("describes a row's varying parts as --fields does", () => {
   const lines = fieldLines(row("run-{1}/{2}/step-{3}.bin", 1, 60, 10, [
     field(1, "counter", { min: "01", max: "03", distinct: 3, range_status: "complete", top_values: top(["01", 20], ["02", 20], ["03", 20]) }),
     field(2, "var", { distinct: 12, top_values: top(["alpha", 30], ["beta", 10]) }),
@@ -99,11 +99,20 @@ it("profiles a row's varying parts as --fields does", () => {
 
   // Values that every hold the same files say so once; a part spelled as an earlier one is left out.
   expect(lines).toEqual([
-    { brace: "{01,02,03}", kind: "number", detail: "3 values, every one of 01..03 · 20 files each", values: [] },
+    { brace: "{01,02,03}", kind: "number", detail: "3 values, 01..03, none missing · 20 files each", values: [] },
     { brace: "{name · 12 values}", kind: "name", detail: "12 values", values: [{ value: "alpha", files: 30 }, { value: "beta", files: 10 }] },
   ]);
   expect(fieldLines(row("{1}.bin", 1, 60, 10, [field(1, "counter", { min: "01", max: "30", distinct: 30, range_status: "complete", top_values: top(["01", 2], ["02", 2]) })])))
-    .toEqual([{ brace: "{01..30}", kind: "number", detail: "30 values, every one of 01..30 · 2 files each", values: [] }]);
+    .toEqual([{ brace: "{01..30}", kind: "number", detail: "30 values, 01..30, none missing · 2 files each", values: [] }]);
+});
+
+it("says what a range misses as --fields does", () => {
+  const detail = (given: Partial<Field>) => fieldLines(row("chunk-{1}.json", 1, 6, 6, [field(1, "counter", { min: "1", max: "13", top_values: top(["1", 1], ["2", 2]), ...given })]))[0].detail;
+  expect(detail({ distinct: 6, range_status: "incomplete", missing_count: 7 })).toBe("6 values, 1..13, 7 missing");
+  expect(detail({ distinct_more_than: 256, range_status: "incomplete", missing_count: 12345 })).toBe("more than 256 values, 1..13, 12,345 missing");
+  expect(detail({ distinct_more_than: 256, range_status: "incomplete" })).toBe("more than 256 values, 1..13, some missing");
+  expect(detail({ distinct_more_than: 256, range_status: "unchecked" })).toBe("more than 256 values, 1..13, not checked for gaps");
+  expect(detail({ distinct: 6 })).toBe("6 values, 1..13");
 });
 
 it("writes sizes and shares as the command does", () => {
