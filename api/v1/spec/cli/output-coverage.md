@@ -53,8 +53,7 @@ A value of `find
   --group-by` keeps its bounds while its `truncated_count` is above 0 ([`PathGroupValue.truncated_count`](../api/schemas/PathGroupValue.md#truncated_count)).
 No note adds one inventory's count up over pages or paths.
 A cost keeps its own [marks](output-cost.md#cost-rendering).
-With `-o json` and `-o tsv`, a figure is a number and a null is unknown.
-Of these formats, only [`summary -o tsv`](commands/summary-formats.md#read-tsv-rows) prints the unread note.
+With `-o json` and `-o tsv`, a figure is a number, a null is unknown, and neither format prints the unread note.
 
 ## Unknown and incomplete sizes
 

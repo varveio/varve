@@ -19,9 +19,6 @@ When `abstained` is false, print one row for each of the answer's `rows`, a row 
 When it is true, print no data rows.
 For an `estimate`, whose `abstained` is null, print one row for each of its `rows` with `\N` in every column but `pattern` and `example`.
 
-For [truncated coverage](summary-inventory.md#print-figures-for-a-truncated-listing), print the same warning or unread entries note as `table` on standard error, even when there are no rows.
-The numbers in TSV stay bare and the exit code stays 0.
-
 ## Print an estimate
 
 For an answer with an `estimate`, the table report prints no figure of a row.

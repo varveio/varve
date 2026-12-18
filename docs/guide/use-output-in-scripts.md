@@ -30,7 +30,7 @@ rows, with `--no-header` when your script expects data on the first line.
 When you still need a table for a person, `--no-truncate` keeps long paths
 visible. See [Output formats](../reference/output-formats.md).
 
-For an incomplete read, `summary -o tsv` reports the shortfall on standard error and still exits 0.
+For `summary`, TSV rows alone cannot tell you whether the read finished.
 Before acting on counts, use JSON and check that `coverage` is `full` and
 both `read_stopped` and `estimate` are absent or null. Check for missing
 sizes separately.

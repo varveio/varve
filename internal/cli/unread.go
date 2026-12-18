@@ -7,15 +7,11 @@ import "github.com/spf13/cobra"
 
 // noteUnreadEntries reports counted unread entries where they alone qualify the figures.
 func (a *app) noteUnreadEntries(command *cobra.Command, count int64, inInventory bool) {
-	a.note(command, unreadEntriesNote(count, inInventory))
-}
-
-func unreadEntriesNote(count int64, inInventory bool) string {
 	note := unreadEntriesText(count)
 	if inInventory {
 		note += " in this inventory"
 	}
-	return note
+	a.note(command, note)
 }
 
 // unreadEntriesText is the general form of the unread note without its

@@ -297,37 +297,6 @@ func TestSummaryNoHeader(t *testing.T) {
 	runAgainst(t, server, "summary", "archive:", "-o", "table", "--no-header").check(t, table)
 }
 
-// TSV has no coverage column. The same rows can come from a complete
-// listing or from a partial read, even when no row is shown.
-func TestSummaryTSVCoverage(t *testing.T) {
-	const counts = `"path":"lake/","subtree":{"file_count":2},"direct":{"file_count":2},"covered":{"file_count":2},"outside":{"file_count":0},"descriptors":{"file_count":0}`
-	const rows = `"rows":[{"pattern":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]`
-	const row = "ts/{1}.json\t2\t20\tts/01.json\t0\t\\N\n"
-	for _, tc := range []struct {
-		name, status, stdout, stderr string
-	}{
-		{"full", `"coverage":"full"`, row, ""},
-		{"truncated", `"coverage":"truncated"`, row, "warning: the listing is not complete\n"},
-		{"stopped", `"coverage":"truncated","read_stopped":{"file_count":2000000,"limit_seconds":30}`, row, "warning: the read stopped early to answer within 30 seconds: these are the first 2 of 2,000,000 objects by name\n"},
-		{"unread", `"coverage":"truncated","unread_entries_only":1`, row, "note: 1 entry could not be read in this inventory\n"},
-		{"abstained", `"coverage":"truncated","abstained":true`, "", "warning: the listing is not complete\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := "{" + counts + "," + rows + "," + tc.status + "}"
-			server, _ := serveRoutes(t, map[string][]standInAnswer{
-				"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)},
-				"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
-			})
-			runAgainst(t, server, "summary", "archive:lake/", "--read-large", "-o", "tsv", "--no-header").check(t, commandRun{stdout: tc.stdout, stderr: tc.stderr})
-			got := runAgainst(t, server, "summary", "archive:lake/", "--read-large", "-o", "json")
-			var compact bytes.Buffer
-			if got.exit != 0 || got.stderr != "" || json.Compact(&compact, []byte(got.stdout)) != nil || compact.String() != body {
-				t.Errorf("JSON = %+v", got)
-			}
-		})
-	}
-}
-
 // standInInventoried is the stand-in Bucket with an inventory in use, so
 // that a summary of it reads the inventory.
 var standInInventoried = strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
