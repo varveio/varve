@@ -1,13 +1,13 @@
 # A folder an inventory analysis registers automatically, so that it has
-# stored totals, is not registered as far as a person can see: after
-# reg/mid/, which holds a registered path, is unregistered and a count
-# registers it again as a folder above a registered path, paths --nearest
-# lists the registered path under it, show refuses it as not registered,
-# saying that an inventory analysis keeps its figures, unregister and relink
-# refuse it as not registered and leave it, ls does not mark it and gives
-# it no registration, and find --group-by in it counts what it did before
-# it was registered. Asked for, the automatic registration is listed,
-# shown and marked. Registered by hand, it is registered then.
+# stored totals, is hidden unless asked for: after reg/mid/, which holds a
+# registered path, is unregistered and an analysis registers it again as a
+# folder above a registered path, paths --nearest lists the registered path
+# under it, show refuses it as it refuses a folder that is not registered,
+# saying that an inventory analysis registered it automatically, unregister
+# and relink refuse it and leave it, ls does not mark it and gives it no
+# registration, and find --group-by in it counts what it did before it was
+# registered. Asked for, the automatic registration is listed, shown and
+# marked. Registered by hand, it becomes a manual registration.
 #
 # The bucket is example-lake, served by provider.py from bucket.json, which
 # lake.py writes: the base of 1,058 objects, of which reg/mid/f/ holds
@@ -44,13 +44,13 @@ stdout '^lake:reg/mid/ '
 ! varve show lake:reg/mid/
 status 1
 empty stdout
-stderr '\Aerror: lake:reg/mid/ is not registered\n  an inventory analysis keeps figures for this folder\n  to show them: varve show --include-automatic lake:reg/mid/\n'
+stderr '\Aerror: lake:reg/mid/ is not registered\n  an inventory analysis registered this folder automatically\n  to show it: varve show --include-automatic lake:reg/mid/\n'
 ! varve show lake:reg/mid/ -o json
 status 1
 empty stdout
 stderr 'PATH_NOT_REGISTERED'
 varve show lake:reg/mid/ --include-automatic
-stdout '^Registered: +no; an inventory analysis keeps figures for this folder$'
+stdout '^Registered: +automatically, by an inventory analysis$'
 varve show lake:reg/mid/ --include-automatic -o json
 stdout '"registration_method": "parent"'
 ! varve unregister lake:reg/mid/
@@ -66,7 +66,7 @@ varve ls lake:reg/ -o tsv --fields display_name,registered_at
 stdout '^mid/\t\\N$'
 varve ls lake:reg/ -o json
 cp stdout entries.json
-exec jq -e '.omitted_automatic_count == 1 and ([.items[] | select(.display_name == "mid/")][0].registration == null)' entries.json
+exec jq -e '.hidden_automatic_count == 1 and ([.items[] | select(.display_name == "mid/")][0].registration == null)' entries.json
 varve ls lake:reg/ -o tsv --fields display_name,registered_at --include-automatic
 stdout '^mid/\t20[0-9-]+T'
 

@@ -136,9 +136,9 @@ type Entry struct {
 	Registration *PathRecord
 	Tags         []TagRecord
 
-	// omittedAutomatic marks an entry whose path is an automatic
+	// hiddenAutomatic marks an entry whose path is an automatic
 	// registration the request leaves out: Registration is nil.
-	omittedAutomatic bool
+	hiddenAutomatic bool
 }
 
 // EntryExact is the file or object at one address. A figure the listing
@@ -200,7 +200,7 @@ type EntryPage struct {
 func (p EntryPage) OmittedAutomatic() int64 {
 	var count int64
 	for _, item := range p.Items {
-		if item.omittedAutomatic {
+		if item.hiddenAutomatic {
 			count++
 		}
 	}
@@ -1041,7 +1041,7 @@ func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, ite
 		}
 		item.Registration = registered[*item.Path]
 		if item.Registration != nil && item.Registration.RegistrationMethod.Automatic() && !includeAutomatic {
-			item.Registration, item.omittedAutomatic = nil, true
+			item.Registration, item.hiddenAutomatic = nil, true
 		}
 		for _, path := range PathAndAbove(id, *item.Path) {
 			item.Tags = append(item.Tags, direct[path]...)

@@ -144,8 +144,8 @@ export function DescriptionByline({ attributes }: { attributes?: Record<string, 
 
 /**
  * RecordFacts are a path's figures from its last refresh, unless `figures` is false, and when it
- * was registered: a folder an inventory analysis registered on its own reads as not registered, as
- * its location page says.
+ * was registered: a folder an inventory analysis registered on its own reads as registered
+ * automatically, as its location page says.
  */
 function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStorage["kind"]; row: PathRow }) {
   const facts = new Map(observationFacts(row).map((fact) => [fact.label, fact]));
@@ -162,7 +162,7 @@ function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStora
       <Detail contractLabel="observed_at" label="Refreshed" value={row.observed_at ? facts.get("Refreshed")?.value : "Not refreshed yet"} />
     </>}
     {registeredAutomatically(row)
-      ? <Detail contractLabel="registration_method" label="Registered" value={<span title={AUTOMATIC_TITLE}>Not registered</span>} />
+      ? <Detail contractLabel="registration_method" label="Registered" value={<span title={AUTOMATIC_TITLE}>Automatically</span>} />
       : <Detail contractLabel="registered_at" label="Registered" value={row.registered_at ? <ExactTime value={row.registered_at} /> : "unknown"} />}
   </dl>;
 }

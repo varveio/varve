@@ -255,8 +255,8 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
 }
 
 /** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
-/** AUTOMATIC_MARK names the mark of a folder an inventory analysis registered for its figures alone, which is not a registration a person made. */
-const AUTOMATIC_MARK = "Not registered; an inventory analysis keeps figures for this folder";
+/** AUTOMATIC_MARK names the mark of a folder an inventory analysis registered to keep its totals, which is not a registration a person made. */
+const AUTOMATIC_MARK = "Registered automatically, to keep its totals";
 
 const LISTED = "From the listing";
 

@@ -2413,9 +2413,11 @@ type EntryListing struct {
 
 // EntryPage One page of the entries directly inside a folder or under a key prefix.
 //
-// Example: {"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"omitted_automatic_count":0,"path":"atlas/runs","total":0,"warnings":[]}
+// Example: {"hidden_automatic_count":0,"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
 type EntryPage struct {
-	Items []Entry `json:"items"`
+	// HiddenAutomaticCount How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page hides, leaving it null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
+	HiddenAutomaticCount int64   `json:"hidden_automatic_count"`
+	Items                []Entry `json:"items"`
 
 	// Listing Where a page of entries was read from, and when.
 	//
@@ -2424,9 +2426,6 @@ type EntryPage struct {
 
 	// NextCursor A cursor continues with the source that issued it.
 	NextCursor *string `json:"next_cursor"`
-
-	// OmittedAutomaticCount How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page leaves null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
-	OmittedAutomaticCount int64 `json:"omitted_automatic_count"`
 
 	// Path The folder or key prefix listed; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
@@ -6898,7 +6897,7 @@ type ListEntriesParams struct {
 	// Cursor The `next_cursor` of the page before, with the same request otherwise.
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve hides it and answers as for the folder with no row (*Automatic registrations* in spec/api/wire-rules.md).
 	IncludeAutomatic *ReadIncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 }
 
@@ -6916,7 +6915,7 @@ type GetPathParams struct {
 	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
 
-	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+	// IncludeAutomatic Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve hides it and answers as for the folder with no row (*Automatic registrations* in spec/api/wire-rules.md).
 	IncludeAutomatic *ReadIncludeAutomaticParam `form:"include_automatic,omitempty" json:"include_automatic,omitempty"`
 
 	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).

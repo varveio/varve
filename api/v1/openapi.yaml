@@ -2148,8 +2148,8 @@ components:
       in: query
       description: >-
         Answer an automatic registration (`Path.registration_method`) as the
-        registered path it is. Without it, Varve answers it as a folder that
-        is not registered (*Automatic registrations* in
+        registered path it is. Without it, Varve hides it and answers as for
+        the folder with no row (*Automatic registrations* in
         spec/api/wire-rules.md).
       schema:
         type: boolean
@@ -5046,7 +5046,7 @@ components:
     EntryPage:
       type: object
       description: One page of the entries directly inside a folder or under a key prefix.
-      required: [path, items, total, next_cursor, listing, warnings, omitted_automatic_count]
+      required: [path, items, total, next_cursor, listing, warnings, hidden_automatic_count]
       properties:
         path:
           type: string
@@ -5076,15 +5076,15 @@ components:
           type: string
           nullable: true
           description: A cursor continues with the source that issued it.
-        omitted_automatic_count:
+        hidden_automatic_count:
           type: integer
           format: int64
           minimum: 0
           description: >-
             How many entries of the page are automatic registrations
-            (`Path.registration_method`) whose `registration` the page leaves
-            null, as it does unless `include_automatic` is true; 0 when it
-            gives them. Each is the folder it is, with its figures.
+            (`Path.registration_method`) whose `registration` the page hides,
+            leaving it null, as it does unless `include_automatic` is true; 0
+            when it gives them. Each is the folder it is, with its figures.
         listing:
           $ref: '#/components/schemas/EntryListing'
         warnings:
@@ -5116,7 +5116,7 @@ components:
         items: []
         total: 0
         next_cursor: null
-        omitted_automatic_count: 0
+        hidden_automatic_count: 0
         listing:
           source: live
           inventory_id: null
@@ -12281,7 +12281,7 @@ components:
             registration: null
         total: 4
         next_cursor: null
-        omitted_automatic_count: 0
+        hidden_automatic_count: 0
         listing:
           source: live
           inventory_id: null
@@ -12353,7 +12353,7 @@ components:
             registration: null
         total: 2
         next_cursor: null
-        omitted_automatic_count: 0
+        hidden_automatic_count: 0
         listing:
           source: inventory
           inventory_id: inv_d6jh7c0fctc5g3p2m7n0

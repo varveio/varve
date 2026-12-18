@@ -14,7 +14,7 @@ export type EntryRequest = Pick<NonNullable<operations["listEntries"]["parameter
  * listEntries reads one page of the entries directly inside a Filesystem folder or under a Bucket
  * prefix. The next page is the same request with the answer's `next_cursor` as its `cursor`. With
  * `include_automatic`, an entry that is an automatic registration has it as its `registration`,
- * which a page marks as automatic; without it, the entry is a folder that is not registered.
+ * which a page marks as automatic; without it, the registration is hidden and the entry's is null.
  */
 export async function listEntries(storage: string, request: EntryRequest = {}, signal?: AbortSignal) {
   return get<EntryPage>(route`/storage/${storage}/entries`, request, signal);

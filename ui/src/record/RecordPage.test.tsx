@@ -1088,7 +1088,7 @@ it("offers List or Nested on a location's page, keeps the choice in nest=1, and 
   expect(screen.queryByRole("group", { name: "Show registered paths as" })).toBeNull();
 });
 
-it("follows Show and Hide when nested: a hidden automatic registration stands as a plain folder only where it holds registered paths", async () => {
+it("follows Show and Hide when nested: a hidden automatic registration stands, marked automatic, only where it holds registered paths", async () => {
   const user = userEvent.setup();
   const paths = [
     registered(work, "a"),
@@ -1108,7 +1108,7 @@ it("follows Show and Hide when nested: a hidden automatic registration stands as
   await waitFor(() => expect(rowNames()).toEqual(["a", "auto"]));
   const folder = within(list).getAllByRole("listitem")[1];
   expect(folder.dataset.structure).toBe("true");
-  expect(folder.querySelector(".path-automatic")?.textContent).toBe("folder");
+  expect(folder.querySelector(".path-automatic")?.textContent).toBe("automatic");
   await user.click(await within(folder).findByRole("button", { name: "Show the 1 registered path under a/auto" }));
   await waitFor(() => expect(rowNames()).toEqual(["a", "auto", "manual"]));
 

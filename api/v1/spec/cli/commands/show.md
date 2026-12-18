@@ -1,7 +1,7 @@
 # varve show: rules
 
 - A TARGET that is not registered is the failure `PATH_NOT_REGISTERED`, exit 1, with nothing on standard output. Where a registered path is above it, `show` prints under the error's steps, on standard error, the tags the path inherits, each with the path it is set on (`errors`, `PATH_NOT_REGISTERED`)
-- An automatic registration is a TARGET that is not registered: `getPath` answers it so unless `--include-automatic` sends `include_automatic`. Where `getPath` with `include_automatic` answers it, `show` prints first among those steps `an inventory analysis keeps figures for this folder`, and the step `to show them: varve show --include-automatic TARGET`.
+- `getPath` hides an automatic registration, refusing it as it refuses a TARGET that is not registered, unless `--include-automatic` sends `include_automatic`. Where `getPath` with `include_automatic` answers it, `show` prints first among those steps `an inventory analysis registered this folder automatically`, and the step `to show it: varve show --include-automatic TARGET`.
 
 ## The Path measured line
 

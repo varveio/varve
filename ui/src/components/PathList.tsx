@@ -197,7 +197,7 @@ export function resourceKind(storageID: string) {
 export type PathListRowData = PathRow & { location?: string[]; selectorRef: StorageAddress; storageName: string; storageRef: StorageAddress };
 
 /** AUTOMATIC_TITLE says what an automatic registration is, wherever one is marked. */
-export const AUTOMATIC_TITLE = "Not registered: an inventory analysis keeps figures for this folder. A description, tag or attribute registers it.";
+export const AUTOMATIC_TITLE = "Registered automatically: Varve registered this folder to keep its totals. A description, tag or attribute makes the registration yours.";
 
 // A press on one of these is the control's own action, not a request for the row's details.
 /** ROW_CONTROLS are the elements inside a row that keep their own click instead of opening the row. */
@@ -301,7 +301,7 @@ export function PathListRow({ columns, compact = false, detailsRef, display, kin
           <LocationLink className="path-link" aria-label={pathName} href={href} title={`Open ${nest?.title ?? visiblePath}`}><bdi dir="ltr"><PathText value={visiblePath} ranges={matchRanges(visiblePath, terms)} /></bdi></LocationLink>
           <ObservationMarker kind={row.kind} />
           {registeredAutomatically(row) && (structure
-            ? <span className="path-automatic" title="A folder that holds registered paths; an inventory analysis registered it automatically">folder</span>
+            ? <span className="path-automatic" title="A folder that holds registered paths; an inventory analysis registered it automatically">automatic</span>
             : <span className="path-automatic" title={AUTOMATIC_TITLE}>automatic</span>)}
         </span>
         <CopySelector value={selector} />

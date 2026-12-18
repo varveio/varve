@@ -326,8 +326,8 @@ ReadIncludeAutomaticParam:
   in: query
   description: >-
     Answer an automatic registration (`Path.registration_method`) as the
-    registered path it is. Without it, Varve answers it as a folder that
-    is not registered (*Automatic registrations* in
+    registered path it is. Without it, Varve hides it and answers as for
+    the folder with no row (*Automatic registrations* in
     spec/api/wire-rules.md).
   schema:
     type: boolean

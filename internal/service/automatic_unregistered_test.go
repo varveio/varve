@@ -126,10 +126,10 @@ func automaticWrites() []automaticCase {
 }
 
 // omittedCount is the one trace an answer gives of the automatic
-// registrations it leaves out: how many it left out (omitted_automatic_count
-// of queryPaths and listEntries), which tells a client that it may ask for
-// them.
-var omittedCount = regexp.MustCompile(`"omitted_automatic_count":[0-9]+`)
+// registrations it hides: how many (omitted_automatic_count of queryPaths,
+// hidden_automatic_count of listEntries), which tells a client that it may
+// ask for them.
+var omittedCount = regexp.MustCompile(`"(omitted|hidden)_automatic_count":[0-9]+`)
 
 // stamped are the members of a write's answer that differ between two
 // records alike: the times the record stamps, and its inventory's ID.

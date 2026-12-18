@@ -206,7 +206,7 @@ the first observation a new path gets; the stored totals stay.
 Removing the description, tags or attributes again does not undo it. A
 relink (`relinkPath`) drops the automatic registrations under the path
 it moves and at or under its target; it refuses an automatic
-registration as its path, as a folder that is not registered.
+registration as its path, as it refuses a folder that is not registered.
 
 On a truncated listing, a count is a lower bound, which shows no folder
 smaller than it was, nor gone. The rule by object count then registers
@@ -231,8 +231,8 @@ made a manual one while it read, it stores nothing and answers
 `INVENTORY_CONFLICT` with the reason `registrations`.
 
 Registering a folder automatically changes no total of a request that
-leaves automatic registrations out, which takes it as a folder that is
-not registered ([wire-rules](wire-rules.md#automatic-registrations)). A
+hides automatic registrations, which counts its objects as they counted
+before ([wire-rules](wire-rules.md#automatic-registrations)). A
 request that registers an automatic registration changes no stored
 total.
 

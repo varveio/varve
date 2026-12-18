@@ -92,13 +92,13 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 	explainedMore := false
 
 	// An automatic registration, which an inventory analysis of a Bucket
-	// makes, is a folder that is not registered, whose figures the count
-	// keeps.
+	// makes, is hidden from getPath unless it is asked for: getPath
+	// refuses it as it refuses a folder that is not registered.
 	if at.storage.Kind == apiv1.StorageKindBucket && at.storage.InventoryID != nil {
 		automatic, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, IncludeAutomatic: new(true)})
 		if readErr == nil && automatic.JSON200 != nil && automatic.JSON200.RegistrationMethod != "" && automatic.JSON200.RegistrationMethod != string(storage.RegisteredManually) {
-			text.steps = append([]step{{text: "an inventory analysis keeps figures for this folder"},
-				{"to show them", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
+			text.steps = append([]step{{text: "an inventory analysis registered this folder automatically"},
+				{"to show it", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
 			explainedMore = true
 		}
 	}
@@ -198,7 +198,7 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 
 // automaticRegistration is show's Registered line for an automatic
 // registration, whatever its method.
-const automaticRegistration = "no; an inventory analysis keeps figures for this folder"
+const automaticRegistration = "automatically, by an inventory analysis"
 
 // readPathCost is show's Cost line for the registered path at, path.
 func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path) pathCost {

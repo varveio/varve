@@ -89,7 +89,7 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
  * leaves them out. It names the command that prints the same. It reads the inventory in use, and
  * says so plainly where there is none, where the inventory does not cover the path, where the
  * path holds more files than a summary reads, and where reading took too long. A folder of a Bucket
- * that the server does not read on request it says so of in one line, with Try anyway, which reads it
+ * that the server does not read on request it says so of in one line, with Read anyway, which reads it
  * within the operation's time limit, once asked.
  */
 export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath, resource, rootSize, selfRegistered, usage }: {
@@ -124,9 +124,9 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   const folderHref = (name: string) => resourceHref(kind, linkAddress(resource, folderPath(name)), folderPath(name));
 
   const outside = outsideInventoryScope(usage.error, resource.id) ?? outsideInventoryScope(patterns.error, resource.id);
-  // A folder of a Bucket the server does not read on request is read only once the person asks: Try anyway.
+  // A folder of a Bucket the server does not read on request is read only once the person asks: Read anyway.
   const large = largeRefusal(patterns.error);
-  // Try anyway is asked of one inventory: another one in use is asked again only by a person.
+  // Read anyway is asked of one inventory: another one in use is asked again only by a person.
   const [triedFor, setTriedFor] = useState<{ inventoryID: string | null } | undefined>();
   const tried = triedFor !== undefined && triedFor.inventoryID === (inventoryID ?? null);
   const anyway = useQuery({ ...pathPatternsQuery(resource.id, relativePath, inventoryID, true), enabled: tried && large !== undefined });
@@ -229,7 +229,7 @@ function InsideSkeleton({ note = "Reading the inventory…" }: { note?: string }
   </div>;
 }
 
-/** stoppedText says that a read asked for with Try anyway stopped early, and which objects its patterns are of (`read_stopped`). */
+/** stoppedText says that a read asked for with Read anyway stopped early, and which objects its patterns are of (`read_stopped`). */
 function stoppedText(summary: PathPatterns) {
   const stopped = summary.read_stopped!;
   const read = (summary.subtree.file_count ?? 0).toLocaleString("en-US");
@@ -239,7 +239,7 @@ function stoppedText(summary: PathPatterns) {
 
 /**
  * LargeFolder is what Inside says of a folder of a Bucket the server does not read on request
- * (`getPathPatterns`, *A large path*): one line with its count and Try anyway, and what keeps its
+ * (`getPathPatterns`, *A large path*): one line with its count and Read anyway, and what keeps its
  * patterns ready; once tried, the read while it lasts, or that it gave up without an answer.
  */
 function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
@@ -277,7 +277,7 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
       {`${root ? "This Bucket" : "This folder"} holds ${large.files.toLocaleString("en-US")} objects, too many to describe on the spot.`}
       {ready}
     </p>
-    <Button onClick={onTry} size="xs" variant="outline">Try anyway</Button>
+    <Button onClick={onTry} size="xs" variant="outline">Read anyway (up to 30 seconds)</Button>
   </div>;
 }
 

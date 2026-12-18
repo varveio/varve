@@ -101,7 +101,7 @@ func (a *app) newLs() *cobra.Command {
 
 // marked reports whether ls marks an entry with registration REGISTERED:
 // a manual registration, and with --include-automatic an automatic one,
-// which is otherwise taken as a folder that is not registered.
+// which is otherwise hidden.
 func (s *session) marked(registration *apiv1.Path) bool {
 	if registration == nil {
 		return false

@@ -2791,7 +2791,7 @@ export interface components {
          *       "items": [],
          *       "total": 0,
          *       "next_cursor": null,
-         *       "omitted_automatic_count": 0,
+         *       "hidden_automatic_count": 0,
          *       "listing": {
          *         "source": "live",
          *         "inventory_id": null,
@@ -2814,9 +2814,9 @@ export interface components {
             next_cursor: string | null;
             /**
              * Format: int64
-             * @description How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page leaves null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
+             * @description How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page hides, leaving it null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
              */
-            omitted_automatic_count: number;
+            hidden_automatic_count: number;
             listing: components["schemas"]["EntryListing"];
             /** @description Why the page may be incomplete, and what it shows without a length, as counts without names; empty when neither. Each code's `EntryWarning` says what its `count` counts. */
             warnings: components["schemas"]["EntryWarning"][];
@@ -6720,7 +6720,7 @@ export interface components {
          */
         ListIncludeAutomaticParam: boolean;
         /**
-         * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+         * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve hides it and answers as for the folder with no row (*Automatic registrations* in spec/api/wire-rules.md).
          * @example false
          */
         ReadIncludeAutomaticParam: boolean;
@@ -6885,7 +6885,7 @@ export interface operations {
                 /** @description Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
                 exact?: components["parameters"]["ExactParam"];
                 /**
-                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve hides it and answers as for the folder with no row (*Automatic registrations* in spec/api/wire-rules.md).
                  * @example false
                  */
                 include_automatic?: components["parameters"]["ReadIncludeAutomaticParam"];
@@ -7635,7 +7635,7 @@ export interface operations {
                  */
                 cursor?: components["parameters"]["CursorParam"];
                 /**
-                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve answers it as a folder that is not registered (*Automatic registrations* in spec/api/wire-rules.md).
+                 * @description Answer an automatic registration (`Path.registration_method`) as the registered path it is. Without it, Varve hides it and answers as for the folder with no row (*Automatic registrations* in spec/api/wire-rules.md).
                  * @example false
                  */
                 include_automatic?: components["parameters"]["ReadIncludeAutomaticParam"];

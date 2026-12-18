@@ -60,8 +60,8 @@ function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAns
     ? `Counts registered paths; ${measure.key} adds each path's own number once, nested or not.`
     : "Counts registered paths, by each one's effective value."];
   if (rows.overlaps && storageMeasure(measure)) parts.push("Paths with different values nest here, so an object can count under two values.");
-  // The figures still hold their objects, so leaving them out of Paths changes no total.
-  if (omittedAutomatic) parts.push(`Paths leaves out ${omittedAutomatic.toLocaleString()} ${omittedAutomatic === 1 ? "folder" : "folders"} an inventory analysis registered automatically; their objects still count in the figures.`);
+  // The figures still hold their objects, so hiding them in Paths changes no total.
+  if (omittedAutomatic) parts.push(`Paths hides ${omittedAutomatic.toLocaleString()} automatic ${omittedAutomatic === 1 ? "registration" : "registrations"}; their objects still count in the figures.`);
   // The server keeps the values with the most paths for every measure but size and files.
   const shown = rows.values.length.toLocaleString();
   const total = rows.total_values.toLocaleString();

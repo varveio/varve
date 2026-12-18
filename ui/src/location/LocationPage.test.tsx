@@ -20,7 +20,7 @@ afterEach(() => {
 /** lensLabel is a lens tab's word, without its icon and its count. */
 const lensLabel = (link: HTMLElement) => [...link.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent;
 
-it("says a folder an inventory analysis registered is not registered, with the outline mark, what the count keeps and how it is registered", async () => {
+it("says a folder an inventory analysis registered is registered automatically, with the outline mark, why and how a person registers it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();
   fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, registration_method: "parent" } });
@@ -30,11 +30,11 @@ it("says a folder an inventory analysis registered is not registered, with the o
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive"] }) });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
-  const card = await screen.findByRole("complementary", { name: "Not registered: archive" });
-  const heading = await within(card).findByRole("heading", { level: 2, name: "Not registered" });
+  const card = await screen.findByRole("complementary", { name: "Registered automatically: archive" });
+  const heading = await within(card).findByRole("heading", { level: 2, name: "Registered automatically" });
   expect(heading.previousElementSibling?.getAttribute("fill")).toBe("none");
   expect(card.querySelector(".registered-when")).toBeNull();
-  expect(within(card).getByText(/An inventory analysis keeps figures for this folder. A description, tag or attribute registers it/)).toBeTruthy();
+  expect(within(card).getByText(/Varve registered this folder to keep its totals. A description, tag or attribute makes the registration yours/)).toBeTruthy();
 });
 
 it("gives the command that prints a folder an inventory analysis registered the flag that shows it", async () => {
@@ -47,7 +47,7 @@ it("gives the command that prints a folder an inventory analysis registered the 
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive/atlas/"] }), trailingSlash: "preserve" });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
-  const card = await screen.findByRole("complementary", { name: "Not registered: atlas/" });
+  const card = await screen.findByRole("complementary", { name: "Registered automatically: atlas/" });
   expect(card.querySelector(".record-show-panel code")?.textContent).toBe("$ varve show --include-automatic archive:atlas/");
 });
 
@@ -822,7 +822,7 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
   expect(asked().filter((path) => path === "/entries" || path === "/path-patterns")).toEqual([]);
 });
 
-it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Try anyway is pressed", async () => {
+it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Read anyway is pressed", async () => {
   const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
   const large = new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many objects", { entries_read: 0, limit_entries: 1000000, file_count: 2345678, reason: "not_registered" });
   const readLarge: string[] = [];
@@ -840,7 +840,7 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
   expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);
   expect(readLarge).toEqual([""]);
 
-  fireEvent.click(inside.getByRole("button", { name: "Try anyway" }));
+  fireEvent.click(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   await waitFor(() => expect(readLarge).toEqual(["", "true"]));
 });
 

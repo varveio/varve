@@ -447,8 +447,8 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 			}
 		}
 		_, big := methods["big/"]
-		if big != include || include && methods["big/"] != "object_count" || page["omitted_automatic_count"] != float64(map[bool]int{false: 1, true: 0}[include]) {
-			t.Errorf("entries of the root with include_automatic %t: registrations %v, %v left out", include, methods, page["omitted_automatic_count"])
+		if big != include || include && methods["big/"] != "object_count" || page["hidden_automatic_count"] != float64(map[bool]int{false: 1, true: 0}[include]) {
+			t.Errorf("entries of the root with include_automatic %t: registrations %v, %v left out", include, methods, page["hidden_automatic_count"])
 		}
 	}
 }

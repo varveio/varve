@@ -225,7 +225,7 @@ Read entry.last_modified_at or subtree.last_modified_at using the [SIZE selectio
 ## The REGISTERED column
 
 Read registration.registered_at from the record for a registered entry. Leave the cell empty for any other entry. This time is independent of storage measurements.
-An automatic registration (`registration.registration_method` other than `manual`) is taken as a folder that is not registered ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
+An automatic registration (`registration.registration_method` other than `manual`) is hidden ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
 
 ## The ON DISK column
 

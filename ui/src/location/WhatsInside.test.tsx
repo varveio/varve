@@ -324,13 +324,13 @@ function readLarge(refused: Failure, answer: unknown) {
   return (request: string) => new URL(request, "http://varve.test").searchParams.get("read_large") === "true" ? answer : refused;
 }
 
-it("says in one line that a large folder is not described on the spot, reads nothing more, and offers Try anyway and what keeps its patterns ready", async () => {
+it("says in one line that a large folder is not described on the spot, reads nothing more, and offers Read anyway and what keeps its patterns ready", async () => {
   const { asked } = renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and count again.`);
-  expect(inside.getByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
   expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("status")).toBeNull();
   expect(asked(patternsURL)).toBe(1);
@@ -353,11 +353,11 @@ it("says in one line that a large folder is not described on the spot, reads not
   expect((await prefix.findByText(/too many to describe on the spot/)).textContent).toBe("This folder holds 2,345,678 objects, too many to describe on the spot.");
 });
 
-it("reads a large folder once Try anyway is pressed, and shows its patterns under the command that prints them", async () => {
+it("reads a large folder once Read anyway is pressed, and shows its patterns under the command that prints them", async () => {
   const { asked } = renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(inside.getByRole("status", { name: "Reading what is inside" }).textContent).toContain("for up to 30 seconds");
   expect((await inside.findByText(/1 pattern holds 300 files/)).closest("p")?.textContent).toBe("1 pattern holds 300 files (93%) · 7.7 GiB (>99%) · from 320 sampled names");
   expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/ --read-large" })).toBeTruthy();
@@ -370,7 +370,7 @@ it("says a read that stopped early is of the first objects by name, and shows wh
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 of 2,345,678 objects by name, so every count and size is a lower bound.");
   expect(inside.getByText(/1 pattern holds 300 files/)).toBeTruthy();
   expect(inside.queryByText(/The inventory is incomplete/)).toBeNull();
@@ -381,27 +381,27 @@ it("says a read that ran out of its time found no pattern, with what it read", a
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), timeLimit) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any pattern was found. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and count again. Its folders are listed below.`);
-  expect(inside.queryByRole("button", { name: "Try anyway" })).toBeNull();
+  expect(inside.queryByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeNull();
 });
 
-it("says the same of a Bucket's root, under the summary command, with Try anyway", async () => {
+it("says the same of a Bucket's root, under the summary command, with Read anyway", async () => {
   const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: root, [patternsURL]: largeFolder("not_analyzed", 5003071) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
-  expect(inside.getByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
   expect(inside.getByRole("button", { name: "Copy command: varve summary archive:" })).toBeTruthy();
 });
 
-it("dates a read asked for with Try anyway by its inventory, though the folder has no stored totals", async () => {
+it("dates a read asked for with Read anyway by its inventory, though the folder has no stored totals", async () => {
   const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
   renderInside({ [usageURL]: withoutStoredTotals, [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
   expect(inside.getByText(/^inventory of/)).toBeTruthy();
 });
@@ -411,12 +411,12 @@ it("says a stopped read is of the first objects where their count is not known a
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 objects by name, so every count and size is a lower bound.");
   expect(inside.getByText(/No pattern repeats here/)).toBeTruthy();
 });
 
-it("asks Try anyway of one inventory: once another is in use, it is offered again and not read on its own", async () => {
+it("asks Read anyway of one inventory: once another is in use, it is offered again and not read on its own", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const asked: string[] = [];
   fakeAPI({
@@ -439,10 +439,10 @@ it("asks Try anyway of one inventory: once another is in use, it is offered agai
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
-  fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));
+  fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Another inventory" }));
-  expect(await inside.findByRole("button", { name: "Try anyway" })).toBeTruthy();
+  expect(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
   expect(asked.filter((value) => value === "true")).toHaveLength(1);
 });

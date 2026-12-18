@@ -3467,9 +3467,9 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
         prefix("logs/"),
         { ...prefix("raw/"), path: null, display_name: "r\uFFFD/", raw_key: "cv8v" },
       ],
-      total: null, next_cursor: "next", omitted_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 4 }],
+      total: null, next_cursor: "next", hidden_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 4 }],
     },
-    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, omitted_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 1 }] },
+    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, hidden_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 1 }] },
   };
   const orders: (string | null)[] = [];
   const sized: string[] = [];
