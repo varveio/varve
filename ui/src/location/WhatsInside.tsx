@@ -84,17 +84,6 @@ export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: bool
   return { here, below: { files: total.files - here.files, bytes: total.bytes === null || here.bytes === null ? null : total.bytes - here.bytes } };
 }
 
-// A refresh can change the listing under one inventory ID between the two reads.
-// A read that stopped early describes only the first objects, while usage counts the whole path.
-function canSplit(summary: PathPatterns, usage: PathUsage) {
-  const { subtree } = summary;
-  return !summary.read_stopped && summary.path === usage.path && summary.observed_at === usage.observed_at
-    && summary.coverage === usage.coverage && summary.unread_entries_only === usage.unread_entries_only
-    && subtree.file_count === usage.subtree.file_count && subtree.size_bytes === usage.subtree.size_bytes
-    && subtree.allocated_bytes === usage.subtree.allocated_bytes && subtree.unsized_files === usage.subtree.unsized_files
-    && subtree.unmeasured_entries === usage.subtree.unmeasured_entries;
-}
-
 /**
  * WhatsInside is Varve's answer about what a folder or key prefix holds, the answer `varve summary`
  * prints, at the head of Inside: the patterns its file names repeat, with the files and bytes each
@@ -191,7 +180,8 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
       {view.view === "patterns" && summary.caps.some((cap) => Object.hasOwn(CAP_SENTENCES, cap)) && <div className="inside-foot">
         {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
       </div>}
-      {counted && canSplit(summary, counted) && <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />}
+      {/* No ownership split here: the usage read and the summary are two reads, and a refresh
+          between them can move files without changing the inventory ID or a total. */}
     </>;
   } else if (large) {
     // A folder of a Bucket, or its root, that the server reads only when asked.

@@ -133,8 +133,8 @@ it("says that no pattern repeats and leaves the folders and the files directly h
   expect(inside.queryByText("Atlas results kept for the 2026 paper")).toBeNull();
   expect(asked(pathsURL)).toBe(0);
   expect(inside.getByText(/^Largest files/).textContent).toBe("Largest files: 2026/big.bin (858.3 MiB)");
-  // atlas/ is not registered: the usage read says what no registered path below it holds.
-  expect(inside.getByText(/^In registered paths below/).textContent).toBe("In registered paths below: 310 files · 7.7 GiB — in none of them: 12 files · 3.5 MiB");
+  // The usage read's split of atlas/ is no part of the summary's card.
+  expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
 
 it("says how far the patterns found go where they do not sum the path up, and that every file is directly in it where none is in a folder", async () => {
@@ -278,13 +278,14 @@ it("keeps unknown sizes distinct from zero on either side of a Bucket's register
   expect(ownSplit({ ...usage, unregistered: measure(null, null) }, false, false)).toBeUndefined();
 });
 
-it.each([
-  { observed_at: "2026-11-25T03:10:00.000000000Z" },
-  { subtree: measure(323, 8250000001), outside: measure(23, 4200001) },
-])("omits the ownership split when a refresh changes the summary under the same inventory ID (%o)", async (change) => {
-  renderInside({ [patternsURL]: { ...patternsAnswer, ...change } });
+// A refresh can move files between a path and the registered paths below it and keep the
+// inventory ID, the listing's time and every total. Neither read says which version it is of.
+it("shows no ownership split under a summary, even of the same totals with other ownership", async () => {
+  const moved = { ...atlasUsage, unregistered: measure(300, 8245800000) };
+  renderInside({ [usageURL]: moved, [patternsURL]: patternsAnswer });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  expect(moved.subtree).toEqual(atlasUsage.subtree);
   expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
 
