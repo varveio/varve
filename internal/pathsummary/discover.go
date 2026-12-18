@@ -166,275 +166,322 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 	if !reasons["sample_limit"] {
 		fanout = 2
 	}
-
-	below := componentShapes{items: items, shapes: map[int][]string{}}
-	var visit func([]cursor, []rule, uint16)
-	visit = func(set []cursor, path []rule, pinned uint16) {
-		literal := map[string]int{}
-		repeated := map[string]int{}
-		counts := map[string]int{}
-		var hexCount, letters [5]int
-		// The places where a sibling shows a wider number, in folder
-		// names and in file names.
-		wide := map[position]bool{}
-		leafWide := map[position]bool{}
-		enums := map[position]siblingCodes{}
-		ones := newDigitEvidence()
-		// The leaves as the scan reads them; then the token families
-		// that take some of them (idFamilies).
-		var leaves []leafEntry
-		for _, c := range set {
-			s, next := segmentAt(items[c.index].x.Key, c.pos)
-			if next < 0 {
-				p := scanSegment(s, false)
-				shape := routeShape(p.shape)
-				leaves = append(leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
-				tail := p.shape
-				for i, v := range p.values {
-					at := strings.IndexByte(tail, 0)
-					switch tail[at+1] {
-					case 'n', 'y', 'D', 'h':
-						// The ordinary numeric route already admits this position.
-						leafWide[position{shape, i, 0}] = true
-					case oneDigit:
-						ones.see(position{shape, i, 'i'}, v)
-					case 'i':
-						ones.see(position{shape, i, 'i'}, v)
-						// Only open a one-digit counter at the end of the basename.
-						if tail[at+2:] != suffix(s) {
-							break
-						}
-						fallthrough
-					case 'e':
-						if reasons["sample_limit"] {
-							break
-						}
-						key := position{shape, i, tail[at+1]}
-						if enums[key] == nil {
-							enums[key] = siblingCodes{}
-						}
-						parent := items[c.index].x.Key[:c.pos]
-						if enums[key][parent] == nil {
-							enums[key][parent] = map[string]int{}
-						}
-						enums[key][parent][v]++
-					}
-					tail = tail[at+2:]
-				}
-				continue
-			}
-			p := scanSegment(s, true)
-			if numericDirectory(s) {
-				shape := routeShape(p.shape)
-				var tail string
-				formed := false
-				for i, v := range p.values {
-					if len(v) > 1 {
-						wide[position{shape, i, 0}] = true
-						continue
-					}
-					ones.see(position{shape, i, 'd'}, v)
-					if tail == "" {
-						tail, formed = below.shape(c.index, next)
-					}
-					if formed {
-						ones.seeForm(position{shape, i, 'd'}, v, tail)
-					}
-				}
-			}
-			if !shortHex(s) && len(p.values) != 0 {
-				continue
-			}
-			literal[s]++
-			if literal[s] > 1 {
-				continue
-			}
-			if shortHex(s) {
-				hexCount[len(s)]++
-				if !digits(s) {
-					letters[len(s)]++
-				}
-			}
-		}
-		// Vary a short field only with matching sibling vocabularies in a complete sample.
-		openEnum := map[position]bool{}
-		for pos, parents := range enums {
-			openEnum[pos] = parents.corroborated(pos.kind)
-		}
-		mask := 0
-		for w, n := range hexCount {
-			if letters[w] > 0 && (n >= 4 || w >= 2 && n > letters[w]) {
-				mask |= 1 << w
-			}
-		}
-		for s, n := range literal {
-			if !categoryName(s, mask) {
-				delete(literal, s)
-				continue
-			}
-			class := classify(s)
-			counts[class]++
-			if n > 1 {
-				repeated[class]++
-			}
-		}
-
-		dirRule := func(s string) rule {
-			p := scanSegment(s, true)
-			r := rule{Shape: routeShape(p.shape)}
-			switch {
-			case shortHex(s) && mask&(1<<len(s)) != 0:
-				r = rule{Shape: mark + "s", Width: len(s)}
-			case shortHex(s) && !digits(s):
-				r.Shape = s
-				fallthrough
-			default:
-				if r.Shape == mark+"q" {
-					r.HexMask = mask
-				}
-				if literal[s] == 0 {
-					break
-				}
-				class := classify(s)
-				group := counts[class] > TemplateFanoutK || counts[class] > fanout && counts[class] == repeated[class]
-				if group {
-					r = rule{Shape: mark + "w", Category: class, HexMask: mask}
-				}
-			}
-			return r
-		}
-		groups := map[branchKey][]cursor{}
-		var reader tokenReader
-		for j := range leaves {
-			l := &leaves[j]
-			p, route := l.scan, l.route
-			key := branchKey{leaf: true}
-			// A pinned oneDigit capture is spelled in the rule, so that it
-			// takes no place among a rule's captures; matching reads it
-			// back (readTokens).
-			var shape strings.Builder
-			kept := 0
-			tail := p.shape
-			for i, v := range p.values {
-				at := strings.IndexByte(tail, 0)
-				kind := tail[at+1]
-				shape.WriteString(tail[:at])
-				tail = tail[at+2:]
-				open := openEnum[position{route, i, kind}]
-				pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !leafWide[position{route, i, 0}] && !ones.varied(position{route, i, 'i'}))
-				if pin && kind == oneDigit {
-					shape.WriteString(v)
-					continue
-				}
-				shape.WriteByte(0)
-				shape.WriteByte(routeKind(kind))
-				if pin {
-					key.mask |= 1 << kept
-					key.singles += v + "/"
-				}
-				kept++
-			}
-			shape.WriteString(tail)
-			key.rule.Shape = shape.String()
-			l.key = key
-		}
-		pathFields := 0
-		for _, r := range path {
-			pathFields += strings.Count(r.Shape, mark)
-		}
-		idFamilies(leaves, pathFields)
-		for _, l := range leaves {
-			groups[l.key] = append(groups[l.key], l.cursor)
-		}
-		for _, c := range set {
-			name, at := segmentAt(items[c.index].x.Key, c.pos)
-			if at < 0 {
-				continue
-			}
-			key := branchKey{rule: dirRule(name)}
-			if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
-				p := scanSegment(name, true)
-				for i, v := range p.values {
-					if len(v) == 1 && digit(v[0]) && !wide[position{key.rule.Shape, i, 0}] && !ones.varied(position{key.rule.Shape, i, 'd'}) {
-						key.mask |= 1 << i
-						key.singles += v
-					}
-				}
-			}
-			groups[key] = append(groups[key], c)
-		}
-		for key, rows := range groups {
-			delete(groups, key)
-			edge, leaf := key.rule, key.leaf
-			mask := pinned
-			if key.mask != 0 {
-				mask |= key.mask << pathFields
-			}
-			if !leaf {
-				for i, c := range rows {
-					_, rows[i].pos = segmentAt(items[c.index].x.Key, c.pos)
-				}
-				visit(rows, append(path, edge), mask)
-				continue
-			}
-			rules := append(slices.Clone(path), edge)
-			nfields := pathFields + strings.Count(edge.Shape, mark)
-			partition := false
-			for _, r := range rules {
-				partition = partition || strings.Contains(r.Shape, mark+"p")
-			}
-			if nfields > TemplateMaxFields {
-				reasons["field_limit"] = true
-				continue
-			}
-			if nfields == 0 || len(rows) == 1 && !partition {
-				continue
-			}
-			var g tally
-			for _, c := range rows {
-				it := items[c.index]
-				raw := strings.Split(it.x.Key, "/")
-				ps := make([]part, len(raw))
-				for i, s := range raw {
-					r := rules[i]
-					switch {
-					case r.Width != 0:
-						ps[i] = part{mark + "s", []string{s}}
-					case r.Category != "":
-						ps[i] = part{mark + "w", []string{s}}
-					default:
-						ps[i] = scanSegment(s, i+1 < len(raw))
-						if shortHex(s) && !digits(s) && i+1 < len(raw) {
-							ps[i] = part{shape: s}
-						}
-						if i+1 == len(raw) {
-							// The leaf's rule is its key's, which discovery
-							// made of this scan, or of this name's id reading,
-							// spelling only values that every name of the key
-							// shares; so the name projects on it, and ok is
-							// always true.
-							ps[i], _ = readTokens(&reader, s, ps[i], r.Shape)
-						}
-					}
-				}
-				addM(&g.m, it.measure())
-				observeFields(&g, ps, 0)
-			}
-			row := renderRow(rules, &g)
-			if len(row.Fields) > 0 && (partition || slices.ContainsFunc(g.fields, func(f Evidence) bool { return f.Multiple })) {
-				indexes := make([]int32, len(rows))
-				for i, c := range rows {
-					indexes[i] = int32(c.index)
-				}
-				emit(&model{path: rules, guards: g.fields, pinned: mask, row: row, items: indexes})
-			}
-		}
-	}
+	w := &sampleWalk{items: items, reasons: reasons, emit: emit, fanout: fanout, below: componentShapes{items: items, shapes: map[int][]string{}}}
 	set := make([]cursor, len(items))
 	for i := range set {
 		set[i].index = i
 	}
-	visit(set, nil, 0)
+	w.visit(set, nil, 0)
+}
+
+// sampleWalk is one walk of the sample's folders (visitSample): the
+// sample, the reasons it adds to, where it emits the rows of file names
+// it finds, the fanout a category needs and the shapes below one-digit
+// folders.
+type sampleWalk struct {
+	items   sampleHeap
+	reasons map[string]bool
+	emit    func(*model)
+	fanout  int
+	below   componentShapes
+}
+
+// siblings is what the names at one place of the walk show of each
+// other: the leaves as the scan reads them, the places where a sibling
+// shows a wider number in a folder name (wide) or a file name (leafWide),
+// the short fields that matching sibling vocabularies open, one-digit
+// evidence, the widths of hex folder names that are shards (mask), and
+// the literal folder names with the counts of their classes.
+type siblings struct {
+	leaves           []leafEntry
+	wide, leafWide   map[position]bool
+	openEnum         map[position]bool
+	ones             *digitEvidence
+	mask             int
+	literal          map[string]int
+	counts, repeated map[string]int
+}
+
+// visit groups the names at set, which share path, by the rule of their
+// segment here, emits the rows of file names, and walks on into folders.
+// pinned is the captures of path that are pinned.
+func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
+	items := w.items
+	sb := w.siblings(set)
+	groups := map[branchKey][]cursor{}
+	for j := range sb.leaves {
+		sb.leafKey(&sb.leaves[j])
+	}
+	pathFields := 0
+	for _, r := range path {
+		pathFields += strings.Count(r.Shape, mark)
+	}
+	idFamilies(sb.leaves, pathFields)
+	for _, l := range sb.leaves {
+		groups[l.key] = append(groups[l.key], l.cursor)
+	}
+	for _, c := range set {
+		name, at := segmentAt(items[c.index].x.Key, c.pos)
+		if at < 0 {
+			continue
+		}
+		key := sb.dirKey(name, w.fanout)
+		groups[key] = append(groups[key], c)
+	}
+	var reader tokenReader
+	for key, rows := range groups {
+		delete(groups, key)
+		edge, leaf := key.rule, key.leaf
+		mask := pinned
+		if key.mask != 0 {
+			mask |= key.mask << pathFields
+		}
+		if !leaf {
+			for i, c := range rows {
+				_, rows[i].pos = segmentAt(items[c.index].x.Key, c.pos)
+			}
+			w.visit(rows, append(path, edge), mask)
+			continue
+		}
+		w.emitLeaves(append(slices.Clone(path), edge), rows, mask, pathFields, &reader)
+	}
+}
+
+// siblings reads the names at set.
+func (w *sampleWalk) siblings(set []cursor) *siblings {
+	items, reasons := w.items, w.reasons
+	sb := &siblings{wide: map[position]bool{}, leafWide: map[position]bool{}, openEnum: map[position]bool{}, ones: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
+	var hexCount, letters [5]int
+	enums := map[position]siblingCodes{}
+	for _, c := range set {
+		s, next := segmentAt(items[c.index].x.Key, c.pos)
+		if next < 0 {
+			p := scanSegment(s, false)
+			shape := routeShape(p.shape)
+			sb.leaves = append(sb.leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
+			tail := p.shape
+			for i, v := range p.values {
+				at := strings.IndexByte(tail, 0)
+				switch tail[at+1] {
+				case 'n', 'y', 'D', 'h':
+					// The ordinary numeric route already admits this position.
+					sb.leafWide[position{shape, i, 0}] = true
+				case oneDigit:
+					sb.ones.see(position{shape, i, 'i'}, v)
+				case 'i':
+					sb.ones.see(position{shape, i, 'i'}, v)
+					// Only open a one-digit counter at the end of the basename.
+					if tail[at+2:] != suffix(s) {
+						break
+					}
+					fallthrough
+				case 'e':
+					if reasons["sample_limit"] {
+						break
+					}
+					key := position{shape, i, tail[at+1]}
+					if enums[key] == nil {
+						enums[key] = siblingCodes{}
+					}
+					parent := items[c.index].x.Key[:c.pos]
+					if enums[key][parent] == nil {
+						enums[key][parent] = map[string]int{}
+					}
+					enums[key][parent][v]++
+				}
+				tail = tail[at+2:]
+			}
+			continue
+		}
+		p := scanSegment(s, true)
+		if numericDirectory(s) {
+			shape := routeShape(p.shape)
+			var tail string
+			formed := false
+			for i, v := range p.values {
+				if len(v) > 1 {
+					sb.wide[position{shape, i, 0}] = true
+					continue
+				}
+				sb.ones.see(position{shape, i, 'd'}, v)
+				if tail == "" {
+					tail, formed = w.below.shape(c.index, next)
+				}
+				if formed {
+					sb.ones.seeForm(position{shape, i, 'd'}, v, tail)
+				}
+			}
+		}
+		if !shortHex(s) && len(p.values) != 0 {
+			continue
+		}
+		sb.literal[s]++
+		if sb.literal[s] > 1 {
+			continue
+		}
+		if shortHex(s) {
+			hexCount[len(s)]++
+			if !digits(s) {
+				letters[len(s)]++
+			}
+		}
+	}
+	// Vary a short field only with matching sibling vocabularies in a complete sample.
+	for pos, parents := range enums {
+		sb.openEnum[pos] = parents.corroborated(pos.kind)
+	}
+	for width, n := range hexCount {
+		if letters[width] > 0 && (n >= 4 || width >= 2 && n > letters[width]) {
+			sb.mask |= 1 << width
+		}
+	}
+	for s, n := range sb.literal {
+		if !categoryName(s, sb.mask) {
+			delete(sb.literal, s)
+			continue
+		}
+		class := classify(s)
+		sb.counts[class]++
+		if n > 1 {
+			sb.repeated[class]++
+		}
+	}
+	return sb
+}
+
+// dirRule is the rule of folder name s among its siblings: a hex shard,
+// a category of names that repeat, or its scan's route.
+func (sb *siblings) dirRule(s string, fanout int) rule {
+	p := scanSegment(s, true)
+	r := rule{Shape: routeShape(p.shape)}
+	switch {
+	case shortHex(s) && sb.mask&(1<<len(s)) != 0:
+		r = rule{Shape: mark + "s", Width: len(s)}
+	case shortHex(s) && !digits(s):
+		r.Shape = s
+		fallthrough
+	default:
+		if r.Shape == mark+"q" {
+			r.HexMask = sb.mask
+		}
+		if sb.literal[s] == 0 {
+			break
+		}
+		class := classify(s)
+		group := sb.counts[class] > TemplateFanoutK || sb.counts[class] > fanout && sb.counts[class] == sb.repeated[class]
+		if group {
+			r = rule{Shape: mark + "w", Category: class, HexMask: sb.mask}
+		}
+	}
+	return r
+}
+
+// dirKey is the key that groups folder name name: its rule, and its
+// one-digit numbers that do not vary among its siblings, pinned.
+func (sb *siblings) dirKey(name string, fanout int) branchKey {
+	key := branchKey{rule: sb.dirRule(name, fanout)}
+	if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
+		p := scanSegment(name, true)
+		for i, v := range p.values {
+			if len(v) == 1 && digit(v[0]) && !sb.wide[position{key.rule.Shape, i, 0}] && !sb.ones.varied(position{key.rule.Shape, i, 'd'}) {
+				key.mask |= 1 << i
+				key.singles += v
+			}
+		}
+	}
+	return key
+}
+
+// leafKey sets the key of leaf l as the scan reads it: its route, with
+// the one-digit numbers and short codes that do not vary among its
+// siblings pinned. A pinned oneDigit capture is spelled in the rule, so
+// that it takes no place among a rule's captures; matching reads it back
+// (readTokens).
+func (sb *siblings) leafKey(l *leafEntry) {
+	p, route := l.scan, l.route
+	key := branchKey{leaf: true}
+	var shape strings.Builder
+	kept := 0
+	tail := p.shape
+	for i, v := range p.values {
+		at := strings.IndexByte(tail, 0)
+		kind := tail[at+1]
+		shape.WriteString(tail[:at])
+		tail = tail[at+2:]
+		open := sb.openEnum[position{route, i, kind}]
+		pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !sb.leafWide[position{route, i, 0}] && !sb.ones.varied(position{route, i, 'i'}))
+		if pin && kind == oneDigit {
+			shape.WriteString(v)
+			continue
+		}
+		shape.WriteByte(0)
+		shape.WriteByte(routeKind(kind))
+		if pin {
+			key.mask |= 1 << kept
+			key.singles += v + "/"
+		}
+		kept++
+	}
+	shape.WriteString(tail)
+	key.rule.Shape = shape.String()
+	l.key = key
+}
+
+// emitLeaves emits the row of file names that rules, the path to a leaf
+// rule, makes of rows, the names grouped by it, where it has captures
+// within the limit and a field that varies, or a partition.
+func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFields int, reader *tokenReader) {
+	items := w.items
+	nfields := pathFields + strings.Count(rules[len(rules)-1].Shape, mark)
+	partition := false
+	for _, r := range rules {
+		partition = partition || strings.Contains(r.Shape, mark+"p")
+	}
+	if nfields > TemplateMaxFields {
+		w.reasons["field_limit"] = true
+		return
+	}
+	if nfields == 0 || len(rows) == 1 && !partition {
+		return
+	}
+	var g tally
+	for _, c := range rows {
+		it := items[c.index]
+		raw := strings.Split(it.x.Key, "/")
+		ps := make([]part, len(raw))
+		for i, s := range raw {
+			r := rules[i]
+			switch {
+			case r.Width != 0:
+				ps[i] = part{mark + "s", []string{s}}
+			case r.Category != "":
+				ps[i] = part{mark + "w", []string{s}}
+			default:
+				ps[i] = scanSegment(s, i+1 < len(raw))
+				if shortHex(s) && !digits(s) && i+1 < len(raw) {
+					ps[i] = part{shape: s}
+				}
+				if i+1 == len(raw) {
+					// The leaf's rule is its key's, which discovery made
+					// of this scan, or of this name's id reading,
+					// spelling only values that every name of the key
+					// shares; so the name projects on it, and ok is
+					// always true.
+					ps[i], _ = readTokens(reader, s, ps[i], r.Shape)
+				}
+			}
+		}
+		addM(&g.m, it.measure())
+		observeFields(&g, ps, 0)
+	}
+	row := renderRow(rules, &g)
+	if len(row.Fields) > 0 && (partition || slices.ContainsFunc(g.fields, func(f Evidence) bool { return f.Multiple })) {
+		indexes := make([]int32, len(rows))
+		for i, c := range rows {
+			indexes[i] = int32(c.index)
+		}
+		w.emit(&model{path: rules, guards: g.fields, pinned: mask, row: row, items: indexes})
+	}
 }
 
 // Prefer the better sampled family when different scanner predicates share a title.
