@@ -135,11 +135,11 @@ func (e *digitEvidence) varied(pos position) bool {
 }
 
 // componentShapes reads the relative shapes below the one-digit folders
-// of the sample: the route of each component of a key, read once however
-// many of its folders ask.
+// of the sample: the routes of the components of a key, joined by
+// slashes, read once however many of its folders ask.
 type componentShapes struct {
 	items  sampleHeap
-	shapes map[int][]string
+	shapes map[int]string
 }
 
 // shape is the relative shape of item index's key from byte at, which
@@ -152,14 +152,25 @@ func (c *componentShapes) shape(index, at int) (string, bool) {
 	}
 	shapes, ok := c.shapes[index]
 	if !ok {
-		parts := strings.Split(key, "/")
-		shapes = make([]string, len(parts))
-		for j, p := range parts {
-			shapes[j] = routeShape(spellOneDigits(scanSegment(p, j+1 < len(parts))))
+		var b strings.Builder
+		for from := 0; ; {
+			s, next := segmentAt(key, from)
+			b.WriteString(routeShape(spellOneDigits(scanSegment(s, next >= 0))))
+			if next < 0 {
+				break
+			}
+			b.WriteByte('/')
+			from = next
 		}
+		shapes = b.String()
 		c.shapes[index] = shapes
 	}
-	return strings.Join(shapes[strings.Count(key[:at], "/"):], "/"), true
+	// A route holds no slash, so the shape from the component at follows
+	// as many slashes as key[:at] holds.
+	for range strings.Count(key[:at], "/") {
+		shapes = shapes[strings.IndexByte(shapes, '/')+1:]
+	}
+	return shapes, true
 }
 
 func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
@@ -168,7 +179,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 	if !reasons["sample_limit"] {
 		fanout = 2
 	}
-	w := &sampleWalk{items: items, reasons: reasons, emit: emit, fanout: fanout, below: componentShapes{items: items, shapes: map[int][]string{}}}
+	w := &sampleWalk{items: items, reasons: reasons, emit: emit, fanout: fanout, below: componentShapes{items: items, shapes: map[int]string{}}}
 	set := make([]cursor, len(items))
 	for i := range set {
 		set[i].index = i
