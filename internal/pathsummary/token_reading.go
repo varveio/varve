@@ -58,8 +58,10 @@ type captureSpan struct {
 func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == oneDigit }
 
 // tokenReader reads names in the id reading (read) and projects them on
-// rules (project), keeping its buffers from one name to the next. The
-// zero value is ready to use.
+// rules (project), keeping its buffers from one name to the next. A name
+// may be borrowed: each call first clears the strings that the buffers
+// hold of the name before, so that they do not keep its memory alive, as
+// tokenBuffer.scanTokens does. The zero value is ready to use.
 type tokenReader struct {
 	inToken []bool
 	spans   []captureSpan
@@ -78,6 +80,8 @@ func (r *tokenReader) read(s string, p part) part {
 	if !readable(s) {
 		return p
 	}
+	clear(r.spans)
+	clear(r.values)
 	r.inToken = tokenBytes(r.inToken[:0], s)
 	in := r.inToken
 	spans := r.spans[:0]
@@ -263,6 +267,7 @@ func (c *idCount) counter() bool {
 // becomes literal. It reports false where they disagree. The result's
 // shape has the rule's route where it reports true.
 func (r *tokenReader) project(t part, shape string) (part, bool) {
+	clear(r.values)
 	values := r.values[:0]
 	defer func() { r.values = values }()
 	// The result's shape is shape with the kinds of t's captures; kinds
