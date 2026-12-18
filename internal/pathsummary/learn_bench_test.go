@@ -13,7 +13,7 @@ import (
 
 // mixedListing is a listing of about 26,000 files in key order that holds
 // each kind of name discovery reads: opaque ids and short hex ids in file
-// names, counters beside words, a one-digit number in file names
+// names, folders named by ids, counters beside words, a one-digit number in file names
 // (res1km) and in folder names, three one-digit folders of unrelated
 // names, dates, UUIDs, hex shards, a category of folders and a family of
 // repeated folders.
@@ -173,6 +173,7 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 		learnAndRecount(b, mixedListing(), []string{
 			"6000 objects/{name · >256 values}.bin",
 			"2116 cells/{name · >256 values}_fp.fgb",
+			"1600 tiles/{name · >256 values}/part-{01,02,03,04}.parquet",
 			"200 bands/res{1,2,3,4}km_{001..050}.tif",
 			"600 levels/{0..5}/tile_{000..099}.png",
 			"2000 samples/{name · 8 values}/qc/{250 paths}",
