@@ -196,6 +196,15 @@ it("says a path with no file is empty, and one whose files are all directly in i
   expect(flat.view === "folders" && [flat.allDirect, flat.direct?.files]).toEqual([true, 4]);
 });
 
+it("keeps a Bucket's direct size unknown when only its folders have recorded lengths", () => {
+  const subtree = { ...measure(3, 100), unsized_files: 2 };
+  const view = summaryView(report([], {
+    abstained: true, subtree, outside: subtree, direct: { ...measure(2, null), unsized_files: 2 },
+    immediate_folders: [{ name: "data", subtree: measure(1, 100), pattern_confirmed: false }],
+  }), false);
+  expect(view.view === "folders" && view.direct).toEqual({ files: 2, bytes: null });
+});
+
 it("reads a Filesystem's figures as space on disk", () => {
   const onDisk = (files: number, allocated: number) => ({ ...measure(files, 1), allocated_bytes: allocated });
   const view = summaryView(report([], { abstained: true, subtree: onDisk(4, 16384), outside: onDisk(4, 16384), covered: onDisk(0, 0), direct: onDisk(1, 4096), immediate_folders: [{ name: "a", subtree: onDisk(3, 12288), pattern_confirmed: null }] }), true);

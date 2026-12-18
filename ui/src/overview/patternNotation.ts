@@ -20,6 +20,19 @@ export function amount(measure: WireMeasure, onDisk: boolean): Amount {
   return { files: measure.file_count ?? 0, bytes: onDisk ? measure.allocated_bytes : measure.size_bytes };
 }
 
+/** Subtract disjoint, counted parts of a Bucket. A zero sum can mean every remaining length is missing. */
+export function bucketRemainder(total: WireMeasure, parts: WireMeasure[]): Amount {
+  let files = total.file_count ?? 0;
+  let bytes = total.size_bytes;
+  let unsized = total.unsized_files;
+  for (const part of parts) {
+    files -= part.file_count ?? 0;
+    if (bytes !== null) bytes -= part.size_bytes ?? 0;
+    unsized -= part.unsized_files;
+  }
+  return { files, bytes: files > 0 && files === unsized ? null : bytes };
+}
+
 /** As in Measure, add the known sizes. A nonempty set with none recorded has no size. */
 function sumAmounts(parts: Amount[]): Amount {
   let files = 0;
@@ -440,20 +453,17 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
     };
   }
 
-  // Past the limit of folders in one answer, it names the largest branches instead.
-  const capped = report.caps.includes("folder_limit");
-  const folders = (capped ? report.uncovered_branches : report.immediate_folders).map((folder) => amount(folder.subtree, onDisk));
-
   // On a Bucket the files directly in the path are those in no folder listed.
-  const below = sumAmounts(folders);
-  const direct = capped ? undefined : onDisk ? amount(report.direct, onDisk) : { files: total.files - below.files, bytes: total.bytes === null ? null : total.bytes - (below.bytes ?? 0) };
+  const folders = report.immediate_folders;
+  const direct = report.caps.includes("folder_limit") ? undefined : onDisk ? amount(report.direct, true)
+    : bucketRemainder(report.subtree, folders.map((folder) => folder.subtree));
 
   return {
     view: "folders", total, onDisk,
     found: covered.files === 0 ? 0 : report.abstained ? report.rows.length : groups.length,
     covered,
     direct,
-    allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => folder.files > 0),
+    allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => (folder.subtree.file_count ?? 0) > 0),
     largest: largest.slice(0, 2),
   };
 }

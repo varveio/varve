@@ -17,7 +17,8 @@ import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
 import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
-import { amount, type Amount, fieldLines, filesText, type FoldersView, type PatternGroup, type PatternsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/patternNotation";
+import { amount, type Amount, bucketRemainder, fieldLines, filesText, type FoldersView, type PatternGroup, type PatternsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/patternNotation";
+import { savedSizeBound } from "../paths/metrics";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
 
@@ -73,12 +74,25 @@ function largeRefusal(error: unknown) {
  * names (`registered`). Undefined where the read does not say, or where nothing is registered below.
  */
 export function ownSplit(usage: PathUsage, onDisk: boolean, selfRegistered: boolean): { below: Amount; here: Amount } | undefined {
-  const total = amount(usage.subtree, onDisk);
   const self = usage.registered.find((path) => path.path === usage.path);
-  const here = self ? amount(self.own, onDisk) : !selfRegistered && usage.registered.length > 0 ? amount(usage.unregistered, onDisk) : undefined;
-  if (!here || here.files >= total.files) return undefined;
+  const own = self?.own ?? (!selfRegistered && usage.registered.length > 0 ? usage.unregistered : undefined);
+  if (own?.file_count == null || usage.subtree.file_count === null || own.file_count >= usage.subtree.file_count) return undefined;
 
+  const here = amount(own, onDisk);
+  if (!onDisk) return { here, below: bucketRemainder(usage.subtree, [own]) };
+  const total = amount(usage.subtree, true);
   return { here, below: { files: total.files - here.files, bytes: total.bytes === null || here.bytes === null ? null : total.bytes - here.bytes } };
+}
+
+// A refresh can change the listing under one inventory ID between the two reads.
+// A read that stopped early describes only the first objects, while usage counts the whole path.
+function canSplit(summary: PathPatterns, usage: PathUsage) {
+  const { subtree } = summary;
+  return !summary.read_stopped && summary.path === usage.path && summary.observed_at === usage.observed_at
+    && summary.coverage === usage.coverage && summary.unread_entries_only === usage.unread_entries_only
+    && subtree.file_count === usage.subtree.file_count && subtree.size_bytes === usage.subtree.size_bytes
+    && subtree.allocated_bytes === usage.subtree.allocated_bytes && subtree.unsized_files === usage.subtree.unsized_files
+    && subtree.unmeasured_entries === usage.subtree.unmeasured_entries;
 }
 
 /**
@@ -145,7 +159,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     body = <p className="inside-lead">The inventory in use covers <code>{scopeAddress(kind, resource, outside)}</code> only, and this path is outside it.</p>;
   } else if (summary?.estimate) {
     body = <>
-      {summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
+      {savedSizeBound(summary) && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
       <Estimate canWrite={canWrite} resource={resource} summary={summary} />
     </>;
   } else if (summary) {
@@ -155,7 +169,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
     body = <>
       {summary.read_stopped
         ? <p className="inside-note">{stoppedText(summary)}</p>
-        : summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
+        : savedSizeBound(summary) && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
       {missing > 0 && <p className="inside-note">{onDisk
         ? `Disk usage excludes ${missing.toLocaleString("en-US")} ${missing === 1 ? "entry" : "entries"} with no recorded allocation.`
         : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
@@ -177,7 +191,7 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
       {view.view === "patterns" && summary.caps.some((cap) => Object.hasOwn(CAP_SENTENCES, cap)) && <div className="inside-foot">
         {summary.caps.flatMap((cap) => Object.hasOwn(CAP_SENTENCES, cap) ? [<p key={cap}>{CAP_SENTENCES[cap]}</p>] : [])}
       </div>}
-      <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
+      {counted && canSplit(summary, counted) && <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />}
     </>;
   } else if (large) {
     // A folder of a Bucket, or its root, that the server reads only when asked.
