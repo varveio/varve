@@ -576,7 +576,7 @@ func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
 	// stored, with no read, whatever their files.
 	for _, path := range []string{"", "a/"} {
 		if status, answer := record.serve("GET", "/api/v1/storage/priced/path-patterns?path="+path, ""); status != http.StatusOK || answer["estimate"] != nil {
-			t.Errorf("file patterns of %q = %d %v, want the stored, counted patterns", path, status, answer)
+			t.Errorf("path patterns of %q = %d %v, want the stored, counted patterns", path, status, answer)
 		}
 	}
 	for path, files := range map[string]float64{"a/y/": 2} {
@@ -585,7 +585,7 @@ func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
 		details, _ := failure["details"].(map[string]any)
 		if status != http.StatusUnprocessableEntity || failure["code"] != "PATH_PATTERNS_READ_LIMIT" ||
 			details["entries_read"] != float64(0) || details["file_count"] != files {
-			t.Errorf("file patterns of %q = %d %v, want PATH_PATTERNS_READ_LIMIT before reading, with file_count %v", path, status, answer, files)
+			t.Errorf("path patterns of %q = %d %v, want PATH_PATTERNS_READ_LIMIT before reading, with file_count %v", path, status, answer, files)
 		}
 	}
 }

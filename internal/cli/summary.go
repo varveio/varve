@@ -172,7 +172,7 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 	count := commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {
 	case reason == "not_registered" && !readOnly:
-		// A count registers every folder this large, but not from a
+		// An analysis registers every folder this large, but not from a
 		// truncated inventory: registering the path is the step there.
 		steps = append(steps, step{"to store its patterns", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
 	case reason == "not_analyzed" && !readOnly:

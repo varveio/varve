@@ -47,7 +47,7 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 
 // TestReadsInUseMeetTheIndexLimit reads an inventory in use, kept in an
 // object store, whose key indexes need more than a read keeps: reopened
-// through its pins, it reads no part until the file patterns of the
+// through its pins, it reads no part until the path patterns of the
 // Bucket scan it, which are refused with the reason index_too_large. A grouped
 // query of a Bucket reads its stored totals, and no listing.
 func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
@@ -72,7 +72,7 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	fresh := wiredRecord{handler: NewAPIHandler(backend), backend: backend, home: record.home}
 
 	for name, call := range map[string]func() (int, map[string]any){
-		"file patterns": func() (int, map[string]any) {
+		"path patterns": func() (int, map[string]any) {
 			return fresh.call(t, http.MethodGet, "/api/v1/storage/fixture-gcs/path-patterns?path=", "")
 		},
 	} {

@@ -259,7 +259,7 @@ Its `details` has `path`, the path read, `entries_read` 0, `limit_entries` 10000
 
 | `reason` | The path | What stores its patterns |
 |---|---|---|
-| `not_registered` | A folder that is not registered | An inventory analysis (`analyzeInventory`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
+| `not_registered` | A folder that is not registered | An inventory analysis (`analyzeInventory`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where an analysis turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
 | `not_analyzed` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory analysis |
 | `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `analyzeInventory` stores none |
 

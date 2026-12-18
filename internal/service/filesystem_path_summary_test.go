@@ -240,7 +240,7 @@ func TestPathPatternTotalsAreUsage(t *testing.T) {
 	}
 	patterns, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("top")})
 	if err != nil || patterns.JSON200 == nil {
-		t.Fatalf("file patterns: %v %s", err, patterns.Body)
+		t.Fatalf("path patterns: %v %s", err, patterns.Body)
 	}
 	usage, err := client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Path: new("top")})
 	if err != nil || usage.JSON200 == nil {
@@ -285,7 +285,7 @@ func TestPathPatternsLeaveOutUnidentifiedLink(t *testing.T) {
 	})
 	patterns, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("top")})
 	if err != nil || patterns.JSON200 == nil {
-		t.Fatalf("file patterns: %v %s", err, patterns.Body)
+		t.Fatalf("path patterns: %v %s", err, patterns.Body)
 	}
 	if got := patterns.JSON200; got.Coverage != apiv1.CoverageFull || *got.Subtree.FileCount != 1 {
 		t.Errorf("coverage = %s, files = %d: want full coverage of the one file", got.Coverage, *got.Subtree.FileCount)
@@ -308,7 +308,7 @@ func TestPathPatternsTallyMultiNameLimit(t *testing.T) {
 	_, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("top")})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "multi_name_limit" {
-		t.Fatalf("file patterns = %v, want INVENTORY_NOT_USABLE for multi_name_limit", err)
+		t.Fatalf("path patterns = %v, want INVENTORY_NOT_USABLE for multi_name_limit", err)
 	}
 }
 

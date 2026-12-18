@@ -255,7 +255,7 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
 }) {
   const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).shown;
   const register = varveCommand(["register", target]).shown;
-  // A count stores the patterns of a folder this large, registering it where it is not: not on a
+  // An analysis stores the patterns of a folder this large, registering it where it is not: not on a
   // read-only server. A count of a truncated inventory registers no folder by its objects, so a
   // folder that is not registered may need registering first.
   const canWrite = useCanWrite();

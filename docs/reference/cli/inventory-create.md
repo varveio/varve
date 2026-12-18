@@ -61,7 +61,7 @@ It calls [`createInventory`](../api.md#createinventory).
 Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 
 - The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use.
-- After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the count as the step.
+- After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the analysis as the step.
 - After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing.
 - If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt.
 

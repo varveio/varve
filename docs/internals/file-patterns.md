@@ -189,7 +189,7 @@ whose lanes merge into the same summary.
 [TestLoadedRulesCountAlike](../../internal/pathsummary/rules_json_test.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
 
-`inventory count` uses these pieces to store every registered path's
+`inventory analyze` uses these pieces to store every registered path's
 layouts, which `summary` answers from with no read; see
 [the record](record.md#stored-totals). A stored estimate answers only a
 path of more than `storage.ScanFileLimit` objects: a smaller one is read

@@ -17,7 +17,7 @@ After a wait, use the inventory the command waited for. With [--no-wait](../wait
 3. Apply the [write receipt rule for `at least N files`](../output-human.md#lower-bounds) to `truncated` coverage and [its exception for `result.unread_entries_only`](../output-coverage.md#unread-entries).
 4. When `in_use` is true, append `, in use` after any figures.
 
-## Count note
+## Analysis note
 
 After a wait in table format that put a listing of a whole Bucket in use, print on standard error, before the retention note, `note: grouped totals of SLUG need an inventory analysis of the inventory now in use` and the step `to store its totals: varve inventory analyze SLUG`.
 Putting the listing in use cleared the Bucket's stored totals, which only an inventory analysis stores again ([`analyzeInventory`](../../api/analyzeInventory.md#when-stored-totals-are-cleared)).

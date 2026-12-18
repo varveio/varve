@@ -154,7 +154,7 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 	answer, err := service.PathPatterns(ctx, record.id, "data", storage.PatternsRequest{})
 	layouts := answer.Summary
 	if err != nil {
-		t.Fatalf("file patterns of data: %v", err)
+		t.Fatalf("path patterns of data: %v", err)
 	}
 	reads.patternFiles, reads.patternBytes = layouts.Total.Count, layouts.Total.Length
 
@@ -196,7 +196,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		t.Fatalf("first version reads %+v", before)
 	}
 	if before.pageFiles != 2 || before.pageBytes != 5006 || before.patternFiles != 2 || before.patternBytes != 5006 {
-		t.Fatalf("first version: the root's page and the file patterns give data %+v, want 2 files of 5006 bytes each", before)
+		t.Fatalf("first version: the root's page and the path patterns give data %+v, want 2 files of 5006 bytes each", before)
 	}
 
 	if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {
@@ -249,7 +249,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		t.Fatalf("latest version reads %+v", after)
 	}
 	if after.pageFiles != 2 || after.pageBytes != 5100 || after.patternFiles != 2 || after.patternBytes != 5100 {
-		t.Fatalf("latest version: the root's page and the file patterns give data %+v, want 2 files of 5100 bytes each", after)
+		t.Fatalf("latest version: the root's page and the path patterns give data %+v, want 2 files of 5100 bytes each", after)
 	}
 	// Stored bytes measure the inventory's retained files independently
 	// of the figures read from its selected version.

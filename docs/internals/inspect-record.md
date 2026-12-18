@@ -82,10 +82,10 @@ and nonscalar attributes into a fresh database.
 Count the Bucket's inventory to store figures for the root and `mixed/`.
 The profile, layouts and rules columns hold a format byte and then JSON,
 usually zstd-compressed, so SQLite alone cannot show them.
-[Stored figures](record.md#stored-totals) describes the format.
+[Stored totals](record.md#stored-totals) describes the format.
 
 ```sh
-"$scratch/varve" inventory count sample
+"$scratch/varve" inventory analyze sample
 ```
 
 Save a decoder in the scratch folder. Run it from the repository root so that Go finds
