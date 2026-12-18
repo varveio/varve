@@ -406,3 +406,14 @@ func TestIDsUnderCapturedFolders(t *testing.T) {
 	checkRows(t, checkedSummary(t, keysOf(days...)), "6 day={1,2,3}/{name · 6 values}.bin")
 	checkDiscoveryIsCount(t, keysOf(days...))
 }
+
+// The independent count of a summary's rows (checkEveryRecord) reads ids
+// as discovery does: a name that the scanner keeps whole as a year, a
+// compact date or a hex id is no id of the family beside it.
+func TestOracleKeepsYearsDatesAndHexOutOfIDs(t *testing.T) {
+	s := checkedSummary(t, keysOf(strings.Fields("x7k2.dat m4p9.dat q8z3.dat w2j5.dat h6t1.dat 2001.dat")...))
+	checkRows(t, s, "5 {h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
+	if !refKept("20240101", false) || !refKept("a1b2c3d4", false) || !refKept("deadbeef", true) || refKept("deadbeef", false) || refKept("1234", false) || refKept("99999999", false) {
+		t.Fatal("refKept reads a year, a date or a hex id otherwise than the scanner")
+	}
+}

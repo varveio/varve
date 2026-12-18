@@ -1024,7 +1024,8 @@ func referenceStats(values []string, f Evidence) *FieldStatistics {
 // refRead reads file name s against a rule's leaf shape as a pattern,
 // independently of the production readings: an id place ('k') is a whole
 // run of letters and digits, of a name that is no hidden file or
-// descriptor; a number place ('q') is ASCII digits; any other place is a
+// descriptor, that the scanner does not keep whole as a year, a compact
+// date or a hex id (refKept); a number place ('q') is ASCII digits; any other place is a
 // text that the scanner reads whole as one capture of its kind; literal
 // text is itself. It returns the values in order.
 func refRead(s, shape string) ([]string, bool) {
@@ -1086,7 +1087,7 @@ func refRead(s, shape string) ([]string, bool) {
 		v := s[lo:hi]
 		switch kind {
 		case 'k':
-			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' {
+			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || refKept(v, hi == len(s)-len(suffix(s))) {
 				return nil, false
 			}
 		case 'q':
@@ -1098,6 +1099,24 @@ func refRead(s, shape string) ([]string, bool) {
 		values = append(values, v)
 	}
 	return values, true
+}
+
+// refKept reports whether the scanner keeps token v whole as a capture
+// that is no plain number: four digits from 1900 to 2099, a year; eight
+// digits that spell a day from 1900 to 2099, a compact date; or eight hex
+// digits or more, not digits alone, with a digit or right before the
+// extension (atExtension), a hex id.
+func refKept(v string, atExtension bool) bool {
+	allDigits := regexp.MustCompile(`^[0-9]+$`).MatchString(v)
+	switch {
+	case allDigits && len(v) == 4:
+		return v >= "1900" && v <= "2099"
+	case allDigits && len(v) == 8:
+		return regexp.MustCompile(`^(19|20)[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$`).MatchString(v)
+	case allDigits:
+		return false
+	}
+	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && (atExtension || strings.ContainsAny(v, "0123456789"))
 }
 
 // refClaimOrder orders the paths of predicates as the contract says a file
