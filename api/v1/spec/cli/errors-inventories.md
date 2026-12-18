@@ -12,12 +12,14 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Incomplete inventory | `it is not completed` | `it is not completed` |
 | Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
 | `not_one_filesystem` | `its listing was not kept to one filesystem` | |
+| `index_limit` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
 | `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |
 
 | Read and reason | Sentence |
 |---|---|
 | Inventory in use: `refresh` without `--inventory`, `ls`, `find`, `search` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
 | Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
+| Inventory in use: any read; `index_limit` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du`, `summary` or grouped `find`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
 ## Steps outside the inventory prefix
@@ -75,6 +77,30 @@ Only `summary` receives this refusal. Use the [summary read limits](commands/sum
 | Live read | `summary reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
 
 For example, `summary reads at most 1,000,000 entries: vaster: holds more`.
+
+## The folder limit sentence
+
+`du` receives `USAGE_FILE_LIMIT` with the reason `many_folders` where
+its read would hold more folders than a read holds (`getUsage`,
+*How much a read holds*). Print TARGET as a TARGET and N from
+`details.limit_folders` with commas between thousands.
+
+| Request | Sentence |
+|---|---|
+| One level | `TARGET has more folders than a read holds, N at once` |
+| `--depth` D above 1 | `TARGET has more folders within D levels than a read holds, N at once` |
+
+Print the steps that answer whatever the folders hold, in this order,
+each with the target as typed and the flags `--live`, `--anonymous` and
+`--s3-region` as typed:
+
+1. `to list its folders by name: varve ls TARGET`; with `-o tsv`,
+   `to list every folder by name: varve ls --all -o tsv TARGET`. A
+   listing reads its folders a page at a time, whatever their number.
+2. Without `-o tsv` and without a filter: `to see its totals alone: varve du TARGET --depth 0`.
+   A depth of 0 holds no folder.
+
+A TARGET whose credentials the output hides gets no step.
 
 ## The summary time limit sentence
 

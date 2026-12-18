@@ -2735,6 +2735,34 @@ it.each([
   expect(screen.queryByText(/not a container|INVALID_PATH/)).toBeNull();
 });
 
+it("shows a level the inventory lists nothing at as empty, and any other refusal as the failure it is", async () => {
+  // The first body is what `varve serve` answered for a registered key prefix its inventory does not have.
+  const path = "projects/new/";
+  const cases = [
+    { details: { path, reason: "not_in_inventory" }, failed: false },
+    { details: { path }, failed: true },
+  ];
+  for (const { details, failed } of cases) {
+    const others = v1Wire(async () => Response.json(children()));
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const { pathname } = new URL(String(input), "http://varve.test");
+      if (pathname.endsWith("/entries")) return Response.json({ error: { code: "INVALID_PATH", details, message: "selected path does not exist", request_id: null } }, { status: 400 });
+      return others(input, init);
+    });
+    renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "live-archive", live_listing: true }, relativePath: path, search: { view: "contents" } });
+
+    if (failed) {
+      expect(await screen.findByText("The listing could not be read.")).toBeTruthy();
+      expect(screen.getByText(/selected path does not exist/)).toBeTruthy();
+    } else {
+      expect(await screen.findByRole("heading", { name: "No files at this level" })).toBeTruthy();
+      expect(screen.queryByText("The listing could not be read.")).toBeNull();
+      expect(screen.queryByText(/selected path does not exist/)).toBeNull();
+    }
+    cleanup();
+  }
+});
+
 it("explains a file opened as contents instead of showing the server error", async () => {
   // The bodies are what `varve serve` answered, with this test's storage and path, for a registered
   // file (`GET /entries?path=…`, with or without `source=live`, and `GET /path?path=…`) and for a
@@ -3422,4 +3450,74 @@ it("links to the imported prefix from an outside path without showing a total or
   expect(screen.getByRole("link", { name: "Open work:lab" }).getAttribute("href")).toContain("/lab");
   expect(screen.queryByText(/Storage total|No files/)).toBeNull();
   expect(screen.queryByRole("table", { name: "Files" })).toBeNull();
+});
+
+it("lists a Bucket level too large to sort by size by name, and sizes a prefix the listing left unsized on request", async () => {
+  const user = userEvent.setup();
+  const entry = { raw_key: null, issue: null, raw_link_target: null, registration: null, effective_tags: {} };
+  const listing = { source: "inventory", inventory_id: "inv_d6jf8q0fctc5g3p2m7k0", observed_at: "2026-09-18T09:00:00Z", coverage: "full" } as const;
+  const prefix = (name: string) => ({ ...entry, path: name, display_name: name, kind: "prefix" as const, entry: null, subtree: null });
+  const pages: Record<string, EntryPage> = {
+    "": {
+      path: "",
+      items: [
+        { ...entry, path: "empty/", display_name: "empty/", kind: "prefix", entry: null, subtree: { file_count: 2, size_bytes: 0, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0, last_modified_at: null } },
+        prefix("gone/"),
+        prefix("huge/"),
+        prefix("logs/"),
+        { ...prefix("raw/"), path: null, display_name: "r\uFFFD/", raw_key: "cv8v" },
+      ],
+      total: null, next_cursor: "next", listing, warnings: [{ code: "not_sized", count: 4 }],
+    },
+    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, listing, warnings: [{ code: "not_sized", count: 1 }] },
+  };
+  const orders: (string | null)[] = [];
+  const sized: string[] = [];
+  const wire = v1Wire((input) => Response.json(String(input).includes("/children") ? children() : pathRow({ storage_id: bucketID })));
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input), "http://varve.test");
+    if (url.pathname.endsWith("/entries") && url.searchParams.get("source") === "inventory") {
+      orders.push(url.searchParams.get("sort"));
+      if (url.searchParams.get("sort") !== null) {
+        return Response.json({ error: { code: "SORT_ROW_LIMIT", message: "too many objects", details: { field: "sort", limit_rows: 1000000 }, request_id: null } }, { status: 422 });
+      }
+      return Response.json(pages[url.searchParams.get("cursor") ?? ""]);
+    }
+    if (url.pathname.endsWith("/usage") && url.searchParams.get("depth") === "0") {
+      const path = url.searchParams.get("path") ?? "";
+      sized.push(path);
+      if (path === "huge/") return Response.json({ error: { code: "INVENTORY_REQUIRED", message: "too large", details: { reason: "too_large" }, request_id: null } }, { status: 422 });
+      return Response.json({ inventory_id: path === "gone/" ? "inv_d6jf8q0fctc5g3p2m7zz" : listing.inventory_id, coverage: "full", subtree: { file_count: 3, size_bytes: 2048, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0, last_modified_at: null } });
+    }
+    return wire(input, init);
+  });
+  const { router } = renderExplorer({ kind: "bucket", resource: { id: bucketID, slug: "archive" }, search: { view: "contents" } });
+
+  const table = await screen.findByRole("table", { name: "Files" });
+  const row = (name: RegExp) => within(table).getByRole("row", { name });
+  const logs = await within(table).findByRole("row", { name: /logs/ });
+  expect(orders).toEqual(["size", null]);
+  expect(screen.getByRole("columnheader", { name: /Name/ }).getAttribute("aria-sort")).toBe("ascending");
+  expect(within(logs).getAllByText(/not sized/).length).toBeGreaterThan(0);
+  expect(within(row(/empty/)).queryByText(/not sized/)).toBeNull();
+  expect(within(row(/r\uFFFD/)).queryByRole("button", { name: /^Size/ })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Load more" }));
+  await within(table).findByRole("row", { name: /more/ });
+  expect(screen.getByText("5 key prefixes here are not sized: too large to sum for this listing. Size one to sum it.")).toBeTruthy();
+  expect(orders).toEqual(["size", null, null]);
+
+  await user.click(within(logs).getAllByRole("button", { name: /^Size logs/ })[0]);
+  await waitFor(() => expect(logs.textContent).toContain("2.0 KiB"));
+  await user.click(within(row(/huge/)).getAllByRole("button", { name: /^Size huge/ })[0]);
+  await waitFor(() => expect(row(/huge/).textContent).toContain("too large to size here"));
+  await user.click(within(row(/gone/)).getAllByRole("button", { name: /^Size gone/ })[0]);
+  await waitFor(() => expect(row(/gone/).textContent).toContain("inventory changed"));
+  expect(sized).toEqual(["logs/", "huge/", "gone/"]);
+
+  // The order by size, asked for by its heading, is named in the address and refused with a way back.
+  const sizeHeading = within(table).getAllByRole("columnheader").find((heading) => heading.textContent?.endsWith("Size"));
+  await user.click(within(sizeHeading!).getByRole("button"));
+  await waitFor(() => expect((router.state.location.search as { sort?: string }).sort).toBeDefined());
+  expect(await screen.findByText(/too many objects to sort by anything but name/)).toBeTruthy();
 });

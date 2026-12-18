@@ -6,7 +6,7 @@ import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type Measure, type MeasuredSpace, type PathUsage, usageQuery } from "../api/v1/usage";
+import { type Measure, type MeasuredSpace, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
 import { getPath, nearestPathQuery, pathAbove, pathKeys } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
@@ -1005,7 +1005,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const filteredFallback = useQuery({
     ...fallbackQuery,
     queryKey: [...fallbackQuery.queryKey, ...currentRead],
-    enabled: canReadParts && confirmed !== undefined && filtered && parts.isError && !queryRefused(parts.error),
+    enabled: canReadParts && confirmed !== undefined && filtered && parts.isError && !queryRefused(parts.error) && !usageLimited(parts.error),
   });
   const selected = parts.isError ? filteredFallback : parts;
   const mismatch = confirmed !== undefined && selected.isSuccess && selected.data.inventory_id !== plainID;
@@ -1079,6 +1079,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
         This {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
       </Notice>, false);
     }
+    // A read of more folders than a request holds: the refusal says so, and what answers it.
+    const limited = usageLimited(overview.error);
+    if (limited) return frame(<Notice kind="info">{limited.message}</Notice>);
     return frame(<AppError error={overview.error} />);
   }
 

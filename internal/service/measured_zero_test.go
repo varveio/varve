@@ -4,14 +4,12 @@
 package service
 
 import (
-	"context"
 	"errors"
 	"testing"
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
 )
 
 // An empty file of a Filesystem listing records 0 bytes on disk, a
@@ -97,6 +95,17 @@ func TestEntryPageCountsAFolderWithoutItsRow(t *testing.T) {
 	}
 }
 
+// Sizes whose sum overflows refuse a Bucket's entry page, as they refuse
+// a refresh, rather than show the prefix with no size and nothing left out.
+func TestBucketEntryPageRefusesAnOverflowingPrefix(t *testing.T) {
+	entries := []listing.Entry{{Key: []byte("p/"), Kind: listing.KindPrefix}}
+	overflow := []*listing.TargetSummary{{Entries: 2, BytesOverflow: true, Complete: true}}
+	items, err := bucketInventoryChildren(storage.BucketChildrenRequest{}, entries, nil, overflow, nil, nil)
+	if !errors.Is(err, errRefusedInventory) {
+		t.Fatalf("page = (%+v, %v), want the inventory refused", items, err)
+	}
+}
+
 // A listing of one folder's own rows has no row for the folder, which is
 // one unmeasured entry of its nearest registered owner, the root's own
 // entry none: the root is not in the listing's scope.
@@ -122,26 +131,5 @@ func TestGroupChargesAFolderListingsMissingRowOnce(t *testing.T) {
 				t.Errorf("%s: %q = %+v, want %d unmeasured entries", test.name, path, got, want)
 			}
 		}
-	}
-}
-
-// summarized is an inventory whose Summarize answers with summaries.
-type summarized struct {
-	swathsource.Inventory
-	summaries []listing.TargetSummary
-}
-
-func (inventory summarized) Summarize(context.Context, []listing.Target, listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
-	return inventory.summaries, listing.Evidence{}, nil
-}
-
-// Sizes whose sum overflows refuse a Bucket's entry page, as they refuse
-// a refresh, rather than show the prefix with no size and nothing left out.
-func TestBucketEntryPageRefusesAnOverflowingPrefix(t *testing.T) {
-	entries := []listing.Entry{{Key: []byte("p/"), Kind: listing.KindPrefix}}
-	overflow := []*listing.TargetSummary{{Entries: 2, BytesOverflow: true, Complete: true}}
-	items, err := bucketInventoryChildren(t.Context(), summarized{summaries: make([]listing.TargetSummary, 1)}, storage.BucketChildrenRequest{}, entries, overflow)
-	if !errors.Is(err, errRefusedInventory) {
-		t.Fatalf("page = (%+v, %v), want the inventory refused", items, err)
 	}
 }

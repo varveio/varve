@@ -52,7 +52,11 @@ For a Bucket, match the bucket name and provider to the address on the
 
 Import with `--no-use` to inspect the new inventory before changing reports.
 Varve reads the listing where it lives. For a remote listing, those
-reads can incur charges for the account that hosts it.
+reads can incur charges for the account that hosts it. For a whole
+Bucket listing at a cloud address, Varve checks each file but does not
+read every object: the inventory counts the objects and shows their
+size as unknown. Putting it in use reads the sizes of the root and the
+registered paths.
 
 <!-- example: continue -->
 ```console

@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -59,10 +60,12 @@ func (m *metadataFlags) addPathSetters(command *cobra.Command) {
 }
 
 // addExact adds --exact, which takes a Bucket path without its final
-// slash as typed (writeTarget).
+// slash as typed, with no read to learn which path is meant (writeTarget).
 func (m *metadataFlags) addExact(command *cobra.Command) {
-	command.Flags().BoolVar(&m.exact, "exact", false, "Take a Bucket path without its final slash as typed, even where only its folder exists")
+	command.Flags().BoolVar(&m.exact, "exact", false, exactHelp)
 }
+
+const exactHelp = "Take a Bucket path without its final slash as typed, even where only its folder exists"
 
 // checkTagValues checks path tag assignments before resolving the target.
 func (m *metadataFlags) checkTagValues() error {
@@ -162,7 +165,6 @@ func (a *app) newRegister() *cobra.Command {
 				return s.applyBatch(ctx, at, batch, dryRun, atomic, metadata.anonymous)
 			}
 			at = s.writeTarget(ctx, at, metadata.exact)
-
 			body := apiv1.CreatePathRequest{Path: at.path}
 			if command.Flags().Changed("description") {
 				body.Description = wire.Of(metadata.description)
@@ -183,7 +185,7 @@ func (a *app) newRegister() *cobra.Command {
 
 			response, err := s.client.RegisterPathWithResponse(ctx, string(at.storage.ID), body)
 			if err != nil {
-				return err
+				return s.interruptedRegistration(ctx, at, err)
 			}
 			result := response.JSON201
 			if result == nil {
@@ -207,6 +209,32 @@ func (a *app) newRegister() *cobra.Command {
 	return command
 }
 
+// interruptedRegistrationRead is how long register, interrupted, reads
+// whether its path is registered.
+const interruptedRegistrationRead = 2 * time.Second
+
+// interruptedRegistration is err, the end of a registration of at, unless
+// the command was interrupted and the path is registered all the same: a
+// registration is committed before the first measurement it waits for,
+// so the interrupt may come after it. It reads at's path exactly as
+// written, so a Bucket key is never read as its folder. The failure then
+// says the path is registered, and how to see it. The command's own time
+// limit is not an interrupt.
+func (s *session) interruptedRegistration(ctx context.Context, at resolved, err error) error {
+	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
+	defer cancel()
+	response, readErr := s.client.GetPathWithResponse(read, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, Exact: new(true)})
+	if readErr != nil || response.JSON200 == nil {
+		return err
+	}
+	target := at.at(response.JSON200.Path)
+	return newFailure(apierr.CodeCanceled, nil, "canceled; "+printableTarget(target)+" is registered",
+		step{"to see it", commandLine(programName+" show", target)})
+}
+
 // writePathReceipt includes the stored path alongside the write outcome.
 func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
 	if err := s.writeReceipt(writer, at, result, same); err != nil {
@@ -220,7 +248,7 @@ func (s *session) writePathReceipt(writer io.Writer, at resolved, result apiv1.P
 	}
 	if result.Created {
 		s.noteNothingThere()
-		s.noteFolder(result.Registration)
+		s.noteFolder(at, result.Registration)
 	}
 
 	return nil
@@ -257,7 +285,11 @@ func (s *session) writeReceiptPathFields(writer io.Writer, at resolved, path api
 // that failed. same is what follows the path when nothing changed.
 func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathWriteResult, same string) error {
 	if result.Registration == nil {
-		s.app.note(s.command, printableTarget(at.address())+" is not registered; nothing to remove")
+		var steps []step
+		if s.folderAfter != nil {
+			steps = append(steps, *s.folderAfter)
+		}
+		s.app.note(s.command, printableTarget(at.address())+" is not registered; nothing to remove", steps...)
 		return nil
 	}
 	written := printableTarget(at.at(result.Registration.Path))

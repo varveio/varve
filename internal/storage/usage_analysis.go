@@ -43,6 +43,7 @@ func (query UsageQuery) panels() bool {
 func (query UsageQuery) apply(input *usage.Request, path string) {
 	input.TopChildren = math.MaxInt
 	input.ChildDepth = query.Depth
+	input.TotalsOnly = query.Depth == 0
 	input.Largest = query.Largest
 	input.Parts = query.Parts
 	input.CollapseSingleChild = query.PanelPath

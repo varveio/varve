@@ -79,6 +79,8 @@ export type Child = PathRow & {
   key_base64?: string;
   /** What keeping a listed object, or the objects under a listed row, stored costs a month; absent where the listing does not price it. */
   estimated_storage_cost?: Cost | null;
+  /** Set on a key prefix whose totals the listing left out, as summing it would read too much for one page (`not_sized`). */
+  not_sized?: boolean;
 };
 
 /**
@@ -227,9 +229,12 @@ export type ContentsOrder = Pick<EntryRequest, "sort" | "direction">;
 /** readContentsPage reads one level in the requested order and source. */
 export async function readContentsPage(storageID: string, path: string, order: ContentsOrder, source: "inventory" | "live", cursor?: string, signal?: AbortSignal): Promise<ContentsPage> {
   const page = await listEntries(storageID, { path: path || undefined, source, ...order, limit: CONTENTS_PAGE, cursor }, signal);
+  // The page's warning counts its key prefixes with no subtree: on a page that has it, those are the ones left unsized.
+  const unsized = page.listing.source === "inventory" && page.warnings.some((warning) => warning.code === "not_sized");
   return { ...page, items: page.items.map((entry) => {
     const child = legacyChild(storageID, entry);
-    return page.listing.source === "live" ? { ...child, listing_stats: null } : child;
+    if (page.listing.source === "live") return { ...child, listing_stats: null };
+    return unsized && folderKinds.has(entry.kind) && entry.subtree === null ? { ...child, not_sized: true } : child;
   }) };
 }
 

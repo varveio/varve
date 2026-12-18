@@ -37,6 +37,30 @@ type listingSource struct {
 	// summaryRows is the most entries a summary reads under its path
 	// (summaryRowLimit); a test lowers it.
 	summaryRows int64
+	// sizeRows, sizeTime and sizeBatch bound the sums of a page of a
+	// Bucket level (sizeRowLimit, sizeTimeLimit, sizeBatchRows); a test
+	// lowers them.
+	sizeRows  int64
+	sizeTime  time.Duration
+	sizeBatch int64
+	// sortEntries is the most entries of a level that a sort by
+	// anything but name orders (sortEntryLimit; a read-only server's is
+	// its usage folder limit, composeReadOnly); a test lowers it.
+	sortEntries int64
+	// usage bounds the folders of usage reports and the sums of a level
+	// sorted by size, nil for storage.UsageReadLimit and
+	// storage.UsageFolderLimit (UsageLimits).
+	usage *storage.UsageLimits
+}
+
+// UsageLimits are the bounds of the usage reports the source reads
+// (storage.UsageLimits): a read-only server's, or else those of a
+// server's own machine.
+func (source *listingSource) UsageLimits() storage.UsageLimits {
+	if source.usage != nil {
+		return *source.usage
+	}
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
 }
 
 // newListingSource builds the shared listing source. A nil handles reader
@@ -49,6 +73,10 @@ func newListingSource(handles inventoryHandleReader) *listingSource {
 		},
 		openInventory: swathsource.OpenInventory,
 		summaryRows:   summaryRowLimit,
+		sizeRows:      sizeRowLimit,
+		sizeTime:      sizeTimeLimit,
+		sizeBatch:     sizeBatchRows,
+		sortEntries:   sortEntryLimit,
 	}
 	_, source.cursorErr = rand.Read(source.cursorKey[:])
 

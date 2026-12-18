@@ -239,7 +239,7 @@ func TestLatestRetentionDuringAdmission(t *testing.T) {
 	}
 
 	lease, err := browser.acquireWith(t.Context(), inventorySource{}, id, handle, func(ctx context.Context, handle storage.InventoryHandleRecord, _ inventorySource, _ *objfile.ByteCache) (*swathListing, error) {
-		listing, err := openLocalDataset(ctx, handle.Location)
+		listing, err := openLocalDataset(ctx, handle.Location, recordedLimits)
 		if err != nil {
 			t.Fatal(err)
 		}

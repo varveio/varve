@@ -17,7 +17,9 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// GetPath answers one registered path, read from the record alone.
+// GetPath answers one registered path, read from the record, and from the
+// inventory in use for a Bucket key that may name its key prefix
+// (readResolved).
 func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequestObject) (apiv1.GetPathResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
@@ -30,13 +32,19 @@ func (ops *operations) GetPath(ctx context.Context, request apiv1.GetPathRequest
 	if !storagepath.Valid(id, path) {
 		return nil, invalidPath(path)
 	}
+	exact := request.Params.Exact != nil && *request.Params.Exact
 
-	registered, err := ops.readPath(ctx, request.Storage, id, path)
-	if err != nil {
+	var registered *apiv1.Path
+	err = ops.readResolved(ctx, id, path, exact, func(resolved string) (_ *extid.Payload, err error) {
+		path = resolved
+		registered, err = ops.readPath(ctx, request.Storage, id, path)
 		return nil, err
+	})
+	if err != nil {
+		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
 	if registered == nil {
-		return nil, ops.notRegistered(ctx, request.Storage, id, path)
+		return nil, ops.pathNotRegistered(ctx, request.Storage, id, path, fmt.Sprintf("%s is not registered in %s", path, request.Storage), false)
 	}
 
 	return apiv1.GetPath200JSONResponse(*registered), nil
@@ -123,6 +131,65 @@ func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterP
 	return apiv1.RegisterPath200JSONResponse(result), nil
 }
 
+// readAttempts bounds how many times readResolved reads a path whose
+// meaning keeps changing under the read.
+const readAttempts = 3
+
+// readResolved runs read, a read operation, for the path it answers for
+// when it is given path (storage.Service.ResolvePath), or for path as given
+// with exact; read returns the inventory its answer names, nil for none.
+// Where the inventory in use decided the path, it then checks that the
+// path still means what it did (storage.Service.Holds), which costs a read
+// of the record where nothing else was put in use, and a lookup where
+// something was. Where the path's meaning changed, the read may have
+// answered for the wrong one, and it decides and reads again, at most
+// readAttempts times. A version published under the read that leaves the
+// path's meaning as it was costs that lookup and no second read. A
+// resolution that is not conclusive keeps the answer out of the answer
+// cache. Errors are returned as the domain has them.
+func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, path string, exact bool, read func(path string) (*extid.Payload, error)) error {
+	if exact {
+		_, err := read(path)
+		return err
+	}
+	admit := admitOf(ctx)
+	for attempt := 1; ; attempt++ {
+		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, admit)
+		if err != nil {
+			return err
+		}
+		if !resolution.Conclusive {
+			keepNoAnswer(ctx)
+		}
+
+		answered, readErr := read(resolution.Path)
+		if ctx.Err() != nil || !resolution.Consulted() {
+			return readErr
+		}
+		held, err := ops.backend.Service.Holds(ctx, id, resolution, answered, admit)
+		switch {
+		case err != nil:
+			return err
+		case held:
+			return readErr
+		case attempt == readAttempts:
+			return apierr.New(apierr.CodeUnavailable, "the path's registrations or the inventory in use changed while it was read; try again", nil)
+		}
+	}
+}
+
+// scanAdmitKey carries, in a read-only server's request context, the turn
+// of its reads of inventories (scanGate) that an operation takes only
+// where it reads an inventory to decide a path (getPath).
+type scanAdmitKey struct{}
+
+// admitOf is the turn ctx carries (scanAdmitKey), nil for none: deciding
+// a path without its final slash takes a turn where it reads.
+func admitOf(ctx context.Context) storage.Admit {
+	admit, _ := ctx.Value(scanAdmitKey{}).(storage.Admit)
+	return admit
+}
+
 // servesPaths reports whether the handler has the domain and record the
 // path operations need.
 func (ops *operations) servesPaths() bool {
@@ -170,26 +237,44 @@ func (ops *operations) readPath(ctx context.Context, storageParam string, id ext
 	return &registered, nil
 }
 
-// notRegistered is PATH_NOT_REGISTERED for path, naming the nearest
-// registered path above it. The root is always registered, so a path that
-// is not has one.
+// notRegistered is PATH_NOT_REGISTERED for path as an operation that takes
+// it exactly was given it, naming the nearest registered path above it and
+// the key prefix a read would have answered for (pathNotRegistered). The
+// root is always registered, so a path that is not has one.
 func (ops *operations) notRegistered(ctx context.Context, storageParam string, id extid.StorageID, path string) error {
-	return ops.pathNotRegistered(ctx, storageParam, id, path, fmt.Sprintf("%s is not registered in %s", path, storageParam))
+	return ops.pathNotRegistered(ctx, storageParam, id, path, fmt.Sprintf("%s is not registered in %s", path, storageParam), true)
 }
 
 // pathNotRegistered is PATH_NOT_REGISTERED for path with message, naming
-// the nearest registered path above it.
-func (ops *operations) pathNotRegistered(ctx context.Context, storageParam string, id extid.StorageID, path, message string) error {
+// the nearest registered path above it. With folder, it names in
+// folder_path the key prefix path+"/" where a read given path would answer
+// for it (storage.Service.ResolvePath), so that a client can name it
+// itself; a resolution that fails names none.
+func (ops *operations) pathNotRegistered(ctx context.Context, storageParam string, id extid.StorageID, path, message string, folder bool) error {
 	nearest, err := ops.backend.Store.NearestRegisteredAncestor(ctx, id.Owner(), path)
 	if err != nil {
 		return domainError(err, storageParam)
 	}
 
-	return apierr.New(apierr.CodePathNotRegistered, message, map[string]any{
+	details := map[string]any{
 		"storage_id":              id.String(),
 		"path":                    path,
 		"nearest_registered_path": nearest,
-	})
+	}
+	if folder {
+		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, admitOf(ctx))
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return domainError(ctxErr, storageParam)
+		}
+		if err == nil && resolution.Path != path {
+			details["folder_path"] = resolution.Path
+		}
+		if err != nil || !resolution.Conclusive {
+			keepNoAnswer(ctx)
+		}
+	}
+
+	return apierr.New(apierr.CodePathNotRegistered, message, details)
 }
 
 // pathPatch is the domain's patch for the members a createPath or

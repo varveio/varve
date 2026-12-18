@@ -12,14 +12,15 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 )
 
-// A path of a recorded Bucket typed without its final slash is the key as
-// typed, unless the inventory in use has no such key and lists the key
-// prefix PATH/: then the target is PATH/, and the command runs as if it
-// had been typed (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
-// Only the inventory says that a key is absent: a live lookup that is
-// refused or fails is answered as a key that is not there. Each command
-// learns which from what it reads
-// (api/v1/spec/cli/one-command-one-operation.md#reads-that-learn-which-path-was-meant).
+// A path of a recorded Bucket typed without its final slash is sent as
+// typed to a read, which answers for the key prefix PATH/ where nothing is
+// at the key and the prefix exists, and names the path it answered for
+// (api/v1/spec/api/wire-rules.md#a-bucket-path-without-its-final-slash).
+// A write takes its path exactly. A command that adds learns the path with
+// one read first (writeTarget); one that removes sends the key as typed,
+// and names the folder in a step (folderStep). The command then names
+// PATH/ as if it had been typed
+// (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash).
 
 // folder is the key prefix PATH/ that the target may name in place of the
 // key PATH. ok is false for a target that is always as typed: the root, a
@@ -33,45 +34,33 @@ func (r resolved) folder() (resolved, bool) {
 	return r, true
 }
 
-// heldFolder learns from the inventory in use whether it has no key at
-// and lists an entry under the key prefix PATH/. keyAbsent says that the
-// command's own answer from that inventory showed the key absent already,
-// so it is not read again. held is true with the folder to use; found is
-// true when the inventory has the key. Without an inventory in use, or
-// when a read fails, both are false.
-func (s *session) heldFolder(ctx context.Context, at resolved, keyAbsent bool) (folder resolved, held, found bool) {
+// answeredFor is at as the operation answered for it, which named path:
+// its folder, with word, the target as typed, given the final slash too,
+// when the operation read at as its key prefix; otherwise at and word.
+func (s *session) answeredFor(at resolved, word, path string) (resolved, string) {
 	folder, ok := at.folder()
-	if !ok || at.storage.InventoryID == nil {
-		return resolved{}, false, false
+	if !ok || path != folder.path {
+		return at, word
 	}
 
-	params := apiv1.ListEntriesParams{Limit: new(1)}
-	if !keyAbsent {
-		params.Path = &at.path
-		_, err := s.readEntries(ctx, at, params)
-		if !notInInventory(err) {
-			return resolved{}, false, isReason(err, "not_a_folder")
-		}
-	}
-
-	params.Path = &folder.path
-	response, err := s.readEntries(ctx, folder, params)
-	if err != nil || response.JSON200 == nil || len(response.JSON200.Items) == 0 {
-		return resolved{}, false, false
-	}
-
-	return folder, true, false
+	return s.useFolder(folder), word + "/"
 }
 
-// notInInventory reports whether err is listEntries refusing a path the
-// inventory that answered does not have.
-func notInInventory(err error) bool {
-	return isCode(err, apierr.CodeInvalidPath) && isReason(err, "not_in_inventory")
+// refusedFor is answeredFor with the path a refusal names (refusalPath).
+func (s *session) refusedFor(at resolved, word string, err error) (resolved, string) {
+	return s.answeredFor(at, word, refusalPath(err))
 }
 
-func isReason(err error, reason string) bool {
+// refusalPath is the path an operation's refusal names in its details,
+// empty when it names none.
+func refusalPath(err error) string {
 	var failure *apierr.Error
-	return errors.As(err, &failure) && failure.Details()["reason"] == reason
+	if !errors.As(err, &failure) {
+		return ""
+	}
+	path, _ := failure.Details()["path"].(string)
+
+	return path
 }
 
 // useFolder makes folder the target the session names in a failure. A
@@ -82,52 +71,112 @@ func (s *session) useFolder(folder resolved) resolved {
 	return folder
 }
 
-// writeTarget is the path a write that registers sends for at: at, or
-// its folder when the inventory in use has no key at, lists the folder,
-// and at is not registered. Where it registers at without having found
-// the key, the receipt says how a folder is written (noteFolder).
+// meantFolder learns, before a command that needs a key prefix, which path
+// a read answers for when given at (learnPath): its folder, when the read
+// names it.
+func (s *session) meantFolder(ctx context.Context, at resolved) (resolved, bool) {
+	folder, ok := at.folder()
+	if !ok {
+		return resolved{}, false
+	}
+	path, _ := s.learnPath(ctx, at)
+
+	return folder, path == folder.path
+}
+
+// learnPath is the one read that learns which path a read answers for when
+// given at, a Bucket key: with an inventory in use, one entry of the key's
+// listing (listEntries with limit 1), whose refusal as not_a_folder also
+// says the object is there (held); without one, getPath. Its answer or its
+// refusal names the path; a refusal that names none, such as a failure of
+// the read, gives "".
+func (s *session) learnPath(ctx context.Context, at resolved) (path string, held bool) {
+	if at.storage.InventoryID != nil {
+		response, err := s.readEntries(ctx, at, apiv1.ListEntriesParams{Path: &at.path, Limit: new(1)})
+		if err == nil && response.JSON200 != nil {
+			return response.JSON200.Path, false
+		}
+		return refusalPath(err), isReason(err, "not_a_folder")
+	}
+
+	response, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
+	if err == nil && response.JSON200 != nil {
+		return response.JSON200.Path, false
+	}
+	return refusalPath(err), false
+}
+
+func isReason(err error, reason string) bool {
+	var failure *apierr.Error
+	return errors.As(err, &failure) && failure.Details()["reason"] == reason
+}
+
+// writeTarget is the path a write that adds sends for at, which the
+// operation takes exactly (api/v1/spec/cli/targets-forms.md#a-bucket-path-without-its-final-slash):
+// at as typed with exact, and otherwise the path a read answers for, which
+// one read learns (learnPath). A read that names no path leaves at as
+// typed.
 func (s *session) writeTarget(ctx context.Context, at resolved, exact bool) resolved {
-	candidate, ok := at.folder()
+	s.exact = exact
+	folder, ok := at.folder()
 	if exact || !ok {
 		return at
 	}
 
-	folder, held, found := s.heldFolder(ctx, at, false)
-	if found {
+	var path string
+	path, s.keyHeld = s.learnPath(ctx, at)
+	if path != folder.path {
 		return at
 	}
-	if held && isCode(s.getPath(ctx, at), apierr.CodePathNotRegistered) {
-		return s.useFolder(folder)
+
+	return s.useFolder(folder)
+}
+
+// folderStep is the step that retypes the command for path+"/", where path
+// is a Bucket key of storage typed without its final slash: a write that
+// removes takes the key as typed, and names its folder this way when the
+// folder is what exists.
+func (s *session) folderStep(storage, path string) (step, bool) {
+	word, ok := s.keyWords[[2]string{storage, path}]
+	if !ok {
+		return step{}, false
 	}
-	s.folderNote = candidate.address()
+	command, ok := retyped(s.command, word, word+"/")
+	if !ok {
+		return step{}, false
+	}
 
-	return at
+	return step{"to name the folder", command}, true
 }
 
-// getPath is the error of getPath for at, nil when at is registered.
-func (s *session) getPath(ctx context.Context, at resolved) error {
-	_, err := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path})
-	return err
-}
-
-// noteFolder writes the note of a key a write registered as typed without
-// having found it: a folder of a Bucket ends in /. A first reading that
-// found the object leaves it out.
-func (s *session) noteFolder(registration *apiv1.Path) {
-	if s.folderNote == "" || registration != nil && registration.Observation != nil && registration.Observation.Kind == apiv1.ObservedKindObject {
+// removedFromFolder learns, after a patch of removals alone found at not
+// registered, whether a read given at answers for its folder (learnPath),
+// and then names the folder in a step of the receipt's note
+// (writeReceipt).
+func (s *session) removedFromFolder(ctx context.Context, at resolved) {
+	folder, ok := at.folder()
+	if !ok {
 		return
 	}
-	s.app.note(s.command, "a folder of a Bucket ends in /: "+printableTarget(s.folderNote))
+	if path, _ := s.learnPath(ctx, at); path != folder.path {
+		return
+	}
+	if named, ok := s.folderStep(string(at.storage.ID), at.path); ok {
+		s.folderAfter = &named
+	}
 }
 
-// unregisteredFolder is the folder to ask a command that acts on a
-// registration again for, when its operation refused at with
-// PATH_NOT_REGISTERED. The command reports that refusal when the folder is
-// not registered either.
-func unregisteredFolder(at resolved, err error) (resolved, bool) {
-	if !isCode(err, apierr.CodePathNotRegistered) {
-		return resolved{}, false
+// noteFolder writes, after a write that registered at as typed, the note
+// that a folder of a Bucket ends in /: at is a Bucket key, typed without
+// --exact, that neither the registration's first reading nor the read
+// before the write (writeTarget) found an object at.
+func (s *session) noteFolder(at resolved, registration *apiv1.Path) {
+	folder, ok := at.folder()
+	if s.exact || s.keyHeld || !ok || registration == nil || registration.Path != at.path {
+		return
 	}
-
-	return at.folder()
+	if observed := registration.Observation; observed != nil && observed.Kind == apiv1.ObservedKindObject {
+		return
+	}
+	s.app.note(s.command, "a folder of a Bucket ends in /: "+printableTarget(folder.address()))
 }

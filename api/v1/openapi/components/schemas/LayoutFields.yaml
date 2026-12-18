@@ -25,7 +25,10 @@ required:
 properties:
   path:
     type: string
-    description: The path summarized; empty for the root.
+    description: >-
+      The path summarized; empty for the root. A Bucket path given
+      without its final slash and read as its key prefix is that prefix
+      (*A Bucket path without its final slash* in spec/api/wire-rules.md).
   inventory_id:
     oneOf:
       - $ref: 'InventoryID.yaml'

@@ -677,3 +677,81 @@ func TestDuLiveBucketClasses(t *testing.T) {
 		}
 	}
 }
+
+// TestDuNamesTheFolderItRead: du of archive:ia, a Bucket key that names
+// its key prefix ia/, on a terminal, where the view of the largest items is
+// refused as needing more folders than a read holds, reads ia/'s folders
+// instead, and its note names archive:ia/, the path the usage report
+// answered for, and why.
+func TestDuNamesTheFolderItRead(t *testing.T) {
+	duNamesTheFolderItRead(t, `{"reason":"many_folders","limit_folders":1000000}`, "note: the largest items under archive:ia/ need more folders than a read holds, 1,000,000; these are its folders")
+}
+
+func duNamesTheFolderItRead(t *testing.T, details, want string) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	home := service.Home(filepath.Join(t.TempDir(), "home"))
+	connect := func(open func(context.Context, service.Home, string) (server.Backend, func() error, error)) cli.Connect {
+		return func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+			backend, closeRecord, err := open(ctx, home, "test")
+			if err != nil {
+				return nil, nil, err
+			}
+			handler := service.NewAPIHandler(backend)
+			client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/usage") && r.URL.Query().Get("view") == "largest" {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnprocessableEntity)
+					_, _ = io.WriteString(w, `{"error":{"code":"USAGE_FILE_LIMIT","message":"too many files","details":`+details+`,"request_id":null}}`)
+					return
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			if err != nil {
+				return nil, nil, errors.Join(err, closeRecord())
+			}
+			return client, closeRecord, nil
+		}
+	}
+	run := func(stdout io.Writer, args ...string) string {
+		t.Helper()
+		var stderr bytes.Buffer
+		root := cli.New(connect(service.OpenReadBackend), connect(service.OpenBackend), stdout, &stderr, cli.BuildInfo{}, cli.Runners{})
+		if status := cli.Run(t.Context(), root, args); status != 0 {
+			t.Fatalf("%v exited %d: %s", args, status, &stderr)
+		}
+		return stderr.String()
+	}
+
+	var added bytes.Buffer
+	run(&added, "storage", "add", "s3://fixture-bucket", "--slug", "archive", "--s3-region", "us-east-1", "-o", "json")
+	fixture, err := filepath.Abs("../service/testdata/s3-classes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := useFixture(t.Context(), home, addedStorageID(t, added.Bytes()), fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	terminal, written := openTerminal(t, 120)
+	stderr := run(terminal, "du", "archive:ia")
+	_ = written()
+	if !strings.Contains(stderr, want) {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+
+	// On one terminal the note follows the folders it explains.
+	shared, sharedWritten := openTerminal(t, 120)
+	root := cli.New(connect(service.OpenReadBackend), connect(service.OpenBackend), shared, shared, cli.BuildInfo{}, cli.Runners{})
+	if status := cli.Run(t.Context(), root, []string{"du", "archive:ia"}); status != 0 {
+		t.Fatalf("du exited %d", status)
+	}
+	screen := sharedWritten()
+	note := strings.Index(screen, "note: the largest items under")
+	if folders := strings.Index(screen, "archive:ia/"); note < 0 || folders < 0 || note < folders {
+		t.Errorf("terminal = %q, want the note after the folders", screen)
+	}
+}

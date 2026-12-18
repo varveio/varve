@@ -231,6 +231,7 @@ func (e EntrySort) Valid() bool {
 // Defines values for EntryWarningCode.
 const (
 	EntryWarningCodeMultiNameLimit EntryWarningCode = "multi_name_limit"
+	EntryWarningCodeNotSized       EntryWarningCode = "not_sized"
 	EntryWarningCodeUnknownLengths EntryWarningCode = "unknown_lengths"
 	EntryWarningCodeUnreadEntries  EntryWarningCode = "unread_entries"
 )
@@ -239,6 +240,8 @@ const (
 func (e EntryWarningCode) Valid() bool {
 	switch e {
 	case EntryWarningCodeMultiNameLimit:
+		return true
+	case EntryWarningCodeNotSized:
 		return true
 	case EntryWarningCodeUnknownLengths:
 		return true
@@ -286,6 +289,7 @@ const (
 	ErrorCodeREADONLY              ErrorCode = "READ_ONLY"
 	ErrorCodeSLUGINUSE             ErrorCode = "SLUG_IN_USE"
 	ErrorCodeSLUGREQUIRED          ErrorCode = "SLUG_REQUIRED"
+	ErrorCodeSORTROWLIMIT          ErrorCode = "SORT_ROW_LIMIT"
 	ErrorCodeSTORAGECONFLICT       ErrorCode = "STORAGE_CONFLICT"
 	ErrorCodeSTORAGENOTEMPTY       ErrorCode = "STORAGE_NOT_EMPTY"
 	ErrorCodeSTORAGENOTFOUND       ErrorCode = "STORAGE_NOT_FOUND"
@@ -293,6 +297,7 @@ const (
 	ErrorCodeSTORAGEUNREACHABLE    ErrorCode = "STORAGE_UNREACHABLE"
 	ErrorCodeUNAUTHORIZED          ErrorCode = "UNAUTHORIZED"
 	ErrorCodeUNAVAILABLE           ErrorCode = "UNAVAILABLE"
+	ErrorCodeUSAGEFILELIMIT        ErrorCode = "USAGE_FILE_LIMIT"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -368,6 +373,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeSLUGREQUIRED:
 		return true
+	case ErrorCodeSORTROWLIMIT:
+		return true
 	case ErrorCodeSTORAGECONFLICT:
 		return true
 	case ErrorCodeSTORAGENOTEMPTY:
@@ -381,6 +388,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeUNAUTHORIZED:
 		return true
 	case ErrorCodeUNAVAILABLE:
+		return true
+	case ErrorCodeUSAGEFILELIMIT:
 		return true
 	default:
 		return false
@@ -2211,7 +2220,7 @@ type Entry struct {
 	// Registration The registered path at this address; null when it is not registered.
 	Registration *Path `json:"registration"`
 
-	// Subtree Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`).
+	// Subtree Everything at or under a `directory`, `prefix` or `object_and_prefix`. Only an inventory supplies it; null in a live listing, for a file or object, and when the inventory could not count it, as for a folder above the prefix of an imported listing of one prefix in use, of which that listing has only a part (`importInventory`, *List entries above the prefix* in spec/api/importInventory-reads.md). A folder's total can be null when the page reaches the limit on files with several names (`multi_name_limit`), and a key prefix's when summing it would read too much for one page (`not_sized`).
 	Subtree *SubtreeFacts `json:"subtree"`
 }
 
@@ -2272,7 +2281,7 @@ type EntryListing struct {
 
 // EntryPage One page of the entries directly inside a folder or under a key prefix.
 //
-// Example: {"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"total":0,"warnings":[]}
+// Example: {"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
 type EntryPage struct {
 	Items []Entry `json:"items"`
 
@@ -2284,10 +2293,13 @@ type EntryPage struct {
 	// NextCursor A cursor continues with the source that issued it.
 	NextCursor *string `json:"next_cursor"`
 
+	// Path The folder or key prefix listed; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
+	Path string `json:"path"`
+
 	// Pricing The prices every `estimated_storage_cost` of the page was worked out with, as `PathUsage.pricing` is. Left out for a Filesystem, which has no price; null for a page of a Bucket with no price line. A live page prices the objects listed at this level. A child prefix has no subtree estimate on that page.
 	Pricing wire.Field[StoragePricing] `json:"pricing,omitzero"`
 
-	// Total How many entries there are in all, when the listing has established it, as it has once it was read to its end; otherwise null. An imported listing of one prefix establishes none for a level above its prefix.
+	// Total How many entries there are in all, when the listing has established it, as it has once it was read to its end; otherwise null. An imported listing of one prefix establishes none for a level above its prefix. A Bucket's level read from its inventory in name order establishes the total only on a first page: one that holds the whole level, or, past it, of a level of at most 10,000 entries, whose names it counts.
 	Total *int64 `json:"total"`
 
 	// Warnings Why the page may be incomplete, and what it shows without a length, as counts without names; empty when neither. Each code's `EntryWarning` says what its `count` counts.
@@ -2302,7 +2314,7 @@ type EntryPage struct {
 // Example: name
 type EntrySort string
 
-// EntryWarning A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
+// EntryWarning A count of entries a page may be missing, or shows without a figure. `unread_entries`: the inventory could not read some entries, which are missing with everything under them. Where the inventory records where they lie (`InventoryResult`), the count is of those at or under this page's folder, or of those it lies under, and the warning is absent when there are none. Otherwise the count is the inventory's, of all it lists and not of this page or path alone, and is the one `PathUsage.unread_entries` gives, not exact where that says so; any of them may lie under this path. With the warning the page's `listing.coverage` is `truncated`. `unknown_lengths`: the listing records no length for some files; `count` is the entries of this page, and of no other, whose `entry` or `subtree` is set with a null `size_bytes`. Those entries are listed, with every other fact the listing records. `multi_name_limit`: `count` is the entries of this page, and of no other, whose `subtree` is null because the page held more distinct files with several names than a read remembers. Each such entry is still listed, with every other fact. `not_sized`: `count` is the key prefixes of this page, and of no other, whose `subtree` is null because summing them from the inventory would read too much for one page (*How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Each is listed, with every other fact; `getUsage` at its `path` gives its totals. A name that is not UTF-8 is no warning: its entry is listed, with `raw_key`. A client must accept a code it does not know.
 //
 // Example: {"code":"unread_entries","count":3}
 type EntryWarning struct {
@@ -2345,7 +2357,7 @@ type ErrorBody struct {
 	// | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
 	// | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 	// | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
-	// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it) |
+	// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
 	// | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
 	// | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 	// | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
@@ -2362,13 +2374,15 @@ type ErrorBody struct {
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+	// | `USAGE_FILE_LIMIT` | 422 | A `getUsage` read of the listing, from the inventory or live, would hold more folders at once than a request holds (*How much a read holds* in spec/api/getUsage.md) | `storage_id`, `path`; `limit_folders`: 300000, 40000 on a read-only server; `reason`: `many_folders`; a client must accept another `reason` |
+	// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
@@ -2407,7 +2421,7 @@ type ErrorBody struct {
 // | `STORAGE_NOT_FOUND` | 404 | No Filesystem or Bucket has this ID or slug | `storage` |
 // | `MACHINE_NOT_FOUND` | 404 | No machine has this ID or slug | `machine` |
 // | `CLOUD_ACCOUNT_NOT_FOUND` | 404 | No cloud account has this ID or slug | `cloud_account` |
-// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it) |
+// | `PATH_NOT_REGISTERED` | 404 | Nothing is registered at the path | `storage_id`, `path`, `nearest_registered_path` (null when none is above it); `folder_path`, the key prefix a read would answer for, where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash (*A Bucket path without its final slash* in spec/api/wire-rules.md) |
 // | `INVENTORY_NOT_FOUND` | 404 | No inventory has this ID | `inventory` |
 // | `PATH_HAS_METADATA` | 409 | Unregistering without `force` a path that has a description, tags or attributes | `storage_id`, `path`, `description` (boolean), `tag_keys`, `attribute_keys` |
 // | `PATH_ALREADY_REGISTERED` | 409 | Relinking to a path that is registered, or that has a registered path under it | `storage_id`, `path` (the first registered path met, in path order), `to_path` |
@@ -2424,13 +2438,15 @@ type ErrorBody struct {
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+// | `USAGE_FILE_LIMIT` | 422 | A `getUsage` read of the listing, from the inventory or live, would hold more folders at once than a request holds (*How much a read holds* in spec/api/getUsage.md) | `storage_id`, `path`; `limit_folders`: 300000, 40000 on a read-only server; `reason`: `many_folders`; a client must accept another `reason` |
+// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
@@ -2808,7 +2824,7 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
-// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`.
+// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md).
 //
 // Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
@@ -3102,7 +3118,7 @@ type LayoutFields struct {
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
 
-	// Path The path summarized; empty for the root.
+	// Path The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
@@ -4077,7 +4093,7 @@ type PathLayouts struct {
 	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
 	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
 
-	// Path The path summarized; empty for the root.
+	// Path The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
 	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
@@ -4339,7 +4355,7 @@ type PathSummary struct {
 // PathSummaryBasis As `PathGroup.basis`.
 type PathSummaryBasis string
 
-// PathUsage A summary of one folder or key prefix, read from the
+// PathUsage A usage report of one folder or key prefix, read from the
 // inventory in use or live from a local Filesystem or Bucket.
 //
 // The full rules are in spec/api/schemas/PathUsage.md, beside this file.
@@ -4448,7 +4464,7 @@ type PathUsage struct {
 	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
-	// Path The folder or key prefix summarized; empty for the root.
+	// Path The folder or key prefix summarized, or the object; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
@@ -4608,7 +4624,7 @@ type PathUsageFields struct {
 	// PanelPath The path the panels summarize: the request's path, or the one folder or key prefix under it that holds every file under it, followed down while there is exactly one. It is where `inspection` and `hints` look from. In a machine's usage it is an absolute path of the machine, absent where its bytes are not valid UTF-8.
 	PanelPath *string `json:"panel_path,omitempty"`
 
-	// Path The folder or key prefix summarized; empty for the root.
+	// Path The folder or key prefix summarized, or the object; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	Path string `json:"path"`
 
 	// Pricing The prices every cost of this usage was worked out with. It is given once, here, and not on each cost, because a price line belongs to the Bucket and not to a set of its objects: every cost of one usage report has the same. Null for a Filesystem, and for a Bucket that has no price line (`StoragePricing`), where no cost of the usage has an amount.
@@ -6059,6 +6075,9 @@ type DirectionParam = Direction
 // Example: name
 type EntrySortParam = EntrySort
 
+// ExactParam defines model for ExactParam.
+type ExactParam = bool
+
 // ForceParam defines model for ForceParam.
 type ForceParam = bool
 
@@ -6486,6 +6505,9 @@ type ListEntriesParams struct {
 	// Path The path inside the storage. Absent or empty is the root.
 	Path *OptionalPathParam `form:"path,omitempty" json:"path,omitempty"`
 
+	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
+	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
+
 	// Source Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
 	Source *SourceParam `form:"source,omitempty" json:"source,omitempty"`
 
@@ -6511,6 +6533,9 @@ type GetLayoutsParams struct {
 	// Path The path inside the storage. Absent or empty is the root.
 	Path *OptionalPathParam `form:"path,omitempty" json:"path,omitempty"`
 
+	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
+	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
+
 	// Source Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
 	Source *SourceParam `form:"source,omitempty" json:"source,omitempty"`
 
@@ -6532,6 +6557,9 @@ type UnregisterPathParams struct {
 
 // GetPathParams defines parameters for GetPath.
 type GetPathParams struct {
+	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
+	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
+
 	// Path The path inside the storage. It must be given, and is empty for the root (`?path=`).
 	Path PathParam `form:"path" json:"path"`
 }
@@ -6585,6 +6613,9 @@ type ListPathsParams struct {
 type GetUsageParams struct {
 	// Path The path inside the storage. Absent or empty is the root.
 	Path *OptionalPathParam `form:"path,omitempty" json:"path,omitempty"`
+
+	// Exact Take a Bucket path without its final slash as given, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
+	Exact *ExactParam `form:"exact,omitempty" json:"exact,omitempty"`
 
 	// Source Where the listing is read from. Absent: the inventory in use, as `inventory` is. Either without an inventory in use fails with `INVENTORY_REQUIRED` and the reason `no_inventory`, and never reads the storage instead. `live` reads storage now and records nothing.
 	Source *SourceParam `form:"source,omitempty" json:"source,omitempty"`
@@ -7723,6 +7754,8 @@ type ClientInterface interface {
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
 	// Use `source=live` to read storage directly where live listing is allowed. A live Bucket read can bill the Bucket owner for LIST requests.
 	// Without an inventory in use, the default request fails. Live results return null for subtree totals. Neither source writes observations.
+	// A Bucket's level read from its inventory in name order reads one page and sums only the key prefixes that are cheap to sum; any other order of a level of more than 100,000,000 objects (5,000,000 on a read-only server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/listEntries.md, beside this file.
 	//
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
@@ -7812,6 +7845,10 @@ type ClientInterface interface {
 	// returns an error without layouts if an inventory read reaches the 30-second limit or
 	// exceeds one million distinct entries under the path.
 	//
+	// A Bucket path without its final slash names its key prefix where
+	// nothing is at the key and the prefix exists (*A Bucket path without
+	// its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/getLayouts.md, beside this file.
 	//
 	// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
@@ -7855,13 +7892,15 @@ type ClientInterface interface {
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
 	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
 	UnregisterPath(ctx context.Context, storage StorageParam, params *UnregisterPathParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPath Get a registered path
 	//
-	// Varve reads the path's registration from the record. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 	//
 	// Corresponds with GET /storage/{storage}/path (the `GetPath` operationId).
 	GetPath(ctx context.Context, storage StorageParam, params *GetPathParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -7870,6 +7909,7 @@ type ClientInterface interface {
 	//
 	// Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 	// A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+	// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/updatePath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
@@ -7881,6 +7921,7 @@ type ClientInterface interface {
 	//
 	// Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 	// A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+	// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/updatePath.md, beside this file.
 	//
 	// Takes a body of the `application/merge-patch+json` content type.
@@ -7902,6 +7943,11 @@ type ClientInterface interface {
 	// Register the path first unless the refresh can write a folder or key
 	// prefix into the managed inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
+	//
+	// The path is taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+	// path without its final slash* in spec/api/wire-rules.md).
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -7925,6 +7971,11 @@ type ClientInterface interface {
 	// prefix into the managed inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
+	// The path is taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+	// path without its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type.
@@ -7943,6 +7994,11 @@ type ClientInterface interface {
 	// the data in place. The new registrations have no observations and
 	// inherit tags from their new ancestors.
 	//
+	// Both paths are taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+	// without its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/relinkPath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
@@ -7960,6 +8016,11 @@ type ClientInterface interface {
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
 	// inherit tags from their new ancestors.
+	//
+	// Both paths are taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+	// without its final slash* in spec/api/wire-rules.md).
 	//
 	// The full rules are in spec/api/relinkPath.md, beside this file.
 	//
@@ -7981,6 +8042,7 @@ type ClientInterface interface {
 	// Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 	// A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 	// A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+	// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/registerPath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
@@ -7993,6 +8055,7 @@ type ClientInterface interface {
 	// Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 	// A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 	// A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+	// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/registerPath.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type.
@@ -8004,6 +8067,7 @@ type ClientInterface interface {
 	//
 	// Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 	// New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+	// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/applyPathBatch.md, beside this file.
 	//
 	// Takes any type of body and a specified content type.
@@ -8015,6 +8079,7 @@ type ClientInterface interface {
 	//
 	// Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 	// New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+	// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/applyPathBatch.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type.
@@ -8026,6 +8091,7 @@ type ClientInterface interface {
 	//
 	// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 	// Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/getUsage.md, beside this file.
 	//
 	// Corresponds with GET /storage/{storage}/usage (the `GetUsage` operationId).
@@ -8798,6 +8864,8 @@ func (c *Client) UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
 // Use `source=live` to read storage directly where live listing is allowed. A live Bucket read can bill the Bucket owner for LIST requests.
 // Without an inventory in use, the default request fails. Live results return null for subtree totals. Neither source writes observations.
+// A Bucket's level read from its inventory in name order reads one page and sums only the key prefixes that are cheap to sum; any other order of a level of more than 100,000,000 objects (5,000,000 on a read-only server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/listEntries.md, beside this file.
 //
 // Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
@@ -8937,6 +9005,10 @@ func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body
 // returns an error without layouts if an inventory read reaches the 30-second limit or
 // exceeds one million distinct entries under the path.
 //
+// A Bucket path without its final slash names its key prefix where
+// nothing is at the key and the prefix exists (*A Bucket path without
+// its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/getLayouts.md, beside this file.
 //
 // Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
@@ -9010,6 +9082,7 @@ func (c *Client) WriteStorageMarker(ctx context.Context, storage StorageParam, b
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
 // Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
 func (c *Client) UnregisterPath(ctx context.Context, storage StorageParam, params *UnregisterPathParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9026,7 +9099,8 @@ func (c *Client) UnregisterPath(ctx context.Context, storage StorageParam, param
 
 // GetPath Get a registered path
 //
-// Varve reads the path's registration from the record. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 //
 // Corresponds with GET /storage/{storage}/path (the `GetPath` operationId).
 func (c *Client) GetPath(ctx context.Context, storage StorageParam, params *GetPathParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9045,6 +9119,7 @@ func (c *Client) GetPath(ctx context.Context, storage StorageParam, params *GetP
 //
 // Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 // A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/updatePath.md, beside this file.
 //
 // Takes any type of body and a specified content type.
@@ -9066,6 +9141,7 @@ func (c *Client) UpdatePathWithBody(ctx context.Context, storage StorageParam, p
 //
 // Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 // A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/updatePath.md, beside this file.
 //
 // Takes a body of the `application/merge-patch+json` content type.
@@ -9097,6 +9173,11 @@ func (c *Client) UpdatePathWithApplicationMergePatchPlusJSONBody(ctx context.Con
 // Register the path first unless the refresh can write a folder or key
 // prefix into the managed inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
+//
+// The path is taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+// path without its final slash* in spec/api/wire-rules.md).
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
@@ -9130,6 +9211,11 @@ func (c *Client) RefreshPathWithBody(ctx context.Context, storage StorageParam, 
 // prefix into the managed inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
+// The path is taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+// path without its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
 // Takes a body of the `application/json` content type.
@@ -9158,6 +9244,11 @@ func (c *Client) RefreshPath(ctx context.Context, storage StorageParam, params *
 // the data in place. The new registrations have no observations and
 // inherit tags from their new ancestors.
 //
+// Both paths are taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+// without its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/relinkPath.md, beside this file.
 //
 // Takes any type of body and a specified content type.
@@ -9185,6 +9276,11 @@ func (c *Client) RelinkPathWithBody(ctx context.Context, storage StorageParam, p
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
 // inherit tags from their new ancestors.
+//
+// Both paths are taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+// without its final slash* in spec/api/wire-rules.md).
 //
 // The full rules are in spec/api/relinkPath.md, beside this file.
 //
@@ -9226,6 +9322,7 @@ func (c *Client) ListPaths(ctx context.Context, storage StorageParam, params *Li
 // Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 // A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 // A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/registerPath.md, beside this file.
 //
 // Takes any type of body and a specified content type.
@@ -9248,6 +9345,7 @@ func (c *Client) RegisterPathWithBody(ctx context.Context, storage StorageParam,
 // Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 // A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 // A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/registerPath.md, beside this file.
 //
 // Takes a body of the `application/json` content type.
@@ -9269,6 +9367,7 @@ func (c *Client) RegisterPath(ctx context.Context, storage StorageParam, body Re
 //
 // Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 // New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/applyPathBatch.md, beside this file.
 //
 // Takes any type of body and a specified content type.
@@ -9290,6 +9389,7 @@ func (c *Client) ApplyPathBatchWithBody(ctx context.Context, storage StoragePara
 //
 // Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 // New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/applyPathBatch.md, beside this file.
 //
 // Takes a body of the `application/json` content type.
@@ -9311,6 +9411,7 @@ func (c *Client) ApplyPathBatch(ctx context.Context, storage StorageParam, body 
 //
 // Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 // Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/getUsage.md, beside this file.
 //
 // Corresponds with GET /storage/{storage}/usage (the `GetUsage` operationId).
@@ -11318,6 +11419,18 @@ func NewListEntriesRequest(server string, storage StorageParam, params *ListEntr
 
 		}
 
+		if params.Exact != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exact", *params.Exact, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Source != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -11557,6 +11670,18 @@ func NewGetLayoutsRequest(server string, storage StorageParam, params *GetLayout
 
 		}
 
+		if params.Exact != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exact", *params.Exact, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.Source != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
@@ -11757,6 +11882,18 @@ func NewGetPathRequest(server string, storage StorageParam, params *GetPathParam
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Exact != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exact", *params.Exact, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
@@ -12267,6 +12404,18 @@ func NewGetUsageRequest(server string, storage StorageParam, params *GetUsagePar
 		if params.Path != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", *params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Exact != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exact", *params.Exact, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -13051,6 +13200,8 @@ type ClientWithResponsesInterface interface {
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
 	// Use `source=live` to read storage directly where live listing is allowed. A live Bucket read can bill the Bucket owner for LIST requests.
 	// Without an inventory in use, the default request fails. Live results return null for subtree totals. Neither source writes observations.
+	// A Bucket's level read from its inventory in name order reads one page and sums only the key prefixes that are cheap to sum; any other order of a level of more than 100,000,000 objects (5,000,000 on a read-only server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/listEntries.md, beside this file.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13142,6 +13293,10 @@ type ClientWithResponsesInterface interface {
 	// returns an error without layouts if an inventory read reaches the 30-second limit or
 	// exceeds one million distinct entries under the path.
 	//
+	// A Bucket path without its final slash names its key prefix where
+	// nothing is at the key and the prefix exists (*A Bucket path without
+	// its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/getLayouts.md, beside this file.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -13187,6 +13342,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
 	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13195,7 +13351,8 @@ type ClientWithResponsesInterface interface {
 
 	// GetPathWithResponse Get a registered path
 	//
-	// Varve reads the path's registration from the record. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13206,6 +13363,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 	// A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+	// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/updatePath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13217,6 +13375,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 	// A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+	// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/updatePath.md, beside this file.
 	//
 	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
@@ -13238,6 +13397,11 @@ type ClientWithResponsesInterface interface {
 	// Register the path first unless the refresh can write a folder or key
 	// prefix into the managed inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
+	//
+	// The path is taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+	// path without its final slash* in spec/api/wire-rules.md).
 	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
@@ -13261,6 +13425,11 @@ type ClientWithResponsesInterface interface {
 	// prefix into the managed inventory in use. Such a refresh saves what it
 	// could read, as a lower bound, unless `require_full` is given.
 	//
+	// The path is taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+	// path without its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/refreshPath.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -13279,6 +13448,11 @@ type ClientWithResponsesInterface interface {
 	// the data in place. The new registrations have no observations and
 	// inherit tags from their new ancestors.
 	//
+	// Both paths are taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+	// without its final slash* in spec/api/wire-rules.md).
+	//
 	// The full rules are in spec/api/relinkPath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13296,6 +13470,11 @@ type ClientWithResponsesInterface interface {
 	// Varve checks path metadata on locally readable Filesystems and leaves
 	// the data in place. The new registrations have no observations and
 	// inherit tags from their new ancestors.
+	//
+	// Both paths are taken exactly as given. Where a Bucket path without its
+	// final slash is not registered and a read would answer for its key
+	// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+	// without its final slash* in spec/api/wire-rules.md).
 	//
 	// The full rules are in spec/api/relinkPath.md, beside this file.
 	//
@@ -13319,6 +13498,7 @@ type ClientWithResponsesInterface interface {
 	// Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 	// A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 	// A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+	// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/registerPath.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13331,6 +13511,7 @@ type ClientWithResponsesInterface interface {
 	// Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 	// A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 	// A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+	// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/registerPath.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -13342,6 +13523,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 	// New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+	// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/applyPathBatch.md, beside this file.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13353,6 +13535,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 	// New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+	// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/applyPathBatch.md, beside this file.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -13364,6 +13547,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 	// Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
+	// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	// The full rules are in spec/api/getUsage.md, beside this file.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -16244,6 +16428,8 @@ func (c *ClientWithResponses) UpdateStorageWithApplicationMergePatchPlusJSONBody
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
 // Use `source=live` to read storage directly where live listing is allowed. A live Bucket read can bill the Bucket owner for LIST requests.
 // Without an inventory in use, the default request fails. Live results return null for subtree totals. Neither source writes observations.
+// A Bucket's level read from its inventory in name order reads one page and sums only the key prefixes that are cheap to sum; any other order of a level of more than 100,000,000 objects (5,000,000 on a read-only server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/listEntries.md, beside this file.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -16365,6 +16551,10 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 // returns an error without layouts if an inventory read reaches the 30-second limit or
 // exceeds one million distinct entries under the path.
 //
+// A Bucket path without its final slash names its key prefix where
+// nothing is at the key and the prefix exists (*A Bucket path without
+// its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/getLayouts.md, beside this file.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -16428,6 +16618,7 @@ func (c *ClientWithResponses) WriteStorageMarkerWithResponse(ctx context.Context
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
 // Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record.
+// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16442,7 +16633,8 @@ func (c *ClientWithResponses) UnregisterPathWithResponse(ctx context.Context, st
 
 // GetPathWithResponse Get a registered path
 //
-// Varve reads the path's registration from the record. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// Varve reads the path's registration from the record, and for a Bucket path without its final slash that is not registered, what the inventory in use has at it. If the path is unregistered, Varve returns `PATH_NOT_REGISTERED` and names its nearest registered ancestor, if any.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md). `updatePath` and `unregisterPath` take the path exactly as given.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16459,6 +16651,7 @@ func (c *ClientWithResponses) GetPathWithResponse(ctx context.Context, storage S
 //
 // Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 // A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/updatePath.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16476,6 +16669,7 @@ func (c *ClientWithResponses) UpdatePathWithBodyWithResponse(ctx context.Context
 //
 // Varve applies the JSON Merge Patch in one transaction. Setting a value on an unregistered path registers it, checks its metadata on a locally readable Filesystem and normally takes a first observation. A patch that only removes values from an unregistered path writes nothing and returns a null `registration`.
 // A live first observation can bill the Bucket owner. Set `refresh=false` to skip the observation.
+// The path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/updatePath.md, beside this file.
 //
 // Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
@@ -16503,6 +16697,11 @@ func (c *ClientWithResponses) UpdatePathWithApplicationMergePatchPlusJSONBodyWit
 // Register the path first unless the refresh can write a folder or key
 // prefix into the managed inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
+//
+// The path is taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+// path without its final slash* in spec/api/wire-rules.md).
 //
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
@@ -16532,6 +16731,11 @@ func (c *ClientWithResponses) RefreshPathWithBodyWithResponse(ctx context.Contex
 // prefix into the managed inventory in use. Such a refresh saves what it
 // could read, as a lower bound, unless `require_full` is given.
 //
+// The path is taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket
+// path without its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/refreshPath.md, beside this file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -16556,6 +16760,11 @@ func (c *ClientWithResponses) RefreshPathWithResponse(ctx context.Context, stora
 // the data in place. The new registrations have no observations and
 // inherit tags from their new ancestors.
 //
+// Both paths are taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+// without its final slash* in spec/api/wire-rules.md).
+//
 // The full rules are in spec/api/relinkPath.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16579,6 +16788,11 @@ func (c *ClientWithResponses) RelinkPathWithBodyWithResponse(ctx context.Context
 // Varve checks path metadata on locally readable Filesystems and leaves
 // the data in place. The new registrations have no observations and
 // inherit tags from their new ancestors.
+//
+// Both paths are taken exactly as given. Where a Bucket path without its
+// final slash is not registered and a read would answer for its key
+// prefix, the refusal names that prefix in `folder_path` (*A Bucket path
+// without its final slash* in spec/api/wire-rules.md).
 //
 // The full rules are in spec/api/relinkPath.md, beside this file.
 //
@@ -16614,6 +16828,7 @@ func (c *ClientWithResponses) ListPathsWithResponse(ctx context.Context, storage
 // Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 // A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 // A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/registerPath.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16632,6 +16847,7 @@ func (c *ClientWithResponses) RegisterPathWithBodyWithResponse(ctx context.Conte
 // Varve records the path and any description, tags or attributes you supply. On a locally readable Filesystem, it checks path metadata for symbolic links and spelling. The path can be absent.
 // A new registration normally gets a first observation from the inventory in use or, when available, a live read of up to five seconds. A live Bucket read can incur request charges for the Bucket owner.
 // A repeat returns 200 with `created: false` and applies the supplied metadata as a patch.
+// The path is taken exactly as given: a Bucket path without its final slash is the key, even where only its key prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/registerPath.md, beside this file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -16649,6 +16865,7 @@ func (c *ClientWithResponses) RegisterPathWithResponse(ctx context.Context, stor
 //
 // Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 // New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/applyPathBatch.md, beside this file.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16666,6 +16883,7 @@ func (c *ClientWithResponses) ApplyPathBatchWithBodyWithResponse(ctx context.Con
 //
 // Varve registers or updates the paths you name and leaves other registrations in place. Use `dry_run` to preview the batch or `atomic` to write all registrations in one transaction.
 // New paths can get a first observation from the inventory in use. Only items with `refresh: true` can trigger a live observation. A live Bucket read can incur charges for the Bucket owner.
+// Each item's path is taken exactly as given (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/applyPathBatch.md, beside this file.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -16683,6 +16901,7 @@ func (c *ClientWithResponses) ApplyPathBatchWithResponse(ctx context.Context, st
 //
 // Varve counts files and bytes and estimates monthly Bucket storage costs, even for unregistered paths. It reads the inventory in use by default. Use source live to read a local Filesystem or Bucket directly. Both sources use the same Bucket pricing rules and write nothing to the record. Reading a remote listing can incur charges for its host.
 // Incomplete inventories can yield lower bounds or unknown figures. A scoped import covers its prefix and descendants, gives partial figures for ancestors and cannot answer for unrelated paths. If the read exceeds the limit on files with several names, Varve returns an error without figures.
+// A Bucket path without its final slash names its key prefix where nothing is at the key and the prefix exists (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 // The full rules are in spec/api/getUsage.md, beside this file.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -19908,6 +20127,19 @@ func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "exact" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "exact", r.URL.Query(), &params.Exact, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exact"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exact", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "source" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -20093,6 +20325,19 @@ func (siw *ServerInterfaceWrapper) GetLayouts(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "exact" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "exact", r.URL.Query(), &params.Exact, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exact"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exact", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "source" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -20241,6 +20486,19 @@ func (siw *ServerInterfaceWrapper) GetPath(w http.ResponseWriter, r *http.Reques
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetPathParams
+
+	// ------------- Optional query parameter "exact" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "exact", r.URL.Query(), &params.Exact, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exact"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exact", Err: err})
+		}
+		return
+	}
 
 	// ------------- Required query parameter "path" -------------
 
@@ -20604,6 +20862,19 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "path"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "path", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "exact" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "exact", r.URL.Query(), &params.Exact, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "exact"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "exact", Err: err})
 		}
 		return
 	}

@@ -122,6 +122,7 @@ components:
     StorageParam: {$ref: components/parameters.yaml#/StorageParam}
     PathParam: {$ref: components/parameters.yaml#/PathParam}
     OptionalPathParam: {$ref: components/parameters.yaml#/OptionalPathParam}
+    ExactParam: {$ref: components/parameters.yaml#/ExactParam}
     UsageDepthParam: {$ref: components/parameters.yaml#/UsageDepthParam}
     UsageSortParam: {$ref: components/parameters.yaml#/UsageSortParam}
     UsageViewParam: {$ref: components/parameters.yaml#/UsageViewParam}

@@ -39,6 +39,20 @@ partial figures, and unrelated paths are refused with
 `INVENTORY_NOT_USABLE` and reason `outside_prefix`.
 [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use)
 
+## How much a read holds
+
+A read of the listing, of a Bucket or a Filesystem, from the inventory
+or live, holds the figures of at most 300,000 folders at once, 40,000
+on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)).
+It holds the child folders, and the folders under them that a `depth`
+above 1 or `view=largest` lists. A folder counts once for each of the
+read's workers that reads keys of it. A `depth` of 0 holds none, unless
+it asks for `view=largest`, `inspection`, `hints` or `panel_path`, which
+read the child folders. A read that would hold more stops, and the
+request is `USAGE_FILE_LIMIT` with reason `many_folders` and
+`limit_folders` that server's limit. A `depth` of 0 answers the totals,
+and `listEntries` lists the folders by name, a page at a time.
+
 ## Select the result
 
 The three parameters are apart: `depth` says how far down `children`

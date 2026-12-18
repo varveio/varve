@@ -21,7 +21,7 @@ import (
 
 // Keep the route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "source", "max_duration_seconds", "anonymous"}
+	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous"}
 }
 
 // layoutsLimit bounds the read of one summary, as UsageTimeout bounds a
@@ -63,7 +63,7 @@ func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsR
 
 	readCtx, cancel := context.WithTimeoutCause(ctx, layoutsLimit, errLayoutsLimit)
 	defer cancel()
-	report, entriesRead, err := ops.getLayouts(readCtx, request)
+	report, path, entriesRead, err := ops.getLayouts(readCtx, request)
 
 	ended := err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	switch {
@@ -75,9 +75,9 @@ func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsR
 		if errors.As(err, &stopped) {
 			entries = stopped.Entries
 		}
-		return nil, layoutsTimedOut(entries, err)
+		return nil, layoutsTimedOut(path, entries, err)
 	case err != nil:
-		return nil, domainError(err, request.Storage)
+		return nil, domainError(layoutsRowLimitAt(err, path), request.Storage)
 	}
 	return apiv1.GetLayouts200JSONResponse(report), nil
 }
@@ -96,7 +96,7 @@ func (ops *operations) getLiveLayouts(ctx context.Context, request apiv1.GetLayo
 	}
 	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
-		return nil, domainErrorWithContext(ctx, err, request.Storage)
+		return nil, domainErrorWithContext(ctx, layoutsRowLimitAt(err, path), request.Storage)
 	}
 
 	report := liveLayoutReport(summary, facts, path)
@@ -130,22 +130,33 @@ func (response liveLayoutsResponse) VisitGetLayoutsResponse(w http.ResponseWrite
 	return apiv1.GetLayouts200JSONResponse(response.PathLayouts).VisitGetLayoutsResponse(w)
 }
 
-// getLayouts resolves the storage and reads its summary under ctx.
-func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.PathLayouts, int64, error) {
+// getLayouts resolves the storage and reads its summary under ctx. It
+// returns the path it read, the path as given until a read decides it.
+func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.PathLayouts, string, int64, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
-		return apiv1.PathLayouts{}, 0, err
+		return apiv1.PathLayouts{}, "", 0, err
 	}
 	path := ""
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, record, err := ops.backend.Service.PathLayouts(ctx, id, path)
+	// A path without its final slash is decided first (readResolved).
+	var summary pathsummary.Summary
+	var record storage.InventoryRecord
+	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, func(resolved string) (*extid.Payload, error) {
+		path = resolved
+		var err error
+		if summary, record, err = ops.backend.Service.PathLayouts(ctx, id, path); err != nil {
+			return nil, err
+		}
+		return &record.ID, nil
+	})
 	if err != nil {
-		return apiv1.PathLayouts{}, 0, err
+		return apiv1.PathLayouts{}, path, 0, err
 	}
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
-		return apiv1.PathLayouts{}, summary.EntriesRead, unanswerable("observed_at")
+		return apiv1.PathLayouts{}, path, summary.EntriesRead, unanswerable("observed_at")
 	}
 
 	report := layoutReport(summary)
@@ -155,19 +166,34 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	report.ObservedAt = timestamp(record.Result.ListingFinishedAt)
 	report.Coverage = apiv1.Coverage(record.Result.Coverage)
 	report.UnreadEntriesOnly = record.Result.UnreadEntriesOnly
-	return report, summary.EntriesRead, nil
+	return report, path, summary.EntriesRead, nil
 }
 
-// layoutsTimedOut is the refusal of a summary whose read ran out of
-// layoutsLimit, with the distinct entries it had read.
-func layoutsTimedOut(entries int64, cause error) error {
+// layoutsTimedOut is the refusal of a summary of path whose read ran out
+// of layoutsLimit, with the distinct entries it had read.
+func layoutsTimedOut(path string, entries int64, cause error) error {
 	seconds := int64(layoutsLimit / time.Second)
 	message := fmt.Sprintf("the summary did not finish in %d seconds; it had read %d entries", seconds, entries)
 
 	return apierr.Wrap(apierr.CodeLayoutsTimeLimit, message, map[string]any{
+		"path":          path,
 		"entries_read":  entries,
 		"limit_seconds": seconds,
 	}, cause)
+}
+
+// layoutsRowLimitAt is err, naming path in its details where it is
+// LAYOUTS_ROW_LIMIT: a client sees which path was read, as a Bucket path
+// given without its final slash may be read with it.
+func layoutsRowLimitAt(err error, path string) error {
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit {
+		return err
+	}
+	details := refusal.Details()
+	details["path"] = path
+
+	return apierr.Wrap(refusal.Code(), refusal.Message(), details, refusal.Unwrap())
 }
 
 // layoutReport keeps the engine's row order, which is the order a client shows.

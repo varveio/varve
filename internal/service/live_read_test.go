@@ -134,6 +134,23 @@ func (lister walkedLister) Walk(ctx context.Context, request listing.WalkRequest
 	return lister.walk.Walk(ctx, request, emit)
 }
 
+// heldLister is a lister whose walk hands on its whole listing, even
+// when the walk's budget has already ended, and then holds until the
+// budget ends. A real walk can deliver a batch as its budget ends.
+type heldLister struct {
+	swathsource.Lister
+	walk testwalk.Listing
+}
+
+func (lister heldLister) Walk(ctx context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+	summary, err := lister.walk.Walk(context.WithoutCancel(ctx), request, emit)
+	if err != nil {
+		return summary, err
+	}
+	<-ctx.Done()
+	return summary, ctx.Err()
+}
+
 // TestLiveUsageBudgetKeepsDeliveredRows holds a walk after a known row
 // until its own budget ends. The parent is still live to fold that row.
 func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
@@ -144,7 +161,7 @@ func TestLiveUsageBudgetKeepsDeliveredRows(t *testing.T) {
 		Key: []byte("sample"), Kind: listing.KindFile,
 		Size: new(int64(3)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1)),
 	}
-	lister := walkedLister{walk: testwalk.Listing{Entries: []listing.Entry{sample}, StopAfter: 1}}
+	lister := heldLister{walk: testwalk.Listing{Entries: []listing.Entry{sample}}}
 	walk := &liveUsageWalk{Lister: lister, budget: time.Millisecond, facts: &facts}
 	run := usage.Run{Objects: usage.WalkedLiveFilesystem(walk, new(uint64(1)))}
 	result, err := usage.Compute(ctx, run, usage.Request{Components: true, FilesystemMeasures: true})

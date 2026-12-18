@@ -15,9 +15,19 @@ get:
     Without an inventory in use, the default request fails. Live results
     return null for subtree totals. Neither source writes observations.
 
+    A Bucket's level read from its inventory in name order reads one page
+    and sums only the key prefixes that are cheap to sum; any other order
+    of a level of more than 100,000,000 objects (5,000,000 on a read-only
+    server) or 1,000,000 entries is `SORT_ROW_LIMIT`.
+
+    A Bucket path without its final slash names its key prefix where
+    nothing is at the key and the prefix exists (*A Bucket path without
+    its final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/listEntries.md, beside this file.
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/ExactParam'
     - $ref: '../components/parameters.yaml#/SourceParam'
     - $ref: '../components/parameters.yaml#/EntrySortParam'
     - $ref: '../components/parameters.yaml#/DirectionParam'

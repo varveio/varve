@@ -23,6 +23,9 @@ import (
 // Service owns validation and ordering for sparse storage metadata operations.
 type Service struct {
 	publicCursorKey [32]byte
+	// entryCursorKey authenticates the cursors of every other listing of
+	// entries (EntriesRequest.cursorKey).
+	entryCursorKey [32]byte
 
 	usages       StorageUsageSource
 	repository   Repository
@@ -83,10 +86,12 @@ func New(repository Repository, machine Machine, readers Readers, now func() tim
 		hostname = os.Hostname
 	}
 
-	var publicCursorKey [32]byte
+	var publicCursorKey, entryCursorKey [32]byte
 	rand.Read(publicCursorKey[:])
+	rand.Read(entryCursorKey[:])
 	return &Service{
 		publicCursorKey: publicCursorKey,
+		entryCursorKey:  entryCursorKey,
 
 		usages:       readers.Usages,
 		repository:   repository,

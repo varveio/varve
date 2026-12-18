@@ -125,7 +125,7 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResu
 				(reported.Code() == apierr.CodeInventoryNotUsable && reported.Details()["reason"] == "multi_name_limit")) {
 				return err
 			}
-			return inventoryNotUsable(id, *selection.Handle.InventoryID)
+			return inventoryUnreadable(id, *selection.Handle.InventoryID, err)
 		}
 		if cost != nil {
 			if err := cost.priceGroupOwn(own); err != nil {

@@ -46,7 +46,7 @@ func TestFilesystemInventoryReadRefusesInvalidParquet(t *testing.T) {
 
 	source := newListingSource(staticHandleReader{handle: handle})
 	t.Cleanup(func() { _ = source.Close() })
-	_, err = source.readInventory(ctx, binding, id, handle, 0, func(_ context.Context, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice) (bool, error) {
+	_, err = source.readInventory(ctx, binding, id, handle, 0, func(_ context.Context, limited context.Context, inventory swathsource.Inventory, _ reader.Metadata, _ rootDevice, _ prefixRows) (bool, error) {
 		_, err := inventory.Page(limited, listing.PageRequest{Limit: 1})
 		return false, err
 	})

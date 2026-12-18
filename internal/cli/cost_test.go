@@ -5,6 +5,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -310,20 +311,35 @@ func TestTieringNoteUnreadEntries(t *testing.T) {
 	}
 }
 
-// TestDuOnAServerWithoutTheLargestView asks du of a server that refuses the
-// largest view, as a read-only server does: du keeps the server's words
-// and gives the command that reads the folders by depth.
+// TestDuOnAServerWithoutTheLargestView asks du on a terminal of a server
+// that refuses the largest view, as a read-only server does: du asks
+// again for the folders, depth 1 with no view, prints them and says why.
 func TestDuOnAServerWithoutTheLargestView(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
-		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusBadRequest, "INVALID_REQUEST", `{"field":"view"}`)},
+	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+	usage := `{"storage_id":"` + id + `","path":"","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","kind":"prefix","coverage":"full",` +
+		`"subtree":{"file_count":9,"size_bytes":90},"direct":{"file_count":0,"size_bytes":0},"unregistered":{"file_count":9,"size_bytes":90},"registered":[],"classes":[],"folder_markers":0,"unread_entries":0,` +
+		`"children":[{"path":"a/","display_name":"a/","kind":"prefix","subtree":{"file_count":6,"size_bytes":60},"children":[]},{"path":"b/","display_name":"b/","kind":"prefix","subtree":{"file_count":3,"size_bytes":30},"children":[]}]}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":          {ok(bucket)},
+		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusBadRequest, "INVALID_REQUEST", `{"field":"view"}`), ok(usage)},
+		"POST /api/v1/paths/query":             {ok(`{"items":[]}`)},
 	})
+	previous := readScreen
+	readScreen = func(io.Writer, io.Writer) screen { return screen{width: 100, height: 40, outTerminal: true} }
+	t.Cleanup(func() { readScreen = previous })
 
 	got := runAgainst(t, server, "du", "archive:")
-	want := "error: the server's own words\n" +
-		"  to see its folders by size: varve du archive: --depth 1\n"
-	if got.exit != 1 || got.stderr != want {
-		t.Fatalf("du: %+v\nwant stderr %q", got, want)
+	if got.exit != 0 || !strings.Contains(got.stdout, "a/") || !strings.Contains(got.stderr, "note: this server does not give the largest items under archive:; these are its folders\n") {
+		t.Fatalf("du: %+v", got)
+	}
+	var queries []string
+	for _, sent := range stand.sent {
+		if strings.HasSuffix(sent.route, "/usage") {
+			queries = append(queries, sent.query)
+		}
+	}
+	if len(queries) != 2 || !strings.Contains(queries[0], "view=largest") || strings.Contains(queries[1], "view=") || !strings.Contains(queries[1], "depth=1") {
+		t.Errorf("du asked %q, want the largest view and then depth 1 with no view", queries)
 	}
 }

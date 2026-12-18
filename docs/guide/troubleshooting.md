@@ -182,7 +182,7 @@ and the [storage add reference](../reference/cli/storage-add.md).
 > `no such path in this inventory: archive:runs`
 
 Without its final slash, `varve du archive:runs` looks up the object key `runs`.
-When the inventory has no such key, Varve reads the prefix `runs/` instead, and reports this error only if the prefix is not in the inventory either.
+When nothing is at that key, Varve reads the prefix `runs/` instead, and reports this error only if the prefix is neither registered nor in the inventory.
 Check the spelling with `varve ls archive:`.
 
 If an object with the exact key exists, a `HeadObject` 403 due to missing `s3:GetObject` produces the same error.

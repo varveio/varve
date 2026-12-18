@@ -254,6 +254,7 @@ var useErrorSlot = inventoryErrorSlot{
 		"volume_changed":                   inventoryUseFailureMessage,
 		storage.UseRefusedNotOneFilesystem: inventoryUseFailureMessage,
 		storage.UseRefusedSettledByList:    inventoryUseFailureMessage,
+		storage.UseRefusedIndexLimit:       inventoryUseFailureMessage,
 	},
 	ids: true,
 }

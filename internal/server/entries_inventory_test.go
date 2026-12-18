@@ -39,7 +39,7 @@ func (record inventoryInUse) GetInventoryHandle(ctx context.Context, id extid.St
 // memoryPrefixes is a Bucket inventory's listing of one level, held in
 // memory, served in pages of two. Like the inventory's reader it says it
 // observed the level at the inventory's publication. It refuses a read
-// given a deadline, which only a live read may have.
+// given a live budget (liveBudget).
 type memoryPrefixes struct {
 	children []storage.BucketChild
 	at       time.Time
@@ -49,7 +49,7 @@ func (listing memoryPrefixes) ListBucketChildren(ctx context.Context, _ storage.
 	if request.Live {
 		return storage.BucketChildrenResult{}, errors.New("not read live")
 	}
-	if _, bounded := ctx.Deadline(); bounded {
+	if liveBudget(ctx) {
 		return storage.BucketChildrenResult{}, errors.New("an inventory's read was given the live budget")
 	}
 	start := 0
@@ -71,8 +71,9 @@ func (listing memoryPrefixes) ListBucketChildren(ctx context.Context, _ storage.
 // key that is an object and a prefix as one entry (the reader's navigable
 // object row), a key that is not UTF-8, and the inventory named in the
 // listing with the end of its listing, not its publication. The live budget
-// does not bound the read. A cursor is good only while that inventory is
-// in use.
+// does not bound the read. A page in name order reads that page alone, so
+// the first page of two has no total. A cursor is good only while that
+// inventory is in use.
 func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -98,7 +99,7 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := response.JSON200
-	if page == nil || !slices.Equal(entryNames(page), []string{"2026/", "drafts/"}) || page.Total == nil || *page.Total != 4 || page.NextCursor == nil {
+	if page == nil || !slices.Equal(entryNames(page), []string{"2026/", "drafts/"}) || page.Total != nil || page.NextCursor == nil {
 		t.Fatalf("first page = %s", response.Body)
 	}
 	if page.Listing.Source != apiv1.SourceInventory || page.Listing.InventoryID == nil || *page.Listing.InventoryID != (extid.ID{Type: extid.Inventory, Payload: inventory}).String() {
@@ -135,8 +136,8 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 // memoryFolders is a Filesystem inventory's listing, held in memory by
 // folder, read in one page. Like the inventory's reader it says it observed
 // the folder at the inventory's publication, and it counts the entries the
-// whole listing could not read. It refuses a read given a deadline, which
-// only a live read may have.
+// whole listing could not read. It refuses a read given a live budget
+// (liveBudget).
 type memoryFolders struct {
 	folders map[string][]storage.FilesystemEntry
 	unread  int64
@@ -147,7 +148,7 @@ func (memoryFolders) ListBucketChildren(context.Context, storage.BucketRecord, s
 }
 
 func (listing memoryFolders) ListFilesystemInventoryChildren(ctx context.Context, _ storage.FilesystemRecord, handle storage.InventoryHandleRecord, request storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {
-	if _, bounded := ctx.Deadline(); bounded {
+	if liveBudget(ctx) {
 		return storage.FilesystemContentsResult{}, errors.New("an inventory's read was given the live budget")
 	}
 	entries, ok := listing.folders[request.Scope]
@@ -279,4 +280,12 @@ func TestListEntriesCarryAnUnwritableTimeAsUnknown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// liveBudget reports whether ctx ends as soon as the tests' live budget,
+// a few seconds, would end it: the time limit a read-only server sets every
+// read of an inventory (InventoryReadLimit) is longer.
+func liveBudget(ctx context.Context) bool {
+	deadline, bounded := ctx.Deadline()
+	return bounded && time.Until(deadline) < time.Minute
 }

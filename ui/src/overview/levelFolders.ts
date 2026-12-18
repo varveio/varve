@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { type Entry, listEntries } from "../api/v1/contents";
+import { APIFailure } from "../api/v1/request";
 import { usageKeys } from "../api/v1/usage";
 import { savedSizeBound } from "../paths/metrics";
 
@@ -58,7 +59,17 @@ async function readLevelFolders(storageID: string, inventoryID: string, path: st
   const entries: Folder[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < pages; page++) {
-    const answer = await listEntries(storageID, { path: path || undefined, source: "inventory", sort: "kind", direction: "desc", limit: FOLDER_PAGE, cursor }, signal);
+    let answer;
+    try {
+      answer = await listEntries(storageID, { path: path || undefined, source: "inventory", sort: "kind", direction: "desc", limit: FOLDER_PAGE, cursor }, signal);
+    } catch (error) {
+      // A Bucket level of more than 1,000,000 objects refuses an order by kind before it reads
+      // anything (SORT_ROW_LIMIT), so its Overview reads no level: its folders are not known here
+      // and the Overview shows none. Showing them wants each folder's figures stored, which this
+      // branch does not have; Files lists such a level by name a page at a time.
+      if (error instanceof APIFailure && error.code === "SORT_ROW_LIMIT") return { entries, complete: false };
+      throw error;
+    }
     if (answer.listing.inventory_id !== inventoryID) throw new Error("the inventory in use changed");
 
     const folders = answer.items.filter((entry) => !FILE_KINDS.has(entry.kind));

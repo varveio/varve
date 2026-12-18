@@ -75,11 +75,14 @@ func (a *app) newSummary() *cobra.Command {
 				params.Anonymous = new(true)
 			}
 			response, err := s.readLayouts(readCtx, at, params)
-			if source == nil && isCode(err, apierr.CodeInvalidPath) {
-				if folder, held, _ := s.heldFolder(readCtx, at, false); held {
-					at, params.Path, word, target.word = s.useFolder(folder), &folder.path, word+"/", target.word+"/"
-					response, err = s.readLayouts(readCtx, at, params)
-				}
+			typedPath := at.path
+			if err != nil {
+				at, word = s.refusedFor(at, word, err)
+			} else if response.JSON200 != nil {
+				at, word = s.answeredFor(at, word, response.JSON200.Path)
+			}
+			if at.path != typedPath {
+				target.word += "/"
 			}
 			readDuration := done()
 			if source != nil && !live.anonymous && (err == nil || liveReadFailed(err)) {
@@ -152,8 +155,8 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}
 
 	return failureText{sentence: sentence, steps: []step{
-		{"to see its folders by size", commandLine(programName+" du", typed, "--depth", "1")},
-		{"to summarize one folder of it", commandLine(programName+" summary", summaryFolderWord(word, prefix, "FOLDER", filesystem))},
+		{"to see its folders by size", targetLine(programName+" du", typed, "--depth", "1")},
+		{"to summarize one folder of it", targetLine(programName+" summary", summaryFolderWord(word, prefix, "FOLDER", filesystem))},
 	}}
 }
 

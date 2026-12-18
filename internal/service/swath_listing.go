@@ -44,6 +44,11 @@ type swathListing struct {
 	published time.Time
 	manifest  string
 
+	// partsIndexMemory is the key indexes an import's checks of a remote
+	// listing's parts may keep together (checkRemoteParts); zero is
+	// importIndexCeiling.
+	partsIndexMemory int64
+
 	// parsed guards metadata, the dataset's metadata as Metadata first
 	// read it.
 	parsed   sync.Once
@@ -126,10 +131,15 @@ func checkSwathListing(ctx context.Context, location string, snapshot []byte, so
 // (checkOpenedParts). A remote dataset keeps the bytes it reads in cache,
 // which may be nil.
 func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
+	return reopenSwathListingWith(ctx, handle, source, cache, recordedReads())
+}
+
+// reopenSwathListingWith is reopenSwathListing read as reads says.
+func reopenSwathListingWith(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
 	if err := checkHandleShape(handle); err != nil {
 		return nil, err
 	}
-	listing, err := openRecordedDataset(ctx, handle, cache)
+	listing, err := openRecordedDatasetWith(ctx, handle, cache, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -168,12 +178,15 @@ func checkOpenedParts(ctx context.Context, listing *swathListing, handle storage
 }
 
 // pinnedParts reports whether handle names a remote dataset. Its admission
-// checked every part and recorded each one's size and stored version
+// checked every part, an import by its footer, columns and key bounds
+// (checkRemoteParts), and recorded each one's size and stored version
 // (swathListing.snapshot), and its source, restored from those pins, opens
 // no other file and refuses one whose stored version changed
 // (objfile.ErrObjectChanged) at the read that touches it. The bytes a
-// reopening would check are therefore the ones admission checked. A local
-// directory has no pins, so its parts are checked at each opening.
+// reopening would check are therefore the ones admission checked; the
+// other keys and values of a part are checked by the read that decodes
+// them. A local directory has no pins, so its parts are checked at each
+// opening.
 func pinnedParts(handle storage.InventoryHandleRecord) bool {
 	return remoteLocation(handle.Location) && len(handle.Snapshot) != 0
 }
@@ -193,27 +206,50 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 	return handle.Managed && !remoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
+// recordedLimits are the reader's limits on a recorded dataset, opened
+// again to be read (openDataset, openFolderVersion): its defaults. Tests
+// can substitute them.
+var recordedLimits = seekparquet.Limits{}
+
+// datasetReads say how a recorded dataset opened again is read: with the
+// reader's limits.
+type datasetReads struct {
+	limits seekparquet.Limits
+}
+
+// recordedReads are the datasetReads of any server: recordedLimits.
+func recordedReads() datasetReads {
+	return datasetReads{limits: recordedLimits}
+}
+
 // openDataset opens the dataset at location, reading only its manifest: a
 // local directory through the folder an import opens (openImportFolder),
 // which refuses a link anywhere in location, or a remote dataset through a
 // source that pins each file it opens, restored from snapshot when one is
-// given, and keeps the bytes it reads in cache, which may be nil.
+// given, and keeps the bytes it reads in cache, which may be nil. It reads
+// with recordedLimits.
 func openDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathListing, error) {
-	if !remoteLocation(location) {
-		return openLocalDataset(ctx, location)
-	}
-
-	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName})
+	return openDatasetWith(ctx, location, snapshot, cache, recordedReads())
 }
 
-// openLocalDataset opens the dataset in the folder at location, which the
-// listing closes after its dataset; an error closes the folder.
-func openLocalDataset(ctx context.Context, location string) (*swathListing, error) {
+// openDatasetWith is openDataset read as reads says.
+func openDatasetWith(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
+	if !remoteLocation(location) {
+		return openLocalDataset(ctx, location, reads.limits)
+	}
+
+	return openRemoteDataset(ctx, location, snapshot, cache, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: reads.limits})
+}
+
+// openLocalDataset opens the dataset in the folder at location with the
+// reader's limits, which the listing closes after its dataset; an error
+// closes the folder.
+func openLocalDataset(ctx context.Context, location string, limits seekparquet.Limits) (*swathListing, error) {
 	folder, err := openImportFolder(ctx, location)
 	if err != nil {
 		return nil, missingDataset(err)
 	}
-	dataset, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName})
+	dataset, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: limits})
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			err = fmt.Errorf("%w: %w", errManifestPermission, err)

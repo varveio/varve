@@ -88,6 +88,10 @@ func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, err
 // copy what they keep.
 func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
 	issues, _ := batch.(interface{ folderIssue(int) FolderIssue })
+	if counts.markers != nil {
+		counts.markers.start()
+		defer counts.markers.end()
+	}
 	for index := range batch.Len() {
 		key := batch.Key(index)
 		if bytes.IndexByte(key, 0) >= 0 {
@@ -112,6 +116,9 @@ func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
 		}
 
 		counts.add(item)
+	}
+	if counts.children.over || counts.next.over || counts.deeper.over {
+		return ErrFolderLimit
 	}
 
 	return nil

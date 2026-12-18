@@ -878,3 +878,100 @@ func TestLsFolderMarkers(t *testing.T) {
 		t.Errorf("marker alone: exit %d, stdout %q, stderr %q", alone.exit, alone.stdout, alone.stderr)
 	}
 }
+
+// TestLsSortRowLimit prints SORT_ROW_LIMIT with the limit, what it limits
+// and the listing by name, and prints nothing on standard output.
+func TestLsSortRowLimit(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {refusal(http.StatusUnprocessableEntity, "SORT_ROW_LIMIT", `{"field": "sort", "limit_rows": 1000000}`)},
+	})
+	tooLarge := refusal(http.StatusUnprocessableEntity, "SORT_ROW_LIMIT", `{"field": "sort", "limit_rows": 100000000, "reason": "objects"}`)
+	objects, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {tooLarge},
+	})
+	entries, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {refusal(http.StatusUnprocessableEntity, "SORT_ROW_LIMIT", `{"field": "sort", "limit_rows": 1000000, "reason": "entries"}`)},
+	})
+
+	// A level too large to size, and one of too many entries, are offered
+	// the listing by name.
+	runAgainst(t, objects, "ls", "archive:lake/", "--sort", "files").check(t, commandRun{
+		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
+			"  to list it by name: varve ls archive:lake/\n",
+		exit: 1,
+	})
+	runAgainst(t, entries, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
+		stderr: "error: archive:lake/ has more than 1,000,000 entries, too many to sort by anything but name\n" +
+			"  to list it by name: varve ls archive:lake/\n",
+		exit: 1,
+	})
+
+	runAgainst(t, server, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
+		stderr: "error: archive:lake/ holds more than 1,000,000 objects, too many to sort by anything but name\n" +
+			"  to list it by name: varve ls archive:lake/\n",
+		exit: 1,
+	})
+	// A target that begins with a dash is printed as typed, after "--".
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VARVE_PATH_MAP", filepath.Join(working, "-lake")+"=archive:lake/")
+	runAgainst(t, server, "ls", "--sort", "size", "--", "-lake/").check(t, commandRun{
+		stderr: "error: -lake/ holds more than 1,000,000 objects, too many to sort by anything but name\n" +
+			"  to list it by name: varve ls -- -lake/\n",
+		exit: 1,
+	})
+}
+
+// TestLsNotSizedNote prints the page's not_sized warning as a note with
+// the du of the first prefix not sized, in table and wide alone.
+func TestLsNotSizedNote(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	const answer = `{"items":[` +
+		`{"path":"lake/a/","display_name":"a/","kind":"prefix","subtree":{"file_count":1,"size_bytes":5,"allocated_bytes":null,"unsized_files":0,"unmeasured_entries":0,"last_modified_at":null}},` +
+		`{"path":"lake/big/","display_name":"big/","kind":"prefix","subtree":null},` +
+		`{"path":"lake/huge/","display_name":"huge/","kind":"prefix","subtree":null}],` +
+		`"next_cursor":null,"total":3,"listing":{"source":"inventory","inventory_id":"inv_d6jf8q0fctc5g3p2m7k0","coverage":"full","observed_at":"2026-11-27T17:17:00Z"},"warnings":[{"code":"not_sized","count":2}]}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {ok(answer)},
+		"POST /api/v1/paths/query":                            {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+	})
+
+	const note = "note: 2 key prefixes here are not sized: too large to sum for a listing\n  to size one: varve du archive:lake/big/\n"
+	for _, format := range []string{"table", "wide", "json", "tsv"} {
+		t.Run(format, func(t *testing.T) {
+			run := runAgainst(t, server, "ls", "archive:lake/", "-o", format)
+			if run.exit != 0 || strings.Contains(run.stderr, note) != (format == "table" || format == "wide") || strings.Contains(run.stderr, "not_sized") {
+				t.Fatalf("exit %d, stderr %q, stdout %q", run.exit, run.stderr, run.stdout)
+			}
+		})
+	}
+}
+
+// TestLsAllCountsTheLevelOfAnInventory gives a walk of every page of an
+// inventory's level, whose pages in name order have no total, the count
+// of the entries it joined.
+func TestLsAllCountsTheLevelOfAnInventory(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	page := func(name, next string) string {
+		return `{"items":[{"path":"lake/` + name + `","display_name":"` + name + `","kind":"object","entry":{"size_bytes":1,"allocated_bytes":null,"last_modified_at":null},"subtree":null}],` +
+			`"next_cursor":` + next + `,"total":null,"listing":{"source":"inventory","inventory_id":"inv_d6jf8q0fctc5g3p2m7k0","coverage":"full","observed_at":"2026-11-27T17:17:00Z"},"warnings":[]}`
+	}
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {ok(page("a", `"next"`)), ok(page("b", "null"))},
+		"POST /api/v1/paths/query":                            {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+	})
+
+	run := runAgainst(t, server, "ls", "archive:lake/", "--all", "-o", "json")
+	var joined apiv1.EntryPage
+	if run.exit != 0 || json.Unmarshal([]byte(run.stdout), &joined) != nil || joined.Total == nil || *joined.Total != 2 || len(joined.Items) != 2 {
+		t.Fatalf("exit %d, stdout %s, stderr %s, want both entries and a total of 2", run.exit, run.stdout, run.stderr)
+	}
+}

@@ -31,17 +31,15 @@ If a new tab refuses the launch URL, see [Troubleshooting the browser session](.
 With `--insecure-no-auth`, anyone who can reach the browser port can
 read and edit the record. See the [ui reference](../reference/cli/ui.md).
 
-The browser server sends its answers gzipped to a browser that accepts
-gzip. No flag turns this on or off. The answer that carries the session
-token is never compressed. A proxy or load balancer in front that
-compresses passes a gzipped answer through as it is.
+The browser server gzips its answers for a browser that accepts gzip,
+but never the one that carries the session token. No flag changes this,
+and a compressing proxy in front passes them through as they are.
 
 ### Behind a proxy
 
 The browser listener binds a loopback address by default, and a proxy
 on the same machine can forward to it. Name the public host with
-`--allowed-host`. Varve checks the `Host` and `Origin` of each request
-and never reads forwarded headers.
+`--allowed-host`. Varve checks the `Host` and `Origin` of each request.
 
 With `--base-path /PREFIX`, Varve answers only under that path. The
 page, its files and its API calls all carry the prefix, so the proxy
@@ -60,11 +58,6 @@ probe without a session.
 browser then sorts what it offers by one rule: does the control edit
 what the record says about a path or a machine?
 
-A read-only server keeps its answers to reads in memory and answers a
-repeated read from them. It keeps at most 64 MiB of answers, counted by
-their length, which bounds the answers and not the server's memory. It
-forgets them all when another process changes the record.
-
 - **Edits of the record:** a description, tags and attributes,
   registering a path, a storage's saved views and featured tag keys.
   The browser hides these, unless the site file shows them.
@@ -73,16 +66,25 @@ forgets them all when another process changes the record.
   machine's mounts and Overview, cloud accounts, and where the server
   keeps its files. The browser never shows these on such a server.
 
+It reads no inventory kept in an object store, so a visitor costs a
+Bucket's owner nothing. Varve reads the other inventories for two
+requests at a time, each for at most 2 minutes and a bounded number of objects
+([the bounds](../../api/v1/spec/api/schemas/Server.md#a-read-only-server)).
+
+It keeps at most 64 MiB of answers. Each of four open inventories, and
+each read in progress, adds up to 1 GiB of key indexes, 48 MiB of page
+indexes and its parts' footers; a read also holds about 128 MiB of
+buffers and its answer. Another process's write clears the answers.
+
 When the record holds exactly one storage, the browser leaves out the
 sidebar and opens that storage at the root address. One bar above the
-page then carries the Varve logo, the Read-only badge, the link to the
-documentation, the notice's links and its button. It shows the
-connection status once the connection is lost. The bar stays in view
-as the page scrolls. On a narrow screen the links move into a menu,
-and on a phone the button does too. The notice's text is a line under
-the bar. Beside a sidebar the notice is one line of text and links, and
-the button is drawn as a link among them. The footer holds only the
-site file's own text and links.
+page then carries the Varve logo, the Read-only badge, the documentation
+link and the notice's links and button. It stays in view and shows
+a lost connection. On a narrow screen the links move into a
+menu, and on a phone the button does too. The notice's text is a line
+under the bar. Beside a sidebar the notice is one line of text and
+links, its button drawn as a link. The footer holds only the site
+file's text and links.
 
 ### The site file
 
@@ -95,15 +97,15 @@ private in it.
 
 On a read-only server the file can set `read_only.controls` to `show`.
 The browser then shows the edits of the record as an install of your
-own would. Each edit still goes to the server, which refuses it. The
-browser then says that the change was not saved, in a line at the foot
-of the page and where the control shows its own errors: in the file's
-`save_message` or in its own words. The page keeps showing what the
+own would. Each edit still goes to the server, which refuses it, and
+the browser says the change was not saved: in a line at the foot of the
+page and where the control shows its own errors, in the file's
+`save_message` or its own words. The page keeps showing what the
 record holds.
 
-Tags and attributes in the record say how the data is best shown, and
-travel with the data. The site file says who hosts this instance and
-on what terms, and stays with the deployment.
+Tags and attributes say how the data is best shown, and travel with it.
+The site file says who hosts this instance and on what terms, and stays
+with the deployment.
 [The site file's members and rules](../../api/v1/spec/cli/commands/ui.md#the-site-file).
 
 ## Example
@@ -121,9 +123,8 @@ that is not loopback.
 A read-only server keeps nothing a visitor types, not even for the
 visit. The site file takes no markup, images or styles.
 
-A browser session leaves the S3-compatible endpoint, AWS profile and
-cloud-account link to the CLI. The Add storage form gives you a command
-you can use in a terminal connected to the same record.
+A browser session leaves a Bucket's S3-compatible endpoint, AWS profile
+and cloud account to the CLI: Add storage gives you the command.
 
 ## Related
 

@@ -30,7 +30,7 @@ it("reports the latest API contact after a refused mutation and subsequent answe
   expect(screen.getByRole("status", { name: connected })).toBeTruthy();
 
   await act(async () => {
-    await expect(post(route`/storage`, {})).rejects.toMatchObject({ code: "UNAVAILABLE", status: null });
+    await expect(post(route`/storage/${"archive"}/paths`, { path: "a/" })).rejects.toMatchObject({ code: "UNAVAILABLE", status: null });
   });
   expect(screen.getByRole("status", { name: lost })).toBeTruthy();
 
@@ -40,12 +40,12 @@ it("reports the latest API contact after a refused mutation and subsequent answe
   expect(screen.getByRole("status", { name: connected })).toBeTruthy();
 
   await act(async () => {
-    await expect(post(route`/storage`, {})).rejects.toMatchObject({ code: "UNAVAILABLE", status: null });
+    await expect(post(route`/storage/${"archive"}/paths`, { path: "a/" })).rejects.toMatchObject({ code: "UNAVAILABLE", status: null });
   });
   expect(screen.getByRole("status", { name: lost })).toBeTruthy();
 
   await act(async () => {
-    await expect(post(route`/storage`, {})).rejects.toMatchObject({ code: "UNAVAILABLE", status: 503 });
+    await expect(post(route`/storage/${"archive"}/paths`, { path: "a/" })).rejects.toMatchObject({ code: "UNAVAILABLE", status: 503 });
   });
   expect(screen.getByRole("status", { name: connected })).toBeTruthy();
 });

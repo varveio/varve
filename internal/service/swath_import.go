@@ -4,6 +4,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -33,11 +34,16 @@ type importListings struct {
 	indexAllowance int64 // Zero selects importIndexCeiling.
 }
 
-// ReadListing reads the manifest, checks every part, and walks every entry
-// once to sum the listing's figures, so a value the reader refuses fails
-// the import here and is never recorded. Every failure but cancellation
-// is storage.ErrNotAListing, without its cause: what a listing or a
-// provider says never reaches an answer.
+// ReadListing reads the manifest, checks every part (checkParts), and
+// walks every entry once to sum the listing's figures, so a value the
+// reader refuses fails the import here and is never recorded. A whole
+// Bucket listing in an object store is the exception: its figures are
+// read from its manifest and footers (statedFigures), and no row is read
+// but those its part checks read.
+// A listing whose key indexes need more than the import keeps
+// (indexLimit) is storage.ErrIndexLimit; every other failure but
+// cancellation is storage.ErrNotAListing. Neither carries its cause: what
+// a listing or a provider says never reaches an answer.
 func (listings importListings) ReadListing(ctx context.Context, location string, binding storage.RefreshBinding) (storage.ImportedListing, error) {
 	source, err := bindingInventorySource(binding)
 	if err != nil {
@@ -49,6 +55,7 @@ func (listings importListings) ReadListing(ctx context.Context, location string,
 		return storage.ImportedListing{}, notAListing(ctx)
 	}
 	defer release()
+	opened.partsIndexMemory = listings.indexAllowance
 	return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil)
 }
 
@@ -61,7 +68,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 	if !metadata.Swath {
 		return storage.ImportedListing{}, notAListing(ctx)
 	}
-	if err := opened.dataset.CheckSchema(ctx); err != nil {
+	if err := opened.checkParts(ctx); err != nil {
 		return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
 	}
 	snapshot, err := opened.snapshot()
@@ -76,7 +83,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		if fsScope.folderRelative || !wholeScope(metadata.Scope) {
 			fsScope, err = admitFilesystemImportScope(ctx, opened.dataset, source, onThisMachine)
 			if err != nil {
-				return storage.ImportedListing{}, notAListing(ctx)
+				return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
 			}
 			prefix = scopeKey(metadata)
 		}
@@ -89,7 +96,13 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		root = source.root
 	}
 	var figures listingFigures
-	if filesystem && len(prefix) > 0 && fsScope.prefix != "" {
+	stated := opened.objects != nil && !filesystem && metadata.SchemaID == source.schema && wholeScope(metadata.Scope) && len(metadata.RefreshedRanges) == 0
+	if stated {
+		var ok bool
+		if figures, ok = statedFigures(metadata); !ok {
+			return storage.ImportedListing{}, notAListing(ctx)
+		}
+	} else if filesystem && len(prefix) > 0 && fsScope.prefix != "" {
 		// Reopen the admitted folder to establish its holding device for the tally.
 		canonical, device, _ := placeImportFolder(ctx, source.root, fsScope.prefix)
 		if device == nil || canonical != fsScope.prefix {
@@ -166,12 +179,63 @@ func managedRunCoverage(metadata reader.Metadata, root, folder string) reader.Me
 
 // unreadPart is the error of err, met reading a part of a listing: in a
 // listing Varve made itself (madeHere), unopenedListing's; in an imported
-// one, notAListing's, whose answer carries no cause.
+// one, storage.ErrIndexLimit for a listing whose key indexes need more than
+// the import keeps (indexLimit), else notAListing's. Neither answer
+// carries the cause.
 func unreadPart(ctx context.Context, err error, madeHere bool) error {
-	if madeHere {
+	switch {
+	case madeHere:
 		return unopenedListing(ctx, err)
+	case ctx.Err() == nil && indexLimit(err):
+		return storage.ErrIndexLimit
 	}
 	return notAListing(ctx)
+}
+
+// checkParts checks every part of the listing before an import reads it:
+// a remote listing's by checkRemoteParts, whose checks keep the import's
+// index allowance together (partsIndexMemory), and which pins each part,
+// and a local listing's in full (reader.Dataset.CheckSchema).
+func (listing *swathListing) checkParts(ctx context.Context) error {
+	if listing.objects != nil {
+		return checkRemoteParts(ctx, listing.dataset, listing.objects, cmp.Or(listing.partsIndexMemory, importIndexCeiling))
+	}
+	return listing.dataset.CheckSchema(ctx)
+}
+
+// statedFigures are the figures of a whole Bucket listing in an object
+// store, read from its manifest and its parts' footers instead of its
+// rows. Each row is one object, and checkRemoteParts proved that each
+// part's footer holds the rows its manifest entry commits, so the listing
+// counts as many objects as it commits rows. Their lengths are left
+// unread: the size is unknown, and every object is an unsized file, as a
+// listing of names alone records them; the size of no object is 0. The
+// figures are whole, and as
+// complete as a walk would find them (statedComplete). ok is false when
+// the parts commit no count of rows (committedRows).
+func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
+	files := committedRows(metadata)
+	if files < 0 {
+		return listingFigures{}, false
+	}
+	return listingFigures{
+		entries:  files,
+		files:    files,
+		size:     observation.Known(0, 0, files),
+		leftOut:  storage.LeftOut{UnsizedFiles: files},
+		whole:    true,
+		complete: statedComplete(metadata.Coverage),
+	}, true
+}
+
+// statedComplete is the walk's account (listing.WalkSummary.Complete) of a
+// listing that holds no refreshed range, read from its coverage alone: it
+// reached the end of its scope, read every entry, filtered and excluded
+// nothing, and records no place it did not read. Where the walk would
+// find otherwise, listingCoverage does not ask.
+func statedComplete(coverage *reader.Coverage) bool {
+	return coverage != nil && reachedScopeEnd(*coverage) && len(coverage.Filters) == 0 &&
+		*coverage.Complete && *coverage.Unreadable == 0 && len(coverage.Unread) == 0 && !coverage.UnreadTruncated
 }
 
 // listingCoverage qualifies a completed listing only when both its manifest

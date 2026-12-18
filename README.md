@@ -126,7 +126,7 @@ Descriptions and tags live in your local record, keyed by path, searchable with
 `varve search`, and untouched when you re-list. You or your scripts supply them;
 Varve does not guess them.
 
-### Find patterns in file names
+### Find layouts in file names
 
 `summary` groups repetitive file names into templates and pairs companion suffixes
 like `.cram` and `.cram.crai`. Here 6,659 files (49.3 TiB) under

@@ -64,8 +64,8 @@ func TestImportIndexBoundary(t *testing.T) {
 		t.Errorf("at the allowance: files = %d, error = %v, want 1109 files", read.FileCount, err)
 	}
 	reader.indexAllowance--
-	if _, err := reader.ReadListing(t.Context(), location, binding); !errors.Is(err, storage.ErrNotAListing) {
-		t.Errorf("one byte below: error = %v, want ErrNotAListing", err)
+	if _, err := reader.ReadListing(t.Context(), location, binding); !errors.Is(err, storage.ErrIndexLimit) {
+		t.Errorf("one byte below: error = %v, want ErrIndexLimit", err)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	if page := record.inventories(t, ""); page["total"] != float64(0) {
 		t.Errorf("listInventories total = %v, want 0", page["total"])
 	}
-	wantError(t, "importInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing", "storage_id": id, "location": location})
+	wantError(t, "importInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_limit", "storage_id": id, "location": location})
 }
 
 func TestImportIndexAllowanceIsPrivate(t *testing.T) {
@@ -92,8 +92,8 @@ func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := importListings{indexAllowance: 1}
-	if _, err := reader.ReadListing(ctx, location, binding); !errors.Is(err, storage.ErrNotAListing) {
-		t.Errorf("one-byte import: error = %v, want ErrNotAListing", err)
+	if _, err := reader.ReadListing(ctx, location, binding); !errors.Is(err, storage.ErrIndexLimit) {
+		t.Errorf("one-byte import: error = %v, want ErrIndexLimit", err)
 	}
 
 	folder, err := openImportFolder(ctx, location)

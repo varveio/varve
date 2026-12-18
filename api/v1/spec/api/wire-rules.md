@@ -61,6 +61,42 @@ In a Filesystem it is components joined by `/`, with no leading or trailing slas
 In a Bucket it is the literal key or key prefix, so `runs/42` and `runs/42/` are two paths.
 A path travels in the query string or in a body, never as part of the URL path.
 
+## A Bucket path without its final slash
+
+In a Bucket, `runs/42` is the object with that key and `runs/42/` is the key prefix, and both may exist.
+A client often names a key prefix without its final slash.
+
+**Reads decide which is meant.** `listEntries`, `getUsage`, `getLayouts` and `getPath`, given a path of a recorded Bucket other than the root without a final `/`:
+
+1. Answer for that key when something is at it: a registration of exactly that path, or an object with exactly that key in the inventory in use.
+2. Otherwise answer for `PATH/` as if it had been given, when the inventory in use proves that it has no object with the key and `PATH/` is registered or a key in that inventory begins with it. With no inventory in use, nothing is known to be at the key, and a registered `PATH/` is answered for.
+3. Otherwise answer for the key as given: a refusal such as `PATH_NOT_REGISTERED`, or a usage of a key with no object.
+
+The answer names the path it answered for: `path` in `Path`, `PathUsage`, `EntryPage` and `PathLayouts`, and `details.path` in a refusal.
+So a client always sees that `runs/42` was read as `runs/42/`, and a read is never answered for the key prefix where the object is known to exist.
+`exact: true` takes the path as given, and reads no inventory to decide it.
+
+A read decides from the record first. It reads the inventory in use only where the record does not register the key: one lookup of the key in the version in use, and, where `PATH/` is not registered, a page of one entry under `PATH/`.
+Only a proof of absence counts: where the inventory cannot say whether the key is there (its listing left out that part of the Bucket, it cannot be read, or the key lies outside an imported prefix), the path is the key as given, and a read-only server does not keep the answer.
+A read-only server does not read an inventory kept in an object store, and decides nothing from it: a read that would look the key up there answers `READ_ONLY` with `reason` `remote_inventory` (*No object store read* in [schemas/Server.md](schemas/Server.md#a-read-only-server)).
+So which path a read answers for can depend on what the inventory in use can prove.
+
+Where the inventory in use decided, the read then checks that the path still means what it did.
+Where the same inventory, at the same version, is in use, it holds: putting an inventory in use, or publishing a version of it, is never undone to an earlier state.
+Where another is in use, the read decides again, with a lookup, and holds where the path is the same and the answer was read from the inventory now in use.
+Otherwise it reads again; where the path's meaning changes under three reads in turn, it is `UNAVAILABLE`.
+So versions published while a read answers, such as refreshes of other folders, cost one lookup and never another read, unless they change what the path means.
+A decision the inventory did not make, from registrations alone, is not checked: a registration made while a read answers is seen by the next read.
+A read with `source: live` takes its path as given: only an inventory says that a key is absent.
+A page's cursor names the path it was issued for, so a cursor given with a key it now names is `INVALID_CURSOR` (`listEntries`).
+
+**Writes take the path exactly as given.** `registerPath`, `updatePath`, `unregisterPath`, `refreshPath`, `relinkPath` and `applyPathBatch` act on the path they are given, and register, change or refuse that key.
+Where `unregisterPath`, `refreshPath` or `relinkPath` refuses a Bucket path without its final slash with `PATH_NOT_REGISTERED` and a read would answer for `PATH/`, `details.folder_path` names `PATH/`, so that a client can name it deliberately. Finding it reads the inventory in use as a read does.
+A write never acts on `PATH/` when given `PATH`.
+
+`under_path` already selects `PATH/` and what is under it (*Above and under*).
+A Filesystem's path names one entry whatever it is, and is always as given.
+
 ## Above and under
 
 Inheritance, `nearest_descendants` and `own` all use the same test for whether one registered path is *above* another in the same storage.

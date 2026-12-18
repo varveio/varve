@@ -96,15 +96,16 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 	}
 
 	// A replaced manifest is refused by a fresh open with the recorded pins,
-	// and a replaced part by the read that touches it; neither replaces the
-	// pins. A fresh open reads no part it is not asked for.
-	for name, prefix := range map[string]string{"manifest.json": "a/", "data/part-00001.parquet": "bulk/"} {
+	// and a replaced part by the read that touches it, the root's page,
+	// which reads the keys after "bulk/" and sums "bulk/"; neither replaces
+	// the pins. A fresh open reads no part it is not asked for.
+	for name, prefix := range map[string]string{"manifest.json": "a/", "data/part-00001.parquet": ""} {
 		remote.replace(name, nil, `"replacement"`)
 		freshBackend, closeFresh, err := OpenBackend(ctx, home, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = freshBackend.Service.ListEntries(ctx, id, prefix, page)
+		_, err = freshBackend.Service.ListEntries(ctx, id, prefix, storage.EntriesRequest{Limit: 1000})
 		_ = closeFresh()
 		assertRefusedHandle(t, err)
 		kept, _, err := store.GetInventoryHandle(ctx, id)
@@ -334,4 +335,39 @@ func TestSuspendedVersioningOverwriteIsRefused(t *testing.T) {
 	t.Cleanup(func() { _ = source.Close() })
 	_, err = source.ListBucketChildren(ctx, storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}, storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 10})
 	assertRefusedHandle(t, err)
+}
+
+// TestRemoteInventoryRechecksOnItsOwnConnection browses a remote inventory
+// and revisits the page many times: each revisit proves the manifest with
+// one metadata request on the connection the inventory already has, and
+// opens no connection of its own.
+func TestRemoteInventoryRechecksOnItsOwnConnection(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("AWS_CA_BUNDLE", "")
+	remote := serveSwathFixture(t, swathFixture(t, s3Fixture))
+	home := Home(t.TempDir())
+	backend, closeClient, err := OpenBackend(ctx, home, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = closeClient() }()
+	id := storageIDOf(t, v1Over(t, backend, home).swathTestBucket(t, "fixture-bucket"))
+	if _, err := attachBucketHandle(ctx, home.DatabasePath(), id, "s3://datasets/run/"); err != nil {
+		t.Fatal(err)
+	}
+	browse := func() {
+		t.Helper()
+		if _, err := backend.Service.ListEntries(ctx, id, "a/", storage.EntriesRequest{Limit: 50}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	browse()
+	connections, heads := remote.connectionCount(), remote.headCount()
+	for range 10 {
+		browse()
+	}
+	if opened, rechecked := remote.connectionCount()-connections, remote.headCount()-heads; opened != 0 || rechecked != 10 {
+		t.Errorf("10 revisits opened %d connections and made %d metadata requests, want none and 10", opened, rechecked)
+	}
 }

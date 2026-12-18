@@ -5,6 +5,9 @@ package cli
 
 import (
 	"bytes"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +176,54 @@ func TestDuNotesFolderMarkers(t *testing.T) {
 				t.Errorf("stderr = %q, want %q", got, tc.note)
 			}
 		})
+	}
+}
+
+// TestDuFolderLimitStepsOfADashTarget: the steps of du's folder limit for a
+// target that begins with a dash put every flag before "--", so the line
+// can be pasted as it is.
+func TestDuFolderLimitStepsOfADashTarget(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                       {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+	})
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VARVE_PATH_MAP", filepath.Join(working, "-data")+"=archive:data/")
+	runAgainst(t, server, "du", "--", "-data/").check(t, commandRun{
+		stderr: "error: archive:data/ has more folders than a read holds, 300,000 at once\n" +
+			"  to list its folders by name: varve ls -- -data/\n" +
+			"  to see its totals alone: varve du --depth 0 -- -data/\n",
+		exit: 1,
+	})
+}
+
+// TestDuFolderLimitStepsOfADeeperRequest: the folder limit of a request
+// of more than one level prints the same steps, from the refusal alone,
+// with no second usage request.
+func TestDuFolderLimitStepsOfADeeperRequest(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	usage := "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage"
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive": {ok(standInArchive)},
+		usage:                         {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+	})
+	runAgainst(t, server, "du", "--depth", "2", "archive:data/").check(t, commandRun{
+		stderr: "error: archive:data/ has more folders within 2 levels than a read holds, 300,000 at once\n" +
+			"  to list its folders by name: varve ls archive:data/\n" +
+			"  to see its totals alone: varve du archive:data/ --depth 0\n",
+		exit: 1,
+	})
+	asked := 0
+	for _, sent := range stand.sent {
+		if sent.route == usage {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("du asked for usage %d times, want once", asked)
 	}
 }

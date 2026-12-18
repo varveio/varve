@@ -6,6 +6,7 @@ package storage
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -226,6 +227,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	if query.panels() {
 		input.Reference = listingFinishedAt(handle)
 	}
+	limits := s.usageLimits()
+	input.FolderLimit = limits.Folders
 	depth := query.Depth
 	input.FilesystemMeasures = filesystem
 	input.Ranking = usage.RankByBytes
@@ -272,13 +275,22 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 	} else {
 		result, run, err = s.usages.BucketUsage(ctx, bucket, request)
 	}
+	if errors.Is(err, usage.ErrFolderLimit) && ctx.Err() == nil {
+		return Summary{}, usageFolderLimit(id, path, limits)
+	}
 	if err != nil {
 		return Summary{}, err
 	}
 	if object {
 		result.Classes = objectUsageClasses(facts.Entry, facts.ObjectClass, input.ClassMinimums)
 	}
-	panels := UsagePanels{Result: summaryTree(result, 1, filesystem)}
+	// The panels read the child folders for hints alone: no other copy
+	// of them is kept while the answer is written.
+	panelDepth := 0
+	if query.Parts&usage.PartHints != 0 {
+		panelDepth = 1
+	}
+	panels := UsagePanels{Result: summaryTree(result, panelDepth, filesystem)}
 	tree, heaviest := result.Children, result.Heaviest
 	if requested := result.RequestedTree; requested != nil {
 		result.Scope = input.Scope
@@ -430,7 +442,8 @@ func summaryTree(result usage.Result, depth int, filesystem bool) usage.Result {
 			}
 		}
 		result.Direct = usage.BucketDirect(result.Direct, result.Children)
-		result.Children = bucketPrefixes(result.Children)
+		result.Children = bucketPrefixes(result.Children, depth)
+		return result
 	}
 	result.Children = childrenToDepth(result.Children, depth)
 	return result
@@ -451,16 +464,21 @@ func childrenToDepth(folders []usage.Folder, depth int) []usage.Folder {
 	return kept
 }
 
-// bucketPrefixes takes out of a Bucket's folders, at every level, each
-// usage.Folder.SoleObject, as a refresh of its key says. One deeper than
-// the scope stays counted in its parent's subtree.
-func bucketPrefixes(folders []usage.Folder) []usage.Folder {
+// bucketPrefixes is a Bucket's folders down to depth levels, as
+// childrenToDepth, without, at every level, each usage.Folder.SoleObject,
+// as a refresh of its key says. One deeper than the scope stays counted
+// in its parent's subtree.
+func bucketPrefixes(folders []usage.Folder, depth int) []usage.Folder {
+	if depth == 0 {
+		return nil
+	}
+
 	kept := make([]usage.Folder, 0, len(folders))
 	for _, folder := range folders {
 		if folder.SoleObject() {
 			continue
 		}
-		folder.Children = bucketPrefixes(folder.Children)
+		folder.Children = bucketPrefixes(folder.Children, depth-1)
 		kept = append(kept, folder)
 	}
 

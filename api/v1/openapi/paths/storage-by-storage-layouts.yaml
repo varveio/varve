@@ -17,9 +17,14 @@ get:
     returns an error without layouts if an inventory read reaches the 30-second limit or
     exceeds one million distinct entries under the path.
 
+    A Bucket path without its final slash names its key prefix where
+    nothing is at the key and the prefix exists (*A Bucket path without
+    its final slash* in spec/api/wire-rules.md).
+
     The full rules are in spec/api/getLayouts.md, beside this file.
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
+    - $ref: '../components/parameters.yaml#/ExactParam'
     - $ref: '../components/parameters.yaml#/SourceParam'
     - $ref: '../components/parameters.yaml#/AnonymousParam'
     - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'

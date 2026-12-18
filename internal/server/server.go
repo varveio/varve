@@ -15,6 +15,7 @@ import (
 	"path"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -188,6 +189,23 @@ type apiHandler struct {
 // ReadOnly reports whether the handler's backend is read-only.
 func (handler apiHandler) ReadOnly() bool {
 	return handler.readOnly
+}
+
+// ReadOnlyWriteTimeout is how long a listener of a read-only server gives
+// one request, from when it has read the request, to be answered: longer
+// than any read the server answers (flightDeadline), so that a client that
+// takes its answer slowly, or not at all, holds neither its connection nor
+// the answer past it. A test shortens it.
+var ReadOnlyWriteTimeout = 5 * time.Minute
+
+// WriteTimeout is the http.Server WriteTimeout of a listener of api:
+// ReadOnlyWriteTimeout for a read-only server's (ReadOnly), and none for
+// any other, whose reads and writes of the storage have no such bound.
+func WriteTimeout(api http.Handler) time.Duration {
+	if readOnly, ok := api.(interface{ ReadOnly() bool }); ok && readOnly.ReadOnly() {
+		return ReadOnlyWriteTimeout
+	}
+	return 0
 }
 
 // recordVersion reads the data_version of store's record; without a store

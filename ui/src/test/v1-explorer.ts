@@ -84,6 +84,7 @@ export function v1Entry(row: Row, parent: string): Entry {
 
 /** A one-level live listing prices the object and leaves the prefix total unknown. */
 export const pricedLivePage: EntryPage = {
+  path: "",
   listing: { source: "live", inventory_id: null, coverage: "full", observed_at: TIME },
   pricing: { service: "aws-s3", region: "us-east-1", dimensions: {}, currency: "USD", rates_as_of: "2026-11-21", price_basis: "provider" },
   items: [
@@ -213,6 +214,7 @@ export function v1Wire(handler: Handler): Handler {
 
     const listing = (page.listing ?? {}) as Row;
     const entries: EntryPage = {
+      path,
       items: items.map((row) => v1Entry(row, path)),
       total: typeof page.total === "number" ? page.total : null,
       next_cursor: str(page.next_cursor),

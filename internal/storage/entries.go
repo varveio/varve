@@ -76,6 +76,7 @@ const (
 // ListEntries says.
 type EntriesRequest struct {
 	publicCursorKey []byte
+	entryCursorKey  []byte
 	cursorURI       string
 
 	Source      *EntrySource
@@ -115,6 +116,10 @@ type Entry struct {
 	// SubtreeMultiNameLimit marks a folder total omitted because the read
 	// exceeded its limit on files with several names.
 	SubtreeMultiNameLimit bool
+
+	// NotSized marks a key prefix whose totals the page left out, as
+	// summing them would read too much (BucketChild.NotSized).
+	NotSized bool
 
 	// Issue is why the listing could not read the entry or go below it.
 	Issue *EntryIssue
@@ -177,7 +182,9 @@ type EntryPage struct {
 	UnreadEntries int64
 
 	// ExcludedBelow reports a coverage shortfall under the level due to
-	// a listing exclusion or an unresolved mount boundary. The rows are kept.
+	// a listing exclusion, an unresolved mount boundary, or an
+	// inventory that may lack entries it does not count. The rows are
+	// kept.
 	ExcludedBelow bool
 }
 
@@ -214,12 +221,39 @@ type level struct {
 // live listing is off is INVENTORY_REQUIRED. The whole level is read and
 // ordered before the page is cut, and a read cut short by MaxDuration
 // returns a truncated page with no entries; a read from an inventory has no
-// such bound. It never follows a symbolic link and writes nothing.
+// such bound. A Bucket level from its inventory in ascending name order is
+// the exception: only its page is read (bucketNamePage), and any other
+// order of a level too large to sum whole is SORT_ROW_LIMIT
+// (BucketLevelSortChecker). It never follows a symbolic link
+// and writes nothing.
 func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {
+	request.entryCursorKey = s.entryCursorKey[:]
+	page, err := s.listEntries(ctx, id, path, request)
+	if request.Cursor == nil && errors.Is(err, ErrInventoryMoved) {
+		// The inventory moved to a later version between the read of its
+		// handle and the read of the page: a first page is read again,
+		// whole, at the version in use now.
+		return s.listEntries(ctx, id, path, request)
+	}
+	return page, err
+}
+
+// ErrInventoryMoved marks a read refused because the inventory it was to
+// read moved to another version during the read: what was matched against
+// one version is never joined to another's rows.
+var ErrInventoryMoved = errors.New("the inventory in use moved to another version")
+
+func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {
 	if err := validatePath(id, path); err != nil {
 		return EntryPage{}, invalidEntriesPath(path)
 	}
 	if bucketObjectPath(id, path) {
+		// No page of a key is ever issued: a cursor given with one was
+		// issued for its key prefix, which the path no longer names
+		// (ResolvePath).
+		if request.Cursor != nil {
+			return EntryPage{}, invalidEntryCursor()
+		}
 		return EntryPage{}, s.bucketObjectEntriesError(ctx, id, path, request)
 	}
 	handle, err := s.inventoryHandle(ctx, id)
@@ -264,13 +298,25 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 		}
 	}
 
+	byName := request.Sort == EntrySortName || request.Sort == ""
+	namesFirst := bucket != nil && source == EntrySourceInventory && (aboveScope || byName && !request.Descending)
+	if !namesFirst && position.token != "" {
+		return EntryPage{}, invalidEntryCursor()
+	}
+	checker, canCheck := s.bucketSource.(BucketLevelSortChecker)
+	if bucket != nil && source == EntrySourceInventory && !namesFirst && canCheck {
+		if err := checker.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
+			return EntryPage{}, entryPathError(path, err)
+		}
+	}
+
 	reader, canTotalPage := s.bucketSource.(filesystemPageTotals)
-	pageTotals := !aboveScope && canTotalPage && source == EntrySourceInventory && id.Type == extid.Filesystem && (request.Sort == EntrySortName || request.Sort == "")
+	pageTotals := !aboveScope && canTotalPage && source == EntrySourceInventory && id.Type == extid.Filesystem && byName
 	if source == EntrySourceLive && bucket != nil {
 		read, err = s.bucketLevel(ctx, id, *bucket, path, request.MaxDuration, nil, request.Anonymous, cost)
 	} else if source == EntrySourceLive {
 		read, err = s.liveFilesystemLevel(ctx, id, path, request.MaxDuration)
-	} else {
+	} else if !namesFirst {
 		read, err = s.inventoryFolderLevel(ctx, id, path, handle, bucket, cost, pageTotals)
 		read.entries = slices.Clone(read.entries)
 	}
@@ -309,6 +355,20 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 		return page, nil
 	}
 
+	if namesFirst {
+		page.Items, page.NextCursor, page.Total, page.UnreadEntries, page.ExcludedBelow, err = s.bucketNamePage(ctx, id, *bucket, path, *handle, request, position, cost)
+		if err != nil {
+			return EntryPage{}, entryPathError(path, err)
+		}
+		if page.UnreadEntries > 0 && !page.ExcludedBelow && handle.UnreadEntriesOnly != nil && *handle.UnreadEntriesOnly == page.UnreadEntries {
+			page.UnreadEntriesOnly = handle.UnreadEntriesOnly
+		}
+		if aboveScope {
+			page.markAboveScope()
+		}
+		return page, nil
+	}
+
 	var sortTags TagSortIndex
 	joinBeforeSort := request.Sort == EntrySortRegistered || request.Sort == EntrySortTags
 	if joinBeforeSort {
@@ -340,13 +400,20 @@ func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path stri
 	page.Items, page.Total, page.NextCursor = items, &total, next
 
 	if aboveScope {
-		page.ExcludedBelow = true
-		page.UnreadEntriesOnly = nil
-		page.Total = nil
-		page.NextCursor = nil
+		page.markAboveScope()
 	}
 
 	return page, nil
+}
+
+// markAboveScope marks a page of a level above the prefix of an imported
+// listing of one prefix: the listing has only a part of what is under it,
+// so the page has no total and no cursor.
+func (page *EntryPage) markAboveScope() {
+	page.ExcludedBelow = true
+	page.UnreadEntriesOnly = nil
+	page.Total = nil
+	page.NextCursor = nil
 }
 
 // mountCountKnown reports whether a live Filesystem level can rule out
@@ -783,6 +850,8 @@ func (s *Service) bucketLevel(ctx context.Context, id extid.StorageID, bucket Bu
 			return level{}, apierr.New(apierr.CodeInternal, "the Bucket reader served another source than the one chosen", nil)
 		}
 		result.observedAt = listed.ObservedAt
+		result.unreadEntries = listed.UnreadEntries
+		result.excludedBelow = result.excludedBelow || listed.Incomplete
 		if listed.Truncated {
 			result.truncated = true
 			return result, nil
@@ -886,7 +955,7 @@ func bucketEntry(id extid.StorageID, scope string, child BucketChild) (Entry, er
 	if err != nil {
 		return Entry{}, err
 	}
-	entry := Entry{Key: key, Name: name, Kind: EntryKindObject}
+	entry := Entry{Key: key, Name: name, Kind: EntryKindObject, NotSized: child.NotSized}
 	if utf8.Valid(key) && storagepath.Valid(id, child.Path) {
 		path := child.Path
 		entry.Path = &path

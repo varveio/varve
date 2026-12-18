@@ -119,8 +119,9 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	objects, err := usageObjects(ctx, lister, metadata, lengths)
 	if err != nil {
 		listing.close()
-		return usageListing{}, err
+		return usageListing{}, indexLimitRefusal(id, handle, err)
 	}
+	objects = indexLimitedScan{Scanner: objects, id: id, handle: handle}
 	scope := scopeKey(metadata)
 	var recorded, manifest string
 	if id.Type == extid.Filesystem && handle.ScopePrefix != "" {
