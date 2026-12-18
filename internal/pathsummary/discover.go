@@ -132,6 +132,34 @@ func (e *digitEvidence) varied(pos position) bool {
 	return false
 }
 
+// componentShapes reads the relative shapes below the one-digit folders
+// of the sample: the route of each component of a key, read once however
+// many of its folders ask.
+type componentShapes struct {
+	items  sampleHeap
+	shapes map[int][]string
+}
+
+// shape is the relative shape of item index's key from byte at, which
+// follows a slash, as tailShape reads it with no member name, or false
+// where it has none.
+func (c *componentShapes) shape(index, at int) (string, bool) {
+	key := c.items[index].x.Key
+	if strings.Contains(key[at:], ownName) {
+		return "", false
+	}
+	shapes, ok := c.shapes[index]
+	if !ok {
+		parts := strings.Split(key, "/")
+		shapes = make([]string, len(parts))
+		for j, p := range parts {
+			shapes[j] = routeShape(literalOnes(scanSegment(p, j+1 < len(parts))))
+		}
+		c.shapes[index] = shapes
+	}
+	return strings.Join(shapes[strings.Count(key[:at], "/"):], "/"), true
+}
+
 func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 	// A small category needs complete discovery and repeated observations of every name.
 	fanout := TemplateFanoutK
@@ -139,6 +167,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 		fanout = 2
 	}
 
+	below := componentShapes{items: items, shapes: map[int][]string{}}
 	var visit func([]cursor, []rule, uint16)
 	visit = func(set []cursor, path []rule, pinned uint16) {
 		literal := map[string]int{}
@@ -198,6 +227,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			if numericDirectory(s) {
 				shape := routeShape(p.shape)
 				var tail string
+				formed := false
 				for i, v := range p.values {
 					if len(v) > 1 {
 						wide[position{shape, i, 0}] = true
@@ -205,9 +235,11 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 					}
 					ones.see(position{shape, i, 'd'}, v)
 					if tail == "" {
-						tail, _ = tailShape(items[c.index].x.Key[next:], "")
+						tail, formed = below.shape(c.index, next)
 					}
-					ones.seeForm(position{shape, i, 'd'}, v, tail)
+					if formed {
+						ones.seeForm(position{shape, i, 'd'}, v, tail)
+					}
 				}
 			}
 			if !shortHex(s) && len(p.values) != 0 {

@@ -74,12 +74,14 @@ type captureSpan struct {
 // which the id reading takes into a token.
 func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == oneDigit }
 
-// tokenReader reads names in the id reading (read), keeping its buffers
-// from one name to the next. The zero value is ready to use.
+// tokenReader reads names in the id reading (read) and projects them on
+// rules (project), keeping its buffers from one name to the next. The
+// zero value is ready to use.
 type tokenReader struct {
 	classes []byte
 	spans   []captureSpan
 	shape   []byte
+	values  []string
 }
 
 // read is the id reading of s, a file name whose scan is p: each token of
@@ -110,16 +112,9 @@ func (r *tokenReader) read(s string, p part) part {
 	}
 	r.spans = spans
 	end := len(s) - len(suffix(s))
-	// The reading has at most a value for each capture and each token.
-	n := len(spans)
-	for i := range end {
-		if cls[i] != otherByte && (i == 0 || cls[i-1] == otherByte) {
-			n++
-		}
-	}
 
 	b := r.shape[:0]
-	values := make([]string, 0, n)
+	values := r.values[:0]
 	changed := false
 	si := 0
 	for i := 0; i < len(s); {
@@ -177,11 +172,11 @@ func (r *tokenReader) read(s string, p part) part {
 		}
 		i = j
 	}
-	r.shape = b
+	r.shape, r.values = b, values
 	if !changed {
 		return p
 	}
-	return part{shape: string(b), values: values}
+	return part{shape: string(b), values: slices.Clone(values)}
 }
 
 // readable reports whether the id reading reads file name s: not a hidden
@@ -278,14 +273,14 @@ func (c *idCount) counter() bool {
 	return c.wide || c.n >= numberDistinct
 }
 
-// projectTokens reads t, the id reading of a name or its scan, against
-// shape, the shape of a rule: a capture of t where shape spells it
-// literally (an id place that did not vary, a pinned oneDigit) must be
-// that text, and becomes literal. It reports false where
-// they disagree. The result's shape has the rule's route where it reports
-// true.
-func projectTokens(t part, shape string) (part, bool) {
-	values := make([]string, 0, len(t.values))
+// project reads t, the id reading of a name or its scan, against shape,
+// the shape of a rule: a capture of t where shape spells it literally (an
+// id place that did not vary, a pinned oneDigit) must be that text, and
+// becomes literal. It reports false where they disagree. The result's
+// shape has the rule's route where it reports true.
+func (r *tokenReader) project(t part, shape string) (part, bool) {
+	values := r.values[:0]
+	defer func() { r.values = values }()
 	// The result's shape is shape with the kinds of t's captures; kinds
 	// is a copy of shape once one of them differs.
 	var kinds []byte
@@ -331,26 +326,27 @@ func projectTokens(t part, shape string) (part, bool) {
 	if kinds != nil {
 		shape = string(kinds)
 	}
-	return part{shape: shape, values: values}, true
+	return part{shape: shape, values: slices.Clone(values)}, true
 }
 
 // readTokens is the reading of a file name s, scanned as p, that a rule
 // of shape asks for: the id reading projected on it where the shape is
 // one learned in that reading, the scan projected on it where the scan
-// has a oneDigit capture the rule may spell, and p otherwise. Where it
-// reports true, the result's route is shape.
+// has a oneDigit capture the rule may spell, and p otherwise. A
+// projection reports false where the name does not fit the rule, and
+// otherwise has the rule's route; p need not.
 func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
 	if hasIDCapture(shape) {
-		return projectTokens(r.read(s, p), shape)
+		return r.project(r.read(s, p), shape)
 	}
 	if !hasOnes(p.shape) {
 		return p, true
 	}
-	return projectTokens(p, shape)
+	return r.project(p, shape)
 }
 
 // hasOnes reports whether a scan's shape holds a oneDigit capture, which a
-// rule may spell (projectTokens).
+// rule may spell (tokenReader.project).
 func hasOnes(shape string) bool {
 	return strings.Contains(shape, oneDigitMark)
 }
@@ -459,10 +455,16 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 			families[route] = f
 		}
 		readings[j], places[j] = t, f
-		for i, kind := range captureKinds(t.shape) {
-			if kind == idKind {
+		i := 0
+		for at := 0; at+1 < len(t.shape); at++ {
+			if t.shape[at] != 0 {
+				continue
+			}
+			if t.shape[at+1] == idKind {
 				f[i].add(t.values[i])
 			}
+			i++
+			at++
 		}
 	}
 	return readings, places
@@ -548,16 +550,4 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
 		}
 	}
 	return 2*largest < len(g.members)
-}
-
-// captureKinds is the kind of each capture of shape, in order.
-func captureKinds(shape string) []byte {
-	var kinds []byte
-	for i := 0; i+1 < len(shape); i++ {
-		if shape[i] == 0 {
-			kinds = append(kinds, shape[i+1])
-			i++
-		}
-	}
-	return kinds
 }

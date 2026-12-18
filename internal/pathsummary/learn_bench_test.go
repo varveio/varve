@@ -11,10 +11,10 @@ import (
 	"testing"
 )
 
-// mixedListing is a listing of about 30,000 files in key order that holds
+// mixedListing is a listing of about 21,500 files in key order that holds
 // each kind of name discovery reads: opaque ids, short hex ids, tiles,
 // counters beside words, one-digit numbers in names and folders, dates
-// and UUIDs.
+// and UUIDs, and a family of repeated folders.
 func mixedListing() []Example {
 	r := rand.New(rand.NewPCG(1, 2))
 	token := func(alphabet string, n int) string {
@@ -66,6 +66,13 @@ func mixedListing() []Example {
 			add("scripts/%s_%03d.sh", w, i)
 		}
 	}
+	for _, sample := range []string{"amber", "basil", "cedar", "delta", "ember", "fjord", "grove", "heath"} {
+		for _, report := range []string{"align", "bases", "cover", "depth", "flags", "gains", "inset", "reads", "trims", "yield"} {
+			for n := range 25 {
+				add("samples/%s/qc/%s_%02d.txt", sample, report, n)
+			}
+		}
+	}
 	slices.Sort(keys)
 	keys = slices.Compact(keys)
 	listing := make([]Example, len(keys))
@@ -81,8 +88,7 @@ func mixedListing() []Example {
 func BenchmarkLearnAndRecount(b *testing.B) {
 	listing := mixedListing()
 	ctx := context.Background()
-	b.ReportAllocs()
-	for b.Loop() {
+	run := func() (*Rules, Summary) {
 		s := NewSampler(4096)
 		for _, x := range listing {
 			if err := s.Add(x.Key, x.Size); err != nil {
@@ -93,9 +99,19 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := rules.Recount(ctx, fromRows(listing), int64(len(listing))); err != nil {
+		sum, err := rules.Recount(ctx, fromRows(listing), int64(len(listing)))
+		if err != nil {
 			b.Fatal(err)
 		}
+		return rules, sum
+	}
+	rules, sum := run()
+	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) || sum.Abstain || len(sum.Top) < 10 {
+		b.Fatalf("the listing makes no repeated-folder row, or too few rows: %d files, %v", len(listing), rowTitles(sum))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
 	}
 	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(listing)), "ns/file")
 }

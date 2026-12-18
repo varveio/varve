@@ -108,7 +108,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		}
 		// A row learned in the id reading, or one that may spell a pinned
 		// oneDigit capture of the scan, takes the name projected on it
-		// (projectTokens), where the name has the row's literal ends.
+		// (tokenReader.project), where the name has the row's literal ends.
 		if !strings.HasPrefix(base, r.prefix) || !strings.HasSuffix(base, r.suffix) {
 			continue
 		}
@@ -120,7 +120,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 			}
 			t = tokens
 		}
-		if p, ok := projectTokens(t, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
+		if p, ok := d.reader.project(t, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
 			return r, p, false
 		}
 	}

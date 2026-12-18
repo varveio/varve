@@ -499,12 +499,8 @@ func TestFolderAdmissionIsBounded(t *testing.T) {
 		}
 		var members []*sibling
 		for k, name := range []string{"replicate_beta", "run-alpha"} {
-			m := &sibling{name: name, lo: 300 * k, hi: 300 * (k + 1), tails: map[string]int{}}
-			for i := m.lo; i < m.hi; i++ {
-				if shape, ok := tailShape(keys[i].Key[len("zz/"+name+"/"):], name); ok {
-					m.tails[shape]++
-				}
-			}
+			m := &sibling{name: name, lo: 300 * k, hi: 300 * (k + 1)}
+			m.read(items, len("zz/"))
 			members = append(members, m)
 		}
 		return s, members
@@ -1166,14 +1162,12 @@ func TestDisplacingAdmissionIsBounded(t *testing.T) {
 		var members []*sibling
 		for i := 0; i < len(keys); {
 			name, _, _ := strings.Cut(keys[i].Key, "/")
-			m := &sibling{name: name, lo: i, tails: map[string]int{}}
+			m := &sibling{name: name, lo: i}
 			for i < len(keys) && strings.HasPrefix(keys[i].Key, name+"/") {
-				if shape, ok := tailShape(keys[i].Key[len(name)+1:], name); ok {
-					m.tails[shape]++
-				}
 				i++
 			}
 			m.hi = i
+			m.read(items, 0)
 			if name != "S4" {
 				members = append(members, m)
 			}

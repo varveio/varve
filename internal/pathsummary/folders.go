@@ -312,6 +312,22 @@ type sibling struct {
 	name   string
 	lo, hi int
 	tails  map[string]int
+	// shapes is the relative shape of each sample name, by its index
+	// less lo, "" where it has none.
+	shapes []string
+}
+
+// read reads the relative shape of each of the folder's sample names,
+// whose folder ends at at, and counts its names by shape.
+func (k *sibling) read(items sampleHeap, at int) {
+	k.tails = map[string]int{}
+	k.shapes = make([]string, k.hi-k.lo)
+	for i := k.lo; i < k.hi; i++ {
+		if shape, ok := tailShape(items[i].x.Key[at+len(k.name)+1:], k.name); ok {
+			k.shapes[i-k.lo] = shape
+			k.tails[shape]++
+		}
+	}
 }
 
 // folderSearch is one search for repeated folders in the sample: the
@@ -415,12 +431,7 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 		}
 		if len(candidates) >= 2 && s.afford(files) {
 			for _, k := range candidates {
-				k.tails = map[string]int{}
-				for i := k.lo; i < k.hi; i++ {
-					if shape, ok := tailShape(items[i].x.Key[at+len(k.name)+1:], k.name); ok {
-						k.tails[shape]++
-					}
-				}
+				k.read(items, at)
 			}
 			for _, members := range s.clusters(candidates) {
 				parent := items[members[0].lo].x.Key[:at]
@@ -432,7 +443,7 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 				}
 			}
 			for _, k := range candidates {
-				k.tails = nil
+				k.tails, k.shapes = nil, nil
 			}
 		}
 		for _, k := range kids {
@@ -743,14 +754,12 @@ type leafGroup struct {
 }
 
 // clusterWeight is what admission learns of a cluster before it decides
-// which groups keep their names: the relative shape of each sample name
-// of each member ("" where it has none), how many members have each
+// which groups keep their names: how many members have each relative
 // shape, the names whose shape two members or more share and their
 // bytes, and the groups of rows of file names that hold the names.
 type clusterWeight struct {
 	members            []*sibling
 	parent             string
-	shapes             [][]string
 	support            map[string]int
 	sharedFiles, bytes int64
 	byBytes            bool
@@ -782,16 +791,10 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	if len(members) < 2 || !s.afford(4*files) {
 		return nil
 	}
-	c := &clusterWeight{members: members, parent: parent, support: map[string]int{}, shapes: make([][]string, len(members))}
+	c := &clusterWeight{members: members, parent: parent, support: map[string]int{}}
 	for _, m := range members {
 		for t := range m.tails {
 			c.support[t]++
-		}
-	}
-	for k, m := range members {
-		c.shapes[k] = make([]string, m.hi-m.lo)
-		for i := m.lo; i < m.hi; i++ {
-			c.shapes[k][i-m.lo], _ = tailShape(items[i].x.Key[len(parent)+len(m.name)+1:], m.name)
 		}
 	}
 
@@ -799,7 +802,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	type held struct{ files, bytes, inside int64 }
 	byLeaf := map[int32]*held{}
 	sized := true
-	for k, m := range members {
+	for _, m := range members {
 		for i := m.lo; i < m.hi; i++ {
 			if o := owner[i]; o >= 0 {
 				if byLeaf[o] == nil {
@@ -807,7 +810,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 				}
 				byLeaf[o].inside++
 			}
-			if t := c.shapes[k][i-m.lo]; t == "" || c.support[t] < 2 {
+			if t := m.shapes[i-m.lo]; t == "" || c.support[t] < 2 {
 				continue
 			}
 			size := items[i].x.Size
@@ -912,10 +915,10 @@ func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (*model, bool, [
 		replaced = append(replaced, g.repeats)
 	}
 	removed := map[string]bool{}
-	for k, m := range members {
+	for _, m := range members {
 		for i := m.lo; i < m.hi; i++ {
 			if o := owner[i]; o >= 0 && keep[o] {
-				if t := c.shapes[k][i-m.lo]; t != "" {
+				if t := m.shapes[i-m.lo]; t != "" {
 					removed[t] = true
 				}
 			}
