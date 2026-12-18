@@ -182,9 +182,9 @@ So a file whose spelling one folder alone has is accepted when its form was lear
 The row counts every file it accepts.
 
 No row of repeated folders and row of file names in one answer accept one file, and no two rows of repeated folders do.
-Two rules for file names may accept one file, with or without repeated folders.
-Count it against the accepting rule path with the fewest free captures, then the most pinned captures, then the least JSON encoding of the path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
-A rule whose files all go to other rules has no row.
+Two patterns of file names may accept one file, with or without repeated folders.
+Count it against the accepting pattern with the fewest free captures, then the most pinned captures, then the least JSON encoding of its path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
+A pattern whose files all go to other patterns has no row.
 Where a row of repeated folders accepts one of the names learned that a row of file names beside it accepts too, look for the candidates again without that row of repeated folders.
 Where that leaves another such row, the answer has none.
 The names learned are held, so nothing is read for this check.

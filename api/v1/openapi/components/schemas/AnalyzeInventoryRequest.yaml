@@ -1,11 +1,11 @@
 type: object
 description: >-
   What an analysis registers on its own, and which patterns it counts
-  exactly (`layout_counts`). Every member is optional, and so is the
+  exactly (`pattern_counts`). Every member is optional, and so is the
   body: by default an analysis registers the folders above the manual
   registrations (`register_parents`) and every folder of at least
-  1,000,000 objects (`register_min_objects`), and counts no pattern
-  against rules; with `register_parents` false and
+  1,000,000 objects (`register_min_objects`), and counts patterns from
+  samples of names (`sampled`); with `register_parents` false and
   `register_min_objects` null it registers and unregisters nothing.
 additionalProperties: false
 properties:
@@ -55,20 +55,21 @@ properties:
       `register_min_objects` null. The most automatic
       registrations the analysis may leave the Bucket with; past it the
       analysis stores nothing and answers `REGISTRATION_LIMIT`.
-  layout_counts:
+  pattern_counts:
     type: string
-    enum: [off, reuse, full]
-    default: off
+    enum: [sampled, known, fresh]
+    default: sampled
     description: |
-      Which patterns the analysis counts exactly. Every analysis samples the
-      names under the root and each registered path and stores a summary
-      of their patterns, counted where the sample holds every file and
-      estimated otherwise. With `reuse`, the analysis also counts, in its
-      one read, the files of the root, of each registered path with no
-      registered path below it and of each registered folder of more
-      than 1,000,000 objects against the rules an analysis stored for it
-      before; with `full`, against the rules it learns, in a
-      second read.
+      How the analysis counts patterns. Every analysis samples the names
+      under the root and each registered path and stores a summary of
+      their patterns, counted where the sample holds every file and
+      estimated otherwise, which is all that `sampled` does. With `known`,
+      the analysis also counts, in its one read, every file of the root,
+      of each registered path with no registered path below it and of
+      each registered folder of more than 1,000,000 objects against the
+      patterns an earlier analysis stored for it; with `fresh`, it learns
+      the patterns in the first read and counts those files against them
+      in a second read.
 
       The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
 example:

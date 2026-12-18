@@ -20,11 +20,11 @@ InventoryAnalysisArchive:
       invalid_name_count: 0
       truncated: false
     patterns:
-      whole_sample_count: 2
-      rule_counted_count: 0
-      estimated_count: 1
-      missing_rules_count: 0
+      whole_sample_path_count: 2
+      exact_path_count: 0
+      estimated_path_count: 1
+      no_known_patterns_path_count: 0
       sample_limit: 4096
-      layout_counts: off
+      pattern_counts: sampled
     read_count: 1
     elapsed_seconds: 1.37

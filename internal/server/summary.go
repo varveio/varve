@@ -272,7 +272,7 @@ func patternReport(s pathsummary.Summary) apiv1.PathPatterns {
 		report.Abstained = nil
 		report.Estimate = &apiv1.PathPatternEstimate{
 			EligibleFileCount: estimate.Eligible,
-			HeavyFileCount:    estimate.Heavy,
+			LargestFileCount:  estimate.Heavy,
 			UniformSampleSize: estimate.Uniform,
 			CoveredFileShare:  estimate.Covered,
 		}

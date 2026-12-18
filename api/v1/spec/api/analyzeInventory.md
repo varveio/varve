@@ -83,8 +83,8 @@ from them with no read of the listing:
 - Where the sample holds every file under the path, the summary is
   counted from it: it is what a read of the inventory answers.
 - Otherwise it is an estimate (`PathPatterns.estimate`) of the
-  rows of file names learned from the sample, unless a count against
-  rules replaces it. `getPathPatterns` answers an estimate only for a path
+  rows of file names learned from the sample, unless an exact count
+  replaces it. `getPathPatterns` answers an estimate only for a path
   of more than 1,000,000 objects, the most it reads on request, and
   reads a path of fewer (*What is read* in getPathPatterns.md).
 
@@ -93,8 +93,8 @@ the answer reports and which is lower where the paths are many, and some
 of the path's largest files besides. The figures and the patterns do not
 depend on how many workers read the listing.
 
-**Counting against rules.** A count reads every file under a path
-against fixed rules, as the second pass of `getPathPatterns` does,
+**Exact counts.** An exact count reads every file under a path
+against fixed patterns, as the second pass of `getPathPatterns` does,
 and its summary is counted. An analysis counts in this way:
 
 - the root;
@@ -104,19 +104,19 @@ and its summary is counted. An analysis counts in this way:
   paths below it included.
 
 Another registered folder has a counted summary only where its sample
-holds every file. With `layout_counts`:
+holds every file. With `pattern_counts`:
 
-- `off`, the default: no count.
-- `reuse`: in its one read, against the rules an analysis stored for the
-  path before, of any inventory of the storage. See *Keeping or
-  replacing stored rules*.
-- `full`: against the rules learned in the first read, in a
+- `sampled`, the default: no exact count.
+- `known`: in its one read, against the patterns an analysis stored for
+  the path before, of any inventory of the storage. See *Keeping or
+  replacing known patterns*.
+- `fresh`: against the patterns learned in the first read, in a
   second read of the listing, for every such path, the folders the
   analysis registers included.
 
-Counting the same files against the same rules gives the same answer
+Counting the same files against the same patterns gives the same answer
 however the listing is read, and the answer a read of the inventory
-gives. A count keeps the files of each row under the first 4,096
+gives. An exact count keeps the files of each row under the first 4,096
 immediate folders of the path by name. Past them, the answer names no
 branch it did not keep (`uncovered_branches`); its folders are capped
 (`caps`, `folder_limit`), as they are for any path of more than 32. The path's folders and totals come from
@@ -125,20 +125,22 @@ its stored totals, which list the 256 folders with the most bytes. Past
 A folder that holds only the object at its own key is counted among the
 objects directly in the path, as `direct` counts it.
 
-**Keeping or replacing stored rules.** Where a path is counted against
-stored rules and its sample does not hold every file, the analysis also
-learns new rules from the sample. The stored rules stay unless the new
-ones hold more of the sampled files by more than the sample's own error.
-Then the new rules are stored for the next analysis, and the count is still
-shown. Where the new rules also hold more than the count does by that
-margin, the count leaves out files the new rules hold, and their
-estimate is shown instead.
+**Keeping or replacing known patterns.** Where a path is counted
+against known patterns and its sample does not hold every file, the
+analysis also learns new patterns from the sample. The known patterns
+stay unless the new ones hold more of the sampled files by more than
+the sample's own error. Then the new patterns are stored for the next
+analysis, and the exact count is still shown. Where the new patterns
+also hold more than the exact count does by that margin, the count
+leaves out files the new patterns hold, and their estimate is shown
+instead.
 
 Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.
 
-The analysis stores the rules of each estimated path and of each path it
-counted. They are kept for later analyses and never answered.
+The analysis stores the patterns it counts by for each estimated path
+and each path it counted exactly. They are kept for later analyses and
+are not answered as such.
 
 ## Registering by object count
 
@@ -257,11 +259,11 @@ complete unless this section says otherwise.
 |---|---|---|---|
 | Putting another inventory in use, or none (`StoragePatch.inventory_id`) | Cleared | Cleared | Cleared. An inventory analysis stores them again. |
 | A new listing of the whole storage, from `createInventory` or a refresh of the root, put in use | Cleared | Cleared | Cleared. An inventory analysis stores them again. |
-| Registering a path (`registerPath`, and every operation that registers one) | Stored, as an analysis of the same listing with the same registered paths would store them, with `layout_counts` `off`. At worst none: see below. | The nearest one with own totals gives up the path's objects from its own totals. Nothing else changes. | Unchanged. A registered path under it with no totals keeps none, and its objects become the new path's own. |
+| Registering a path (`registerPath`, and every operation that registers one) | Stored, as an analysis of the same listing with the same registered paths would store them, with `pattern_counts` `sampled`. At worst none: see below. | The nearest one with own totals gives up the path's objects from its own totals. Nothing else changes. | Unchanged. A registered path under it with no totals keeps none, and its objects become the new path's own. |
 | Registering an automatic registration, or writing metadata on it | Unchanged | Unchanged | Unchanged |
-| Unregistering a path (`unregisterPath`) | Removed, with its rules | The nearest one with own totals takes the path's own objects into its own totals. | Unchanged |
+| Unregistering a path (`unregisterPath`) | Removed, with its known patterns | The nearest one with own totals takes the path's own objects into its own totals. | Unchanged |
 | Relinking a path (`relinkPath`) | Each path it moves, and each automatic registration it drops, is unregistered as above. Each target is registered with no totals. | As for unregistering, for each path unregistered | Unchanged |
-| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its totals and rules as an analysis of the new version would store them, one with no totals too, but see below. | The nearest one with own totals counts, in its own totals, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its totals of every object under it and its stored patterns, until an analysis. | Unchanged, carried to the new version |
+| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its totals and known patterns as an analysis of the new version would store them, one with no totals too, but see below. | The nearest one with own totals counts, in its own totals, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its totals of every object under it and its stored patterns, until an analysis. | Unchanged, carried to the new version |
 
 A path above a refreshed folder that lost its totals of every object
 under it, and its stored patterns, is answered by a usage report and
@@ -293,7 +295,8 @@ outcome is one of these:
 Registering a path keeps the stored patterns of every other path as they
 were stored, so they can differ from what a new analysis stores. The
 stored patterns of a path go with its stored totals, and answer only
-while the totals are complete. The rules of a path stay while the path
-is registered, as counting against them is exact whatever listing they
-were learned from. An analysis, or a refresh of a folder that holds the
-path, replaces them; unregistering the path removes them.
+while the totals are complete. The known patterns of a path stay while
+the path is registered, as counting against them is exact whatever
+listing they were learned from. An analysis, or a refresh of a folder
+that holds the path, replaces them; unregistering the path removes
+them.

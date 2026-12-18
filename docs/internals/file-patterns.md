@@ -216,7 +216,7 @@ with the limit the registered paths set then, as a count would.
 [patternBudget and patternLimit](../../internal/storage/figures_patterns.go) ·
 [TestPatternSamplesStayWithinTheBudget](../../internal/storage/figures_patterns_test.go)
 
-With `layout_counts` `reuse`, `patternRead.settle` chooses between the
+With `pattern_counts` `known`, `patternRead.settle` chooses between the
 count against stored rules and the rules learned from the sample now. It
 measures both on the path's sample (`Rules.Coverage`), repeated folders
 included, as an estimate's shares are made. The new rules replace the

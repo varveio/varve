@@ -45,11 +45,11 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 			}
 			options.RegisterLimit = *body.RegisterLimit
 		}
-		if body.LayoutCounts != nil {
-			if !body.LayoutCounts.Valid() {
-				return nil, invalidMember("layout_counts", "must be off, reuse or full")
+		if body.PatternCounts != nil {
+			if !body.PatternCounts.Valid() {
+				return nil, invalidMember("pattern_counts", "must be sampled, known or fresh")
 			}
-			options.LayoutCounts = storage.LayoutCounts(*body.LayoutCounts)
+			options.PatternCounts = storage.PatternCounts(*body.PatternCounts)
 		}
 	}
 
@@ -89,12 +89,12 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		CappedPathCount:    int64(build.CappedProfiles),
 		Automatic:          automatic,
 		Patterns: apiv1.InventoryAnalysisPatterns{
-			WholeSampleCount:  int64(build.Patterns.Sampled),
-			RuleCountedCount:  int64(build.Patterns.Counted),
-			EstimatedCount:    int64(build.Patterns.Estimated),
-			MissingRulesCount: int64(build.Patterns.Uncounted),
-			SampleLimit:       int64(build.Patterns.Limit),
-			LayoutCounts:      apiv1.InventoryAnalysisPatternsLayoutCounts(build.Patterns.Counts),
+			WholeSamplePathCount:     int64(build.Patterns.Sampled),
+			ExactPathCount:           int64(build.Patterns.Counted),
+			EstimatedPathCount:       int64(build.Patterns.Estimated),
+			NoKnownPatternsPathCount: int64(build.Patterns.Uncounted),
+			SampleLimit:              int64(build.Patterns.Limit),
+			PatternCounts:            apiv1.InventoryAnalysisPatternsPatternCounts(build.Patterns.Counts),
 		},
 		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),

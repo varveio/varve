@@ -4,14 +4,14 @@ description: |
   estimated from a sample of the names, and no count or size of a row.
 
   The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
-required: [eligible_file_count, heavy_file_count, uniform_sample_size, covered_file_share]
+required: [eligible_file_count, largest_file_count, uniform_sample_size, covered_file_share]
 properties:
   eligible_file_count:
     type: integer
     format: int64
     minimum: 0
     description: The files under the path whose names can take part in the rows, counted.
-  heavy_file_count:
+  largest_file_count:
     type: integer
     format: int64
     minimum: 0
@@ -31,6 +31,6 @@ properties:
     description: The estimated share of the files under the path that the rows hold.
 example:
   eligible_file_count: 17171126
-  heavy_file_count: 32
+  largest_file_count: 32
   uniform_sample_size: 4096
   covered_file_share: 0.0913

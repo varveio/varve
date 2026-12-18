@@ -6915,7 +6915,7 @@ components:
             sorts first, comparing bytes. At most 32: the first 32 by name
             in a read and in a stored answer counted from a sample that
             holds every file, 32 of the 256 largest in a stored answer
-            counted against rules (`caps`, `folder_limit`). They are given
+            counted exactly (`caps`, `folder_limit`). They are given
             in every answer; a
             client shows them when `abstained` is true.
           items:
@@ -7296,14 +7296,14 @@ components:
         estimated from a sample of the names, and no count or size of a row.
 
         The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
-      required: [eligible_file_count, heavy_file_count, uniform_sample_size, covered_file_share]
+      required: [eligible_file_count, largest_file_count, uniform_sample_size, covered_file_share]
       properties:
         eligible_file_count:
           type: integer
           format: int64
           minimum: 0
           description: The files under the path whose names can take part in the rows, counted.
-        heavy_file_count:
+        largest_file_count:
           type: integer
           format: int64
           minimum: 0
@@ -7323,7 +7323,7 @@ components:
           description: The estimated share of the files under the path that the rows hold.
       example:
         eligible_file_count: 17171126
-        heavy_file_count: 32
+        largest_file_count: 32
         uniform_sample_size: 4096
         covered_file_share: 0.0913
     PathPatternReadStopped:
@@ -10828,11 +10828,11 @@ components:
       type: object
       description: >-
         What an analysis registers on its own, and which patterns it counts
-        exactly (`layout_counts`). Every member is optional, and so is the
+        exactly (`pattern_counts`). Every member is optional, and so is the
         body: by default an analysis registers the folders above the manual
         registrations (`register_parents`) and every folder of at least
-        1,000,000 objects (`register_min_objects`), and counts no pattern
-        against rules; with `register_parents` false and
+        1,000,000 objects (`register_min_objects`), and counts patterns from
+        samples of names (`sampled`); with `register_parents` false and
         `register_min_objects` null it registers and unregisters nothing.
       additionalProperties: false
       properties:
@@ -10882,20 +10882,21 @@ components:
             `register_min_objects` null. The most automatic
             registrations the analysis may leave the Bucket with; past it the
             analysis stores nothing and answers `REGISTRATION_LIMIT`.
-        layout_counts:
+        pattern_counts:
           type: string
-          enum: [off, reuse, full]
-          default: off
+          enum: [sampled, known, fresh]
+          default: sampled
           description: |
-            Which patterns the analysis counts exactly. Every analysis samples the
-            names under the root and each registered path and stores a summary
-            of their patterns, counted where the sample holds every file and
-            estimated otherwise. With `reuse`, the analysis also counts, in its
-            one read, the files of the root, of each registered path with no
-            registered path below it and of each registered folder of more
-            than 1,000,000 objects against the rules an analysis stored for it
-            before; with `full`, against the rules it learns, in a
-            second read.
+            How the analysis counts patterns. Every analysis samples the names
+            under the root and each registered path and stores a summary of
+            their patterns, counted where the sample holds every file and
+            estimated otherwise, which is all that `sampled` does. With `known`,
+            the analysis also counts, in its one read, every file of the root,
+            of each registered path with no registered path below it and of
+            each registered folder of more than 1,000,000 objects against the
+            patterns an earlier analysis stored for it; with `fresh`, it learns
+            the patterns in the first read and counts those files against them
+            in a second read.
 
             The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
       example:
@@ -10972,7 +10973,7 @@ components:
           maximum: 2
           description: >-
             How many times the analysis read the listing: once, and twice where
-            `layout_counts` is `full` and the first read learned rules to
+            `pattern_counts` is `fresh` and the first read learned patterns to
             count with, which it counts in a second read.
         elapsed_seconds:
           type: number
@@ -11030,34 +11031,34 @@ components:
         registered folder; a registration of an object's key has none.
 
         The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-      required: [whole_sample_count, rule_counted_count, estimated_count, missing_rules_count, sample_limit, layout_counts]
+      required: [whole_sample_path_count, exact_path_count, estimated_path_count, no_known_patterns_path_count, sample_limit, pattern_counts]
       properties:
-        whole_sample_count:
+        whole_sample_path_count:
           type: integer
           format: int64
           minimum: 0
           description: The paths whose patterns were counted from a sample that held every file under the path.
-        rule_counted_count:
+        exact_path_count:
           type: integer
           format: int64
           minimum: 0
-          description: The paths whose patterns were counted against rules, every file under the path read.
-        estimated_count:
+          description: The paths whose patterns were counted exactly, every file under the path read against them.
+        estimated_path_count:
           type: integer
           format: int64
           minimum: 0
           description: The paths whose patterns were estimated from a sample.
-        missing_rules_count:
+        no_known_patterns_path_count:
           type: integer
           format: int64
           minimum: 0
           description: >-
             Of the estimated paths, those the analysis would have counted
-            against rules but had none for: with `reuse`, no analysis stored
-            rules for them yet. Such a path is the root, a folder with
-            nothing registered below it or a folder of more than 1,000,000
-            objects. Their rules are stored, and the next analysis with `reuse`
-            counts them. 0 with `off` and `full`.
+            exactly but had no known patterns for: with `known`, no analysis
+            stored patterns to count them by yet. Such a path is the root, a
+            folder with nothing registered below it or a folder of more than
+            1,000,000 objects. Their patterns are stored now, and the next
+            analysis with `known` counts them. 0 with `sampled` and `fresh`.
         sample_limit:
           type: integer
           format: int64
@@ -11066,17 +11067,17 @@ components:
             The most names of the uniform sample of one path, lower where
             the paths are many; each sample also holds some of the path's
             largest files besides.
-        layout_counts:
+        pattern_counts:
           type: string
-          enum: [off, reuse, full]
-          description: The `layout_counts` the analysis ran with.
+          enum: [sampled, known, fresh]
+          description: The `pattern_counts` the analysis ran with.
       example:
-        whole_sample_count: 4690
-        rule_counted_count: 0
-        estimated_count: 167
-        missing_rules_count: 0
+        whole_sample_path_count: 4690
+        exact_path_count: 0
+        estimated_path_count: 167
+        no_known_patterns_path_count: 0
         sample_limit: 823
-        layout_counts: off
+        pattern_counts: sampled
     RefreshRequest:
       type: object
       description: >-
@@ -13749,12 +13750,12 @@ components:
           invalid_name_count: 0
           truncated: false
         patterns:
-          whole_sample_count: 2
-          rule_counted_count: 0
-          estimated_count: 1
-          missing_rules_count: 0
+          whole_sample_path_count: 2
+          exact_path_count: 0
+          estimated_path_count: 1
+          no_known_patterns_path_count: 0
           sample_limit: 4096
-          layout_counts: off
+          pattern_counts: sampled
         read_count: 1
         elapsed_seconds: 1.37
     MachineRefreshDevbox:

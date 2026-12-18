@@ -4,34 +4,34 @@ description: |
   registered folder; a registration of an object's key has none.
 
   The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-required: [whole_sample_count, rule_counted_count, estimated_count, missing_rules_count, sample_limit, layout_counts]
+required: [whole_sample_path_count, exact_path_count, estimated_path_count, no_known_patterns_path_count, sample_limit, pattern_counts]
 properties:
-  whole_sample_count:
+  whole_sample_path_count:
     type: integer
     format: int64
     minimum: 0
     description: The paths whose patterns were counted from a sample that held every file under the path.
-  rule_counted_count:
+  exact_path_count:
     type: integer
     format: int64
     minimum: 0
-    description: The paths whose patterns were counted against rules, every file under the path read.
-  estimated_count:
+    description: The paths whose patterns were counted exactly, every file under the path read against them.
+  estimated_path_count:
     type: integer
     format: int64
     minimum: 0
     description: The paths whose patterns were estimated from a sample.
-  missing_rules_count:
+  no_known_patterns_path_count:
     type: integer
     format: int64
     minimum: 0
     description: >-
       Of the estimated paths, those the analysis would have counted
-      against rules but had none for: with `reuse`, no analysis stored
-      rules for them yet. Such a path is the root, a folder with
-      nothing registered below it or a folder of more than 1,000,000
-      objects. Their rules are stored, and the next analysis with `reuse`
-      counts them. 0 with `off` and `full`.
+      exactly but had no known patterns for: with `known`, no analysis
+      stored patterns to count them by yet. Such a path is the root, a
+      folder with nothing registered below it or a folder of more than
+      1,000,000 objects. Their patterns are stored now, and the next
+      analysis with `known` counts them. 0 with `sampled` and `fresh`.
   sample_limit:
     type: integer
     format: int64
@@ -40,14 +40,14 @@ properties:
       The most names of the uniform sample of one path, lower where
       the paths are many; each sample also holds some of the path's
       largest files besides.
-  layout_counts:
+  pattern_counts:
     type: string
-    enum: [off, reuse, full]
-    description: The `layout_counts` the analysis ran with.
+    enum: [sampled, known, fresh]
+    description: The `pattern_counts` the analysis ran with.
 example:
-  whole_sample_count: 4690
-  rule_counted_count: 0
-  estimated_count: 167
-  missing_rules_count: 0
+  whole_sample_path_count: 4690
+  exact_path_count: 0
+  estimated_path_count: 167
+  no_known_patterns_path_count: 0
   sample_limit: 823
-  layout_counts: off
+  pattern_counts: sampled

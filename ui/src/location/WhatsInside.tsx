@@ -399,12 +399,12 @@ function PathPatternRow({ group }: { group: PatternGroup }) {
 function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource: StorageResource; summary: PathPatterns }) {
   const estimate = summary.estimate!;
   const about = (share: number) => share > 0 && share < 0.005 ? "<1%" : `~${Math.round(share * 100)}%`;
-  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--layout-counts", "full"]);
+  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--pattern-counts", "fresh"]);
   return <>
     <p className="inside-lead">
       {summary.rows.length === 0 ? "A sample of the names shows no pattern here."
         : <><Figure>{`${summary.rows.length === 1 ? "1 pattern holds" : `${summary.rows.length} patterns hold`} ${about(estimate.covered_file_share) === "<1%" ? "under 1%" : `about ${about(estimate.covered_file_share).replace("~", "")}`}`}</Figure> of the {filesText(summary.subtree.file_count ?? 0)}</>}
-      <span className="inside-aside"> · estimated from {(estimate.heavy_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names</span>
+      <span className="inside-aside"> · estimated from {(estimate.largest_file_count + estimate.uniform_sample_size).toLocaleString("en-US")} sampled names</span>
     </p>
     {summary.rows.length > 0 && <table aria-label="Estimated patterns" className="inside-table">
       <thead>

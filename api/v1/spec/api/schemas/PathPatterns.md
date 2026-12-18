@@ -53,7 +53,7 @@ from a total: what it keeps out of the rows is counted in
 | `ambiguous_title` | Two patterns or more would have been written as one pattern and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
 | `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
-| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
+| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
 | `model_limit` | More patterns were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
 | `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the analysis's `sample_limit` and up to 32 large files (`analyzeInventory`, *Stored patterns*); the rows were learned from the sample |
@@ -79,16 +79,16 @@ shows its pattern.
 A stored answer of the root or of a registered path of a Bucket
 (`analyzeInventory`, *Stored patterns*) is an estimate where the analysis's
 sample of the names under the path did not hold every file and no
-count against rules replaced it. It is given only for a path of more
+exact count replaced it. It is given only for a path of more
 than 1,000,000 objects, or for a path of fewer whose listing cannot be
 read: a path of fewer is otherwise read and counted (`getPathPatterns`,
 *What is read*). Its rows were learned from the
 sample, are rows of file names alone and never a repeated folder,
-and each gives `estimated_file_share`: its heavy files, the largest
-`heavy_file_count` eligible ones, counted, and its other files
+and each gives `estimated_file_share`: its largest files, the
+`largest_file_count` largest eligible ones, counted, and its other files
 estimated from the `uniform_sample_size` names sampled evenly from
 the other eligible files, as their share of that sample times the
-eligible files that are not heavy, over `subtree.file_count`. The
+eligible files that are not among the largest, over `subtree.file_count`. The
 shares add up to `covered_file_share`, which is at most 1. No share
 of bytes is estimated: on files of very different sizes a sample
 cannot tell bytes apart.

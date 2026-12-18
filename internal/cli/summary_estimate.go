@@ -30,7 +30,7 @@ func writeEstimate(w io.Writer, source, label string, lowerBound bool, count str
 		bound = "at least "
 	}
 	lines = append(lines, fmt.Sprintf("%s: %s%s files, %s%s. Patterns estimated from a sample of %s names; no file of a pattern was counted.",
-		label, bound, FormatCount(*r.Subtree.FileCount), bound, sizeCell(r.Subtree.SizeBytes, false), FormatCount(estimate.HeavyFileCount+estimate.UniformSampleSize)))
+		label, bound, FormatCount(*r.Subtree.FileCount), bound, sizeCell(r.Subtree.SizeBytes, false), FormatCount(estimate.LargestFileCount+estimate.UniformSampleSize)))
 	if len(r.Rows) == 0 {
 		lines = append(lines, "", "The sample shows no pattern.")
 	} else {

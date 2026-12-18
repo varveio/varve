@@ -3710,7 +3710,7 @@ export interface components {
             descriptors: components["schemas"]["Measure"];
             /** @description The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first. */
             descriptor_files: components["schemas"]["PathPatternDescriptor"][];
-            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
+            /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted exactly (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
             immediate_folders: components["schemas"]["PathPatternFolder"][];
             /**
              * @description The folders directly under the path that the rows say
@@ -4135,7 +4135,7 @@ export interface components {
          *     The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
          * @example {
          *       "eligible_file_count": 17171126,
-         *       "heavy_file_count": 32,
+         *       "largest_file_count": 32,
          *       "uniform_sample_size": 4096,
          *       "covered_file_share": 0.0913
          *     }
@@ -4150,7 +4150,7 @@ export interface components {
              * Format: int64
              * @description The largest of those files, at most 32, each counted in the row it matches.
              */
-            heavy_file_count: number;
+            largest_file_count: number;
             /**
              * Format: int64
              * @description The names sampled evenly from the other eligible files, from which each row's share of them is estimated.
@@ -6130,7 +6130,7 @@ export interface components {
             expected_manifest_digest?: components["schemas"]["ManifestDigest"];
         };
         /**
-         * @description What an analysis registers on its own, and which patterns it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no pattern against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+         * @description What an analysis registers on its own, and which patterns it counts exactly (`pattern_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts patterns from samples of names (`sampled`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
          * @example {
          *       "register_min_objects": 1000000
          *     }
@@ -6172,21 +6172,22 @@ export interface components {
              */
             register_limit?: number;
             /**
-             * @description Which patterns the analysis counts exactly. Every analysis samples the
-             *     names under the root and each registered path and stores a summary
-             *     of their patterns, counted where the sample holds every file and
-             *     estimated otherwise. With `reuse`, the analysis also counts, in its
-             *     one read, the files of the root, of each registered path with no
-             *     registered path below it and of each registered folder of more
-             *     than 1,000,000 objects against the rules an analysis stored for it
-             *     before; with `full`, against the rules it learns, in a
-             *     second read.
+             * @description How the analysis counts patterns. Every analysis samples the names
+             *     under the root and each registered path and stores a summary of
+             *     their patterns, counted where the sample holds every file and
+             *     estimated otherwise, which is all that `sampled` does. With `known`,
+             *     the analysis also counts, in its one read, every file of the root,
+             *     of each registered path with no registered path below it and of
+             *     each registered folder of more than 1,000,000 objects against the
+             *     patterns an earlier analysis stored for it; with `fresh`, it learns
+             *     the patterns in the first read and counts those files against them
+             *     in a second read.
              *
              *     The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-             * @default off
+             * @default sampled
              * @enum {string}
              */
-            layout_counts?: "off" | "reuse" | "full";
+            pattern_counts?: "sampled" | "known" | "fresh";
         };
         /** @description What `analyzeInventory` counted from a Bucket's inventory in use and stored. */
         InventoryAnalysis: {
@@ -6232,7 +6233,7 @@ export interface components {
             patterns: components["schemas"]["InventoryAnalysisPatterns"];
             /**
              * Format: int64
-             * @description How many times the analysis read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
+             * @description How many times the analysis read the listing: once, and twice where `pattern_counts` is `fresh` and the first read learned patterns to count with, which it counts in a second read.
              */
             read_count: number;
             /**
@@ -6279,12 +6280,12 @@ export interface components {
          *
          *     The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
          * @example {
-         *       "whole_sample_count": 4690,
-         *       "rule_counted_count": 0,
-         *       "estimated_count": 167,
-         *       "missing_rules_count": 0,
+         *       "whole_sample_path_count": 4690,
+         *       "exact_path_count": 0,
+         *       "estimated_path_count": 167,
+         *       "no_known_patterns_path_count": 0,
          *       "sample_limit": 823,
-         *       "layout_counts": "off"
+         *       "pattern_counts": "sampled"
          *     }
          */
         InventoryAnalysisPatterns: {
@@ -6292,32 +6293,32 @@ export interface components {
              * Format: int64
              * @description The paths whose patterns were counted from a sample that held every file under the path.
              */
-            whole_sample_count: number;
+            whole_sample_path_count: number;
             /**
              * Format: int64
-             * @description The paths whose patterns were counted against rules, every file under the path read.
+             * @description The paths whose patterns were counted exactly, every file under the path read against them.
              */
-            rule_counted_count: number;
+            exact_path_count: number;
             /**
              * Format: int64
              * @description The paths whose patterns were estimated from a sample.
              */
-            estimated_count: number;
+            estimated_path_count: number;
             /**
              * Format: int64
-             * @description Of the estimated paths, those the analysis would have counted against rules but had none for: with `reuse`, no analysis stored rules for them yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their rules are stored, and the next analysis with `reuse` counts them. 0 with `off` and `full`.
+             * @description Of the estimated paths, those the analysis would have counted exactly but had no known patterns for: with `known`, no analysis stored patterns to count them by yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their patterns are stored now, and the next analysis with `known` counts them. 0 with `sampled` and `fresh`.
              */
-            missing_rules_count: number;
+            no_known_patterns_path_count: number;
             /**
              * Format: int64
              * @description The most names of the uniform sample of one path, lower where the paths are many; each sample also holds some of the path's largest files besides.
              */
             sample_limit: number;
             /**
-             * @description The `layout_counts` the analysis ran with.
+             * @description The `pattern_counts` the analysis ran with.
              * @enum {string}
              */
-            layout_counts: "off" | "reuse" | "full";
+            pattern_counts: "sampled" | "known" | "fresh";
         };
         /**
          * @description How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does, and which of them a refresh of a root takes.

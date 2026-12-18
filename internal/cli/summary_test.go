@@ -721,17 +721,17 @@ func TestSummaryEstimate(t *testing.T) {
 	r := &apiv1.PathPatterns{
 		Path:     "logs/",
 		Subtree:  apiv1.Measure{FileCount: new(int64(5000)), SizeBytes: new(int64(500000))},
-		Estimate: &apiv1.PathPatternEstimate{EligibleFileCount: 5000, HeavyFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: 0.75},
+		Estimate: &apiv1.PathPatternEstimate{EligibleFileCount: 5000, LargestFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: 0.75},
 		Rows:     []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share, Examples: []string{"00001.log"}}},
 	}
 	var table, tsv bytes.Buffer
-	if err := writeEstimate(&table, "", "lake:logs/", false, "varve inventory analyze lake --layout-counts full", r); err != nil {
+	if err := writeEstimate(&table, "", "lake:logs/", false, "varve inventory analyze lake --pattern-counts fresh", r); err != nil {
 		t.Fatal(err)
 	}
 	want := "lake:logs/: 5,000 files, 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n\n" +
 		"  FILES  PATTERN\n    ~75%  {1}.log\n\n" +
 		"Together about 75% of the files. No share of the bytes is estimated, so whether these patterns describe lake:logs/ is not decided.\n" +
-		"To count them exactly: varve inventory analyze lake --layout-counts full\n"
+		"To count them exactly: varve inventory analyze lake --pattern-counts fresh\n"
 	if table.String() != want {
 		t.Errorf("table =\n%s\nwant\n%s", table.String(), want)
 	}
@@ -753,7 +753,7 @@ func TestSummaryEstimateNotes(t *testing.T) {
 		Coverage:  apiv1.CoverageTruncated,
 		Subtree:   apiv1.Measure{FileCount: new(int64(5000)), SizeBytes: new(int64(500000)), UnsizedFiles: 2},
 		Direct:    apiv1.Measure{FileCount: new(int64(0)), SizeBytes: new(int64(0))},
-		Estimate:  &apiv1.PathPatternEstimate{EligibleFileCount: 5000, HeavyFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: share},
+		Estimate:  &apiv1.PathPatternEstimate{EligibleFileCount: 5000, LargestFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: share},
 		Rows:      []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share}},
 	}
 	var stdout, stderr bytes.Buffer
@@ -764,10 +764,10 @@ func TestSummaryEstimateNotes(t *testing.T) {
 	cmd.Flags().Bool("all", false, "")
 	cmd.Flags().Bool("patterns", false, "")
 	cmd.Flags().Bool("folders", false, "")
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "lake:logs/", "lake:logs/", "varve inventory analyze lake --layout-counts full", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "lake:logs/", "lake:logs/", "varve inventory analyze lake --pattern-counts fresh", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "~50%  {1}.log") || !strings.Contains(stdout.String(), "varve inventory analyze lake --layout-counts full") {
+	if !strings.Contains(stdout.String(), "~50%  {1}.log") || !strings.Contains(stdout.String(), "varve inventory analyze lake --pattern-counts fresh") {
 		t.Errorf("stdout = %q", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "not complete") || !strings.Contains(stderr.String(), "2 files") {
@@ -781,7 +781,7 @@ func TestSummaryEstimateNotes(t *testing.T) {
 // the end of a component visible; and a read-only server gets no step.
 func TestSummaryEstimateTypedByURI(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const estimate = `{"storage_id": "` + id + `", "path": "logs/", "coverage": "truncated", "unread_entries_only": null, "outside": {"file_count": 0}, "descriptors": {"file_count": 0}, "direct": {"file_count": 0, "size_bytes": 0}, "covered": {"file_count": 0}, "subtree": {"file_count": 5000, "size_bytes": 500000}, "estimate": {"eligible_file_count": 5000, "heavy_file_count": 32, "uniform_sample_size": 4064, "covered_file_share": 0.5}, "rows": [{"pattern": "run /{1}.log", "group": 1, "estimated_file_share": 0.5, "examples": ["run /1.log"]}]}`
+	const estimate = `{"storage_id": "` + id + `", "path": "logs/", "coverage": "truncated", "unread_entries_only": null, "outside": {"file_count": 0}, "descriptors": {"file_count": 0}, "direct": {"file_count": 0, "size_bytes": 0}, "covered": {"file_count": 0}, "subtree": {"file_count": 5000, "size_bytes": 500000}, "estimate": {"eligible_file_count": 5000, "largest_file_count": 32, "uniform_sample_size": 4064, "covered_file_share": 0.5}, "rows": [{"pattern": "run /{1}.log", "group": 1, "estimated_file_share": 0.5, "examples": ["run /1.log"]}]}`
 	for _, readOnly := range []bool{false, true} {
 		routes := lsRedactRoutes(nil, nil)
 		routes["GET /api/v1/storage/"+id+"/path-patterns"] = []standInAnswer{ok(estimate)}
@@ -792,7 +792,7 @@ func TestSummaryEstimateTypedByURI(t *testing.T) {
 		if !strings.Contains(got.stdout, ": at least 5,000 files, at least 488.3 KiB.") || !strings.Contains(got.stdout, "  run\\u{20}/{1}.log\n") {
 			t.Errorf("read-only %t: stdout = %q, want lower bounds and the space escaped", readOnly, got.stdout)
 		}
-		step := "To count them exactly: varve --endpoint " + server.URL + " inventory analyze sample --layout-counts full\n"
+		step := "To count them exactly: varve --endpoint " + server.URL + " inventory analyze sample --pattern-counts fresh\n"
 		if readOnly == strings.Contains(got.stdout, step) || strings.Contains(got.stdout, "inventory analyze s3") {
 			t.Errorf("read-only %t: stdout = %q, want the step %q only on a server that writes", readOnly, got.stdout, step)
 		}

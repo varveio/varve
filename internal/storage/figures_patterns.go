@@ -20,22 +20,22 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// LayoutCounts says which patterns a build counts exactly against rules,
+// PatternCounts says which patterns a build counts exactly against rules,
 // beside sampling the names of every path's subtree.
-type LayoutCounts string
+type PatternCounts string
 
 const (
-	// LayoutCountsOff counts against no rules: a path whose files do not
+	// PatternCountsSampled counts against no rules: a path whose files do not
 	// all fit its sample has an estimate.
-	LayoutCountsOff LayoutCounts = "off"
-	// LayoutCountsReuse counts, in the build's one read, the files of the
+	PatternCountsSampled PatternCounts = "sampled"
+	// PatternCountsKnown counts, in the build's one read, the files of the
 	// paths a build counts (patternCountable) against the rules an earlier
 	// build stored for them.
-	LayoutCountsReuse LayoutCounts = "reuse"
-	// LayoutCountsFull learns the rules in the first read and counts
+	PatternCountsKnown PatternCounts = "known"
+	// PatternCountsFresh learns the rules in the first read and counts
 	// those paths' files against them in a second, which a build that
 	// registers by object count shares when it reads twice anyway.
-	LayoutCountsFull LayoutCounts = "full"
+	PatternCountsFresh PatternCounts = "fresh"
 )
 
 // patternBudget bounds the names that the samples of every path hold once
@@ -460,7 +460,7 @@ func patternScopeFigures(profile usage.Profile) pathsummary.ScopeFigures {
 // settles each against the counts of counted, a read that counted
 // against countedRules (which may be read itself; settle says which is
 // shown). A count is summarized with its path's figures and then let go.
-func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, counted *patternRead, countedRules map[string]*pathsummary.Rules, mode LayoutCounts, workers int) (patternOutcome, error) {
+func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, counted *patternRead, countedRules map[string]*pathsummary.Rules, mode PatternCounts, workers int) (patternOutcome, error) {
 	paths := make([]string, 0, len(figures.Paths))
 	for path := range figures.Paths {
 		paths = append(paths, path)
@@ -499,7 +499,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 		result, err := read.settle(ctx, paths[i], figures.Paths[paths[i]], counts, countedRules, mode)
 		if err == nil {
 			files := figures.Paths[paths[i]].Profile.Total.Files
-			result.uncounted = mode != LayoutCountsOff && result.kind == patternEstimated && patternCountable(scopes, paths[i], files) && countedRules[paths[i]] == nil
+			result.uncounted = mode != PatternCountsSampled && result.kind == patternEstimated && patternCountable(scopes, paths[i], files) && countedRules[paths[i]] == nil
 		}
 		results[i] = result
 		return err
@@ -543,10 +543,10 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 // next count, and the estimate shown in place of the count only where the
 // count's own unmatched files are the reason, the new rules being
 // estimated to hold more than the count does by that margin too.
-func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode LayoutCounts) (patternScope, error) {
+func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode PatternCounts) (patternScope, error) {
 	sampler := read.owners[path]
 	count, counted := counts[path]
-	if counted && mode == LayoutCountsFull {
+	if counted && mode == PatternCountsFresh {
 		// The rules were learned from this sample: there is nothing to
 		// choose.
 		return patternScope{path: path, summary: count, rules: countedRules[path], kind: patternCounted}, nil

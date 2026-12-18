@@ -21,21 +21,21 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// Defines values for AnalyzeInventoryRequestLayoutCounts.
+// Defines values for AnalyzeInventoryRequestPatternCounts.
 const (
-	AnalyzeInventoryRequestLayoutCountsFull  AnalyzeInventoryRequestLayoutCounts = "full"
-	AnalyzeInventoryRequestLayoutCountsOff   AnalyzeInventoryRequestLayoutCounts = "off"
-	AnalyzeInventoryRequestLayoutCountsReuse AnalyzeInventoryRequestLayoutCounts = "reuse"
+	AnalyzeInventoryRequestPatternCountsFresh   AnalyzeInventoryRequestPatternCounts = "fresh"
+	AnalyzeInventoryRequestPatternCountsKnown   AnalyzeInventoryRequestPatternCounts = "known"
+	AnalyzeInventoryRequestPatternCountsSampled AnalyzeInventoryRequestPatternCounts = "sampled"
 )
 
-// Valid indicates whether the value is a known member of the AnalyzeInventoryRequestLayoutCounts enum.
-func (e AnalyzeInventoryRequestLayoutCounts) Valid() bool {
+// Valid indicates whether the value is a known member of the AnalyzeInventoryRequestPatternCounts enum.
+func (e AnalyzeInventoryRequestPatternCounts) Valid() bool {
 	switch e {
-	case AnalyzeInventoryRequestLayoutCountsFull:
+	case AnalyzeInventoryRequestPatternCountsFresh:
 		return true
-	case AnalyzeInventoryRequestLayoutCountsOff:
+	case AnalyzeInventoryRequestPatternCountsKnown:
 		return true
-	case AnalyzeInventoryRequestLayoutCountsReuse:
+	case AnalyzeInventoryRequestPatternCountsSampled:
 		return true
 	default:
 		return false
@@ -441,21 +441,21 @@ func (e GCSLocationType) Valid() bool {
 	}
 }
 
-// Defines values for InventoryAnalysisPatternsLayoutCounts.
+// Defines values for InventoryAnalysisPatternsPatternCounts.
 const (
-	InventoryAnalysisPatternsLayoutCountsFull  InventoryAnalysisPatternsLayoutCounts = "full"
-	InventoryAnalysisPatternsLayoutCountsOff   InventoryAnalysisPatternsLayoutCounts = "off"
-	InventoryAnalysisPatternsLayoutCountsReuse InventoryAnalysisPatternsLayoutCounts = "reuse"
+	InventoryAnalysisPatternsPatternCountsFresh   InventoryAnalysisPatternsPatternCounts = "fresh"
+	InventoryAnalysisPatternsPatternCountsKnown   InventoryAnalysisPatternsPatternCounts = "known"
+	InventoryAnalysisPatternsPatternCountsSampled InventoryAnalysisPatternsPatternCounts = "sampled"
 )
 
-// Valid indicates whether the value is a known member of the InventoryAnalysisPatternsLayoutCounts enum.
-func (e InventoryAnalysisPatternsLayoutCounts) Valid() bool {
+// Valid indicates whether the value is a known member of the InventoryAnalysisPatternsPatternCounts enum.
+func (e InventoryAnalysisPatternsPatternCounts) Valid() bool {
 	switch e {
-	case InventoryAnalysisPatternsLayoutCountsFull:
+	case InventoryAnalysisPatternsPatternCountsFresh:
 		return true
-	case InventoryAnalysisPatternsLayoutCountsOff:
+	case InventoryAnalysisPatternsPatternCountsKnown:
 		return true
-	case InventoryAnalysisPatternsLayoutCountsReuse:
+	case InventoryAnalysisPatternsPatternCountsSampled:
 		return true
 	default:
 		return false
@@ -1851,22 +1851,23 @@ type AWSAccountSettings struct {
 // Example: lab-readonly
 type AWSProfile = string
 
-// AnalyzeInventoryRequest What an analysis registers on its own, and which patterns it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no pattern against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+// AnalyzeInventoryRequest What an analysis registers on its own, and which patterns it counts exactly (`pattern_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts patterns from samples of names (`sampled`); with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
 //
 // Example: {"register_min_objects":1000000}
 type AnalyzeInventoryRequest struct {
-	// LayoutCounts Which patterns the analysis counts exactly. Every analysis samples the
-	// names under the root and each registered path and stores a summary
-	// of their patterns, counted where the sample holds every file and
-	// estimated otherwise. With `reuse`, the analysis also counts, in its
-	// one read, the files of the root, of each registered path with no
-	// registered path below it and of each registered folder of more
-	// than 1,000,000 objects against the rules an analysis stored for it
-	// before; with `full`, against the rules it learns, in a
-	// second read.
+	// PatternCounts How the analysis counts patterns. Every analysis samples the names
+	// under the root and each registered path and stores a summary of
+	// their patterns, counted where the sample holds every file and
+	// estimated otherwise, which is all that `sampled` does. With `known`,
+	// the analysis also counts, in its one read, every file of the root,
+	// of each registered path with no registered path below it and of
+	// each registered folder of more than 1,000,000 objects against the
+	// patterns an earlier analysis stored for it; with `fresh`, it learns
+	// the patterns in the first read and counts those files against them
+	// in a second read.
 	//
 	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-	LayoutCounts *AnalyzeInventoryRequestLayoutCounts `json:"layout_counts,omitempty"`
+	PatternCounts *AnalyzeInventoryRequestPatternCounts `json:"pattern_counts,omitempty"`
 
 	// RegisterLimit With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the analysis may leave the Bucket with; past it the analysis stores nothing and answers `REGISTRATION_LIMIT`.
 	RegisterLimit *int64 `json:"register_limit,omitempty"`
@@ -1896,18 +1897,19 @@ type AnalyzeInventoryRequest struct {
 	RegisterParents *bool `json:"register_parents,omitempty"`
 }
 
-// AnalyzeInventoryRequestLayoutCounts Which patterns the analysis counts exactly. Every analysis samples the
-// names under the root and each registered path and stores a summary
-// of their patterns, counted where the sample holds every file and
-// estimated otherwise. With `reuse`, the analysis also counts, in its
-// one read, the files of the root, of each registered path with no
-// registered path below it and of each registered folder of more
-// than 1,000,000 objects against the rules an analysis stored for it
-// before; with `full`, against the rules it learns, in a
-// second read.
+// AnalyzeInventoryRequestPatternCounts How the analysis counts patterns. Every analysis samples the names
+// under the root and each registered path and stores a summary of
+// their patterns, counted where the sample holds every file and
+// estimated otherwise, which is all that `sampled` does. With `known`,
+// the analysis also counts, in its one read, every file of the root,
+// of each registered path with no registered path below it and of
+// each registered folder of more than 1,000,000 objects against the
+// patterns an earlier analysis stored for it; with `fresh`, it learns
+// the patterns in the first read and counts those files against them
+// in a second read.
 //
 // The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-type AnalyzeInventoryRequestLayoutCounts string
+type AnalyzeInventoryRequestPatternCounts string
 
 // AttributeKeySummary One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
 //
@@ -2921,10 +2923,10 @@ type InventoryAnalysis struct {
 	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
 	//
 	//
-	// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+	// Example: {"estimated_path_count":167,"exact_path_count":0,"no_known_patterns_path_count":0,"pattern_counts":"sampled","sample_limit":823,"whole_sample_path_count":4690}
 	Patterns InventoryAnalysisPatterns `json:"patterns"`
 
-	// ReadCount How many times the analysis read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
+	// ReadCount How many times the analysis read the listing: once, and twice where `pattern_counts` is `fresh` and the first read learned patterns to count with, which it counts in a second read.
 	ReadCount int64 `json:"read_count"`
 
 	// StorageID The Bucket's ID.
@@ -2942,29 +2944,29 @@ type InventoryAnalysis struct {
 //
 // The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
 //
-// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+// Example: {"estimated_path_count":167,"exact_path_count":0,"no_known_patterns_path_count":0,"pattern_counts":"sampled","sample_limit":823,"whole_sample_path_count":4690}
 type InventoryAnalysisPatterns struct {
-	// EstimatedCount The paths whose patterns were estimated from a sample.
-	EstimatedCount int64 `json:"estimated_count"`
+	// EstimatedPathCount The paths whose patterns were estimated from a sample.
+	EstimatedPathCount int64 `json:"estimated_path_count"`
 
-	// LayoutCounts The `layout_counts` the analysis ran with.
-	LayoutCounts InventoryAnalysisPatternsLayoutCounts `json:"layout_counts"`
+	// ExactPathCount The paths whose patterns were counted exactly, every file under the path read against them.
+	ExactPathCount int64 `json:"exact_path_count"`
 
-	// MissingRulesCount Of the estimated paths, those the analysis would have counted against rules but had none for: with `reuse`, no analysis stored rules for them yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their rules are stored, and the next analysis with `reuse` counts them. 0 with `off` and `full`.
-	MissingRulesCount int64 `json:"missing_rules_count"`
+	// NoKnownPatternsPathCount Of the estimated paths, those the analysis would have counted exactly but had no known patterns for: with `known`, no analysis stored patterns to count them by yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their patterns are stored now, and the next analysis with `known` counts them. 0 with `sampled` and `fresh`.
+	NoKnownPatternsPathCount int64 `json:"no_known_patterns_path_count"`
 
-	// RuleCountedCount The paths whose patterns were counted against rules, every file under the path read.
-	RuleCountedCount int64 `json:"rule_counted_count"`
+	// PatternCounts The `pattern_counts` the analysis ran with.
+	PatternCounts InventoryAnalysisPatternsPatternCounts `json:"pattern_counts"`
 
 	// SampleLimit The most names of the uniform sample of one path, lower where the paths are many; each sample also holds some of the path's largest files besides.
 	SampleLimit int64 `json:"sample_limit"`
 
-	// WholeSampleCount The paths whose patterns were counted from a sample that held every file under the path.
-	WholeSampleCount int64 `json:"whole_sample_count"`
+	// WholeSamplePathCount The paths whose patterns were counted from a sample that held every file under the path.
+	WholeSamplePathCount int64 `json:"whole_sample_path_count"`
 }
 
-// InventoryAnalysisPatternsLayoutCounts The `layout_counts` the analysis ran with.
-type InventoryAnalysisPatternsLayoutCounts string
+// InventoryAnalysisPatternsPatternCounts The `pattern_counts` the analysis ran with.
+type InventoryAnalysisPatternsPatternCounts string
 
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
@@ -4075,7 +4077,7 @@ type PathPatternDescriptor struct {
 //
 // The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 //
-// Example: {"covered_file_share":0.0913,"eligible_file_count":17171126,"heavy_file_count":32,"uniform_sample_size":4096}
+// Example: {"covered_file_share":0.0913,"eligible_file_count":17171126,"largest_file_count":32,"uniform_sample_size":4096}
 type PathPatternEstimate struct {
 	// CoveredFileShare The estimated share of the files under the path that the rows hold.
 	CoveredFileShare float64 `json:"covered_file_share"`
@@ -4083,8 +4085,8 @@ type PathPatternEstimate struct {
 	// EligibleFileCount The files under the path whose names can take part in the rows, counted.
 	EligibleFileCount int64 `json:"eligible_file_count"`
 
-	// HeavyFileCount The largest of those files, at most 32, each counted in the row it matches.
-	HeavyFileCount int64 `json:"heavy_file_count"`
+	// LargestFileCount The largest of those files, at most 32, each counted in the row it matches.
+	LargestFileCount int64 `json:"largest_file_count"`
 
 	// UniformSampleSize The names sampled evenly from the other eligible files, from which each row's share of them is estimated.
 	UniformSampleSize int64 `json:"uniform_sample_size"`
@@ -4254,7 +4256,7 @@ type PathPatternFields struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *PathPatternEstimate `json:"estimate,omitempty"`
 
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted exactly (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
 	ImmediateFolders []PathPatternFolder `json:"immediate_folders"`
 
 	// InventoryID The inventory read, or null for a live answer.
@@ -4413,7 +4415,7 @@ type PathPatterns struct {
 	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *PathPatternEstimate `json:"estimate,omitempty"`
 
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted exactly (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
 	ImmediateFolders []PathPatternFolder `json:"immediate_folders"`
 
 	// InventoryID The inventory read, or null for a live answer.

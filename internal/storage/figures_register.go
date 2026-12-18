@@ -230,7 +230,7 @@ func (read *patternRead) pathPatterns(ctx context.Context, figures usage.Figures
 	if err := read.fold(slices.Collect(maps.Keys(figures.Paths))); err != nil {
 		return nil, nil, err
 	}
-	result, err := read.settle(ctx, path, figures.Paths[path], nil, nil, LayoutCountsOff)
+	result, err := read.settle(ctx, path, figures.Paths[path], nil, nil, PatternCountsSampled)
 	if err != nil {
 		return nil, nil, err
 	}

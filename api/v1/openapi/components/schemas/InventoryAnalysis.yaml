@@ -69,7 +69,7 @@ properties:
     maximum: 2
     description: >-
       How many times the analysis read the listing: once, and twice where
-      `layout_counts` is `full` and the first read learned rules to
+      `pattern_counts` is `fresh` and the first read learned patterns to
       count with, which it counts in a second read.
   elapsed_seconds:
     type: number

@@ -187,7 +187,7 @@ type PatternsBuilt struct {
 	Estimated int
 	Uncounted int
 	Limit     int
-	Counts    LayoutCounts
+	Counts    PatternCounts
 	Reads     int
 }
 
@@ -208,7 +208,7 @@ type PatternsBuilt struct {
 // remove into the paths above them (usage.Figures.Fold), and publishes the
 // registrations in the write of the figures, so that a build that fails
 // registers nothing. It reads the listing once, but for patterns counted
-// in a second read (LayoutCountsFull).
+// in a second read (PatternCountsFresh).
 func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, options FiguresOptions) (InventoryAnalysis, error) {
 	start := s.now()
 	if err := requireStorageKind(id); err != nil {
@@ -278,12 +278,12 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 		}
 		return figures, nil
 	}
-	mode := options.LayoutCounts
+	mode := options.PatternCounts
 	if mode == "" {
-		mode = LayoutCountsOff
+		mode = PatternCountsSampled
 	}
 	var stored map[string]*pathsummary.Rules
-	if mode == LayoutCountsReuse {
+	if mode == PatternCountsKnown {
 		reader, ok := s.repository.(StoredPatternsReader)
 		if !ok {
 			return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored patterns cannot be read by this server", nil)
@@ -329,7 +329,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 		figures = publication.Figures
 	}
 	read.adopt(figures)
-	if mode == LayoutCountsFull {
+	if mode == PatternCountsFresh {
 		// Learn in the read, count in a second of the same listing.
 		rules, err := read.learnedRules(ctx, figures, request.Workers)
 		if err != nil {

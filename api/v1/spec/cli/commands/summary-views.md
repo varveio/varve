@@ -101,7 +101,7 @@ For one file in that case, use `All 1 file is directly in this folder, in no fol
 
 ## Show folders when the answer has the folder limit
 
-When `caps` has `folder_limit`, `immediate_folders` has 32 of the folders directly under the path: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`PathPatterns`, `folder_limit`).
+When `caps` has `folder_limit`, `immediate_folders` has 32 of the folders directly under the path: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`PathPatterns`, `folder_limit`).
 
 | Folders view with the folder limit | Folders to print | Column head |
 |---|---|---|

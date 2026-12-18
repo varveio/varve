@@ -139,7 +139,7 @@ func (a *app) newSummary() *cobra.Command {
 				// public Bucket, which the record does not hold.
 				count := ""
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
-					count = a.connected(command, []step{{text: commandLine(programName+" inventory analyze", at.label(), "--layout-counts", "full")}})[0].text
+					count = a.connected(command, []step{{text: commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
 				}
 				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, source != nil); err != nil {
 					return err

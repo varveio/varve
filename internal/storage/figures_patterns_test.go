@@ -139,7 +139,7 @@ func TestPatternOutcomeEndsWhenCanceled(t *testing.T) {
 	cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := read.outcome(ctx, figures, nil, nil, LayoutCountsOff, 1)
+		_, err := read.outcome(ctx, figures, nil, nil, PatternCountsSampled, 1)
 		done <- err
 	}()
 	select {
@@ -173,7 +173,7 @@ func TestPatternSamplesMergeInAnyOrder(t *testing.T) {
 	outcome := func(ranges int, seed uint64) patternOutcome {
 		read := newPatternRead(patternLimit(3), true, rules, int64(len(objects)))
 		figures := readPatterns(t, read, paths, objects, ranges, seed)
-		got, err := read.outcome(context.Background(), figures, read, rules, LayoutCountsReuse, 2)
+		got, err := read.outcome(context.Background(), figures, read, rules, PatternCountsKnown, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +201,7 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 	build := func(objects []patternObject, rules *pathsummary.Rules, seed uint64) (int, *pathsummary.Rules) {
 		read := newPatternRead(patternLimitLeast, true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
 		figures := readPatterns(t, read, paths, objects, 2, seed)
-		got, err := read.outcome(ctx, figures, read, map[string]*pathsummary.Rules{"data/": rules}, LayoutCountsReuse, 2)
+		got, err := read.outcome(ctx, figures, read, map[string]*pathsummary.Rules{"data/": rules}, PatternCountsKnown, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -343,7 +343,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 		}
 
 		read.adopt(figures)
-		outcome, err := read.outcome(t.Context(), figures, nil, nil, LayoutCountsOff, 2)
+		outcome, err := read.outcome(t.Context(), figures, nil, nil, PatternCountsSampled, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -388,7 +388,7 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	read.adopt(figures)
-	outcome, err := read.outcome(t.Context(), figures, read, rules, LayoutCountsReuse, 2)
+	outcome, err := read.outcome(t.Context(), figures, read, rules, PatternCountsKnown, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

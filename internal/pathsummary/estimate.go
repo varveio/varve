@@ -25,7 +25,7 @@ type Estimate struct {
 	Eligible int64 `json:"eligible_file_count"`
 
 	// Heavy counts the largest of them, each counted in its row.
-	Heavy int64 `json:"heavy_file_count"`
+	Heavy int64 `json:"largest_file_count"`
 
 	// Uniform counts the names sampled from the other eligible files.
 	Uniform int64 `json:"uniform_sample_size"`

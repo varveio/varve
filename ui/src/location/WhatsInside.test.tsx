@@ -285,7 +285,7 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   const uncounted = { file_count: null, size_bytes: null, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 };
   const estimate = summary({
     algorithm_version: "sample-estimate-1", abstained: null, covered: uncounted, outside: uncounted, descriptors: uncounted,
-    estimate: { eligible_file_count: 320, heavy_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
+    estimate: { eligible_file_count: 320, largest_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
     rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [], examples: ["2026/run-001.safetensors"] }],
   });
   renderInside({ [patternsURL]: estimate });
@@ -294,7 +294,7 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   expect((await inside.findByText("1 pattern holds about 94%")).closest("p")?.textContent).toBe("1 pattern holds about 94% of the 322 files · estimated from 256 sampled names");
   expect(inside.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Files", "Pattern"]);
   expect(inside.getAllByRole("row")[1].textContent).toBe("~94%2026/run-{1}.safetensors");
-  expect(inside.getByText(/whether these patterns sum this folder up is not decided/).textContent).toContain(`varve inventory analyze ${archive.slug} --layout-counts full`);
+  expect(inside.getByText(/whether these patterns sum this folder up is not decided/).textContent).toContain(`varve inventory analyze ${archive.slug} --pattern-counts fresh`);
   expect(inside.queryByText(/GiB/)).toBeNull();
   cleanup();
 

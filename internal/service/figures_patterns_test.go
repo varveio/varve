@@ -160,7 +160,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	}
 
 	first := lake.build(t, "")
-	if got := at(first, "patterns").(map[string]any); got["whole_sample_count"] != float64(1) || got["estimated_count"] != float64(3) || got["rule_counted_count"] != float64(0) || first["read_count"] != float64(1) {
+	if got := at(first, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["estimated_path_count"] != float64(3) || got["exact_path_count"] != float64(0) || first["read_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if stored := lake.patterns(t, "runs/r-0001/"); !reflect.DeepEqual(stored, read["runs/r-0001/"]) {
@@ -172,8 +172,8 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 		}
 	}
 
-	second := lake.build(t, `{"layout_counts": "reuse"}`)
-	if got := at(second, "patterns").(map[string]any); got["whole_sample_count"] != float64(1) || got["rule_counted_count"] != float64(2) || got["estimated_count"] != float64(1) {
+	second := lake.build(t, `{"pattern_counts": "known"}`)
+	if got := at(second, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["exact_path_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	counted := lake.patterns(t, "logs/")
@@ -207,8 +207,8 @@ func TestSecondReadCountsPatterns(t *testing.T) {
 	read := lake.patterns(t, "logs/")
 	runs := lake.patterns(t, "runs/")
 
-	answer := lake.build(t, `{"layout_counts": "full"}`)
-	if got := at(answer, "patterns").(map[string]any); got["rule_counted_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_count"] != float64(1) {
+	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
+	if got := at(answer, "patterns").(map[string]any); got["exact_path_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if counted := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(counted), withoutSample(read)) {
@@ -220,10 +220,10 @@ func TestSecondReadCountsPatterns(t *testing.T) {
 
 	lanes := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(lanes)
-	lake.build(t, `{"layout_counts": "full"}`)
+	lake.build(t, `{"pattern_counts": "fresh"}`)
 	one := lake.storedPatterns(t)
 	runtime.GOMAXPROCS(max(lanes, 4))
-	lake.build(t, `{"layout_counts": "full"}`)
+	lake.build(t, `{"pattern_counts": "fresh"}`)
 	if several := lake.storedPatterns(t); !reflect.DeepEqual(several, one) {
 		t.Fatal("the stored patterns depend on the lanes")
 	}
@@ -252,16 +252,16 @@ func TestAutomaticRegistrationHasStoredPatterns(t *testing.T) {
 // too.
 func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 	lake := patternLake(t, 6000)
-	answer := lake.build(t, `{"register_min_objects": 5500, "layout_counts": "full"}`)
+	answer := lake.build(t, `{"register_min_objects": 5500, "pattern_counts": "fresh"}`)
 	layouts := at(answer, "patterns").(map[string]any)
-	if answer["read_count"] != float64(2) || layouts["missing_rules_count"] != float64(0) {
+	if answer["read_count"] != float64(2) || layouts["no_known_patterns_path_count"] != float64(0) {
 		t.Fatalf("build = %v", answer)
 	}
 	wantCounted(t, "logs/", lake.patterns(t, "logs/"))
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
 
-	later := lake.build(t, `{"register_min_objects": 5500, "layout_counts": "reuse"}`)
-	if got := at(later, "patterns").(map[string]any); got["missing_rules_count"] != float64(0) {
+	later := lake.build(t, `{"register_min_objects": 5500, "pattern_counts": "known"}`)
+	if got := at(later, "patterns").(map[string]any); got["no_known_patterns_path_count"] != float64(0) {
 		t.Fatalf("patterns = %v", got)
 	}
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
@@ -319,7 +319,7 @@ func TestCountLeavesSmallPathsExact(t *testing.T) {
 }
 
 // A path too large to read on request answers its stored estimate, and
-// the count the estimate's note gives (layout_counts full) counts it,
+// the count the estimate's note gives (pattern_counts fresh) counts it,
 // whether or not a registered path lies below it: the root, logs/ with
 // nothing below it and runs/ above runs/r-0001/.
 func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
@@ -330,8 +330,8 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 		wantEstimate(t, path, lake.patterns(t, path))
 	}
 
-	answer := lake.build(t, `{"layout_counts": "full"}`)
-	if got := at(answer, "patterns").(map[string]any); got["rule_counted_count"] != float64(3) || got["estimated_count"] != float64(0) {
+	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
+	if got := at(answer, "patterns").(map[string]any); got["exact_path_count"] != float64(3) || got["estimated_path_count"] != float64(0) {
 		t.Fatalf("patterns = %v", got)
 	}
 	for _, path := range []string{"", "runs/", "logs/"} {
@@ -381,7 +381,7 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 		t.Fatalf("read_large of a live read = %d %v", status, answer)
 	}
 
-	lake.build(t, `{"layout_counts": "full"}`)
+	lake.build(t, `{"pattern_counts": "fresh"}`)
 	if stored := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(stored), withoutSample(logs)) {
 		t.Fatalf("stored logs/ answers\n%v\nread\n%v", stored, logs)
 	}

@@ -32,14 +32,14 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 	}
 	operationCommand(command)
 	setFormats(command, oneThingFormats)
-	var registerMinObjects, registerLimit, layoutCounts string
+	var registerMinObjects, registerLimit, patternCounts string
 	var registerParents, noRegisterParents, noRegisterMinObjects bool
 	stringFlag(command, &registerMinObjects, "register-min-objects", "", formN, "Register every folder of at least N objects (default 1,000,000)")
 	command.Flags().BoolVar(&noRegisterMinObjects, "no-register-min-objects", false, "Register no folder by its count of objects")
 	command.Flags().BoolVar(&registerParents, "register-parents", false, "Register every folder above a registered path, as by default")
 	command.Flags().BoolVar(&noRegisterParents, "no-register-parents", false, "Leave the folders above registered paths as they are")
 	stringFlag(command, &registerLimit, "register-limit", "", formN, "Refuse to leave more than N automatic registrations (default 10,000)")
-	wordFlag(command, &layoutCounts, "layout-counts", "MODE", []string{"off", "reuse", "full"}, "Count patterns exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)")
+	wordFlag(command, &patternCounts, "pattern-counts", "MODE", []string{"sampled", "known", "fresh"}, "How to count patterns: sampled (count from a sample of names; large folders get estimates, the default), known (count every file against the patterns an earlier analysis stored) or fresh (learn the patterns now and count every file against them, in a second read)")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if registerParents && noRegisterParents {
@@ -76,8 +76,8 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			limit, _ := parseN(registerLimit)
 			body.RegisterLimit = &limit
 		}
-		if layoutCounts != "" {
-			body.LayoutCounts = new(apiv1.AnalyzeInventoryRequestLayoutCounts(layoutCounts))
+		if patternCounts != "" {
+			body.PatternCounts = new(apiv1.AnalyzeInventoryRequestPatternCounts(patternCounts))
 		}
 
 		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
@@ -88,7 +88,7 @@ func (a *app) newInventoryAnalyze() *cobra.Command {
 			response, err := s.client.AnalyzeInventoryWithResponse(ctx, name, body)
 			var failure *apierr.Error
 			if errors.As(err, &failure) && failure.Code() == apierr.CodeRegistrationLimit {
-				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, layoutCounts)})
+				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, patternCounts)})
 			}
 			if err != nil {
 				return err
@@ -139,11 +139,11 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 			return err
 		}
 	}
-	layouts := build.Patterns
-	line := fmt.Sprintf("Patterns: %s from a whole sample, %s counted, %s estimated from samples of up to %s names",
-		FormatCount(layouts.WholeSampleCount), FormatCount(layouts.RuleCountedCount), FormatCount(layouts.EstimatedCount), FormatCount(layouts.SampleLimit))
-	if layouts.MissingRulesCount > 0 {
-		line += fmt.Sprintf("; %s had no rules yet, which the next count with --layout-counts reuse counts", FormatCount(layouts.MissingRulesCount))
+	patterns := build.Patterns
+	line := fmt.Sprintf("Patterns: %s from a whole sample, %s counted exactly, %s estimated from samples of up to %s names",
+		plural(patterns.WholeSamplePathCount, "path"), FormatCount(patterns.ExactPathCount), FormatCount(patterns.EstimatedPathCount), FormatCount(patterns.SampleLimit))
+	if patterns.NoKnownPatternsPathCount > 0 {
+		line += fmt.Sprintf("; %s had no known patterns yet, which the next analysis with --pattern-counts known counts", FormatCount(patterns.NoKnownPatternsPathCount))
 	}
 	if build.ReadCount == 2 {
 		line += "; the inventory was read twice"
@@ -181,15 +181,15 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 // automatic registrations, each the command again with the flags given:
 // with the rule by object count on, the same with twice its number of
 // objects, so that it registers fewer folders; and the same with twice the
-// limit. --layout-counts, where given, ends each.
-func registrationLimitSteps(storage string, details failureDetails, noParents, noMinObjects bool, minObjects, layoutCounts string) []step {
+// limit. --pattern-counts, where given, ends each.
+func registrationLimitSteps(storage string, details failureDetails, noParents, noMinObjects bool, minObjects, patternCounts string) []step {
 	var given []string
 	if noParents {
 		given = append(given, "--no-register-parents")
 	}
 	var counts []string
-	if layoutCounts != "" {
-		counts = []string{"--layout-counts", layoutCounts}
+	if patternCounts != "" {
+		counts = []string{"--pattern-counts", patternCounts}
 	}
 	var steps []step
 	if !details.isNull("register_min_objects") {
