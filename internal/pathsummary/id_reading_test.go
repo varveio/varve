@@ -417,3 +417,33 @@ func TestOracleKeepsYearsDatesAndHexOutOfIDs(t *testing.T) {
 		t.Fatal("refKept reads a year, a date or a hex id otherwise than the scanner")
 	}
 }
+
+// A family of ids with a plain number and a name the scanner keeps
+// whole (a year, a compact date, a hex id) keeps its ids and the number,
+// the year or date or hex id left out, where the two share a key of the
+// scan.
+func TestIDsBesideAKeptNumber(t *testing.T) {
+	ids := opaqueIDs(6, 3)
+	for _, c := range []struct {
+		names []string
+		row   string
+	}{
+		{strings.Fields("x7k2.fgb m4p9.fgb q8z3.fgb w2j5.fgb h6t1.fgb 1234.fgb 2024.fgb"), "6 {name · 6 values}.fgb"},
+		{append(slices.Clone(ids), "99999999", "a1b2c3d4"), "7 {name · 7 values}.bin"},
+		{append(slices.Clone(ids), "99999999", "20240101"), "7 {name · 7 values}.bin"},
+	} {
+		var names []string
+		for _, n := range c.names {
+			if !strings.Contains(n, ".") {
+				n += ".bin"
+			}
+			names = append(names, n)
+		}
+		s := checkedSummary(t, keysOf(names...))
+		checkRows(t, s, c.row)
+		if s.Loose.Measure.Count != 1 {
+			t.Fatal(names, s.Loose.Measure)
+		}
+		checkDiscoveryIsCount(t, keysOf(names...))
+	}
+}

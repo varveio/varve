@@ -378,12 +378,14 @@ type idGroup struct {
 	keys         map[branchKey]int
 }
 
-// scanKey is the names of one key of the scan, and whether they would
-// make a row by themselves.
+// scanKey is the names of one key of the scan, whether they would make a
+// row by themselves, and how many of them the id reading leaves as the
+// scan reads them (a year, a compact date or a hex id where the others
+// hold a plain number).
 type scanKey struct {
-	n      int
-	first  []string
-	varies bool
+	n, unread int
+	first     []string
+	varies    bool
 }
 
 // idFamilies takes leaves into groups of the id reading, setting their
@@ -400,27 +402,34 @@ type scanKey struct {
 // make a row by itself, its names varying or the folders above holding
 // captures, holds half of it. (A key of one name makes a row by itself
 // under a partition folder, but holds less than half of a group, which
-// holds five ids or more.) pathFields is the captures of the folders
-// above; a group with more captures than a rule holds is not taken.
-func idFamilies(leaves []leafEntry, pathFields int) {
+// holds five ids or more.) A group may leave one name of a key it touches
+// to the scan where the reading leaves that name as the scan reads it, as
+// 2024.fgb beside the ids x7k2.fgb and 1234.fgb, and no partition folder
+// is above: that name alone makes no row, so no rule of the scan claims
+// the group's names. pathFields is the captures of the folders above; a
+// group with more captures than a rule holds is not taken.
+func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
 	readings, places := idReadings(leaves)
 	groups, order := idGroups(leaves, readings, places)
 	if len(order) == 0 {
 		return
 	}
 	scans := map[branchKey]*scanKey{}
-	for _, l := range leaves {
+	for j, l := range leaves {
 		k := scans[l.key]
 		if k == nil {
-			scans[l.key] = &scanKey{n: 1, first: l.scan.values}
-			continue
+			k = &scanKey{first: l.scan.values}
+			scans[l.key] = k
 		}
 		k.n++
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values)
+		if places[j] == nil {
+			k.unread++
+		}
 	}
 	for _, shape := range order {
 		g := groups[shape]
-		if !g.taken(scans, pathFields) {
+		if !g.taken(scans, pathFields, partition) {
 			continue
 		}
 		key := branchKey{leaf: true, rule: rule{Shape: shape}}
@@ -558,7 +567,7 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spel
 }
 
 // taken reports whether discovery takes the group (idFamilies).
-func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
+func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition bool) bool {
 	if pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
 		return false
 	}
@@ -574,7 +583,7 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
 	largest := 0
 	for k, n := range g.keys {
 		s := scans[k]
-		if n != s.n {
+		if n != s.n && (partition || s.n-n != 1 || s.unread != 1) {
 			return false
 		}
 		if s.n >= 2 && (s.varies || pathFields > 0) {
