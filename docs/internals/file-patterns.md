@@ -99,37 +99,56 @@ sibling folder shows a wider number at its place (`1/` beside `10/`), or
 three such folders hold one relative shape (`digitEvidence`), at most
 `formLimit` shapes at a place.
 
-The id reading reads each run of letters and digits in a file name's stem,
-or in a whole folder name, a token, as one capture of kind `k`, so that
-`9VXXA7HFT3RT5S69`, `01GDM` and `39f` beside `006` share a shape, and so
-do the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Captures the
-scanner reads whole and that are not plain numbers or short codes, such
-as dates and hex ids, stay; hidden files and descriptors are not read so.
-A family is the file names, or the names of sibling folders, of one route
-in this reading, its numbers and dates taken alike. At each token place,
-the family's distinct values decide what it is:
+The id reading reads each run of letters, marks and ASCII digits in a
+file name's stem, or in a whole folder name, a token, as one capture of
+kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` beside `006`
+share a shape, and so do the folders `usr_58a5427674/` and
+`usr_f30e9199bd/`. Captures the scanner reads whole and that are not
+plain numbers or short codes stay: dates, years, timestamps, UUIDs, hex
+ids and commits, where in a folder name the scanner reads a year, a
+compact date or a hex id only as the whole name. Hidden files and folders,
+descriptors and the key of a `key=value` folder are not read so. A family
+is the file names, or the names of sibling folders, each once however
+many parents hold it, of one route in this reading, its numbers and dates
+taken alike. At each token place, the family's distinct values decide
+what a token is:
 
-- digits alone: a number, a field where a value is wider than one digit
-  or three values appear, spelled otherwise;
-- five values or more, of one width in characters, at least half with a
-  digit: ids, a field;
+- digits alone at every name: a number, a field where a value is wider
+  than one digit or three values appear, spelled otherwise;
+- five values or more of its width in characters, at least half with a
+  digit: an id, a field;
 - anything else: spelled, so that names that differ there fall into
-  different groups.
+  different groups, and a name of another width, such as `logs/` beside
+  folders of ids, is left to the scan.
 
 A group is taken only where, among its own distinct values, at least two
-and a quarter of each id place's values are neither digits alone nor a
-word and a counter (`fig1`); where it holds every name of each scanner key
-it touches and joins two keys or more; and where no key that would make a
-row by itself holds half of it. So a count puts each file in the row
-discovery chose. Families of words are not read. A file goes to the rule
+and a quarter of each id place's values are neither digits alone, a word
+and a counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`), and
+they are no short code: fewer than five characters that all have one
+character at one place (`S1A` to `S9B`, `H1N1` beside `H3N2`). It must
+hold every name of each scanner key it touches, but one where no
+partition folder is above, and join two keys or more; and no key that
+would make a row by itself, other than a category of folder names, may
+hold half of it. So a count puts each file in the row discovery chose,
+though it takes into a row of ids a name that the row fits and discovery
+left to the scan. Families of words are not read. A file goes to the rule
 with the fewest free captures that accepts it. A group of folders is one
 folder of the walk, whose files make rows as any folder's do: each kind
 of file inside makes its own row, which counts only the folders that
 hold that kind. The scan reads a run of two digits or more inside a
 folder name as a number and the rest literally, so without this reading
 each such id would be a folder of its own.
+
+A field of ids takes the type its values share, each typed as the scan
+types a whole name: ids that are all hex ids (`hexID`, eight hex digits
+or more) show `{hex}` and type `HEX_ID`, as a bare hex folder does, and
+other ids show `{name · N values}`. Discovery, a count and
+`Predicate.Matches` read a segment against a rule in one place
+(`tokenReader.fit`); a count reads each folder of a directory once for
+all its rules.
 [numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
-[idFamilies and idCount](../../internal/pathsummary/token_reading.go) ·
+[idFamilies, idPlace, idCount and tokenReader.fit](../../internal/pathsummary/token_reading.go) ·
+[idValueType](../../internal/pathsummary/evidence.go) ·
 [claimOrder and matchSegments](../../internal/pathsummary/rules.go) ·
 [TestIDFoldersAreOneField](../../internal/pathsummary/folder_ids_test.go) ·
 [getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
