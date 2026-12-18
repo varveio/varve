@@ -307,12 +307,13 @@ func (s *Sampler) keepRelative(x Example, cut int, clone bool) {
 }
 
 // prefixCut is the length of the shortest prefix of key whose removal
-// leaves a name short, shallow and free of braces and NUL enough to take
+// leaves a name short, shallow and free of braces enough to take
 // part. It is not positive where key needs no prefix removed or no
 // folder prefix suffices. It reads key from the end, no further back
 // than the eligible length, once its encoding is checked.
 func prefixCut(key string) int {
-	if !utf8.ValidString(key) || strings.HasSuffix(key, "/") {
+	// No registered path has a NUL in its name, so no prefix removes one.
+	if !utf8.ValidString(key) || strings.HasSuffix(key, "/") || strings.IndexByte(key, 0) >= 0 {
 		return -1
 	}
 	low := max(len(key)-TemplateKeyBytes, 0)
@@ -327,7 +328,7 @@ func prefixCut(key string) int {
 			if slashes++; slashes == TemplateDepthLimit {
 				return within(max(cut, i+1), name)
 			}
-		case '{', '}', 0:
+		case '{', '}':
 			return within(max(cut, i+1), name)
 		}
 	}

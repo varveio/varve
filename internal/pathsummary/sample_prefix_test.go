@@ -473,3 +473,18 @@ func TestSamplerSomeRelativeNames(t *testing.T) {
 		}
 	}
 }
+
+// No registered path has a NUL in its name, so removing a prefix never
+// makes eligible a key with one in a folder's name. Such a key takes no
+// slot.
+func TestSamplerNULInFolderName(t *testing.T) {
+	s := NewSampler(4)
+	for i := range 10 {
+		if err := s.Add(fmt.Sprintf("a\x00/part-%03d.bin", i), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.relative != nil {
+		t.Fatal("sampled keys that no prefix makes eligible")
+	}
+}
