@@ -234,6 +234,11 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"a repeated folder in the baseline", []string{folder, file}, []string{folder}, false},
 		{"a repeated folder alone with no baseline", []string{folder}, nil, true},
 		{"a repeated folder and rows of file names with no baseline", []string{folder, file}, nil, false},
+		{"a repeated folder and rows of file names with an empty baseline", []string{folder, file}, []string{}, false},
+		{"a baseline with no repeated folder", []string{file}, []string{file}, false},
+		{"more alternatives than a count keeps", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[`+strings.TrimSuffix(strings.Repeat(`[`+segments(`run-\u0000q`, `out.txt`)+`],`, FrozenRouteLimit+1), ",")+`]`, 1)}, nil, false},
+		{"a parent with an empty component", []string{folderRow(`{"parent":"a//b/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a parent of the root", []string{folderRow(`{"parent":"/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
 		{"more rows than a count keeps", many, nil, false},
 	} {
 		var loaded Rules

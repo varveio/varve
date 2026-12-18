@@ -37,8 +37,8 @@ type Predicate struct {
 // wellFormed reports whether a count can apply p: a predicate of segments
 // whose paths each hold one capture for each entry of Fixed, at most
 // TemplateMaxFields, every capture mark followed by a kind, and whose
-// alternatives have the captures of Segments, segment by segment, at most
-// TemplateDepthLimit segments of them; or a repeated folder that fits
+// alternatives, at most FrozenRouteLimit, have the captures of Segments,
+// segment by segment, at most TemplateDepthLimit segments of them; or a repeated folder that fits
 // Fixed, none of whose entries pins a value. Discovery makes only such
 // predicates; stored rules that hold another are refused when loaded.
 func (p *Predicate) wellFormed() bool {
@@ -48,7 +48,7 @@ func (p *Predicate) wellFormed() bool {
 	if p.Folder != nil {
 		return len(p.Segments) == 0 && len(p.Alternatives) == 0 && !slices.ContainsFunc(p.Fixed, func(v string) bool { return v != "" }) && p.Folder.wellFormed(len(p.Fixed))
 	}
-	if len(p.Fixed) == 0 || len(p.Segments) == 0 || len(p.Segments) > TemplateDepthLimit {
+	if len(p.Fixed) == 0 || len(p.Segments) == 0 || len(p.Segments) > TemplateDepthLimit || len(p.Alternatives) > FrozenRouteLimit {
 		return false
 	}
 	for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
