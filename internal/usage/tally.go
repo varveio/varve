@@ -267,9 +267,10 @@ type tally struct {
 	// each file counted in, and overlaps, by figure key, what the figures
 	// derived from owners (a registered path's inclusive, a tag value,
 	// described) would count twice: a file with names in two slots.
-	partition ownerPartition
-	linked    linkedFiles
-	overlaps  map[string]*Measure
+	partition    ownerPartition
+	linked       linkedFiles
+	linkedPlaces int // Distinct (inode, Direct or immediate child) claims.
+	overlaps     map[string]*Measure
 
 	histogram histogram
 	largest   largestCounts
@@ -410,7 +411,11 @@ func (counts *tally) first(item object, kind figure, label []byte) bool {
 	if !item.identity.Linked {
 		return true
 	}
-	return counts.linked.claim(item.identity.ID, figureKey(kind, label))
+	first := counts.linked.claim(item.identity.ID, figureKey(kind, label))
+	if first && (kind == figureDirect || kind == figureChild) {
+		counts.linkedPlaces++
+	}
+	return first
 }
 
 // firstInSlot is first for a figure labeled by a registered path's slot,

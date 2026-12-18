@@ -247,6 +247,12 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 		return Summary{}, err
 	}
 	figures := tally.Result()
+	if tally.FoldersOverlap() {
+		state.reasons[folderOverlap] = true
+		if state.baseline != nil {
+			state.baseline.reasons[folderOverlap] = true
+		}
+	}
 	frame := r.frame(onDisk)
 	frame.EntriesRead = state.recorded
 	direct := figures.Direct

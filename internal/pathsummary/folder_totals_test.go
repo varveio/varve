@@ -125,3 +125,48 @@ func TestCappedFoldersWithDirectoryBlocks(t *testing.T) {
 		t.Errorf("report:\n%s", report)
 	}
 }
+
+// Non-file entries add blocks without adding files. Two names of the
+// same symlink in different children can inflate their sum even when
+// every regular file has one name.
+func TestFolderOverlapOfSymlinkBlocks(t *testing.T) {
+	link := func(key string) listing.Entry {
+		return listing.Entry{
+			Key: []byte(key), Kind: listing.KindSymlink, LinkTarget: []byte("target"),
+			Links: new(uint32(2)), Device: new(uint64(1)), Inode: new(uint64(7)), AllocatedBytes: new(int64(4096)),
+		}
+	}
+	entries := []listing.Entry{{Kind: listing.KindDir, AllocatedBytes: new(int64(4096))}}
+	for i := range folderCap + 1 {
+		entries = append(entries, listing.Entry{Key: fmt.Appendf(nil, "d%02d/item", i), Kind: listing.KindFile, Links: new(uint32(1)), Size: new(int64(1)), AllocatedBytes: new(int64(4096))})
+	}
+	report := func(rows []listing.Entry, first, second string, all bool) string {
+		t.Helper()
+		s, err := ComputeFilesystem(t.Context(), entryScan(append(rows, link(first), link(second))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := WriteTable(&out, s, "disk:", "now", TableOptions{View: ViewFolders, All: all}); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	// With the cap, subtracting both children would lose the root's
+	// own blocks. Two links under the same child still count once there.
+	capped := report(entries, "d00/link", "d01/link", true)
+	if !strings.Contains(capped, "overlap") || strings.Contains(capped, "+ other folders") {
+		t.Errorf("capped report:\n%s", capped)
+	}
+	same := report(entries, "d00/link", "d00/sub/link", true)
+	if strings.Contains(same, "overlap") || !strings.Contains(same, "+ other folders and entries · 1 file · 8.0 KiB") {
+		t.Errorf("same child:\n%s", same)
+	}
+
+	// After the 16 named folders the last two hold the symlink alone.
+	hidden := report(entries[:17], "x/link", "y/link", false)
+	if !strings.Contains(hidden, "overlap") || !strings.Contains(hidden, "+ 2 smaller folders\n") {
+		t.Errorf("uncapped report:\n%s", hidden)
+	}
+}

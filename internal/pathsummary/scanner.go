@@ -424,9 +424,7 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 	folders := names{}
 	branches := map[string]*branchTally{}
 	var soleObject bool
-	files := r.Direct.Count
 	for _, child := range children {
-		files += child.Objects
 		soleObject = soleObject || child.SoleObject()
 
 		name := strings.TrimSuffix(child.Label, "/")
@@ -449,10 +447,9 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 	r.Folders = folders.list(folderCap, "blended")
 	r.FoldersCapped = r.FoldersCapped || state.matchedCapped
 
-	// The Filesystem tally gives every child and counts a hard link in
-	// each that holds it. A stored Bucket count may give only some
-	// children, but each knows whether its sole key also counts as direct.
-	if r.OnDisk && files > r.Total.Count || r.FoldersCapped && soleObject {
+	// A stored Bucket count may give only some children, but each
+	// knows whether its sole key also counts as direct.
+	if r.FoldersCapped && soleObject {
 		reasons[folderOverlap] = true
 	}
 	return branches
