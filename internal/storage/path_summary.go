@@ -67,6 +67,10 @@ type Patterns struct {
 	// Inventory is the inventory record whose listing supplied it.
 	Inventory InventoryRecord
 
+	// Stored says the summary is one an analysis stored: no listing was
+	// read for it, so no time limit of a reading bears on it.
+	Stored bool
+
 	// Stopped says a read with ReadLarge stopped before it read every
 	// object under the path: the summary is of the objects it read, the
 	// first in the order of their keys, and Inventory.Result is marked
@@ -210,7 +214,7 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	// A stored estimate answers only a path too large to read on request:
 	// a smaller one is read and counted exactly.
 	if found && (stored.Inference.Estimate == nil || stored.Total.Count > ScanFileLimit) {
-		answer.Summary = stored
+		answer.Summary, answer.Stored = stored, true
 		return answer, nil
 	}
 	recorded, known, err := s.recordedFiles(ctx, id, *handle, answer.Inventory, path)
@@ -284,7 +288,7 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		answer.Summary, answer.Stopped = pathsummary.Summary{}, false
 		err = s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 		if found && listingRefused(err) {
-			answer.Summary = stored
+			answer.Summary, answer.Stored = stored, true
 			return answer, nil
 		}
 		return answer, err

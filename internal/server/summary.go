@@ -90,13 +90,13 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 			leave()
 		}, nil
 	}
-	report, path, entriesRead, err := ops.getPathPatterns(ctx, request, begin)
+	report, path, read, err := ops.getPathPatterns(ctx, request, begin)
 
 	switch {
 	case ctx.Err() != nil:
 		return nil, domainError(ctx.Err(), request.Storage)
-	case outOfTime(err, readCtx, entriesRead):
-		entries := entriesRead
+	case outOfTime(err, readCtx, read.stored):
+		entries := read.entries
 		var stopped *pathsummary.Stopped
 		if errors.As(err, &stopped) {
 			entries = stopped.Entries
@@ -108,16 +108,22 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 	return apiv1.GetPathPatterns200JSONResponse(report), nil
 }
 
+// patternsOutcome is what the server needs of a summary beside its
+// report: the entries it read, and whether it is a stored one.
+type patternsOutcome struct {
+	entries int64
+	stored  bool
+}
+
 // outOfTime reports whether the summary's reading ran out of its time
-// limit before the summary ended. An answer that read no entry, as a
-// stored one after a move to another version, did not wait on the
-// reading, and stands.
-func outOfTime(err error, readCtx context.Context, entriesRead int64) bool {
+// limit before the summary ended. A stored answer, as one found after a
+// move to another version, read no listing, and stands.
+func outOfTime(err error, readCtx context.Context, stored bool) bool {
 	if readCtx == nil || !errors.Is(context.Cause(readCtx), errPatternsLimit) {
 		return false
 	}
 	if err == nil {
-		return entriesRead > 0
+		return !stored
 	}
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
@@ -173,10 +179,10 @@ func (response livePatternsResponse) VisitGetPathPatternsResponse(w http.Respons
 // getPathPatterns resolves the storage and reads its summary under ctx,
 // whose listing it reads from begin on. It returns the path it read, the
 // path as given until a read decides it.
-func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject, begin func(context.Context) (context.Context, func(), error)) (apiv1.PathPatterns, string, int64, error) {
+func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject, begin func(context.Context) (context.Context, func(), error)) (apiv1.PathPatterns, string, patternsOutcome, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
-		return apiv1.PathPatterns{}, "", 0, err
+		return apiv1.PathPatterns{}, "", patternsOutcome{}, err
 	}
 	path := ""
 	if request.Params.Path != nil {
@@ -199,11 +205,12 @@ func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPat
 		return &layouts.Inventory.ID, nil
 	})
 	if err != nil {
-		return apiv1.PathPatterns{}, path, 0, err
+		return apiv1.PathPatterns{}, path, patternsOutcome{}, err
 	}
 	summary, record := layouts.Summary, layouts.Inventory
+	outcome := patternsOutcome{entries: summary.EntriesRead, stored: layouts.Stored}
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
-		return apiv1.PathPatterns{}, path, summary.EntriesRead, unanswerable("observed_at")
+		return apiv1.PathPatterns{}, path, outcome, unanswerable("observed_at")
 	}
 
 	report := patternReport(summary)
@@ -219,7 +226,7 @@ func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPat
 		keepNoAnswer(ctx)
 		report.ReadStopped = &apiv1.PathPatternReadStopped{LimitSeconds: int(patternsLimit / time.Second), FileCount: layouts.Files}
 	}
-	return report, path, summary.EntriesRead, nil
+	return report, path, outcome, nil
 }
 
 // patternsTimedOut is the refusal of a summary of path whose read ran out
