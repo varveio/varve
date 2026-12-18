@@ -72,7 +72,7 @@ func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == o
 // idReading is the id reading of s, a file name whose scan is p: each
 // token of the stem becomes one 'k' capture, letters, digits or both,
 // unless the scan reads it whole as captures other than plain numbers and
-// short codes ('e'): a date, a year, a hex id or an accession stays. A
+// short codes ('e'): a date, a year or a hex id stays. A
 // capture of p that spans more than one token (a date, a UUID) stays,
 // and the reading reads around it. Where no token changes it returns p. It
 // reads s and p only, so a name has one reading in every sample and count.
@@ -179,12 +179,6 @@ func readable(s string) bool {
 	return !strings.HasPrefix(s, ".") && !isDesc(s)
 }
 
-// tokens reports whether a row of file names was learned in the id
-// reading.
-func (m *model) tokens() bool {
-	return m.folder == nil && len(m.path) > 0 && hasTokens(m.path[len(m.path)-1].Shape)
-}
-
 // hasTokens reports whether a rule's shape is in the id reading.
 func hasTokens(shape string) bool {
 	return strings.Contains(shape, mark+string(rune(idKind)))
@@ -251,8 +245,8 @@ func (c *idCount) ids() bool {
 
 // projectTokens reads t, the id reading of a name or its scan, against
 // shape, the shape of a rule: a capture of t where shape spells it
-// literally (an id place that did not vary, a short code, a pinned
-// oneDigit) must be that text, and becomes literal. It reports false where
+// literally (an id place that did not vary, a pinned oneDigit) must be
+// that text, and becomes literal. It reports false where
 // they disagree. The result's shape has the rule's route where it reports
 // true.
 func projectTokens(t part, shape string) (part, bool) {
@@ -273,7 +267,7 @@ func projectTokens(t part, shape string) (part, bool) {
 				b.WriteByte(kind)
 				values = append(values, v)
 				ri += 2
-			case (kind == idKind || kind == 'e' || kind == oneDigit) && strings.HasPrefix(shape[ri:], v):
+			case (kind == idKind || kind == oneDigit) && strings.HasPrefix(shape[ri:], v):
 				b.WriteString(v)
 				ri += len(v)
 			default:
@@ -328,245 +322,211 @@ type branchKey struct {
 	mask    uint16
 }
 
-// leafEntry is a file name at one place of the walk with its scan and
-// the key that groups it.
+// leafEntry is a file name at one place of the walk with its scan, the
+// cursor that reached it and the key that groups it.
 type leafEntry struct {
-	name string
-	key  branchKey
-	scan part
+	name   string
+	cursor cursor
+	key    branchKey
+	scan   part
+}
+
+// idPlace is what a family of the id reading shows at one of its id
+// places: its distinct values, up to tokenDistinct, and their count.
+type idPlace struct {
+	distinct map[string]bool
+	count    idCount
+}
+
+func (p *idPlace) add(v string) {
+	if p.distinct == nil {
+		p.distinct = map[string]bool{}
+	}
+	if len(p.distinct) < tokenDistinct {
+		p.distinct[v] = true
+	}
+	p.count.add(v)
+}
+
+// varies reports whether the family's groups read the place as a field:
+// it takes tokenDistinct values or more, which may be ids (shaped).
+func (p *idPlace) varies() bool {
+	return len(p.distinct) >= tokenDistinct && p.count.shaped()
+}
+
+// idGroup is the names of one family that share a shape once the places
+// that do not vary are spelled: their indexes among the leaves, the values
+// of their captures, the indexes of the id places among those, and the
+// names of each key of the scan among them.
+type idGroup struct {
+	members []int
+	values  [][]string
+	ids     []int
+	keys    map[branchKey]int
+}
+
+// scanKey is the names of one key of the scan, and whether they would
+// make a row by themselves.
+type scanKey struct {
+	n      int
+	first  []string
+	varies bool
 }
 
 // idFamilies takes leaves into groups of the id reading, setting their
 // keys. A family is the names of one route in the reading. An id place in
 // it is a field where it takes tokenDistinct values or more, of one width
-// and mostly with a digit across the family; at another
-// the name keeps its token literally, and names that differ there are in
-// different groups. A one-digit number in a group is pinned unless three
-// values, or a wider one, appear among the group's own names. A group is
-// taken only where every place that is a field holds ids among the
+// and mostly with a digit across the family; at another the name keeps
+// its token literally, and names that differ there are in different
+// groups. A group is taken only where every id place holds ids among the
 // group's own names (idValues), it holds every name of each key of the
 // scan that it touches, so that the scan keeps no rule for any of them,
 // it joins two such keys or more, and no key that would make a row by
 // itself holds half of it. pathFields is the captures of the folders
-// above; a reading with more captures than a rule holds is not taken.
+// above; a group with more captures than a rule holds is not taken.
 func idFamilies(leaves []leafEntry, pathFields int) {
+	readings, places := idReadings(leaves)
+	groups, order := idGroups(leaves, readings, places)
+	if len(order) == 0 {
+		return
+	}
+	scans := map[branchKey]*scanKey{}
+	for _, l := range leaves {
+		k := scans[l.key]
+		if k == nil {
+			scans[l.key] = &scanKey{n: 1, first: l.scan.values}
+			continue
+		}
+		k.n++
+		k.varies = k.varies || !slices.Equal(k.first, l.scan.values)
+	}
+	for _, shape := range order {
+		g := groups[shape]
+		if !g.taken(scans, pathFields) {
+			continue
+		}
+		key := branchKey{leaf: true, rule: rule{Shape: shape}}
+		for _, j := range g.members {
+			leaves[j].key = key
+		}
+	}
+}
+
+// idReadings reads each leaf in the id reading, and counts the values of
+// the id places of each family. A leaf that the reading does not change,
+// or reads into more than twice the captures a rule holds, has no reading
+// (a zero part) and no family.
+func idReadings(leaves []leafEntry) ([]part, [][]idPlace) {
 	readings := make([]part, len(leaves))
-	shapes := make([]string, len(leaves))
-	distinct := map[string][]map[string]bool{}
-	counts := map[string][]idCount{}
+	places := make([][]idPlace, len(leaves))
+	families := map[string][]idPlace{}
 	for j, l := range leaves {
 		t := idReading(l.name, l.scan)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
 			continue
 		}
-		readings[j] = t
-		shapes[j] = routeShape(t.shape)
-		d := distinct[shapes[j]]
-		if d == nil {
-			d = make([]map[string]bool, len(t.values))
-			distinct[shapes[j]] = d
-			counts[shapes[j]] = make([]idCount, len(t.values))
+		route := routeShape(t.shape)
+		f := families[route]
+		if f == nil {
+			f = make([]idPlace, len(t.values))
+			families[route] = f
 		}
-		cs := counts[shapes[j]]
-		tail := t.shape
-		for i, v := range t.values {
-			at := strings.IndexByte(tail, 0)
-			kind := tail[at+1]
-			tail = tail[at+2:]
-			if kind != idKind {
-				continue
+		readings[j], places[j] = t, f
+		for i, kind := range captureKinds(t.shape) {
+			if kind == idKind {
+				f[i].add(t.values[i])
 			}
-			if d[i] == nil {
-				d[i] = map[string]bool{}
-			}
-			if len(d[i]) < tokenDistinct {
-				d[i][v] = true
-			}
-			cs[i].add(v)
 		}
 	}
-	if len(distinct) == 0 {
-		return
-	}
+	return readings, places
+}
 
-	// The keys of the scan: their names, and whether they would make a
-	// row by themselves.
-	type keyGroup struct {
-		n      int
-		first  []string
-		varies bool
-	}
-	scans := map[branchKey]*keyGroup{}
-	for _, l := range leaves {
-		g := scans[l.key]
-		if g == nil {
-			scans[l.key] = &keyGroup{n: 1, first: l.scan.values}
-			continue
-		}
-		g.n++
-		g.varies = g.varies || !slices.Equal(g.first, l.scan.values)
-	}
-	rowForming := func(k branchKey) bool {
-		g := scans[k]
-		return g.n >= 2 && (g.varies || pathFields > 0)
-	}
-
-	// First the groups with every one-digit place still a capture; then,
-	// within each, the one-digit places that do not vary among its own
-	// names are pinned.
-	type place struct {
-		index int
-		kind  byte
-	}
-	type group struct {
-		members []int
-		places  []place
-		values  [][]string
-	}
-	groups := map[string]*group{}
+// idGroups groups the leaves that have a reading by their shape with each
+// id place that does not vary in their family spelled, leaving out those
+// with no id place that varies. It returns the groups by shape and the
+// shapes in the order of their first leaf.
+func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[string]*idGroup, []string) {
+	groups := map[string]*idGroup{}
 	var order []string
-	for j := range leaves {
-		d := distinct[shapes[j]]
-		if d == nil {
+	for j, t := range readings {
+		if places[j] == nil {
 			continue
 		}
-		cs := counts[shapes[j]]
-		t := readings[j]
 		var shape strings.Builder
-		var vals []string
-		var places []place
-		promoted := false
+		var values []string
+		var ids []int
 		tail := t.shape
 		for i, v := range t.values {
 			at := strings.IndexByte(tail, 0)
 			kind := tail[at+1]
 			shape.WriteString(tail[:at])
 			tail = tail[at+2:]
-			if kind == idKind && (len(d[i]) < tokenDistinct || !cs[i].shaped()) || kind == 'e' {
-				// A token that does not vary enough stays literal, and so
-				// does a short code, which the scan opens only where every
-				// folder's siblings vary it.
+			if kind == idKind && !places[j][i].varies() {
 				shape.WriteString(v)
 				continue
 			}
+			if kind == idKind {
+				ids = append(ids, len(values))
+			}
 			shape.WriteByte(0)
 			shape.WriteByte(routeKind(kind))
-			promoted = promoted || kind == idKind
-			places = append(places, place{len(vals), kind})
-			vals = append(vals, v)
+			values = append(values, v)
 		}
-		shape.WriteString(tail)
-		if !promoted {
+		if len(ids) == 0 {
 			continue
 		}
+		shape.WriteString(tail)
 		key := shape.String()
 		g := groups[key]
 		if g == nil {
-			g = &group{places: places}
+			g = &idGroup{ids: ids, keys: map[branchKey]int{}}
 			groups[key] = g
 			order = append(order, key)
 		}
 		g.members = append(g.members, j)
-		g.values = append(g.values, vals)
+		g.values = append(g.values, values)
+		g.keys[leaves[j].key]++
 	}
+	return groups, order
+}
 
-	type candidate struct {
-		members []int
-		vals    [][]string
-		keys    map[branchKey]int
-		places  []place
+// taken reports whether discovery takes the group (idFamilies).
+func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
+	if pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
+		return false
 	}
-	candidates := map[branchKey]*candidate{}
-	var corder []branchKey
-	keys := make([]branchKey, len(leaves))
-	for _, gkey := range order {
-		g := groups[gkey]
-		// Which one-digit places vary among the group's own names.
-		open := make([]bool, len(g.places))
-		for p, pl := range g.places {
-			if pl.kind != 'i' && pl.kind != oneDigit {
-				continue
-			}
-			seen := map[string]bool{}
-			for _, vals := range g.values {
-				v := vals[pl.index]
-				seen[v] = true
-				open[p] = open[p] || len(v) > 1 || len(seen) >= numberDistinct
-			}
+	for _, i := range g.ids {
+		values := make([]string, len(g.values))
+		seen := map[string]bool{}
+		for m, vals := range g.values {
+			values[m] = vals[i]
+			seen[vals[i]] = true
 		}
-		for m, j := range g.members {
-			vals := g.values[m]
-			var shape strings.Builder
-			key := branchKey{leaf: true}
-			fields, p := 0, 0
-			rest := gkey
-			for {
-				at := strings.IndexByte(rest, 0)
-				if at < 0 {
-					shape.WriteString(rest)
-					break
-				}
-				shape.WriteString(rest[:at])
-				pl, v := g.places[p], vals[g.places[p].index]
-				rest = rest[at+2:]
-				pinned := (pl.kind == 'i' || pl.kind == oneDigit) && !open[p]
-				p++
-				if pinned && pl.kind == oneDigit {
-					shape.WriteString(v)
-					continue
-				}
-				shape.WriteByte(0)
-				shape.WriteByte(routeKind(pl.kind))
-				if pinned && fields < 16 {
-					key.mask |= 1 << fields
-					key.singles += v + "/"
-				}
-				fields++
-			}
-			if pathFields+fields > TemplateMaxFields {
-				continue
-			}
-			key.rule.Shape = shape.String()
-			keys[j] = key
-			c := candidates[key]
-			if c == nil {
-				c = &candidate{keys: map[branchKey]int{}, places: g.places}
-				candidates[key] = c
-				corder = append(corder, key)
-			}
-			c.members = append(c.members, j)
-			c.vals = append(c.vals, vals)
-			c.keys[leaves[j].key]++
+		if len(seen) < tokenDistinct || !idValues(values) {
+			return false
 		}
 	}
-	for _, key := range corder {
-		c := candidates[key]
-		ids := true
-		for _, pl := range c.places {
-			if pl.kind != idKind {
-				continue
-			}
-			var values []string
-			seen := map[string]bool{}
-			for _, vals := range c.vals {
-				v := vals[pl.index]
-				values = append(values, v)
-				seen[v] = true
-			}
-			ids = ids && len(seen) >= tokenDistinct && idValues(values)
+	largest := 0
+	for k, n := range g.keys {
+		s := scans[k]
+		if n != s.n {
+			return false
 		}
-		largest, whole := 0, true
-		for k, n := range c.keys {
-			whole = whole && n == scans[k].n
-			if rowForming(k) {
-				largest = max(largest, n)
-			}
-		}
-		if !ids || !whole || len(c.keys) < 2 || 2*largest >= len(c.members) {
-			continue
-		}
-		for _, j := range c.members {
-			leaves[j].key = keys[j]
+		if s.n >= 2 && (s.varies || pathFields > 0) {
+			largest = max(largest, n)
 		}
 	}
+	return 2*largest < len(g.members)
+}
+
+// captureKinds is the kind of each capture of shape, in order.
+func captureKinds(shape string) []byte {
+	var kinds []byte
+	for i := 0; i+1 < len(shape); i++ {
+		if shape[i] == 0 {
+			kinds = append(kinds, shape[i+1])
+			i++
+		}
+	}
+	return kinds
 }

@@ -214,7 +214,7 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 		return nil, false
 	}
 	last := len(parts) - 1
-	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], raw[:last], false)
+	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], raw[:last])
 	if !ok {
 		return nil, false
 	}
@@ -239,7 +239,7 @@ func categoryName(s string, hexMask int) bool {
 		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
 }
 
-func matchSegments(segments []rule, fixedValues []string, parts []part, raw []string, leaf bool) ([]part, bool) {
+func matchSegments(segments []rule, fixedValues []string, parts []part, raw []string) ([]part, bool) {
 	if len(parts) != len(segments) {
 		return nil, false
 	}
@@ -261,7 +261,7 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, raw []st
 			p = part{r.Shape, []string{s}}
 		default:
 			if !matchesRoute(p.shape, r.Shape) {
-				if leaf && i+1 == len(parts) || r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
+				if r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
 					return nil, false
 				}
 				p = scanSegment(s, true)

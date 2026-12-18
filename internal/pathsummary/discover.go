@@ -56,6 +56,82 @@ func (parents siblingCodes) corroborated(kind byte) bool {
 	return first != nil
 }
 
+// position is a place among sibling names: a capture of a route shape, and
+// for one-digit evidence the kind of name it is in ('i' a file name, 'd'
+// a folder name).
+type position struct {
+	shape string
+	field int
+	kind  byte
+}
+
+// formLimit bounds the relative shapes that one-digit folders at one place
+// of the walk are compared by; past it, a shape not yet seen is not
+// recorded.
+const formLimit = 4096
+
+// digitEvidence is what siblings show of their one-digit numbers: the
+// values at each place, up to numberDistinct, and under one-digit folders
+// the relative shapes, each with the digits whose folders hold it.
+type digitEvidence struct {
+	values    map[position]map[string]bool
+	forms     map[position]map[string]map[string]bool
+	formsLeft int
+}
+
+func newDigitEvidence() *digitEvidence {
+	return &digitEvidence{values: map[position]map[string]bool{}, forms: map[position]map[string]map[string]bool{}, formsLeft: formLimit}
+}
+
+// see records a one-digit value at pos.
+func (e *digitEvidence) see(pos position, v string) {
+	if e.values[pos] == nil {
+		e.values[pos] = map[string]bool{}
+	}
+	if len(e.values[pos]) < numberDistinct {
+		e.values[pos][v] = true
+	}
+}
+
+// seeForm records that the folder of digit v at pos holds relative shape
+// tail.
+func (e *digitEvidence) seeForm(pos position, v, tail string) {
+	f := e.forms[pos]
+	if f == nil {
+		f = map[string]map[string]bool{}
+		e.forms[pos] = f
+	}
+	if f[tail] == nil {
+		if e.formsLeft == 0 {
+			return
+		}
+		e.formsLeft--
+		f[tail] = map[string]bool{}
+	}
+	if len(f[tail]) < numberDistinct {
+		f[tail][v] = true
+	}
+}
+
+// varied reports whether the one-digit number at pos is a field: it takes
+// numberDistinct values, and in a folder name numberDistinct of those
+// folders hold one relative shape, as chunk coordinates and pyramid levels
+// do and unrelated subtrees do not.
+func (e *digitEvidence) varied(pos position) bool {
+	if len(e.values[pos]) < numberDistinct {
+		return false
+	}
+	if pos.kind != 'd' {
+		return true
+	}
+	for _, held := range e.forms[pos] {
+		if len(held) >= numberDistinct {
+			return true
+		}
+	}
+	return false
+}
+
 func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 	// A small category needs complete discovery and repeated observations of every name.
 	fanout := TemplateFanoutK
@@ -69,60 +145,12 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 		repeated := map[string]int{}
 		counts := map[string]int{}
 		var hexCount, letters [5]int
-		type position struct {
-			shape string
-			field int
-			kind  byte
-		}
 		// The places where a sibling shows a wider number, in folder
 		// names and in file names.
 		wide := map[position]bool{}
 		leafWide := map[position]bool{}
 		enums := map[position]siblingCodes{}
-		// The values of one-digit numbers by place (kind 'i' in a file
-		// name, 'd' in a folder name), up to numberDistinct of them.
-		digitValues := map[position]map[string]bool{}
-		seeDigit := func(pos position, v string) {
-			if digitValues[pos] == nil {
-				digitValues[pos] = map[string]bool{}
-			}
-			if len(digitValues[pos]) < numberDistinct {
-				digitValues[pos][v] = true
-			}
-		}
-		// The relative shapes under one-digit folders, by place, each with
-		// the digits whose folders hold it: folders join only where at
-		// least numberDistinct of them hold one shape (sameForm).
-		formsLeft := 4096
-		forms := map[position]map[string]map[string]bool{}
-		seeForm := func(pos position, v, tail string) {
-			f := forms[pos]
-			if f == nil {
-				f = map[string]map[string]bool{}
-				forms[pos] = f
-			}
-			if f[tail] == nil {
-				if formsLeft == 0 {
-					return
-				}
-				formsLeft--
-				f[tail] = map[string]bool{}
-			}
-			if len(f[tail]) < numberDistinct {
-				f[tail][v] = true
-			}
-		}
-		sameForm := func(pos position) bool {
-			for _, digits := range forms[pos] {
-				if len(digits) >= numberDistinct {
-					return true
-				}
-			}
-			return false
-		}
-		varied := func(pos position) bool {
-			return len(digitValues[pos]) >= numberDistinct && (pos.kind != 'd' || sameForm(pos))
-		}
+		ones := newDigitEvidence()
 		for _, c := range set {
 			s, next := segmentAt(items[c.index].x.Key, c.pos)
 			if next < 0 {
@@ -136,9 +164,9 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 						// The ordinary numeric route already admits this position.
 						leafWide[position{shape, i, 0}] = true
 					case oneDigit:
-						seeDigit(position{shape, i, 'i'}, v)
+						ones.see(position{shape, i, 'i'}, v)
 					case 'i':
-						seeDigit(position{shape, i, 'i'}, v)
+						ones.see(position{shape, i, 'i'}, v)
 						// Only open a one-digit counter at the end of the basename.
 						if tail[at+2:] != suffix(s) {
 							break
@@ -171,11 +199,11 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 						wide[position{shape, i, 0}] = true
 						continue
 					}
-					seeDigit(position{shape, i, 'd'}, v)
+					ones.see(position{shape, i, 'd'}, v)
 					if tail == "" {
 						tail, _ = tailShape(items[c.index].x.Key[next:], "")
 					}
-					seeForm(position{shape, i, 'd'}, v, tail)
+					ones.seeForm(position{shape, i, 'd'}, v, tail)
 				}
 			}
 			if !shortHex(s) && len(p.values) != 0 {
@@ -263,7 +291,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 				shape.WriteString(tail[:at])
 				tail = tail[at+2:]
 				open := openEnum[position{route, i, kind}]
-				pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !leafWide[position{route, i, 0}] && !varied(position{route, i, 'i'}))
+				pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !leafWide[position{route, i, 0}] && !ones.varied(position{route, i, 'i'}))
 				if pin && kind == oneDigit {
 					shape.WriteString(v)
 					continue
@@ -278,30 +306,28 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			}
 			shape.WriteString(tail)
 			key.rule.Shape = shape.String()
-			leaves = append(leaves, leafEntry{name: name, key: key, scan: p})
+			leaves = append(leaves, leafEntry{name: name, cursor: c, key: key, scan: p})
 		}
 		pathFields := 0
 		for _, r := range path {
 			pathFields += strings.Count(r.Shape, mark)
 		}
 		idFamilies(leaves, pathFields)
-		next := 0
+		for _, l := range leaves {
+			groups[l.key] = append(groups[l.key], l.cursor)
+		}
 		for _, c := range set {
 			name, at := segmentAt(items[c.index].x.Key, c.pos)
-			key := branchKey{leaf: at < 0}
-			if key.leaf {
-				key = leaves[next].key
-				next++
+			if at < 0 {
+				continue
 			}
-			if !key.leaf {
-				key.rule = dirRule(name)
-				if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
-					p := scanSegment(name, true)
-					for i, v := range p.values {
-						if len(v) == 1 && digit(v[0]) && !wide[position{key.rule.Shape, i, 0}] && !varied(position{key.rule.Shape, i, 'd'}) {
-							key.mask |= 1 << i
-							key.singles += v
-						}
+			key := branchKey{rule: dirRule(name)}
+			if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
+				p := scanSegment(name, true)
+				for i, v := range p.values {
+					if len(v) == 1 && digit(v[0]) && !wide[position{key.rule.Shape, i, 0}] && !ones.varied(position{key.rule.Shape, i, 'd'}) {
+						key.mask |= 1 << i
+						key.singles += v
 					}
 				}
 			}
@@ -312,11 +338,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			edge, leaf := key.rule, key.leaf
 			mask := pinned
 			if key.mask != 0 {
-				offset := 0
-				for _, parent := range path {
-					offset += strings.Count(parent.Shape, mark)
-				}
-				mask |= key.mask << offset
+				mask |= key.mask << pathFields
 			}
 			if !leaf {
 				for i, c := range rows {
@@ -326,10 +348,9 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 				continue
 			}
 			rules := append(slices.Clone(path), edge)
-			nfields := 0
+			nfields := pathFields + strings.Count(edge.Shape, mark)
 			partition := false
 			for _, r := range rules {
-				nfields += strings.Count(r.Shape, mark)
 				partition = partition || strings.Contains(r.Shape, mark+"p")
 			}
 			if nfields > TemplateMaxFields {

@@ -60,7 +60,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 			continue
 		}
 		last := len(c.path) - 1
-		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, raw, false)
+		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, raw)
 		if !ok {
 			continue
 		}
