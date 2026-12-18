@@ -60,8 +60,9 @@ func rankRows(models []*model, total Measure) []int {
 	return order
 }
 
-// rankGroups orders competing suffix groups by their combined measures.
-// Keep the row order for presentation and use the first member to break ties.
+// rankGroups orders suffix groups as rankRows orders rows, each by the
+// sum of its rows' measures, and its first row's template breaks a tie.
+// The rows within a group keep their order.
 func rankGroups(groups [][]int, rows []Row, total Measure) {
 	sums := make([]Measure, len(rows))
 	for _, group := range groups {
@@ -73,11 +74,13 @@ func rankGroups(groups [][]int, rows []Row, total Measure) {
 		a, b := groups[i][0], groups[j][0]
 		return rankedBefore(sums[a], sums[b], rows[a].Template, rows[b].Template, "blended")
 	})
-	rest := groups[countFirst:]
-	sort.Slice(rest, func(i, j int) bool {
-		a, b := rest[i][0], rest[j][0]
-		return preferShare(sums[a], sums[b], rows[a].Template, rows[b].Template, total)
-	})
+	if len(groups) > TemplateMaxRows {
+		rest := groups[countFirst:]
+		sort.Slice(rest, func(i, j int) bool {
+			a, b := rest[i][0], rest[j][0]
+			return preferShare(sums[a], sums[b], rows[a].Template, rows[b].Template, total)
+		})
+	}
 }
 
 // Replace at most one redundant group per unseen large child. Exact per-rule

@@ -62,3 +62,17 @@ func TestMissingCountAcrossLanes(t *testing.T) {
 		}
 	}
 }
+
+// Groups that all fit the answer are ordered by their files alone.
+func TestRankFewGroups(t *testing.T) {
+	rows := []Row{
+		{Template: "a.csv", Measure: Measure{Count: 1, Size: 100}},
+		{Template: "b.csv", Measure: Measure{Count: 2, Size: 1}},
+		{Template: "b.json", Measure: Measure{Count: 2, Size: 1}},
+	}
+	groups := [][]int{{0}, {1, 2}}
+	rankGroups(groups, rows, Measure{Count: 5, Size: 102})
+	if groups[0][0] != 1 || groups[1][0] != 0 {
+		t.Fatalf("groups ranked %v", groups)
+	}
+}
