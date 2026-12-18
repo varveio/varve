@@ -468,8 +468,12 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 	if len(folders) == 0 {
 		return leaves, distinct
 	}
+	displaced := map[int32]bool{}
 	for _, m := range folders {
-		m.members = nil
+		for _, o := range m.displaced {
+			displaced[o] = true
+		}
+		m.members, m.displaced = nil, nil
 	}
 	distinct += len(folders)
 	if distinct > FrozenRouteLimit {
@@ -483,8 +487,8 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 	}
 
 	var kept []*model
-	for _, m := range leaves {
-		if slices.ContainsFunc(m.items, func(i int32) bool { return !claimed[i] }) {
+	for o, m := range leaves {
+		if !displaced[int32(o)] && slices.ContainsFunc(m.items, func(i int32) bool { return !claimed[i] }) {
 			kept = append(kept, m)
 		}
 	}
@@ -664,21 +668,63 @@ func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
 	return out
 }
 
-// admit turns a cluster into a repeated-folder model where the groups of
-// rows of file names that an answer would show fail to sum it up, in files
-// and in bytes. Its rule supports the relative paths that two members or
-// more share and that no useful group of rows of file names holds, and
-// those that every member shares hold at least half of what the rule may
-// take in each member; a member that falls short leaves the cluster. It
-// returns nil where too little is left.
+// admit turns a cluster into a repeated-folder model (admitWith), or nil.
+// Where groups of rows of file names that hold names outside the
+// cluster's folders, but fewer than inside them, keep their names from
+// the rule, the rule that takes those names instead, displacing the rows,
+// is the model where it holds more of the sample than the first rule and
+// the rows it displaces together, at most as many of those rows as an
+// answer shows. So a repeated folder stays one row where more rows than
+// an answer shows would take its names, and stays apart from rows that
+// an answer shows.
 func (s *folderSearch) admit(members []*sibling, parent string) *model {
+	kept, displaceable := s.admitWith(members, parent, false)
+	if !displaceable {
+		return kept
+	}
+	taken, _ := s.admitWith(members, parent, true)
+	if taken == nil {
+		return kept
+	}
+	rows := make([]int, len(taken.displaced))
+	for i, o := range taken.displaced {
+		rows[i] = len(s.leaves[o].items)
+	}
+	slices.Sort(rows)
+	slices.Reverse(rows)
+	held := 0
+	if kept != nil {
+		held = len(kept.items)
+	}
+	for _, n := range rows[:min(len(rows), TemplateMaxRows)] {
+		held += n
+	}
+	if len(taken.items) > held {
+		return taken
+	}
+	return kept
+}
+
+// admitWith turns a cluster into a repeated-folder model where the groups
+// of rows of file names that an answer would show fail to sum it up, in
+// files and in bytes. Its rule supports the relative paths that two
+// members or more share and that no useful group of rows of file names
+// holds, and those that every member shares hold at least half of what
+// the rule may take in each member; a member that falls short leaves the
+// cluster. It returns nil where too little is left. A group that also
+// holds names outside the cluster's folders, but fewer than inside them,
+// keeps its names, or with displace is displaced: the rule takes its
+// relative paths and its rows leave the answer where the model stays
+// (model.displaced). It reports whether there was such a group.
+func (s *folderSearch) admitWith(members []*sibling, parent string, displace bool) (*model, bool) {
 	items, leaves, owner := s.items, s.leaves, s.owner
+	displaceable := false
 	files := 0
 	for _, m := range members {
 		files += m.hi - m.lo
 	}
 	if len(members) < 2 || !s.afford(4*files) {
-		return nil
+		return nil, displaceable
 	}
 	support := map[string]int{}
 	for _, m := range members {
@@ -739,8 +785,10 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	}
 	type leafGroup struct {
 		files, bytes, repeats int64
-		outside               bool
-		leaves                []int32
+		// inside and outside are the group's names in the cluster's
+		// folders and elsewhere.
+		inside, outside int64
+		leaves          []int32
 	}
 	var groups []*leafGroup
 	for _, js := range TableGroups(rows) {
@@ -751,7 +799,8 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 			g.files += h.files
 			g.bytes += h.bytes
 			g.repeats += h.inside - 1
-			g.outside = g.outside || int64(len(leaves[o].items)) > h.inside
+			g.inside += h.inside
+			g.outside += int64(len(leaves[o].items)) - h.inside
 			g.leaves = append(g.leaves, o)
 		}
 		groups = append(groups, g)
@@ -771,23 +820,31 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	byBytes := sized && bytes > 0
 	if atLeast(top(func(g *leafGroup) int64 { return g.files }), sharedFiles, 2) ||
 		byBytes && atLeast(top(func(g *leafGroup) int64 { return g.bytes }), bytes, 2) {
-		return nil
+		return nil, displaceable
 	}
 
 	// A group keeps its files, and their relative paths leave the rule,
 	// where it holds a quarter of the cluster's files or bytes, or holds
 	// files outside the cluster's folders too, so that the rule does not
-	// split it.
+	// split it; with displace, one with fewer files outside than inside
+	// is displaced instead.
 	keep := map[int32]bool{}
 	var replaced []int64
+	var displaced []int32
 	for _, g := range groups {
-		if atLeast(g.files, sharedFiles, 4) || byBytes && atLeast(g.bytes, bytes, 4) || g.outside {
+		large := atLeast(g.files, sharedFiles, 4) || byBytes && atLeast(g.bytes, bytes, 4)
+		mostlyInside := g.outside > 0 && g.outside < g.inside
+		displaceable = displaceable || !large && mostlyInside
+		switch {
+		case large || g.outside > 0 && !(displace && mostlyInside):
 			for _, o := range g.leaves {
 				keep[o] = true
 			}
-		} else {
-			replaced = append(replaced, g.repeats)
+			continue
+		case g.outside > 0:
+			displaced = append(displaced, g.leaves...)
 		}
+		replaced = append(replaced, g.repeats)
 	}
 	removed := map[string]bool{}
 	for _, m := range members {
@@ -818,7 +875,7 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 		cost += 2 * len(m.tails)
 	}
 	if !s.afford(cost) {
-		return nil
+		return nil, displaceable
 	}
 	var fit []*sibling
 	for _, m := range members {
@@ -837,7 +894,8 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 		}
 	}
 	if len(fit) < len(members) {
-		return s.admit(fit, parent)
+		m, d := s.admitWith(fit, parent, displace)
+		return m, d || displaceable
 	}
 
 	// The groups the rule replaces repeat their files less one a row, as
@@ -870,7 +928,7 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	// Four groups could describe four shapes or fewer, and the rule must
 	// repeat more than the groups it replaces (repeats).
 	if len(tails) <= folderLeafGroups || holding < 2 || claim-largest <= leafRepeats {
-		return nil
+		return nil, displaceable
 	}
 
 	f := &FolderRule{Parent: parent, Inner: innerPrefix(tails), Tails: tails}
@@ -879,7 +937,7 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	}
 	slices.Sort(f.Names)
 	if s.excluded[folderKey(f)] {
-		return nil
+		return nil, displaceable
 	}
 	f.Key = sharedKey(f.Names)
 	path := f.path()
@@ -898,7 +956,7 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 		}
 	}
 	row := renderRow(path, &g)
-	return &model{path: path, guards: g.fields, row: row, folder: f, items: claimed, members: members}
+	return &model{path: path, guards: g.fields, row: row, folder: f, items: claimed, members: members, displaced: displaced}, displaceable
 }
 
 // innerPrefix is the components that every tail begins with before its

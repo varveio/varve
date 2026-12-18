@@ -113,10 +113,12 @@ type model struct {
 	items []int32
 
 	// folder is the predicate of a repeated-folder row, nil for a row of
-	// file names; members are its folders in the sample while the search
-	// for repeated folders runs.
-	folder  *FolderRule
-	members []*sibling
+	// file names. While the search for repeated folders runs, members are
+	// its folders in the sample and displaced the rows of file names that
+	// leave the answer where it stays (folderSearch.admit).
+	folder    *FolderRule
+	members   []*sibling
+	displaced []int32
 }
 
 // A claim is one path of a rule's predicate, ranked for the files that more

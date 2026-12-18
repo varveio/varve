@@ -1003,9 +1003,9 @@ func TestFolderRowCountsAFileOfUnknownSize(t *testing.T) {
 
 // The names a repeated-folder row may take under a member are those whose
 // form two members or more share. sample01 to sample03 share 16 reports
-// once the 20 asset rows, which sample04 has too, keep their files, and
-// each has 26 files of its own: the 16 are all that the row may take
-// under each, so the row stays, with the 48.
+// once the 20 asset rows, which sample04 to sample06 have too, keep their
+// files, and each has 26 files of its own: the 16 are all that the row
+// may take under each, so the row stays, with the 48.
 func TestFolderRowCoreIsMeasuredOverWhatTheRowMayTake(t *testing.T) {
 	var keys []Example
 	add := func(member string, from, n int) {
@@ -1018,8 +1018,10 @@ func TestFolderRowCoreIsMeasuredOverWhatTheRowMayTake(t *testing.T) {
 		add(member, 100, 16)
 		add(member, 1000+100*m, 26)
 	}
-	add("sample04", 0, 20)
-	add("sample04", 2000, 60)
+	for m, member := range []string{"sample04", "sample05", "sample06"} {
+		add(member, 0, 20)
+		add(member, 2000+100*m, 60)
+	}
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
 	s, err := Compute(context.Background(), fromRows(keys))
 	if err != nil {
@@ -1058,5 +1060,43 @@ func TestNestedFolderRowConfirmsByItsRepeats(t *testing.T) {
 	confirmed, ok := s.FolderLayouts["reports"]
 	if !s.Abstain || !ok || confirmed {
 		t.Fatalf("reports/ pattern confirmed %v (known %v, abstained %v):\n%s", confirmed, ok, s.Abstain, strings.Join(lines, "\n"))
+	}
+}
+
+// A row of file names that holds names outside a repeated folder's
+// members, but fewer than inside them, does not keep its names from the
+// repeated-folder row: the row leaves the answer and the repeated folder
+// takes its names. S0 to S3 each hold the same 195 names and anchor.txt;
+// S4 holds one more name of each of the 65 rows that the one-digit
+// numbers make, which would otherwise take the names from the repeated
+// folder, more rows than an answer shows.
+func TestFolderRowDisplacesRowsMostlyInside(t *testing.T) {
+	var stems []string
+	for _, a := range "abc" {
+		for b := 'a'; b <= 'z' && len(stems) < 65; b++ {
+			stems = append(stems, "p"+string(a)+string(b)+"R")
+		}
+	}
+	var keys []Example
+	for s := range 4 {
+		for _, stem := range stems {
+			for r := 1; r <= 3; r++ {
+				keys = append(keys, Example{Key: fmt.Sprintf("S%d/%s%d.dat", s, stem, r), Size: 100})
+			}
+		}
+		keys = append(keys, Example{Key: fmt.Sprintf("S%d/anchor.txt", s), Size: 100})
+	}
+	for _, stem := range stems {
+		keys = append(keys, Example{Key: "S4/" + stem + "4.dat", Size: 100})
+	}
+	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
+	s, err := Compute(context.Background(), fromRows(keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFolderSummary(t, keys, s)
+	checkRows(t, s, "784 {S0,S1,S2,S3}/{196 paths}")
+	if s.Abstain || s.Loose.Measure.Count != 65 {
+		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Loose.Measure)
 	}
 }
