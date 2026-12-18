@@ -53,14 +53,14 @@ Never report the files of the prefix as though they were all that TARGET holds.
 
 An inventory summary that runs out of the operation's 30 seconds is the failure `LAYOUTS_TIME_LIMIT`, exit 1, with nothing on standard output.
 See *How long it reads* in [`getPathPatterns`](../../api/getPathPatterns.md).
-Print the sentence and the two steps of [`errors`](../../../cli/errors/LAYOUTS_TIME_LIMIT.yaml).
+Print the sentence and the two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_TIME_LIMIT.yaml).
 The entries it read are a lower bound of what TARGET holds and print with `at least`.
 For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
 With `-o json` the error is printed as the operation answered it.
 
 A summary exceeding the operation's entry limit fails with `LAYOUTS_ROW_LIMIT`, exit 1, with nothing on standard output.
 See [How much it reads](../../api/getPathPatterns.md#how-much-it-reads).
-For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/LAYOUTS_ROW_LIMIT.yaml).
+For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_READ_LIMIT.yaml).
 With `-o json` the error is printed as the operation answered it.
 
 For a live entry-limit refusal in text output, report the files and space on disk counted before the limit and give only the `varve inventory create SLUG` step.
