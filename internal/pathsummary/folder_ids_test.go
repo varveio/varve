@@ -198,3 +198,22 @@ func TestLongIDFoldersAreCounted(t *testing.T) {
 	checkRows(t, checkedSummary(t, in), "225 d/{name · 5 values}/{name · 5 values}/photo-{01..09}.jpg")
 	checkDiscoveryIsCount(t, in)
 }
+
+// Below a folder of the walk that joins several parents, sibling folder
+// names are read once each however many parents hold them: ids beside a
+// number, a year that two parents hold among them, are one field.
+func TestIDFoldersBelowAVariableParent(t *testing.T) {
+	ids := strings.Fields("x72k m49p q83z w25j h61t 1234")
+	var keys []string
+	for run := 1; run <= 5; run++ {
+		for _, id := range ids {
+			keys = append(keys, fmt.Sprintf("run-%02d/%s/part-001.dat", run, id), fmt.Sprintf("run-%02d/%s/part-002.dat", run, id))
+		}
+	}
+	keys = append(keys, "run-01/2024/part-001.dat", "run-01/2024/part-002.dat", "run-02/2024/part-001.dat", "run-02/2024/part-002.dat")
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	s := checkedSummary(t, in)
+	checkRows(t, s, "60 run-{01..05}/{name · 6 values}/part-{001,002}.dat", "4 run-{01,02}/2024/part-{001,002}.dat")
+	checkDiscoveryIsCount(t, in)
+}

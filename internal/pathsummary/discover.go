@@ -200,14 +200,17 @@ type sampleWalk struct {
 }
 
 // siblings is what the names at one place of the walk show of each
-// other: the leaves and the folder names, each folder once, as the scan
-// reads them, the places where a sibling shows a wider number in a folder
+// other: the leaves and the folder names, each folder name once however
+// many parents of the walk hold it, as the scan reads them, the folder
+// name of each name of the walk (folderOf, -1 for a leaf), the places
+// where a sibling shows a wider number in a folder
 // name (wide) or a file name (leafWide), the short fields that matching
 // sibling vocabularies open, one-digit evidence, the widths of hex folder
 // names that are shards (mask), and the literal folder names with the
 // counts of their classes.
 type siblings struct {
 	leaves, dirs     []leafEntry
+	folderOf         []int
 	wide, leafWide   map[place]bool
 	openEnum         map[position]bool
 	oneDigits        *digitEvidence
@@ -239,18 +242,10 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 		sb.dirs[j].key = sb.dirKey(sb.dirs[j].name, w.fanout)
 	}
 	idFamilies(sb.dirs, pathFields, partition, true)
-	// The names under one folder are consecutive in the sample, and
-	// siblings listed the folder once for them, in this order.
-	d := -1
-	for _, c := range set {
-		name, at := segmentAt(items[c.index].x.Key, c.pos)
-		if at < 0 {
-			continue
+	for i, c := range set {
+		if d := sb.folderOf[i]; d >= 0 {
+			groups[sb.dirs[d].key] = append(groups[sb.dirs[d].key], c)
 		}
-		if d < 0 || name != sb.dirs[d].name {
-			d++
-		}
-		groups[sb.dirs[d].key] = append(groups[sb.dirs[d].key], c)
 	}
 	var reader tokenReader
 	for key, rows := range groups {
@@ -277,13 +272,17 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, oneDigits: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
 	var hexCount, letters [5]int
 	enums := map[position]siblingCodes{}
-	// The scan of the last folder name, which its names share, as they
-	// are consecutive in the sample.
+	// The folder names read, and the last, which the next name mostly
+	// shares, as the names are in key order; below a folder of the walk
+	// that joins several parents, a folder name may come back.
+	sb.folderOf = make([]int, len(set))
+	folders := map[string]int{}
 	var lastDir string
 	var dir part
-	numeric, known := false, false
-	for _, c := range set {
+	d, numeric := -1, false
+	for ci, c := range set {
 		s, next := segmentAt(items[c.index].x.Key, c.pos)
+		sb.folderOf[ci] = -1
 		if next < 0 {
 			p := scanSegment(s, false)
 			shape := routeShape(p.shape)
@@ -322,10 +321,16 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			}
 			continue
 		}
-		if !known || s != lastDir {
-			lastDir, dir, numeric, known = s, scanSegment(s, true), numericDirectory(s), true
-			sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: dir, route: routeShape(dir.shape)})
+		if d < 0 || s != lastDir {
+			var seen bool
+			if d, seen = folders[s]; !seen {
+				d = len(sb.dirs)
+				folders[s] = d
+				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: scanSegment(s, true)})
+			}
+			lastDir, dir, numeric = s, sb.dirs[d].scan, numericDirectory(s)
 		}
+		sb.folderOf[ci] = d
 		p := dir
 		if numeric {
 			shape := routeShape(p.shape)
