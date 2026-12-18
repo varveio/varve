@@ -799,7 +799,7 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 
 // taken reports whether discovery takes the group of shape (idFamilies),
 // and takes into it each name of a key it touches that its rule fits, as
-// a count would. The names of such a key that its rule does not fit stay
+// a count would, where such names are fewer than a quarter of its own. The names of such a key that its rule does not fit stay
 // with the scan, where the key's rule claims a name after the group's
 // rule does (claimsFirst), so that a count puts the group's names in its
 // row.
@@ -820,6 +820,7 @@ func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*s
 	for _, j := range g.members {
 		in[j] = true
 	}
+	own := len(g.members)
 	var reader tokenReader
 	for k, n := range g.keys {
 		s := scans[k]
@@ -841,6 +842,11 @@ func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*s
 				return false
 			}
 		}
+	}
+	// The names taken so are strays: fewer than a quarter of the group's
+	// own, as the values that are no ids among ids are (idCount.ids).
+	if 4*(len(g.members)-own) >= own {
+		return false
 	}
 	largest := 0
 	for k, n := range g.keys {

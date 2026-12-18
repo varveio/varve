@@ -131,7 +131,7 @@ stops there: a code of five characters or more, such as `S1A01` to
 no key that would make a row by itself, other than a category of folder
 names, may hold half of it. It takes every name of a key it touches that
 its rule fits, as a count would, such as `logs/` among the names of one
-key; it leaves to the scan a name its rule does not fit, such as a year
+key, where they are fewer than a quarter of its own names; it leaves to the scan a name its rule does not fit, such as a year
 or a hex id the scanner keeps, only where the key's rule claims a name
 after the group's (`claimsFirst`). So a count puts each file in the row
 discovery chose. A path of the scan left beside a group whose row has the
