@@ -22,11 +22,58 @@ func keysOf(names ...string) []Example {
 }
 
 // Discovery takes the ids AA11 to 5EE5 before -tail, and a count keeps
-// them there: the rule of ids claims them by the contract's order.
+// them there. The years before -tail make a path of the scan of the same
+// title, an alternative of the rule of ids, which accepts a number as the
+// path of ids does: a name that both accept, 1234-tail.dat, which the
+// sample does not hold, goes to the path that the contract's order puts
+// first, the path of ids, whose encoding comes first, and the row counts
+// it.
 func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...))
-	checkRows(t, s, "5 {4DD4,5EE5,AA11,BB22,CC33}-tail.dat")
-	checkDiscoveryIsCount(t, keysOf(strings.Fields("AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...))
+	learned := keysOf(strings.Fields("2001-tail.dat 2002-tail.dat 2003-tail.dat AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...)
+	checkDiscoveryIsCount(t, learned)
+
+	ctx := context.Background()
+	s := NewSampler(InferenceSampleK)
+	for _, x := range learned {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(ctx, s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	predicates := make([]*Predicate, len(rules.models))
+	ids, years := false, false
+	for i, m := range rules.models {
+		predicates[i] = m.row.Rule
+		for _, path := range append([][]rule{m.path}, m.alternatives...) {
+			ids = ids || hasIDCapture(path[0].Shape)
+			years = years || path[0].Shape == mark+"q-tail.dat"
+		}
+	}
+	if !ids || !years {
+		t.Fatal("want a path of ids and a path of years")
+	}
+	key := "1234-tail.dat"
+	matched := 0
+	for _, c := range claimOrder(predicates) {
+		if _, ok := predicates[c.index].matchPath(c.path, splitPath(key), []string{key}); ok {
+			if matched == 0 && !hasIDCapture(c.path[0].Shape) {
+				t.Fatalf("%s is claimed first by %q", key, c.path[0].Shape)
+			}
+			matched++
+		}
+	}
+	if matched != 2 {
+		t.Fatalf("%s is accepted by %d paths, want 2", key, matched)
+	}
+	all := append(keysOf(key), learned...)
+	sum, err := rules.Recount(ctx, fromRows(all), int64(len(all)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRows(t, sum, "9 {name · 9 values}-tail.dat")
 }
 
 // The default discovery reads no family of words: rows of the scan that
