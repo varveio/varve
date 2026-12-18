@@ -76,3 +76,25 @@ func TestRankFewGroups(t *testing.T) {
 		t.Fatalf("groups ranked %v", groups)
 	}
 }
+
+// A row of 257 files in a scope of 20,000 keeps its evidence of a range
+// up to 10,000, as the scope's own bound allows, on any split.
+func TestMissingCountWithinTheScopeBound(t *testing.T) {
+	const scope = 20000
+	for _, split := range []bool{false, true} {
+		var a, b fieldCounter
+		for i := 1; i <= distinctCap; i++ {
+			a.add(strconv.Itoa(i), true, scope, 1)
+		}
+		if split {
+			b.add("10000", true, scope, 1)
+			a.merge(b)
+		} else {
+			a.add("10000", true, scope, 1)
+		}
+		stats := a.summary(Evidence{Type: "COUNTER", Min: "1", Max: "10000", Complete: true})
+		if stats.Missing == nil || *stats.Missing != 10000-distinctCap-1 {
+			t.Errorf("split=%v: %+v", split, stats)
+		}
+	}
+}

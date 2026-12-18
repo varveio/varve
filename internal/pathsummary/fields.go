@@ -58,15 +58,19 @@ type FieldStatistics struct {
 type fieldCounter struct {
 	// Consecutive names commonly repeat a directory capture or timestamp.
 	// Own the spelling here so the cache cannot pin an inventory reader block.
-	last               [16]byte
-	lastLength         int
-	lastCount          *int64
-	invalidTimestamp   bool
-	counts             map[string]*int64
-	chunks             map[uint64]*[64]uint64
-	capped, unchecked  bool
-	anchor             uint64
-	observations       int64
+	last              [16]byte
+	lastLength        int
+	lastCount         *int64
+	invalidTimestamp  bool
+	counts            map[string]*int64
+	chunks            map[uint64]*[64]uint64
+	capped, unchecked bool
+	anchor            uint64
+	observations      int64
+
+	// bound is the most names of the scope the field is counted over,
+	// the same in every lane of one count.
+	bound              uint64
 	minWidth, maxWidth int
 
 	// A field may mix numbers with text, even after its counts are lost.
@@ -156,6 +160,7 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 	if s.chunks == nil {
 		s.anchor = n
 	}
+	s.bound = max(s.bound, scopeNames)
 	// A span longer than the file count proves a gap; one chunk's worth
 	// of numbers more is kept so that a small gap is still counted.
 	// Circular distance is a lower bound on the distance between the
@@ -174,6 +179,7 @@ func (s *fieldCounter) merge(b fieldCounter) {
 		s.minWidth = b.minWidth
 	}
 	s.observations += b.observations
+	s.bound = max(s.bound, b.bound)
 	s.maxWidth = max(s.maxWidth, b.maxWidth)
 	if b.capped {
 		s.capped = true
@@ -293,9 +299,10 @@ func (s fieldCounter) missing(span *big.Int) *int64 {
 		}
 		seen = big.NewInt(int64(len(numbers)))
 	} else {
-		// A lane can give up its chunks for a wide gap. Apply the cutoff
-		// to the merged field even if no lane saw both endpoints.
-		if s.unchecked || !span.IsUint64() || span.Uint64() > uint64(s.observations)+rangeChunkSize {
+		// A lane gives up its chunks for a number that far from its
+		// first. Where no lane need have, none did: the chunks then hold
+		// every number on any split, and otherwise give no count.
+		if s.unchecked || !span.IsUint64() || span.Uint64() > s.bound+rangeChunkSize {
 			return nil
 		}
 		seen = big.NewInt(s.numbers())

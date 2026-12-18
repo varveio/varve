@@ -116,9 +116,13 @@ in `allocated_bytes` for measures and file examples.
   in 1,024 chunks, from at least 1,024 files. Past it, the range is
   `unchecked`, unless it holds more numbers than files, which shows one
   is missing. `missing_count` comes from the values while there are 256
-  or fewer, and from the chunks while they are kept.
+  or fewer, and from the chunks while they are kept. A field gives up its
+  chunks for a number further from its first than the scope's files and
+  one chunk more; past that span no count comes from the chunks, so that
+  the answer is the same on any split of the files among lanes.
   [rangeChunks and fieldCounter.summary](../../internal/pathsummary/fields.go) ·
-  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go)
+  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go) ·
+  [TestMissingCountAcrossLanes and TestMissingCountWithinTheScopeBound](../../internal/pathsummary/selection_test.go)
 - `truncated` coverage means the inventory had gaps or the folder read
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
