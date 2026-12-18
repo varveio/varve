@@ -260,3 +260,9 @@ it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes
   expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${sizeText(view.total.bytes)} on disk$`));
   expect(linesOf(view)).toEqual(kept);
 });
+
+it("spells a short list of numbers and text in byte order, as the command does", () => {
+  const mixed = field(1, "var", { distinct: 4, top_values: top(["01", 4], ["9999", 3], ["00098", 2], ["000ab", 1]) });
+  expect(fieldDisplay(mixed)).toBe("{00098,000ab,01,9999}");
+  expect(fieldDisplay(field(1, "var", { distinct: 3, top_values: top(["10", 1], ["9", 1], ["01", 1]) }))).toBe("{01,9,10}");
+});

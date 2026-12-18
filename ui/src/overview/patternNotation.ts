@@ -133,6 +133,8 @@ function shortList(field: Field) {
     values.push(displayValue(field, value));
   }
   values.sort(lessValue);
+  // Numbers and text together read as the command reads them, in byte order.
+  if (values.length > 0 && isDigits(values[0]) && !isDigits(values[values.length - 1])) values.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const list = values.join(",");
   if (values.length === 1 && distinct(field) === 1 && list.length <= 32) return list;
   return values.length === distinct(field) && list.length <= 32 ? `{${list}}` : "";
