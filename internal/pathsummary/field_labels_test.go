@@ -52,12 +52,13 @@ func TestMixedFieldExtrema(t *testing.T) {
 	}
 }
 
-// A lane that saw only digits may need their byte order after a merge,
-// even when it no longer knows each distinct spelling.
+// Lanes that see only numbers of one width keep no byte order of their
+// own, and each passes the distinct cap before the merge. Merged with the
+// lane of a hexadecimal value, the field still has its byte extremes.
 func TestMixedFieldAfterDistinctCap(t *testing.T) {
 	files := []file{{"part-0000000a.bin", 1}, {"part-99999999.bin", 1}}
-	for n := range distinctCap + 1 {
-		files = append(files, file{fmt.Sprintf("part-%09d.bin", 100+n), 1})
+	for n := range 8 * (distinctCap + 1) {
+		files = append(files, file{fmt.Sprintf("part-%08d.bin", 100+n), 1})
 	}
 	files = sortedFiles(files)
 	s := NewSampler(InferenceSampleK)
@@ -67,13 +68,15 @@ func TestMixedFieldAfterDistinctCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, lanes := range []int{1, 4} {
-		result := countOnLanes(t, rules, files, lanes, 3)
-		if len(result.Top) != 1 || len(result.Top[0].Fields) != 1 {
-			t.Fatal(result.Top)
-		}
-		f := result.Top[0].Fields[0]
-		if f.Min != "0000000a" || f.Max != "99999999" || f.Statistics.MoreThan != distinctCap {
-			t.Errorf("%d lanes: %s..%s, want 0000000a..99999999", lanes, f.Min, f.Max)
+		for seed := range uint64(4) {
+			result := countOnLanes(t, rules, files, lanes, seed)
+			if len(result.Top) != 1 || len(result.Top[0].Fields) != 1 {
+				t.Fatal(result.Top)
+			}
+			f := result.Top[0].Fields[0]
+			if f.Min != "0000000a" || f.Max != "99999999" || f.Statistics.MoreThan != distinctCap {
+				t.Errorf("%d lanes, seed %d: %s..%s, want 0000000a..99999999", lanes, seed, f.Min, f.Max)
+			}
 		}
 	}
 }
