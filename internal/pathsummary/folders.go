@@ -983,7 +983,7 @@ func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (*model, bool, [
 	for _, t := range tails {
 		tailSet[t] = true
 	}
-	holding := 0
+	// Every member holds names of the rule: two or more of its core.
 	var claim, largest int64
 	for _, m := range members {
 		var n int64
@@ -992,15 +992,12 @@ func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (*model, bool, [
 				n += int64(c)
 			}
 		}
-		if n > 0 {
-			holding++
-		}
 		claim += n
 		largest = max(largest, n)
 	}
 	// Four groups could describe four shapes or fewer, and the rule must
 	// repeat more than the groups it replaces (repeats).
-	if len(tails) <= folderLeafGroups || holding < 2 || claim-largest <= leafRepeats {
+	if len(tails) <= folderLeafGroups || claim-largest <= leafRepeats {
 		return nil, displaceable, nil
 	}
 
