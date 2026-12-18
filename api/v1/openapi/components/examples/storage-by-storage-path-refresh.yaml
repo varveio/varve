@@ -35,6 +35,7 @@ RefreshResultRun42:
         git.commit: a1b2c3d
         seed: 7
         complete: true
+      registration_method: manual
       observation:
         observed_at: '2026-11-26T09:02:31.550012873Z'
         source: live
@@ -82,6 +83,7 @@ RefreshResultFromInventory:
           inherited: false
           inherited_from: null
       attributes: {}
+      registration_method: manual
       observation:
         observed_at: '2026-11-24T03:10:00.000000000Z'
         source: inventory

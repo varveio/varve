@@ -19,8 +19,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/extid"
@@ -125,10 +127,10 @@ type versionReads struct {
 	groupBytes any
 
 	// pageFiles and pageBytes are the total the root's page of names gives
-	// the folder data, and layoutFiles and layoutBytes what the file
+	// the folder data, and patternFiles and patternBytes what the file
 	// patterns of data count.
-	pageFiles, pageBytes     int64
-	layoutFiles, layoutBytes int64
+	pageFiles, pageBytes       int64
+	patternFiles, patternBytes int64
 }
 
 // reads reads the inventory in use every way an inventory is read: the
@@ -149,11 +151,12 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	layouts, _, err := service.PathLayouts(ctx, record.id, "data")
+	answer, err := service.PathPatterns(ctx, record.id, "data", storage.PatternsRequest{})
+	layouts := answer.Summary
 	if err != nil {
-		t.Fatalf("file patterns of data: %v", err)
+		t.Fatalf("path patterns of data: %v", err)
 	}
-	reads.layoutFiles, reads.layoutBytes = layouts.Total.Count, layouts.Total.Length
+	reads.patternFiles, reads.patternBytes = layouts.Total.Count, layouts.Total.Length
 
 	data, err := service.Summarize(ctx, record.id, "data", storage.UsageQuery{Depth: 1})
 	if err != nil {
@@ -192,8 +195,8 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 || before.groupFiles != 2.0 || before.groupBytes != 5006.0 {
 		t.Fatalf("first version reads %+v", before)
 	}
-	if before.pageFiles != 2 || before.pageBytes != 5006 || before.layoutFiles != 2 || before.layoutBytes != 5006 {
-		t.Fatalf("first version: the root's page and the file patterns give data %+v, want 2 files of 5006 bytes each", before)
+	if before.pageFiles != 2 || before.pageBytes != 5006 || before.patternFiles != 2 || before.patternBytes != 5006 {
+		t.Fatalf("first version: the root's page and the path patterns give data %+v, want 2 files of 5006 bytes each", before)
 	}
 
 	if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {
@@ -245,8 +248,8 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 || after.groupFiles != 2.0 || after.groupBytes != 5100.0 {
 		t.Fatalf("latest version reads %+v", after)
 	}
-	if after.pageFiles != 2 || after.pageBytes != 5100 || after.layoutFiles != 2 || after.layoutBytes != 5100 {
-		t.Fatalf("latest version: the root's page and the file patterns give data %+v, want 2 files of 5100 bytes each", after)
+	if after.pageFiles != 2 || after.pageBytes != 5100 || after.patternFiles != 2 || after.patternBytes != 5100 {
+		t.Fatalf("latest version: the root's page and the path patterns give data %+v, want 2 files of 5100 bytes each", after)
 	}
 	// Stored bytes measure the inventory's retained files independently
 	// of the figures read from its selected version.
@@ -675,7 +678,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(record.work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var summary apiv1.FilePatternSummary
+	var summary apiv1.PathPatterns
 	output := run("summary", target, "--refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)
@@ -721,5 +724,58 @@ func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {
 		t.Fatalf("observation changed after incomplete refresh: %d, %s\n%s", code, stderr, stdout)
+	}
+}
+
+// TestInventoryReadOfOneVersionRefusesALaterOne reads the handle at one
+// version, then the record moves to a later one and the read version's
+// manifest is removed: a read that must keep to the version it was given
+// refuses, as INVALID_CURSOR, and reads nothing, while any other read
+// reads the later version.
+func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
+	record := newVersionedRecord(t)
+	record.version(t)
+	older := record.handle(t)
+	record.version(t)
+	if err := os.Remove(versionFile(t, older.Location, older.ManifestSHA256)); err != nil {
+		t.Fatal(err)
+	}
+
+	store := record.lister.backend.Store
+	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := bindingInventorySource(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newListingSource(store)
+	t.Cleanup(func() { _ = source.Close() })
+	for _, exact := range []bool{true, false} {
+		called := false
+		read := func(context.Context, context.Context, swathsource.Inventory, reader.Metadata, rootDevice, prefixRows) (bool, error) {
+			called = true
+			return false, nil
+		}
+		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
+		var refusal *apierr.Error
+		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, storage.ErrInventoryMoved)
+		if refused != exact || called == exact {
+			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
+		}
+	}
+}
+
+// TestGroupedQueryMeetsTheIndexLimit groups the paths of a Filesystem
+// whose inventory in use, opened again, needs more memory for its key
+// indexes than a read keeps: the query is refused with
+// INVENTORY_NOT_USABLE and the reason index_too_large, not as unreadable.
+func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
+	record := newVersionedRecord(t)
+	lowerRecordedIndexLimit(t)
+	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
+	if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" || at(answer, "error.details.reason") != "index_too_large" {
+		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)
 	}
 }

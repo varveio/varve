@@ -216,7 +216,7 @@ func TestLayoutOfFewKnownBytesAbstains(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.Matched.Count != 9 || r.Matched.Size != 9 || r.Total.Size != 109 {
-		t.Fatalf("matched %+v of %+v, want a layout of the 9 files of 9 bytes in 109", r.Matched, r.Total)
+		t.Fatalf("matched %+v of %+v, want a pattern of the 9 files of 9 bytes in 109", r.Matched, r.Total)
 	}
 	if !r.Abstain {
 		t.Error("abstained = false, want true: 9 bytes are fewer than a quarter of 109")
@@ -241,7 +241,7 @@ func TestFilesystemDecidesBySpaceOnDisk(t *testing.T) {
 		t.Errorf("total = %+v (on disk %t), want %+v on disk", r.Total, r.OnDisk, want)
 	}
 	if r.Matched.Count != 4 || r.Matched.Size != 40960 || r.Matched.Length != 40 || r.Abstain {
-		t.Errorf("matched %+v, abstained %t: want the layout of 40,960 bytes on disk shown", r.Matched, r.Abstain)
+		t.Errorf("matched %+v, abstained %t: want the pattern of 40,960 bytes on disk shown", r.Matched, r.Abstain)
 	}
 	if len(r.Largest) == 0 || r.Largest[0].Key != "run/part-0003.bin" || r.Largest[0].Length != 10 {
 		t.Errorf("largest = %+v, want run/part-0003.bin first, of length 10", r.Largest)
@@ -269,7 +269,7 @@ func TestFilesystemBranchesOfRecordedSpace(t *testing.T) {
 	}
 
 	if r.Total.Size != 120<<10 || !r.Total.Partial() || r.Abstain {
-		t.Fatalf("total %+v, abstained %t: want 120 KiB recorded, one file unrecorded, the layout shown", r.Total, r.Abstain)
+		t.Fatalf("total %+v, abstained %t: want 120 KiB recorded, one file unrecorded, the pattern shown", r.Total, r.Abstain)
 	}
 	if len(r.UncoveredBranches) != 1 || r.UncoveredBranches[0].Name != "notes" || r.UncoveredBranches[0].UnexplainedBytes != 20<<10 || r.UncoveredBranches[0].Total.Partial() {
 		t.Errorf("uncovered branches = %+v, want notes/ alone, 20 KiB unexplained", r.UncoveredBranches)

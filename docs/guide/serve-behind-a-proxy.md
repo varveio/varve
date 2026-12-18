@@ -65,7 +65,7 @@ Varve refuses to start with a file it cannot serve, and names the member.
 Start the server with the host name your visitors use and the path you serve it under.
 
 - With `--insecure-no-auth`, anyone who can reach the proxy can read everything the record holds.
-- `--read-only` refuses every edit and reads no storage, so a visitor costs the Bucket's owner nothing.
+- `--read-only` refuses every edit and reads no storage and no inventory kept in an object store, so a visitor costs the Bucket's owner nothing.
 - `--base-path` makes Varve answer only under `/demo`. Leave it out to serve at the root of a host.
 - `--site` names the site file. Its `read_only` member needs `--read-only`, so a public instance never starts editable by mistake.
 

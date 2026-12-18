@@ -63,7 +63,7 @@ paths:
 
   /public-bucket/usage: {$ref: paths/public-bucket-usage.yaml}
 
-  /public-bucket/file-patterns: {$ref: paths/public-bucket-file-patterns.yaml}
+  /public-bucket/path-patterns: {$ref: paths/public-bucket-path-patterns.yaml}
 
   /public-bucket/entries: {$ref: paths/public-bucket-entries.yaml}
 
@@ -71,7 +71,7 @@ paths:
 
   /storage/{storage}/usage: {$ref: paths/storage-by-storage-usage.yaml}
 
-  /storage/{storage}/file-patterns: {$ref: paths/storage-by-storage-file-patterns.yaml}
+  /storage/{storage}/path-patterns: {$ref: paths/storage-by-storage-path-patterns.yaml}
 
   # ── Storage ──────────────────────────────────────────────────────────────
   /storage: {$ref: paths/storage.yaml}
@@ -105,6 +105,8 @@ paths:
 
   /storage/{storage}/inventories/import: {$ref: paths/storage-by-storage-inventories-import.yaml}
 
+  /storage/{storage}/analysis: {$ref: paths/storage-by-storage-analysis.yaml}
+
   /inventories: {$ref: paths/inventories.yaml}
 
   /inventories/{inventory}: {$ref: paths/inventories-by-inventory.yaml}
@@ -122,8 +124,10 @@ components:
     StorageParam: {$ref: components/parameters.yaml#/StorageParam}
     PathParam: {$ref: components/parameters.yaml#/PathParam}
     OptionalPathParam: {$ref: components/parameters.yaml#/OptionalPathParam}
+    ExactParam: {$ref: components/parameters.yaml#/ExactParam}
     UsageDepthParam: {$ref: components/parameters.yaml#/UsageDepthParam}
     UsageSortParam: {$ref: components/parameters.yaml#/UsageSortParam}
+    UsageAllChildrenParam: {$ref: components/parameters.yaml#/UsageAllChildrenParam}
     UsageViewParam: {$ref: components/parameters.yaml#/UsageViewParam}
     MachinePathParam: {$ref: components/parameters.yaml#/MachinePathParam}
     UsageQueryParam: {$ref: components/parameters.yaml#/UsageQueryParam}
@@ -143,9 +147,13 @@ components:
     PublicBucketURIParam: {$ref: components/parameters.yaml#/PublicBucketURIParam}
     PublicBucketRegionParam: {$ref: components/parameters.yaml#/PublicBucketRegionParam}
     AnonymousParam: {$ref: components/parameters.yaml#/AnonymousParam}
+    ReadLargeParam: {$ref: components/parameters.yaml#/ReadLargeParam}
     LimitParam: {$ref: components/parameters.yaml#/LimitParam}
     CursorParam: {$ref: components/parameters.yaml#/CursorParam}
     IncludeVarveParam: {$ref: components/parameters.yaml#/IncludeVarveParam}
+    IncludeAutomaticParam: {$ref: components/parameters.yaml#/IncludeAutomaticParam}
+    ListIncludeAutomaticParam: {$ref: components/parameters.yaml#/ListIncludeAutomaticParam}
+    ReadIncludeAutomaticParam: {$ref: components/parameters.yaml#/ReadIncludeAutomaticParam}
     TagKeyParam: {$ref: components/parameters.yaml#/TagKeyParam}
     MachineParam: {$ref: components/parameters.yaml#/MachineParam}
     MachineOrOwnParam: {$ref: components/parameters.yaml#/MachineOrOwnParam}
@@ -249,7 +257,7 @@ components:
     EntryIssue: {$ref: components/schemas/EntryIssue.yaml}
     EntrySort: {$ref: components/schemas/EntrySort.yaml}
     PublicBucketUsage: {$ref: components/schemas/PublicBucketUsage.yaml}
-    PublicBucketLayouts: {$ref: components/schemas/PublicBucketLayouts.yaml}
+    PublicBucketPathPatterns: {$ref: components/schemas/PublicBucketPathPatterns.yaml}
     PublicBucketEntries: {$ref: components/schemas/PublicBucketEntries.yaml}
     EntryPage: {$ref: components/schemas/EntryPage.yaml}
     EntryListing: {$ref: components/schemas/EntryListing.yaml}
@@ -288,15 +296,17 @@ components:
     MachineUsageInput: {$ref: components/schemas/MachineUsageInput.yaml}
     UncountedFilesystems: {$ref: components/schemas/UncountedFilesystems.yaml}
     UncountedFilesystem: {$ref: components/schemas/UncountedFilesystem.yaml}
-    FilePatternSummaryFields: {$ref: components/schemas/FilePatternSummaryFields.yaml}
-    FilePatternSummary: {$ref: components/schemas/FilePatternSummary.yaml}
-    FilePatternSummaryRow: {$ref: components/schemas/FilePatternSummaryRow.yaml}
-    FilePatternSummaryField: {$ref: components/schemas/FilePatternSummaryField.yaml}
-    FilePatternSummaryFieldValue: {$ref: components/schemas/FilePatternSummaryFieldValue.yaml}
-    FilePatternSummaryDescriptor: {$ref: components/schemas/FilePatternSummaryDescriptor.yaml}
-    FilePatternSummaryFile: {$ref: components/schemas/FilePatternSummaryFile.yaml}
-    FilePatternSummaryFolder: {$ref: components/schemas/FilePatternSummaryFolder.yaml}
-    FilePatternSummaryBranch: {$ref: components/schemas/FilePatternSummaryBranch.yaml}
+    PathPatternFields: {$ref: components/schemas/PathPatternFields.yaml}
+    PathPatterns: {$ref: components/schemas/PathPatterns.yaml}
+    PathPatternRow: {$ref: components/schemas/PathPatternRow.yaml}
+    PathPatternEstimate: {$ref: components/schemas/PathPatternEstimate.yaml}
+    PathPatternReadStopped: {$ref: components/schemas/PathPatternReadStopped.yaml}
+    PathPatternField: {$ref: components/schemas/PathPatternField.yaml}
+    PathPatternFieldValue: {$ref: components/schemas/PathPatternFieldValue.yaml}
+    PathPatternDescriptor: {$ref: components/schemas/PathPatternDescriptor.yaml}
+    PathPatternFile: {$ref: components/schemas/PathPatternFile.yaml}
+    PathPatternFolder: {$ref: components/schemas/PathPatternFolder.yaml}
+    PathPatternBranch: {$ref: components/schemas/PathPatternBranch.yaml}
 
     # ── Storage ────────────────────────────────────────────────────────────
     StorageKind: {$ref: components/schemas/StorageKind.yaml}
@@ -390,6 +400,10 @@ components:
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
     ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
+    AnalyzeInventoryRequest: {$ref: components/schemas/AnalyzeInventoryRequest.yaml}
+    InventoryAnalysis: {$ref: components/schemas/InventoryAnalysis.yaml}
+    AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
+    InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}
@@ -475,6 +489,7 @@ components:
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
     InventoryArchiveExternal: {$ref: components/examples/inventories.yaml#/InventoryArchiveExternal}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
+    InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
     StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
     ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}

@@ -92,12 +92,14 @@ func (ops *operations) ListTagValues(ctx context.Context, request apiv1.ListTagV
 
 // effectiveTagValues reads every registered path with its effective value
 // of the key, in one snapshot, as grouping by the key reads them, and
-// counts the paths under each value.
+// counts the paths under each value, the automatic registrations left out
+// as in every query. It counts paths alone, so it reads no figures.
 func (ops *operations) effectiveTagValues(ctx context.Context, key string, query storage.TagListQuery) (storage.TagValuePage, error) {
 	result, err := ops.backend.Store.QueryPaths(ctx, storage.PathQuery{
-		Filter:    storage.PathFilter{LeaveOutOwn: query.LeaveOutOwn},
-		SkipItems: true,
-		GroupKeys: []string{key},
+		Filter:          storage.PathFilter{LeaveOutOwn: query.LeaveOutOwn, LeaveOutAutomatic: true},
+		SkipItems:       true,
+		GroupKeys:       []string{key},
+		GroupRecordOnly: true,
 	})
 	if err != nil {
 		return storage.TagValuePage{}, err
@@ -133,7 +135,12 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 		return nil, domainError(err, "")
 	}
 
-	if err := ops.backend.Service.ReadGroupInventories(ctx, result); err != nil {
+	// A Filesystem's inventory in use is read for its grouped figures; a
+	// Bucket's are the record's.
+	if err := ops.backend.Service.ReadGroupInventories(ctx, result, admitOf(ctx)); err != nil {
+		return nil, domainError(err, "")
+	}
+	if err := storage.PriceGroupFigures(result); err != nil {
 		return nil, domainError(err, "")
 	}
 
@@ -147,9 +154,14 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 
 // answer is the contract's result for what the record returned.
 func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryResult, error) {
-	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, Groups: map[string]apiv1.PathGroup{}}
+	answer := apiv1.PathQueryResult{Items: []apiv1.PathQueryItem{}, Total: result.Total, OmittedAutomaticCount: result.OmittedAutomatic, Groups: map[string]apiv1.PathGroup{}}
 	if !query.items && (len(query.groupKeys) > 0 || query.request.Summary) {
-		answer.Total = int64(len(result.GroupMembers) - len(result.GroupOnly))
+		answer.Total = 0
+		for index, member := range result.GroupMembers {
+			if _, only := result.GroupOnly[index]; !only && !member.Unlisted {
+				answer.Total++
+			}
+		}
 	}
 
 	for _, record := range result.Records {
@@ -225,41 +237,46 @@ func (query pathQuery) summary(result storage.PathQueryResult) (apiv1.PathSummar
 	value := wire.Values[0]
 
 	return apiv1.PathSummary{
-		Basis:                  apiv1.PathSummaryBasis(wire.Basis),
-		Storages:               wire.Storages,
-		PathCount:              value.PathCount,
-		FileCount:              value.FileCount,
-		SizeBytes:              value.SizeBytes,
-		AllocatedBytes:         value.AllocatedBytes,
-		UnsizedFiles:           value.UnsizedFiles,
-		UnmeasuredEntries:      value.UnmeasuredEntries,
-		SizeUnknownCount:       value.SizeUnknownCount,
-		AllocationUnknownCount: value.AllocationUnknownCount,
-		EstimatedStorageCost:   value.EstimatedStorageCost,
-		CostUnknownCount:       value.CostUnknownCount,
-		LastModifiedAt:         value.LastModifiedAt,
-		UnobservedCount:        value.UnobservedCount,
-		TruncatedCount:         value.TruncatedCount,
-		OldestObservedAt:       value.OldestObservedAt,
-		NewestObservedAt:       value.NewestObservedAt,
-		Attributes:             value.Attributes,
+		Basis:                    apiv1.PathSummaryBasis(wire.Basis),
+		Storages:                 wire.Storages,
+		PathCount:                value.PathCount,
+		FileCount:                value.FileCount,
+		SizeBytes:                value.SizeBytes,
+		AllocatedBytes:           value.AllocatedBytes,
+		UnsizedFiles:             value.UnsizedFiles,
+		UnmeasuredEntries:        value.UnmeasuredEntries,
+		SizeUnknownCount:         value.SizeUnknownCount,
+		AllocationUnknownCount:   value.AllocationUnknownCount,
+		EstimatedStorageCost:     value.EstimatedStorageCost,
+		CostUnknownCount:         value.CostUnknownCount,
+		LastModifiedAt:           value.LastModifiedAt,
+		UnobservedCount:          value.UnobservedCount,
+		WithoutStoredTotalsCount: value.WithoutStoredTotalsCount,
+		TotalsInAncestorCount:    value.TotalsInAncestorCount,
+		TruncatedCount:           value.TruncatedCount,
+		OldestObservedAt:         value.OldestObservedAt,
+		NewestObservedAt:         value.NewestObservedAt,
+		Attributes:               value.Attributes,
 	}, nil
 }
 
 // groupMembers is the members in the group of key, "" for the summary: a
 // member that counts only in the group of an unfiltered key is left out
-// of every other.
+// of every other, and each member has the own totals of its group's set
+// (storage.MembersOf).
 func groupMembers(result storage.PathQueryResult, key string) []storage.GroupMember {
-	if len(result.GroupOnly) == 0 {
+	if len(result.GroupUnfilteredKeys) == 0 {
+		// One set: every member, and every path inside one, counts in
+		// every group.
 		return result.GroupMembers
 	}
 	members := make([]storage.GroupMember, 0, len(result.GroupMembers))
 	for index, member := range result.GroupMembers {
-		if only := result.GroupOnly[index]; only == "" || only == key {
+		if only, isOnly := result.GroupOnly[index]; !isOnly || only == key {
 			members = append(members, member)
 		}
 	}
-	return members
+	return storage.MembersOf(result, key, members)
 }
 
 // groupColumns groups the members of each value of a group, whose key is

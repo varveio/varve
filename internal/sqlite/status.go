@@ -135,12 +135,16 @@ func readStatusPlace(ctx context.Context, queries *sqlcgen.Queries, request Stat
 	}
 	ancestors := storage.AncestorsFor(place.StorageID.Type, place.Path)
 	for path, ok := ancestors.Next(); ok; path, ok = ancestors.Next() {
-		_, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: pk, Path: path})
+		row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: pk, Path: path})
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return classify(err)
+		}
+		if storage.RegistrationMethod(row.RegistrationMethod).Automatic() {
+			// An automatic registration is a folder that is not registered.
+			continue
 		}
 
 		state, err := metadataState(ctx, queries, place.StorageID.Owner(), path)

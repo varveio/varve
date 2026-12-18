@@ -51,6 +51,8 @@ export type RecordSearch = {
    * (`record/nest.ts`); absent is the list.
    */
   nest?: "1";
+  /** Registered paths lists the automatic registrations too, `auto=1`; absent leaves them out, as the server does. */
+  auto?: "1";
   /** The Overview's query of files, in the same syntax, sent as a usage report's `query`. */
   "o.q"?: string;
   /** The unit of the Overview's Last modified timeline (RESOLUTIONS); absent, the server chooses. */
@@ -113,6 +115,7 @@ export function parseRecordSearch(search: Record<string, unknown>): RecordSearch
     cols: text(search.cols),
     row: typeof row === "string" && validKey(row) ? row : undefined,
     nest: search.nest === "1" ? "1" : undefined,
+    auto: search.auto === "1" ? "1" : undefined,
     "o.q": text(search["o.q"]),
     "o.res": text(search["o.res"]),
     ask: typeof search.ask === "string" && /^[a-z0-9._-]+$/.test(search.ask) ? search.ask : undefined,
@@ -173,7 +176,7 @@ export function overviewState(search: RecordSearch): RecordSearch {
  * and timeline unit are kept.
  */
 export function withoutFilters(search: RecordSearch): RecordSearch {
-  return { across: search.across, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, nest: search.nest, "o.q": search["o.q"], "o.res": search["o.res"], row: search.row, sort: search.sort, view: search.view };
+  return { across: search.across, auto: search.auto, cols: search.cols, group: search.group, inventory: search.inventory, measure: search.measure, nest: search.nest, "o.q": search["o.q"], "o.res": search["o.res"], row: search.row, sort: search.sort, view: search.view };
 }
 
 /** pathsState keeps what Registered paths carries while walking up: the view, its search, filters and sort, and the Overview's filters, which wait for it. */
@@ -267,6 +270,7 @@ export function recordHref(search: RecordSearch, base = "/"): string {
   if (search.cols) parameters.set("cols", search.cols);
   if (search.row) parameters.set("row", search.row);
   if (search.nest) parameters.set("nest", "1");
+  if (search.auto) parameters.set("auto", "1");
   if (search.ask) parameters.set("ask", search.ask);
   const query = parameters.toString();
   return query ? `${base}?${query}` : base;

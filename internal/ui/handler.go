@@ -404,18 +404,18 @@ type v1Route struct {
 var v1Routes = []v1Route{
 	{method: http.MethodGet, pattern: "/storage", optional: []string{"kind", "limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/storage/{storage}"},
-	{method: http.MethodGet, pattern: "/storage/{storage}/path", required: []string{"path"}},
-	{method: http.MethodGet, pattern: "/storage/{storage}/paths", optional: []string{"under_path", "nearest_descendants", "limit", "cursor"}},
-	{method: http.MethodGet, pattern: "/storage/{storage}/entries", optional: []string{"path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/path", required: []string{"path"}, optional: []string{"include_automatic"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/paths", optional: []string{"under_path", "nearest_descendants", "include_automatic", "limit", "cursor"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/entries", optional: []string{"path", "source", "sort", "direction", "max_duration_seconds", "limit", "cursor", "include_automatic"}},
 	{
 		method:     http.MethodGet,
 		pattern:    "/storage/{storage}/usage",
-		optional:   []string{"path", "sort", "include", "query", "resolution"},
+		optional:   []string{"path", "depth", "sort", "include", "query", "resolution"},
 		repeated:   []string{"include"},
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
-	{method: http.MethodGet, pattern: "/storage/{storage}/file-patterns", optional: []string{"path"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/path-patterns", optional: []string{"path", "read_large"}, queryValue: patternsQueryValueAdmitted},
 	{method: http.MethodGet, pattern: "/record"},
 	{method: http.MethodGet, pattern: "/machines", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/machines/{machine}"},
@@ -429,7 +429,7 @@ var v1Routes = []v1Route{
 	},
 	{method: http.MethodGet, pattern: "/cloud-accounts", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/tag-keys", optional: []string{"include_varve", "limit", "cursor"}},
-	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, repeated: []string{"storage_ids", "include", "item_attributes", "group_by", "group_attributes"}, emptyBody: true},
+	{method: http.MethodGet, pattern: "/paths", optional: []string{"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query", "include", "sort", "item_attributes", "direction", "limit", "cursor", "group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns"}, repeated: []string{"storage_ids", "include", "item_attributes", "group_by", "group_attributes"}, emptyBody: true},
 	{method: http.MethodPost, pattern: "/paths/query", body: v1Body},
 	{method: http.MethodGet, pattern: "/inventories", optional: []string{"storage", "status", "limit", "cursor"}, emptyBody: true},
 	{method: http.MethodGet, pattern: "/inventories/{inventory}", emptyBody: true},
@@ -619,6 +619,11 @@ func (route *v1Route) queryAdmitted(rawQuery string) bool {
 // value for queryValue to check. An empty value among others is checked.
 func (route *v1Route) emptyList(key string, list []string) bool {
 	return slices.Contains(route.repeated, key) && len(list) == 1 && list[0] == ""
+}
+
+// patternsQueryValueAdmitted admits read_large as the boolean it is.
+func patternsQueryValueAdmitted(key, value string) bool {
+	return key != "read_large" || value == "true" || value == "false"
 }
 
 func usageQueryValueAdmitted(key, value string) bool {

@@ -29,7 +29,7 @@ func summaryWire(t *testing.T, keys ...string) map[string]json.RawMessage {
 		t.Fatal(err)
 	}
 
-	body, err := json.Marshal(filePatternReport(summary))
+	body, err := json.Marshal(patternReport(summary))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestSummaryReportWire(t *testing.T) {
 		if err := json.Unmarshal(wire["rows"], &rows); err != nil || len(rows) != 1 || len(rows[0].Fields) != 1 {
 			t.Fatalf("rows = %s, %v", wire["rows"], err)
 		}
-		want := `{"calendar_timestamp":false,"distinct":3,"distinct_more_than":null,"fixed_width":20,"max":"2026-01-03T00:00:00Z","min":"2026-01-01T00:00:00Z","name":null,"placeholder":1,"range_status":null,"same_as_field":null,"top_values":[{"file_count":1,"value":"2026-01-01T00:00:00Z"},{"file_count":1,"value":"2026-01-02T00:00:00Z"},{"file_count":1,"value":"2026-01-03T00:00:00Z"}],"type":"iso_timestamp","values":null}`
+		want := `{"calendar_timestamp":false,"distinct":3,"distinct_more_than":null,"fixed_width":20,"max":"2026-01-03T00:00:00Z","min":"2026-01-01T00:00:00Z","missing_count":null,"name":null,"placeholder":1,"range_status":null,"same_as_field":null,"top_values":[{"file_count":1,"value":"2026-01-01T00:00:00Z"},{"file_count":1,"value":"2026-01-02T00:00:00Z"},{"file_count":1,"value":"2026-01-03T00:00:00Z"}],"type":"iso_timestamp","values":null}`
 		if got := string(rows[0].Fields[0]); got != want {
 			t.Errorf("field = %s\nwant %s", got, want)
 		}
@@ -77,12 +77,12 @@ func TestSummaryReportWire(t *testing.T) {
 	})
 }
 
-func TestLayoutFoldersPreservesSizeOrder(t *testing.T) {
+func TestPatternFoldersPreservesSizeOrder(t *testing.T) {
 	s := pathsummary.Summary{Folders: []pathsummary.NamedMeasure{
 		{Name: "z", Measure: pathsummary.Measure{Count: 1, Size: 2}},
 		{Name: "a", Measure: pathsummary.Measure{Count: 1, Size: 1}},
 	}}
-	folders := layoutFolders(s)
+	folders := patternFolders(s)
 	if len(folders) != 2 || folders[0].Name != "z" || folders[1].Name != "a" {
 		t.Fatalf("folders = %+v", folders)
 	}
@@ -113,7 +113,7 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report := filePatternReport(summary)
+	report := patternReport(summary)
 	if len(report.UncoveredBranches) != 1 {
 		t.Fatalf("uncovered_branches = %+v", report.UncoveredBranches)
 	}
@@ -124,5 +124,33 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 	want := `{"covered":{"allocated_bytes":36864,"file_count":9,"size_bytes":90,"unmeasured_entries":0,"unsized_files":0},"name":"ts","subtree":{"allocated_bytes":69632,"file_count":10,"size_bytes":93,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":32768}`
 	if got := string(body); got != want {
 		t.Errorf("branch = %s\nwant %s", got, want)
+	}
+}
+
+// A field of whole numbers carries its range status, and how many numbers
+// it misses where that is known.
+func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
+	seven := int64(7)
+	for _, c := range []struct {
+		st      pathsummary.FieldStatistics
+		missing string
+	}{
+		{pathsummary.FieldStatistics{Distinct: 6, Range: "incomplete", Missing: &seven}, "7"},
+		{pathsummary.FieldStatistics{MoreThan: 256, Range: "incomplete"}, "null"},
+		{pathsummary.FieldStatistics{MoreThan: 256, Range: "unchecked"}, "null"},
+	} {
+		st := c.st
+		field := patternField(pathsummary.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
+		data, err := json.Marshal(field)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			RangeStatus  string          `json:"range_status"`
+			MissingCount json.RawMessage `json:"missing_count"`
+		}
+		if err := json.Unmarshal(data, &got); err != nil || got.RangeStatus != c.st.Range || string(got.MissingCount) != c.missing {
+			t.Errorf("%+v: %s", c.st, data)
+		}
 	}
 }

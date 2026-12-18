@@ -23,10 +23,10 @@ import (
 // Bucket with an inventory in use, as a newer binary of the same schema
 // version could, a provider this binary does not know, and finds each read
 // of that inventory answered as api/v1/spec/api/refreshPath-buckets.md#what-the-lister-does-not-read says (*What
-// the lister does not read*): importInventory and a grouped queryPaths that
-// matches one of its paths are STORAGE_NOT_LISTABLE, a refresh from the
-// inventory INVENTORY_NOT_USABLE, and getUsage and listEntries
-// INVALID_REQUEST. A query without groups still answers.
+// the lister does not read*): importInventory is STORAGE_NOT_LISTABLE, a
+// refresh from the inventory INVENTORY_NOT_USABLE, and getUsage and
+// listEntries INVALID_REQUEST. A query, with groups or without, reads the
+// record alone and still answers.
 func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 	ctx := t.Context()
 	client, location := bucketWithInventoryChanged(t, `UPDATE bucket_bindings SET provider = 'r2', settings = '{"jurisdiction": "eu"}'`)
@@ -40,16 +40,15 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 	}
 
 	groups := apiv1.PathQuery{Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"})}
+	if grouped, err := client.QueryPathsWithResponse(ctx, groups); err != nil || grouped.JSON200 == nil {
+		t.Errorf("grouped query = %v %v, want it answered from the record", err, grouped)
+	}
 	fromInventory := apiv1.SourceParam(apiv1.SourceInventory)
 	reads := []struct {
 		name string
 		code apierr.Code
 		read func() error
 	}{
-		{"grouped query", apierr.CodeStorageNotListable, func() error {
-			_, err := client.QueryPathsWithResponse(ctx, groups)
-			return err
-		}},
 		{"import", apierr.CodeStorageNotListable, func() error {
 			_, err := client.ImportInventoryWithResponse(ctx, "priced", apiv1.ImportInventoryRequest{Location: location, Use: new(false)})
 			return err
@@ -59,7 +58,9 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 			return err
 		}},
 		{"usage", apierr.CodeInvalidRequest, func() error {
-			_, err := client.GetUsageWithResponse(ctx, "priced", nil)
+			// A depth of 2 is read from the listing: stored totals hold
+			// the immediate children alone.
+			_, err := client.GetUsageWithResponse(ctx, "priced", &apiv1.GetUsageParams{Depth: new(apiv1.UsageDepthParam(2))})
 			return err
 		}},
 		{"entries", apierr.CodeInvalidRequest, func() error {

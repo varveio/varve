@@ -25,5 +25,5 @@ RecordStory:
         - live.azure_blob
         - inventory.create
         - query.groups
-        - file-patterns
+        - path-patterns
       read_only: false

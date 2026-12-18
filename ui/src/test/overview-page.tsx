@@ -31,7 +31,7 @@ export function folder(path: string, kind: "directory" | "prefix", file_count: n
 
 /** entryPage is one page of entries read from `overview`'s inventory. */
 export function entryPage(overview: PathUsage, items: Entry[], { coverage = "full", next_cursor = null }: { coverage?: "full" | "truncated"; next_cursor?: string | null } = {}): EntryPage {
-  return { items, total: null, next_cursor, listing: { source: "inventory", inventory_id: overview.inventory_id, observed_at: overview.observed_at, coverage }, warnings: [] };
+  return { path: overview.path, items, total: null, next_cursor, hidden_automatic_count: 0, listing: { source: "inventory", inventory_id: overview.inventory_id, observed_at: overview.observed_at, coverage }, warnings: [] };
 }
 
 /**

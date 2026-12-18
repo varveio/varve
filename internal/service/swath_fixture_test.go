@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -265,11 +266,22 @@ type fakeS3 struct {
 	// versioning suspended answers "null".
 	version string
 
+	// deny, when set, is the body of the 403 that answers every request,
+	// or with denyParts every part read, as a store answers a caller its
+	// policy refuses; drop, when set,
+	// closes the connection of every request unanswered, as a store that
+	// cannot be reached.
+	deny      string
+	denyParts bool
+	drop      bool
+
 	// block, when set, holds part reads until hold closes or the request
 	// ends, and signals held once a part read waits.
 	block bool
 	held  chan struct{}
 	hold  chan struct{}
+	// connections counts the connections clients opened to it.
+	connections int
 }
 
 // serveSwathFixture serves directory's files at s3://datasets/run/ and
@@ -292,7 +304,15 @@ func serveSwathFixture(t *testing.T, directory string) *fakeS3 {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(store.serve))
+	server := httptest.NewUnstartedServer(http.HandlerFunc(store.serve))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			store.mu.Lock()
+			store.connections++
+			store.mu.Unlock()
+		}
+	}
+	server.Start()
 	t.Cleanup(server.Close)
 	t.Setenv("AWS_ENDPOINT_URL_S3", server.URL)
 	t.Setenv("AWS_REGION", "us-east-1")
@@ -305,9 +325,14 @@ func serveSwathFixture(t *testing.T, directory string) *fakeS3 {
 
 // replace stores data, when it is not nil, at name as the version etag.
 func (store *fakeS3) replace(name string, data []byte, etag string) {
+	store.replaceIn("run", name, data, etag)
+}
+
+// replaceIn is replace for the dataset at s3://datasets/prefix/.
+func (store *fakeS3) replaceIn(prefix, name string, data []byte, etag string) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	key := "/datasets/run/" + name
+	key := "/datasets/" + prefix + "/" + name
 	if data != nil {
 		store.files[key] = data
 	}
@@ -328,11 +353,33 @@ func (store *fakeS3) requestCount() int {
 	return store.requests
 }
 
+// connectionCount is the number of connections opened to it so far.
+func (store *fakeS3) connectionCount() int {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.connections
+}
+
 // headCount is the number of HEAD requests served so far.
 func (store *fakeS3) headCount() int {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	return store.heads
+}
+
+// denyAll answers every later request 403 with body; with parts, only
+// those of a part.
+func (store *fakeS3) denyAll(body string, parts bool) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.deny, store.denyParts = body, parts
+}
+
+// dropAll closes the connection of every later request unanswered.
+func (store *fakeS3) dropAll() {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	store.drop = true
 }
 
 func (store *fakeS3) setBlocking(block bool) {
@@ -351,8 +398,23 @@ func (store *fakeS3) serve(response http.ResponseWriter, request *http.Request) 
 		store.parts++
 	}
 	data, found := store.files[request.URL.Path]
-	etag, block, version := store.etags[request.URL.Path], store.block, store.version
+	etag, block, version, deny, drop := store.etags[request.URL.Path], store.block, store.version, store.deny, store.drop
+	if store.denyParts && !strings.HasSuffix(request.URL.Path, ".parquet") {
+		deny = ""
+	}
 	store.mu.Unlock()
+	if drop {
+		if connection, _, err := http.NewResponseController(response).Hijack(); err == nil {
+			_ = connection.Close()
+		}
+		return
+	}
+	if deny != "" {
+		response.Header().Set("Content-Type", "application/xml")
+		response.WriteHeader(http.StatusForbidden)
+		_, _ = response.Write([]byte(deny))
+		return
+	}
 	if !found {
 		http.NotFound(response, request)
 		return
@@ -395,6 +457,28 @@ func (store *fakeS3) serve(response http.ResponseWriter, request *http.Request) 
 	response.Header().Set("Content-Length", fmt.Sprint(last-first+1))
 	response.WriteHeader(http.StatusPartialContent)
 	_, _ = response.Write(data[first : last+1])
+}
+
+// serveAlso serves directory's files at s3://datasets/prefix/ too.
+func (store *fakeS3) serveAlso(t *testing.T, prefix, directory string) {
+	t.Helper()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name, err := filepath.Rel(directory, path)
+		if err != nil {
+			return err
+		}
+		key := "/datasets/" + prefix + "/" + filepath.ToSlash(name)
+		store.files[key], err = os.ReadFile(path)
+		store.etags[key] = `"original"`
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // fixtureObject is one object of a fixture dataset, copied out of a walk.

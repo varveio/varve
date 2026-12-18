@@ -291,6 +291,10 @@ func (row *pathRow) value(f field) (any, bool) {
 		return facts.RegisteredAt, true
 	case fieldRefresh:
 		return string(facts.Refresh), true
+	case fieldAutomatic:
+		return facts.RegistrationMethod.Automatic(), true
+	case fieldRegistrationMethod:
+		return string(facts.RegistrationMethod), true
 	}
 
 	return nil, false

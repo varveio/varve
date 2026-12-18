@@ -157,6 +157,11 @@ or press `/` to reach it. Each condition shows as a pill; click the bar
 to edit the query as text, and press Escape to see the pills again.
 Click a tag column's heading to sort by it.
 
+The list hides the folders that `varve inventory analyze` registered
+automatically, as `varve find` does: Varve registered them to keep their
+totals. The line above the list counts them; **Show** lists them too,
+each marked *automatic*.
+
 Keys are listed in one order everywhere: featured keys first, then the
 most used. The row under the search bar shows the values of the first
 key in that order that has a choice here: two or more values, none of

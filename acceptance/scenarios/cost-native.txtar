@@ -59,6 +59,8 @@ cmp stdout want/priced.json
 # find --group-by names Amazon's price line, of the place, and no mark.
 varve register priced:atlas/ --no-refresh --tag project=atlas
 varve register priced:mix/ --no-refresh --tag project=mix
+# Grouped totals of a Bucket add the figures an inventory analysis stored.
+varve inventory analyze priced
 varve find priced: --group-by project -o json
 stdin stdout
 exec jq -c --arg key project -f groups.jq
@@ -74,6 +76,8 @@ rm asked
 varve register unplaced:atlas/ --no-refresh
 varve storage add s3://example-other --slug other --s3-region us-east-1
 varve register other:atlas/ --no-refresh --tag project=atlas
+varve inventory analyze priced
+varve inventory analyze unplaced
 varve find --group-by project -o json
 stdin stdout
 exec jq -c --arg key project -f groups.jq
@@ -86,6 +90,8 @@ varve register lab/solo --tag owner=sam
 varve tag priced:atlas/ owner=dana --no-refresh
 varve register priced:cold/ --no-refresh --tag owner=lee
 varve register unplaced:logs/ --no-refresh --tag owner=lee
+varve inventory analyze priced
+varve inventory analyze unplaced
 varve find --group-by owner -o json
 stdin stdout
 exec jq -c --arg key owner -f groups.jq

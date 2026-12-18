@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Measure, type PathUsage, usageKeys, usageQuery } from "../api/v1/usage";
+import { type Measure, type PathUsage, usageKeys, usageLimited, usageQuery } from "../api/v1/usage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { filesystemStarts, foldersHoldingVolumes, pinnedVolumes } from "../storage/volumes";
 import { descending } from "./cost";
@@ -83,7 +83,14 @@ export function useCollapsed(kind: "filesystem" | "bucket", resource: StorageRes
         const next = await onlyFolder(client, kind, resource, scope);
         if (next === undefined) break;
 
-        const deeper = await client.fetchQuery(usageQuery(resource.id, next));
+        let deeper: PathUsage;
+        try {
+          deeper = await client.fetchQuery(usageQuery(resource.id, next));
+        } catch (error) {
+          // A folder too large to read one by one ends the chain where it is.
+          if (usageLimited(error)) break;
+          throw error;
+        }
         if (deeper.inventory_id !== scope.inventory_id) break;
 
         scope = deeper;

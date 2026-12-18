@@ -19,7 +19,7 @@ For a Filesystem, use `progress.allocated_bytes` with [the disk suffix ` on disk
 
 ## The Files line
 
-For `result.file_count`, use [the inventory count form `at least N`](../output-human.md#lower-bounds) when truncated, subject to [the exception for `result.unread_entries_only`](../output-coverage.md#unread-entries).
+For `result.file_count`, use [the inventory analysis form `at least N`](../output-human.md#lower-bounds) when truncated, subject to [the exception for `result.unread_entries_only`](../output-coverage.md#unread-entries).
 
 ## The On disk line
 

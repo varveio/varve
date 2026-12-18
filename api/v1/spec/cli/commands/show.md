@@ -1,6 +1,7 @@
 # varve show: rules
 
 - A TARGET that is not registered is the failure `PATH_NOT_REGISTERED`, exit 1, with nothing on standard output. Where a registered path is above it, `show` prints under the error's steps, on standard error, the tags the path inherits, each with the path it is set on (`errors`, `PATH_NOT_REGISTERED`)
+- `getPath` hides an automatic registration, refusing it as it refuses a TARGET that is not registered, unless `--include-automatic` sends `include_automatic`. Where `getPath` with `include_automatic` answers it, `show` prints first among those steps `an inventory analysis registered this folder automatically`, and the step `to show it: varve show --include-automatic TARGET`.
 
 ## The Path measured line
 
@@ -29,6 +30,7 @@ Apply the first matching row before formatting a priced amount.
 | Filesystem path or Bucket with no inventory in use | Omit the line. |
 | The inventory in use covers one imported prefix and `getUsage` refuses the path with reason `outside_prefix` | Omit the line. |
 | The inventory's `kind` is null and a stored observation other than `absent` is newer than the inventory's `observed_at` | Print `Cost:  not known: the inventory as of TIME lists nothing here, and the path was measured after it`. TIME is the inventory's `observed_at` as a time. Never print `$0` here. |
+| The inventory's `kind` is null, `observation` is null, and `registered_at` is after the inventory's `observed_at`, as for a path registered or relinked after the listing | Print `Cost:  not known: the inventory as of TIME lists nothing here, and the path was registered after it`, with no command. Never print `$0` here: `find --group-by` has no figure for it either. |
 | Nothing could be priced and `monthly_usd` is null | Omit the line. |
 
 For a priced object or prefix, `show` uses the same words on the line and below it. Assemble the line in this order.

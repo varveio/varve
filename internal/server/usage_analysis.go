@@ -4,8 +4,9 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -46,6 +47,25 @@ var usageEngineParts = map[apiv1.UsagePart]usage.Parts{
 	apiv1.UsagePartSpace:                      0,
 }
 
+// usagePartOrder is every part in the order of UsagePart.
+var usagePartOrder = []apiv1.UsagePart{
+	apiv1.UsagePartPanelPath,
+	apiv1.UsagePartUnfiltered,
+	apiv1.UsagePartTimeline,
+	apiv1.UsagePartAges,
+	apiv1.UsagePartSizeBands,
+	apiv1.UsagePartTypes,
+	apiv1.UsagePartLargestFiles,
+	apiv1.UsagePartLargestOnePercentSizeBytes,
+	apiv1.UsagePartMedianBytes,
+	apiv1.UsagePartDescribed,
+	apiv1.UsagePartInspection,
+	apiv1.UsagePartTags,
+	apiv1.UsagePartHints,
+	apiv1.UsagePartKinds,
+	apiv1.UsagePartSpace,
+}
+
 // usageSizeBands are the keys of the engine's size bands, in the order
 // of Result.Sizes.
 var usageSizeBands = [...]apiv1.UsageSizeBand{
@@ -74,6 +94,8 @@ func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
 			return usageAsked{}, sortRefusal(asked.sort, "sort is not a field usage report rows are ordered by")
 		}
 	}
+	asked.query.OtherOrder = asked.sort != apiv1.UsageSortSize && asked.sort != apiv1.UsageSortFileSize
+	asked.query.AllChildren = params.AllChildren != nil && *params.AllChildren
 	if params.View != nil {
 		if !params.View.Valid() {
 			return usageAsked{}, invalidParameter("view", "view is not a list a usage report answers")
@@ -169,14 +191,17 @@ func usageRange(given storage.ByteRange) *usage.Range[int64] {
 	return &usage.Range[int64]{GTE: given.GTE, LT: given.LT}
 }
 
+// writeUsageResponse writes body, a usage report, as encoding/json's
+// Encoder writes it, but a piece at a time: the answer of a read of many
+// folders, about 370 bytes for each, is not also held whole by its
+// encoder. Its status is written first, so that an encoding failure, which
+// these types do not meet, ends the answer short.
 func writeUsageResponse(w http.ResponseWriter, body any) error {
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(body); err != nil {
-		return err
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, err := buf.WriteTo(w)
+	if err := jsonv2.MarshalWrite(w, body, json.DefaultOptionsV1()); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
 	return err
 }

@@ -2,6 +2,7 @@
  "now": "2026-12-07T12:00:00Z",
  "words": [
   "allocated_bytes",
+  "automatic",
   "cost",
   "direct",
   "ext",
@@ -21,6 +22,7 @@
   "refreshed",
   "registered",
   "registered_at",
+  "registration_method",
   "shown_bytes",
   "size",
   "size_bytes"
@@ -1621,6 +1623,403 @@
      "matches": false
     }
    ]
+  },
+  {
+   "query": "automatic:true",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 14,
+     "kind": "term",
+     "field": "automatic"
+    }
+   ],
+   "filter": {
+    "automatic": true
+   }
+  },
+  {
+   "query": "automatic:false automatic:true",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 15,
+     "kind": "term",
+     "field": "automatic"
+    },
+    {
+     "start": 16,
+     "end": 30,
+     "kind": "term",
+     "field": "automatic"
+    }
+   ],
+   "filter": {
+    "automatic": false,
+    "matches_nothing": true,
+    "condition": "automatic in []"
+   }
+  },
+  {
+   "query": "automatic:true,false",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 20,
+     "kind": "term",
+     "field": "automatic"
+    }
+   ],
+   "filter": {}
+  },
+  {
+   "query": "-automatic:true",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 15,
+     "kind": "term",
+     "field": "automatic",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT automatic = true"
+   },
+   "paths": [
+    {
+     "path": "a/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "object_count"
+     },
+     "matches": false
+    },
+    {
+     "path": "b/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "automatic:false OR refresh:never",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 32,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "automatic = false OR refresh = \"never\""
+   },
+   "paths": [
+    {
+     "path": "a/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "object_count"
+     },
+     "matches": true
+    },
+    {
+     "path": "b/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "registration_method:parent,object_count",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 39,
+     "kind": "term",
+     "field": "registration_method"
+    }
+   ],
+   "filter": {
+    "registration_methods": [
+     "parent",
+     "object_count"
+    ]
+   }
+  },
+  {
+   "query": "registration_method:manual registration_method:parent",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 26,
+     "kind": "term",
+     "field": "registration_method"
+    },
+    {
+     "start": 27,
+     "end": 53,
+     "kind": "term",
+     "field": "registration_method"
+    }
+   ],
+   "filter": {
+    "registration_methods": [
+     "manual"
+    ],
+    "matches_nothing": true,
+    "condition": "registration_method in []"
+   }
+  },
+  {
+   "query": "registration_method:discovery",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 29,
+     "kind": "term",
+     "field": "registration_method"
+    }
+   ],
+   "filter": {
+    "registration_methods": [
+     "discovery"
+    ]
+   }
+  },
+  {
+   "query": "-registration_method:manual",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 27,
+     "kind": "term",
+     "field": "registration_method",
+     "negated": true
+    }
+   ],
+   "filter": {
+    "condition": "NOT registration_method = \"manual\""
+   },
+   "paths": [
+    {
+     "path": "a/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "object_count"
+     },
+     "matches": true
+    },
+    {
+     "path": "b/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "parent"
+     },
+     "matches": true
+    },
+    {
+     "path": "c/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": false
+    },
+    {
+     "path": "d/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "discovery"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "registration_method:parent OR refresh:full",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 42,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "registration_method = \"parent\" OR refresh = \"full\""
+   },
+   "paths": [
+    {
+     "path": "a/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "object_count"
+     },
+     "matches": false
+    },
+    {
+     "path": "b/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "parent"
+     },
+     "matches": true
+    },
+    {
+     "path": "c/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": false
+    },
+    {
+     "path": "d/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "discovery"
+     },
+     "matches": false
+    }
+   ]
+  },
+  {
+   "query": "automatic:true OR refresh:full",
+   "tokens": [
+    {
+     "start": 0,
+     "end": 30,
+     "kind": "group"
+    }
+   ],
+   "filter": {
+    "condition": "automatic = true OR refresh = \"full\""
+   },
+   "paths": [
+    {
+     "path": "a/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "object_count"
+     },
+     "matches": true
+    },
+    {
+     "path": "b/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "parent"
+     },
+     "matches": true
+    },
+    {
+     "path": "c/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never"
+     },
+     "matches": false
+    },
+    {
+     "path": "d/",
+     "tags": {},
+     "attributes": {},
+     "facts": {
+      "registered_at": "2026-12-01T00:00:00Z",
+      "refresh": "never",
+      "registration_method": "discovery"
+     },
+     "matches": true
+    }
+   ]
+  },
+  {
+   "query": "registration_method:Parent",
+   "error": {
+    "start": 0,
+    "end": 26
+   }
+  },
+  {
+   "query": "registration_method:*",
+   "error": {
+    "start": 20,
+    "end": 21
+   }
+  },
+  {
+   "query": "registration_method:\u003eparent",
+   "error": {
+    "start": 0,
+    "end": 27
+   }
+  },
+  {
+   "query": "automatic:yes",
+   "error": {
+    "start": 0,
+    "end": 13
+   }
+  },
+  {
+   "query": "automatic:*",
+   "error": {
+    "start": 10,
+    "end": 11
+   }
+  },
+  {
+   "query": "automatic:\u003etrue",
+   "error": {
+    "start": 0,
+    "end": 15
+   }
   },
   {
    "query": "refresh:partial",

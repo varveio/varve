@@ -61,19 +61,19 @@ func (ops *operations) GetPublicBucketUsage(ctx context.Context, request apiv1.G
 	return apiv1.GetPublicBucketUsage200JSONResponse{PathUsage: body, URI: p.URI, StorageID: id, S3Region: read.Region()}, nil
 }
 
-// GetPublicBucketLayouts summarizes layouts using the same unsigned prefix walk.
-func (ops *operations) GetPublicBucketLayouts(ctx context.Context, request apiv1.GetPublicBucketLayoutsRequestObject) (apiv1.GetPublicBucketLayoutsResponseObject, error) {
+// GetPublicBucketPathPatterns summarizes patterns using the same unsigned prefix walk.
+func (ops *operations) GetPublicBucketPathPatterns(ctx context.Context, request apiv1.GetPublicBucketPathPatternsRequestObject) (apiv1.GetPublicBucketPathPatternsResponseObject, error) {
 	p := request.Params
 	read, budget, err := ops.publicBucket(ctx, p.URI, p.S3Region, p.MaxDurationSeconds)
 	if err != nil {
 		return nil, err
 	}
-	summary, facts, err := read.Layouts(ctx, budget)
+	summary, facts, err := read.Patterns(ctx, budget)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, p.URI)
 	}
-	report := liveLayoutReport(summary, facts, read.Path)
-	return apiv1.GetPublicBucketLayouts200JSONResponse{FilePatternSummary: report, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
+	report := livePatternReport(summary, facts, read.Path)
+	return apiv1.GetPublicBucketPathPatterns200JSONResponse{PathPatterns: report, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
 }
 
 // ListPublicBucketEntries lists one level of a public prefix without recording it.
@@ -95,5 +95,6 @@ func (ops *operations) ListPublicBucketEntries(ctx context.Context, request apiv
 	if err != nil {
 		return nil, err
 	}
+	body.Path = read.Path
 	return apiv1.ListPublicBucketEntries200JSONResponse{EntryPage: body, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
 }

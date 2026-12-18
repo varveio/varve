@@ -23,6 +23,7 @@ type refreshFlags struct {
 	requireFull bool
 	anonymous   bool
 	noWait      bool
+	exact       bool
 }
 
 // newRefresh is refresh over refreshPath. A path that is not a root is
@@ -44,6 +45,7 @@ func (a *app) newRefresh() *cobra.Command {
 	command.Flags().BoolVar(&flags.requireFull, "require-full", false, "Write nothing unless everything could be read")
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, "Read a public Bucket without credentials")
 	command.Flags().BoolVar(&flags.noWait, "no-wait", false, "Do not wait for the listing; needs a server")
+	command.Flags().BoolVar(&flags.exact, "exact", false, exactHelp)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if flags.noWait && a.endpointValue(command) == "" {
@@ -64,12 +66,9 @@ func (a *app) newRefresh() *cobra.Command {
 				return err
 			}
 
+			at = s.writeTarget(ctx, at, flags.exact)
 			params := &apiv1.RefreshPathParams{Path: at.path}
 			response, err := s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
-			if folder, ok := unregisteredFolder(at, err); ok && s.getPath(ctx, folder) == nil {
-				at, params.Path = s.useFolder(folder), folder.path
-				response, err = s.client.RefreshPathWithResponse(ctx, string(at.storage.ID), params, body)
-			}
 			if !flags.anonymous && sentCredentials(at, body, response, err) {
 				s.noteCredentialedUse(at.storage)
 			}
@@ -318,6 +317,7 @@ func (s *session) waitRefreshedRoot(ctx context.Context, writer io.Writer, at re
 	if putInUse(ended) {
 		root := at.at("")
 		_, err := fmt.Fprintln(writer, "Refreshed "+printable(root))
+		s.noteFiguresToCount(ended, label)
 		return err
 	}
 

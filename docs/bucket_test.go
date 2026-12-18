@@ -25,7 +25,7 @@ type bucketObject struct {
 }
 
 // bucketSnapshot reproduces the counts, rounded figures and the high-coverage
-// prefix's path layouts from the December 2026 public-bucket transcript.
+// prefix's path patterns from the December 2026 public-bucket transcript.
 // Generate synthetic names and lengths, never object contents.
 func bucketSnapshot() []bucketObject {
 	const gib = 1 << 30
@@ -74,7 +74,7 @@ func bucketSnapshot() []bucketObject {
 }
 
 // highCoverageObjects builds 6,659 synthetic keys totaling 49.3 TiB under
-// 1000G_2504_high_coverage/ whose path layouts match the real bucket's summary.
+// 1000G_2504_high_coverage/ whose path patterns match the real bucket's summary.
 func highCoverageObjects() []bucketObject {
 	const mib = 1 << 20
 	const gib = 1 << 30
@@ -97,7 +97,7 @@ func highCoverageObjects() []bucketObject {
 		}
 	}
 
-	// Layout 1: 2,504 paired .cram / .cram.crai files (37.6 TiB total).
+	// Pattern 1: 2,504 paired .cram / .cram.crai files (37.6 TiB total).
 	cram1 := make([]string, 2504)
 	crai1 := make([]string, 2504)
 	for i := range 2504 {
@@ -127,7 +127,7 @@ func highCoverageObjects() []bucketObject {
 	addSeries(cram1, 3756*tib/100)
 	addSeries(crai1, 32*gib/10)
 
-	// Layout 2: 698 related paired .cram / .cram.crai files (10.1 TiB total).
+	// Pattern 2: 698 related paired .cram / .cram.crai files (10.1 TiB total).
 	cram2 := make([]string, 698)
 	crai2 := make([]string, 698)
 	for i := range 698 {
@@ -152,7 +152,7 @@ func highCoverageObjects() []bucketObject {
 	addSeries(cram2, 1008*tib/100)
 	addSeries(crai2, 9165*mib/10)
 
-	// Layout 3: 22 paired chr1..22 recalibrated VCF files (1.5 TiB total).
+	// Pattern 3: 22 paired chr1..22 recalibrated VCF files (1.5 TiB total).
 	const annotDir = "working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr"
 	vcf3 := make([]string, 22)
 	tbi3 := make([]string, 22)
@@ -164,7 +164,7 @@ func highCoverageObjects() []bucketObject {
 	addSeries(vcf3, 150*tib/100)
 	addSeries(tbi3, 29*mib/10)
 
-	// Layouts 4-9: 6 smaller chr1..22 layouts totaling 176 files and 76.1 GiB.
+	// Patterns 4-9: 6 smaller chr1..22 patterns totaling 176 files and 76.1 GiB.
 	var l4, l5gz, l5tbi, l6, l7, l8, l9gz, l9tbi []string
 	for i := range 22 {
 		c := i + 1
@@ -187,7 +187,7 @@ func highCoverageObjects() []bucketObject {
 	addSeries(l9gz, 0)
 	addSeries(l9tbi, 0)
 
-	// Outside all 9 layouts: 35 distinct files totaling 80.3 GiB.
+	// Outside all 9 patterns: 35 distinct files totaling 80.3 GiB.
 	outside := []string{
 		"1000G_2504_high_coverage.sequence.index",
 		"README_2504_high_coverage.txt",

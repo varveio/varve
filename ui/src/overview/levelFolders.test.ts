@@ -50,3 +50,13 @@ it.each([
 
   expect({ complete: level.complete, bounds: level.entries.map((entry) => entry.sizeBound) }).toEqual({ complete: false, bounds: [sizeBound] });
 });
+
+it("reads no folders of a level too large to order by kind, which the server refuses before reading it", async () => {
+  const fetcher = vi.fn(async () => Response.json({ error: { code: "SORT_READ_LIMIT", message: "too many objects", details: { field: "sort", limit_files: 1000000 }, request_id: null } }, { status: 422 }));
+  vi.stubGlobal("fetch", fetcher);
+
+  const level = await new QueryClient().fetchQuery(levelFoldersQuery(archive.id, atlasUsage.inventory_id, "atlas/"));
+
+  expect(level).toEqual({ entries: [], complete: false });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

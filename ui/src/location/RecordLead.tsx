@@ -1,7 +1,7 @@
 import { useCanEdit } from "../app/access";
 import { CommandStrip } from "../components/CommandLine";
 import { pathSelector } from "../components/PathRowParts";
-import type { PathRow } from "../explorer/legacyRows";
+import { registeredAutomatically, type PathRow } from "../explorer/legacyRows";
 import type { StorageResource } from "../explorer/StorageExplorer";
 import { varveCommand } from "../lib/command";
 import { DescriptionField } from "../paths/DescriptionField";
@@ -34,7 +34,7 @@ export function RecordLead({ kind, listed, relativePath, resource, row }: {
     {(row.description || canEdit) && <DescriptionField byline={<DescriptionByline attributes={row.attributes} />} canEdit={canEdit} clamp={relativePath === "" ? true : 3} description={row.description} key={JSON.stringify([resource.id, relativePath, "description"])} path={relativePath} storageID={resource.id} />}
     <RelatedPaths attributes={row.attributes} listed={listed} storageID={resource.id} />
     {/* Where the Registered panel does not show beside the page, the command that prints the record closes this block, which is of that record. */}
-    {told && <ShowCommand className="record-show-lead" kind={kind} relativePath={relativePath} resource={resource} />}
+    {told && <ShowCommand automatic={registeredAutomatically(row)} className="record-show-lead" kind={kind} relativePath={relativePath} resource={resource} />}
   </section>;
 }
 
@@ -42,9 +42,11 @@ export function RecordLead({ kind, listed, relativePath, resource, row }: {
  * ShowCommand is the strip of the command that prints a path's record, `varve show`: it stands
  * directly over or under what it prints, the Registered panel where that is docked and shows,
  * else the page's own lead. A storage's root has none: the command on its page is its listing's.
+ * A folder an inventory analysis registered (`automatic`) is shown only with --include-automatic.
  */
-export function ShowCommand({ className, kind, relativePath, resource }: { className: string; kind: "filesystem" | "bucket"; relativePath: string; resource: StorageResource }) {
+export function ShowCommand({ automatic = false, className, kind, relativePath, resource }: { automatic?: boolean; className: string; kind: "filesystem" | "bucket"; relativePath: string; resource: StorageResource }) {
   if (relativePath === "") return null;
 
-  return <CommandStrip className={`inside-command ${className}`} command={varveCommand(["show", pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id)])} />;
+  const target = pathSelector(kind, rowAddress(resource, relativePath), relativePath, resource.id);
+  return <CommandStrip className={`inside-command ${className}`} command={varveCommand(automatic ? ["show", "--include-automatic", target] : ["show", target])} />;
 }

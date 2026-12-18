@@ -3,9 +3,9 @@
 
 // Package pathsummary discovers repeating path layouts in a pinned inventory and recounts their files and logical bytes.
 //
-// It serves the getFilePatterns operation: the inventory reader
+// It serves the getPathPatterns operation: the inventory reader
 // feeds it a listing (internal/service), the storage service checks the
-// storage and its inventory (internal/storage), and the getFilePatterns route
+// storage and its inventory (internal/storage), and the getPathPatterns route
 // and the summary command present its result (internal/server,
 // internal/cli).
 package pathsummary
@@ -101,9 +101,16 @@ type Row struct {
 	Fields   []Evidence `json:"fields"`
 	Examples []string   `json:"examples"`
 
+	// Share is an estimate's share of the scope's files in the row
+	// (Rules.Summarize), and nil where Measure counts them.
+	Share *float64 `json:"estimated_file_share,omitempty"`
+
 	// instance is, for a repeated-folder row, the files of its largest
 	// member folder, and 0 for a row of file names (repeats).
 	instance int64
+
+	// estimated is an estimate's files in the row, unrounded.
+	estimated float64
 }
 
 // Display renders the observed field ranges and small code sets for a table row.
@@ -126,12 +133,19 @@ type LooseSummary struct {
 	Sample  []Example `json:"sample"`
 }
 
-// Inference records discovery sample size and the limits reached during a scan.
+// Inference records discovery sample size and the limits reached during a
+// scan. Method is sample_frozen_recount where every file was counted
+// against the rules learned, and sample_estimate where the figures of the
+// rows were estimated from the sample (Rules.Summarize).
 type Inference struct {
 	SampleSize *int64   `json:"sample_size,omitempty"`
 	Method     string   `json:"method"`
 	Capped     bool     `json:"capped"`
 	Reasons    []string `json:"cap_reasons"`
+
+	// Estimate is what an estimate rests on, and nil where every file was
+	// counted.
+	Estimate *Estimate `json:"estimate,omitempty"`
 }
 
 // Shares reports the fraction of files and logical bytes covered by selected rows.
@@ -141,7 +155,9 @@ type Shares struct {
 	Size    float64 `json:"size_bytes"`
 }
 
-// Summary describes one selected subtree and records whether its repeating layouts qualify for display.
+// Summary describes one selected subtree and records whether its repeating
+// layouts qualify for display. An estimate (Inference.Estimate) sets only
+// some of its fields, as Rules.Summarize says.
 type Summary struct {
 	// EntriesRead counts distinct listing entries read across both passes.
 	EntriesRead       int64           `json:"-"`

@@ -399,7 +399,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .all-row-op { color: var(--secondary-text); font-size: 12px; font-weight: 400; }
 .columns-foot { display: flex; justify-content: space-between; gap: 4px; padding: 4px; border-top: 1px solid var(--row-divider); }
 .folder-row .path-identity { grid-column: 1 / -1; }
-/* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own figures. */
+/* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own totals. */
 .folder-row.volume-row .path-identity { grid-column: auto; }
 .loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 8px 12px; }
 .loading-line { display: flex; align-items: center; gap: 24px; height: 20px; }
@@ -448,11 +448,16 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .group-link:hover { text-decoration: underline; }
 .group-link[data-none] { color: var(--secondary-text); font-style: italic; }
 .group-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+/* The notes on what the figures leave out. */
+.group-notes { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .group-slot { margin: 8px 8px 0; align-self: flex-start; }
 .select-popup { max-height: min(420px, var(--available-height)); min-width: max(var(--anchor-width), 220px); overflow-y: auto; padding: 4px; border-radius: 12px; background: var(--popover); color: var(--foreground); box-shadow: var(--popup-shadow); outline: 1px solid var(--divider); }
 .select-popup[data-fixed] { height: min(420px, var(--available-height)); }
 .record-qualification { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .record-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.record-automatic { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding: 4px 12px 8px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.path-automatic { flex: none; margin-left: 6px; font-family: var(--font-sans); font-size: 12px; color: var(--dim); white-space: nowrap; }
+.path-list-row[data-structure] .path-link { color: var(--secondary-text); font-weight: 400; }
 @media (min-width: 769px) and (pointer: fine) { .path-list-row .copy-selector { min-height: 24px; width: 24px; } }
 @media (max-width: 1199px) {
   .path-list-grid { grid-template-columns: var(--path-tracks-narrow); }
@@ -1343,10 +1348,10 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .related-arrow { display: inline-block; flex: none; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
 
 /* What's inside: the answer `varve summary` prints, under the command that prints it. Figures
-   are in ink, a layout is monospace with each varying part tinted, and what the table leaves
+   are in ink, a pattern is monospace with each varying part tinted, and what the table leaves
    out follows it in quiet lines. */
 .inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.inside-layout svg { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform 150ms; }
+.inside-pattern svg { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform 150ms; }
 .inside-source { flex: none; font-size: 12px; line-height: 18px; color: var(--dim); }
 .inside-card { overflow: hidden; }
 /* A registered path's lead: what its owner wrote of it, under its title, then the command that prints the same. */
@@ -1446,9 +1451,9 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .inside-table :is(th, td):last-child { width: 100%; max-width: 0; padding-right: 0; }
 .inside-table .inside-number { width: 1%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .inside-table td.inside-number + td.inside-number { color: var(--secondary-text); }
-.inside-layout { display: inline-flex; align-items: flex-start; gap: 4px; min-height: 0; margin-left: -4px; padding: 0 4px; border-radius: 6px; font-size: 12.5px; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
-.inside-layout svg { margin-top: 3px; }
-.inside-layout:hover { background: var(--hover); }
+.inside-pattern { display: inline-flex; align-items: flex-start; gap: 4px; min-height: 0; margin-left: -4px; padding: 0 4px; border-radius: 6px; font-size: 12.5px; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
+.inside-pattern svg { margin-top: 3px; }
+.inside-pattern:hover { background: var(--hover); }
 .inside-brace { padding: 1px 3px; border-radius: 4px; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
 .inside-members { margin-left: 18px; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
 .inside-details td { padding-top: 0; padding-bottom: 12px; border-top: 0; }
@@ -1464,13 +1469,15 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .inside-examples { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .inside-path { font-size: 12px; line-height: 18px; color: var(--foreground); overflow-wrap: anywhere; }
 .inside-folder { font-size: 12.5px; overflow-wrap: anywhere; }
-.inside-table .inside-layout-head { padding-left: 26px; }
+.inside-table .inside-pattern-head { padding-left: 26px; }
 .inside-foot { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
 .inside-foot:empty { display: none; }
 .inside-split { display: block; }
 .inside-split .inside-figure { color: var(--foreground); }
 .inside-more, .inside-inline { min-height: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--link); }
 .inside-more { align-self: flex-start; }
+/* A folder the server does not read on request: its quiet line, and under it the one control that reads it anyway. */
+.inside-large { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .inside-inline { display: inline; vertical-align: baseline; text-decoration: underline; text-underline-offset: 3px; }
 .inside-more:hover { text-decoration: underline; text-underline-offset: 4px; }
 .inside-skeleton { display: flex; flex-direction: column; gap: 10px; }
@@ -1480,7 +1487,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
   .inside-source { display: none; }
   .inside-body { padding: 12px; }
   .inside-command { padding-left: 12px; }
-  /* On a phone a line is its two figures, then its layout or folder on the whole width under them. */
+  /* On a phone a line is its two figures, then its pattern or folder on the whole width under them. */
   .inside-table, .inside-table tbody { display: block; }
   .inside-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .inside-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 6px 0; border-top: 1px solid var(--row-divider); }
@@ -1493,7 +1500,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
   .inside-detail { margin-left: 0; }
 }
 @media (pointer: coarse) {
-  .inside-layout { min-height: 32px; align-items: center; }
+  .inside-pattern { min-height: 32px; align-items: center; }
   .inside-more, .inside-inline { padding-block: 8px; }
 }
 .inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }

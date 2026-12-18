@@ -9,7 +9,7 @@ by any `key=value` tags you set (`owner`, `team`, `project`, `retention`, `kind`
 Attach free-text descriptions and inheritable tags to any path to record what it is
 for and who owns it; they live in a separate local SQLite record and survive
 re-listing. See everything untagged in its own row, or run `varve summary` to
-collapse tens of thousands of repetitive file names into readable templates. Varve
+collapse tens of thousands of repetitive file names into readable patterns. Varve
 never modifies your buckets or files, and never reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
@@ -93,8 +93,9 @@ excluding older versions, requests, egress, and discounts
 You can attach a free-text description and any `key=value` tags you want
 (`owner`, `team`, `project`, `retention`, and so on) to any folder or bucket
 prefix. Here `phase3/` gets a description and `owner=me` in your local record,
-then `find --group-by` totals the bucket by `owner`. Nothing is written to the
-bucket.
+`inventory analyze` stores the bucket's figures for its registered paths, and
+`find --group-by` totals the bucket by `owner` from them. Nothing is written to
+the bucket.
 
 <!-- The output shown is from the real bucket, read on 2026-12-03; TestExamples runs these commands against a stand-in for it. -->
 <!-- example: continue -->
@@ -105,6 +106,10 @@ Registered 1000genomes:phase3/ (280,114 files, 235.6 TiB, from inventory inv_dc8
 
 $ varve tag 1000genomes:phase3/ owner=me
 Updated 1000genomes:phase3/
+…
+
+$ varve inventory analyze 1000genomes
+Analyzed 477,714 objects into 2 registered paths of 1000genomes from inv_dc8imb8t7bg2btqjtgkg in …
 …
 
 $ varve find 1000genomes: --group-by owner
@@ -126,11 +131,11 @@ Descriptions and tags live in your local record, keyed by path, searchable with
 `varve search`, and untouched when you re-list. You or your scripts supply them;
 Varve does not guess them.
 
-### Find patterns in file names
+### Find path patterns
 
-`summary` groups repetitive file names into templates and pairs companion suffixes
+`summary` groups repetitive file names into path patterns and pairs companion suffixes
 like `.cram` and `.cram.crai`. Here 6,659 files (49.3 TiB) under
-`1000G_2504_high_coverage/` collapse into 9 layouts, leaving 35 files outside:
+`1000G_2504_high_coverage/` collapse into 9 patterns, leaving 35 files outside:
 
 <!-- The output shown is from the real bucket, read on 2026-12-04; TestExamples runs this command against a stand-in for it. -->
 <!-- example: continue -->
@@ -138,8 +143,8 @@ like `.cram` and `.cram.crai`. Here 6,659 files (49.3 TiB) under
 $ varve summary 1000genomes:1000G_2504_high_coverage/
 Inventory as of 2026-12-04 21:23 UTC · 1d ago
 1000genomes:1000G_2504_high_coverage/  6,659 files · 49.3 TiB
-  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
-      FILES        SIZE  LAYOUT
+  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
+      FILES        SIZE  PATTERN
       5,008    37.6 TiB  per suffix: data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final{.cram,.cram.crai}
                 .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
                          e.g. data/ERR3239276/NA06985.final.cram
@@ -147,12 +152,12 @@ Inventory as of 2026-12-04 21:23 UTC · 1d ago
                 .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
          44     1.5 TiB  per suffix: working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr{1..22}.recalibrated_variants.vcf{.gz,.gz.tbi}
                 .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
-  + 6 smaller layouts · 176 files · 76.1 GiB · --all shows them
-  Outside all 9 layouts: 35 files · 80.3 GiB
+  + 6 smaller patterns · 176 files · 76.1 GiB · --all shows them
+  Outside all 9 patterns: 35 files · 80.3 GiB
 ```
 
-Templates describe the names that were sampled; they are not selection globs
-([how layouts are chosen](docs/internals/file-patterns.md)).
+Patterns describe the names that were sampled; they are not selection globs
+([how patterns are chosen](docs/internals/file-patterns.md)).
 
 ### What a listing costs
 

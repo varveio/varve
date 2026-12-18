@@ -88,7 +88,9 @@ properties:
     description: |
       With `group_by` or `summary`. Where the sizes of a
       group and of the summary come from: `all` as `PathGroup` says,
-      `record` from the record alone, reading no inventory.
+      the stored totals of a Bucket's inventory in use included and a
+      Filesystem's inventory in use read, `record` the paths' last
+      refreshes alone, with no cost, reading no inventory.
 
       The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
     enum: [all, record]

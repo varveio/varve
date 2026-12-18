@@ -14,6 +14,7 @@ import { withQuery, type RecordSearch } from "../navigation";
 import { modifiedPresetChoices, refreshChoices, refreshedPresetChoices, registeredPresetChoices, sizePresetChoices, type PathGroupValue, type RecordFilters, type SizeRange, type WindowChoice } from "./model";
 import { KeyPicker, type KeyOption } from "./KeyPicker";
 import { recordKeys, tagGroupReadQuery } from "./reads";
+import { withoutFigures } from "./group";
 import { attributeKeysQuery, useKeys } from "./useKeys";
 import { queryPaths } from "../api/v1/query";
 import { formatAttribute, formatAttributeBound, parseAttributeBound, type BoundInput } from "../attributes/format";
@@ -43,7 +44,7 @@ const VALUE_LIMIT = 1000;
 function facetSize(value: PathGroupValue, filesystem: boolean) {
   if (filesystem) return sizeLabel(value.allocated_bytes ?? null, value.truncated_count > 0);
 
-  return value.path_count > value.unobserved_count ? sizeLabel(value.size_bytes, value.truncated_count > 0) : undefined;
+  return value.path_count > withoutFigures(value) ? sizeLabel(value.size_bytes, value.truncated_count > 0) : undefined;
 }
 
 type FilterPickerProps = {

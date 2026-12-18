@@ -162,7 +162,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration 
 		switch r.URL.Path {
 		case "/api/v1/storage":
 			io.WriteString(w, `{"items":[],"next_cursor":null,"total":0}`)
-		case "/api/v1/public-bucket/usage", "/api/v1/public-bucket/file-patterns", "/api/v1/public-bucket/entries":
+		case "/api/v1/public-bucket/usage", "/api/v1/public-bucket/path-patterns", "/api/v1/public-bucket/entries":
 			time.Sleep(duration)
 			const common = `"uri":"s3://example-public/private/","s3_region":"eu-west-1"`
 			switch {
@@ -177,7 +177,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration 
 			io.WriteString(w, storage)
 		case "/api/v1/paths/query":
 			io.WriteString(w, `{"items":[]}`)
-		case storagePath + id + "/usage", storagePath + id + "/file-patterns", storagePath + id + "/entries":
+		case storagePath + id + "/usage", storagePath + id + "/path-patterns", storagePath + id + "/entries":
 			time.Sleep(duration)
 			if wantLive := live || !inUse; (r.URL.Query().Get("source") == "live") != wantLive {
 				t.Errorf("%s: source = %q, want live = %t", r.URL.Path, r.URL.Query().Get("source"), wantLive)
@@ -190,7 +190,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration 
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/usage"):
 				io.WriteString(w, `{"kind":"prefix","observed_at":"2999-01-01T00:00:00.000000000Z","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
-			case strings.HasSuffix(r.URL.Path, "/file-patterns"):
+			case strings.HasSuffix(r.URL.Path, "/path-patterns"):
 				io.WriteString(w, `{"path":"private/","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)
 			case live && r.URL.Query().Has("max_duration_seconds"):
 				io.WriteString(w, `{"items":[],"listing":{"source":"live","coverage":"truncated"},"warnings":[]}`)

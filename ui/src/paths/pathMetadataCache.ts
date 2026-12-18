@@ -51,6 +51,8 @@ export function applyPathWrite(queryClient: QueryClient, storageID: string, resu
       description: written.description,
       registered: true,
       registered_at: written.registered_at,
+      // A write that sets something on an automatic registration makes it manual.
+      registration_method: written.registration_method,
       tags: written.tags,
     }));
   }
@@ -67,7 +69,7 @@ export function invalidatePathReads(queryClient: QueryClient, storageID: string)
     rowKeys.levelsForStorage(storageID),
     usageKeys.all,
     // A refresh can write into the inventory in use, which keeps its ID: the summary read from it is then old.
-    ["file-patterns", storageID],
+    ["patterns", storageID],
     recordKeys.all,
     recordKeys.tagKeys,
     // The location page's count of registered paths.

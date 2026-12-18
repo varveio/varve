@@ -1,7 +1,14 @@
 type: object
 description: One page of the entries directly inside a folder or under a key prefix.
-required: [items, total, next_cursor, listing, warnings]
+required: [path, items, total, next_cursor, listing, warnings, hidden_automatic_count]
 properties:
+  path:
+    type: string
+    description: >-
+      The folder or key prefix listed; empty for the root. A Bucket
+      path given without its final slash and read as its key prefix is
+      that prefix (*A Bucket path without its final slash* in
+      spec/api/wire-rules.md).
   items:
     type: array
     items:
@@ -15,11 +22,23 @@ properties:
       How many entries there are in all, when the listing has
       established it, as it has once it was read to its end; otherwise
       null. An imported listing of one prefix establishes none
-      for a level above its prefix.
+      for a level above its prefix. A Bucket's level read from its
+      inventory in name order establishes the total only on a first
+      page: one that holds the whole level, or, past it, of a level of
+      at most 10,000 entries, whose names it counts.
   next_cursor:
     type: string
     nullable: true
     description: A cursor continues with the source that issued it.
+  hidden_automatic_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      How many entries of the page are automatic registrations
+      (`Path.registration_method`) whose `registration` the page hides,
+      leaving it null, as it does unless `include_automatic` is true; 0
+      when it gives them. Each is the folder it is, with its figures.
   listing:
     $ref: 'EntryListing.yaml'
   warnings:
@@ -47,9 +66,11 @@ properties:
       with no price line. A live page prices the objects listed at this
       level. A child prefix has no subtree estimate on that page.
 example:
+  path: atlas/runs
   items: []
   total: 0
   next_cursor: null
+  hidden_automatic_count: 0
   listing:
     source: live
     inventory_id: null

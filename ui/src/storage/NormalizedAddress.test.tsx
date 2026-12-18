@@ -40,7 +40,7 @@ function v1Answer(url: string): Response | undefined {
   return undefined;
 }
 
-const v1Root = { storage_id: nestedID, path: "", registered_at: "2026-08-24T07:00:00.000000000Z", updated_at: "2026-08-24T07:00:00.000000000Z", description: null, tags: {}, effective_tags: {}, attributes: {}, observation: null } satisfies Path;
+const v1Root = { storage_id: nestedID, path: "", registered_at: "2026-08-24T07:00:00.000000000Z", updated_at: "2026-08-24T07:00:00.000000000Z", description: null, tags: {}, effective_tags: {}, attributes: {}, registration_method: "manual", observation: null } satisfies Path;
 const notRegistered = { error: { code: "PATH_NOT_REGISTERED", message: "the path is not registered", details: {}, request_id: null } } satisfies { error: ErrorBody };
 
 it("opens /s/devbox/a//b as /a/b, shows /a/b in the address bar and its Filesystem in the breadcrumb before any edit, and writes /a/b", async () => {

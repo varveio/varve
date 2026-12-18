@@ -144,8 +144,9 @@ properties:
               What keeping the objects that `direct` counts stored
               costs a month, with those of them that have no price
               counted in it as in every cost (`unpriced_objects`).
-              Null for a Filesystem and never null for a Bucket,
-              as the cost beside `subtree` is. That cost still
+              Null for a Filesystem, and for a Bucket only in an
+              answer with `totals_only` (`PathUsage`), as the cost
+              beside `subtree` otherwise never is. That cost still
               prices the whole subtree, these objects included.
     description: >-
       The files whose parent folder is the path itself: a `Measure`,
@@ -154,10 +155,13 @@ properties:
   children:
     type: array
     description: >-
-      The folders or key prefixes directly inside the path, every
-      one of them, in the order `sort` gives: largest first unless
-      it says otherwise. `direct` and the children's subtrees add
-      up to `subtree` on a Bucket. Empty when `depth` is 0.
+      The folders or key prefixes directly inside the path, in the
+      order `sort` gives: largest first unless it says otherwise.
+      An answer of `getUsage` from stored totals lists the first 256
+      of them, its `children_left_out` counting the rest; every other
+      usage report lists every one. `direct`, the children's subtrees and
+      `children_left_out` add up to `subtree` on a Bucket, but
+      where `totals_only` is given. Empty when `depth` is 0.
     items:
       $ref: 'UsageChild.yaml'
   classes:

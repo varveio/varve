@@ -5,10 +5,8 @@ package pathsummary
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"hash/maphash"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -74,8 +72,6 @@ func (v names) list(limit int, rank string) []NamedMeasure {
 type laneState struct {
 	matched           map[string]*routeMeasures
 	routes            *routeMeasures
-	hashBuffer        [TemplateKeyBytes]byte
-	eligibleCount     int64
 	directory         dirCache
 	loose             tally
 	reasons           map[string]bool
@@ -84,8 +80,6 @@ type laneState struct {
 	descs             names
 	child             string
 	largest           []Example
-	seed              [2]maphash.Seed
-	fingerprint       [2]uint64
 	models            []tally
 
 	// A recount with repeated-folder rows counts a second answer in the
@@ -96,6 +90,17 @@ type laneState struct {
 	baseline       *laneState
 	baselineModels []*model
 	overlap        bool
+
+	// matchedCap, where above 0, bounds matched to the lexicographically
+	// smallest names it has met (a count on lanes, countedFolders); past
+	// it matchedCapped is set and the other folders keep no routes. Once
+	// left out a name never comes back, so those kept are whole. Once
+	// matched is full, matchedLast is its largest name, found again after
+	// each name it leaves out; refused says that child is one left out.
+	matchedCap    int
+	matchedCapped bool
+	matchedLast   string
+	refused       bool
 }
 
 func lane(rows int) *laneState {
@@ -105,69 +110,54 @@ func lane(rows int) *laneState {
 // routesOf is the routes' files under the immediate folder child, or nil
 // where child is no name that a folder is shown or named by.
 func (l *laneState) routesOf(child string) *routeMeasures {
-	if l.routes != nil && child == l.child {
+	if (l.routes != nil || l.refused) && child == l.child {
 		return l.routes
 	}
 	if len(child) > TemplateKeyBytes || !utf8.ValidString(child) {
 		return nil
 	}
-	l.child = strings.Clone(child)
-	l.routes = l.matched[l.child]
-	if l.routes == nil {
-		l.routes = new(routeMeasures)
-		l.matched[l.child] = l.routes
+	routes := l.matched[child]
+	if routes == nil {
+		if !l.admit(child) {
+			l.child, l.routes, l.refused = strings.Clone(child), nil, true
+			return nil
+		}
+		routes = new(routeMeasures)
+		l.matched[strings.Clone(child)] = routes
 	}
+	l.child, l.routes, l.refused = strings.Clone(child), routes, false
 	return l.routes
 }
 
-// Hash borrowed or oversized strings without allocating a byte slice per key.
-func (l *laneState) digest(key string) [32]byte {
-	if len(key) <= len(l.hashBuffer) {
-		n := copy(l.hashBuffer[:], key)
-		return sha256.Sum256(l.hashBuffer[:n])
+// admit makes room in matched for a new name, or reports that the name is
+// past those matched keeps (matchedCap).
+func (l *laneState) admit(name string) bool {
+	if l.matchedCap == 0 || len(l.matched) < l.matchedCap {
+		return true
 	}
-	h := sha256.New()
-	for len(key) > 0 {
-		n := copy(l.hashBuffer[:], key)
-		h.Write(l.hashBuffer[:n])
-		key = key[n:]
+	l.matchedCapped = true
+	if l.matchedLast == "" {
+		for k := range l.matched {
+			l.matchedLast = max(l.matchedLast, k)
+		}
 	}
-	var sum [32]byte
-	h.Sum(sum[:0])
-	return sum
+	if name >= l.matchedLast {
+		return false
+	}
+	delete(l.matched, l.matchedLast)
+	if l.child == l.matchedLast {
+		l.child, l.routes = "", nil
+	}
+	l.matchedLast = ""
+	return true
 }
 
-func (l *laneState) record(ctx context.Context, k string, m Measure, sample *sampleSet, models []*model) error {
+func (l *laneState) record(ctx context.Context, k string, m Measure, models []*model) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	n := m.Size
-	if m.Partial() {
-		n = -1
-	}
-
-	why, ok := eligible(k, n)
-	length := m.Length
-	if m.Unlengthed > 0 {
-		length = -1
-	}
-	x := Example{Key: k, Size: n, Length: length}
-	record := struct {
-		Key          string
-		Size, Length int64
-	}{k, n, length}
-	for i, seed := range l.seed {
-		l.fingerprint[i] += maphash.Comparable(seed, record)
-	}
-
-	if sample != nil {
-		if ok {
-			l.eligibleCount++
-			sample.add(sampleItem{x: x, hash: l.digest(k), measure: m})
-		}
-		return nil
-	}
-
+	x := m.example(k)
+	why, ok := eligible(k, x.Size)
 	child, _, hasChild := strings.Cut(k, "/")
 
 	l.sidebars(why, x, m)
@@ -242,7 +232,7 @@ func (l *laneState) sidebars(why string, x Example, m Measure) {
 	winner := x
 	if len(k) > TemplateKeyBytes || why == "unnamed" {
 		winner.Key = ""
-		winner.omitted = l.digest(k)
+		winner.omitted = digest(k)
 	}
 	l.largest = topEx(l.largest, winner, 4, bySize)
 
@@ -321,193 +311,85 @@ func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error
 
 // compute decides by the first size of each file and carries the second,
 // which a Bucket's scan gives as 0. onDisk marks a Filesystem's scan, whose
-// first size is the space on disk (Summary.OnDisk). The recount feeds the
-// usage tally, the one measure of the scope, its folders and branches.
-// folders turns the search for repeated folders on.
+// first size is the space on disk (Summary.OnDisk). It samples every file
+// in one pass, learns the scope's rules from the sample and recounts every
+// file in a second pass, whose usage tally is the one measure of the scope,
+// its folders and branches. folders turns the search for repeated folders on.
 func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return Summary{}, err
 	}
-	seeds := [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
-	// The recount reads the entries of the first pass again, so the
-	// distinct entries read are the most that one pass has read.
-	var entriesRead int64
-	read := func(sample *sampleSet, models, baseline []*model, scopeNames uint64, tally *usage.Tally) (*laneState, error) {
-		state := lane(len(models))
-		if sample == nil {
-			state.matched = map[string]*routeMeasures{}
-			if baseline != nil {
-				state.baseline, state.baselineModels = lane(len(baseline)), baseline
-				state.baseline.matched = map[string]*routeMeasures{}
-				state.baseline.directory.scopeNames = scopeNames
-			}
-		}
-		state.seed = seeds
-		state.directory.scopeNames = scopeNames
-		var entries int64
-		err := scan(tally, func(key string, size, length int64) error {
-			if size < UnknownLength || length < UnknownLength {
-				return errors.New("negative size")
-			}
-			m := Measure{Count: 1, Size: max(size, 0), Length: max(length, 0)}
-			if size == UnknownLength {
-				m.Unsized = 1
-			}
-			if length == UnknownLength {
-				m.Unlengthed = 1
-			}
-			if err := state.record(ctx, key, m, sample, models); err != nil {
-				return err
-			}
-			entries++
-			return nil
-		})
-		entriesRead = max(entriesRead, entries)
-		state.recorded = entries
-		// Only the context's own end is a *Stopped; a scan error of its own,
-		// such as an unreadable inventory, keeps its identity.
-		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-			return nil, &Stopped{Entries: entriesRead, Err: ctxErr}
-		}
+	first := newFingerprint()
+	sample := NewSampler(InferenceSampleK)
+	err := scan(nil, func(key string, size, length int64) error {
+		m, err := fileMeasure(size, length)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		state.directory.flush(models, state.models)
-		if state.baseline != nil {
-			state.baseline.directory.flush(baseline, state.baseline.models)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		return state, nil
+		first.add(key, m)
+		return sample.add(key, m)
+	})
+	if err := stopped(ctx, err, first.entries); err != nil {
+		return Summary{}, err
 	}
-
-	var sample sampleSet
-	first, err := read(&sample, nil, nil, 0, nil)
+	rules, err := learn(ctx, sample, "", folders)
 	if err != nil {
 		return Summary{}, err
 	}
+	return rules.recount(ctx, scan, onDisk, &first, uint64(rules.eligible))
+}
 
-	items, charge := sample.trainingSet(first.eligibleCount, first.reasons)
-
-	// The rows of file names are learned once and frozen: the baseline.
-	leafReasons := maps.Clone(first.reasons)
-	leaves, leafDistinct := discoverSample(items, leafReasons)
-	for _, m := range leaves {
-		m.row.Rule = m.predicate()
+// fileMeasure is the Measure of one file of a scan, its size and length
+// each nonnegative or UnknownLength.
+func fileMeasure(size, length int64) (Measure, error) {
+	if size < UnknownLength || length < UnknownLength {
+		return Measure{}, errors.New("negative size")
 	}
-
-	widenSiblingFields(leaves)
-
-	// A repeated-folder row that
-	// holds a sample file that a row of file names beside it accepts too
-	// is left out and the search made again without it, and where that
-	// leaves another, the answer has no repeated folders: the sample is
-	// in memory, so this reads nothing. The searches and the checks share
-	// the comparison budget of one request (folderWork); a check that the
-	// budget left does not cover is left to the recount.
-	models, reasons, distinct := leaves, leafReasons, leafDistinct
-	var baseline []*model
-	work := &folderWork{ctx: ctx}
-	var excluded map[string]bool
-	for folders {
-		found := maps.Clone(leafReasons)
-		with, n := withFolders(work, items, leaves, leafDistinct, found, excluded)
-		if len(with) == 0 || with[0].folder == nil {
-			models, reasons, distinct = with, found, n
-			break
-		}
-		with = frozen(with)
-		overlaps := sampleOverlaps(work, items, with)
-		if len(overlaps) == 0 {
-			models, reasons, distinct, baseline = with, found, n, leaves
-			break
-		}
-		if excluded != nil {
-			break
-		}
-		excluded = overlaps
+	m := Measure{Count: 1, Size: max(size, 0), Length: max(length, 0)}
+	if size == UnknownLength {
+		m.Unsized = 1
 	}
+	if length == UnknownLength {
+		m.Unlengthed = 1
+	}
+	return m, nil
+}
 
-	// The recount is the one other read. With repeated-folder rows it
-	// counts two answers, theirs and the baseline's, which share the
-	// read, the usage tally and the largest files and descriptors.
-	tally := usage.NewTally()
-	state, err := read(nil, models, baseline, uint64(first.eligibleCount), tally)
-	if err != nil {
-		return Summary{}, err
+// stopped is the error of a pass that read entries and ended with err:
+// a *Stopped where the context's own end stopped it, and a scan error of
+// its own, such as an unreadable inventory, with its identity.
+func stopped(ctx context.Context, err error, entries int64) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return &Stopped{Entries: entries, Err: ctxErr}
 	}
-	if first.recorded != state.recorded || first.fingerprint != state.fingerprint {
-		return Summary{}, errors.New("scan source changed between passes")
-	}
+	return err
+}
 
-	figures := tally.Result()
-	finish := func(state *laneState, models []*model, reasons map[string]bool, distinct int) (Summary, error) {
-		for why := range state.reasons {
-			reasons[why] = true
-		}
+// fingerprint identifies the entries of one pass in any order, so that a
+// recount can tell that its scan replayed the entries the first pass read.
+type fingerprint struct {
+	seeds   [2]maphash.Seed
+	sum     [2]uint64
+	entries int64
+}
 
-		// A rule whose files more specific rules all claimed has no row.
-		kept := make([]*model, 0, len(models))
-		to := make([]int, len(models))
-		for i, m := range models {
-			if state.models[i].m.Count == 0 {
-				continue
-			}
-			to[i] = len(kept)
-			kept = append(kept, m)
-			m.group = state.models[i]
-			pred := m.row.Rule
-			m.row = renderRow(m.path, &m.group)
-			m.row.Rule = pred
-			if m.folder != nil {
-				m.row.instance = m.group.largestMember()
-			}
-		}
-		if len(kept) < len(models) {
-			for _, routes := range state.matched {
-				routes.renumber(to)
-			}
-		}
-		models = kept
+func newFingerprint() fingerprint {
+	return fingerprint{seeds: [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}}
+}
 
-		models = mergeRecountTitles(models, state.matched)
-
-		r := Summary{EntriesRead: entriesRead, Scope: "subtree", Version: "sample-frozen-8", Top: []Row{}, Distinct: distinct, OnDisk: onDisk}
-		direct := figures.Direct
-		if !onDisk {
-			direct = usage.BucketDirect(direct, figures.Children)
-		}
-		r.Total, r.Direct, r.Others = measured(figures.Total, onDisk), measured(direct, onDisk), measured(figures.NonFiles, onDisk)
-		branches := r.immediateFolders(figures.Children, state.matched)
-		r.Inference = Inference{Method: "sample_frozen_recount", SampleSize: ptr(int64(len(items)))}
-		r.sampleBytes = charge
-		if err := publishRows(&r, state, branches, models, reasons); err != nil {
-			return Summary{}, err
-		}
-		return r, nil
+func (f *fingerprint) add(key string, m Measure) {
+	x := m.example(key)
+	record := struct {
+		Key          string
+		Size, Length int64
+	}{key, x.Size, x.Length}
+	for i, seed := range f.seeds {
+		f.sum[i] += maphash.Comparable(seed, record)
 	}
-	if baseline == nil {
-		return finish(state, models, reasons, distinct)
-	}
-
-	// The answer is the baseline where the recount found a file in two
-	// rows, one the sample did not hold or that went unchecked, and where
-	// the answer with repeated folders abstains and the baseline does
-	// not: repeated folders never turn an answer into an abstention.
-	base := state.baseline
-	base.descriptor, base.descs, base.largest = state.descriptor, state.descs, state.largest
-	if state.overlap {
-		return finish(base, baseline, leafReasons, leafDistinct)
-	}
-	answer, err := finish(state, models, reasons, distinct)
-	if err != nil || !answer.Abstain {
-		return answer, err
-	}
-	// The baseline is only wanted here for an answer that shows; where it
-	// has none to give, an error of its own included, the answer with
-	// repeated folders stands.
-	if without, err := finish(base, baseline, leafReasons, leafDistinct); err == nil && !without.Abstain {
-		return without, nil
-	}
-	return answer, nil
+	f.entries++
 }
 
 // frozen returns models for a recount beside the baseline's: each row of
@@ -536,7 +418,7 @@ func frozen(models []*model) []*model {
 // have a name to show, the first folderCap names, and returns those that
 // hold a twentieth of the scope's bytes or more, wherever their names
 // sort, each with the files that each route matched under it.
-func (r *Summary) immediateFolders(children []usage.Folder, matched map[string]*routeMeasures) map[string]*branchTally {
+func (r *Summary) immediateFolders(children []usage.Folder, matched map[string]*routeMeasures, capped bool) map[string]*branchTally {
 	folders := names{}
 	branches := map[string]*branchTally{}
 	for _, child := range children {
@@ -547,14 +429,18 @@ func (r *Summary) immediateFolders(children []usage.Folder, matched map[string]*
 		m := measured(child.Measure, r.OnDisk)
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
 		branch := &branchTally{total: m}
-		if routes := matched[name]; routes != nil {
+		routes := matched[name]
+		if routes != nil {
 			branch.matched = *routes
 		}
-		if branch.notable(r.Total.Size) {
+		// A folder whose routes a capped count left out is no branch to
+		// name: nothing says what its rows hold.
+		if branch.notable(r.Total.Size) && (routes != nil || !capped) {
 			branches[name] = branch
 		}
 	}
 	r.Folders = folders.list(folderCap, "blended")
+	r.FoldersCapped = r.FoldersCapped || capped
 	return branches
 }
 

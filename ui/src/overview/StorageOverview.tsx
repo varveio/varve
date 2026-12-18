@@ -1,4 +1,5 @@
 import { Hint } from "../components/ui/hint";
+import { useCanWrite } from "../app/access";
 import { Info } from "lucide-react";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -6,7 +7,7 @@ import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type Measure, type MeasuredSpace, type PathUsage, usageQuery } from "../api/v1/usage";
+import { type Measure, type MeasuredSpace, withoutStoredTotals, withoutStoredTotalsText, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
 import { getPath, nearestPathQuery, pathAbove, pathKeys } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
@@ -329,10 +330,10 @@ function folderVolumes(kind: Kind, resource: StorageResource, path: string): Fol
 }
 
 /**
- * FolderRows lists the folders here by this storage's own figures, in one value column: the
+ * FolderRows lists the folders here by this storage's own totals, in one value column: the
  * measure's, with its bar and share of the subtree, the largest first and one with no figure last;
  * the other measures are the row's hover and, on a phone, its quiet line. A folder where another Filesystem starts directly here is a pinned row of
- * that volume's own figures, first in name order and the one row for its place; a folder that
+ * that volume's own totals, first in name order and the one row for its place; a folder that
  * holds one deeper adds a quiet line, and one the Overview does not list is a row with no figures.
  * No volume enters the bars, shares or sizes. The files directly here end the table. A folder's
  * last write is of all its files, from the inventory's entries, so under a filter (`filtered`) it
@@ -441,7 +442,7 @@ function HintChip({ value }: { value: string }) {
 
 /**
  * UnlistedFolderRow is a folder holding another Filesystem that the Overview does not list: its
- * own figures are not given, so it has none and no bar.
+ * own totals are not given, so it has none and no bar.
  */
 function UnlistedFolderRow({ kind, links, overview, path, volumes }: { kind: Kind; links: Links; overview: PathUsage; path: string; volumes: Volumes }) {
   const unknown = <span className="overview-dim">—</span>;
@@ -530,12 +531,17 @@ function RemainderRow({ cost, kind, label, measure, overview, part, unsummed = f
   </tr>;
 }
 
-/** WherePanel is the Folders panel, beside Tags. */
+/** WherePanel is the Folders panel, beside Tags: a note in place of the rows where the answer is `totals_only`. */
 function WherePanel({ asked, control, note, ...props }: { asked: string; control?: ReactNode; filtered: boolean; hints: PathUsage["hints"]; kind: Kind; links: Links; measure: OverviewMeasure; note?: ReactNode; overview: PathUsage; placed: FolderVolumes; reportVolumeUnread: ReportVolumeUnread; startOf?: (path: string) => FilesystemStart | undefined; volumes: Volumes }) {
+  const canWrite = useCanWrite();
   return <Panel control={control} id="overview-where" span={8} title="Folders">
     {note}
     {props.overview.path !== asked && <p className="overview-note">Showing <code>{relativePath(props.kind, props.overview.path, asked)}</code>, the only folder at this level.</p>}
-    <FolderRows {...props} />
+    {/* The stored totals above an unregistered folder count it whole, without its folders. A count
+        registers a folder this large, but none of a truncated inventory by its objects: registering it does. */}
+    {props.overview.totals_only
+      ? <p className="overview-note">The folders and files in this folder are not listed: it is counted whole, from the stored totals of the registered path above it.{canWrite && (props.overview.coverage === "full" ? " Run an inventory analysis to list them." : " Register this folder to list them.")}</p>
+      : <FolderRows {...props} />}
   </Panel>;
 }
 
@@ -876,6 +882,42 @@ function unreadInventoryText(unread: number) {
   return `${unread.toLocaleString()} ${unread === 1 ? "entry" : "entries"} could not be read in this inventory.`;
 }
 
+/**
+ * unavailablePartText says why a panel's part is not shown (`unavailable_parts`): a path counted
+ * whole has its totals alone, and a timeline of a large path is counted by the month or coarser.
+ */
+function unavailablePartText(part: UsagePart, answer: PathUsage) {
+  if (answer.totals_only) return "Not shown: this path is counted whole, from the stored totals of the registered path above it.";
+  if (part === "timeline") return "This timeline unit is not shown: this path holds too many files to count them by it. A month or coarser is.";
+  return "Not shown: this path holds too many files to read them one by one.";
+}
+
+/**
+ * StoredFiguresNote says what an answer from a path's stored totals leaves out: the parts it
+ * does not hold (`unavailable_parts`) and the folders past those it lists (`children_left_out`).
+ */
+function StoredFiguresNote({ overview, panels }: { overview: PathUsage; panels: PathUsage | undefined }) {
+  const parts = panels?.unavailable_parts ?? [];
+  const left = overview.children_left_out;
+  if (parts.length === 0 && !left) return null;
+  const names: Partial<Record<UsagePart, string>> = {
+    largest_files: "the largest files", median_bytes: "the median size", largest_one_percent_size_bytes: "the share of the largest 1%",
+    inspection: "the folders worth a look", hints: "the folder hints", timeline: "this timeline unit", panel_path: "the single folder below",
+    ages: "the file ages", size_bands: "the file sizes", types: "the file types",
+  };
+  const missing = parts.map((part) => names[part] ?? part.replaceAll("_", " "));
+  // A path counted whole has its totals alone, from the stored totals of the registered path above it.
+  const why = overview.totals_only
+    ? "This path is counted whole, from the stored totals of the registered path above it."
+    : "This path holds too many files to read them one by one; the rest is from its stored totals.";
+  // Under a listing that left something out, what the folders hold is a lower bound.
+  const atLeast = overview.coverage === "truncated" && overview.unread_entries_only == null ? "at least " : "";
+  return <>
+    {missing.length > 0 && <p className="overview-note">Not shown: {missing.join(", ")}. {why}</p>}
+    {left && <p className="overview-note">{left.folder_count.toLocaleString()} more {left.folder_count === 1 ? "folder holds" : "folders hold"} {atLeast}{formatBytes(left.subtree.size_bytes)}.</p>}
+  </>;
+}
+
 /** CoverageNote explains what the inventory's coverage means for this Overview's figures. */
 function CoverageNote({ overview }: { overview: PathUsage }) {
   if (overview.coverage !== "truncated") return null;
@@ -961,6 +1003,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   /** Where the Overview looks, which its scope strip names; the location by default. */
   where?: ScopeWhere;
 }) {
+  const canWrite = useCanWrite();
   const [volumeUnread, setVolumeUnread] = useState<Record<string, number>>({});
   const { featuredTags } = useStorageDisplay(asks ? resource.id : undefined);
   const reportVolumeUnread = useCallback<ReportVolumeUnread>((key, unread) => {
@@ -1005,7 +1048,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const filteredFallback = useQuery({
     ...fallbackQuery,
     queryKey: [...fallbackQuery.queryKey, ...currentRead],
-    enabled: canReadParts && confirmed !== undefined && filtered && parts.isError && !queryRefused(parts.error),
+    enabled: canReadParts && confirmed !== undefined && filtered && parts.isError && !queryRefused(parts.error) && !usageLimited(parts.error),
   });
   const selected = parts.isError ? filteredFallback : parts;
   const mismatch = confirmed !== undefined && selected.isSuccess && selected.data.inventory_id !== plainID;
@@ -1079,6 +1122,12 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
         This {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
       </Notice>, false);
     }
+    const unsized = withoutStoredTotals(overview.error);
+    if (unsized) return frame(<Notice kind="info">{withoutStoredTotalsText(unsized, canWrite)}</Notice>, false);
+    // A filter, a deeper read or stored totals not there yet, of a path too large to read one by one:
+    // the refusal says which, and what answers it.
+    const limited = usageLimited(overview.error);
+    if (limited) return frame(<Notice kind="info">{limited.message}</Notice>);
     return frame(<AppError error={overview.error} />);
   }
 
@@ -1132,8 +1181,11 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const deferredKey = JSON.stringify([resource.id, relativePath, result.inventory_id, overviewParameters([], filters).toString()]);
   const deferred = (part: UsagePart, children: DeferredPartProps["children"]) => {
     const query = overviewPartsQuery(resource.id, relativePath, [part], part === "timeline" ? filters : withoutResolution);
+    // A part the stored totals do not hold says so in its panel, which would otherwise open empty.
     return <DeferredPart current={result} filtered={filtered} key={`${deferredKey}:${part}`} onlyWhileOpen={part === "timeline"}
-      onInventoryChange={refreshPlain} onMeasureChange={selected.refetch} query={query}>{children}</DeferredPart>;
+      onInventoryChange={refreshPlain} onMeasureChange={selected.refetch} query={query}>
+      {(data, toggle, status) => children(data, toggle, data?.unavailable_parts?.includes(part) ? <p className="overview-note">{unavailablePartText(part, data)}</p> : status)}
+    </DeferredPart>;
   };
 
   const diskNote = kind === "filesystem" && otherDiskNote(nestedMounts(result));
@@ -1141,6 +1193,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const notes = <>
     {diskNote && <p className="overview-note">{diskNote}</p>}
     <CoverageNote overview={result} />
+    <StoredFiguresNote overview={result} panels={pagePanels} />
     {placed.pinned.map((volume) => {
       const unread = volumeUnread[volume.boundary.filesystem.id];
       return unread === undefined ? null : <p className="overview-note" key={volume.key}>
@@ -1151,8 +1204,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   </>;
   const panelsBelow = <>
     {tags}
-    {big ? deferred("timeline", (data, toggle, status) =>
-      <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />)
+    {big ? deferred("timeline", (data, toggle, status) => <>
+      <ModifiedPanel ages={panels?.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={data?.observed_at ?? result.observed_at} measure={sizedMeasure(measure)} status={status} subtree={data?.subtree ?? result.subtree} timeline={data?.timeline} toggle={toggle} />
+    </>)
       : panels?.timeline && <ModifiedPanel ages={panels.ages} bound={bound} chosen={filters.resolution} kind={kind} links={filtering} listingEnd={result.observed_at} measure={sizedMeasure(measure)} subtree={result.subtree} timeline={panels.timeline} />}
     {big ? deferred("size_bands", (data, toggle, status) =>
       <SizesPanel bands={data?.size_bands} bound={bound} kind={kind} links={filtering} median={panels?.median_bytes} status={status} total={data?.subtree ?? result.subtree} toggle={toggle} />)

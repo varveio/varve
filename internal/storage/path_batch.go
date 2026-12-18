@@ -219,7 +219,7 @@ func (prepared preparedBatch) preview() []PathBatchOutcome {
 
 		path := item.write.Path
 		switch {
-		case item.state.Registration == nil:
+		case item.state.Registration == nil || item.state.Registration.RegistrationMethod.Automatic():
 			outcomes[index] = PathBatchOutcome{Status: PathBatchCreated, Write: PathWrite{Path: path, Created: true, Changed: true}}
 		case patchChanges(item.state, item.write):
 			outcomes[index] = PathBatchOutcome{Status: PathBatchUpdated, Write: PathWrite{Path: path, Changed: true}}
@@ -231,9 +231,9 @@ func (prepared preparedBatch) preview() []PathBatchOutcome {
 	return outcomes
 }
 
-// patchChanges reports whether writing the input to a registered path
-// would change anything stored, as the repository's write reports it:
-// a removal of a key the path has, a value it does not have, or a
+// patchChanges reports whether writing the input to a manual registration
+// would change anything stored, as the repository's write reports it: a
+// removal of a key the path has, a value it does not have, or a
 // description that differs. Removing a whole member leaves Varve's keys.
 func patchChanges(state MetadataState, write RegistrationWrite) bool {
 	input := write.Input
@@ -319,6 +319,9 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	if len(writes) == 0 {
 		return outcomes, nil
 	}
+	if err := s.batchFigures(ctx, id, prepared, indexes, writes); err != nil {
+		return nil, err
+	}
 
 	var results []RegistrationWriteResult
 	var err error
@@ -346,6 +349,31 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	}
 
 	return outcomes, nil
+}
+
+// batchFigures reads the figures that each write of a batch that
+// registers a new path of a Bucket publishes (registrationFigures),
+// counting the paths the batch registers before it with figures as
+// registered too: a path registered after one below it then keeps the
+// figures that one's registration left.
+func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared preparedBatch, indexes []int, writes []RegistrationWrite) error {
+	source, err := s.registrationSource(ctx, id)
+	if err != nil || source == nil {
+		return err
+	}
+	var earlier []string
+	for at, index := range indexes {
+		if prepared[index].state.Registration != nil {
+			continue
+		}
+		if writes[at].Figures, err = s.registrationFigures(ctx, id, source, writes[at].Path, earlier); err != nil {
+			return err
+		}
+		if writes[at].Figures != nil {
+			earlier = append(earlier, writes[at].Path)
+		}
+	}
+	return nil
 }
 
 // writtenItem is the outcome of an item the batch wrote.

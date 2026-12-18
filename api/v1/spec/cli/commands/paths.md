@@ -57,6 +57,8 @@ Without --nearest send the [find TARGET request](find.md#the-target-argument). W
 ## The nearest flag
 
 Use `listPaths` with `nearest_descendants=true` instead of `queryPaths` (see `operation_when`).
+An automatic registration is hidden and passed over, and the first manual registration on each branch below it is listed.
+With `--include-automatic`, send `include_automatic=true`: an automatic registration is then the first registered path on its branch.
 
 ## The nearest SIZE column
 

@@ -125,7 +125,9 @@ func metadataState(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 	return state, nil
 }
 
-// NearestRegisteredAncestor returns the closest retained ancestor of path.
+// NearestRegisteredAncestor returns the closest retained ancestor of path
+// that a person registered: an automatic registration is passed over, as
+// if its folder were not registered. The root is always registered so.
 func (store *Store) NearestRegisteredAncestor(ctx context.Context, id extid.StorageOrMachineID, path string) (string, error) {
 	if id.Type == extid.Machine {
 		_, err := machineRoot(ctx, sqlcgen.New(store.db), id)
@@ -144,8 +146,10 @@ func nearestRegisteredAncestor(ctx context.Context, queries *sqlcgen.Queries, st
 	ancestors := storage.AncestorsFor(resourceType, path)
 	_, _ = ancestors.Next()
 	for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
-		if _, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: ancestor}); err == nil {
-			return ancestor, nil
+		if row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: ancestor}); err == nil {
+			if row.RegistrationMethod == string(storage.RegisteredManually) {
+				return ancestor, nil
+			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return "", classify(err)
 		}
@@ -295,7 +299,9 @@ func (store *Store) ApplyRegistrationsAtomically(ctx context.Context, id extid.S
 
 // registerPath registers one path, unless the write is for a registered
 // path only, and applies its direct metadata inside the caller's
-// transaction: each field's removals first, then its values.
+// transaction: each field's removals first, then its values. A write for a
+// registered path only writes nothing to an automatic registration, which
+// it takes as a folder that is not registered.
 func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, write storage.RegistrationWrite, now time.Time) (storage.RegistrationWriteResult, error) {
 	path := write.Path
 	input := write.Input
@@ -303,8 +309,8 @@ func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64
 
 	created := false
 	if input.OnlyIfRegistered {
-		_, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: path})
-		if errors.Is(err, sql.ErrNoRows) {
+		row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: path})
+		if errors.Is(err, sql.ErrNoRows) || err == nil && storage.RegistrationMethod(row.RegistrationMethod).Automatic() {
 			return storage.RegistrationWriteResult{}, nil
 		}
 		if err != nil {
@@ -312,7 +318,7 @@ func registerPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64
 		}
 	} else {
 		var err error
-		created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now)
+		created, err = ensureRegisteredPath(ctx, queries, storagePK, path, now, write.Figures)
 		if err != nil {
 			return storage.RegistrationWriteResult{}, err
 		}
@@ -462,7 +468,7 @@ func (store *Store) SetDescription(ctx context.Context, id extid.StorageOrMachin
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}
@@ -535,7 +541,7 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}
@@ -555,8 +561,17 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 }
 
 // ensureRegisteredPath registers path when it has no row and reports
-// whether it created one.
-func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time) (bool, error) {
+// whether it created one. A new row of a Bucket whose stored totals are
+// complete keeps them complete and exact, with figures, those read for it,
+// or none (registerFigures). A request that registers a path chooses it:
+// an automatic registration there, a folder that is not registered to
+// every request that does not ask for them, becomes a manual one
+// registered at now, which it reports as created, and changes no figure.
+func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time, figures *storage.RegistrationFigures) (created bool, err error) {
+	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return false, classify(err)
+	}
 	stamp := formatTime(now)
 	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
 		StoragePk:    storagePK,
@@ -567,7 +582,17 @@ func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storage
 	if err != nil {
 		return false, classify(err)
 	}
-	return rowsChanged(result)
+	if created, err = rowsChanged(result); err != nil {
+		return false, err
+	}
+	if !created {
+		chosen, err := queries.ChooseRegistration(ctx, sqlcgen.ChooseRegistrationParams{Now: stamp, StoragePk: storagePK, Path: path})
+		return chosen == 1, classify(err)
+	}
+	if !figuresComplete(before) {
+		return true, nil
+	}
+	return true, registerFigures(ctx, queries, storagePK, path, before, figures)
 }
 
 func upsertAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, attributes map[string]storage.AttributeValue) (bool, error) {
@@ -701,7 +726,7 @@ func refuseMachinePath(id extid.StorageOrMachineID, path string) error {
 }
 
 func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.GetRegisteredPathRow) (storage.PathRecord, error) {
-	record := storage.PathRecord{StorageID: id, Path: path}
+	record := storage.PathRecord{StorageID: id, Path: path, RegistrationMethod: storage.RegistrationMethod(row.RegistrationMethod)}
 
 	registeredAt, valid := nullableTime(row.RegisteredAt)
 	if !valid {

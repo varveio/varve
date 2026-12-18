@@ -1,0 +1,43 @@
+type: object
+description: What an analysis with `register_min_objects` or `register_parents` registered and unregistered on its own.
+required: [register_min_objects, register_parents, registered_count, removed_count, kept_count, invalid_name_count, truncated]
+properties:
+  register_min_objects:
+    type: integer
+    format: int64
+    minimum: 1
+    nullable: true
+    description: The `register_min_objects` of the request; null when it has none.
+  register_parents:
+    type: boolean
+    description: The `register_parents` of the request.
+  registered_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The folders it registered.
+  removed_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The automatic registrations it unregistered.
+  kept_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The automatic registrations it kept.
+  invalid_name_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      The folders of at least `register_min_objects` objects it left
+      unregistered because no path can name their key prefix: it is
+      not UTF-8, or holds a NUL byte.
+  truncated:
+    type: boolean
+    description: >-
+      True when the listing's coverage is truncated and `register_min_objects`
+      was given: a lower bound shows no folder smaller than it was, nor
+      gone, so the rule by object count registered and unregistered
+      nothing.

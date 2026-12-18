@@ -102,6 +102,13 @@ type InventoryVersionUpdate struct {
 	// that its figure of Expected is the new version's too and is carried
 	// to it. Without it such a figure keeps naming Expected.
 	KeepsOthers bool
+
+	// Counted is what the preparation counted of the range the version
+	// replaced (VersionCounter), nil for nothing; Figures are the stored
+	// totals that keep a Bucket's figures complete through the version
+	// (VersionFigures), nil where the version clears them.
+	Counted *VersionCount
+	Figures *VersionFigures
 }
 
 // Version is the version the update publishes.

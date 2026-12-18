@@ -66,7 +66,7 @@ func TestFoldedFieldCardinalityIsPerSuffix(t *testing.T) {
 	for _, line := range []string{
 		"         24        24 B  per suffix: {name · 6 values}/part-{10,11}{.bam,.bam.bai}\n",
 		"\n                in the .bam files:\n",
-		"\n                {10,11}            number  2 values, every one of 10..11 · 6 files each\n",
+		"\n                {10,11}            number  2 values, 10..11, none missing · 6 files each\n",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("missing %q in %s", line, out.String())
@@ -109,7 +109,7 @@ func TestFieldProfile(t *testing.T) {
 	if err := WriteTable(&out, s, "chrom", "fixture", TableOptions{Fields: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"  chrom{11,20}-run{01,02}.csv\n", "\n                {11,20}  number  2 values, 11..20, not every one · commonest 20 (2 files), 11 (1 file)\n"} {
+	for _, line := range []string{"  chrom{11,20}-run{01,02}.csv\n", "\n                {11,20}  number  2 values, 11..20, 8 missing · commonest 20 (2 files), 11 (1 file)\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Fatalf("missing %q in %s", line, out.String())
 		}
@@ -151,10 +151,10 @@ func TestFieldLinesOfARegularLayout(t *testing.T) {
 
 	at := slices.Index(lines, "     24,192    23.6 KiB  logs/{2024,2025,2026}/{01..12}/{01..28}/app-{00..23}.log.gz")
 	want := []string{
-		"                {2024,2025,2026}  year    3 values, every one of 2024..2026 · 8,064 files each",
-		"                {01..12}          number  12 values, every one of 01..12 · 2,016 files each",
-		"                {01..28}          number  28 values, every one of 01..28 · 864 files each",
-		"                {00..23}          number  24 values, every one of 00..23 · 1,008 files each",
+		"                {2024,2025,2026}  year    3 values, 2024..2026, none missing · 8,064 files each",
+		"                {01..12}          number  12 values, 01..12, none missing · 2,016 files each",
+		"                {01..28}          number  28 values, 01..28, none missing · 864 files each",
+		"                {00..23}          number  24 values, 00..23, none missing · 1,008 files each",
 	}
 	if at < 0 || len(lines) < at+5 || !slices.Equal(lines[at+1:at+5], want) {
 		t.Fatalf("want the row and under it:\n%s\nin:\n%s", strings.Join(want, "\n"), strings.Join(lines, "\n"))
@@ -181,16 +181,16 @@ func TestAllAndForcedViews(t *testing.T) {
 	}
 
 	all := report(high, TableOptions{Width: 80, All: true})
-	if !strings.Contains(all, "\n  9 layouts hold ") || strings.Contains(all, "smaller layouts") || strings.Contains(all, "…") || strings.Contains(all, "{#}") {
+	if !strings.Contains(all, "\n  9 patterns hold ") || strings.Contains(all, "smaller patterns") || strings.Contains(all, "…") || strings.Contains(all, "{#}") {
 		t.Errorf("--all does not print every group whole:\n%s", all)
 	}
 	// The folders of an abstained answer follow its layouts with --all,
 	// every one of them, as with --all and --folders.
 	smallest := "\n          1       256 B  2010_11/\n"
-	if got := report(release, TableOptions{Width: 80, All: true}); !strings.Contains(got, "  LAYOUT\n") || !strings.Contains(got, smallest) || strings.Contains(got, "smaller folder") {
-		t.Errorf("--all does not show the layouts and every folder where auto shows the folders:\n%s", got)
+	if got := report(release, TableOptions{Width: 80, All: true}); !strings.Contains(got, "  PATTERN\n") || !strings.Contains(got, smallest) || strings.Contains(got, "smaller folder") {
+		t.Errorf("--all does not show the patterns and every folder where auto shows the folders:\n%s", got)
 	}
-	if got := report(release, TableOptions{Width: 80, All: true, View: ViewFolders}); !strings.Contains(got, "  FOLDER\n") || strings.Contains(got, "LAYOUT") || strings.Contains(got, "…") || !strings.Contains(got, smallest) || strings.Contains(got, "smaller folder") {
+	if got := report(release, TableOptions{Width: 80, All: true, View: ViewFolders}); !strings.Contains(got, "  FOLDER\n") || strings.Contains(got, "PATTERN") || strings.Contains(got, "…") || !strings.Contains(got, smallest) || strings.Contains(got, "smaller folder") {
 		t.Errorf("--all with --folders does not print every folder whole:\n%s", got)
 	}
 
@@ -199,10 +199,10 @@ func TestAllAndForcedViews(t *testing.T) {
 	if !release.Abstain || len(release.UncoveredBranches) == 0 {
 		t.Fatalf("release no longer abstains with branches: %+v", release.UncoveredBranches)
 	}
-	if got := report(release, TableOptions{View: ViewLayouts}); !strings.Contains(got, "  LAYOUT\n") || strings.Contains(got, "largest share in") {
-		t.Errorf("forced layouts are not printed, or name branches of an abstained answer:\n%s", got)
+	if got := report(release, TableOptions{View: ViewLayouts}); !strings.Contains(got, "  PATTERN\n") || strings.Contains(got, "largest share in") {
+		t.Errorf("forced patterns are not printed, or name branches of an abstained answer:\n%s", got)
 	}
-	if got := report(high, TableOptions{View: ViewFolders}); !strings.Contains(got, "  FOLDER\n") || strings.Contains(got, "LAYOUT") {
+	if got := report(high, TableOptions{View: ViewFolders}); !strings.Contains(got, "  FOLDER\n") || strings.Contains(got, "PATTERN") {
 		t.Errorf("forced folders are not printed:\n%s", got)
 	}
 }
@@ -233,7 +233,7 @@ func TestThresholdsOfHugeSizes(t *testing.T) {
 		Folders: []NamedMeasure{{Name: "huge", Measure: huge}, {Name: "rest", Measure: rest}},
 	}
 	if got := report(s, ViewLayouts); !strings.Contains(got, "  huge/a.bin\n") || strings.Contains(got, "smaller") {
-		t.Errorf("a layout of 60%% of the bytes is not selected:\n%s", got)
+		t.Errorf("a pattern of 60%% of the bytes is not selected:\n%s", got)
 	}
 	if got := report(s, ViewFolders); !strings.Contains(got, "  huge/\n") || strings.Contains(got, "smaller") {
 		t.Errorf("a folder of 60%% of the bytes is not listed:\n%s", got)
@@ -251,8 +251,8 @@ func TestThresholdsOfHugeSizes(t *testing.T) {
 		Largest: []Example{{Key: "dump.tar", Size: file.Size}},
 	}
 	got := report(s, ViewAuto)
-	if !strings.Contains(got, "\n  1 layout holds 1,000 files (>99%) · 2.0 EiB (33%)\n") || !strings.Contains(got, "\n  One file is 67% of the bytes: dump.tar (4.0 EiB)\n") {
-		t.Errorf("a layout of a third of the bytes or a file of two thirds is missed:\n%s", got)
+	if !strings.Contains(got, "\n  1 pattern holds 1,000 files (>99%) · 2.0 EiB (33%)\n") || !strings.Contains(got, "\n  One file is 67% of the bytes: dump.tar (4.0 EiB)\n") {
+		t.Errorf("a pattern of a third of the bytes or a file of two thirds is missed:\n%s", got)
 	}
 }
 
@@ -294,7 +294,7 @@ func TestFieldLinesSkipLiteralValues(t *testing.T) {
 		}
 	}
 	if len(details) != 1 || !strings.HasPrefix(details[0], "{000..039}") {
-		t.Errorf("want one line, for the part number, under the layout; got %q in:\n%s", details, strings.Join(lines, "\n"))
+		t.Errorf("want one line, for the part number, under the pattern; got %q in:\n%s", details, strings.Join(lines, "\n"))
 	}
 }
 
@@ -364,7 +364,7 @@ func TestSuffixGroupKeepsEachEndingsFigures(t *testing.T) {
 	for _, line := range []string{
 		"\n      5,008    37.6 TiB  per suffix: data/…/{HG,NA}{#}.final{.cram,.cram.crai}\n",
 		"\n                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB\n",
-		"\n  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
+		"\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
 	} {
 		if !strings.Contains(got, line) {
 			t.Errorf("missing %q in:\n%s", line, got)
@@ -412,8 +412,8 @@ func report1000G(t *testing.T, options TableOptions) (string, []string) {
 func TestCoverageCountsEveryLayout(t *testing.T) {
 	for _, width := range []int{60, 80} {
 		got, _ := report1000G(t, TableOptions{Width: width})
-		if !strings.Contains(got, "\n  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%)") {
-			t.Errorf("at %d columns, no coverage of all 9 layouts:\n%s", width, got)
+		if !strings.Contains(got, "\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%)") {
+			t.Errorf("at %d columns, no coverage of all 9 patterns:\n%s", width, got)
 		}
 	}
 }
@@ -422,8 +422,8 @@ func TestCoverageCountsEveryLayout(t *testing.T) {
 // files and their bytes, and the flag that shows them.
 func TestFoldedLayoutsLineNamesItsFigures(t *testing.T) {
 	for width, want := range map[int]string{
-		60: "\n  + 6 smaller layouts · 176 files · 76.1 GiB\n    --all shows them\n",
-		80: "\n  + 6 smaller layouts · 176 files · 76.1 GiB · --all shows them\n",
+		60: "\n  + 6 smaller patterns · 176 files · 76.1 GiB\n    --all shows them\n",
+		80: "\n  + 6 smaller patterns · 176 files · 76.1 GiB · --all shows them\n",
 	} {
 		if got, _ := report1000G(t, TableOptions{Width: width}); !strings.Contains(got, want) {
 			t.Errorf("at %d columns, missing %q in:\n%s", width, want, got)
@@ -436,7 +436,7 @@ func TestFoldedLayoutsLineNamesItsFigures(t *testing.T) {
 func TestAllPrintsEveryFigure(t *testing.T) {
 	got, _ := report1000G(t, TableOptions{Width: 80, All: true, Fields: true})
 	for _, want := range []string{
-		"\n  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
+		"\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
 		"\n                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB\n",
 		"\n                .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB\n",
 		"\n                .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB\n",
@@ -446,7 +446,7 @@ func TestAllPrintsEveryFigure(t *testing.T) {
 		"\n         22   342.7 MiB  working/",
 		"\n         22     8.3 MiB  working/",
 		"\n                .gz 22 files · 0 B | .gz.tbi 22 files · 0 B\n",
-		"\n  Outside all 9 layouts: 35 files · 80.3 GiB\n",
+		"\n  Outside all 9 patterns: 35 files · 80.3 GiB\n",
 		"\n  Outside, e.g. 1000G_2504_high_coverage.sequence.index (947.8 KiB), additional_698_related/1000G_698_related_high_coverage.sequence.index (286.1 KiB), working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chrX.recalibrated_variants.vcf.gz (56.5 GiB)\n",
 		"\n                         e.g. data/ERR3239276/NA06985.final.cram\n",
 		"\n                in the .cram.crai files:\n",
@@ -579,7 +579,7 @@ func TestFullEmptyReportIncludesSampleAndGroupCounts(t *testing.T) {
 	for _, fields := range []bool{false, true} {
 		_, lines := writeReport(t, nil, TableOptions{All: true, Fields: fields})
 		body := strings.Join(lines[1:], "\n")
-		const want = "  0 names sampled · 0 layout groups shown\n  No files here.\n"
+		const want = "  0 names sampled · 0 pattern groups shown\n  No files here.\n"
 		if body != want {
 			t.Errorf("Fields=%v: full empty report body = %q, want %q", fields, body, want)
 		}
@@ -655,7 +655,7 @@ func TestAbstainingReleaseExplainsDisplayedRanges(t *testing.T) {
 		options TableOptions
 	}{
 		{"all", TableOptions{All: true}},
-		{"layouts", TableOptions{View: ViewLayouts}},
+		{"patterns", TableOptions{View: ViewLayouts}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out strings.Builder
@@ -690,6 +690,30 @@ func TestAbstainingLayoutsExplainSharedLetters(t *testing.T) {
 
 	const want = "  A shared letter means the two fields have the same spelling on every path in that row."
 	if !slices.Contains(strings.Split(out.String(), "\n"), want) {
-		t.Errorf("abstaining layout report lacks the shared-letter legend:\n%s", out.String())
+		t.Errorf("abstaining pattern report lacks the shared-letter legend:\n%s", out.String())
+	}
+}
+
+// A field line says of the whole numbers its range misses none, how many
+// where that is known, some where it is not, or that they were not
+// checked; and nothing of a range of no status.
+func TestFieldLineSaysWhatIsMissing(t *testing.T) {
+	missing := func(n int64) *int64 { return &n }
+	for _, c := range []struct {
+		st   FieldStatistics
+		want string
+	}{
+		{FieldStatistics{Distinct: 40, Range: "complete", Missing: missing(0)}, "40 values, 0000..0039, none missing"},
+		{FieldStatistics{Distinct: 6, Range: "incomplete", Missing: missing(7)}, "6 values, 0000..0039, 7 missing"},
+		{FieldStatistics{MoreThan: 256, Range: "incomplete", Missing: missing(12_345)}, "more than 256 values, 0000..0039, 12,345 missing"},
+		{FieldStatistics{MoreThan: 256, Range: "incomplete"}, "more than 256 values, 0000..0039, some missing"},
+		{FieldStatistics{MoreThan: 256, Range: "unchecked"}, "more than 256 values, 0000..0039, not checked for gaps"},
+		{FieldStatistics{Distinct: 3}, "3 values, 0000..0039"},
+	} {
+		st := c.st
+		detail, _ := fieldDetail(Evidence{Statistics: &st, Complete: true, Min: "0000", Max: "0039"}, 0)
+		if detail != c.want {
+			t.Errorf("%+v: %q, want %q", c.st, detail, c.want)
+		}
 	}
 }

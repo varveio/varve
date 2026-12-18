@@ -16,12 +16,12 @@ import (
 
 type liveBucketReadSource interface {
 	LiveBucketUsage(context.Context, BucketRecord, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LiveBucketLayouts(context.Context, BucketRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
+	LiveBucketPatterns(context.Context, BucketRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
 }
 
 type liveReadSource interface {
 	LiveUsage(context.Context, *os.File, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LiveLayouts(context.Context, *os.File, FilesystemRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
+	LivePatterns(context.Context, *os.File, FilesystemRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
 }
 
 // LiveRead holds facts about a read that did not use an inventory in the record.
@@ -91,8 +91,8 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 	return root, filesystem, nil
 }
 
-// LivePathLayouts describes a folder using a temporary listing of the disk.
-func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathsummary.Summary, LiveRead, error) {
+// LivePathPatterns describes a folder using a temporary listing of the disk.
+func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathsummary.Summary, LiveRead, error) {
 	if err := validateEntriesPath(id, path); err != nil {
 		return pathsummary.Summary{}, LiveRead{}, err
 	}
@@ -101,7 +101,7 @@ func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path 
 		if err != nil {
 			return pathsummary.Summary{}, LiveRead{}, err
 		}
-		return source.LiveBucketLayouts(ctx, bucket, id, path, budget)
+		return source.LiveBucketPatterns(ctx, bucket, id, path, budget)
 	}
 	root, filesystem, err := s.openLiveFilesystem(ctx, id)
 	if err != nil {
@@ -114,7 +114,7 @@ func (s *Service) LivePathLayouts(ctx context.Context, id extid.StorageID, path 
 		return pathsummary.Summary{}, LiveRead{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
-	return source.LiveLayouts(ctx, root, filesystem, id, path, budget)
+	return source.LivePatterns(ctx, root, filesystem, id, path, budget)
 }
 
 func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (liveBucketReadSource, BucketRecord, error) {

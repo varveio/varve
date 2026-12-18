@@ -21,6 +21,8 @@ required:
   - cost_unknown_count
   - last_modified_at
   - unobserved_count
+  - without_stored_totals_count
+  - totals_in_ancestor_count
   - truncated_count
   - oldest_observed_at
   - newest_observed_at
@@ -40,7 +42,7 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    description: The matching paths, `total`.
+    description: The matching paths the list shows, `total`; its figures also count the automatic registrations it leaves out (`omitted_automatic_count`).
   file_count:
     type: integer
     format: int64
@@ -79,9 +81,9 @@ properties:
     nullable: true
     x-go-type: EstimatedStorageCost
     description: >-
-      Null only when no matching path has a known cost, which is when
-      `cost_unknown_count` equals `path_count`; `storages` gives the
-      prices.
+      Null only when no matching path has a known cost: when no path
+      that adds, listed or not, has one (*Automatic registrations* in
+      spec/api/wire-rules.md); `storages` gives the prices.
   cost_unknown_count:
     type: integer
     format: int64
@@ -93,6 +95,14 @@ properties:
     nullable: true
     x-go-type: Timestamp
   unobserved_count:
+    type: integer
+    format: int64
+    minimum: 0
+  without_stored_totals_count:
+    type: integer
+    format: int64
+    minimum: 0
+  totals_in_ancestor_count:
     type: integer
     format: int64
     minimum: 0
@@ -137,6 +147,8 @@ example:
   cost_unknown_count: 2
   last_modified_at: '2026-11-24T22:15:03.000000000Z'
   unobserved_count: 0
+  without_stored_totals_count: 0
+  totals_in_ancestor_count: 0
   truncated_count: 0
   oldest_observed_at: '2026-11-25T16:48:41.192735911Z'
   newest_observed_at: '2026-11-25T16:48:43.007311250Z'

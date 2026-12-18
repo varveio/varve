@@ -49,6 +49,19 @@ func TestInventoryUse(t *testing.T) {
 			exit:   1,
 		})
 	})
+
+	t.Run("index limit", func(t *testing.T) {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			inventoryRoute: {ok(standInNotUsed)},
+			patchRoute:     {refusal(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_too_large"}`)},
+			workByID:       {ok(standInWork)},
+		})
+
+		runAgainst(t, server, "inventory", "use", standInInventoryID).check(t, commandRun{
+			stderr: "error: inv_d6jf8q0fctc5g3p2m7k0 cannot be put in use: its listing's key indexes need more memory than a read keeps\n",
+			exit:   1,
+		})
+	})
 }
 
 func TestInventoryUseTSVReceipt(t *testing.T) {

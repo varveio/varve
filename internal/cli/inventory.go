@@ -22,6 +22,7 @@ func (a *app) newInventoryGroup() *cobra.Command {
 		a.newInventoryList(),
 		a.newInventoryShow(),
 		a.newInventoryUse(),
+		a.newInventoryAnalyze(),
 		a.newInventoryCancel(),
 		a.newInventoryResume(),
 		a.newInventoryRemove(),

@@ -1,4 +1,5 @@
-import type { PathUsage } from "../api/v1/usage";
+import { withoutStoredTotals, withoutStoredTotalsText, type PathUsage } from "../api/v1/usage";
+import { useCanWrite } from "../app/access";
 import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
 import { headerCost, sizeLabel } from "../overview/cost";
@@ -11,10 +12,15 @@ import { RelativeTime } from "../paths/RelativeTime";
  * when that inventory was taken; for a file, the file's own size and time. It shows nothing until the read answers, and nothing where it
  * fails; Inside says why.
  */
-export function InventoryFigures({ kind, usage }: {
+export function InventoryFigures({ kind, usage, error }: {
   kind: "filesystem" | "bucket";
   usage: PathUsage | undefined;
+  /** error is the usage read's failure: a folder too large to size is said here. */
+  error?: unknown;
 }) {
+  const canWrite = useCanWrite();
+  const unsized = withoutStoredTotals(error);
+  if (unsized) return <p aria-label="Path facts" className="header-line">{withoutStoredTotalsText(unsized, canWrite)}</p>;
   if (!usage?.subtree) return null;
 
   // A file is counted in no figure of its usage: its own entry says its size and its time.

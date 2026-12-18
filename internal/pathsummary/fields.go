@@ -15,6 +15,19 @@ import (
 
 const distinctCap = 256
 
+// rangeChunks bounds the evidence a field keeps of which numbers it has:
+// a bit for each number, in chunks of 4,096 consecutive numbers, each
+// about 550 bytes. 1,024 chunks check a range of up to 4,194,304 numbers
+// in about 560 KB, however many files are counted. A count holds a field
+// for each numeric part of each of its rows, at most 50 rows of 16 parts,
+// so one count's fields hold at most about 450 MB, and a field reaches its
+// bound only with numbers in 1,024 chunks, from at least 1,024 files. A
+// field whose numbers fill more chunks gives the evidence up
+// (fieldCounter.unchecked): its range is not checked for missing numbers,
+// unless one is missing anyway because the range holds more numbers
+// than the field has files.
+const rangeChunks = 1024
+
 // ValueFrequency counts matched path names carrying a field value.
 type ValueFrequency struct {
 	Value string `json:"value"`
@@ -31,21 +44,28 @@ type FieldStatistics struct {
 	Top          []ValueFrequency `json:"top,omitempty"`
 	IntegerSpan  json.Number      `json:"integer_span,omitempty"`
 	Range        string           `json:"range_status,omitempty"`
+	// Missing is how many whole numbers of the range no name has, where
+	// that is known exactly: 0 for a complete range.
+	Missing *int64 `json:"missing_count,omitempty"`
 }
 
+// fieldCounter counts one field's values. Its chunks hold the numbers
+// seen; gap is a number proven missing, two values being further apart
+// than the files counted allow, and unchecked the chunks given up at
+// rangeChunks.
 type fieldCounter struct {
 	// Consecutive names commonly repeat a directory capture or timestamp.
 	// Own the spelling here so the cache cannot pin an inventory reader block.
-	last               [16]byte
-	lastLength         int
-	lastCount          *int64
-	invalidTimestamp   bool
-	counts             map[string]*int64
-	blocks             map[uint64]uint64
-	capped, provenGap  bool
-	anchor             uint64
-	observations       int64
-	minWidth, maxWidth int
+	last                   [16]byte
+	lastLength             int
+	lastCount              *int64
+	invalidTimestamp       bool
+	counts                 map[string]*int64
+	chunks                 map[uint64]*[64]uint64
+	capped, gap, unchecked bool
+	anchor                 uint64
+	observations           int64
+	minWidth, maxWidth     int
 }
 
 func (s *fieldCounter) count(v string, n int64) {
@@ -67,14 +87,26 @@ func (s *fieldCounter) count(v string, n int64) {
 	s.counts[strings.Clone(v)] = &n
 }
 
-func (s *fieldCounter) block(k, mask uint64) {
-	if s.provenGap {
+// mark sets the bits of mask in word word of chunk chunk, each the bit of
+// a number seen.
+func (s *fieldCounter) mark(chunk uint64, word int, mask uint64) {
+	if s.gap || s.unchecked {
 		return
 	}
-	if s.blocks == nil {
-		s.blocks = make(map[uint64]uint64)
+	c := s.chunks[chunk]
+	if c == nil {
+		if len(s.chunks) == rangeChunks {
+			s.unchecked = true
+			s.chunks = nil
+			return
+		}
+		if s.chunks == nil {
+			s.chunks = make(map[uint64]*[64]uint64)
+		}
+		c = new([64]uint64)
+		s.chunks[chunk] = c
 	}
-	s.blocks[k] |= mask
+	c[word] |= mask
 }
 
 func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int64) {
@@ -103,7 +135,7 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 		_, err := time.Parse("20060102150405", v)
 		s.invalidTimestamp = err != nil
 	}
-	if !numeric || seen || s.provenGap {
+	if !numeric || seen || s.gap {
 		return
 	}
 	n, err := strconv.ParseUint(v, 10, 64)
@@ -115,16 +147,16 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 		}
 		n = wide.Uint64()
 	}
-	if s.blocks == nil {
+	if s.chunks == nil && !s.unchecked {
 		s.anchor = n
 	}
 	// Circular distance is a lower bound on the distance between the original integers.
 	if min(n-s.anchor, s.anchor-n) >= scopeNames {
-		s.provenGap = true
-		s.blocks = nil
+		s.gap = true
+		s.chunks = nil
 		return
 	}
-	s.block(n/64, 1<<(n%64))
+	s.mark(n/4096, int(n/64%64), 1<<(n%64))
 }
 
 func (s *fieldCounter) merge(b fieldCounter) {
@@ -141,12 +173,17 @@ func (s *fieldCounter) merge(b fieldCounter) {
 	for v, n := range b.counts {
 		s.count(v, *n)
 	}
-	if b.provenGap {
-		s.provenGap = true
-		s.blocks = nil
+	if b.gap || b.unchecked {
+		s.gap = s.gap || b.gap
+		s.unchecked = s.unchecked || b.unchecked
+		s.chunks = nil
 	}
-	for k, m := range b.blocks {
-		s.block(k, m)
+	for k, c := range b.chunks {
+		for i, m := range c {
+			if m != 0 {
+				s.mark(k, i, m)
+			}
+		}
 	}
 }
 
@@ -200,18 +237,63 @@ func (s fieldCounter) summary(f Evidence) *FieldStatistics {
 	}
 	span := new(big.Int).Add(new(big.Int).Sub(hi, lo), big.NewInt(1))
 	r.IntegerSpan = json.Number(span.String())
+	// A range of more numbers than files has one missing, whatever the
+	// evidence kept.
+	if !s.gap && span.Cmp(big.NewInt(s.observations)) <= 0 {
+		if s.unchecked {
+			r.Range = "unchecked"
+			return r
+		}
+		if span.Cmp(big.NewInt(s.numbers())) == 0 {
+			r.Range = "complete"
+			r.Missing = new(int64)
+			return r
+		}
+	}
 	r.Range = "incomplete"
-	if s.provenGap || span.Cmp(big.NewInt(s.observations)) > 0 {
-		return r
-	}
-	var n int64
-	for _, mask := range s.blocks {
-		n += int64(bits.OnesCount64(mask))
-	}
-	if span.Cmp(big.NewInt(n)) == 0 {
-		r.Range = "complete"
-	}
+	r.Missing = s.missing(span)
 	return r
+}
+
+// numbers is how many different numbers the chunks hold.
+func (s fieldCounter) numbers() int64 {
+	var n int64
+	for _, c := range s.chunks {
+		for _, m := range c {
+			n += int64(bits.OnesCount64(m))
+		}
+	}
+	return n
+}
+
+// missing is how many numbers of a range of span numbers no value has,
+// or nil where that is not known exactly: from the values themselves when
+// they were all kept, two spellings such as 01 and 1 being one number,
+// or else from the chunks while they hold every number, below 2^64 apart.
+func (s fieldCounter) missing(span *big.Int) *int64 {
+	var seen *big.Int
+	switch {
+	case !s.capped:
+		numbers := map[string]bool{}
+		for v := range s.counts {
+			n, ok := new(big.Int).SetString(v, 10)
+			if !ok {
+				return nil
+			}
+			numbers[n.String()] = true
+		}
+		seen = big.NewInt(int64(len(numbers)))
+	case !s.gap && !s.unchecked && span.IsUint64():
+		seen = big.NewInt(s.numbers())
+	default:
+		return nil
+	}
+	missing := new(big.Int).Sub(span, seen)
+	if missing.Sign() <= 0 || !missing.IsInt64() {
+		return nil
+	}
+	n := missing.Int64()
+	return &n
 }
 
 func (t *tally) countFields(parts []part, idx int, fixed []string, scopeNames uint64, count int64) {

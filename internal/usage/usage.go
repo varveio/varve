@@ -189,6 +189,10 @@ func WalkedLiveFilesystem(walker Walker, device *uint64) Scanner {
 // all, a listing of names alone.
 var ErrLengthUnknown = errors.New("usage: file lengths are unknown")
 
+// ErrFolderLimit is Compute's refusal of a read that would hold the
+// figures of more folders than Request.FolderLimit.
+var ErrFolderLimit = errors.New("usage: the read holds more folders than its limit")
+
 // ErrIdentityUnknown reports a Filesystem listing that records lengths but
 // not the link counts that tell a file with several names, as swath's stat
 // tier on Windows does for every file (WalkedLengths).
@@ -470,6 +474,11 @@ type Registration struct {
 	Description string
 	Tags        map[string]string
 	MountedRoot bool
+	// Automatic is a folder a build of stored totals registered for its
+	// figures alone (storage.PathRecord.Automatic). A usage report counts
+	// by the registered paths it is given; the caller leaves these out
+	// where a share of the manual registrations is asked for.
+	Automatic bool
 }
 
 // TagFilter keeps objects whose effective value of Key is Value. An empty Value
@@ -564,9 +573,34 @@ type Request struct {
 	// overrides ChildDepth. Memory grows with every folder in the scope.
 	Largest bool
 
+	// TotalsOnly asks for the scope's figures without its child folders,
+	// as getUsage's depth 0 does: where nothing else asks for folders
+	// (holdsFolders), the read holds none, its Result has no Children,
+	// and a Bucket's child folder that holds one object alone, at its own
+	// key (Folder.SoleObject), is counted in Direct and DirectClasses
+	// instead (soleMarkers).
+	TotalsOnly bool
+
+	// FolderLimit bounds the folders a read holds the figures of at once:
+	// the child folders, and below a ChildDepth above 1, or under Largest,
+	// the folders under them; each worker of a scan holds its own of a
+	// folder whose keys it reads. Past it Compute fails with
+	// ErrFolderLimit, as soon as a batch takes it past. Zero bounds
+	// nothing. A read that holds no folder (holdsFolders) is not bounded
+	// by it.
+	FolderLimit int
+
 	// Parts selects the analysis panels to count. A panel not selected is
 	// not counted, and its fields of Result are left zero.
 	Parts Parts
+}
+
+// holdsFolders reports whether a read holds the figures of folders under
+// the scope: all but one of the totals alone (TotalsOnly) that no deeper
+// tree, largest view, inspection, hints or collapse to a single child
+// asks for.
+func (request Request) holdsFolders() bool {
+	return !request.TotalsOnly || request.ChildDepth > 0 || request.Largest || request.CollapseSingleChild || request.Parts&(PartInspection|PartHints) != 0
 }
 
 // Parts is a set of analysis panels of Result. Every request gets the
@@ -745,6 +779,7 @@ func BucketDirect(direct Measure, children []Folder) Measure {
 		if folder.SoleObject() {
 			direct.Objects += folder.Objects
 			direct.Bytes += folder.Bytes
+			direct.Unsized += folder.Unsized
 		}
 	}
 	return direct
@@ -875,6 +910,11 @@ type Result struct {
 	Total         Measure
 	Direct        Measure
 	DirectClasses []ClassGroup
+
+	// Undivided says the figures are of the whole scope alone, from those
+	// of a child folder in the profile above it (FromStoredChild): Direct
+	// and Children are empty, as they are not known.
+	Undivided bool
 
 	// ScopedMarkers and TotalMarkers count the folder markers
 	// (FolderMarker) among the objects of Scoped and of Total.

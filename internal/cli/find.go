@@ -18,6 +18,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -41,13 +42,15 @@ type findFlags struct {
 	modifiedSince   string
 	modifiedUntil   string
 	includeVarve    bool
-	queryText       string
-	sort            string
-	reverse         bool
-	groupBy         []string
-	groupSort       string
-	groupLimit      string
-	paging          pageFlags
+	// includeAutomatic lists the automatic registrations too.
+	includeAutomatic bool
+	queryText        string
+	sort             string
+	reverse          bool
+	groupBy          []string
+	groupSort        string
+	groupLimit       string
+	paging           pageFlags
 }
 
 func (f *findFlags) add(command *cobra.Command, groups bool) {
@@ -66,6 +69,7 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	stringFlag(command, &f.modifiedSince, "modified-since", "", formTime, "Only paths with a file modified at or after TIME")
 	stringFlag(command, &f.modifiedUntil, "modified-before", "", formTime, "Only paths with no file modified at or after TIME")
 	command.Flags().BoolVar(&f.includeVarve, "include-varve", false, "Also the folders Varve registers for itself")
+	command.Flags().BoolVar(&f.includeAutomatic, "include-automatic", false, "Also the folders an inventory analysis registered automatically")
 	stringFlag(command, &f.queryText, "query", "q", "QUERY", "Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB")
 	stringFlag(command, &f.sort, "sort", "", "FIELD", "Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY")
 	command.Flags().BoolVar(&f.reverse, "reverse", false, "The other way round")
@@ -99,6 +103,9 @@ func (f *findFlags) query(now time.Time, words ...string) apiv1.PathQuery {
 	if f.includeVarve {
 		include := true
 		filter.IncludeVarve = &include
+	}
+	if f.includeAutomatic {
+		filter.IncludeAutomatic = new(true)
 	}
 
 	query := apiv1.PathQuery{Filter: &filter, Limit: f.paging.limitValue()}
@@ -414,6 +421,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		}
 
 		var groups map[string]apiv1.PathGroup
+		var omitted int64
 		var rows []pathRow
 		result, err := readEachPage(all, func(cursor *string) ([]byte, error) {
 			query.Cursor = cursor
@@ -421,7 +429,7 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if err != nil {
 				return nil, err
 			}
-			groups = answer.Groups
+			groups, omitted = answer.Groups, answer.OmittedAutomaticCount
 			return body, nil
 		}, func(items []apiv1.PathQueryItem, answered pageInfo) error {
 			pageRows := make([]pathRow, len(items))
@@ -444,15 +452,24 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 			if err := s.writeGroups(ctx, out, *query.GroupBy, groups); err != nil {
 				return err
 			}
-			return s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups)
+			if err := s.noteGroupsMeasuredAfter(ctx, *query.Filter, groups); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		if len(rows) == 0 && a.format != formatJSON && !stream.streaming {
 			if view.folder && a.format != formatTSV {
 				s.noteNoneUnder(ctx, *typed, s.target, "no registered paths at or under ")
+				a.noteOmittedAutomatic(command, omitted)
 				return nil
 			}
-			return writeNoRow(s, out, columns)
+			if err := writeNoRow(s, out, columns); err != nil {
+				return err
+			}
+			a.noteOmittedAutomatic(command, omitted)
+			return nil
 		}
 
 		list := figuresOfRows(rows, func(r pathRow) string { return r.storageID })
@@ -464,9 +481,22 @@ func (a *app) queryPaths(command *cobra.Command, typed *typedTarget, query apiv1
 		list.note(a, command)
 		s.notePathRows(list, stream.columns, rows)
 		noteUntyped(a, command, rows, target)
+		a.noteOmittedAutomatic(command, omitted)
 
 		return nil
 	})
+}
+
+// noteOmittedAutomatic says how many automatic registrations the answer
+// left out, and how to list them.
+func (a *app) noteOmittedAutomatic(command *cobra.Command, omitted int64) {
+	switch omitted {
+	case 0:
+	case 1:
+		a.note(command, "1 automatic registration is hidden; --include-automatic lists it")
+	default:
+		a.note(command, FormatCount(omitted)+" automatic registrations are hidden; --include-automatic lists them")
+	}
 }
 
 func matchFields(match *apiv1.PathMatch) string {
@@ -769,23 +799,66 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 	writeMessage(s.command.ErrOrStderr(), "note", sentence, nil)
 }
 
-// noteGroupUnobserved writes the note of the paths of a key's printed
-// values that were never refreshed: counted in PATHS, and not in FILES or
-// SIZE.
+// noteGroupUnobserved writes the notes of the paths of a key's printed
+// values that add no figure of their own, counted in PATHS: those never
+// refreshed (unobserved_count), not in FILES or SIZE; those of a Bucket
+// with no stored totals whose files no path adds (without_stored_totals_count); and
+// those whose files the registered path above them adds
+// (totals_in_ancestor_count). The last two say an inventory analysis stores
+// figures (figuresSource). The notes give no step: the answer alone does
+// not say which command would give such a path figures.
 func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
-	var unobserved int64
+	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
+		uncounted += value.WithoutStoredTotalsCount
+		above += value.TotalsInAncestorCount
+	}
+	if s.app.format == formatTSV || s.app.format == formatJSON {
+		return
 	}
 
-	switch unobserved {
-	case 0:
-		return
-	case 1:
-		s.app.note(s.command, key+": 1 path was never refreshed and is not in FILES or SIZE")
-	default:
-		s.app.note(s.command, key+": "+costGroupedDigits(unobserved)+" paths were never refreshed and are not in FILES or SIZE")
+	if unobserved > 0 {
+		sentence := key + ": 1 path was never refreshed and is not in FILES or SIZE"
+		if unobserved > 1 {
+			sentence = key + ": " + costGroupedDigits(unobserved) + " paths were never refreshed and are not in FILES or SIZE"
+		}
+		if listedNothing(group) {
+			sentence = key + ": 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE"
+			if unobserved > 1 {
+				sentence = key + ": " + costGroupedDigits(unobserved) + " paths were registered after the inventory in use, which lists nothing there, and are not in FILES or SIZE"
+			}
+		}
+		s.app.note(s.command, sentence)
 	}
+	if uncounted > 0 {
+		sentence := key + ": 1 path has no stored totals yet and is not in FILES or SIZE"
+		if uncounted > 1 {
+			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no stored totals yet and are not in FILES or SIZE"
+		}
+		s.app.note(s.command, sentence+figuresSource)
+	}
+	if above > 0 {
+		sentence := key + ": 1 path has no stored totals of its own yet; its files are in FILES and SIZE under the registered path above it"
+		if above > 1 {
+			sentence = key + ": " + costGroupedDigits(above) + " paths have no stored totals of their own yet; their files are in FILES and SIZE under the registered paths above them"
+		}
+		s.app.note(s.command, sentence+figuresSource)
+	}
+}
+
+// figuresSource ends the notes of paths with no figures of their own: it
+// says where figures come from and names no storage, as the answer alone
+// does not say which Bucket a count would take.
+const figuresSource = "; an inventory analysis stores them (varve inventory analyze --help)"
+
+// listedNothing reports whether every storage of group is a Bucket on the
+// partition rule. A path of such a Bucket counted in unobserved_count was
+// registered after the inventory in use, which lists nothing there.
+func listedNothing(group apiv1.PathGroup) bool {
+	return group.Basis == apiv1.PathGroupBasisPartition && !slices.ContainsFunc(group.Storages, func(storage apiv1.PathGroupStorage) bool {
+		return !strings.HasPrefix(string(storage.StorageID), string(extid.Bucket)+"_")
+	})
 }
 
 func groupCountColumn(header, name string, count func(groupRow) int64) column[groupRow] {

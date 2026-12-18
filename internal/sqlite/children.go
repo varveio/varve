@@ -170,5 +170,6 @@ func registrationRow(row childsqlc.ListRegistrationsForPathsRow) sqlcgen.GetRegi
 		ObservationRun:           row.ObservationRun,
 		VersionInventoryID:       row.VersionInventoryID,
 		VersionManifestSha256:    row.VersionManifestSha256,
+		RegistrationMethod:       row.RegistrationMethod,
 	}
 }

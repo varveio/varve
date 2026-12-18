@@ -45,6 +45,7 @@
         sends: 'anonymous: true'
         help: Read a public Bucket live without sending credentials
       - {use_flag: no_wait}
+      - {use_flag: exact}
     prints:
       - 'When the named registration receives a new observation, print `Refreshed slug:path` and its measurement. [Rules](spec/cli/commands/refresh.md#the-refreshed-line).'
       - 'If the path kept its previous measurement, the receipt explains why. [Rules](spec/cli/commands/refresh.md#the-kept-line).'

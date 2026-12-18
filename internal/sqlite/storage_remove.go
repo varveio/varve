@@ -102,7 +102,8 @@ func (store *Store) readRemovalSnapshot(ctx context.Context, queries *sqlcgen.Qu
 	return snapshot, storagePK, nil
 }
 
-// writtenPaths reads every registered path of the storage but its root.
+// writtenPaths reads every manual registration of the storage but its
+// root: an automatic one does not hold a removal back.
 func writtenPaths(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) ([]storage.WrittenPath, error) {
 	rows, err := queries.ListStoragePathsWritten(ctx, sqlcgen.ListStoragePathsWrittenParams{Reserved: storage.ReservedKeyPrefix, StoragePk: storagePK})
 	if err != nil {

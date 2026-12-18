@@ -38,6 +38,10 @@ type screen struct {
 	printed atomic.Bool
 }
 
+// readScreen reads the terminals stdout and stderr are (screenOf); a test
+// stands in for it.
+var readScreen = screenOf
+
 // screenOf reads the terminals stdout and stderr are, if any.
 func screenOf(stdout, stderr io.Writer) screen {
 	var progress, besideTable io.Writer

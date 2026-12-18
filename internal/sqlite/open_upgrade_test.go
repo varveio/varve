@@ -60,31 +60,25 @@ func TestOpenUpgradesAnOlderRecord(t *testing.T) {
 // TestOpenReappliesMigrationTwo opens a record that migration 2 rebuilt
 // but whose version table still says 1, as a process that stops between
 // the migration's COMMIT and its version row leaves it: the open applies
-// the migration again and leaves the record at the latest version with
-// the same schema and rows.
+// the migration again, and the later ones, and leaves the record at the
+// latest version with a fresh record's schema and the same rows.
 func TestOpenReappliesMigrationTwo(t *testing.T) {
 	for _, opening := range recordOpens {
 		t.Run(opening.name, func(t *testing.T) {
 			ctx := context.Background()
 			path := seededVersionOneRecord(t)
-			store, err := Open(ctx, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := store.Close(); err != nil {
-				t.Fatal(err)
-			}
+			db := rawDatabase(t, path)
+			migrateTo(t, db, 2)
 
 			const rows = "SELECT inventory_pk || ' ' || status || ' ' || hex(id) FROM inventories UNION ALL SELECT path || ' ' || key || ' ' || value FROM path_tags"
-			db := rawDatabase(t, path)
 			before := queryLines(t, db, rows)
 			execAll(t, db, "DELETE FROM goose_db_version WHERE version_id = 2")
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
 			}
-			schema := schemaOf(t, path)
+			schema := schemaOf(t, freshRecord(t))
 
-			store, err = opening.open(ctx, path)
+			store, err := opening.open(ctx, path)
 			if err != nil {
 				t.Fatal(err)
 			}

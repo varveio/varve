@@ -1,0 +1,89 @@
+# Folders moved in the Bucket after its inventory was listed, and their
+# registrations relinked to where they went, have no figures of their
+# own until something reads their keys. find and show note them, with no
+# command. A refresh of a moved folder, or of
+# the folder above it, reads them, and leaves the figures a count of the
+# new inventory would store: each moved folder its own files, and the
+# folder above the files the inventory still lists there.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: the base of 1,058 objects. reg/ holds reg/x.txt (2 B),
+# reg/mid/f.txt (3 B) and reg/mid/f0.txt (6 B) of its own; reg/mid/f/ holds
+# 1,053 objects of 28 B; reg/mid/f-1/ holds c.txt of 5 B. After the listing,
+# move.py moves reg/mid/f/ to reg/mid/f2/ and reg/mid/f-1/ to reg/mid/g-1/.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
+varve register lake:reg/ --tag owner=dana
+varve register lake:reg/mid/f/ --tag owner=bob
+varve register lake:reg/mid/f-1/ --tag owner=gil
+varve inventory create lake
+varve inventory analyze lake --no-register-parents --no-register-min-objects
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '^\[\["bob",1053,28\],\["dana",3,11\],\["gil",1,5\]\]$'
+
+exec python3 move.py reg/mid/f/ reg/mid/f2/
+exec python3 move.py reg/mid/f-1/ reg/mid/g-1/
+varve relink lake:reg/mid/f/ lake:reg/mid/f2/
+varve relink lake:reg/mid/f-1/ lake:reg/mid/g-1/
+
+# Until a read, the inventory still lists the moved objects where they
+# were, now under reg/ alone.
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '^\[\["bob",null,null\],\["dana",1057,44\],\["gil",null,null\]\]$'
+
+# find and show note the moved folders with no step.
+varve find lake: --group-by owner
+stderr '^note: owner: 2 paths have no stored totals of their own yet; their files are in FILES and SIZE under the registered paths above them; an inventory analysis stores them \(varve inventory analyze --help\)\n'
+! stderr '  to '
+varve find lake:reg/mid/f2/ --group-by owner
+stderr '^note: owner: 1 path has no stored totals yet and is not in FILES or SIZE; an inventory analysis stores them \(varve inventory analyze --help\)\n'
+! stderr '  to '
+varve show lake:reg/mid/f2/
+stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it$'
+
+# A refresh of reg/mid/f2/ reads its keys: f2/ has its own, and reg/ keeps
+# the old keys the inventory still lists.
+varve refresh lake:reg/mid/f2/
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '^\[\["bob",1053,28\],\["dana",1057,44\],\["gil",null,null\]\]$'
+
+# A refresh of reg/ reads every key under it: g-1/ has its own, and the
+# old keys are gone.
+varve refresh lake:reg/
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -c -f totals.jq groups.json
+stdout '^\[\["bob",1053,28\],\["dana",3,11\],\["gil",1,5\]\]$'
+varve show lake:reg/mid/g-1/
+stdout '^Files: +1$'
+
+-- totals.jq --
+[.groups.owner.values[] | select(.value != null) | [.value, .file_count, .size_bytes]] | sort_by(.[0])
+-- move.py --
+# move.py FROM TO renames every key of bucket.json that begins with FROM
+# to begin with TO, keeping its length, class and time.
+import json
+import sys
+
+source, target = sys.argv[1], sys.argv[2]
+with open("bucket.json") as held:
+    objects = json.load(held)
+for key in [key for key in objects if key.startswith(source)]:
+    objects[target + key[len(source):]] = objects.pop(key)
+with open("bucket.json", "w") as held:
+    json.dump(objects, held)

@@ -70,6 +70,6 @@ A value that is unknown prints `—` in a cell.
 For such lower bounds, two places put the words before the file count alone and leave the accompanying size as it is.
 
 - In the words of a write, one `at least` qualifies the pair: `(at least 18 files, 4.9 KiB)`.
-- For an inventory's own figures (its `result`), `inventory show` puts the words before the `Files:` count beside `Coverage: truncated`. The `On disk:` and `Size:` lines below it never have `at least`.
+- For an inventory's own totals (its `result`), `inventory show` puts the words before the `Files:` count beside `Coverage: truncated`. The `On disk:` and `Size:` lines below it never have `at least`.
 
 A lower-bound cell keeps its `≥` in every table, including an inventory's SIZE cell.

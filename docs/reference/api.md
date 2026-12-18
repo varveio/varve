@@ -17,6 +17,8 @@ settings, [`api/v1/providers/`](../../api/v1/providers/).
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | yes |
+| `exact` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -98,6 +100,7 @@ Body: `RelinkRequest`
 | `storage` | path | yes |
 | `under_path` | query | no |
 | `nearest_descendants` | query | no |
+| `include_automatic` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
 | `limit` | query | no |
@@ -151,6 +154,7 @@ Body: `PathBatchRequest`
 | `machine` | query | no |
 | `machine_path` | query | no |
 | `include_varve` | query | no |
+| `include_automatic` | query | no |
 | `query` | query | no |
 | `include` | query | no |
 | `sort` | query | no |
@@ -232,9 +236,9 @@ Body: `PathQuery`
 | 200 | `PublicBucketUsage` |
 | default | `Error` |
 
-### getPublicBucketLayouts
+### getPublicBucketPathPatterns
 
-[`GET /public-bucket/file-patterns`](../../api/v1/openapi/paths/public-bucket-file-patterns.yaml): Read live file-patterns by public Bucket URI
+[`GET /public-bucket/path-patterns`](../../api/v1/openapi/paths/public-bucket-path-patterns.yaml): Read live patterns by public Bucket URI
 
 | Parameter | In | Required |
 |---|---|---|
@@ -244,7 +248,7 @@ Body: `PathQuery`
 
 | Status | Answer |
 |---|---|
-| 200 | `PublicBucketLayouts` |
+| 200 | `PublicBucketPathPatterns` |
 | default | `Error` |
 
 ### listPublicBucketEntries
@@ -274,6 +278,7 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `sort` | query | no |
 | `direction` | query | no |
@@ -281,6 +286,7 @@ Body: `PathQuery`
 | `anonymous` | query | no |
 | `limit` | query | no |
 | `cursor` | query | no |
+| `include_automatic` | query | no |
 
 | Status | Answer |
 |---|---|
@@ -295,12 +301,14 @@ Body: `PathQuery`
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
 | `depth` | query | no |
 | `sort` | query | no |
 | `view` | query | no |
+| `all_children` | query | no |
 | `include` | query | no |
 | `query` | query | no |
 | `resolution` | query | no |
@@ -310,21 +318,23 @@ Body: `PathQuery`
 | 200 | `PathUsage` |
 | default | `Error` |
 
-### getFilePatterns
+### getPathPatterns
 
-[`GET /storage/{storage}/file-patterns`](../../api/v1/openapi/paths/storage-by-storage-file-patterns.yaml): Summarize recurring file or object name patterns
+[`GET /storage/{storage}/path-patterns`](../../api/v1/openapi/paths/storage-by-storage-path-patterns.yaml): Summarize the repeating patterns of file or object names
 
 | Parameter | In | Required |
 |---|---|---|
 | `storage` | path | yes |
 | `path` | query | no |
+| `exact` | query | no |
 | `source` | query | no |
 | `anonymous` | query | no |
 | `max_duration_seconds` | query | no |
+| `read_large` | query | no |
 
 | Status | Answer |
 |---|---|
-| 200 | `FilePatternSummary` |
+| 200 | `PathPatterns` |
 | default | `Error` |
 
 ### listStorage
@@ -628,6 +638,21 @@ Body: `ImportInventoryRequest`
 | 201 | `CreateInventoryResult` |
 | default | `Error` |
 
+### analyzeInventory
+
+[`POST /storage/{storage}/analysis`](../../api/v1/openapi/paths/storage-by-storage-analysis.yaml): Analyze the inventory in use and store its totals
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+
+Body: `AnalyzeInventoryRequest`
+
+| Status | Answer |
+|---|---|
+| 200 | `InventoryAnalysis` |
+| default | `Error` |
+
 ### listInventories
 
 [`GET /inventories`](../../api/v1/openapi/paths/inventories.yaml): List inventories across the record or for one storage
@@ -751,8 +776,11 @@ The [HTTP error table](../../api/v1/openapi/components/schemas/ErrorCode.yaml) g
 | `INVENTORY_CONFLICT` | 409 |
 | `STORAGE_NOT_LISTABLE` | 409 |
 | `INCOMPLETE_COVERAGE` | 422 |
-| `FILE_PATTERNS_TIME_LIMIT` | 422 |
-| `FILE_PATTERNS_ROW_LIMIT` | 422 |
+| `PATH_PATTERNS_TIME_LIMIT` | 422 |
+| `PATH_PATTERNS_READ_LIMIT` | 422 |
+| `USAGE_READ_LIMIT` | 422 |
+| `SORT_READ_LIMIT` | 422 |
+| `REGISTRATION_LIMIT` | 422 |
 | `LISTING_FAILED` | none |
 | `CANCELED` | 499 |
 | `INTERNAL` | 500 |

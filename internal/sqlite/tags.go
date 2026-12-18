@@ -31,7 +31,13 @@ func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.Storage
 	if err != nil {
 		return nil, err
 	}
+	return usageRegistrations(ctx, queries, storagePK, prefix)
+}
 
+// usageRegistrations reads, through queries, the registered paths of a
+// storage whose bytes begin with prefix, with their descriptions and
+// direct tags.
+func usageRegistrations(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string) ([]storage.Registration, error) {
 	paths, tags, err := usageRows(ctx, queries, storagePK, prefix)
 	if err != nil {
 		return nil, err
@@ -47,7 +53,7 @@ func (store *Store) ListUsageRegistrations(ctx context.Context, id extid.Storage
 
 	registrations := make([]storage.Registration, len(paths))
 	for index, path := range paths {
-		registrations[index] = storage.Registration{Path: path.Path, Tags: direct[path.Path]}
+		registrations[index] = storage.Registration{Path: path.Path, Tags: direct[path.Path], Automatic: storage.RegistrationMethod(path.RegistrationMethod).Automatic()}
 		if text, ok := path.Description.(string); ok {
 			registrations[index].Description = text
 		}
@@ -176,7 +182,7 @@ func (store *Store) PatchTags(ctx context.Context, id extid.StorageOrMachineID, 
 		return storage.RegistrationWriteResult{}, err
 	}
 	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now)
+	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
 	if err != nil {
 		return storage.RegistrationWriteResult{}, err
 	}

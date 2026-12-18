@@ -22,9 +22,10 @@ import (
 // TestFreshRecordIsAtLatestVersion opens a new record and finds it at the
 // latest schema version, stamped with Varve's application ID, without the machine slug
 // or the seven inventory fields no writer sets, with the counts of what a
-// subtree's and a result's sums leave out, and with registered paths, their
+// subtree's and a result's sums leave out, with registered paths, their
 // tags and attributes in paths, path_tags and path_attributes, each
-// registration keyed by its own registration_pk.
+// registration keyed by its own registration_pk, and with the stored JSON
+// of figures in BLOB columns.
 func TestFreshRecordIsAtLatestVersion(t *testing.T) {
 	path := freshRecord(t)
 	assertSchemaVersion(t, path, latestSchemaVersion)
@@ -128,6 +129,7 @@ WHERE list."unique" = 1
 	if unique != 1 {
 		t.Errorf("paths has %d unique (storage_pk, path) indexes, want 1", unique)
 	}
+	wantStoredJSONColumns(t, store.db)
 }
 
 // TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes finds every
@@ -166,8 +168,8 @@ FROM storage_resources`)
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 10 {
-		t.Errorf("found %d tables, want 10", tables)
+	if tables != 13 {
+		t.Errorf("found %d tables, want 13", tables)
 	}
 
 	writes := []struct {
@@ -301,8 +303,9 @@ func bucketInsert(id, slug string) string {
 }
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes asks SQLite how it runs
-// the own-contents tag lookup and the inventory folder status write, and
-// finds each seeking the index built for the field it filters by.
+// the own-contents tag lookup, the inventory folder status write and the
+// reads of the own totals under a path, and finds each seeking the index
+// built for the fields it filters by.
 func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "varve.db"))
 	if err != nil {
@@ -317,6 +320,9 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	}{
 		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_storage_path_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_inventory_idx (value_json=?)"},
+		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "ListOwnClassesUnder", "SEARCH path_own_classes USING INDEX sqlite_autoindex_path_own_classes_1 (storage_pk=? AND path>? AND path<?)"},
 	}
 	for _, lookup := range lookups {
 		t.Run(lookup.query, func(t *testing.T) {

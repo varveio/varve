@@ -5,21 +5,24 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // readOnlyAnswers classifies every operation of the contract, by its
 // operationId, for a read-only server (Backend.ReadOnly): true for one it
-// answers, which reads the record and nothing else, and false for one it
-// refuses with READ_ONLY. An operation missing here is refused, and a test
-// fails for it, so none ships unclassified.
+// answers, which reads the record and the local inventories in use and
+// nothing else, and false for one it refuses with READ_ONLY. An operation missing
+// here is refused, and a test fails for it, so none ships unclassified.
 var readOnlyAnswers = map[string]bool{
 	"getRecord":       true,
 	"listStorage":     true,
@@ -30,7 +33,7 @@ var readOnlyAnswers = map[string]bool{
 	"queryPathsGet":   true,
 	"listEntries":     true,
 	"getUsage":        true,
-	"getFilePatterns": true,
+	"getPathPatterns": true,
 	"listTagKeys":     true,
 	"listTagValues":   true,
 	"listInventories": true,
@@ -39,9 +42,9 @@ var readOnlyAnswers = map[string]bool{
 	"getMachine":      true,
 
 	// They read a Bucket the record does not hold.
-	"listPublicBucketEntries": false,
-	"getPublicBucketUsage":    false,
-	"getPublicBucketLayouts":  false,
+	"listPublicBucketEntries":     false,
+	"getPublicBucketUsage":        false,
+	"getPublicBucketPathPatterns": false,
 
 	// They show the AWS accounts and profiles of the server's machine,
 	// and a machine's folders by their absolute paths.
@@ -75,6 +78,7 @@ var readOnlyAnswers = map[string]bool{
 	"deleteInventory":     false,
 	"cancelInventory":     false,
 	"resumeInventory":     false,
+	"analyzeInventory":    false,
 }
 
 // readOnlyPosts are the routes of the queries that read with a POST, by
@@ -130,17 +134,29 @@ const (
 // turn before it is answered UNAVAILABLE. A test shortens it.
 var scanWait = 15 * time.Second
 
+// InventoryReadLimit is the longest a read-only server reads inventories
+// for one request once it has its turn, whatever the request asks: past
+// it the read is ended and answered UNAVAILABLE. A test shortens it.
+var InventoryReadLimit = storage.UsageTimeout
+
 var errScansBusy = apierr.New(apierr.CodeUnavailable, "the server is reading inventories for other requests; try again in a moment", nil)
+
+// errReadLimit is the cause of the end of a read at InventoryReadLimit.
+var errReadLimit = errors.New("the read reached the server's time limit")
 
 // readOnlyMiddleware is the strict middleware of a read-only server: an
 // operation it does not answer, and a read it answers that asks for a
 // storage live, are refused with READ_ONLY before the handler runs, and a
 // read past the server's bounds (readOnlyBounds) with INVALID_REQUEST. At
 // most readOnlyScans requests that read inventories are answered at once
-// (scanGate). The answer to a read is shown as readOnlyAnswer shows it. The
-// generated layer names an operation by its operationId with the first
-// letter in upper case.
-func readOnlyMiddleware(scans scanGate) apiv1.StrictMiddlewareFunc {
+// (scanGate), each for at most InventoryReadLimit once admitted: that
+// limit, or a kept read's (flightDeadline), ends a read with UNAVAILABLE.
+// A request for patterns takes its own turn only where it reads one
+// (scanGateKey), and getPath where it reads one to decide a path
+// (scanAdmitKey). The answer to a read is shown as readOnlyAnswer shows
+// it. The generated layer names an operation by its operationId with the
+// first letter in upper case.
+func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 	return func(next apiv1.StrictHandlerFunc, operation string) apiv1.StrictHandlerFunc {
 		answered := readOnlyAnswers[strings.ToLower(operation[:1])+operation[1:]]
 
@@ -155,70 +171,155 @@ func readOnlyMiddleware(scans scanGate) apiv1.StrictMiddlewareFunc {
 				return nil, err
 			}
 			if readsInventories(request) {
-				leave, err := scans.enter(ctx)
+				admitted, leave, err := scans.admit(ctx)
 				if err != nil {
 					return nil, err
 				}
 				defer leave()
+				ctx = admitted
+			} else if admitsInventoryReads(request) {
+				ctx = context.WithValue(ctx, scanGateKey{}, scans)
+			} else if groupsReadInventories(request) {
+				// A grouped query takes a turn where it reads the
+				// inventory in use of a Filesystem.
+				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admit(scans.admit))
+			} else if _, ok := request.(apiv1.GetPathRequestObject); ok {
+				// getPath reads an inventory only to decide a Bucket key
+				// without its final slash, and takes a turn for that read.
+				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admit(scans.admit))
 			}
 			response, err := next(ctx, w, r, request)
 			if err != nil {
-				return nil, err
+				return nil, limitReached(ctx, err)
 			}
 			return readOnlyAnswer(response)
 		}
 	}
 }
 
-// scanGate admits the requests that read inventories: turns holds a token
-// for each one being answered, and waiting for each one that waits.
-type scanGate struct {
-	turns, waiting chan struct{}
-}
-
-func newScanGate(turns, waiting int) scanGate {
-	return scanGate{turns: make(chan struct{}, turns), waiting: make(chan struct{}, waiting)}
-}
-
-// enter takes a turn, and returns what gives it back. Without one free it
-// waits at most scanWait, among at most cap(waiting) others; past either
-// bound it answers UNAVAILABLE, and a request given up answers CANCELED.
-func (gate scanGate) enter(ctx context.Context) (func(), error) {
-	leave := func() { <-gate.turns }
-	select {
-	case gate.turns <- struct{}{}:
-		return leave, nil
-	default:
+// limitReached is err, or UNAVAILABLE when the read ended at the server's
+// read limit (errReadLimit) or a kept read's (errFlightLimit).
+func limitReached(ctx context.Context, err error) error {
+	switch cause := context.Cause(ctx); {
+	case errors.Is(cause, errReadLimit), errors.Is(err, errReadLimit):
+		seconds := int64(InventoryReadLimit / time.Second)
+		return apierr.New(apierr.CodeUnavailable, fmt.Sprintf("the read took longer than the %d seconds this server allows", seconds), nil)
+	case errors.Is(cause, errFlightLimit):
+		return apierr.New(apierr.CodeUnavailable, "the read took longer than this server allows", nil)
 	}
+	return err
+}
 
-	select {
-	case gate.waiting <- struct{}{}:
-		defer func() { <-gate.waiting }()
-	default:
+// admit takes a turn as enter does and gives the read the server's limit
+// from then on: the context it returns ends at InventoryReadLimit, with
+// errReadLimit as its cause, and so does what it returns to give the turn
+// back. A read admitted so has that one deadline.
+func (gate *scanGate) admit(ctx context.Context) (context.Context, func(), error) {
+	leave, err := gate.enter(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	limited, cancel := context.WithTimeoutCause(ctx, InventoryReadLimit, errReadLimit)
+	return limited, func() {
+		cancel()
+		leave()
+	}, nil
+}
+
+// scanGate admits the requests that read inventories, first come first
+// served: at most limit at once, and at most room more waiting in line.
+// A turn given back goes to the first in line.
+type scanGate struct {
+	limit, room int
+
+	mu    sync.Mutex
+	taken int
+	line  []*gateWaiter
+}
+
+// gateWaiter is a request in line: ready is closed once granted gives it a
+// turn.
+type gateWaiter struct {
+	ready   chan struct{}
+	granted bool
+}
+
+func newScanGate(turns, waiting int) *scanGate {
+	return &scanGate{limit: turns, room: waiting}
+}
+
+// enter takes a turn, and returns what gives it back. With none free, or
+// others in line, it waits at most scanWait, among at most room others;
+// past either bound it answers UNAVAILABLE. A request whose client has
+// gone (clientGone), when it asks or when its turn comes, answers CANCELED
+// and takes none.
+func (gate *scanGate) enter(ctx context.Context) (func(), error) {
+	gate.mu.Lock()
+	if clientGone(ctx) {
+		gate.mu.Unlock()
+		return nil, errGone
+	}
+	if gate.taken < gate.limit && len(gate.line) == 0 {
+		gate.taken++
+		gate.mu.Unlock()
+		return gate.leave, nil
+	}
+	if len(gate.line) >= gate.room {
+		gate.mu.Unlock()
 		return nil, errScansBusy
 	}
+	waiter := &gateWaiter{ready: make(chan struct{})}
+	gate.line = append(gate.line, waiter)
+	gate.mu.Unlock()
+
 	wait := time.NewTimer(scanWait)
 	defer wait.Stop()
+	var refusal error
 	select {
-	case gate.turns <- struct{}{}:
-		return leave, nil
+	case <-waiter.ready:
 	case <-wait.C:
-		return nil, errScansBusy
+		refusal = errScansBusy
 	case <-ctx.Done():
-		return nil, domainError(ctx.Err(), "")
+		refusal = errGone
 	}
+
+	gate.mu.Lock()
+	if !waiter.granted {
+		gate.line = slices.DeleteFunc(gate.line, func(other *gateWaiter) bool { return other == waiter })
+		gate.mu.Unlock()
+		return nil, refusal
+	}
+	gone := clientGone(ctx)
+	gate.mu.Unlock()
+	if gone {
+		gate.leave()
+		return nil, errGone
+	}
+	return gate.leave, nil
 }
 
-// readsInventories reports whether request is of an operation that reads
-// the inventories in use: a usage report, a file pattern summary, a page of
-// entries, and a query of paths, in either form, that asks for groups or a
-// summary from figures other than the record's alone, which add up the
-// inventories' figures (storage.Service: Summarize,
-// PathLayouts, ListEntries, ReadGroupInventories).
-func readsInventories(request any) bool {
+// leave gives a turn back, to the first in line if any waits.
+func (gate *scanGate) leave() {
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	if len(gate.line) == 0 {
+		gate.taken--
+		return
+	}
+	first := gate.line[0]
+	gate.line = gate.line[1:]
+	first.granted = true
+	close(first.ready)
+}
+
+var errGone = apierr.New(apierr.CodeCanceled, "the request was canceled", nil)
+
+// groupsReadInventories reports whether request is a query of paths, in
+// either form, that asks for groups or a summary from figures other than
+// the record's alone, which reads the inventory in use of each Filesystem
+// with a matching path (storage.Service.ReadGroupInventories).
+func groupsReadInventories(request any) bool {
 	switch request := request.(type) {
-	case apiv1.GetUsageRequestObject, apiv1.GetFilePatternsRequestObject, apiv1.ListEntriesRequestObject:
-		return true
 	case apiv1.QueryPathsRequestObject:
 		body := request.Body
 		return body != nil && body.Include != nil &&
@@ -233,6 +334,49 @@ func readsInventories(request any) bool {
 	return false
 }
 
+// readsInventories reports whether request is of an operation that may
+// read the inventories in use and takes its turn before its handler runs:
+// a usage report and a page of entries (storage.Service: Summarize,
+// ListEntries). A query of paths reads the record alone.
+func readsInventories(request any) bool {
+	switch request.(type) {
+	case apiv1.GetUsageRequestObject, apiv1.ListEntriesRequestObject:
+		return true
+	}
+	return false
+}
+
+// admitsInventoryReads reports whether request is of an operation that
+// takes its turn among the reads of inventories itself, only once it
+// reads the listing of one, its key index included: a patterns
+// summary (storage.Service.PathPatterns, PatternsRequest.Begin), whose
+// stored answer and refusal by the record's own count read none.
+func admitsInventoryReads(request any) bool {
+	_, ok := request.(apiv1.GetPathPatternsRequestObject)
+	return ok
+}
+
+// scanGateKey keys, in the context of a request admitsInventoryReads
+// reports, the gate of its read-only server.
+type scanGateKey struct{}
+
+// inventoryReadAdmission is how the operation of ctx's request takes its
+// turn among the reads of inventories of a read-only server, nil on a
+// server that bounds none.
+func inventoryReadAdmission(ctx context.Context) func(context.Context) (func(), error) {
+	if gate := inventoryReadGate(ctx); gate != nil {
+		return gate.enter
+	}
+	return nil
+}
+
+// inventoryReadGate is the gate of ctx's request where it takes its own
+// turns (scanGateKey), nil otherwise.
+func inventoryReadGate(ctx context.Context) *scanGate {
+	gate, _ := ctx.Value(scanGateKey{}).(*scanGate)
+	return gate
+}
+
 // readOnlyBounds refuses a read whose cost has no bound of its own: a
 // usage report deeper than readOnlyUsageDepth, or of the largest view,
 // which reads every folder under its path at every depth, and a status
@@ -244,7 +388,7 @@ func readOnlyBounds(request any) error {
 			return invalidParameter("depth", fmt.Sprintf("a read-only server answers a depth of at most %d", readOnlyUsageDepth))
 		}
 		if view := request.Params.View; view != nil && *view == apiv1.UsageViewLargest {
-			return invalidParameter("view", "a read-only server does not answer the largest view, which reads every folder under the path; ask by depth")
+			return invalidParameter("view", "a read-only server does not answer the largest view, which reads every folder under the path")
 		}
 	case apiv1.GetRecordRequestObject:
 		if tags := request.Params.Tag; tags != nil && len(*tags) > readOnlyStatusTags {
@@ -323,7 +467,7 @@ func readsLive(request any) bool {
 		source = request.Params.Source
 	case apiv1.GetUsageRequestObject:
 		source = request.Params.Source
-	case apiv1.GetFilePatternsRequestObject:
+	case apiv1.GetPathPatternsRequestObject:
 		source = request.Params.Source
 	}
 

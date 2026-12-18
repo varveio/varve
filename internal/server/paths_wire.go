@@ -31,15 +31,16 @@ func pathFromRecord(record storage.PathRecord, tags []storage.TagRecord) (apiv1.
 	maps.Copy(attributes, record.Attributes)
 
 	return apiv1.Path{
-		StorageID:     record.StorageID.String(),
-		Path:          record.Path,
-		RegisteredAt:  timestamp(record.RegisteredAt),
-		UpdatedAt:     timestamp(record.UpdatedAt),
-		Description:   record.Description,
-		Tags:          own,
-		EffectiveTags: effective,
-		Attributes:    attributes,
-		Observation:   observation,
+		StorageID:          record.StorageID.String(),
+		Path:               record.Path,
+		RegisteredAt:       timestamp(record.RegisteredAt),
+		UpdatedAt:          timestamp(record.UpdatedAt),
+		Description:        record.Description,
+		Tags:               own,
+		EffectiveTags:      effective,
+		Attributes:         attributes,
+		RegistrationMethod: string(record.RegistrationMethod),
+		Observation:        observation,
 	}, nil
 }
 

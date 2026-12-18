@@ -308,13 +308,13 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		}
 		t.Errorf("entries = %s, want data with 4096 allocated bytes", response.Body)
 	})
-	t.Run("layout", func(t *testing.T) {
-		response, err := record.client.GetFilePatternsWithResponse(ctx, id.String(), nil)
+	t.Run("pattern", func(t *testing.T) {
+		response, err := record.client.GetPathPatternsWithResponse(ctx, id.String(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if response.JSON200 == nil || response.JSON200.Coverage != apiv1.CoverageFull {
-			t.Errorf("layout = %s, want full coverage", response.Body)
+			t.Errorf("pattern = %s, want full coverage", response.Body)
 		}
 	})
 	t.Run("zero or unknown boundaries", func(t *testing.T) {

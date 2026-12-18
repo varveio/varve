@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type lsFlags struct {
 	maxDuration string
 	region      string
 	anonymous   bool
+	automatic   bool
 	fields      fieldFlags
 	paging      pageFlags
 }
@@ -49,6 +51,7 @@ func (a *app) newLs() *cobra.Command {
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "Set a time limit for the listing with --live or --anonymous")
 	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
+	command.Flags().BoolVar(&flags.automatic, "include-automatic", false, "Also mark REGISTERED the folders an inventory analysis registered automatically")
 	flags.fields.add(command)
 	flags.paging.add(command)
 
@@ -79,6 +82,7 @@ func (a *app) newLs() *cobra.Command {
 		// inventory can take long, and --max-duration and the operation
 		// bound a live read.
 		return a.run(command, refreshReadAccess(flags.refresh), 0, func(ctx context.Context, s *session) error {
+			s.markAutomatic = flags.automatic
 			at, err := s.resolveBucketRead(ctx, typed, flags.anonymous, flags.region)
 			if err != nil {
 				return err
@@ -88,17 +92,22 @@ func (a *app) newLs() *cobra.Command {
 					return err
 				}
 			}
-			err = s.listEntries(ctx, at, word, flags, projection)
-			if notInInventory(err) {
-				if folder, held, _ := s.heldFolder(ctx, at, true); held {
-					return s.listEntries(ctx, s.useFolder(folder), word+"/", flags, projection)
-				}
-			}
-			return err
+			return s.listEntries(ctx, at, word, flags, projection)
 		})
 	}
 
 	return command
+}
+
+// marked reports whether ls marks an entry with registration REGISTERED:
+// a manual registration, and with --include-automatic an automatic one,
+// which is otherwise hidden.
+func (s *session) marked(registration *apiv1.Path) bool {
+	if registration == nil {
+		return false
+	}
+	method := registration.RegistrationMethod
+	return s.markAutomatic || method == "" || method == string(storage.RegisteredManually)
 }
 
 // listEntries is ls: one level of what the storage holds, at the target
@@ -106,6 +115,9 @@ func (a *app) newLs() *cobra.Command {
 func (s *session) listEntries(ctx context.Context, at resolved, word string, flags lsFlags, projection lsProjection) error {
 	path := at.path
 	params := apiv1.ListEntriesParams{Path: &path, Limit: flags.paging.limitValue()}
+	if flags.automatic {
+		params.IncludeAutomatic = new(true)
+	}
 	if flags.live || flags.anonymous || s.noInventoryLive(ctx, at) {
 		source := apiv1.SourceLive
 		params.Source = &source
@@ -161,6 +173,8 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		if response.JSON200 == nil {
 			return nil, unexpected(response.Status())
 		}
+		at, word = s.answeredFor(at, word, response.JSON200.Path)
+		path, params.Path = at.path, &at.path
 		if err := s.checkRefreshedInventory(at, response.JSON200.Listing.InventoryID, word); err != nil {
 			return nil, err
 		}
@@ -179,6 +193,10 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 		s.noteCredentialedUse(at.storage)
 	}
 	if err != nil {
+		at, word = s.refusedFor(at, word, err)
+		if refused := s.sortRefusal(ctx, at, word, err); refused != nil {
+			return refused
+		}
 		return s.explainNotInInventory(ctx, at, s.liveReadRefusal(at, word, err), word)
 	}
 
@@ -186,7 +204,11 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	truncated := listing.Coverage == apiv1.CoverageTruncated
 	columns = projectLsColumns(append(s.entryColumns(list, truncated && listing.UnreadEntriesOnly == nil), typeColumn), projection)
 	if flags.paging.all {
-		if result.body, err = withEntryMembers(result.body, listing, warnings); err != nil {
+		var total *int64
+		if last := entryPages[len(entryPages)-1]; len(entryPages) > 1 && last.Total == nil && listing.Source == apiv1.SourceInventory {
+			total = new(int64(len(result.items)))
+		}
+		if result.body, err = withEntryMembers(result.body, listing, warnings, total); err != nil {
 			return err
 		}
 	}
@@ -246,6 +268,10 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 			s.app.warn(s.command, "Folder totals are missing because this read reached its limit on files with several names.")
 			continue
 		}
+		if warning.Code == apiv1.EntryWarningCodeNotSummed {
+			s.notePrefixesNotSummed(at, warning.Count, result.items)
+			continue
+		}
 		s.app.warn(s.command, fmt.Sprintf("%s: %s", warning.Code, FormatCount(warning.Count)))
 	}
 	if listing.UnreadEntriesOnly != nil {
@@ -261,6 +287,83 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	s.inventoryAgeNote(ctx, at, word, now.Sub(listing.ObservedAt.Time))()
 	scope := apiv1.PathFilter{UnderPath: &path}
 	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.ObservedAt.Time)
+}
+
+// sortRefusal is SORT_READ_LIMIT for people, in text output: the target
+// has too many entries to sort, or holds too many files to sum its entries,
+// the listing by name, and for a level too large to size by an order du
+// has, what gives its folders in that order (sortedFoldersStep); nil for
+// any other failure.
+func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err error) error {
+	var failure *apierr.Error
+	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodeSortReadLimit {
+		return nil
+	}
+
+	details := failureDetails(failure.Details())
+	files, entries := details.count("limit_files"), details.count("limit_entries")
+	shown, kept := redacted(word)
+	text := failureText{sentence: shown + " is too large to sort by anything but name"}
+	switch reason := details.text("reason"); {
+	case reason == "files":
+		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sum its entries for a sort", shown, FormatCount(files))
+	case reason == "entries" || files == 0 && entries > 0:
+		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, FormatCount(entries))
+	case files > 0:
+		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sort by anything but name", shown, FormatCount(files))
+	}
+	if kept == len(word) {
+		dash := ""
+		if strings.HasPrefix(word, "-") {
+			dash = " --"
+		}
+		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
+		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "files" && (field == "size" || field == "file_size" || field == "files") {
+			text.steps = append(text.steps, s.sortedFoldersSteps(ctx, at, word, dash, field)...)
+		}
+	}
+	return explained(failure, text)
+}
+
+// sortedFoldersSteps are the steps that give the folders of a level too
+// large to size for a sort, in the order field names: du's, where
+// getUsage answers it with the level's folders, as the level's stored
+// totals do; where the server writes, an inventory analysis where they are
+// not counted, and where the level is not registered the steps that size
+// it, as the refusal of its usage gives them; none otherwise.
+func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, dash, field string) []step {
+	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
+	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
+		return []step{{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}}
+	}
+	_, uncounted := usageLimit(err, "not_analyzed")
+	_, unregistered := usageLimit(err, "not_registered")
+	if !uncounted && !unregistered || s.serverReadOnly(ctx) {
+		return nil
+	}
+	count := commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
+	if uncounted {
+		return []step{{"to store its totals", count}}
+	}
+	// An analysis registers every folder this large, but not from a
+	// truncated inventory: registering the level gives it stored totals there.
+	return []step{{"to store its totals", count}, {"if it still has none", commandLine(programName+" register", at.at(at.path))}}
+}
+
+// notePrefixesNotSummed says how many key prefixes of the listing have no totals,
+// as summing them would read too much, and how to sum the first.
+func (s *session) notePrefixesNotSummed(at resolved, count int64, items []apiv1.Entry) {
+	sentence := FormatCount(count) + " key prefixes here are not summed: too large to sum for a listing"
+	if count == 1 {
+		sentence = "1 key prefix here is not summed: too large to sum for a listing"
+	}
+	for _, entry := range items {
+		if entry.Subtree == nil && entry.Path != nil && (entry.Kind == apiv1.EntryKindPrefix || entry.Kind == apiv1.EntryKindObjectAndPrefix) {
+			s.app.note(s.command, sentence, step{"to sum one", commandLine(programName+" du", at.at(*entry.Path))})
+			return
+		}
+	}
+	s.app.note(s.command, sentence)
 }
 
 // explainNotInInventory uses the inventory's diagnosis for text output
@@ -369,8 +472,10 @@ func joinEntryPages(entryPages []apiv1.EntryPage) (apiv1.EntryListing, []apiv1.E
 }
 
 // withEntryMembers applies the joined coverage and warnings to the wire
-// body, preserving listing members the client does not model.
-func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.EntryWarning) ([]byte, error) {
+// body, preserving listing members the client does not model, and total
+// when it is not nil: the entries of every page of an inventory's level,
+// which a page read in name order alone does not give.
+func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.EntryWarning, total *int64) ([]byte, error) {
 	if warnings == nil {
 		warnings = []apiv1.EntryWarning{}
 	}
@@ -379,6 +484,9 @@ func withEntryMembers(body []byte, listing apiv1.EntryListing, warnings []apiv1.
 		return nil, err
 	}
 	replaced := map[string]json.RawMessage{"warnings": joined}
+	if total != nil {
+		replaced["total"] = json.RawMessage(strconv.FormatInt(*total, 10))
+	}
 
 	if listing.Coverage == apiv1.CoverageTruncated {
 		var last struct {
@@ -496,13 +604,13 @@ func (s *session) entryColumns(list listFigures, lowerBounds bool) []column[apiv
 			header:   "REGISTERED",
 			tsvNames: []string{"registered_at"},
 			text: func(e apiv1.Entry) string {
-				if e.Registration == nil {
+				if !s.marked(e.Registration) {
 					return ""
 				}
 				return age(now, e.Registration.RegisteredAt)
 			},
 			tsv: func(e apiv1.Entry) []string {
-				if e.Registration == nil {
+				if !s.marked(e.Registration) {
 					return []string{tsvNull}
 				}
 				return []string{wireTime(e.Registration.RegisteredAt)}

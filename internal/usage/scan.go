@@ -88,6 +88,10 @@ func scanOnce(ctx context.Context, objects Scanner, plan *scanPlan) (*tally, err
 // copy what they keep.
 func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
 	issues, _ := batch.(interface{ folderIssue(int) FolderIssue })
+	if counts.markers != nil {
+		counts.markers.start()
+		defer counts.markers.end()
+	}
 	for index := range batch.Len() {
 		key := batch.Key(index)
 		if bytes.IndexByte(key, 0) >= 0 {
@@ -112,6 +116,9 @@ func countBatch(batch Batch, counts *tally, linked *linkedNames) error {
 		}
 
 		counts.add(item)
+	}
+	if counts.children.over || counts.next.over || counts.deeper.over {
+		return ErrFolderLimit
 	}
 
 	return nil
@@ -170,6 +177,28 @@ func (counts *Tally) AddEntries(entries []listing.Entry, bounds *Bounds) error {
 		}
 	}
 	return countBatch(batch, counts.counts, &counts.linked)
+}
+
+// Merge adds to counts the objects other counted, other having counted
+// objects of the same Bucket listing that counts did not, as the lanes of
+// one read do; other is not to be used after. It refuses sums past the
+// largest figure with ErrSizeOverflow, changing nothing. A Filesystem's
+// tallies do not merge: the names of a file with several that they hold
+// back for Result are not added up.
+func (counts *Tally) Merge(other *Tally) error {
+	if len(counts.linked.items) > 0 || len(other.linked.items) > 0 {
+		return errors.New("usage: a Filesystem's tallies do not merge")
+	}
+	bytes, allocated := counts.bytes, counts.allocated
+	if err := counts.add(&bytes, other.bytes); err != nil {
+		return err
+	}
+	if err := counts.add(&allocated, other.allocated); err != nil {
+		return err
+	}
+	counts.bytes, counts.allocated = bytes, allocated
+	counts.counts.merge(other.counts)
+	return nil
 }
 
 // add adds size, where it is known, to sum, or refuses it with

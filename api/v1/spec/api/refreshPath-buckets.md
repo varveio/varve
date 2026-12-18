@@ -14,7 +14,7 @@ An empty path or one ending in `/` is a key prefix. The read lists every key tha
 | Non-root prefix, the only matching key is the prefix itself | `object` |
 | Non-root prefix, no key begins with it | `absent` |
 
-Any other path names one key, whatever longer keys begin with it.
+Any other path names one key, whatever longer keys begin with it: `refreshPath` takes its path exactly as given ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)).
 It is an `object` when an object has exactly that key, otherwise `absent`.
 
 ## Choose credentials for a live read
@@ -65,8 +65,7 @@ If the server knows the protocol, it reads the Bucket from inventory like any ot
 
 A Bucket whose protocol this server does not know cannot be read from inventory either.
 For such a Bucket, [`importInventory`](importInventory.md) returns `STORAGE_NOT_LISTABLE`.
-A [`queryPaths`](../../openapi/paths/paths-query.yaml) with `group_by` returns the same code when it matches a path of such a Bucket while the Bucket has an inventory in use.
-That query answers for no other path.
+A [`queryPaths`](../../openapi/paths/paths-query.yaml) reads no inventory, and answers for such a Bucket's paths from the record ([`PathGroup`](schemas/PathGroup.md)).
 A refresh from such a Bucket's inventory in use returns `INVENTORY_NOT_USABLE` with the reason `unreadable`.
 From that inventory, [`getUsage`](getUsage.md) returns `INVALID_REQUEST`.
 A [`listEntries`](listEntries.md) from that inventory returns the same error.

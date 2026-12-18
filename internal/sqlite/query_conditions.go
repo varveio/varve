@@ -97,6 +97,19 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 	if len(filter.Observed) > 0 {
 		appendObservedCondition(statement, filter.Observed)
 	}
+	if filter.Automatic != nil {
+		statement.WriteString(" AND (registration_method <> 'manual') = ?")
+		*arguments = append(*arguments, *filter.Automatic)
+	}
+	if len(filter.RegistrationMethods) > 0 {
+		statement.WriteString(" AND registration_method IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(filter.RegistrationMethods)), ", ") + ")")
+		for _, method := range filter.RegistrationMethods {
+			*arguments = append(*arguments, string(method))
+		}
+	}
+	if filter.LeaveOutAutomatic {
+		statement.WriteString(" AND registration_method = 'manual'")
+	}
 
 	for _, term := range filter.Terms {
 		appendTermCondition(statement, arguments, resource.StoragePK, escapedLikePattern(term))

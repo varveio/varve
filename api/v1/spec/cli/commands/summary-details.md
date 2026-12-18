@@ -1,6 +1,6 @@
 # Summary steps and field details
 
-The summary report can print a command for a folder and show the fields of a layout.
+The summary report can print a command for a folder and show the fields of a pattern.
 
 ## Build the command for a folder
 
@@ -11,7 +11,7 @@ Then append the folder's name and a `/`.
 
 | TARGET in the folder command | Separator before the folder's name | Example |
 |---|---|---|
-| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve summary s3://example-layouts/raw/` for `s3://example-layouts` |
+| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve summary s3://example-patterns/raw/` for `s3://example-patterns` |
 | Filesystem folder where TARGET does not end in `/`, except the bare slug root below | Put a slash there. | `varve summary work:runs/raw/` for `work:runs` |
 | Root of a Filesystem typed as its slug, with nothing after the colon | Add no separator. | `varve summary work:raw/` for `work:` |
 
@@ -25,9 +25,9 @@ Use the same connection flags and print the word as a step prints a word it was 
 The line `Next:` is never cut, so that what it prints can be pasted.
 Where it is wider than the terminal it is left out, and `--all`, which cuts no line, prints it.
 
-## Show fields under a layout
+## Show fields under a pattern
 
-With `--fields` alone, print field lines under each layout for each row of its group.
+With `--fields` alone, print field lines under each pattern for each row of its group.
 Give one line for each field of that row that prints in braces, in their order, and none for a field that has a `same_as_field`.
 The flag adds these lines and changes no other. Folders have none.
 
@@ -41,27 +41,29 @@ Print `number` for `counter`.
 Print `name` for `var` and `categorical`.
 Otherwise print its `type` with a space for each `_`.
 
-A field with no profile has `no profile` in place of all that follows its kind.
-For a field with a profile, print `D values` after the kind, D being its `distinct`.
+A field with no details has `no details` in place of all that follows its kind.
+For a field with details, print `D values` after the kind, D being its `distinct`.
 Print `1 value` for one, or `more than D values` where `distinct_more_than` is D.
 
-When the profiled field's `min` and `max` are not null, append the range for its `range_status`.
+When the field's `min` and `max` are not null, append `, MIN..MAX` and what its `range_status` says of the whole numbers between them that no file has.
 
 | Status when both ends are present | Text after the count |
 |---|---|
-| `complete` | `, every one of MIN..MAX` |
-| `incomplete` | `, MIN..MAX, not every one` |
+| `complete` | `, MIN..MAX, none missing` |
+| `incomplete` with a `missing_count` of N | `, MIN..MAX, N missing` |
+| `incomplete` with no `missing_count` | `, MIN..MAX, some missing` |
+| `unchecked` | `, MIN..MAX, not checked for gaps` |
 | Otherwise | `, MIN..MAX` |
 
-Last, print ` · N files each` when the profiled field's `top_values` have one count N and D values of N files are every file of the row.
+Last, print ` · N files each` when the field's `top_values` have one count N and D values of N files are every file of the row.
 Use `1 file each` for one in that form.
 When the counts do not meet that condition, print ` · commonest ` and its `top_values` in their order.
 Print each as `VALUE (N files)`, joined by `, `.
 
-For example, a field line reads `                {01..12}          number  12 values, every one of 01..12 · 2,016 files each`.
+For example, a field line reads `                {01..12}          number  12 values, 01..12, none missing · 2,016 files each`.
 A line wider than the terminal leaves out its commonest values from the last, and is then fitted as any line is.
 
-## Show every field under a layout
+## Show every field under a pattern
 
 With `--all --fields`, each row shows every field, including a literal field or a field linked to another.
 Under each row, or each ending of its suffix group, the line is `Field N · TYPE · D distinct · range MIN..MAX (STATUS) · top values VALUES`.

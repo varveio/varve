@@ -38,6 +38,11 @@ func (result *pathFilter) readQuery(wire apiv1.PathFilter, now time.Time) error 
 	}
 	result.filter.TagsMissing = query.Missing
 	result.filter.Observed = query.Refresh
+	result.filter.Automatic = query.Automatic
+	result.filter.RegistrationMethods = query.RegistrationMethods
+	if query.ReadsAutomatic {
+		result.filter.LeaveOutAutomatic = false
+	}
 	result.filter.ShownBytes = query.Size
 	result.filter.SizeBytes = query.FileSize
 	result.filter.AllocatedBytes = query.OnDisk

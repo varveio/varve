@@ -56,12 +56,12 @@ func (s *session) publicUsage(ctx context.Context, at resolved, p apiv1.GetUsage
 	return &apiv1.GetUsageResponse{JSON200: &body.PathUsage, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
 }
 
-func (s *session) readLayouts(ctx context.Context, at resolved, p apiv1.GetFilePatternsParams) (*apiv1.GetFilePatternsResponse, error) {
+func (s *session) readPatterns(ctx context.Context, at resolved, p apiv1.GetPathPatternsParams) (*apiv1.GetPathPatternsResponse, error) {
 	target := at.public
 	if target == nil {
-		return s.client.GetFilePatternsWithResponse(ctx, at.storage.ID, &p)
+		return s.client.GetPathPatternsWithResponse(ctx, at.storage.ID, &p)
 	}
-	response, err := s.client.GetPublicBucketLayoutsWithResponse(ctx, &apiv1.GetPublicBucketLayoutsParams{URI: target.uri, S3Region: target.region, MaxDurationSeconds: p.MaxDurationSeconds})
+	response, err := s.client.GetPublicBucketPathPatternsWithResponse(ctx, &apiv1.GetPublicBucketPathPatternsParams{URI: target.uri, S3Region: target.region, MaxDurationSeconds: p.MaxDurationSeconds})
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (s *session) readLayouts(ctx context.Context, at resolved, p apiv1.GetFileP
 		return nil, unexpected(response.Status())
 	}
 	target.region, target.recordedID = body.S3Region, body.StorageID
-	return &apiv1.GetFilePatternsResponse{JSON200: &body.FilePatternSummary, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
+	return &apiv1.GetPathPatternsResponse{JSON200: &body.PathPatterns, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
 }
 
 func (s *session) readEntries(ctx context.Context, at resolved, p apiv1.ListEntriesParams) (*apiv1.ListEntriesResponse, error) {

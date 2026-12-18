@@ -97,7 +97,7 @@ When both printed figures leave something out, print `note: N rows have files wi
 A value of `find --group-by` can have an ALLOCATED figure to which a path in a Bucket adds nothing.
 It has that figure when its `allocation_unknown_count` is above its `size_unknown_count`; count it then among the rows for ALLOCATED.
 The note then has `entries or paths` for `entries`.
-A path counted in `unobserved_count` adds no row to the count: the note `find` has for it says so already.
+A path counted in `unobserved_count`, `without_stored_totals_count` or `totals_in_ancestor_count` adds no row to the count: the note `find` has for it says so already.
 No other path is left out of the count so.
 A never-refreshed path that adds what the inventory in use lists for it (`partition`) is not in `unobserved_count`.
 It has no such note and counts as any other path does.
@@ -122,11 +122,12 @@ If a figure has its own reading, print it from that reading.
 
 ## Use the inventory's figures
 
-The totals of `find --group-by` are the inventory's where a storage has one in use ([`PathGroup`](../../openapi/components/schemas/PathGroup.yaml), the `partition` rule), and never the paths' own observations: a path that was never refreshed adds there what the inventory lists for it, so a value all of whose paths were never refreshed has the inventory's figures, a real zero where the inventory lists nothing for them.
+The totals of `find --group-by` are the inventory's where a storage has one in use ([`PathGroup`](../../openapi/components/schemas/PathGroup.yaml), the `partition` rule), and never the paths' own observations: a path that was never refreshed adds there what the inventory lists for it, so a value all of whose paths were never refreshed has the inventory's figures, a real zero where the inventory lists nothing for paths registered before its listing ended.
+A path registered, or relinked, after that end, of which the inventory lists nothing, has no figure there: nothing says what it holds.
 
 The `Cost:` line of `show` comes from the inventory ([the Cost line](commands/show.md#the-cost-line)).
 A path that was never refreshed has it under its `Path measured:`.
-Consider a never-refreshed registered prefix that ends in `/` in an Amazon S3 Bucket with no endpoint of its own (`settings.endpoint_url` is null) and a price line.
+Consider a never-refreshed registered prefix that ends in `/` in an Amazon S3 Bucket with no endpoint of its own (`settings.endpoint_url` is null) and a price line, registered before the inventory's listing ended.
 If the inventory in use has `full` coverage and lists nothing under that prefix, the two lines are
 `Path measured:  never` and
 `Cost:           $0 a month, storage only. Inventory as of 2026-11-24 03:10 UTC`, with the lines under it.

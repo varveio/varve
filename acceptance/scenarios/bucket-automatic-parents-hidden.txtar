@@ -1,0 +1,31 @@
+# An inventory analysis registers the folders above a manual registration
+# automatically. A query that leaves automatic registrations out takes
+# them as folders that are not registered: a parent above a registered
+# path that holds nothing is not a path that was never refreshed, and no
+# count of the answer counts it.
+#
+# The bucket is example-lake, served by provider.py from bucket.json, which
+# lake.py writes: the base of 1,058 objects, none under none/.
+
+cp $SCENARIO_HELPERS/refresh-buckets-lake.py lake.py
+cp $SCENARIO_HELPERS/s3-bucket.py provider.py
+
+env TZ=UTC
+exec python3 lake.py base
+freeport S3
+exec python3 provider.py $S3 bucket.json &
+waitfor tcp 127.0.0.1:$S3
+
+varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve register lake:none/deep/empty/ --tag owner=nina
+varve inventory create lake
+varve inventory analyze lake
+
+varve find lake: --group-by owner
+! stderr 'never refreshed'
+! stderr 'figures'
+stdout '^owner +nina +1 +0 +0 B '
+varve find lake: --group-by owner -o json
+cp stdout groups.json
+exec jq -e '[.groups.owner.values[]] | all(.path_count >= ([.unobserved_count, .without_stored_totals_count, .totals_in_ancestor_count, .truncated_count, .size_unknown_count, .cost_unknown_count, .allocation_unknown_count] | max))' groups.json
+exec jq -e '.omitted_automatic_count == 2 and ([.groups.owner.values[].unobserved_count] | add) == 0' groups.json

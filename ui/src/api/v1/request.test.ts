@@ -13,6 +13,7 @@ const pathRoot = {
   tags: { site: "lab-2" },
   effective_tags: { site: { value: "lab-2", inherited: false, inherited_from: null } },
   attributes: {},
+  registration_method: "manual",
   registered_at: "2026-11-25T16:48:41.192735911Z",
   updated_at: "2026-11-25T16:48:41.192735911Z",
   observation: null,
@@ -49,7 +50,7 @@ it("keeps the server's error body, its code and its details", async () => {
   expect(failure.body).toEqual(body);
   expect(failure.status).toBe(404);
   expect(failure.message).toBe(body.message);
-  expect(fetcher.mock.calls[0][0]).toBe("/api/v1/storage/work/path?path=atlas%2Fruns%2F43");
+  expect(fetcher.mock.calls[0][0]).toBe("/api/v1/storage/work/path?path=atlas%2Fruns%2F43&include_automatic=true");
 });
 
 it("reports an operation not built yet with its own code", async () => {

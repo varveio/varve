@@ -21,12 +21,12 @@ it("retries transient failures but not a 4xx answer", () => {
 
 it("reads the record again when the server refuses a request as read-only, and not on another refusal", async () => {
   queryClient.setQueryData(machineKeys.record, record);
-  fakeAPI({ "/api/v1/storage": new Failure(403, "FORBIDDEN"), "/api/v1/inventories": new Failure(403, "READ_ONLY") });
+  fakeAPI({ "/api/v1/storage/archive/paths": new Failure(403, "FORBIDDEN"), "/api/v1/storage/archive/inventories": new Failure(403, "READ_ONLY") });
 
-  await expect(post(route`/storage`, {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(post(route`/storage/${"archive"}/paths`, { path: "a/" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(queryClient.getQueryState(machineKeys.record)?.isInvalidated).toBe(false);
 
-  await expect(post(route`/inventories`, {})).rejects.toMatchObject({ code: "READ_ONLY" });
+  await expect(post(route`/storage/${"archive"}/inventories`, {})).rejects.toMatchObject({ code: "READ_ONLY" });
   expect(queryClient.getQueryState(machineKeys.record)?.isInvalidated).toBe(true);
 });
 

@@ -7,7 +7,11 @@ required: [path, inventory_id, observed_at, folder_markers]
 properties:
   path:
     type: string
-    description: The folder or key prefix summarized; empty for the root.
+    description: >-
+      The folder or key prefix summarized, or the object; empty for the
+      root. A Bucket path given without its final slash and read as its
+      key prefix is that prefix (*A Bucket path without its final slash*
+      in spec/api/wire-rules.md).
   issue:
     oneOf:
       - $ref: 'EntryIssue.yaml'

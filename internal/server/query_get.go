@@ -13,7 +13,7 @@ import (
 // Keep the route and its allowed query together.
 func init() {
 	queryParameters["GET /api/v1/paths"] = []string{
-		"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "query",
+		"storage_ids", "under_path", "strictly_under", "machine", "machine_path", "include_varve", "include_automatic", "query",
 		"include", "sort", "item_attributes", "direction", "limit", "cursor",
 		"group_by", "group_sort", "group_limit", "group_unfiltered_keys", "group_attributes", "group_figures", "group_columns",
 	}

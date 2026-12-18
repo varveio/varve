@@ -54,7 +54,7 @@ func entryPageFromDomain(page storage.EntryPage, priced bool) (apiv1.EntryPage, 
 		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeUnknownLengths, Count: count})
 	}
 
-	var multiNameLimit int64
+	var multiNameLimit, notSized int64
 	for _, item := range page.Items {
 		entry, err := entryFromDomain(item, priced)
 		if err != nil {
@@ -64,9 +64,15 @@ func entryPageFromDomain(page storage.EntryPage, priced bool) (apiv1.EntryPage, 
 		if item.SubtreeMultiNameLimit && entry.Subtree == nil {
 			multiNameLimit++
 		}
+		if item.NotSized && entry.Subtree == nil {
+			notSized++
+		}
 	}
 	if multiNameLimit > 0 {
 		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeMultiNameLimit, Count: multiNameLimit})
+	}
+	if notSized > 0 {
+		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeNotSummed, Count: notSized})
 	}
 
 	return body, nil

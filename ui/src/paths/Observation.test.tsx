@@ -143,6 +143,7 @@ it("says in its details what show says of a stored observation whose only shortf
     tags: {},
     effective_tags: {},
     attributes: {},
+    registration_method: "manual",
     observation: {
       observed_at: "2026-11-25T16:48:43.007311250Z",
       source: "inventory",

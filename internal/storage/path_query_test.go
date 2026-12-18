@@ -4,11 +4,16 @@
 package storage
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/big"
+	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/observation"
@@ -368,5 +373,184 @@ func TestGroupSumsTheKnownValues(t *testing.T) {
 		value.UnsizedFiles, value.UnmeasuredEntries, value.SizeUnknownCount, value.AllocationUnknownCount)
 	if want := "4 files 16 bytes 8192 allocated, 1 unsized 1 unmeasured, 1 size unknown 2 allocation unknown"; got != want {
 		t.Fatalf("keep = %s\nwant %s", got, want)
+	}
+}
+
+// A path of a Bucket with no figures of its own counts in exactly one of
+// unobserved_count, without_stored_totals_count and totals_in_ancestor_count, and in
+// totals_in_ancestor_count only where the path above that holds its files adds
+// them in the answer: where one more file of that path changes the
+// answer's files. Generated paths have own totals, own totals measured
+// after the inventory, none listed since a registration after it, or none
+// of their own, under a holder in any of those states.
+func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{3}}}
+	listed := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	paths := []string{"", "a/", "a/b/", "a/b/c/", "a/d/", "e/", "e/f/", "e/f/g/"}
+	values := []*string{text("x"), text("y"), nil}
+	const (
+		counted = iota
+		measuredAfter
+		unlisted
+		uncounted
+	)
+	tally := map[string]int{}
+	for seed := range uint64(400) {
+		random := rand.New(rand.NewPCG(seed, 23))
+		var members []GroupMember
+		states := map[string]int{}
+		for _, path := range paths {
+			if random.IntN(4) == 0 {
+				continue
+			}
+			state := random.IntN(4)
+			member := GroupMember{StorageID: bucket, Path: path, RegisteredAt: listed.Add(-time.Hour), Values: []*string{values[random.IntN(len(values))]}, Unlisted: random.IntN(5) == 0}
+			own := &GroupOwn{SummaryMeasure: SummaryMeasure{Files: 1 + random.Int64N(3), SizeBytes: 10}, Observed: &listed, Listed: true, cost: &objprice.Estimate{MonthlyUSD: new(big.Rat)}}
+			switch state {
+			case measuredAfter:
+				member.Observation = folder(own.Files, own.SizeBytes, nil)
+				member.Observation.ObservedAt = listed.Add(time.Minute)
+			case unlisted:
+				member.RegisteredAt = listed.Add(time.Minute)
+				own.Files, own.SizeBytes, own.Listed = 0, 0, false
+			case uncounted:
+				own = &GroupOwn{Uncounted: true}
+				for _, above := range PathAndAbove(bucket, path)[1:] {
+					if aboveState, ok := states[above]; ok && aboveState != uncounted {
+						own.Holder = text(above)
+						break
+					}
+				}
+			}
+			member.Own = own
+			states[path] = state
+			members = append(members, member)
+		}
+
+		summary, err := SummarizePaths(members, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grouped, err := GroupPaths(members, 0, GroupSortPathCount, len(values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := func(members []GroupMember) int64 {
+			group, err := SummarizePaths(members, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if group.Values[0].FileCount == nil {
+				return -1
+			}
+			return *group.Values[0].FileCount
+		}
+		baseline := files(members)
+
+		var wantAbove, wantUncounted, wantMeasured, wantUnobserved int64
+		for _, member := range members {
+			switch states[member.Path] {
+			case measuredAfter:
+				wantMeasured++
+			case unlisted:
+				wantUnobserved++
+			case uncounted:
+				adds := false
+				if member.Own.Holder != nil {
+					bumped := slices.Clone(members)
+					for other, holder := range bumped {
+						if holder.Path == *member.Own.Holder {
+							own := *holder.Own
+							own.Files++
+							bumped[other].Own = &own
+						}
+					}
+					adds = files(bumped) != baseline
+				}
+				if adds {
+					wantAbove++
+					tally["counted above"]++
+				} else {
+					wantUncounted++
+					tally["uncounted"]++
+					if member.Own.Holder != nil {
+						tally["uncounted under a holder that adds nothing"]++
+					}
+				}
+			}
+		}
+
+		for name, group := range map[string]PathGroup{"summary": summary, "grouped": grouped} {
+			var got PathCounts
+			var unknown int64
+			for _, value := range group.Values {
+				got.UnobservedCount += value.UnobservedCount
+				got.WithoutStoredTotalsCount += value.WithoutStoredTotalsCount
+				got.TotalsInAncestorCount += value.TotalsInAncestorCount
+				got.TruncatedCount += value.TruncatedCount
+				unknown += value.SizeUnknownCount
+			}
+			if got.TotalsInAncestorCount != wantAbove || got.WithoutStoredTotalsCount != wantUncounted || got.UnobservedCount != wantUnobserved || got.TruncatedCount != wantMeasured || unknown != wantAbove+wantUncounted+wantUnobserved+wantMeasured {
+				t.Fatalf("seed %d, %s: %d counted above, %d uncounted, %d unobserved, %d truncated, %d of unknown size; want %d, %d, %d, %d and their sum\nmembers %v", seed, name,
+					got.TotalsInAncestorCount, got.WithoutStoredTotalsCount, got.UnobservedCount, got.TruncatedCount, unknown, wantAbove, wantUncounted, wantUnobserved, wantMeasured, states)
+			}
+		}
+	}
+	t.Logf("paths with no figures of their own: %v", tally)
+}
+
+// groupReader reads a Filesystem's grouped figures as read says.
+type groupReader struct {
+	read func(context.Context) error
+}
+
+func (groupReader) ListBucketChildren(context.Context, BucketRecord, BucketChildrenRequest) (BucketChildrenResult, error) {
+	return BucketChildrenResult{}, errors.New("no Bucket")
+}
+
+func (reader groupReader) ReadGroupOwn(ctx context.Context, _ extid.StorageID, _ GroupInventory) (map[string]*GroupOwn, error) {
+	return nil, reader.read(ctx)
+}
+
+// TestReadGroupInventoriesRefusals reads the inventory in use of a
+// Filesystem for a grouped query: a read that the admitted context ends,
+// at a server's limit of a read, answers that context's cause; a listing
+// too large for the memory a read keeps is INVENTORY_NOT_USABLE with the
+// reason index_too_large; any other failure to read it, with unreadable.
+func TestReadGroupInventoriesRefusals(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	inventory := extid.Payload{}
+	result := func() PathQueryResult {
+		return PathQueryResult{InventoryInUse: map[extid.StorageID]GroupInventory{
+			id: {Handle: InventoryHandleRecord{InventoryID: &inventory, Location: "listing"}},
+		}}
+	}
+	errLimit := errors.New("the server's limit")
+	limited := func(ctx context.Context) (context.Context, func(), error) {
+		admitted, cancel := context.WithTimeoutCause(ctx, time.Millisecond, errLimit)
+		return admitted, cancel, nil
+	}
+
+	stalled := &Service{bucketSource: groupReader{read: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}}
+	if err := stalled.ReadGroupInventories(t.Context(), result(), limited); !errors.Is(err, errLimit) {
+		t.Errorf("a read ended at the limit = %v, want the limit's cause", err)
+	}
+
+	for _, tc := range []struct {
+		err    error
+		reason string
+	}{
+		{fmt.Errorf("%w: too large", ErrIndexLimit), string(UseRefusedIndexLimit)},
+		{errors.New("a part is gone"), "unreadable"},
+	} {
+		failing := &Service{bucketSource: groupReader{read: func(context.Context) error { return tc.err }}}
+		err := failing.ReadGroupInventories(t.Context(), result(), nil)
+		var refusal *apierr.Error
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != tc.reason {
+			t.Errorf("a read failing with %v = %v, want INVENTORY_NOT_USABLE with the reason %s", tc.err, err, tc.reason)
+		}
 	}
 }

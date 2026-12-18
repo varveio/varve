@@ -39,7 +39,7 @@ func (store *Store) GetPathRefreshGeneration(ctx context.Context, id extid.Stora
 // refreshTargetTimes is a registered path's row with the clocks and the
 // observation's coverage it holds.
 func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.RegisteredPathState, error) {
-	state := storage.RegisteredPathState{Path: row.Path}
+	state := storage.RegisteredPathState{Path: row.Path, Automatic: storage.RegistrationMethod(row.RegistrationMethod).Automatic()}
 	var err error
 	if state.ObservedAt, err = parseStoredTime(row.ObservedAt); err != nil {
 		return storage.RegisteredPathState{}, fmt.Errorf("parse observation time: %w", err)

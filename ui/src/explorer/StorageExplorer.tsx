@@ -5,12 +5,12 @@ import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { LoadingRegion, Notice } from "../components/ui/region";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
-import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import { type InfiniteData, type UseInfiniteQueryResult, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import type { BucketProvider, Filesystem } from "../storage/machines";
 import { inventoryKeys, inventoryQuery } from "../api/v1/inventories";
-import { type PathUsage, usageQuery } from "../api/v1/usage";
+import { type PathUsage, subtreeQuery, usageQuery } from "../api/v1/usage";
 import { pageQuery } from "../overview/analysis";
 import { Skeleton } from "../components/ui/skeleton";
 import { registerPath, listedAnew, refreshPath, registrationOf } from "../api/v1/paths";
@@ -48,7 +48,7 @@ import { Hint } from "../components/ui/hint";
 import { type Boundary, BoundaryNote, FolderRow, listColumnChoices, otherDiskNote, type VolumeFacts, ROW_CONTROLS, PathListHeader, PathListRow, pathListStyle, promotedTags, rowColumns, ariaSort, SortHeading, useCompactList, useRowInspector } from "../components/PathList";
 import { sortRows } from "../record/model";
 import { parseSort, PATH_SORT, sameSort, sortOn, sortParam, type Sort } from "../record/sort";
-import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredLayerQuery } from "./legacyRows";
+import { type Child, type ContentsOrder, type ContentsPage, contentsPagesQuery, pathRecordQuery, type PathRow, REGISTERED_LAYER_LIMIT, registeredAutomatically, registeredLayerQuery } from "./legacyRows";
 
 /**
  * StorageResource is one configured storage. A Filesystem's slug is null when it has none, and
@@ -255,6 +255,9 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
 }
 
 /** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
+/** AUTOMATIC_MARK names the mark of a folder an inventory analysis registered to keep its totals, which is not a registration a person made. */
+const AUTOMATIC_MARK = "Registered automatically, to keep its totals";
+
 const LISTED = "From the listing";
 
 function contentsSize(child: Child, lowerBounds: boolean): ContentsFact | null {
@@ -298,10 +301,14 @@ function ContentsValue({ fact, size = false, suffix = "" }: { fact: ContentsFact
 }
 
 /** ListingRefused explains a file or object identified by the listing or the last refresh. */
-function ListingRefused({ error, kind, relativePath, storageID }: { error: Error; kind: "filesystem" | "bucket"; relativePath: string; storageID: string }) {
+function ListingRefused({ byName, error, kind, relativePath, storageID }: { byName: string; error: Error; kind: "filesystem" | "bucket"; relativePath: string; storageID: string }) {
   const refused = error instanceof APIFailure && error.code === "INVALID_PATH";
   const reason = refused ? error.body.details.reason : undefined;
   const record = useQuery({ ...pathRecordQuery(storageID, relativePath), enabled: refused && reason === undefined });
+  if (sortRefused(error)) {
+    const sortReason = error instanceof APIFailure ? error.body.details?.reason : undefined;
+    return <p className="secondary p-3">{sortReason === "entries" ? "This level has too many entries to sort by anything but name." : sortReason === "files" ? "This level holds too many files to sum its entries for a sort." : "This level is too large to sort by anything but name."} <LocationLink href={byName}>List it by name</LocationLink></p>;
+  }
   const noun = kind === "bucket" ? "an object" : "a file";
   if (reason === "not_a_folder") return <p className="secondary p-3">This is {noun}, so it has no contents to list.</p>;
 
@@ -309,6 +316,48 @@ function ListingRefused({ error, kind, relativePath, storageID }: { error: Error
   if (!refused || reason !== undefined || (found !== "file" && found !== "object")) return <AppError error={error} />;
 
   return <p className="secondary p-3">The last refresh found {noun} here, so it has no contents to list.</p>;
+}
+
+/**
+ * listsNothingHere says a listing's refusal is the inventory's answer that it has nothing at the path
+ * (`INVALID_PATH`, reason `not_in_inventory`): no folder and no file there, which a level shows as
+ * empty, as a live listing of a Bucket answers an empty level. Every other refusal is a failure.
+ */
+function listsNothingHere(error: Error | null) {
+  return error instanceof APIFailure && error.code === "INVALID_PATH" && error.body.details?.reason === "not_in_inventory";
+}
+
+/** sortRefused says a listing refused its order: a Bucket level too large to sum whole is listed by name alone (SORT_READ_LIMIT). */
+function sortRefused(error: Error | null) {
+  return error instanceof APIFailure && error.code === "SORT_READ_LIMIT";
+}
+
+/**
+ * NotSummed stands where a key prefix's size would be when the listing left it out, as summing it
+ * would read too much for one page (`not_summed`): never a 0 or a guess. Its button sums that one
+ * prefix (`getUsage`), which reads every object under it, and shows the sum only when it is of the
+ * inventory the page was listed from (`inventoryID`), marked as a lower bound where the page's or
+ * the sum's figures are. A row whose name is not valid text (`inert`) has no path to sum.
+ */
+function NotSummed({ bound, inert, inventoryID, kind, path, storageID }: { bound: boolean; inert: boolean; inventoryID: string | null; kind: "filesystem" | "bucket"; path: string; storageID: string }) {
+  const [asked, setAsked] = useState(false);
+  const usage = useQuery({ ...subtreeQuery(storageID, path), enabled: asked });
+  if (!asked) {
+    return <span className="secondary" title="Too large to sum for this listing">not summed{!inert && <>{" "}
+      <Button aria-label={`Sum ${finalComponent(path)}`} className="header-link" onClick={() => setAsked(true)} title="Sum the objects under this prefix; that reads every one of them" variant="link">Sum</Button></>}</span>;
+  }
+  if (usage.isPending) return <span className="secondary">summing…</span>;
+  // A refusal that gives its reason, such as a prefix too large to sum here, says so; any other failure is a failure.
+  if (usage.isError) {
+    const tooLarge = usage.error instanceof APIFailure && usage.error.status === 422 && typeof usage.error.body.details.reason === "string";
+    return <span className="secondary" title={usage.error.message}>{tooLarge ? "too large to sum here" : "could not sum"}</span>;
+  }
+  if (inventoryID !== null && usage.data.inventory_id !== inventoryID) {
+    return <span className="secondary" title="The inventory in use changed since this list was read. Reload the list to sum it.">inventory changed</span>;
+  }
+
+  const subtree = usage.data.subtree;
+  return <SizeText value={sizeLabel((kind === "filesystem" ? subtree.allocated_bytes : subtree.size_bytes) ?? null, bound || usage.data.coverage === "truncated")} />;
 }
 
 /** UNREAD_ISSUES are the row issues that say the listing could not read the entry itself. */
@@ -393,6 +442,8 @@ type LocationProps = {
   absent?: boolean;
   /** cost is the path's estimated monthly cost, said in the figures line after its size and files. */
   cost?: ReactNode;
+  /** costNote says, under the figures line, why a registered path's cost is not known, where it is not. */
+  costNote?: ReactNode;
   kind: "filesystem" | "bucket";
   relativePath: string;
   resource: StorageResource;
@@ -606,7 +657,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
     </div>
     {refresh.failure}
     {props.below}
-    {/* One line of the path's own figures, from its last refresh; a root's also names its inventory. */}
+    {/* One line of the path's own totals, from its last refresh; a root's also names its inventory. */}
     <HeaderLine
         listing={props.listing}
         // A breadcrumb that names the machine says it once; the line then does not.
@@ -618,6 +669,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
         refresh={refresh.press}
         run={props.run}
       />
+    {props.costNote}
     {refresh.result}
     {kind === "filesystem" && root && <FolderTagsNotApplied filesystems={resource.filesystems} root={current.tags ?? {}} storageID={resource.id} />}
   </>;
@@ -852,8 +904,10 @@ function lowerBounds(listing: EntryPage["listing"] | undefined) {
  * description; an unregistered one's Register, on hover; and how many registered paths a folder
  * leads to. An entry the listing could not read says so in place of its figures.
  */
-function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = ALL_COLUMNS, detailsRef, kind, newer, onOpen, priced, recordOnly = false, register, resource, selected, share, state, volumes }: {
+function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = ALL_COLUMNS, detailsRef, kind, listedInventory, newer, onOpen, priced, recordOnly = false, register, resource, selected, share, state, volumes }: {
   cols?: ShownColumns;
+  /** The inventory the row was listed from, which a sum asked for on the row must be of. */
+  listedInventory?: string | null;
   /** Set where a Filesystem's listing shows the optional Apparent size column. */
   apparent: boolean;
   /** How many registered paths lie below this entry. */
@@ -896,6 +950,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const shownName = isFolder(child) ? `${name}/` : name;
   const unavailable = child.issue === "nested_mount" ? "on another disk" : UNREAD_ISSUES.has(child.issue) ? <Unreadable /> : null;
   const size = contentsSizeCell(child, kind, bound);
+  const notSummed = child.not_summed ? <NotSummed bound={bound} inert={inert} inventoryID={listedInventory ?? null} kind={kind} path={child.path} storageID={resource.id} /> : null;
   const length = apparent ? contentsSize(child, bound) : null;
   const items = contentsItems(child, bound);
   const modified = contentsModified(child);
@@ -909,7 +964,9 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const placeholder = Boolean(share) && isPlaceholder(child);
   const noData = Boolean(share) && kind === "bucket" && folder && !placeholder && rowBytes(kind, child) === 0 && child.listing_stats !== null;
   const objects = noData && items ? { ...items, detail: undefined, source: `${items.text} ${items.text === "1" ? "object" : "objects"} of 0 B: the listing does not say whether they are empty-folder placeholders or empty files` } : items;
-  const mark = <Bookmark aria-hidden fill="currentColor" />;
+  // A folder an inventory analysis registered on its own takes the outline of the mark.
+  const automatic = registeredAutomatically(child);
+  const mark = <Bookmark aria-hidden fill={automatic ? "none" : "currentColor"} />;
 
   function openFromRow(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as Element;
@@ -927,14 +984,14 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
       {inert && <span className="visually-hidden">Name is not valid text; Varve cannot record it</span>}
       {unavailable
         ? <div className="contents-mobile-facts">{unavailable}</div>
-        : (size || items || perMonth || modified) && <div className="contents-mobile-facts">{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={objects} suffix={noData ? items.text === "1" ? " object" : " objects" : items.text === "1" ? " file" : " files"} />}{perMonth && !placeholder && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
+        : (size || notSummed || items || perMonth || modified) && <div className="contents-mobile-facts">{notSummed}{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={objects} suffix={noData ? items.text === "1" ? " object" : " objects" : items.text === "1" ? " file" : " files"} />}{perMonth && !placeholder && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
       {share && description && <p className="contents-mobile-description">{description}</p>}
     </TableCell>
     {cols.about && <TableCell className="wide-only contents-about">
       {/* First, so it floats right on the cell's one line beside a description cut short. */}
       {below > 0 && <BelowLink count={below} href={resourceHref(kind, linkAddress(resource, child.path), child.path, { ...state, view: "paths" })} />}
       {child.registered
-        ? onOpen ? <Button aria-label={`Registered: ${shownName}`} className="row-mark" title="Registered. Show what the record says of it" onClick={onOpen} size="icon-xs" variant="ghost">{mark}</Button> : <span aria-label="Registered" className="row-mark" role="img">{mark}</span>
+        ? onOpen ? <Button aria-label={`${automatic ? AUTOMATIC_MARK : "Registered"}: ${shownName}`} className="row-mark" data-automatic={automatic || undefined} title={`${automatic ? AUTOMATIC_MARK : "Registered"}. Show what the record says of it`} onClick={onOpen} size="icon-xs" variant="ghost">{mark}</Button> : <span aria-label={automatic ? AUTOMATIC_MARK : "Registered"} className="row-mark" data-automatic={automatic || undefined} role="img">{mark}</span>
         : canRegister && page && <Button aria-label={`Register ${markedPath(kind, resource, child.path)}`} className="contents-register" disabled={register.isPending} onClick={() => register.mutate(child.path)} size="sm" variant="ghost">Register</Button>}
       {description && <span className="contents-description" title={description}>{description}</span>}
       {inside.length > 0 && <VolumesInside canRead={volumes.canRead} className="contents-note" filesystems={inside} />}
@@ -944,7 +1001,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
     {unavailable
       ? <TableCell className="wide-only contents-unreadable" colSpan={1 + (apparent ? 1 : 0) + (cols.files ? 1 : 0) + (priced ? 1 : 0) + (cols.when ? 1 : 0)}>{unavailable}</TableCell>
       : <>
-        <TableCell className="wide-only contents-number"><ContentsValue fact={size} size /></TableCell>
+        <TableCell className="wide-only contents-number">{notSummed ?? <ContentsValue fact={size} size />}</TableCell>
         {apparent && <TableCell className="wide-only contents-number"><ContentsValue fact={length} size /></TableCell>}
         {cols.files && <TableCell className="wide-only contents-number contents-files" data-objects={noData || undefined}><ContentsValue fact={objects} /></TableCell>}
         {priced && <TableCell className="wide-only contents-number">{placeholder ? <span className="secondary">—</span> : <UsdText bounded={costBound} cents={Boolean(share)} cost={child.estimated_storage_cost} />}</TableCell>}
@@ -991,6 +1048,9 @@ function warningText(warning: EntryPage["warnings"][number]) {
   }
   if (warning.code === "unknown_lengths") {
     return vocabulary["unknown-lengths"].sentence;
+  }
+  if (warning.code === "not_summed") {
+    return `${warning.count === 1 ? "1 key prefix here is" : `${warning.count.toLocaleString()} key prefixes here are`} not summed: too large to sum for this listing. Sum one to see its totals.`;
   }
   return `Listing warning: ${warning.code} (${warning.count}).`;
 }
@@ -1081,7 +1141,7 @@ function VolumeContentsRow({ apparent, canRead, cols = ALL_COLUMNS, priced, shar
  * connecting folders the listing did not return follow it as Record only rows, so the record is
  * never hidden by a listing.
  */
-function ContentsList({ canRegister, controls, here, inside = false, kind, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort, sortTo, state, volumes, where }: {
+function ContentsList({ canRegister, controls, here, inside = false, kind, live, noInventory, pinned, relativePath, registered, recordLayer, register, resource, sort: asSorted, sortTo, state, volumes, where }: {
   /** inside draws the level as Inside does: one list with a share bar on each row, a choice of columns, and no scope strip. */
   inside?: boolean;
   /** The open live listing's pages; undefined while the inventory, or the record, is shown. */
@@ -1112,15 +1172,25 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   const [display, setDisplay] = useListDisplay();
   // A Filesystem's listing can add its entries' lengths beside their space on disk; a Bucket's one size is its length.
   const apparent = kind === "filesystem" && display.apparentSize;
-  const order = contentsOrder(sort);
-  const inventory = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, order), enabled: !live });
+  // A Bucket level too large to sum whole refuses every order but the name's (SORT_READ_LIMIT). An
+  // address that names no order, whose own is by size, then lists the level by name instead.
+  // Once refused, the order is not asked for again while this level is shown.
+  const [byName, setByName] = useState(false);
+  const asked = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, contentsOrder(asSorted)), enabled: !live && !byName });
+  const fallback = !live && state.sort === undefined && sortRefused(asked.error);
+  useEffect(() => {
+    if (fallback) setByName(true);
+  }, [fallback]);
+  const sort = byName || fallback ? PATH_SORT : asSorted;
+  const inventory = useInfiniteQuery({ ...contentsPagesQuery(resource.id, relativePath, contentsOrder(sort)), enabled: !live });
   // The pages are kept until an inventory put in use rereads them, so the inventory they were
   // listed through is remembered for the next page that reads which one is in use.
   useReadThrough(resource.id, inventory.data?.pages[0]?.listing.inventory_id ?? undefined);
   const contents = live ?? inventory;
   const pages = contents.data?.pages ?? [];
   const pending = contents.isPending;
-  const error = contents.error;
+  // An inventory that lists nothing at the path answers so, and the level is then empty, not failed.
+  const error = !live && listsNothingHere(contents.error) ? null : contents.error;
   const hasNextPage = contents.hasNextPage;
   // A cursor continues one version of the inventory, and a refresh of a folder or prefix written
   // into it since refuses the next page (INVALID_CURSOR). The pages shown are then read again from
@@ -1202,7 +1272,8 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   // The column says what its amounts are, as the Overview's note does: an estimate at list prices.
   const rates = pages.find((page) => page.pricing)?.pricing;
   const pricingNote = rates ? `${costWords.estimate}${utcDate(rates.rates_as_of) ?? rates.rates_as_of}${costWords.estimateEnd} ${costWords.exclusions}` : undefined;
-  const headingSort = { onSelect: (next: Sort | undefined) => sortTo(here({ ...state, sort: filesSortParam(next, !live) })), selected: sort };
+  // Where the level is listed by name in place of its size order, an order by size is asked for by name in the address.
+  const headingSort = { onSelect: (next: Sort | undefined) => sortTo(here({ ...state, sort: filesSortParam(next, !live && !byName && !fallback) })), selected: sort };
   const contentsHeader = (field: "path" | "size" | "modified", label: string) => <TableHead className={field === "path" ? undefined : `wide-only contents-${field} text-right`} scope="col" aria-sort={ariaSort(sort, field)}><SortHeading field={field} label={label} sort={headingSort} /></TableHead>;
 
   const header = <TableHeader><TableRow>
@@ -1228,7 +1299,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
     return <>
       {!inside && <ScopeStrip source={null} what={null} where={where} />}
       <div className="browse-source"><p>The listing could not be read.</p><div className="contents-source-end">{controls}</div></div>
-      <ListingRefused error={error} kind={kind} relativePath={relativePath} storageID={resource.id} />
+      <ListingRefused byName={here({ ...state, sort: filesSortParam(PATH_SORT, !live) })} error={error} kind={kind} relativePath={relativePath} storageID={resource.id} />
       {pinned.length > 0 && <div className="contents-region"><Table aria-label="Files" className="contents-table" data-testid="files-table">{header}<TableBody>{pinnedRows}</TableBody></Table></div>}
     </>;
   }
@@ -1238,7 +1309,9 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   const warnings = new Map<string, EntryPage["warnings"][number]>();
   for (const warning of pages.flatMap((page) => page.warnings)) {
     const current = warnings.get(warning.code);
-    if (!current || warning.count > current.count) warnings.set(warning.code, warning);
+    // Each page counts its own entries, but unread_entries, which every page counts alike.
+    if (!current) warnings.set(warning.code, warning);
+    else warnings.set(warning.code, { ...warning, count: warning.code === "unread_entries" ? Math.max(current.count, warning.count) : current.count + warning.count });
   }
   const readNote = first?.listing.source === "inventory" ? "Reads the inventory in use; nothing is refreshed or saved." : storageReadNote(kind);
   // A live page counts the level as its own read found it, so the latest page's total is the one.
@@ -1273,6 +1346,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
     detailsRef={inspector.detailsRef(child)}
     key={identity(child)}
     kind={kind}
+    listedInventory={listedInventory}
     newer={!ancestorScope && !live && first?.listing.source === "inventory" && (child.listing_stats || child.registered) && inspectable(child)
       ? newerMeasurement(child.path, first.listing.observed_at, child)
       : undefined}

@@ -152,7 +152,7 @@ export type FormattedValue = { text: string; title?: string; numeric: boolean; h
 const grouped = (value: number, digits: number) => value.toLocaleString("en-US", { maximumFractionDigits: digits });
 
 function numberValue(value: number, unit: Unit | undefined, named = false): FormattedValue {
-  // Fifteen significant digits: a sum of stored figures shows none of the noise floating point adds.
+  // Fifteen significant digits: a sum of stored totals shows none of the noise floating point adds.
   const exact = grouped(Number(value.toPrecision(15)), 20);
   const shown = (text: string, title = exact): FormattedValue => ({ text, title, numeric: true });
   switch (unit) {

@@ -1,12 +1,12 @@
 # Summary report and view selection
 
-The command reports file layouts using the [CLI source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
+The command reports path patterns using the [CLI source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
 
 ## Choose the output
 
-The flags `--fields`, `--all`, `--layouts` and `--folders` change what `table` prints and nothing else.
+The flags `--fields`, `--all`, `--patterns` and `--folders` change what `table` prints and nothing else.
 They send nothing. The answer is the same with them and without.
-`--layouts` and `--folders` cannot be used together.
+`--patterns` and `--folders` cannot be used together.
 
 With `table`, standard output is a report of lines and no table of columns.
 One renderer prints every line from the answer and the width of the terminal alone.
@@ -17,7 +17,7 @@ One renderer prints every line from the answer and the width of the terminal alo
 2. Print the header second. Print TARGET as a TARGET (`archive:atlas/2026/`), two spaces, and `N files · SIZE`. N and SIZE come from the answer's `subtree` (`archive:atlas/2026/  310 files · 7.7 GiB`).
 
 Indent every line after the header by two spaces or more.
-Paths, templates and names are relative to TARGET, as in the answer. Print them using the [hostile names rule](../output-names.md#hostile-names).
+Paths, patterns and names are relative to TARGET, as in the answer. Print them using the [hostile names rule](../output-names.md#hostile-names).
 
 ## Format figures in the table report
 
@@ -46,27 +46,29 @@ The requested `--fields` and `--all` output adds lines past that target.
 ## Group and select the rows
 
 Print groups in the answer's order, each where its first row stands.
-A group is a row alone or a suffix group. A suffix group contains at most four rows whose displayed templates differ only in an ending of the name (`.bam` and `.bam.bai`).
+A group is a row alone or a suffix group. A suffix group contains at most four rows whose displayed patterns differ only in an ending of the name (`.bam` and `.bam.bai`).
 
 The files and size of a group are the sums for its rows. The sums are exact because no two rows hold one file.
 For size, add the known sizes. The group's size is `unknown` when none is known.
 
 The groups selected are those that hold at least 1% of `subtree.file_count` or, when `subtree.size_bytes` is known and above 0, at least 1% of it: the first 16 of them.
 
-## Choose layouts or folders
+## Choose patterns or folders
 
-The default shows layouts when all of the following hold.
+An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [summary-formats](summary-formats.md#print-an-estimate), whatever `--patterns`, `--folders` and `--all` say; what follows chooses for every other answer.
+
+The default shows patterns when all of the following hold.
 
 - `abstained` is false.
 - The selected groups together hold at least half of `subtree.file_count`.
 - If `subtree.size_bytes` is known and above 0, the selected groups together hold at least a quarter of it.
 
 Show folders otherwise.
-When a nonempty answer abstains, the report says that the default shows 0 layout groups.
-`--layouts` shows the layouts and `--folders` the folders, whatever the answer holds.
-The full report (`--all`) shows the layouts unless `--folders` is given.
+When a nonempty answer abstains, the report says that the default shows 0 pattern groups.
+`--patterns` shows the patterns and `--folders` the folders, whatever the answer holds.
+The full report (`--all`) shows the patterns unless `--folders` is given.
 
 When `subtree.file_count` is 0, `No files here.` follows the header.
-With `--all`, `0 names sampled · 0 layout groups shown` comes before it in that empty report.
+With `--all`, `0 names sampled · 0 pattern groups shown` comes before it in that empty report.
 
-Varve judges whether to show a layout for the selected prefix as a whole, so changing the prefix can change which families appear as rows.
+Varve judges whether to show a pattern for the selected prefix as a whole, so changing the prefix can change which families appear as rows.

@@ -17,6 +17,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 )
 
 // The commands that start, attach or carry on a listing: create and
@@ -155,7 +156,20 @@ func (s *session) waitListingReceipt(ctx context.Context, writer io.Writer, body
 	if err := s.writeListingReceipt(writer, nil, ended); err != nil {
 		return err
 	}
+	s.noteFiguresToCount(ended, slug)
 	return s.reportListingEnd(ended, slug)
+}
+
+// noteFiguresToCount writes, for a listing of a whole Bucket that was put
+// in use, the note that its grouped totals wait for an inventory analysis of
+// it, with the count as the step: putting another inventory in use clears
+// the stored totals, and nothing counts them but a count (analyzeInventory).
+func (s *session) noteFiguresToCount(inventory apiv1.Inventory, label string) {
+	if !putInUse(inventory) || inventory.ScopePrefix != nil || !strings.HasPrefix(string(inventory.StorageID), string(extid.Bucket)+"_") {
+		return
+	}
+	s.app.note(s.command, "grouped totals of "+printable(label)+" need an inventory analysis of the inventory now in use",
+		step{"to store its totals", commandLine(programName+" inventory analyze", label)})
 }
 
 func (a *app) newInventoryImport() *cobra.Command {

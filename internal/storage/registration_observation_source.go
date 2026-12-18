@@ -36,6 +36,8 @@ func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, 
 // to the same registration at the claimed refresh generation. With replace,
 // it can overwrite an existing observation. It retries source selection if
 // the attached inventory changes, and returns nil if nothing is published.
+// A read from the inventory reads the keys at or under the path, whatever
+// their number, for as long as that takes.
 func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, options RegistrationRead) (*ObservationRecord, error) {
 	if err := validatePath(id, path); err != nil {
 		return nil, err
@@ -159,7 +161,6 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if err := CheckInventoryScope(reader.id, *inUse.Handle, reader.path); err != nil {
 		return ObservationRecord{}, false, nil
 	}
-
 	read, err := reader.service.readInventory(ctx, reader.id, reader.path, inUse, *inUse.Handle, readAlone)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ObservationRecord{}, false, ctxErr

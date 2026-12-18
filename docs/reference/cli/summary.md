@@ -2,22 +2,34 @@
 
 # varve summary
 
-Summarize repeating file name layouts under a folder or Bucket prefix.
+Summarize the repeating path patterns under a folder or Bucket prefix.
 
-Needs a server that lists `file-patterns`.
+Needs a server that lists `path-patterns`.
 
-Varve shows repeating layouts such as
+Varve shows repeating path patterns such as
 runs/run-{001..030}/step-{0001..0100}.bin with file counts and sizes.
-When the layouts cover too little, the report shows immediate folders
+When the patterns cover too little, the report shows immediate folders
 and the largest files.
 
 Varve reads the inventory in use, even for an unregistered path,
 and writes nothing to the record. With no inventory in use, Varve reads storage live.
 Reading a remote listing can incur charges for its host.
 
-Sampling names can miss or split layouts. An incomplete listing
+Sampling names can miss or split patterns. An incomplete listing
 gives lower bounds. On a Filesystem, the report shows space on
 disk and counts each file once.
+
+For the root or a registered path of an analyzed Bucket, Varve
+answers from the stored patterns where they are counted, whatever the files under it. Where they are an estimate,
+each pattern's share of the files with no sizes and no verdict on
+whether the patterns describe the path, Varve answers from them
+only for a path of more than 1,000,000 objects, and reads a
+smaller one where its inventory can be read.
+
+Any other path of a Bucket that holds more than 1,000,000 objects
+is not read: Varve says how to store its patterns. --read-large
+reads it within 30 seconds, and may summarize only the first
+objects by name.
 
 ## Usage
 
@@ -35,18 +47,21 @@ varve summary TARGET
 
 | Flag | What it does |
 |---|---|
-| `--all` | Show every layout in the result and keep lines at full width. |
+| `--all` | Show every pattern in the result and keep lines at full width. |
 | `--anonymous` | Read this public Bucket live without credentials. |
-| `--fields` | Show field values, ranges and file counts under each displayed layout. |
-| `--folders` | Show the immediate folders instead of layouts. |
-| `--layouts` | Show layouts even if they cover few files or bytes. |
+| `--fields` | Show field values, ranges and file counts under each displayed pattern. |
+| `--folders` | Show the immediate folders instead of patterns. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long. |
+| `--patterns` | Show patterns even if they cover few files or bytes. |
+| `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |
 
 - `--anonymous` and `--refresh` cannot be used together.
-- `--layouts` and `--folders` cannot be used together.
+- `--patterns` and `--folders` cannot be used together.
+- `--read-large` and `--live` cannot be used together.
+- `--read-large` and `--anonymous` cannot be used together.
 
 ## Global flags
 
@@ -63,8 +78,8 @@ varve summary TARGET
 
 ## Operation
 
-- for recorded storage: [`getFilePatterns`](../api.md#getfilepatterns)
-- for an unrecorded Bucket URI with --anonymous: [`getPublicBucketLayouts`](../api.md#getpublicbucketlayouts)
+- for recorded storage: [`getPathPatterns`](../api.md#getpathpatterns)
+- for an unrecorded Bucket URI with --anonymous: [`getPublicBucketPathPatterns`](../api.md#getpublicbucketpathpatterns)
 
 - `TARGET`: Selects the folder or key prefix to summarize.
 
@@ -76,7 +91,7 @@ Columns of `rows`:
 
 | Column | `tsv` header | What it holds |
 |---|---|---|
-| TEMPLATE | `template` | tsv only; the row's `template`, with its numbered placeholders as the answer has them and no range |
+| PATTERN | `pattern` | tsv only; the row's `pattern`, with its numbered placeholders as the answer has them and no range |
 | FILES | `file_count` | tsv only; `matched.file_count` |
 | SIZE | `size_bytes` | tsv only; `matched.size_bytes` |
 | EXAMPLE | `example` | tsv only; the first of the row's `examples` |

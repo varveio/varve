@@ -82,7 +82,7 @@ check reclaimable space separately before deleting files.
 `the listing is readable, but this read reached its limit on files with several names`
 
 Varve limits how many hard-linked files it remembers. A refresh can end
-early, and a size or file pattern report can stop without totals. For a disk usage
+early, and a size report or path summary can stop without totals. For a disk usage
 report, try a smaller folder.
 
 ## The listing table omits tags
@@ -90,7 +90,7 @@ report, try a smaller folder.
 Use `varve find --tag KEY=VALUE` to find registered paths with a tag.
 Use `varve show TARGET` to check one path. [Find registered paths](find-paths.md).
 
-## A disk file pattern report needs sizes
+## A path summary of a disk needs sizes
 
 A listing of names alone cannot supply the sizes for `varve summary`.
 On a local disk with live listing on, use `summary --live`. For offline reads, use a listing with file measurements.
@@ -113,6 +113,14 @@ update both entries. [List a whole storage](list-a-storage.md).
 To update totals above a folder, Varve may need to reread an incomplete
 listing. On a registered path, give the live refresh a time limit to
 update only the path measurements. [Refresh](../concepts/refresh.md).
+
+## A new path of a Bucket can wait for an analysis
+
+Registering a path in an analyzed Bucket reads the inventory under it.
+The path gets no stored totals when Varve cannot read the inventory, or when
+the folder above holds over 1,000,000 objects and its newest file is in
+the path. `find --group-by` counts its files under the folder above
+until `varve inventory analyze`. [analyzeInventory rules](../../api/v1/spec/api/analyzeInventory.md#when-stored-totals-are-cleared).
 
 ## An inventory grows as folders change
 

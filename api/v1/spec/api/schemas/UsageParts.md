@@ -2,7 +2,8 @@
 
 A member is in the answer when `include`
 names it, and in no other: one asked for is absent only where
-its own description says so. Every figure counts the files the
+its own description says so, or where a usage report's
+`unavailable_parts` names it. Every figure counts the files the
 filters keep, but for `unfiltered`, `kinds` and `space`, which
 no filter changes. `largest_one_percent_size_bytes` and
 `median_bytes` are estimates, null when no file is kept or the

@@ -152,9 +152,9 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 	return result, walk.facts, err
 }
 
-// LiveBucketLayouts lists once and replays the same bounded set of names
+// LiveBucketPatterns lists once and replays the same bounded set of names
 // for discovery and recount. Neither pass persists storage rows.
-func (source *listingSource) LiveBucketLayouts(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
 		return pathsummary.Summary{}, storage.LiveRead{}, err

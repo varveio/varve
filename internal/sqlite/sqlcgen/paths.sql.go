@@ -11,6 +11,57 @@ import (
 	"strings"
 )
 
+const chooseRegistration = `-- name: ChooseRegistration :execrows
+UPDATE paths
+SET
+  registration_method = 'manual',
+  registered_at = ?1,
+  updated_at = ?1,
+  refresh_generation = refresh_generation + 1,
+  kind = NULL,
+  coverage = NULL,
+  entry_allocated_bytes = NULL,
+  entry_size_bytes = NULL,
+  entry_last_modified_at = NULL,
+  subtree_file_count = NULL,
+  subtree_allocated_bytes = NULL,
+  subtree_size_bytes = NULL,
+  subtree_last_modified_at = NULL,
+  subtree_unsized_files = 0,
+  subtree_unmeasured_entries = 0,
+  observed_at = NULL,
+  permission_denied_count = NULL,
+  nested_mount_count = NULL,
+  symlink_count = NULL,
+  over_budget_count = NULL,
+  io_error_count = NULL,
+  unread_entries_only = NULL,
+  observation_inventory_id = NULL,
+  observation_source = NULL,
+  observation_run = NULL,
+  version_inventory_id = NULL,
+  version_manifest_sha256 = NULL
+WHERE storage_pk = ?2
+  AND path = ?3
+  AND registration_method <> 'manual'
+`
+
+type ChooseRegistrationParams struct {
+	Now       string `db:"now"`
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+// Makes an automatic registration a manual one, registered at now and with
+// no observation, as a new row is. Its stored totals stay.
+func (q *Queries) ChooseRegistration(ctx context.Context, arg ChooseRegistrationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, chooseRegistration, arg.Now, arg.StoragePk, arg.Path)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearDescription = `-- name: ClearDescription :execresult
 UPDATE paths
 SET
@@ -126,6 +177,50 @@ func (q *Queries) CopyRegisteredPath(ctx context.Context, arg CopyRegisteredPath
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteAutomaticAtOrUnder = `-- name: DeleteAutomaticAtOrUnder :many
+DELETE FROM paths
+WHERE storage_pk = ?1
+  AND registration_method <> 'manual'
+  AND path <> ?2
+  AND (
+    path = ?3
+    OR substr(?3, -1) = '/'
+    AND substr(path, 1, length(?3)) = ?3
+  )
+RETURNING path
+`
+
+type DeleteAutomaticAtOrUnderParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Keep      string `db:"keep"`
+	Path      string `db:"path"`
+}
+
+// Unregisters the automatic registrations of a Bucket at path, or under it
+// when it ends in '/', but keep.
+func (q *Queries) DeleteAutomaticAtOrUnder(ctx context.Context, arg DeleteAutomaticAtOrUnderParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deleteAutomaticAtOrUnder, arg.StoragePk, arg.Keep, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteDirectAttribute = `-- name: DeleteDirectAttribute :execresult
@@ -277,7 +372,8 @@ SELECT
   observation_inventory_id,
   observation_run,
   version_inventory_id,
-  version_manifest_sha256
+  version_manifest_sha256,
+  registration_method
 FROM paths
 WHERE storage_pk = ?
   AND path = ?
@@ -317,6 +413,7 @@ type GetRegisteredPathRow struct {
 	ObservationRun           interface{}   `db:"observation_run"`
 	VersionInventoryID       interface{}   `db:"version_inventory_id"`
 	VersionManifestSha256    interface{}   `db:"version_manifest_sha256"`
+	RegistrationMethod       string        `db:"registration_method"`
 }
 
 func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathParams) (GetRegisteredPathRow, error) {
@@ -351,6 +448,7 @@ func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathPa
 		&i.ObservationRun,
 		&i.VersionInventoryID,
 		&i.VersionManifestSha256,
+		&i.RegistrationMethod,
 	)
 	return i, err
 }
@@ -745,15 +843,17 @@ func (q *Queries) ListTagsForPaths(ctx context.Context, arg ListTagsForPathsPara
 const listUsagePaths = `-- name: ListUsagePaths :many
 SELECT
   path,
-  description
+  description,
+  registration_method
 FROM paths
 WHERE storage_pk = ?
 ORDER BY path
 `
 
 type ListUsagePathsRow struct {
-	Path        string      `db:"path"`
-	Description interface{} `db:"description"`
+	Path               string      `db:"path"`
+	Description        interface{} `db:"description"`
+	RegistrationMethod string      `db:"registration_method"`
 }
 
 func (q *Queries) ListUsagePaths(ctx context.Context, storagePk int64) ([]ListUsagePathsRow, error) {
@@ -765,7 +865,7 @@ func (q *Queries) ListUsagePaths(ctx context.Context, storagePk int64) ([]ListUs
 	items := []ListUsagePathsRow{}
 	for rows.Next() {
 		var i ListUsagePathsRow
-		if err := rows.Scan(&i.Path, &i.Description); err != nil {
+		if err := rows.Scan(&i.Path, &i.Description, &i.RegistrationMethod); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -782,7 +882,8 @@ func (q *Queries) ListUsagePaths(ctx context.Context, storagePk int64) ([]ListUs
 const listUsagePathsInRange = `-- name: ListUsagePathsInRange :many
 SELECT
   path,
-  description
+  description,
+  registration_method
 FROM paths
 WHERE storage_pk = ?1
   AND path >= ?2
@@ -797,8 +898,9 @@ type ListUsagePathsInRangeParams struct {
 }
 
 type ListUsagePathsInRangeRow struct {
-	Path        string      `db:"path"`
-	Description interface{} `db:"description"`
+	Path               string      `db:"path"`
+	Description        interface{} `db:"description"`
+	RegistrationMethod string      `db:"registration_method"`
 }
 
 func (q *Queries) ListUsagePathsInRange(ctx context.Context, arg ListUsagePathsInRangeParams) ([]ListUsagePathsInRangeRow, error) {
@@ -810,7 +912,7 @@ func (q *Queries) ListUsagePathsInRange(ctx context.Context, arg ListUsagePathsI
 	items := []ListUsagePathsInRangeRow{}
 	for rows.Next() {
 		var i ListUsagePathsInRangeRow
-		if err := rows.Scan(&i.Path, &i.Description); err != nil {
+		if err := rows.Scan(&i.Path, &i.Description, &i.RegistrationMethod); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -17,7 +17,7 @@ properties:
       machine, and one `varve serve` or another.
 
       The full rules are in spec/api/schemas/Server.md#features, beside this file.
-    example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, file-patterns]
+    example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, path-patterns]
   read_only:
     type: boolean
     description: |

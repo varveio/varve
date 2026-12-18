@@ -27,15 +27,16 @@ func queryItem(record storage.PathRecord, tags []storage.TagRecord, terms []stri
 	}
 
 	item := apiv1.PathQueryItem{
-		StorageID:     path.StorageID,
-		Path:          path.Path,
-		RegisteredAt:  path.RegisteredAt,
-		UpdatedAt:     path.UpdatedAt,
-		Description:   path.Description,
-		Tags:          path.Tags,
-		EffectiveTags: path.EffectiveTags,
-		Attributes:    path.Attributes,
-		Observation:   path.Observation,
+		StorageID:          path.StorageID,
+		Path:               path.Path,
+		RegisteredAt:       path.RegisteredAt,
+		UpdatedAt:          path.UpdatedAt,
+		Description:        path.Description,
+		Tags:               path.Tags,
+		EffectiveTags:      path.EffectiveTags,
+		Attributes:         path.Attributes,
+		RegistrationMethod: string(path.RegistrationMethod),
+		Observation:        path.Observation,
 	}
 	if len(terms) > 0 {
 		match := pathMatch(record, path.Tags, terms)
@@ -151,26 +152,28 @@ func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]st
 	}
 	for index, value := range group.Values {
 		var estimate *apiv1.EstimatedStorageCost
-		if value.CostUnknownCount < value.PathCount {
+		if value.CostUnknownCount < value.MemberCount {
 			estimate = usageCost(&value.Cost, value.ObjectsAtMinimum)
 		}
 		answer.Values[index] = apiv1.PathGroupValue{
-			Value:                  value.Value,
-			PathCount:              value.PathCount,
-			EstimatedStorageCost:   estimate,
-			CostUnknownCount:       value.CostUnknownCount,
-			FileCount:              value.FileCount,
-			SizeBytes:              value.SizeBytes,
-			AllocatedBytes:         value.AllocatedBytes,
-			UnsizedFiles:           value.UnsizedFiles,
-			UnmeasuredEntries:      value.UnmeasuredEntries,
-			SizeUnknownCount:       value.SizeUnknownCount,
-			AllocationUnknownCount: value.AllocationUnknownCount,
-			LastModifiedAt:         optionalTimestamp(value.LastModifiedAt),
-			UnobservedCount:        value.UnobservedCount,
-			TruncatedCount:         value.TruncatedCount,
-			OldestObservedAt:       optionalTimestamp(value.OldestObservedAt),
-			NewestObservedAt:       optionalTimestamp(value.NewestObservedAt),
+			Value:                    value.Value,
+			PathCount:                value.PathCount,
+			EstimatedStorageCost:     estimate,
+			CostUnknownCount:         value.CostUnknownCount,
+			FileCount:                value.FileCount,
+			SizeBytes:                value.SizeBytes,
+			AllocatedBytes:           value.AllocatedBytes,
+			UnsizedFiles:             value.UnsizedFiles,
+			UnmeasuredEntries:        value.UnmeasuredEntries,
+			SizeUnknownCount:         value.SizeUnknownCount,
+			AllocationUnknownCount:   value.AllocationUnknownCount,
+			LastModifiedAt:           optionalTimestamp(value.LastModifiedAt),
+			UnobservedCount:          value.UnobservedCount,
+			WithoutStoredTotalsCount: value.WithoutStoredTotalsCount,
+			TotalsInAncestorCount:    value.TotalsInAncestorCount,
+			TruncatedCount:           value.TruncatedCount,
+			OldestObservedAt:         optionalTimestamp(value.OldestObservedAt),
+			NewestObservedAt:         optionalTimestamp(value.NewestObservedAt),
 		}
 		if attributeKeys != nil {
 			figures := make(map[string]apiv1.PathGroupAttribute, len(attributeKeys))

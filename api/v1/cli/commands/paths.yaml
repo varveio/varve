@@ -5,7 +5,7 @@
     operation: queryPaths
     operation_when:
       - 'without --nearest: `queryPathsGet` or `queryPaths` as for `find`, as `find TARGET` with no filter'
-      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder'
+      - 'with --nearest: `listPaths` with `under_path` the target''s path and `nearest_descendants=true`: the first registered path on each branch below the folder, past the automatic registrations unless --include-automatic'
     formats: [table, wide, tsv, json]
     description: |
       Varve lists registered paths at or below TARGET, or your current
@@ -24,6 +24,9 @@
       - name: nearest
         sends: 'Lists the first registered path on each branch below the target. [Rules](spec/cli/commands/paths.md#the-nearest-flag).'
         help: Only the first registered path on each branch below TARGET
+      - name: include-automatic
+        sends: 'filter.include_automatic: true; with --nearest, include_automatic=true, which takes them as the first registered path on a branch'
+        help: Also the folders an inventory analysis registered automatically
       - name: sort
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]

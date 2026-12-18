@@ -69,8 +69,8 @@ func TestServiceWithOnlyARecord(t *testing.T) {
 	})
 
 	t.Run("path summary", func(t *testing.T) {
-		if unwired.SupportsFilePatternSummary() {
-			t.Fatal("SupportsFilePatternSummary() = true, want false")
+		if unwired.SupportsPathPatterns() {
+			t.Fatal("SupportsPathPatterns() = true, want false")
 		}
 	})
 

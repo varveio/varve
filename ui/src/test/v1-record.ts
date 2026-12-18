@@ -4,7 +4,7 @@ import type { Path } from "../api/v1/paths";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
 import { type Storage, storageSettings } from "../api/v1/storage";
 import type { components } from "../api/v1.gen";
-import { termValues, tokenizeQuery } from "../record/query";
+import { readsAutomatic, termValues, tokenizeQuery } from "../record/query";
 import { archive, devbox, Failure, labbox, page, storyAnswers, work } from "./v1";
 
 type PathGroup = components["schemas"]["PathGroup"];
@@ -40,6 +40,7 @@ export function registered(storage: Storage, path: string, fields: Partial<Path>
     updated_at: "2026-11-18T10:02:11.482019334Z",
     description: null,
     attributes: {},
+    registration_method: "manual",
     ...unobserved,
     ...rest,
     tags,
@@ -88,17 +89,18 @@ function sizeOf(path: Path) {
 }
 
 /**
- * lowered is a query's free text, tag values, direct tag values, missing tags and refresh states,
- * the parts the fake applies; it ignores every other condition.
+ * lowered is a query's free text, tag values, direct tag values, missing tags, refresh states and
+ * registration methods, the parts the fake applies; it ignores every other condition.
  */
 function lowered(query: string | undefined) {
-  const result = { terms: [] as string[], tags: {} as Record<string, string[]>, direct: {} as Record<string, string[]>, missing: [] as string[], refresh: undefined as string[] | undefined };
+  const result = { terms: [] as string[], tags: {} as Record<string, string[]>, direct: {} as Record<string, string[]>, missing: [] as string[], refresh: undefined as string[] | undefined, automatic: undefined as boolean[] | undefined };
   for (const token of tokenizeQuery(query ?? "").tokens) {
     if (token.kind === "word") result.terms.push(token.text);
     if (token.kind !== "term" || token.on === "attribute") continue;
     const values = token.negated ? undefined : termValues(token.match);
     if (token.on === "builtin") {
       if (token.key === "refresh") result.refresh = values;
+      if (token.key === "automatic") result.automatic = values?.map((value) => value === "true");
       continue;
     }
     if (token.negated && token.match === "*" && !token.direct) result.missing.push(token.key);
@@ -109,6 +111,8 @@ function lowered(query: string | undefined) {
 
 /** matching applies the filter the record page sends, as the contract defines it. */
 function matching(paths: Path[], storage: Storage[], filter: NonNullable<PathQuery["filter"]> = {}) {
+  // Every query leaves the automatic registrations out unless it asks for them.
+  const automaticToo = Boolean(filter.include_automatic) || readsAutomatic(filter.query ?? "");
   const query = lowered(filter.query);
   const machineStorage = filter.machine ? storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === filter.machine?.id).map((item) => item.id) : undefined;
   return paths.filter((path) => {
@@ -116,9 +120,11 @@ function matching(paths: Path[], storage: Storage[], filter: NonNullable<PathQue
     if (machineStorage && !machineStorage.includes(path.storage_id)) return false;
     if (filter.under_path && path.path !== filter.under_path && !path.path.startsWith(`${filter.under_path}/`)) return false;
     if (filter.strictly_under && path.path === filter.under_path) return false;
+    if (!automaticToo && path.registration_method !== "manual") return false;
     if (!query.terms.every((term) => `${path.path} ${path.description ?? ""}`.toLowerCase().includes(term.toLowerCase()))) return false;
     if (query.missing.some((key) => effective(path, key) !== null)) return false;
     if (query.refresh && !query.refresh.includes(observationStatus(path))) return false;
+    if (query.automatic && !query.automatic.includes(path.registration_method !== "manual")) return false;
     if (Object.entries(query.tags).some(([key, values]) => !values.includes(effective(path, key) ?? ""))) return false;
     return Object.entries(query.direct).every(([key, values]) => values.includes(path.tags[key] ?? ""));
   });
@@ -142,6 +148,8 @@ function groupOf(paths: Path[], key: string, sort: PathQuery["group_sort"], limi
     cost_unknown_count: members.length,
     last_modified_at: null,
     unobserved_count: members.filter((member) => !member.observation).length,
+    without_stored_totals_count: 0,
+    totals_in_ancestor_count: 0,
     truncated_count: 0,
     oldest_observed_at: null,
     newest_observed_at: null,
@@ -202,6 +210,7 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
       if (options.queryFailure) return Response.json({ error: { code: options.queryFailure.code, message: options.queryFailure.message, details: {}, request_id: null } }, { status: options.queryFailure.status });
 
       const matched = matching(paths, storage, query.filter);
+      const omitted = query.filter?.include_automatic ? 0 : matching(paths, storage, { ...query.filter, include_automatic: true }).length - matched.length;
       if (query.sort === "file_size") matched.sort((left, right) => ((sizeOf(right) ?? -1) - (sizeOf(left) ?? -1)) * (query.direction === "desc" ? 1 : -1));
       const start = query.cursor ? Number(query.cursor.slice("c-".length)) : 0;
       const size = options.pageSize ?? query.limit ?? 100;
@@ -209,6 +218,7 @@ export function fakeRecordAPI(paths: Path[] = recordStory, options: RecordAPIOpt
       const result: PathQueryResult = {
         items: wantsItems ? matched.slice(start, start + size).map((path) => ({ ...path, match: null })) : [],
         total: matched.length,
+        omitted_automatic_count: omitted,
         next_cursor: wantsItems && start + size < matched.length ? `c-${start + size}` : null,
         groups: Object.fromEntries((query.group_by ?? []).map((key) => [key, groupOf(matched, key, query.group_sort, query.group_limit ?? 100)])),
       };

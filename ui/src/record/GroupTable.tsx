@@ -7,6 +7,7 @@ import { useOverflowsX } from "../lib/sticky";
 import type { RecordSearch } from "../navigation";
 import { Bar } from "../overview/charts";
 import { keyLeaf } from "./fields";
+import { GroupNotes } from "./groupNotes";
 import { additive, type Basis, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, type Grouping, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
 import type { PathGroupValue } from "./model";
 
@@ -51,7 +52,7 @@ function ariaSort(by: GroupSort["by"], sort: GroupSort) {
  * paths, each once, for a storage measure; the registered paths themselves otherwise. It names
  * the values a table leaves out, by the order the server chose them in, and the columns.
  */
-function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns: number, other: boolean) {
+function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAnswer, shownColumns: number, other: boolean) {
   const { measure } = group;
   const parts = [storageMeasure(measure)
     ? `${measureLabel(measure)} counts the objects under these paths, each once, ${rows.basis === "partition" ? "under the nearest registered path, from the inventory" : "from each outermost path's last refresh"}; Paths counts registered paths.`
@@ -59,6 +60,8 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
     ? `Counts registered paths; ${measure.key} adds each path's own number once, nested or not.`
     : "Counts registered paths, by each one's effective value."];
   if (rows.overlaps && storageMeasure(measure)) parts.push("Paths with different values nest here, so an object can count under two values.");
+  // The figures still hold their objects, so hiding them in Paths changes no total.
+  if (omittedAutomatic) parts.push(`Paths hides ${omittedAutomatic.toLocaleString()} automatic ${omittedAutomatic === 1 ? "registration" : "registrations"}; their objects still count in the figures.`);
   // The server keeps the values with the most paths for every measure but size and files.
   const shown = rows.values.length.toLocaleString();
   const total = rows.total_values.toLocaleString();
@@ -74,7 +77,7 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
 /**
  * GroupTable is the list's paths grouped by one tag key's values, and with a second key split
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
- * rows. A value, or a cell, opens the list of its paths.
+ * rows. A value, or a cell, opens the list of its paths. Notes under it say what its figures leave out.
  */
 export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
@@ -97,7 +100,7 @@ export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   const stale = answer.isPlaceholderData || (answer.isFetching && !answer.isPending);
 
   const pivot = Boolean(group.columns);
-  // In a pivot, the last of the row's own figures is edged off from the cells that follow.
+  // In a pivot, the last of the row's own totals is edged off from the cells that follow.
   const leadEnd = (className: string) => pivot ? `${className} group-lead-end` : className;
   const columnValues = data?.columns
     ? ordered(data.columns.values, { by: "measure", desc: true }, figure).filter((value, index, all) => value.value === null || index < GROUP_COLUMNS || all.length <= GROUP_COLUMNS + 1)
@@ -161,6 +164,7 @@ export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
         </tbody>
       </table>
     </div>
-    <p className="group-note">{loading && storageMeasure(measure) ? "Counting the objects under these paths; the first count of a storage can take several seconds." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
+    <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
+    {!loading && data && <GroupNotes answer={data} group={group} />}
   </section>;
 }

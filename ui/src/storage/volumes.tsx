@@ -138,7 +138,7 @@ function useVolumeSizes(filesystems: Filesystem[], read: boolean) {
 /**
  * VolumesInside is the quiet line of a folder that holds other Filesystems of the machine deeper
  * inside: their own sizes in the order of their names, read from each one's root once the line is
- * on screen. The folder's own figures stay as its listing measured them; nothing here is added to them.
+ * on screen. The folder's own totals stay as its listing measured them; nothing here is added to them.
  */
 export function VolumesInside({ canRead, className, filesystems }: { canRead: boolean; className: string; filesystems: Filesystem[] }) {
   const [ref, seen] = useSeen<HTMLSpanElement>();

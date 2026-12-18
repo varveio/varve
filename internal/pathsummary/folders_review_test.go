@@ -263,7 +263,7 @@ func TestFolderSearchIsBounded(t *testing.T) {
 	keys := skewedSnapshots()
 	items := make(sampleHeap, len(keys))
 	for i, x := range keys {
-		items[i] = sampleItem{x: x, measure: Measure{Count: 1, Size: x.Size}}
+		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
 	leaves, distinct := discoverSample(items, reasons)
@@ -282,7 +282,7 @@ func TestFolderSearchStopsWithItsContext(t *testing.T) {
 	keys := skewedSnapshots()
 	items := make(sampleHeap, len(keys))
 	for i, x := range keys {
-		items[i] = sampleItem{x: x, measure: Measure{Count: 1, Size: x.Size}}
+		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
 	leaves, distinct := discoverSample(items, reasons)
@@ -484,7 +484,7 @@ func TestFolderAdmissionIsBounded(t *testing.T) {
 	}
 	items := make(sampleHeap, len(keys))
 	for i, x := range keys {
-		items[i] = sampleItem{x: x, measure: Measure{Count: 1, Size: x.Size}}
+		items[i] = sampleItem{x: x}
 	}
 	leaves, _ := discoverSample(items, map[string]bool{})
 	search := func() (*folderSearch, []*sibling) {
@@ -760,7 +760,7 @@ func TestSampleOverlapCheckIsCharged(t *testing.T) {
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
 	items := make(sampleHeap, len(keys))
 	for i, x := range keys {
-		items[i] = sampleItem{x: x, measure: Measure{Count: 1, Size: x.Size}}
+		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
 	leaves, distinct := discoverSample(items, reasons)
@@ -1057,6 +1057,6 @@ func TestNestedFolderRowConfirmsByItsRepeats(t *testing.T) {
 	}
 	confirmed, ok := s.FolderLayouts["reports"]
 	if !s.Abstain || !ok || confirmed {
-		t.Fatalf("reports/ layout confirmed %v (known %v, abstained %v):\n%s", confirmed, ok, s.Abstain, strings.Join(lines, "\n"))
+		t.Fatalf("reports/ pattern confirmed %v (known %v, abstained %v):\n%s", confirmed, ok, s.Abstain, strings.Join(lines, "\n"))
 	}
 }

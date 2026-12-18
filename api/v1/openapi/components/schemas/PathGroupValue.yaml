@@ -14,6 +14,8 @@ required:
   - cost_unknown_count
   - last_modified_at
   - unobserved_count
+  - without_stored_totals_count
+  - totals_in_ancestor_count
   - truncated_count
   - oldest_observed_at
   - newest_observed_at
@@ -26,7 +28,11 @@ properties:
     type: integer
     format: int64
     minimum: 0
-    description: The matching paths with this value.
+    description: >-
+      The matching paths with this value that the list shows. Its
+      figures also count the automatic registrations with it that the
+      list leaves out, and on `partition` the registered paths with it
+      inside a matching path that the filter does not match.
   file_count:
     type: integer
     format: int64
@@ -90,8 +96,9 @@ properties:
       sum of what could be priced, with what could not counted in
       it as unpriced (`PathGroup`, *Cost* in
       spec/api/schemas/PathGroup.md). Null only when no
-      path with this value has a known cost, which is when
-      `cost_unknown_count` equals `path_count`. Its amount is a
+      path with this value has a known cost: when no path that
+      adds, listed or not, has one (*Automatic registrations* in
+      spec/api/wire-rules.md). Its amount is a
       lower bound when `unpriced_objects`, `cost_unknown_count`
       or `truncated_count` is above 0.
   cost_unknown_count:
@@ -117,14 +124,46 @@ properties:
     minimum: 0
     description: >-
       Paths with this value that were never refreshed and so add
-      nothing to the sizes: in a storage on the `subtree` rule, each
-      such path; on `partition`, one registered after the end of the
-      inventory's listing of which the inventory lists nothing
-      (`PathGroup`). Such a path does not itself keep the paths
+      nothing to the sizes, and of which nothing says what they hold.
+      In a storage on the `subtree` rule, that is each such path. On
+      `partition`, it is one registered after the end of the
+      inventory's listing of which the inventory lists nothing, at the
+      path or below it (`PathGroup`). A relink registers the
+      path anew. Such a path does not itself keep the paths
       below it from adding: each adds unless a path with a
       measurement is above it in the same value (`PathGroup`). So a
       value can have a size and a count here. No other path in a
       storage on the `partition` rule is counted here.
+  without_stored_totals_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Paths with this value in a Bucket on the `partition` rule that
+      have no stored totals, and whose files no path of the answer
+      adds. Such a path is any path of a Bucket that is not analyzed
+      for the inventory in use and the paths registered now. It is also a path whose registration stored
+      none, where the registered path above it that holds its files
+      adds nothing here. Each adds nothing. An inventory analysis of a
+      listing of the whole Bucket gives each its stored totals (`analyzeInventory`),
+      with two exceptions. It counts one registered after the end of
+      the listing, never refreshed, of which the listing holds nothing,
+      in `unobserved_count`. It keeps the newer observation of one whose
+      refresh after the end of the listing was not written into that
+      listing, and counts it in `truncated_count`. No analysis reads a
+      listing of one prefix (reason `outside_prefix`).
+  totals_in_ancestor_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Paths with this value, in an analyzed Bucket, whose registration
+      stored no totals of their own. Their files are in the totals of
+      the nearest registered path above each that has some, which adds
+      them in the value of that path. Each adds nothing itself. An
+      inventory analysis gives each totals of its own
+      (`analyzeInventory`), but the paths `without_stored_totals_count` names that it
+      does not.
   truncated_count:
     type: integer
     format: int64
@@ -183,6 +222,8 @@ example:
   cost_unknown_count: 3
   last_modified_at: null
   unobserved_count: 3
+  without_stored_totals_count: 0
+  totals_in_ancestor_count: 0
   truncated_count: 0
   oldest_observed_at: null
   newest_observed_at: null

@@ -90,6 +90,7 @@ const (
 	UseRefusedUnreadable       = "unreadable"
 	UseRefusedNotOneFilesystem = "not_one_filesystem"
 	UseRefusedVolumeChanged    = "volume_changed"
+	UseRefusedIndexLimit       = "index_too_large"
 
 	// UseRefusedSettledByList is recorded, never answered: listInventories
 	// settled the listing and put nothing in use.
@@ -140,7 +141,9 @@ func UseRefusal(err error) (InventoryError, bool) {
 
 // PrepareInventoryUse reads, from the listing of inventory at location,
 // the root and every path of the storage registered now, as one read that
-// began and ended when the listing did. It writes nothing: the write
+// began and ended when the listing did; of a whole Bucket's listing of
+// more than ScanFileLimit files it reads none, and each keeps the
+// observation it has until an inventory analysis (unmeasured). It writes nothing: the write
 // transaction settles the read by refreshPath's rules
 // (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes). A listing that
 // cannot be opened or read as recorded is INVENTORY_NOT_USABLE with the
@@ -200,6 +203,19 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		handle.Space = space
 	}
 
+	if unmeasured(id, handle, result) {
+		return InventoryUse{StorageID: id, InventoryID: inventoryID, Handle: handle, Read: PathRead{
+			StorageID:   id,
+			Source:      ObservationSourceInventory,
+			InventoryID: &inventoryID,
+			Run:         handle.ManifestSHA256,
+			BeganAt:     result.ListingStartedAt.UTC(),
+			EndedAt:     result.ListingFinishedAt.UTC(),
+			LeftOut:     inUse.Truncated,
+			Captured:    map[string]bool{},
+		}}, nil
+	}
+
 	scope := readUnder
 	if handle.ScopePrefix != "" {
 		scope = readForScopedUse
@@ -232,6 +248,15 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 			return found, err
 		},
 	}, nil
+}
+
+// unmeasured reports whether putting a listing of a whole Bucket in use
+// leaves the root and every registered path unmeasured, each keeping the
+// observation it has: one holding more than ScanFileLimit files, whose
+// paths the next inventory analyze measures in one read (AnalyzeInventory).
+func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *InventoryResult) bool {
+	return id.Type == extid.Bucket && handle.ScopePrefix == "" && result.ListingStartedAt != nil &&
+		result.FileCount != nil && *result.FileCount > ScanFileLimit
 }
 
 // checkVolume refuses conflicting recorded volume IDs before checking
@@ -313,7 +338,8 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 
 // unreadable is the context's error when it is done, a storage that is
 // gone as it is, and otherwise the refusal of a listing that cannot be
-// read.
+// read: index_too_large when its key indexes need more memory than a read
+// keeps (ErrIndexLimit), else unreadable.
 func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -321,7 +347,16 @@ func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload
 	if errors.Is(err, ErrStorageNotFound) {
 		return err
 	}
-	return InventoryNotUsable(id, inventory, UseRefusedUnreadable, nil)
+	return InventoryNotUsable(id, inventory, readRefusal(err), nil)
+}
+
+// readRefusal is the reason of INVENTORY_NOT_USABLE for a listing that
+// could not be opened or read for err.
+func readRefusal(err error) string {
+	if errors.Is(err, ErrIndexLimit) {
+		return UseRefusedIndexLimit
+	}
+	return UseRefusedUnreadable
 }
 
 // WithPaths is read with the observations found at paths, which it was

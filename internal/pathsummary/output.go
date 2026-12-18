@@ -154,7 +154,7 @@ func WriteTable(w io.Writer, s Summary, label, observed string, options TableOpt
 			if s.Inference.SampleSize != nil {
 				sampled = *s.Inference.SampleSize
 			}
-			p.put("  " + count(sampled) + " names sampled · 0 layout groups shown")
+			p.put("  " + count(sampled) + " names sampled · 0 pattern groups shown")
 		}
 		p.put("  No files here.")
 	case layouts:
@@ -253,7 +253,7 @@ func knownBytes(m Measure) bool {
 	return !m.Sizeless() && m.Size > 0
 }
 
-const abstentionLine = "  No layout sums this prefix up. Default shows 0 layout groups."
+const abstentionLine = "  No pattern sums this prefix up. Default shows 0 pattern groups."
 
 // layouts prints the groups selected, one line each, and the lines after
 // them.
@@ -274,7 +274,7 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 	if p.width > 0 && slices.ContainsFunc(selected, func(g group) bool { return runes(g.display(0)) > room }) {
 		level = 1
 	}
-	p.put(fmt.Sprintf("  %9s  %10s  %s", "FILES", sizeHead(s), "LAYOUT"))
+	p.put(fmt.Sprintf("  %9s  %10s  %s", "FILES", sizeHead(s), "PATTERN"))
 	for i, g := range selected {
 		title := g.display(level)
 		if p.width > 0 {
@@ -300,12 +300,12 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 		if more != "" {
 			parts = append(parts, more)
 		}
-		p.wrap(fmt.Sprintf("  + %d smaller %s", len(rest), noun(len(rest), "layout")), append(parts, "--all shows them"))
+		p.wrap(fmt.Sprintf("  + %d smaller %s", len(rest), noun(len(rest), "pattern")), append(parts, "--all shows them"))
 	}
 
-	outside := "the layout"
+	outside := "the pattern"
 	if len(groups) != 1 {
-		outside = fmt.Sprintf("all %d layouts", len(groups))
+		outside = fmt.Sprintf("all %d patterns", len(groups))
 	}
 	head := fmt.Sprintf("  Outside %s: %s", outside, p.bound+files(s.Loose.Measure.Count))
 	parts := []string{p.size(s.Loose.Measure, p.bound)}
@@ -390,7 +390,7 @@ func (p *page) coverage(s Summary, layouts int, full bool) {
 	if layouts == 1 {
 		verb = "holds"
 	}
-	head := fmt.Sprintf("  %s %s %s (%s)", plural(layouts, "layout"), verb, p.bound+files(s.Matched.Count), share(s.Matched.Count, s.Total.Count))
+	head := fmt.Sprintf("  %s %s %s (%s)", plural(layouts, "pattern"), verb, p.bound+files(s.Matched.Count), share(s.Matched.Count, s.Total.Count))
 	bytes := p.size(s.Matched, p.bound)
 	switch {
 	case full && (s.Matched.Sizeless() || s.Total.Sizeless()):
@@ -439,9 +439,9 @@ func (p *page) branches(s Summary, branches []BranchHint, command func(string) s
 		line := fmt.Sprintf("  %s/ · %s · %s", terminalPath(b.Name), p.bound+files(b.Total.Count), p.size(b.Total, p.bound))
 		switch {
 		case !s.Abstain:
-			line += fmt.Sprintf(" · %s outside the layouts · %s of its bytes in them", p.bound+sizeText(b.UnexplainedBytes), share(b.Covered.Size, b.Total.Size))
+			line += fmt.Sprintf(" · %s outside the patterns · %s of its bytes in them", p.bound+sizeText(b.UnexplainedBytes), share(b.Covered.Size, b.Total.Size))
 		case standalone >= 0:
-			line += fmt.Sprintf(" · %s outside the largest layout · %s of its bytes in it", p.bound+sizeText(b.UnexplainedBytes), share(b.Covered.Size, b.Total.Size))
+			line += fmt.Sprintf(" · %s outside the largest pattern · %s of its bytes in it", p.bound+sizeText(b.UnexplainedBytes), share(b.Covered.Size, b.Total.Size))
 		default:
 			line += fmt.Sprintf(" · %s unexplained · %s covered", p.bound+sizeText(b.UnexplainedBytes), share(b.Covered.Size, b.Total.Size))
 		}
@@ -485,7 +485,7 @@ func (p *page) descriptors(s Summary) {
 	if s.Descriptors.Count == 0 || len(s.DescriptorFiles) == 0 {
 		return
 	}
-	line := fmt.Sprintf("  README, LICENSE and similar files, in the layouts or outside them · %s · %s", p.bound+files(s.Descriptors.Count), p.size(s.Descriptors, p.bound))
+	line := fmt.Sprintf("  README, LICENSE and similar files, in the patterns or outside them · %s · %s", p.bound+files(s.Descriptors.Count), p.size(s.Descriptors, p.bound))
 	if nearest := s.DescriptorFiles[0].Nearest; nearest != "" {
 		line += " · e.g. " + terminalPath(nearest)
 	}
@@ -517,9 +517,9 @@ func (p *page) folders(s Summary, groups []group, options TableOptions) {
 		found = len(s.Top)
 	}
 	if s.Matched.Count == 0 {
-		p.put("  No layout repeats here.")
+		p.put("  No pattern repeats here.")
 	} else {
-		p.put(fmt.Sprintf("  No layout sums this up: %d found · %s of the files · %s of the bytes", found, share(s.Matched.Count, s.Total.Count), byteShare(s.Matched, s.Total)))
+		p.put(fmt.Sprintf("  No pattern sums this up: %d found · %s of the files · %s of the bytes", found, share(s.Matched.Count, s.Total.Count), byteShare(s.Matched, s.Total)))
 	}
 
 	shown := p.folderTable(s, options)
@@ -553,7 +553,7 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 		heading := "FOLDER"
 		switch {
 		case s.FoldersCapped && options.All:
-			heading = fmt.Sprintf("FOLDER (first %d names)", folderCap)
+			heading = fmt.Sprintf("FOLDER (%d of more than %d)", folderCap, folderCap)
 		case s.FoldersCapped:
 			heading = "FOLDER (each holds 5% of the bytes or more)"
 		}
@@ -562,12 +562,13 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 	for _, f := range shown {
 		mark := ""
 		if f.layout {
-			mark = "  · has a layout"
+			mark = "  · has a pattern"
 		}
 		p.put(fmt.Sprintf("  %9s  %10s  %s/%s", p.cell+count(f.measure.Count), p.size(f.measure, p.cell), terminalPath(f.name), mark))
 	}
 
 	if s.FoldersCapped {
+		p.cappedRest(s, shown, options.Incomplete || options.Truncated)
 		line := fmt.Sprintf("  More than %d folders here.", folderCap)
 		if options.FolderSizes != "" {
 			line += " To list them by size: " + options.FolderSizes
@@ -636,6 +637,30 @@ func (p *page) folderRest(s Summary, all, rest []folder, incomplete bool) {
 		p.put(fmt.Sprintf("  All %s %s directly in this folder, in no folder under it.", files(total.Count), verb))
 	case direct.Count > 0:
 		p.put(fmt.Sprintf("  %s directly in this folder · %s", p.bound+files(direct.Count), p.size(direct, p.bound)))
+	}
+}
+
+// cappedRest accounts, under a list of folders cut by the folder limit,
+// for what the scope holds beyond the folders printed: the other folders
+// together, the scope's total less the folders printed and the files
+// directly in it, and those files, so that the table adds up to the
+// scope. A listing that left something out has lower bounds, whose
+// difference is no figure, and prints neither.
+func (p *page) cappedRest(s Summary, shown []folder, incomplete bool) {
+	if incomplete || s.Total.Partial() || s.Direct.Partial() {
+		return
+	}
+	rest := s.Total
+	for _, f := range append(slices.Clone(shown), folder{measure: s.Direct}) {
+		rest.Count -= f.measure.Count
+		rest.Size -= f.measure.Size
+		rest.Unsized -= f.measure.Unsized
+	}
+	if rest.Count > 0 {
+		p.put(fmt.Sprintf("  + other folders · %s · %s", files(rest.Count), p.size(rest, "")))
+	}
+	if s.Direct.Count > 0 {
+		p.put(fmt.Sprintf("  %s directly in this folder · %s", files(s.Direct.Count), p.size(s.Direct, "")))
 	}
 }
 
@@ -752,7 +777,7 @@ func fieldKind(kind string) string {
 func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 	st := f.Statistics
 	if st == nil {
-		return "no profile", nil
+		return "no details", nil
 	}
 
 	detail := plural(st.Distinct, "value")
@@ -760,15 +785,7 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		detail = fmt.Sprintf("more than %d values", st.MoreThan)
 	}
 	if f.Complete {
-		span := terminal(f.Min) + ".." + terminal(f.Max)
-		switch st.Range {
-		case "complete":
-			detail += ", every one of " + span
-		case "incomplete":
-			detail += ", " + span + ", not every one"
-		default:
-			detail += ", " + span
-		}
+		detail += ", " + terminal(f.Min) + ".." + terminal(f.Max) + missingWords(st)
 	}
 
 	distinct := int64(st.Distinct)
@@ -785,6 +802,24 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		values = append(values, terminal(v.Value)+" ("+files(v.Paths)+")")
 	}
 	return detail, values
+}
+
+// missingWords is what a field line says of the whole numbers of its range
+// that no name has, by the range's status: none, how many where that is
+// known, some, or that the range was not checked for them.
+func missingWords(st *FieldStatistics) string {
+	switch st.Range {
+	case "complete":
+		return ", none missing"
+	case "incomplete":
+		if st.Missing != nil && *st.Missing > 0 {
+			return ", " + count(*st.Missing) + " missing"
+		}
+		return ", some missing"
+	case "unchecked":
+		return ", not checked for gaps"
+	}
+	return ""
 }
 
 // display is the group's template as a line shows it: at level 0 with

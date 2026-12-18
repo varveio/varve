@@ -239,10 +239,10 @@ func (r *PublicBucketRead) Usage(ctx context.Context, q UsageQuery, budget time.
 	})
 }
 
-// Layouts describes repeating names under the requested prefix.
-func (r *PublicBucketRead) Layouts(ctx context.Context, budget time.Duration) (pathsummary.Summary, LiveRead, error) {
+// Patterns describes repeating names under the requested prefix.
+func (r *PublicBucketRead) Patterns(ctx context.Context, budget time.Duration) (pathsummary.Summary, LiveRead, error) {
 	if id := r.StorageID(); id != nil {
-		return r.service.LivePathLayouts(ctx, *id, r.Path, budget, true)
+		return r.service.LivePathPatterns(ctx, *id, r.Path, budget, true)
 	}
 	var facts LiveRead
 	report, err := retryPublicRead(r, func(b BucketRecord) (pathsummary.Summary, error) {
@@ -255,7 +255,7 @@ func (r *PublicBucketRead) Layouts(ctx context.Context, budget time.Duration) (p
 			return pathsummary.Summary{}, err
 		}
 		var report pathsummary.Summary
-		report, facts, err = source.LiveBucketLayouts(ctx, b, id, r.Path, budget)
+		report, facts, err = source.LiveBucketPatterns(ctx, b, id, r.Path, budget)
 		return report, err
 	})
 	return report, facts, err

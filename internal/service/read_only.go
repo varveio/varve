@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -41,15 +42,53 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp)
 
 // composeReadOnly is compose for a read-only server, which reads no
 // storage, whatever request reaches it: its inventories are read only
-// where they are local, never from an object store; no Bucket is opened
-// live (refuseLive); the service has no reader of this machine, its disks
-// and their mounts included; and it reads every storage with live listing
-// off (noLiveListing).
+// where they are local, never from an object store (localOnly); no Bucket
+// is opened live (refuseLive); the service has no reader of this machine,
+// its disks and their mounts included; and it reads every storage with
+// live listing off (noLiveListing). It keeps less of each inventory it
+// opens (readOnlyReads).
 func composeReadOnly(store *sqlite.Store, home Home, version string) composition {
 	record := composeOver(store, noLiveListing{store}, storage.Machine{}, home, version, nil)
 	record.bucketChildren.inventories.localOnly = true
 	record.bucketChildren.openLive = refuseLive
+	record.bucketChildren.inventories.reads = readOnlyReads
+	record.bucketChildren.usage = &readOnlyUsage
+	// A sort holds and sizes every entry of its level, each as a usage
+	// report holds a folder: it orders no more of them than a report
+	// holds folders.
+	record.bucketChildren.sortEntries = int64(readOnlyUsage.Folders)
 	return record
+}
+
+// readOnlyUsage bounds the usage reports a read-only server reads, and the
+// levels it sorts by anything but name, which anyone who can reach it may
+// ask (storage.UsageLimits): Rows the rows of both, and Folders the
+// folders a report holds and the entries a sort holds (composeReadOnly).
+// It reads inventories for two requests at once, and 16 more wait at most
+// 15 seconds for a turn (*What it bounds* in
+// api/v1/spec/api/schemas/Server.md): each read must end in under 2
+// seconds for all of them to have one. A read of 100,000,000 rows takes
+// about half a minute from a local disk, so Rows is 5,000,000, about a
+// second and a half: eight rounds of two take 12 seconds. The server's
+// process grows by about 2.1 to 2.4 KB for each folder a report holds,
+// its answer, kept whole for every request that waits for it, included,
+// measured from 100,000 to 300,000 folders (TestUsageReadMemory), and by
+// about 1.4 KB for each entry of a level sorted by size, of which 100,000
+// take about 13 seconds. Folders is 40,000: about 100 MB for one read,
+// 200 MB for the two it reads at once; a sort of 40,000 entries takes
+// about 55 MB and 5 seconds.
+var readOnlyUsage = storage.UsageLimits{Rows: 5_000_000, Folders: 40_000}
+
+// readOnlyReads are how a read-only server reads the inventories it opens:
+// with the reader's defaults, but for the two caches it keeps of each
+// dataset, which never refuse a read: past them a read loads again what it
+// needs. The key indexes keep the default, 1 GiB, past which an inventory
+// is refused. It opens no remote inventory (localOnly).
+var readOnlyReads = datasetReads{
+	limits: seekparquet.Limits{
+		OffsetIndexMemory:    32 << 20,
+		PageIndexCacheMemory: 16 << 20,
+	},
 }
 
 // refuseLive opens no Bucket: a read-only server lists none live.

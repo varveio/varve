@@ -44,6 +44,10 @@ varve register unplaced:logs/ --no-refresh --tag owner=lee
 # kai's amount is assumed whole, and marked, with the note of the mark of
 # grouped totals even when every marked row is of one Bucket.
 varve tag plain:atlas/ owner=kai --no-refresh
+# Grouped totals of a Bucket add the figures an inventory analysis stored.
+varve inventory analyze priced
+varve inventory analyze plain
+varve inventory analyze unplaced
 varve find plain: --group-by owner
 stdout '^owner +kai +1 +2 +50\.8 TiB +\$1,196\*$'
 stderr '^note: \* includes amounts estimated using a fallback price list or an assumed tariff; actual prices may differ$'

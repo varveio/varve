@@ -68,6 +68,11 @@ function usdLabel(cost: Cost, bounded: boolean) {
   return dollars.format(Number((amount + (bounded ? 0n : 500_000n)) / 1_000_000n));
 }
 
+/** usdCell is an amount in whole dollars as a table cell shows it, "≥" before a lower bound (`bounded`): "<$1" under a dollar, as UsdText shows it. */
+export function usdCell(cost: Cost, bounded: boolean) {
+  return `${bounded ? "≥" : ""}${usdLabel(cost, bounded)}`;
+}
+
 /** usdExact writes an amount to the cent, rounding once, halves away from zero; a lower bound (`bounded`) is a millionth less and rounds down instead. Under a cent it says so, and `$0.00` only where no byte is billed. */
 function usdExact(cost: Cost, bounded: boolean) {
   const wire = micros(cost) ?? 0n;

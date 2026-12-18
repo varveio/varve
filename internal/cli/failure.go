@@ -223,6 +223,7 @@ func (s *session) report(ctx context.Context, err error) error {
 	stderr := s.command.ErrOrStderr()
 	var made *madeFailure
 	var failure *apierr.Error
+	var timedOut bool
 	homePermission := s.client == nil && s.endpoint == "" && errors.Is(err, fs.ErrPermission)
 	switch {
 	case errors.As(err, &made):
@@ -235,6 +236,7 @@ func (s *session) report(ctx context.Context, err error) error {
 		// The command's own time limit ended the call: the caller gave
 		// up, which the server answers as CANCELED when it sees it.
 		failure = apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, err)
+		timedOut = s.limit > 0
 	default:
 		failure = apierr.New(apierr.CodeInternal, err.Error(), nil)
 	}
@@ -246,9 +248,12 @@ func (s *session) report(ctx context.Context, err error) error {
 	}
 
 	text := failureText{}
-	if made != nil {
+	switch {
+	case made != nil:
 		text = made.text
-	} else {
+	case timedOut:
+		text = s.timeLimitText()
+	default:
 		text = s.describeWithDetails(ctx, failure, failureDetails(details))
 		var temporary temporaryFolder
 		recordFolder := homePermission && !(errors.As(err, &temporary) && temporary.TemporaryFolder())
@@ -261,6 +266,13 @@ func (s *session) report(ctx context.Context, err error) error {
 	s.app.writeDiagnostic(stderr, "error", false, failure.Code(), text, details, failure.RequestID())
 
 	return errReported
+}
+
+// timeLimitText is CANCELED for a call that the command's own time limit
+// ended (api/v1/spec/cli/errors-inventories.md, *The time limit
+// sentence*): what stopped and when.
+func (s *session) timeLimitText() failureText {
+	return failureText{sentence: fmt.Sprintf("%s stopped at its time limit of %s", s.command.CommandPath(), s.limit)}
 }
 
 // writeDiagnostic writes the failure in the requested output format.

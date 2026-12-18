@@ -70,7 +70,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 	result := storage.FilesystemContentsResult{Items: []storage.FilesystemEntry{}, ObservedAt: handle.PublishedAt}
 	var page listing.Page
 	var excluded bool
-	read := func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice) (bool, error) {
+	read := func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice, _ prefixRows) (bool, error) {
 		manifest := inventorySourcePrefix(filesystemSource, handle, metadata)
 		result.UnreadEntries = unreadEntries(metadata)
 		var err error
@@ -203,7 +203,7 @@ func (source *listingSource) TotalFilesystemInventoryDirectories(ctx context.Con
 	}
 
 	var entries []storage.FilesystemEntry
-	read := func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice) (bool, error) {
+	read := func(ctx, limited context.Context, inventory swathsource.Inventory, metadata reader.Metadata, root rootDevice, _ prefixRows) (bool, error) {
 		selected := make([]listing.Entry, len(directories))
 		for i, dir := range directories {
 			selected[i] = listing.Entry{Key: dir.Key, Kind: listing.KindDir, Device: dir.Device, AllocatedBytes: dir.AllocatedBytes}

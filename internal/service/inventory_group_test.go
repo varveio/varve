@@ -84,6 +84,8 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	}
 }
 
+// seedGroupInventory imports the listing at location for selected and
+// puts it in use, and for a Bucket counts its stored totals.
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
@@ -103,6 +105,11 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	handle.InventoryID = &recorded.ID
 	if _, err := backend.Store.AttachInventoryHandle(ctx, selected, handle, nil); err != nil {
 		t.Fatal(err)
+	}
+	if selected.Type == extid.Bucket {
+		if _, err := backend.Service.AnalyzeInventory(ctx, selected, storage.FiguresOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -126,8 +133,10 @@ func TestQueryGroupsFilesystemSizes(t *testing.T) {
 	if len(values) != 1 {
 		t.Fatalf("group = %v", group)
 	}
+	// A Filesystem with an inventory in use is partitioned from it: a.txt,
+	// registered without a reading, adds what the inventory lists.
 	value := values[0].(map[string]any)
-	if value["file_count"] != float64(1) || value["size_bytes"] != float64(5) || value["allocated_bytes"] != float64(4096) || value["unobserved_count"] != float64(0) {
-		t.Fatalf("a.txt = %v", value)
+	if group["basis"] != "partition" || value["file_count"] != float64(1) || value["size_bytes"] != float64(5) || value["allocated_bytes"] != float64(4096) || value["unobserved_count"] != float64(0) {
+		t.Fatalf("a.txt = %v in %v", value, group)
 	}
 }

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -106,8 +107,10 @@ func TestNoteMeasuredAfter(t *testing.T) {
 
 // TestShowCostMeasuredAfterUnlisted is show's Cost line for a Bucket
 // prefix the inventory in use lists nothing under: not known when the path
-// was measured after that inventory and found something, and the
-// inventory's real $0 when it was never refreshed or was measured before.
+// was measured after that inventory and found something, or was
+// registered after it and never refreshed, with no step; and the
+// inventory's real $0 when it was measured before, or registered before
+// and never refreshed. It reads the storage, the path and the usage alone.
 func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	const listed = "2026-11-29T09:06:00.000000000Z"
@@ -122,16 +125,46 @@ func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 		{"measured after", measured("2026-11-29T09:07:00.000000000Z", "prefix"), "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was measured after it\n"},
 		{"measured absent after", measured("2026-11-29T09:07:00.000000000Z", "absent"), "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
 		{"measured before", measured("2026-11-29T09:05:00.000000000Z", "prefix"), "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
-		{"never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
+		{"registered after, never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:07:00.000000000Z"}`, "Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n"},
+		{"registered before, never refreshed", `{"path":"proj/run-2/","registered_at":"2026-11-29T09:05:00.000000000Z"}`, "Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n                Deleting these objects may save less.\n"},
 	} {
-		server, _ := serveRoutes(t, map[string][]standInAnswer{
-			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+		server, stand := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `","live_listing":true}`)},
 			"GET /api/v1/storage/" + id + "/path":  {ok(test.path)},
 			"GET /api/v1/storage/" + id + "/usage": {ok(usage)},
 		})
 		got := runAgainst(t, server, "show", "archive:proj/run-2/")
 		if got.exit != 0 || !strings.HasSuffix(got.stdout, test.want) {
 			t.Errorf("%s: %+v; want the last line %q", test.name, got, test.want)
+		}
+		for _, sent := range stand.sent {
+			if !strings.HasPrefix(sent.route, "GET /api/v1/storage/") {
+				t.Errorf("%s: asks %s", test.name, sent.route)
+			}
+		}
+	}
+}
+
+// TestShowCostUncountedStep is show's Cost line for a path above what a
+// read counts with no current stored totals: the inventory analysis
+// of its Bucket as the step, but on a read-only server, which gets none.
+func TestShowCostUncountedStep(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	const line = "Cost:           not known: it has no stored totals for the inventory in use and the paths registered now"
+	for _, readOnly := range []bool{false, true} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+			"GET /api/v1/storage/" + id + "/path":  {ok(`{"path":"lake/","registered_at":"2026-11-29T09:05:00.000000000Z"}`)},
+			"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"path": "lake/", "reason": "not_analyzed", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)},
+			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
+		})
+		want := line + "; run varve inventory analyze archive\n"
+		if readOnly {
+			want = line + "\n"
+		}
+		got := runAgainst(t, server, "show", "archive:lake/")
+		if got.exit != 0 || !strings.HasSuffix(got.stdout, want) {
+			t.Errorf("read-only %t: %+v; want the last line %q", readOnly, got, want)
 		}
 	}
 }
@@ -145,7 +178,7 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/"}],"next_cursor":null,"total":1}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                  {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
-		"GET /api/v1/storage/" + id + "/file-patterns": {ok(summary)},
+		"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
 		"POST /api/v1/paths/query":                     {ok(newer)},
 	})
 
@@ -174,6 +207,28 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	got = runAgainst(t, server, "summary", "archive:proj/run-2/", "-o", "json")
 	if got.exit != 0 || got.stderr != "" {
 		t.Errorf("summary json: %+v", got)
+	}
+}
+
+// On a read-only server the note of a path measured after the inventory
+// gives no step that writes: not the new inventory, only the read of the
+// newer figure.
+func TestNoteMeasuredAfterReadOnly(t *testing.T) {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/"}],"next_cursor":null,"total":1}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                  {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+		"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
+		"POST /api/v1/paths/query":                     {ok(newer)},
+		"GET /api/v1/record":                           {ok(`{"server": {"read_only": true, "features": []}}`)},
+	})
+
+	got := runAgainst(t, server, "summary", "archive:proj/run-2/")
+	want := "note: 1 registered path here was measured after this inventory (archive:proj/run-2/); it does not have its newer figure\n" +
+		"  for the newer figure: varve show archive:proj/run-2/\n"
+	if got.exit != 0 || got.stderr != want {
+		t.Fatalf("summary: %+v; want stderr\n%s", got, want)
 	}
 }
 
@@ -223,5 +278,56 @@ func TestFindGroupsNoteKeepsScope(t *testing.T) {
 	}
 	if len(asked) != 1 || strings.Contains(asked[0], "storage_ids") || !strings.Contains(asked[0], `"query":"refreshed:\u003e=2026-11-29T09:00:00.000000001Z"`) {
 		t.Errorf("queries for the paths measured after the inventory: %q; want one, from the listing's end, naming no storage", asked)
+	}
+}
+
+// TestFindGroupNotesGiveNoStep is the notes of the paths of a group that
+// add no figure of their own: those never refreshed, said as registered
+// after the inventory in use, which lists nothing there, where every
+// storage of the group is a Bucket on the partition rule; those with no
+// figures yet; and those whose files the path above them adds. None gives
+// a step, and find asks nothing more to write them.
+func TestFindGroupNotesGiveNoStep(t *testing.T) {
+	for _, test := range []struct {
+		name, basis, counts, want string
+	}{
+		{"never refreshed", "subtree", `"unobserved_count": 2, "without_stored_totals_count": 0, "totals_in_ancestor_count": 0`,
+			"note: owner: 2 paths were never refreshed and are not in FILES or SIZE\n"},
+		{"registered after the inventory", "partition", `"unobserved_count": 1, "without_stored_totals_count": 0, "totals_in_ancestor_count": 0`,
+			"note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n"},
+		{"no figures", "partition", `"unobserved_count": 0, "without_stored_totals_count": 2, "totals_in_ancestor_count": 1`,
+			"note: owner: 2 paths have no stored totals yet and are not in FILES or SIZE; an inventory analysis stores them (varve inventory analyze --help)\n" +
+				"note: owner: 1 path has no stored totals of its own yet; its files are in FILES and SIZE under the registered path above it; an inventory analysis stores them (varve inventory analyze --help)\n"},
+	} {
+		groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "` + test.basis + `", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "` + test.basis + `", "pricing": null}], "values": [{"value": "nina", "path_count": 3, "file_count": null, "size_bytes": null, ` + test.counts + `, "cost_unknown_count": 3}]}}}`
+		server, stand := serveRoutes(t, map[string][]standInAnswer{
+			"POST /api/v1/paths/query":                      {ok(groups)},
+			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg":   {ok(`{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "live_listing": true, "inventory_id": "` + standInInventoryID + `"}`)},
+			"GET /api/v1/inventories/" + standInInventoryID: {ok(`{"id": "` + standInInventoryID + `", "ownership": "managed", "status": "running", "result": null}`)},
+		})
+		got := runAgainst(t, server, "find", "--group-by", "owner")
+		if got.exit != exitDone || !strings.HasSuffix(got.stderr, test.want) || strings.Contains(got.stderr, "  to ") {
+			t.Errorf("%s: %+v; want the notes\n%s", test.name, got, test.want)
+		}
+		for _, sent := range stand.sent {
+			if sent.route == "POST /api/v1/paths/query" && !strings.Contains(sent.body, `"group_by"`) || sent.route == "GET /api/v1/record" {
+				t.Errorf("%s: asks %s %s", test.name, sent.route, sent.body)
+			}
+		}
+	}
+}
+
+// A Filesystem on the partition rule has no inventory analysis: its paths
+// that add nothing were never refreshed, as the note has always said.
+func TestFindGroupFilesystemUnobservedNote(t *testing.T) {
+	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 1, "file_count": null, "size_bytes": null, "unobserved_count": 1}]}}}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"POST /api/v1/paths/query":                    {ok(groups)},
+		"GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0": {ok(`{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_id": null}`)},
+		"GET /api/v1/record":                          {ok(`{"server": {"read_only": false, "features": []}}`)},
+	})
+	got := runAgainst(t, server, "find", "--group-by", "owner")
+	if !strings.Contains(got.stderr, "note: owner: 1 path was never refreshed and is not in FILES or SIZE\n") || strings.Contains(got.stderr, "inventory analyze") {
+		t.Errorf("stderr = %q", got.stderr)
 	}
 }
