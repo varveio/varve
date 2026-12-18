@@ -227,15 +227,21 @@ type idCount struct {
 	mixedWidths, wide bool
 }
 
-// add counts v where it is a value not yet counted.
-func (c *idCount) add(v string) {
+// add counts v where it is a value not yet counted, and reports its
+// width in characters and whether it was not yet counted.
+func (c *idCount) add(v string) (int, bool) {
 	if c.seen[v] {
-		return
+		return 0, false
 	}
 	if c.seen == nil {
 		c.seen = map[string]bool{}
 	}
 	c.seen[v] = true
+	return c.count(v), true
+}
+
+// count counts v, a value not yet counted, and returns its width.
+func (c *idCount) count(v string) int {
 	// One pass over v: its width in characters, which a token holds whole
 	// (tokenBytes), whether it has a digit, and whether it has a letter,
 	// and one after a digit, so that it is neither digits alone nor a word
@@ -268,11 +274,13 @@ func (c *idCount) add(v string) {
 	case afterDigit:
 		c.mixed++
 	}
+	return w
 }
 
 // shaped reports whether the values may be ids: tokenDistinct of them or
-// more, of one width, at least half of them with a digit. A family's
-// places are read so; a group's must be ids.
+// more, of one width, at least half of them with a digit. The values of
+// one width at a family's place are read so (idPlace); a group's must be
+// ids.
 func (c *idCount) shaped() bool {
 	return c.n >= tokenDistinct && !c.mixedWidths && 2*c.withDigit >= c.n
 }
@@ -438,23 +446,68 @@ type idGroup struct {
 	keys         map[branchKey]int
 }
 
-// scanKey is the names of one key of the scan, whether they would make a
-// row by themselves, and how many of them the id reading leaves as the
-// scan reads them (a year, a compact date or a hex id where the others
-// hold a plain number).
+// scanKey is the names of one key of the scan, and whether they would
+// make a row by themselves.
 type scanKey struct {
-	n, unread int
-	first     []string
-	varies    bool
+	n      int
+	first  []string
+	varies bool
+}
+
+// idPlace counts the distinct values of one place of a family: all of
+// them, which tell whether the place is a number, and those of each width
+// in characters, which tell whether a value of that width may be an id.
+// So a value of another width, such as logs/ beside folders of ids, is
+// left to the scan without taking the ids with it.
+type idPlace struct {
+	all    idCount
+	widths map[int]*idCount
+}
+
+// add counts v where it is a value not yet counted.
+func (p *idPlace) add(v string) {
+	w, added := p.all.add(v)
+	if !added {
+		return
+	}
+	if p.widths == nil {
+		p.widths = map[int]*idCount{}
+	}
+	c := p.widths[w]
+	if c == nil {
+		c = new(idCount)
+		p.widths[w] = c
+	}
+	c.count(v)
+}
+
+// shaped reports whether the values of v's width may be ids.
+func (p *idPlace) shaped(v string) bool {
+	c := p.widths[utf8.RuneCountInString(v)]
+	return c != nil && c.shaped()
+}
+
+// mayHoldIDs reports whether the place may hold ids: it is no number, and
+// the values of some width may be ids.
+func (p *idPlace) mayHoldIDs() bool {
+	if p.all.number() {
+		return false
+	}
+	for _, c := range p.widths {
+		if c.shaped() {
+			return true
+		}
+	}
+	return false
 }
 
 // idFamilies takes leaves into groups of the id reading, setting their
-// keys. A family is the names of one route in the reading. An id place in
-// it is a field where its distinct values across the family may be ids
-// (idCount.shaped); a place of digits alone is a number, a field where it
-// is a counter (idCount.counter) across the family and among the group's
-// own names; at another place the name keeps its token literally, and
-// names that differ there are in different groups.
+// keys. A family is the names of one route in the reading. A token is an
+// id where the family's distinct values of its width at its place may be
+// ids (idPlace); a place of digits alone is a number, a field where it is
+// a counter (idCount.counter) across the family and among the group's own
+// names; elsewhere the name keeps its token literally, and names that
+// differ there are in different groups.
 // A group is taken only where every id place holds ids among the group's
 // own names (idCount.ids), it holds every name of each key of the scan
 // that it touches, so that the scan keeps no rule for any of them, it
@@ -463,10 +516,12 @@ type scanKey struct {
 // captures, holds half of it. (A key of one name makes a row by itself
 // under a partition folder, but holds less than half of a group, which
 // holds five ids or more.) A group may leave one name of a key it touches
-// to the scan where the reading leaves that name as the scan reads it, as
-// 2024.fgb beside the ids x7k2.fgb and 1234.fgb, and no partition folder
-// is above: that name alone makes no row, so no rule of the scan claims
-// the group's names. pathFields is the captures of the folders above; a
+// to the scan where no partition folder is above: one that the reading
+// leaves as the scan reads it, as 2024.fgb beside the ids x7k2.fgb and
+// 1234.fgb, or one of another width, as logs/ beside folders of ids. A
+// file name alone then makes no row, and a folder alone makes rows only
+// of what varies inside it, so no rule of the scan takes the group's
+// names. pathFields is the captures of the folders above; a
 // group with more captures than a rule holds is not taken. With dir the
 // names are folder names, read whole, and a group's key is a folder's.
 func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
@@ -474,18 +529,17 @@ func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 		return
 	}
 	readings, places := idReadings(leaves, dir)
-	unread := make([]bool, len(leaves))
-	// A family with no place that may hold ids makes no group.
-	qualifies := map[*idCount]bool{}
+	// A family with no place that may hold ids makes no group. Its
+	// places are its identity.
+	qualifies := map[*idPlace]bool{}
 	some := false
 	for j, f := range places {
 		if f == nil {
-			unread[j] = true
 			continue
 		}
 		q, ok := qualifies[&f[0]]
 		if !ok {
-			q = slices.ContainsFunc(f, func(c idCount) bool { return c.shaped() && !c.number() })
+			q = slices.ContainsFunc(f, func(p idPlace) bool { return p.mayHoldIDs() })
 			qualifies[&f[0]] = q
 		}
 		if !q {
@@ -501,7 +555,7 @@ func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 		return
 	}
 	scans := map[branchKey]*scanKey{}
-	for j, l := range leaves {
+	for _, l := range leaves {
 		k := scans[l.key]
 		if k == nil {
 			k = &scanKey{first: l.scan.values}
@@ -509,9 +563,6 @@ func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 		}
 		k.n++
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values)
-		if unread[j] {
-			k.unread++
-		}
 	}
 	for _, shape := range order {
 		g := groups[shape]
@@ -563,14 +614,14 @@ func digitBeforeLetter(s string) bool {
 // and counts the distinct values of the id places of each family. A leaf
 // that the reading does not change, or reads into more than twice the
 // captures a rule holds, has no reading (a zero part) and no family.
-func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idCount) {
+func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idPlace) {
 	readings := make([]part, len(leaves))
-	places := make([][]idCount, len(leaves))
-	families := map[string][]idCount{}
+	places := make([][]idPlace, len(leaves))
+	families := map[string][]idPlace{}
 	var reader tokenReader
 	// The family of the last shape read, which consecutive names share.
 	var last string
-	var f []idCount
+	var f []idPlace
 	for j, l := range leaves {
 		t := reader.read(l.name, l.scan, dir)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
@@ -581,7 +632,7 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idCount) {
 			route := routeShape(t.shape)
 			last, f = t.shape, families[route]
 			if f == nil {
-				f = make([]idCount, len(t.values))
+				f = make([]idPlace, len(t.values))
 				families[route] = f
 			}
 		}
@@ -608,7 +659,7 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idCount) {
 // its group, spelled where it is not, which splits the group by it. It
 // returns the groups by shape and the shapes in the order of their first
 // leaf.
-func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[string]*idGroup, []string) {
+func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[string]*idGroup, []string) {
 	spelled := make([][]bool, len(readings))
 	for {
 		groups, order := groupReadings(leaves, readings, places, spelled)
@@ -640,7 +691,7 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 
 // groupReadings groups the leaves that have a reading as idGroups says,
 // spelling too the number places that spelled marks for each leaf.
-func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spelled [][]bool) (map[string]*idGroup, []string) {
+func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spelled [][]bool) (map[string]*idGroup, []string) {
 	groups := map[string]*idGroup{}
 	var order []string
 	// The shape and places of each leaf are made in buffers, and kept
@@ -662,10 +713,10 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spel
 			if kind == idKind {
 				c := &places[j][i]
 				switch {
-				case c.counter() && (spelled[j] == nil || !spelled[j][i]):
+				case c.all.counter() && (spelled[j] == nil || !spelled[j][i]):
 					kind = 'n'
 					numbers = append(numbers, len(values))
-				case c.number() || !c.shaped():
+				case c.all.number() || !c.shaped(v):
 					shape = append(shape, v...)
 					continue
 				default:
@@ -711,7 +762,7 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition 
 	largest := 0
 	for k, n := range g.keys {
 		s := scans[k]
-		if n != s.n && (partition || s.n-n != 1 || s.unread != 1) {
+		if n != s.n && (partition || s.n-n != 1) {
 			return false
 		}
 		if s.n >= 2 && (s.varies || pathFields > 0) {

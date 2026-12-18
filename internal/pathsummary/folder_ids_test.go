@@ -217,3 +217,66 @@ func TestIDFoldersBelowAVariableParent(t *testing.T) {
 	checkRows(t, s, "60 run-{01..05}/{name · 6 values}/part-{001,002}.dat", "4 run-{01,02}/2024/part-{001,002}.dat")
 	checkDiscoveryIsCount(t, in)
 }
+
+// A sibling of another width beside a family of ids is left to the scan
+// in discovery, and the ids are one field still: logs/ or tmp/ beside a
+// thousand bare ids, usr_admin/ or org_ and eight characters beside a
+// thousand usr_ ids, and Makefile beside files named by ids alone. The
+// stray alone makes no row, and a count takes it into the row of ids
+// where that row's rule fits it, as it would any name of one token.
+func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	bare, users := make([]string, 1000), make([]string, 1000)
+	for i := range bare {
+		bare[i] = idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+		users[i] = "usr_" + idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+	}
+	files := []string{"a.dat", "b.dat"}
+	for _, c := range []struct {
+		stray string
+		ids   []string
+		row   string
+	}{
+		{"logs", bare, "1001 d/{name · >256 values}/a.dat"},
+		{"tmp", bare, "1001 d/{name · >256 values}/a.dat"},
+		{"usr_admin", users, "1001 d/usr_{name · >256 values}/a.dat"},
+		{"org_" + idWith(r, crockford, 8, "GHJKMNPQRSTVWXYZ", 3), users, "1000 d/usr_{name · >256 values}/a.dat"},
+	} {
+		t.Run(c.stray, func(t *testing.T) {
+			names := append(slices.Clone(c.ids), c.stray)
+			in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, files...)
+			s := checkedSummary(t, in)
+			if !slices.Contains(rowTitles(s), c.row) {
+				t.Fatalf("rows %v, want %q among them", rowTitles(s), c.row)
+			}
+			checkIDCapture(t, s, c.row, 1)
+			checkDiscoveryIsCount(t, in)
+		})
+	}
+	var keys []string
+	for _, id := range bare[:300] {
+		keys = append(keys, "bin/"+id)
+	}
+	keys = append(keys, "bin/Makefile")
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	s := checkedSummary(t, in)
+	checkRows(t, s, "301 bin/{name · >256 values}")
+	checkIDCapture(t, s, "301 bin/{name · >256 values}", 1)
+	checkDiscoveryIsCount(t, in)
+}
+
+// checkIDCapture checks that the segment at of the rule of the row titled
+// title holds an id capture.
+func checkIDCapture(t *testing.T, s Summary, title string, at int) {
+	t.Helper()
+	for _, row := range s.Top {
+		if fmt.Sprintf("%d %s", row.Measure.Count, row.Display()) == title {
+			if !hasIDCapture(row.Rule.Segments[at].Shape) {
+				t.Fatalf("%s: segment %d is %q, want an id capture", title, at, row.Rule.Segments[at].Shape)
+			}
+			return
+		}
+	}
+	t.Fatalf("no row %s: %v", title, rowTitles(s))
+}
