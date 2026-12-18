@@ -233,7 +233,9 @@ learned again; a stored summary keeps the algorithm name it was made
 with. Loaded rules count a later listing exactly with `Rules.Recount` on
 one lane, or `Rules.Count` on several, whose lanes merge into the same
 summary.
-[RulesFormat and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
+[RulesFormat, Rules.wellFormed and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
+[Predicate.wellFormed](../../internal/pathsummary/rules.go) ·
+[FolderRule.wellFormed](../../internal/pathsummary/folders.go) ·
 [Count](../../internal/pathsummary/count.go) ·
 [TestLoadedRulesCountAlike and TestMalformedRulesAreRefused](../../internal/pathsummary/rules_json_test.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
