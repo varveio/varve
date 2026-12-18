@@ -407,3 +407,39 @@ func TestSamplerLongestRelativeName(t *testing.T) {
 		t.Fatal("the names are not sampled relative to their folder")
 	}
 }
+
+// Under runs/ the deep names take part and the names below a folder with
+// a brace do not. The estimate covers the names that take part whole,
+// counts them alone as eligible, and says that the sample was limited.
+func TestSamplerSomeRelativeNames(t *testing.T) {
+	const prefix = "runs/"
+	deep := prefix + strings.Repeat("d/", TemplateDepthLimit-1)
+	var files []file
+	for i := range 200 {
+		files = append(files, file{fmt.Sprintf("%sa-%03d.bin", prefix, i), 1},
+			file{fmt.Sprintf("%sb-%03d.bin", deep, i), 1},
+			file{fmt.Sprintf("%s{x}/c-%03d.bin", prefix, i), 1})
+	}
+	s := NewSampler(64)
+	feed(t, s, files)
+	if s.CanEstimate(prefix) {
+		t.Fatal("some of the names need more than the prefix removed")
+	}
+	rules, err := Learn(t.Context(), s, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := rules.Summarize(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := summary.Inference.Estimate
+	if e == nil || e.Eligible != 200 || !slices.Contains(summary.Inference.Reasons, "sample_limit") {
+		t.Fatalf("estimate %+v, reasons %v", e, summary.Inference.Reasons)
+	}
+	for _, row := range summary.Top {
+		if !strings.HasPrefix(row.Template, "a-") {
+			t.Errorf("row %s is not of the names that take part whole", row.Template)
+		}
+	}
+}

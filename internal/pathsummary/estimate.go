@@ -21,7 +21,9 @@ import (
 // sample of them to their exact number. The scope's totals and largest
 // files are counted; no byte share is estimated.
 type Estimate struct {
-	// Eligible counts the scope's files whose names, as fed, take part.
+	// Eligible counts the scope's files whose names take part in the
+	// estimate: those that take part as fed, and those that need the
+	// scope's prefix removed where it lets every such name take part.
 	Eligible int64 `json:"eligible_file_count"`
 
 	// Heavy counts the largest of them, each counted in its row.

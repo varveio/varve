@@ -95,7 +95,11 @@ which names were sampled. The shares add up to `covered_file_share`,
 which is at most 1. The rows are those the sample showed most often, so
 a row's share can be too high; an exact count gives its files.
 No share of bytes is estimated: on files of very different sizes a sample
-cannot tell bytes apart.
+cannot tell bytes apart. Where only some of the path's prefixed keys
+take part under it (`analyzeInventory`, *Stored patterns*), the estimate
+covers its other names alone: `eligible_file_count` and
+`uniform_sample_size` count those, `caps` has `sample_limit`, and the
+shares are still of `subtree.file_count`.
 
 An estimate counts nothing that a sample cannot prove. Each row's
 `matched`, and `covered`, `outside` and `descriptors`, have a null

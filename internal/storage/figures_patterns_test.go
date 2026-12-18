@@ -522,3 +522,38 @@ func TestPatternCountsAcrossAnalyses(t *testing.T) {
 		}
 	}
 }
+
+// Where some of a path's prefixed keys take part under it and some do
+// not, the sample measures no rules: the count stands, and new rules
+// replace the known ones only where those matched no file.
+func TestKnownCountOfSomePrefixedKeys(t *testing.T) {
+	const prefix = "runs/"
+	sampler := pathsummary.NewSampler(patternLimitLeast)
+	deep := prefix + strings.Repeat("d/", pathsummary.TemplateDepthLimit-1)
+	for i := range 400 {
+		for _, key := range []string{fmt.Sprintf("%sa-%03d.bin", prefix, i), fmt.Sprintf("%sb-%03d.bin", deep, i), fmt.Sprintf("%s{x}/c-%03d.bin", prefix, i)} {
+			if err := sampler.Add(key, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	other := pathsummary.NewSampler(patternLimitLeast)
+	if err := other.Add(prefix+"z.txt", 1); err != nil {
+		t.Fatal(err)
+	}
+	old, err := pathsummary.Learn(t.Context(), other, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := patternRead{owners: map[string]*pathsummary.Sampler{prefix: sampler}}
+	for _, matched := range []int64{0, 1} {
+		count := pathsummary.Summary{Total: pathsummary.Measure{Count: 1200}, Matched: pathsummary.Measure{Count: matched}}
+		result, err := read.settle(t.Context(), prefix, usage.PathFigures{}, map[string]pathsummary.Summary{prefix: count}, map[string]*pathsummary.Rules{prefix: old}, PatternCountsKnown)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.kind != patternCounted || result.rules.Equal(old) != (matched > 0) {
+			t.Errorf("matched %d: kind %v, kept the known rules %v", matched, result.kind, result.rules.Equal(old))
+		}
+	}
+}
