@@ -306,8 +306,8 @@ function ListingRefused({ byName, error, kind, relativePath, storageID }: { byNa
   const reason = refused ? error.body.details.reason : undefined;
   const record = useQuery({ ...pathRecordQuery(storageID, relativePath), enabled: refused && reason === undefined });
   if (sortRefused(error)) {
-    const entries = error instanceof APIFailure && error.body.details?.reason === "entries";
-    return <p className="secondary p-3">{entries ? "This level has too many entries to sort by anything but name." : "This level holds too many files to sum its entries for a sort."} <LocationLink href={byName}>List it by name</LocationLink></p>;
+    const sortReason = error instanceof APIFailure ? error.body.details?.reason : undefined;
+    return <p className="secondary p-3">{sortReason === "entries" ? "This level has too many entries to sort by anything but name." : sortReason === "files" ? "This level holds too many files to sum its entries for a sort." : "This level is too large to sort by anything but name."} <LocationLink href={byName}>List it by name</LocationLink></p>;
   }
   const noun = kind === "bucket" ? "an object" : "a file";
   if (reason === "not_a_folder") return <p className="secondary p-3">This is {noun}, so it has no contents to list.</p>;

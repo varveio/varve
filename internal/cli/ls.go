@@ -301,14 +301,16 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 	}
 
 	details := failureDetails(failure.Details())
-	files := FormatCount(details.count("limit_files"))
+	files, entries := details.count("limit_files"), details.count("limit_entries")
 	shown, kept := redacted(word)
-	text := failureText{sentence: fmt.Sprintf("%s holds more than %s files, too many to sort by anything but name", shown, files)}
-	switch details.text("reason") {
-	case "entries":
-		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, FormatCount(details.count("limit_entries")))
-	case "files":
-		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sum its entries for a sort", shown, files)
+	text := failureText{sentence: shown + " is too large to sort by anything but name"}
+	switch reason := details.text("reason"); {
+	case reason == "files":
+		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sum its entries for a sort", shown, FormatCount(files))
+	case reason == "entries" || files == 0 && entries > 0:
+		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, FormatCount(entries))
+	case files > 0:
+		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sort by anything but name", shown, FormatCount(files))
 	}
 	if kept == len(word) {
 		dash := ""

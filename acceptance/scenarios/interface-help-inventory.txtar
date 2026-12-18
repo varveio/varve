@@ -236,11 +236,12 @@ Global flags:
 -- help/inventory-analyze.txt --
 Analyze a Bucket's inventory and store its totals.
 
-Varve reads every object of the Bucket's inventory in use once and
-stores, for the root and each registered path, its own totals, its
-totals by storage class and totals of everything under it. The
-read can take minutes for a large Bucket. Reads of a remote listing
-can incur charges for the account that hosts it.
+Varve reads every object of the Bucket's inventory in use once, or
+twice with --pattern-counts fresh, and stores, for the root and
+each registered path, its own totals, its totals by storage class
+and totals of everything under it. The read can take minutes for
+a large Bucket. Reads of a remote listing can incur charges for
+the account that hosts it.
 
 Nothing is stored when the inventory in use or the registered paths
 change during the read: run the command again. Registering a path

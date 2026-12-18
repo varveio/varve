@@ -164,13 +164,15 @@ Follow the [sort rules](#sort-the-contents) and send the word as `sort`: [`Entry
 
 A Bucket's level read from the inventory in use is ordered by anything but name, or by name with `--reverse`, only when it holds at most 100,000,000 objects, 5,000,000 on a read-only server, and has at most 1,000,000 entries, 40,000 on a read-only server ([`listEntries`](../../api/listEntries.md#how-a-page-of-a-buckets-inventory-is-sized)).
 For a larger level the operation answers `SORT_READ_LIMIT`: print nothing on standard output and exit 1.
-In text output print, TARGET as it was typed and N the count from `limit_entries` for `entries` and from `limit_files` otherwise:
+In text output print, TARGET as it was typed and N the count from `limit_entries` for entries and from `limit_files` for files:
 
 | `reason` | Sentence |
 |---|---|
 | `entries` | `error: TARGET has more than N entries, too many to sort by anything but name` |
 | `files` | `error: TARGET holds more than N files, too many to sum its entries for a sort` |
-| Any other, or none | `error: TARGET holds more than N files, too many to sort by anything but name` |
+| Any other, or none, with `limit_files` | `error: TARGET holds more than N files, too many to sort by anything but name` |
+| Any other, or none, with `limit_entries` alone | `error: TARGET has more than N entries, too many to sort by anything but name` |
+| Any other, or none, with neither | `error: TARGET is too large to sort by anything but name` |
 
 Give the step `to list it by name: varve ls TARGET`.
 For `files` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.

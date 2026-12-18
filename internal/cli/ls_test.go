@@ -961,6 +961,22 @@ func TestLsSortRowLimit(t *testing.T) {
 			"  to list it by name: varve ls archive:lake/\n",
 		exit: 1,
 	})
+	// A refusal with no reason is told by the limit it gives, or by none.
+	for details, sentence := range map[string]string{
+		`{"field": "sort", "limit_entries": 40000}`: "has more than 40,000 entries, too many to sort by anything but name",
+		`{"field": "sort"}`:                         "is too large to sort by anything but name",
+	} {
+		bare, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/entries": {refusal(http.StatusUnprocessableEntity, "SORT_READ_LIMIT", details)},
+		})
+		runAgainst(t, bare, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
+			stderr: "error: archive:lake/ " + sentence + "\n" +
+				"  to list it by name: varve ls archive:lake/\n",
+			exit: 1,
+		})
+	}
+
 	// A target that begins with a dash is printed as typed, after "--".
 	working, err := os.Getwd()
 	if err != nil {
