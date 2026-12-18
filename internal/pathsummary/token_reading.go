@@ -617,18 +617,21 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spelled [][]bool) (map[string]*idGroup, []string) {
 	groups := map[string]*idGroup{}
 	var order []string
+	// The shape and places of each leaf are made in buffers, and kept
+	// only by the first leaf of a group.
+	var shape []byte
+	var tokens, ids, numbers []int
 	for j, t := range readings {
 		if places[j] == nil {
 			continue
 		}
-		var shape strings.Builder
+		shape, tokens, ids, numbers = shape[:0], tokens[:0], ids[:0], numbers[:0]
 		var values []string
-		var tokens, ids, numbers []int
 		tail := t.shape
 		for i, v := range t.values {
 			at := strings.IndexByte(tail, 0)
 			kind := tail[at+1]
-			shape.WriteString(tail[:at])
+			shape = append(shape, tail[:at]...)
 			tail = tail[at+2:]
 			if kind == idKind {
 				c := &places[j][i]
@@ -637,25 +640,24 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spel
 					kind = 'n'
 					numbers = append(numbers, len(values))
 				case c.number() || !c.shaped():
-					shape.WriteString(v)
+					shape = append(shape, v...)
 					continue
 				default:
 					ids = append(ids, len(values))
 				}
 			}
-			shape.WriteByte(0)
-			shape.WriteByte(routeKind(kind))
+			shape = append(shape, 0, routeKind(kind))
 			values = append(values, v)
 			tokens = append(tokens, i)
 		}
 		if len(ids) == 0 {
 			continue
 		}
-		shape.WriteString(tail)
-		key := shape.String()
-		g := groups[key]
+		shape = append(shape, tail...)
+		g := groups[string(shape)]
 		if g == nil {
-			g = &idGroup{tokens: tokens, ids: ids, numbers: numbers, keys: map[branchKey]int{}}
+			key := string(shape)
+			g = &idGroup{tokens: slices.Clone(tokens), ids: slices.Clone(ids), numbers: slices.Clone(numbers), keys: map[branchKey]int{}}
 			groups[key] = g
 			order = append(order, key)
 		}
