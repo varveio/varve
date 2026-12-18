@@ -825,10 +825,14 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	}
 
 	// The groups an answer would show those rows in: rows whose titles
-	// differ only by their suffix are one group (TableGroups).
+	// differ only by their suffix are one group (TableGroups). A row that
+	// holds none of the cluster's shared names is in none: the rule takes
+	// none of its names, so it neither keeps nor gives up any.
 	var heldBy []int32
-	for o := range byLeaf {
-		heldBy = append(heldBy, o)
+	for o, h := range byLeaf {
+		if h.files > 0 {
+			heldBy = append(heldBy, o)
+		}
 	}
 	slices.SortFunc(heldBy, func(a, b int32) int {
 		if c := order(leaves[a], leaves[b], "blended"); c != 0 {
@@ -847,7 +851,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 			h := byLeaf[o]
 			g.files += h.files
 			g.bytes += h.bytes
-			g.repeats += h.inside - 1
+			g.repeats += h.files - 1
 			g.inside += h.inside
 			g.outside += int64(len(leaves[o].items)) - h.inside
 			g.leaves = append(g.leaves, o)

@@ -1200,3 +1200,39 @@ func TestDisplacingAdmissionIsBounded(t *testing.T) {
 		t.Fatal("admission went past the work left, or dropped the first rule")
 	}
 }
+
+// A row of file names that holds none of a cluster's shared names is no
+// group of it: the repeated-folder row that displaces the groups of
+// S0 to S3 takes none of zz_*.log, which keeps its row, inside S0 and
+// outside in S4.
+func TestDisplacingKeepsRowsWithoutSharedNames(t *testing.T) {
+	var keys []Example
+	add := func(format string, args ...any) { keys = append(keys, Example{Key: fmt.Sprintf(format, args...), Size: 100}) }
+	for s := range 4 {
+		for i := range 30 {
+			for r := 1; r <= 3; r++ {
+				add("S%d/p%c%cR%d.dat", s, 'a'+i/26, 'a'+i%26, r)
+			}
+		}
+		add("S%d/anchor.txt", s)
+	}
+	for i := range 30 {
+		add("S4/p%c%cR4.dat", 'a'+i/26, 'a'+i%26)
+	}
+	for n := 1; n <= 20; n++ {
+		add("S0/zz_%03d.log", n)
+	}
+	for n := 21; n <= 25; n++ {
+		add("S4/zz_%03d.log", n)
+	}
+	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
+	s, err := Compute(context.Background(), fromRows(keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFolderSummary(t, keys, s)
+	checkRows(t, s, "25 {S0,S4}/zz_{001..025}.log", "364 {S0,S1,S2,S3}/{91 paths}")
+	if s.Loose.Measure.Count != 30 {
+		t.Fatalf("outside %+v", s.Loose.Measure)
+	}
+}
