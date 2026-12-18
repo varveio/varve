@@ -191,5 +191,11 @@ func DecodeStored(data []byte) (Summary, error) {
 	if s.Inference.Reasons == nil {
 		s.Inference.Reasons = []string{}
 	}
+	// An analysis of another version may not have looked for a folder
+	// that direct counts too: its capped folders may overlap.
+	if s.FoldersCapped && s.Inference.Estimate == nil && s.Version != countVersion && !slices.Contains(s.Inference.Reasons, folderOverlap) {
+		s.Inference.Reasons = append(s.Inference.Reasons, folderOverlap)
+		slices.Sort(s.Inference.Reasons)
+	}
 	return s, nil
 }

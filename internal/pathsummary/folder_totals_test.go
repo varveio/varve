@@ -5,6 +5,8 @@ package pathsummary
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -186,5 +188,32 @@ func TestFolderOverlapWithoutFolderRows(t *testing.T) {
 	report := out.String()
 	if strings.Contains(report, "overlap") || !strings.Contains(report, "  + 200 smaller folders\n") {
 		t.Errorf("report:\n%s", report)
+	}
+}
+
+// testdata/stored/capped-folder-marker.json is what the analysis of the
+// previous release (sample-frozen-8) stored for a/, a folder marker of
+// 0 bytes, beside d00/item to d31/item of 4 KiB each: EncodeStored of
+// Rules.Summarize over a Sampler fed those keys. That analysis did not
+// look for folders that direct counts too, so its capped folders give
+// no remainder.
+func TestEarlierStoredFoldersGiveNoRemainder(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "stored", "capped-folder-marker.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := DecodeStored(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []bool{false, true} {
+		var out strings.Builder
+		if err := WriteTable(&out, s, "archive:", "now", TableOptions{View: ViewFolders, All: all}); err != nil {
+			t.Fatal(err)
+		}
+		report := out.String()
+		if strings.Contains(report, "other folders") || strings.Contains(report, "directly in this folder") {
+			t.Errorf("all=%v: report:\n%s", all, report)
+		}
 	}
 }

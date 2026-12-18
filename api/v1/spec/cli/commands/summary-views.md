@@ -115,7 +115,7 @@ On a Filesystem with nonzero space in `other_entries`, label this remainder
 `+ other folders and entries`. It can include the current folder's own blocks.
 Show a remainder with positive size even if its file count is zero.
 
-When `caps` includes `folder_overlap`, print `Some counts overlap. The total counts each file once.`
+When `caps` includes `folder_overlap`, print `Some counts may overlap. The total counts each file once.`
 after the folder rows, where any is printed. With the folder limit, omit the remainder and direct-files
 lines. Without the limit, keep the number of smaller folders but omit their
 combined file count and size.
