@@ -88,7 +88,7 @@ a word (`M1`, `res1km`), is a field where a sibling shows a wider number
 at its place or three values appear there (`numberDistinct`); one after a
 delimiter at the end of the stem also opens where the siblings of every
 folder vary it alike, as a short code does (`siblingCodes`). Until then
-the rule spells or pins it. A word of several runs of
+the rule spells it, or fixes its value. A word of several runs of
 digits (`r1i1p1f1`) stays literal. A one-digit folder name (a bare
 number, a dotted version or a trailing counter) is a field where a
 sibling folder shows a wider number at its place (`1/` beside `10/`), or
