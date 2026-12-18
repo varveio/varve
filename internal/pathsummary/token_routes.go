@@ -17,7 +17,7 @@ import (
 // a family of numbered folders does not turn their numbers into hex.
 func routeKind(c byte) byte {
 	switch c {
-	case 'i', 'n', 'y', 'D', 'h':
+	case 'i', oneDigit, 'n', 'y', 'D', 'h':
 		return 'q'
 	}
 	return c

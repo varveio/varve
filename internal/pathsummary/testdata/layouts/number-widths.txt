@@ -1,0 +1,8 @@
+number-widths  35 files · 184.0 MiB · inventory of fixture
+  3 patterns hold 35 files (100%) · 184.0 MiB (100%) · from 35 sampled names
+      FILES        SIZE  PATTERN
+         24   103.9 MiB  grid/mosaic_R{7..12}_C{1,2,3,4}.tif
+                         e.g. grid/mosaic_R10_C1.tif
+          6    55.0 MiB  masks/mask_res{1..32 · 6 values}km.nc
+          5    25.1 MiB  models/Run2021-M{1..5}_cog.tif
+  Outside all 3 patterns: 0 files · 0 B

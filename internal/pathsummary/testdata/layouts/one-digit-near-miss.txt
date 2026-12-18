@@ -1,0 +1,6 @@
+one-digit-near-miss  16 files · 17.3 KiB · inventory of fixture
+  1 pattern holds 12 files (75%) · 14.4 KiB (83%) · from 16 sampled names
+      FILES        SIZE  PATTERN
+         12    14.4 KiB  daily/obs_{001..012}.csv
+                         e.g. daily/obs_001.csv
+  Outside the pattern: 4 files · 2.9 KiB

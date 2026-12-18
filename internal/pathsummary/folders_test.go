@@ -82,6 +82,7 @@ func checkFolderSummary(t *testing.T, keys []Example, s Summary) {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		t.Fatal(err)
 	}
+	wire.hidden = s.hidden // The rules that are not shown are not on the wire.
 	checkEveryRecord(t, keys, wire)
 }
 

@@ -1,0 +1,6 @@
+pyramid-levels  117 files · 2.2 MiB · inventory of fixture
+  1 pattern holds 117 files (100%) · 2.2 MiB (100%) · from 117 sampled names
+      FILES        SIZE  PATTERN
+        117     2.2 MiB  {0..4}/{0..15}/{0,1,2,3}.png
+                         e.g. 0/0/0.png
+  Outside the pattern: 0 files · 0 B

@@ -170,6 +170,10 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 		offset += len(d.values)
 	}
 	leaf := parts[last]
+	leaf, ok = readTokens(raw[last], leaf, path[last].Shape)
+	if !ok {
+		return nil, false
+	}
 	if !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
 		return nil, false
 	}

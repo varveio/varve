@@ -6,10 +6,14 @@ package pathsummary
 import "strings"
 
 type directoryRow struct {
-	leafShape     string
-	index, fields int
-	parts         []part
-	matches       int64
+	leafShape string
+	tokens    bool
+	// prefix and suffix are the literal text before the first capture of
+	// leafShape and after its last, which a name must have to match.
+	prefix, suffix string
+	index, fields  int
+	parts          []part
+	matches        int64
 }
 
 type dirCache struct {
@@ -64,7 +68,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		for _, p := range matched {
 			n += len(p.values)
 		}
-		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape})
+		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape, tokens: hasTokens(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
 	}
 }
 
@@ -82,16 +86,45 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		d.lastShape = strings.Clone(leaf.shape)
 		d.route = routeShape(d.lastShape)
 	}
-	if d.fields+len(leaf.values) > TemplateMaxFields {
-		return nil, leaf, true
-	}
+	// A name with more captures than a rule holds matches no row of the
+	// scan; a row learned in the id reading may still take it with fewer,
+	// as discovery did.
+	over = d.fields+len(leaf.values) > TemplateMaxFields
+	ones := hasOnes(leaf.shape)
+	base := k[i:]
+	// The id reading of the name, read once where a row asks for it, and
+	// projected on each row learned in it whose literal ends the name has.
+	var tokens part
+	read := false
 	for i := range d.rows {
 		r := &d.rows[i]
-		if models[r.index].row.Rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
+		if (r.tokens || ones) && (!strings.HasPrefix(base, r.prefix) || !strings.HasSuffix(base, r.suffix)) {
+			continue
+		}
+		if r.tokens {
+			if !read {
+				tokens = idReading(base, leaf)
+				read = true
+			}
+			p, ok := projectTokens(tokens, r.leafShape)
+			if ok && d.fields+len(p.values) <= TemplateMaxFields && models[r.index].row.Rule.acceptsLeaf(r.leafShape, routeShape(p.shape), p.values, r.fields) {
+				return r, p, false
+			}
+			continue
+		}
+		if ones && r.leafShape != d.route {
+			// A rule may spell a pinned oneDigit capture of the scan.
+			p, ok := projectTokens(leaf, r.leafShape)
+			if ok && d.fields+len(p.values) <= TemplateMaxFields && models[r.index].row.Rule.acceptsLeaf(r.leafShape, routeShape(p.shape), p.values, r.fields) {
+				return r, p, false
+			}
+			continue
+		}
+		if !over && models[r.index].row.Rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
 			return r, leaf, false
 		}
 	}
-	return nil, leaf, false
+	return nil, leaf, over
 }
 
 func (d *dirCache) record(k string, x Example, m Measure, models []*model, tallies []tally, reasons map[string]bool, routes func() *routeMeasures) bool {
@@ -130,4 +163,20 @@ func (d *dirCache) flush(models []*model, tallies []tally) {
 			tallies[row.index].countFields(row.parts, 0, models[row.index].row.Rule.Fixed, d.scopeNames, row.matches)
 		}
 	}
+}
+
+// literalPrefix is the literal text of shape before its first capture.
+func literalPrefix(shape string) string {
+	if i := strings.IndexByte(shape, 0); i >= 0 {
+		return shape[:i]
+	}
+	return shape
+}
+
+// literalSuffix is the literal text of shape after its last capture.
+func literalSuffix(shape string) string {
+	if i := strings.LastIndexByte(shape, 0); i >= 0 {
+		return shape[i+2:]
+	}
+	return shape
 }

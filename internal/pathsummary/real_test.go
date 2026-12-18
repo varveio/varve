@@ -167,7 +167,7 @@ func (f *replayFolder) accept(key string) bool {
 	}
 	components := strings.Split(string(masked), "/")
 	for i, c := range components {
-		components[i] = routeShape(scanSegment(c, i+1 < len(components)).shape)
+		components[i] = routeShape(refLiteralOnes(scanSegment(c, i+1 < len(components))))
 	}
 	return f.tails[strings.Join(components, "/")]
 }
@@ -250,7 +250,7 @@ func independentRoutes(t *testing.T, s Summary) []replayRule {
 		}
 		predicates = append(predicates, &p)
 	}
-	for _, c := range claimOrder(predicates) {
+	for _, c := range refClaimOrder(predicates) {
 		if predicates[c.index].Folder != nil {
 			continue
 		}

@@ -1,0 +1,7 @@
+unrelated-words  10 files · 232.6 KiB · inventory of fixture
+  No pattern sums this prefix up. Default shows 0 pattern groups.
+  No pattern repeats here.
+      FILES        SIZE  FOLDER
+          5   210.9 KiB  office/
+          5    21.7 KiB  scripts/
+  Largest files: office/invoice.txt (57.7 KiB), office/proposal.txt (57.7 KiB)

@@ -78,6 +78,24 @@ whole folder.
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
 [TestFilesystemPathPatterns, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
+The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
+`key=value` folders as fields and leaves the rest of a name literal. A
+one-digit number is a field only where three values, or a wider number,
+appear at its place, and a one-digit folder only where three of those
+folders also hold one relative shape; until then the rule spells the
+digit. The id reading reads a token of letters and digits whole where a
+family's values at its place are ids: five or more, of one width, at least
+half with a digit, and at least a quarter neither digits alone nor a word
+and a counter (`9VXXA7HFT3RT5S69`, `01GDM`, `39f`, `bef`, `006`). It takes
+every name of each scanner key it touches or none, so a file goes to the
+row discovery chose. Families of words are not read. A file goes to the
+rule with the fewest free captures that accepts it.
+[numberDistinct](../../internal/pathsummary/discover.go) ·
+[idFamilies](../../internal/pathsummary/token_reading.go) ·
+[claimOrder](../../internal/pathsummary/rules.go) ·
+[getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
+[TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
+
 Files from dropped rows go to `outside`.
 The rows add up to `covered`. Adding `outside` gives `subtree` in
 file count and known length.

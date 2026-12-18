@@ -1,0 +1,6 @@
+opaque-ids-near-miss  8 files · 5.1 KiB · inventory of fixture
+  No pattern sums this prefix up. Default shows 0 pattern groups.
+  No pattern repeats here.
+      FILES        SIZE  FOLDER
+          8     5.1 KiB  store/
+  Largest files: store/YPGQF5ZAGF3J2NY57TGF (1.0 KiB), store/XVTREP2Z86ACRMBCCW2H (1.0 KiB)

@@ -17,7 +17,7 @@ import (
 
 // RulesFormat is the version of the encoding of Rules. A change to the
 // encoding, or to what a count makes of the same rules, takes another.
-const RulesFormat = 1
+const RulesFormat = 2
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
 // nothing of the sample they were learned from.
@@ -65,7 +65,7 @@ func (r *Rules) MarshalJSON() ([]byte, error) {
 	}
 	x := rulesJSON{
 		Format:       RulesFormat,
-		Algorithm:    "sample-frozen-8",
+		Algorithm:    "sample-frozen-9",
 		Prefix:       r.prefix,
 		Reasons:      sortedKeys(r.reasons),
 		LeafReasons:  sortedKeys(r.leafReasons),
@@ -95,8 +95,8 @@ func (r *Rules) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &x); err != nil {
 		return err
 	}
-	if x.Format != RulesFormat || x.Algorithm != "sample-frozen-8" {
-		return fmt.Errorf("rules of format %d and algorithm %q, not %d and sample-frozen-8", x.Format, x.Algorithm, RulesFormat)
+	if x.Format != RulesFormat || x.Algorithm != "sample-frozen-9" {
+		return fmt.Errorf("rules of format %d and algorithm %q, not %d and sample-frozen-9", x.Format, x.Algorithm, RulesFormat)
 	}
 	if x.Prefix != "" && !strings.HasSuffix(x.Prefix, "/") {
 		return fmt.Errorf("scope %q is not a folder", x.Prefix)

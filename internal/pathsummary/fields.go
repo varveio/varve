@@ -303,7 +303,7 @@ func (t *tally) countFields(parts []part, idx int, fixed []string, scopeNames ui
 			i := strings.IndexByte(shape, 0)
 			if fixed[idx] == "" {
 				kind := shape[i+1]
-				t.stats[idx].add(v, kind == 'i' || kind == 'n' || kind == 'y' || kind == 'D', scopeNames, count)
+				t.stats[idx].add(v, kind == 'i' || kind == oneDigit || kind == 'n' || kind == 'y' || kind == 'D', scopeNames, count)
 			}
 			idx++
 			shape = shape[i+2:]

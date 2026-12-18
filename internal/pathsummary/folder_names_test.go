@@ -246,9 +246,9 @@ func TestCommitFoldersBesideADatedFamily(t *testing.T) {
 	verifyOracle(t, in)
 }
 
-// Commit folders are pooled, so one-digit counters that differ between two
-// commits are pinned and their files count outside, where each commit had
-// a row of its own before (a known limit).
+// Commit folders are pooled, and the one-digit counters that differ
+// between two commits take three values or more among them, so the
+// counters vary and the six files are one row.
 func TestCommitFoldersWithDisjointShards(t *testing.T) {
 	var in []Example
 	for n := 1; n <= 6; n++ {
@@ -259,7 +259,7 @@ func TestCommitFoldersWithDisjointShards(t *testing.T) {
 		in = append(in, Example{Key: fmt.Sprintf("results-%s/part-%d.dat", commit, n), Size: 10})
 	}
 	s := checkedSummary(t, in)
-	checkRows(t, s)
+	checkRows(t, s, "6 results-{hex}/part-{1..6}.dat")
 	verifyOracle(t, in)
 }
 

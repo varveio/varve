@@ -60,6 +60,9 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 		}
 	}
 	scopes = append(scopes, scope{"samples", "", sortedFiles(samples)})
+	for _, f := range layoutFixtures {
+		scopes = append(scopes, scope{"layout " + f.name, "", fixtureFiles(t, f.name)})
+	}
 
 	ctx := context.Background()
 	folders, baselines := 0, 0
@@ -139,12 +142,12 @@ func TestRulesEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"format":1,"algorithm_version":"sample-frozen-8","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+	const want = `{"format":2,"algorithm_version":"sample-frozen-9","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
 	if string(data) != want {
 		t.Fatalf("encoding changed:\n%s", data)
 	}
 	for _, bad := range []string{
-		strings.Replace(want, `"format":1`, `"format":2`, 1),
+		strings.Replace(want, `"format":2`, `"format":1`, 1),
 		strings.Replace(want, `"prefix":"runs/"`, `"prefix":"runs"`, 1),
 		strings.Replace(want, `"captures":[null]`, `"captures":[]`, 1),
 	} {

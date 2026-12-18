@@ -168,6 +168,12 @@ func checkRenderedTable(t *testing.T, name string, summary Summary, options Tabl
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got.Bytes(), want) {
+		if os.Getenv("VARVE_UPDATE_TABLES") != "" {
+			if err := os.WriteFile(filepath.Join("testdata", "tables", name+".txt"), got.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
 		t.Errorf("table changed:\n%s", got.String())
 	}
 }

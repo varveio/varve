@@ -410,6 +410,10 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 				return j, 'n'
 			case i > 0 && (!dir && delimiter(s[i-1]) || trailingDirectoryCounter(s, i, j, dir)):
 				return j, 'i'
+			case !dir:
+				// A one-digit name, or one that begins a file name: a
+				// counter that discovery pins until siblings vary it.
+				return j, oneDigit
 			}
 			return j, 0
 		}
@@ -437,8 +441,32 @@ func populationCode(s string, i, j, end int, dir, previous bool) bool {
 	return !dir && len(tok) == 3 && uppercase(tok) && i > 0 && s[i-1] == '.' && j < end && s[j] == '.' && previous
 }
 
+// oneDigit is the kind of a one-digit number that the scanner read before
+// numbers varied by evidence only as literal text: at the start of a file
+// name or inside a word. Discovery pins it as it pins a one-digit counter
+// ('i'); the relative shapes of repeated folders read it literally, as
+// they did (tailShape).
+const oneDigit = 'j'
+
+// oneDigitRun reports whether tok holds one run of digits. It stops at
+// the second.
+func oneDigitRun(tok string) bool {
+	runs := 0
+	for i := range len(tok) {
+		if digit(tok[i]) && (i == 0 || !digit(tok[i-1])) {
+			runs++
+			if runs > 1 {
+				return false
+			}
+		}
+	}
+	return runs == 1
+}
+
 // Checkpoints and chromosome filenames attach counters to short stems.
 func embeddedCounters(s string, i, j int, dir bool, emit func(int, int, byte)) {
+	// Whether the word holds one run of digits, read once.
+	single := !dir && oneDigitRun(s[i:j])
 	for h := i; h < j; {
 		if !digit(s[h]) {
 			h++
@@ -452,6 +480,11 @@ func embeddedCounters(s string, i, j int, dir bool, emit func(int, int, byte)) {
 		shortCounter := !dir && k == j && h > i && h-i <= 5 && strings.IndexFunc(s[i:h], func(r rune) bool { return r < 'a' || r > 'z' }) < 0
 		if k-h >= 2 || shortCounter {
 			emit(h, k, 'n')
+		} else if single {
+			// One digit in a word (M1, R8, IW2, res1km): a counter that
+			// discovery pins until siblings vary it or show it wider. A
+			// word of several runs of digits (r1i1p1f1) stays literal.
+			emit(h, k, oneDigit)
 		}
 		h = k
 	}

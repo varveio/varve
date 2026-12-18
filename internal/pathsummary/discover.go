@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// numberDistinct is the number of distinct values a one-digit number must
+// take at one place, in a file name or a folder name, before it is read as
+// a field without a wider value beside it: three versions, levels or chunk
+// coordinates, where two may be a pair of unrelated names. Folders must
+// also hold one form: numberDistinct of them share a relative shape, as
+// chunk coordinates and pyramid levels do and unrelated subtrees do not.
+const numberDistinct = 3
+
 // The entire deterministic discovery sample is available here. Inspect all
 // sibling names before grouping them, including at a node wider than L.
 // Cursors reference owned sample strings, never the inventory reader.
@@ -61,14 +69,60 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 		repeated := map[string]int{}
 		counts := map[string]int{}
 		var hexCount, letters [5]int
-		wide := map[string]uint16{}
-		leafWide := map[string]uint16{}
 		type position struct {
 			shape string
 			field int
 			kind  byte
 		}
+		// The places where a sibling shows a wider number, in folder
+		// names and in file names.
+		wide := map[position]bool{}
+		leafWide := map[position]bool{}
 		enums := map[position]siblingCodes{}
+		// The values of one-digit numbers by place (kind 'i' in a file
+		// name, 'd' in a folder name), up to numberDistinct of them.
+		digitValues := map[position]map[string]bool{}
+		seeDigit := func(pos position, v string) {
+			if digitValues[pos] == nil {
+				digitValues[pos] = map[string]bool{}
+			}
+			if len(digitValues[pos]) < numberDistinct {
+				digitValues[pos][v] = true
+			}
+		}
+		// The relative shapes under one-digit folders, by place, each with
+		// the digits whose folders hold it: folders join only where at
+		// least numberDistinct of them hold one shape (sameForm).
+		formsLeft := 4096
+		forms := map[position]map[string]map[string]bool{}
+		seeForm := func(pos position, v, tail string) {
+			f := forms[pos]
+			if f == nil {
+				f = map[string]map[string]bool{}
+				forms[pos] = f
+			}
+			if f[tail] == nil {
+				if formsLeft == 0 {
+					return
+				}
+				formsLeft--
+				f[tail] = map[string]bool{}
+			}
+			if len(f[tail]) < numberDistinct {
+				f[tail][v] = true
+			}
+		}
+		sameForm := func(pos position) bool {
+			for _, digits := range forms[pos] {
+				if len(digits) >= numberDistinct {
+					return true
+				}
+			}
+			return false
+		}
+		varied := func(pos position) bool {
+			return len(digitValues[pos]) >= numberDistinct && (pos.kind != 'd' || sameForm(pos))
+		}
 		for _, c := range set {
 			s, next := segmentAt(items[c.index].x.Key, c.pos)
 			if next < 0 {
@@ -80,8 +134,11 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 					switch tail[at+1] {
 					case 'n', 'y', 'D', 'h':
 						// The ordinary numeric route already admits this position.
-						leafWide[shape] |= 1 << i
+						leafWide[position{shape, i, 0}] = true
+					case oneDigit:
+						seeDigit(position{shape, i, 'i'}, v)
 					case 'i':
+						seeDigit(position{shape, i, 'i'}, v)
 						// Only open a one-digit counter at the end of the basename.
 						if tail[at+2:] != suffix(s) {
 							break
@@ -108,10 +165,17 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			p := scanSegment(s, true)
 			if numericDirectory(s) {
 				shape := routeShape(p.shape)
+				var tail string
 				for i, v := range p.values {
 					if len(v) > 1 {
-						wide[shape] |= 1 << i
+						wide[position{shape, i, 0}] = true
+						continue
 					}
+					seeDigit(position{shape, i, 'd'}, v)
+					if tail == "" {
+						tail, _ = tailShape(items[c.index].x.Key[next:], "")
+					}
+					seeForm(position{shape, i, 'd'}, v, tail)
 				}
 			}
 			if !shortHex(s) && len(p.values) != 0 {
@@ -175,38 +239,66 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			}
 			return r
 		}
-		type branchKey struct {
-			rule    rule
-			leaf    bool
-			singles string
-			mask    uint16
-		}
 		groups := map[branchKey][]cursor{}
+		// The leaves as the scan reads them, then the token families
+		// that take some of them (idFamilies).
+		var leaves []leafEntry
 		for _, c := range set {
 			name, next := segmentAt(items[c.index].x.Key, c.pos)
-			key := branchKey{leaf: next < 0}
-			if key.leaf {
-				p := scanSegment(name, false)
-				key.rule.Shape = routeShape(p.shape)
-				tail := p.shape
-				for i, v := range p.values {
-					at := strings.IndexByte(tail, 0)
-					kind := tail[at+1]
-					tail = tail[at+2:]
-					open := openEnum[position{key.rule.Shape, i, kind}]
-					pin := !open && (kind == 'e' || kind == 'i' && leafWide[key.rule.Shape]&(1<<i) == 0)
-					if pin {
-						key.mask |= 1 << i
-						key.singles += v + "/"
-					}
+			if next >= 0 {
+				continue
+			}
+			p := scanSegment(name, false)
+			key := branchKey{leaf: true}
+			route := routeShape(p.shape)
+			// A pinned oneDigit capture is spelled in the rule, so that it
+			// takes no place among a rule's captures; matching reads it
+			// back (readTokens).
+			var shape strings.Builder
+			kept := 0
+			tail := p.shape
+			for i, v := range p.values {
+				at := strings.IndexByte(tail, 0)
+				kind := tail[at+1]
+				shape.WriteString(tail[:at])
+				tail = tail[at+2:]
+				open := openEnum[position{route, i, kind}]
+				pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !leafWide[position{route, i, 0}] && !varied(position{route, i, 'i'}))
+				if pin && kind == oneDigit {
+					shape.WriteString(v)
+					continue
 				}
+				shape.WriteByte(0)
+				shape.WriteByte(routeKind(kind))
+				if pin {
+					key.mask |= 1 << kept
+					key.singles += v + "/"
+				}
+				kept++
+			}
+			shape.WriteString(tail)
+			key.rule.Shape = shape.String()
+			leaves = append(leaves, leafEntry{name: name, key: key, scan: p})
+		}
+		pathFields := 0
+		for _, r := range path {
+			pathFields += strings.Count(r.Shape, mark)
+		}
+		idFamilies(leaves, pathFields)
+		next := 0
+		for _, c := range set {
+			name, at := segmentAt(items[c.index].x.Key, c.pos)
+			key := branchKey{leaf: at < 0}
+			if key.leaf {
+				key = leaves[next].key
+				next++
 			}
 			if !key.leaf {
 				key.rule = dirRule(name)
 				if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
 					p := scanSegment(name, true)
 					for i, v := range p.values {
-						if len(v) == 1 && digit(v[0]) && wide[key.rule.Shape]&(1<<i) == 0 {
+						if len(v) == 1 && digit(v[0]) && !wide[position{key.rule.Shape, i, 0}] && !varied(position{key.rule.Shape, i, 'd'}) {
 							key.mask |= 1 << i
 							key.singles += v
 						}
@@ -263,6 +355,9 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 						ps[i] = scanSegment(s, i+1 < len(raw))
 						if shortHex(s) && !digits(s) && i+1 < len(raw) {
 							ps[i] = part{shape: s}
+						}
+						if i+1 == len(raw) {
+							ps[i], _ = readTokens(s, ps[i], r.Shape)
 						}
 					}
 				}

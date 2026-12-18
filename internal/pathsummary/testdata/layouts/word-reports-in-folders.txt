@@ -1,0 +1,20 @@
+word-reports-in-folders  64 files · 15.0 MiB · inventory of fixture
+  15 patterns hold 64 files (100%) · 15.0 MiB (100%) · from 64 sampled names
+      FILES        SIZE  PATTERN
+          8     7.4 MiB  {hex}/reads-{00001,00002,00003,00004}.fastq
+                         e.g. 9b7e021f/reads-00001.fastq
+          4     3.8 MiB  2/reads-{00001,00002,00003,00004}.fastq
+          4     3.7 MiB  1/reads-{00001,00002,00003,00004}.fastq
+          4     8.5 KiB  {hex}/inserts.txt
+          4     8.3 KiB  {hex}/depth.txt
+          4     8.1 KiB  {hex}/alignment.txt
+          4     7.8 KiB  {hex}/quality.txt
+          4     7.7 KiB  {hex}/yield.txt
+          4     7.6 KiB  {hex}/coverage.txt
+          4     7.5 KiB  {hex}/duplication.txt
+          4     7.4 KiB  {hex}/gc.txt
+          4     7.3 KiB  {hex}/histogram.txt
+          4     6.6 KiB  {hex}/fragments.txt
+          4     6.5 KiB  {hex}/mapping.txt
+          4     5.8 KiB  {hex}/flags.txt
+  Outside all 15 patterns: 0 files · 0 B
