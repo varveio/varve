@@ -1,10 +1,10 @@
 type: object
 description: >-
-  What a build registers on its own, and which layouts it counts
+  What a build registers on its own, and which patterns it counts
   exactly (`layout_counts`). Every member is optional, and so is the
   body: by default a build registers the folders above the manual
   registrations (`register_parents`) and every folder of at least
-  1,000,000 objects (`register_min_objects`), and counts no layout
+  1,000,000 objects (`register_min_objects`), and counts no pattern
   against rules; with `register_parents` false and
   `register_min_objects` null it registers and unregisters nothing.
 additionalProperties: false
@@ -22,7 +22,7 @@ properties:
       fewer than half as many (`Path.registration_method`). Absent, it
       is 1,000,000, the most files a summary reads one by one: every
       folder too large for it to read on request gets stored figures,
-      which answer the layouts of it and a usage report however large it
+      which answer the patterns of it and a usage report however large it
       is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
       registrations it made as they are.
 
@@ -60,9 +60,9 @@ properties:
     enum: [off, reuse, full]
     default: off
     description: |
-      Which layouts the build counts exactly. Every build samples the
+      Which patterns the build counts exactly. Every build samples the
       names under the root and each registered path and stores a summary
-      of their layouts, counted where the sample holds every file and
+      of their patterns, counted where the sample holds every file and
       estimated otherwise. With `reuse`, the build also counts, in its
       one read, the files of the root, of each registered path with no
       registered path below it and of each registered folder of more
@@ -70,6 +70,6 @@ properties:
       before; with `full`, against the rules it learns, in a
       second read.
 
-      The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+      The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
 example:
   register_min_objects: 1000000

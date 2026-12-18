@@ -30,7 +30,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
 			"dana            2  8.0 KiB  3.0 KiB  full      \n"},
 		{[]string{"summary", "mac:/Users"}, "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
 			"mac:/Users  2 files · 3.0 KiB\n" +
-			"  No layout repeats here.\n" +
+			"  No pattern repeats here.\n" +
 			"  All 2 files are directly in this folder, in no folder under it.\n"},
 		{[]string{"du", "mac:/Users", "--depth", "1", "-o", "tsv"}, "storage_id\tpath\tfile_count\tsize_bytes\tmonthly_usd\tobserved_at\tallocated_bytes\tcoverage\tunpriced_objects\tunpriced_bytes\tprice_basis\tunsized_files\tunmeasured_entries\n" +
 			"fs_d6jc2s8fctc5g3p2m7g0\tUsers" + tsvRow +
@@ -63,7 +63,7 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "registered": []
 }
 `},
-		{[]string{"summary", "mac:/Users", "-o", "tsv"}, "template\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
+		{[]string{"summary", "mac:/Users", "-o", "tsv"}, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
 		{[]string{"summary", "mac:/Users", "-o", "json"}, `{
   "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
   "path": "Users",
@@ -171,7 +171,7 @@ func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) comma
 		"GET /api/v1/storage/" + dataID:                    {ok(data)},
 		"GET /api/v1/storage/" + dataID + "/usage":         {ok(usage)},
 		"GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0": {ok(`{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "result": {"coverage": "full", "file_count": 2, "listing_finished_at": "` + listed + `"}}`)},
-		"GET /api/v1/storage/" + dataID + "/layouts":       {ok(summary)},
+		"GET /api/v1/storage/" + dataID + "/path-patterns": {ok(summary)},
 		"GET /api/v1/storage/" + dataID + "/path":          {ok(`{"storage_id": "` + dataID + `", "path": "Users", "registered_at": "` + listed + `"}`)},
 		"POST /api/v1/paths/query":                         {ok(`{"items": [], "next_cursor": null, "total": 0}`)},
 	})

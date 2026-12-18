@@ -6,7 +6,7 @@ freeport S3
 exec python3 provider.py $S3 &
 waitfor tcp 127.0.0.1:$S3
 
-varve storage add s3://example-layouts --slug lab --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
+varve storage add s3://example-patterns --slug lab --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
 absent asked
 ! varve summary lab:runs/ --refresh
 status 1

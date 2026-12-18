@@ -47,7 +47,7 @@ properties:
       The coverage of the inventory read, as `PathUsage.coverage`
       is; and for a folder of a Filesystem `truncated` also where
       the inventory records `full` and the summary left out a file
-      or a folder the listing could not give (`getLayouts`, *A
+      or a folder the listing could not give (`getPathPatterns`, *A
       folder of a Filesystem* in spec/api/getPathPatterns.md).
   unread_entries_only:
     allOf:
@@ -82,7 +82,7 @@ properties:
     description: >-
       The name of the way the rows were made, `sample-frozen-8`
       in this version, or `sample-estimate-1` for an estimate
-      (`PathLayouts.estimate`). It is another name wherever a build may
+      (`PathPatterns.estimate`). It is another name wherever a build may
       give other rows, or other field details, for the
       same inventory: a client that keeps an answer compares the
       two names and reads nothing else in them, and accepts a
@@ -106,9 +106,9 @@ properties:
     type: integer
     minimum: 0
     description: >-
-      How many different layouts were found in the names the
+      How many different patterns were found in the names the
       rows were learned from, before any was left out
-      (`getLayouts`). At most 50 of them go on to be counted
+      (`getPathPatterns`). At most 50 of them go on to be counted
       over every file, so the number may be above 50, and `caps`
       then has `model_limit`. It says how the rows were found
       and nothing of the figures.
@@ -128,7 +128,7 @@ properties:
     nullable: true
     description: >-
       True when the rows cover too little of the path to be shown
-      as its layout: when the files in the rows, less one file
+      as its pattern: when the files in the rows, less one file
       for each row, are fewer than half the files under the path,
       the half rounded up; when the bytes in the rows are fewer
       than a quarter of the bytes under the path, the quarter
@@ -151,13 +151,13 @@ properties:
     type: array
     maxItems: 50
     description: >-
-      The layouts: the candidates of at most 15 groups, of the
-      up to 50 that were counted (`getLayouts`). They are in
+      The patterns: the candidates of at most 15 groups, of the
+      up to 50 that were counted (`getPathPatterns`). They are in
       the order in which a client shows them, and a client keeps
       it: as a rule a row that was counted to have more comes
       before one that has less, and the rows of one group need
       not follow one another. They are given whether or not
-      `abstained` is true. A layout that was found and is no row
+      `abstained` is true. A pattern that was found and is no row
       adds its files to `outside`.
     items:
       $ref: 'PathPatternRow.yaml'
@@ -240,7 +240,7 @@ properties:
     maxItems: 5
     description: |
       The folders directly under the path that the rows say
-      little of (`getLayouts`): the bytes of each that no
+      little of (`getPathPatterns`): the bytes of each that no
       row holds (`unexplained_bytes`) are a twentieth or more
       of `subtree.size_bytes`.
 

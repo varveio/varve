@@ -44,7 +44,7 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // After each step it checks the stored figures of kept against the
 // objects and fresh's (wantKept): each path's own figures, every field
 // and class, are those of its objects or it has none, and a path the step
-// touched has fresh's profile, layouts and rules, and a path above a
+// touched has fresh's profile, patterns and rules, and a path above a
 // refreshed folder no current profile. A refresh may clear the figures
 // instead, and a query then counts every path as uncounted (wantCleared);
 // no other step may. At the end it compares the answers of queryPaths,

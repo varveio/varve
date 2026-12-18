@@ -14,7 +14,7 @@ A refused or failed live read never falls back to the inventory (`Storage.live_l
 The CLI explicitly selects live when no inventory is in use.
 A live listing reads the one level asked for and records nothing. It writes no observation and changes no registered path's figures.
 
-For a successful live Filesystem answer from `listEntries`, `getUsage` or `getLayouts`, the optional `Varve-Suggested-Inventory` header can name an available completed inventory.
+For a successful live Filesystem answer from `listEntries`, `getUsage` or `getPathPatterns`, the optional `Varve-Suggested-Inventory` header can name an available completed inventory.
 Selecting the suggested inventory requires a separate operation.
 
 ## One source for every figure

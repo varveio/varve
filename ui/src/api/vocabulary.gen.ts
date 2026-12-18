@@ -2,8 +2,8 @@
 
 export const vocabulary = {
   "ambiguous-title": {
-    "sentence": "Some layouts would read the same. At most one of those layouts was considered for display.",
-    "term": "Layouts that read the same"
+    "sentence": "Some patterns would read the same. At most one of those patterns was considered for display.",
+    "term": "Patterns that read the same"
   },
   "assumed": {
     "sentence": "An assumed price uses a fallback price list or a tariff based on a setting Varve does not know.",
@@ -18,7 +18,7 @@ export const vocabulary = {
     "term": "Overlapping registered-path totals"
   },
   "depth-limit": {
-    "sentence": "Names of more than 32 components take no part in the layouts.",
+    "sentence": "Names of more than 32 components take no part in the patterns.",
     "term": "More than 32 components"
   },
   "draining": {
@@ -30,7 +30,7 @@ export const vocabulary = {
     "term": "Monthly storage estimate"
   },
   "field-limit": {
-    "sentence": "A layout with more than 16 varying parts is not shown.",
+    "sentence": "A pattern with more than 16 varying parts is not shown.",
     "term": "More than 16 varying parts"
   },
   "finished": {
@@ -74,7 +74,7 @@ export const vocabulary = {
     "term": "Volume changed"
   },
   "key-length": {
-    "sentence": "Names longer than 1,024 bytes take no part in the layouts.",
+    "sentence": "Names longer than 1,024 bytes take no part in the patterns.",
     "term": "Longer than 1,024 bytes"
   },
   "listing-failed-access-denied": {

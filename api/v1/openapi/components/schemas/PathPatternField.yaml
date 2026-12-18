@@ -1,7 +1,7 @@
 type: object
 description: >-
   The field details of one varying part of a row's
-  template: what was seen there, counted over every file the row
+  pattern: what was seen there, counted over every file the row
   counts and not over a sample. Every member is in every answer.
 required:
   - placeholder
@@ -25,7 +25,7 @@ properties:
     maximum: 16
     description: >-
       The number in the placeholder this describes, which is 1
-      for `{1}`: the field's position in the template, from the
+      for `{1}`: the field's position in the pattern, from the
       left.
   name:
     type: string
@@ -102,7 +102,7 @@ properties:
       How many different values were seen, counted exactly. Null
       when there are more than 256, which `distinct_more_than`
       then says: of this member and that one, exactly one is not
-      null, but in an estimate (`PathLayouts.estimate`), where both
+      null, but in an estimate (`PathPatterns.estimate`), where both
       are.
   distinct_more_than:
     type: integer

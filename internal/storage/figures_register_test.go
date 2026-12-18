@@ -219,7 +219,7 @@ func (record lakeRecord) unregister(t *testing.T, path string) {
 
 // lakeFigures is what the record stores of a Bucket's figures: whether
 // they are complete, every registered path, and of each that has them,
-// its own figures, its profile, its layouts and its rules, as JSON.
+// its own figures, its profile, its patterns and its rules, as JSON.
 type lakeFigures struct {
 	complete bool
 	paths    []string
@@ -253,7 +253,7 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 			}
 			figures.profiles[path] = string(encoded)
 		}
-		layouts, err := record.store.StoredLayouts(ctx, record.id, path)
+		layouts, err := record.store.StoredPatterns(ctx, record.id, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 			figures.layouts[path] = string(layouts.Summary)
 		}
 	}
-	rules, err := record.store.LayoutRules(ctx, record.id)
+	rules, err := record.store.PatternRules(ctx, record.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 // same listing with the same registered paths: both complete, with the
 // same registered paths; the own figures of each path that has them are
 // those of its objects (wantOwn); and such a path has fresh's profile,
-// layouts and rules. A path with no own figures has no profile.
+// patterns and rules. A path with no own figures has no profile.
 func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeFigures) {
 	t.Helper()
 	if !got.complete || !fresh.complete {
@@ -297,7 +297,7 @@ func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeF
 			t.Errorf("%s: profile of %q = %s, want %s", step, path, got.profiles[path], fresh.profiles[path])
 		}
 		if got.layouts[path] != fresh.layouts[path] {
-			t.Errorf("%s: layouts of %q = %s, want %s", step, path, got.layouts[path], fresh.layouts[path])
+			t.Errorf("%s: patterns of %q = %s, want %s", step, path, got.layouts[path], fresh.layouts[path])
 		}
 		if got.rules[path] != fresh.rules[path] {
 			t.Errorf("%s: rules of %q = %s, want %s", step, path, got.rules[path], fresh.rules[path])
@@ -727,7 +727,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 			t.Errorf("paths with own figures = %q, want a/b/ to have none", got.counted())
 		}
 		if _, ok := got.layouts["a/b/"]; ok {
-			t.Error("a/b/ has layouts")
+			t.Error("a/b/ has patterns")
 		}
 	})
 	t.Run("never counted", func(t *testing.T) {
@@ -865,10 +865,10 @@ func TestRegistrationsAtOnce(t *testing.T) {
 	}
 }
 
-// TestRegisteringStoresTheLayoutsOfACount registers a folder of more files
-// than a sample holds: its layouts are an estimate, with the rules learned
+// TestRegisteringStoresThePatternsOfACount registers a folder of more files
+// than a sample holds: its patterns are an estimate, with the rules learned
 // for it, the same as a fresh count stores.
-func TestRegisteringStoresTheLayoutsOfACount(t *testing.T) {
+func TestRegisteringStoresThePatternsOfACount(t *testing.T) {
 	lake := &fakeLake{}
 	for run := range 50 {
 		for step := range 100 {
@@ -885,6 +885,6 @@ func TestRegisteringStoresTheLayoutsOfACount(t *testing.T) {
 	got := kept.figures(t)
 	wantFresh(t, "register big/", lake.objects, got, fresh.figures(t))
 	if got.layouts["big/"] == "" || got.rules["big/"] == "" {
-		t.Errorf("big/ has layouts %q and rules %q, want both", got.layouts["big/"], got.rules["big/"])
+		t.Errorf("big/ has patterns %q and rules %q, want both", got.layouts["big/"], got.rules["big/"])
 	}
 }

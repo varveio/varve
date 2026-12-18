@@ -53,8 +53,8 @@ it("shows what the write stored on the cached row of its path at once", () => {
 
 it("marks a storage's summaries stale with its other reads of the inventory, so none outlives a refresh into it", async () => {
   const client = new QueryClient();
-  const here = ["layouts", "bk_1", "atlas/", "inv_1"];
-  const elsewhere = ["layouts", "bk_2", "atlas/", "inv_2"];
+  const here = ["patterns", "bk_1", "atlas/", "inv_1"];
+  const elsewhere = ["patterns", "bk_2", "atlas/", "inv_2"];
   client.setQueryData(here, {});
   client.setQueryData(elsewhere, {});
 

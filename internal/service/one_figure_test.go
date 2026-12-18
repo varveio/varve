@@ -301,10 +301,10 @@ var figureReaders = []figureReader{
 		}
 		return ofFacts(registered.Observation.Subtree)
 	}},
-	{"getLayouts", func(t *testing.T, p *figureProbe, path string) *figures {
-		response, err := p.client.GetLayoutsWithResponse(t.Context(), p.storage, &apiv1.GetLayoutsParams{Path: &path})
+	{"getPathPatterns", func(t *testing.T, p *figureProbe, path string) *figures {
+		response, err := p.client.GetPathPatternsWithResponse(t.Context(), p.storage, &apiv1.GetPathPatternsParams{Path: &path})
 		if err != nil || response.JSON200 == nil {
-			t.Fatalf("getLayouts at %q = %v, %v", path, err, string(response.Body))
+			t.Fatalf("getPathPatterns at %q = %v, %v", path, err, string(response.Body))
 		}
 		return ofMeasure(response.JSON200.Subtree)
 	}},
@@ -358,7 +358,7 @@ var figureExemptions = []struct {
 		"buildFigures: a listing of one prefix counts no stored figures, so a group has none to add"},
 	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
-	{[]string{"refreshPath", "getLayouts"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
+	{[]string{"refreshPath", "getPathPatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
 	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
 	{[]string{"getUsage child of parent"}, func(f figureFixture, path string) bool {
 		return above(f, parentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })
@@ -487,7 +487,7 @@ var figureOperations = map[string][]string{
 	"an Inventory's result, the receipt importInventory gives": {"createInventory", "getInventory",
 		"listInventories", "cancelInventory", "deleteInventory", "resumeInventory", "refreshMachine"},
 	"queryPaths with its query in the URL, answered alike": {"queryPathsGet"},
-	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketLayouts",
+	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketPathPatterns",
 		"listPublicBucketEntries"},
 }
 

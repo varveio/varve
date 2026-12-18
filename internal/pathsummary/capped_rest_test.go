@@ -34,7 +34,7 @@ func TestCappedFolderFallbackAddsUp(t *testing.T) {
 	keys = append(keys, Example{Key: "top.txt", Size: 77})
 	s, lines := writeReport(t, keys, TableOptions{FolderSizes: "varve du archive:runs"})
 	if !s.Abstain || !s.FoldersCapped {
-		t.Fatalf("abstain %t, capped %t; want a capped folder no layout sums up", s.Abstain, s.FoldersCapped)
+		t.Fatalf("abstain %t, capped %t; want a capped folder no pattern sums up", s.Abstain, s.FoldersCapped)
 	}
 	got := strings.Join(lines, "\n")
 	want := strings.Join([]string{

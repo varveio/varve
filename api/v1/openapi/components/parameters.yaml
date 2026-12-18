@@ -264,7 +264,7 @@ MaxDurationSecondsParam:
   in: query
   description: >-
     The longest a live listing may take, in seconds. With getUsage and
-    getLayouts, a listing stopped by the limit reports lower bounds.
+    getPathPatterns, a listing stopped by the limit reports lower bounds.
     With listEntries, entries are ordered over the whole level, so the
     listing reads to its end before it answers. If the limit stops it
     first, items is empty, total and next_cursor are null, and
@@ -455,7 +455,7 @@ ReadLargeParam:
     reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers
     within the 30-second limit: where its first pass would leave too
     little time to count, it stops early and summarizes the objects it
-    read (`PathLayouts.read_stopped`). A stored answer is given
+    read (`PathPatterns.read_stopped`). A stored answer is given
     as it is. `true` is refused with `INVALID_REQUEST` for a
     Filesystem and with `source: live`.
   schema:

@@ -1,7 +1,7 @@
 type: object
 description: >-
   The descriptors of one name under the path of a
-  layouts answer (`PathLayouts.outside_examples`).
+  patterns answer (`PathPatterns.outside_examples`).
 required: [name, nearest, matched]
 properties:
   name:
@@ -16,7 +16,7 @@ properties:
       The path of the one nearest the path summarized, relative
       to it: the one with the fewest `/`, and of two such the
       one that sorts first. Null where that path cannot be given
-      here (`LayoutFile.path`).
+      here (`PathPatternFile.path`).
   matched:
     allOf:
       - $ref: 'Measure.yaml'

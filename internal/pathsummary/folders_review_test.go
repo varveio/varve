@@ -1057,6 +1057,6 @@ func TestNestedFolderRowConfirmsByItsRepeats(t *testing.T) {
 	}
 	confirmed, ok := s.FolderLayouts["reports"]
 	if !s.Abstain || !ok || confirmed {
-		t.Fatalf("reports/ layout confirmed %v (known %v, abstained %v):\n%s", confirmed, ok, s.Abstain, strings.Join(lines, "\n"))
+		t.Fatalf("reports/ pattern confirmed %v (known %v, abstained %v):\n%s", confirmed, ok, s.Abstain, strings.Join(lines, "\n"))
 	}
 }

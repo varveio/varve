@@ -249,7 +249,7 @@ unregistering one gives its files to the path above, so the
 figures stay counted; putting another inventory in use clears them.
 
 Varve also stores, for the root and each registered path, the
-layouts of its file names, as summary shows them: counted where a
+patterns of its file names, as summary shows them: counted where a
 sample of the names holds every file, estimated otherwise; summary
 reads a path of at most 1,000,000 objects in place of an estimate.
 With --layout-counts reuse, Varve counts in the same read the files
@@ -289,7 +289,7 @@ Examples:
   varve inventory count archive --layout-counts reuse
 
 Flags:
-      --layout-counts MODE       Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)
+      --layout-counts MODE       Count patterns exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)
       --no-register-min-objects  Register no folder by its count of objects
       --no-register-parents      Leave the folders above registered paths as they are
       --register-limit N         Refuse to leave more than N automatic registrations (default 10,000)

@@ -2,7 +2,7 @@ type: object
 description: >-
   One file of a summary, by its path and its two
   sizes (*Sizes* in spec/api/wire-rules.md); its size is that of
-  `PathLayouts`, *Which size* in spec/api/schemas/PathPatterns.md.
+  `PathPatterns`, *Which size* in spec/api/schemas/PathPatterns.md.
 required: [path, size_bytes, allocated_bytes]
 properties:
   path:

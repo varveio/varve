@@ -1,11 +1,11 @@
-# A report has at most 15 rows. A layout that holds more than a twentieth
+# A report has at most 15 rows. A pattern that holds more than a twentieth
 # of the bytes keeps a row even when it was counted after the fifteenth.
 # A folder no row says anything of is named on the line of what is
 # outside, and the report ends with the command that summarizes it, in
 # the form TARGET was typed.
 #
 # provider.py is an S3 endpoint that lists example-wide, 265 objects of
-# 5,740 bytes in sixteen layouts:
+# 5,740 bytes in sixteen patterns:
 #
 #   main/NAME/NAME-0000 … 0019.dat, twelve names amber … lagoon,
 #       1 byte each: 20 bytes a name
@@ -38,24 +38,24 @@ capture STAMP stdout '^([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)\r?$'
 # The rows of 20 bytes are matched, as which one gave way is not fixed.
 varve summary wide:
 empty stderr
-stdout '\AInventory as of '${STAMP@R}' · [0-9]+[smhd] ago\nwide:  265 files · 5\.6 KiB\n  15 layouts hold 242 files \(91%\) · 4\.7 KiB \(84%\) · from 265 sampled names\n      FILES        SIZE  LAYOUT\n'
+stdout '\AInventory as of '${STAMP@R}' · [0-9]+[smhd] ago\nwide:  265 files · 5\.6 KiB\n  15 patterns hold 242 files \(91%\) · 4\.7 KiB \(84%\) · from 265 sampled names\n      FILES        SIZE  PATTERN\n'
 stdout -count=1 '^          4      1000 B  big/part-\{0000,0001,0002,0003\}\.bin$'
-stdout -count=1 'Outside all 15 layouts'
-stdout '\n  Outside all 15 layouts: 23 files · 920 B · largest share in vault/ \(900 B\)\n  Next: varve summary wide:vault/\n\z'
-stdout 'LAYOUT\n[^\n]+\n {25}e\.g\. main/([a-z]+)/[a-z]+-0000\.dat\n'
+stdout -count=1 'Outside all 15 patterns'
+stdout '\n  Outside all 15 patterns: 23 files · 920 B · largest share in vault/ \(900 B\)\n  Next: varve summary wide:vault/\n\z'
+stdout 'PATTERN\n[^\n]+\n {25}e\.g\. main/([a-z]+)/[a-z]+-0000\.dat\n'
 stdout -count=1 '^ {25}e\.g\. '
 
 varve summary s3://example-wide
 stdout -count=1 '^  Next: varve summary s3://example-wide/vault/$'
 
-# The answer has fifteen rows of sixteen layouts found, big/'s among
+# The answer has fifteen rows of sixteen patterns found, big/'s among
 # them, says that a limit was reached, and has vault/ with what it holds
 # and what of it no row holds.
 varve summary wide: -o json
 stdin stdout
 exec jq -c -S --slurpfile storage wide.json --slurpfile list list.json -f summary.jq
 stdin stdout
-exec jq -c '[.ids, .made, .caps, (.rows | length), [.rows[] | select(.template | startswith("big/")) | [.template, .matched]], .uncovered_branches, .subtree, .covered, .outside]'
+exec jq -c '[.ids, .made, .caps, (.rows | length), [.rows[] | select(.pattern | startswith("big/")) | [.pattern, .matched]], .uncovered_branches, .subtree, .covered, .outside]'
 cmp stdout want/wide.json
 
 -- want/wide.json --

@@ -88,15 +88,15 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		Coverage:           apiv1.Coverage(build.Coverage),
 		CappedPathCount:    int64(build.CappedProfiles),
 		Automatic:          automatic,
-		Layouts: apiv1.FiguresLayouts{
-			WholeSampleCount:  int64(build.Layouts.Sampled),
-			RuleCountedCount:  int64(build.Layouts.Counted),
-			EstimatedCount:    int64(build.Layouts.Estimated),
-			MissingRulesCount: int64(build.Layouts.Uncounted),
-			SampleLimit:       int64(build.Layouts.Limit),
-			LayoutCounts:      apiv1.FiguresLayoutsLayoutCounts(build.Layouts.Counts),
+		Patterns: apiv1.FiguresLayouts{
+			WholeSampleCount:  int64(build.Patterns.Sampled),
+			RuleCountedCount:  int64(build.Patterns.Counted),
+			EstimatedCount:    int64(build.Patterns.Estimated),
+			MissingRulesCount: int64(build.Patterns.Uncounted),
+			SampleLimit:       int64(build.Patterns.Limit),
+			LayoutCounts:      apiv1.FiguresLayoutsLayoutCounts(build.Patterns.Counts),
 		},
-		ReadCount:      int64(build.Layouts.Reads),
+		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),
 	}, nil
 }

@@ -102,8 +102,8 @@ func (inventory *keysInventory) InventoryBucketFolder(_ context.Context, _ extid
 }
 
 // readingInventory is memoryInventory that counts its usage reads, and runs
-// during, when set, as it reads one. layouts, when set, reads a Bucket's
-// layouts (BucketLayouts).
+// during, when set, as it reads one. patterns, when set, reads a Bucket's
+// patterns (BucketPatterns).
 type readingInventory struct {
 	memoryInventory
 	reads   atomic.Int32
@@ -111,9 +111,9 @@ type readingInventory struct {
 	layouts func(context.Context) error
 }
 
-func (inventory *readingInventory) BucketLayouts(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (inventory *readingInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
 	if inventory.layouts == nil {
-		return pathsummary.Summary{}, errors.New("no layouts")
+		return pathsummary.Summary{}, errors.New("no patterns")
 	}
 	if err := inventory.layouts(ctx); err != nil {
 		return pathsummary.Summary{}, err
@@ -431,15 +431,15 @@ func TestGetPathTakesATurnToDecideAgain(t *testing.T) {
 	<-ended
 }
 
-// TestLayoutsDecidedAgainKeepTheirTimeLimit summarizes the Bucket key a,
+// TestPatternsDecidedAgainKeepTheirTimeLimit summarizes the Bucket key a,
 // decided as a/, with a read that takes most of the time limit, during
 // which another inventory is put in use: a/ is decided and summarized
 // again with what is left of the limit, not a limit of its own, and the
 // summary is LAYOUTS_TIME_LIMIT.
-func TestLayoutsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
-	previous := layoutsLimit
-	layoutsLimit = time.Second
-	t.Cleanup(func() { layoutsLimit = previous })
+func TestPatternsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
+	previous := patternsLimit
+	patternsLimit = time.Second
+	t.Cleanup(func() { patternsLimit = previous })
 
 	folder := storage.KeyInInventory{Absent: true, Folder: true}
 	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folder}, v2: {"a": folder}}}
@@ -458,10 +458,10 @@ func TestLayoutsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
 		}
 	}
 
-	_, err := client.GetLayoutsWithResponse(t.Context(), "archive", &apiv1.GetLayoutsParams{Path: new("a")})
+	_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", &apiv1.GetPathPatternsParams{Path: new("a")})
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeLayoutsTimeLimit {
-		t.Errorf("layouts of a = %v after %d reads, want LAYOUTS_TIME_LIMIT", err, reads.Load())
+		t.Errorf("patterns of a = %v after %d reads, want LAYOUTS_TIME_LIMIT", err, reads.Load())
 	}
 	if reads.Load() != 2 {
 		t.Errorf("%d reads, want a/ read again once", reads.Load())
@@ -483,7 +483,7 @@ func TestLayoutsRowLimitNamesItsPath(t *testing.T) {
 		return apierr.New(apierr.CodeLayoutsRowLimit, "too many entries", map[string]any{"entries_read": 2, "limit_rows": 1})
 	}
 
-	_, err := client.GetLayoutsWithResponse(t.Context(), "archive", &apiv1.GetLayoutsParams{Path: new("a")})
+	_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", &apiv1.GetPathPatternsParams{Path: new("a")})
 	failure := wantFailure(t, err, apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
 	wantFailureDetails(t, failure, map[string]any{"path": "a/", "entries_read": 2, "limit_rows": 1})
 }

@@ -70,39 +70,39 @@ type FiguresPublication struct {
 	Planned        map[string]RegistrationMethod
 	RegisteredAt   time.Time
 
-	// Layouts is each path's stored summary of its layouts
+	// Patterns is each path's stored summary of its patterns
 	// (pathsummary.EncodeStored), written beside its profile; a path
 	// without one has none. Rules are the rules a later build counts
 	// against, by path, in RulesFormat (pathsummary.Rules), which replace
 	// every rule set the storage has.
-	Layouts     map[string][]byte
+	Patterns    map[string][]byte
 	Rules       map[string][]byte
 	RulesFormat int
 }
 
-// StoredLayouts is what the record holds, in one snapshot, for an answer
-// of getLayouts from the stored layouts of path: the inventory in use
+// StoredPatterns is what the record holds, in one snapshot, for an answer
+// of getPathPatterns from the stored patterns of path: the inventory in use
 // and the manifest of its handle, whether the storage's figures are
 // complete (StoredFigures.Complete), and the summary stored beside the
 // path's profile counted from that inventory at that manifest, nil for
 // none.
-type StoredLayouts struct {
+type StoredPatterns struct {
 	InventoryID    *extid.Payload
 	ManifestSHA256 string
 	Complete       bool
 	Summary        []byte
 }
 
-// StoredLayoutsReader reads StoredLayouts for a path, and every rule set
+// StoredPatternsReader reads StoredPatterns for a path, and every rule set
 // stored for a storage's paths, by path, of the format it gives
-// (LayoutRules).
-type StoredLayoutsReader interface {
-	StoredLayouts(ctx context.Context, id extid.StorageID, path string) (StoredLayouts, error)
-	LayoutRules(ctx context.Context, id extid.StorageID) (map[string]LayoutRules, error)
+// (PatternRules).
+type StoredPatternsReader interface {
+	StoredPatterns(ctx context.Context, id extid.StorageID, path string) (StoredPatterns, error)
+	PatternRules(ctx context.Context, id extid.StorageID) (map[string]PatternRules, error)
 }
 
-// LayoutRules is one path's stored rules, in Format.
-type LayoutRules struct {
+// PatternRules is one path's stored rules, in Format.
+type PatternRules struct {
 	Format int
 	Rules  []byte
 }
@@ -171,17 +171,17 @@ type FiguresBuild struct {
 	Coverage       InventoryCoverage
 	CappedProfiles int
 	Automatic      *AutomaticRegistrations
-	Layouts        LayoutsBuilt
+	Patterns       PatternsBuilt
 	Elapsed        time.Duration
 }
 
-// LayoutsBuilt is what a build stored of layouts: the paths summarized
+// PatternsBuilt is what a build stored of patterns: the paths summarized
 // from a sample that held every file of the subtree, counted against
 // rules, and estimated from a sample, Uncounted of these being paths the
 // build would have counted but had no rules for yet; how many names each
 // path's sample held at most; the rules it counted by; and how many reads
 // the build made.
-type LayoutsBuilt struct {
+type PatternsBuilt struct {
 	Sampled   int
 	Counted   int
 	Estimated int
@@ -207,7 +207,7 @@ type LayoutsBuilt struct {
 // what it counted (planAutomatic), folds the figures of the paths they
 // remove into the paths above them (usage.Figures.Fold), and publishes the
 // registrations in the write of the figures, so that a build that fails
-// registers nothing. It reads the listing once, but for layouts counted
+// registers nothing. It reads the listing once, but for patterns counted
 // in a second read (LayoutCountsFull).
 func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options FiguresOptions) (FiguresBuild, error) {
 	start := s.now()
@@ -284,11 +284,11 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	}
 	var stored map[string]*pathsummary.Rules
 	if mode == LayoutCountsReuse {
-		reader, ok := s.repository.(StoredLayoutsReader)
+		reader, ok := s.repository.(StoredPatternsReader)
 		if !ok {
-			return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored layouts cannot be read by this server", nil)
+			return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored patterns cannot be read by this server", nil)
 		}
-		rows, err := reader.LayoutRules(ctx, id)
+		rows, err := reader.PatternRules(ctx, id)
 		if err != nil {
 			return FiguresBuild{}, err
 		}
@@ -300,9 +300,9 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	if source.Objects != nil {
 		files = *source.Objects
 	}
-	// The read lowers the limit as it keeps more paths (layoutRead.keep).
-	limit := layoutLimit(len(layoutScopes(first)))
-	read := newLayoutRead(limit, true, stored, files)
+	// The read lowers the limit as it keeps more paths (patternRead.keep).
+	limit := patternLimit(len(patternScopes(first)))
+	read := newPatternRead(limit, true, stored, files)
 	read.request(&request)
 	figures, err := count(request)
 	if err == nil {
@@ -338,7 +338,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		if len(rules) > 0 {
 			// The second read only counts: it samples nothing and gives
 			// its objects to the counts alone (ObserveOnly).
-			second := newLayoutRead(limit, false, rules, figures.Objects)
+			second := newPatternRead(limit, false, rules, figures.Objects)
 			second.request(&request)
 			request.FolderMinimum, request.ObserveOnly = 0, true
 			if _, err := count(request); err != nil {
@@ -354,7 +354,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	if err != nil {
 		return FiguresBuild{}, err
 	}
-	publication.Layouts, publication.Rules, publication.RulesFormat = layouts.Layouts, layouts.Rules, pathsummary.RulesFormat
+	publication.Patterns, publication.Rules, publication.RulesFormat = layouts.Patterns, layouts.Rules, pathsummary.RulesFormat
 	// The read is of the paths the build leaves, the automatic
 	// registrations included, as the figures are.
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
@@ -392,7 +392,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		UnsizedObjects: root.UnsizedFiles,
 		Coverage:       source.Coverage,
 		Automatic:      automatic,
-		Layouts: LayoutsBuilt{
+		Patterns: PatternsBuilt{
 			Sampled:   layouts.Sampled,
 			Counted:   layouts.Counted,
 			Estimated: layouts.Estimated,

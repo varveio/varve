@@ -30,7 +30,7 @@ cmpvars stdout want/fields.txt TIME
 cp stdout fields.txt
 
 varve inventory count plates
-stdout '^Layouts: 0 from a whole sample, 0 counted, 2 estimated from samples of up to 4,096 names$'
+stdout '^Patterns: 0 from a whole sample, 0 counted, 2 estimated from samples of up to 4,096 names$'
 
 varve summary plates:scans/
 stdin stdout
@@ -44,18 +44,18 @@ cmp stdout fields.txt
 -- want/report.txt --
 Inventory as of @TIME@
 plates:scans/  4,500 files · 4.6 MiB
-  1 layout holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
-      FILES        SIZE  LAYOUT
+  1 pattern holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
+      FILES        SIZE  PATTERN
       4,500     4.6 MiB  plate-{00..14}/well-{0000..0299}.tif
                          e.g. plate-00/well-0000.tif
-  Outside the layout: 0 files · 0 B
+  Outside the pattern: 0 files · 0 B
 -- want/fields.txt --
 Inventory as of @TIME@
 plates:scans/  4,500 files · 4.6 MiB
-  1 layout holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
-      FILES        SIZE  LAYOUT
+  1 pattern holds 4,500 files (100%) · 4.6 MiB (100%) · from 4,500 sampled names
+      FILES        SIZE  PATTERN
       4,500     4.6 MiB  plate-{00..14}/well-{0000..0299}.tif
                 {00..14}      number  15 values, 00..14, none missing · 300 files each
                 {0000..0299}  number  more than 256 values, 0000..0299, none missing
                          e.g. plate-00/well-0000.tif
-  Outside the layout: 0 files · 0 B
+  Outside the pattern: 0 files · 0 B

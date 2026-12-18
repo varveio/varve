@@ -13,8 +13,8 @@ import (
 )
 
 // The format byte that leads a stored JSON value, in
-// path_profiles.profile, path_profiles.layouts and
-// path_layout_rules.rules. The migration's CHECK constraints name the same
+// path_profiles.profile, path_profiles.patterns and
+// path_pattern_rules.rules. The migration's CHECK constraints name the same
 // bytes.
 const (
 	storedJSONPlain byte = 0x00 // the JSON as it is
@@ -103,7 +103,7 @@ func decodeStoredJSON(column string, stored []byte) ([]byte, error) {
 }
 
 // DecodeStoredJSON is the JSON of a value of path_profiles.profile,
-// path_profiles.layouts or path_layout_rules.rules as the record holds
+// path_profiles.patterns or path_pattern_rules.rules as the record holds
 // it, nil for a null one, for tests and tools that read those columns
 // directly. It returns an error where the value is not in a format Varve
 // writes, or is corrupt.

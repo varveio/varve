@@ -1,7 +1,7 @@
 type: object
 description: |
   What `buildFigures` counted from a Bucket's inventory in use and stored.
-required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, layouts, read_count, elapsed_seconds]
+required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
 properties:
   storage_id:
     type: string
@@ -60,7 +60,7 @@ properties:
     nullable: true
     x-go-type: AutomaticRegistrations
     description: What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
-  layouts:
+  patterns:
     $ref: 'FiguresLayouts.yaml'
   read_count:
     type: integer

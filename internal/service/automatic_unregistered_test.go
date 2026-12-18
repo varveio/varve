@@ -34,7 +34,7 @@ type automaticCase struct {
 var automaticElsewhere = map[string]string{
 	"buildFigures":                  "it makes and removes automatic registrations",
 	"getPublicBucketUsage":          "a public Bucket has no record",
-	"getPublicBucketLayouts":        "a public Bucket has no record",
+	"getPublicBucketPathPatterns":   "a public Bucket has no record",
 	"listPublicBucketEntries":       "a public Bucket has no record",
 	"listStorage":                   "it answers no path",
 	"addStorage":                    "a new storage has no registration",
@@ -93,13 +93,13 @@ func automaticReads(lake string) []automaticCase {
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory&depth=2&include=registered_paths&include=tags", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory&path=auto/sub/", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts?path=auto/sub/", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/sub/", ""},
 		{"listPaths", http.MethodGet, "/api/v1/storage/lake/paths?under_path=deep/", ""},
 		{"listEntries", http.MethodGet, "/api/v1/storage/lake/entries?source=inventory&path=deep/&sort=registered", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?path=deep/&depth=2&include=registered_paths&include=tags", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?path=deep/&view=largest", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts?path=deep/", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns?path=deep/", ""},
 		{"getPath", http.MethodGet, "/api/v1/storage/lake/path?path=deep/x/", ""},
 		{"getStorage", http.MethodGet, "/api/v1/storage/lake", ""},
 		{"getRecord", http.MethodGet, "/api/v1/record?view=status", ""},
@@ -140,7 +140,7 @@ var stamped = regexp.MustCompile(`"(observed_at|registered_at|updated_at|invento
 // include_automatic, on the Bucket lake with auto/ an automatic
 // registration, and again with auto/ not registered at all: each answer
 // is the same, to the byte, but for how many automatic registrations it
-// left out (omittedCount). The stored usage and layouts of auto/ itself
+// left out (omittedCount). The stored usage and patterns of auto/ itself
 // are what an automatic registration is for, and are left out. A write is
 // made on two records alike, and its answers differ only by what each
 // record stamps (stamped).

@@ -20,7 +20,7 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-type layoutObject struct {
+type patternObject struct {
 	key  string
 	size int64
 }
@@ -36,19 +36,19 @@ func ownerOf(paths []string, key string) string {
 	return owner
 }
 
-// readLayouts reads objects as a build of paths does: it gives the
+// readPatterns reads objects as a build of paths does: it gives the
 // objects each path owns to that path's sample, made in pieces of random
 // size and merged in random order, as a build's folders merge theirs, and
 // gives the objects, in key order, to the read's counts in ranges cut at
 // random places. It returns figures of the paths that hold the samples,
 // which the read adopts.
-func readLayouts(t *testing.T, read *layoutRead, paths []string, objects []layoutObject, ranges int, seed uint64) usage.Figures {
+func readPatterns(t *testing.T, read *patternRead, paths []string, objects []patternObject, ranges int, seed uint64) usage.Figures {
 	t.Helper()
 	random := rand.New(rand.NewPCG(seed, 5))
 	objects = slices.Clone(objects)
-	slices.SortFunc(objects, func(left, right layoutObject) int { return strings.Compare(left.key, right.key) })
+	slices.SortFunc(objects, func(left, right patternObject) int { return strings.Compare(left.key, right.key) })
 
-	figures := layoutFigures(paths, objects)
+	figures := patternFigures(paths, objects)
 	if read.sample {
 		pieces := map[string][]usage.FolderSample{}
 		for _, object := range objects {
@@ -97,9 +97,9 @@ func readLayouts(t *testing.T, read *layoutRead, paths []string, objects []layou
 	return figures
 }
 
-// layoutFigures is figures of the paths whose profiles hold the files of
+// patternFigures is figures of the paths whose profiles hold the files of
 // each.
-func layoutFigures(paths []string, objects []layoutObject) usage.Figures {
+func patternFigures(paths []string, objects []patternObject) usage.Figures {
 	figures := usage.Figures{Paths: map[string]usage.PathFigures{}}
 	for _, path := range append([]string{""}, paths...) {
 		var profile usage.Profile
@@ -114,27 +114,27 @@ func layoutFigures(paths []string, objects []layoutObject) usage.Figures {
 	return figures
 }
 
-func layoutObjects(format string, n int) []layoutObject {
-	objects := make([]layoutObject, n)
+func patternObjects(format string, n int) []patternObject {
+	objects := make([]patternObject, n)
 	for i := range objects {
-		objects[i] = layoutObject{fmt.Sprintf(format, i), int64(100 + i%9)}
+		objects[i] = patternObject{fmt.Sprintf(format, i), int64(100 + i%9)}
 	}
 	return objects
 }
 
-// Learning the layouts of many paths on one goroutine ends when the
+// Learning the patterns of many paths on one goroutine ends when the
 // context ends, with its error, and does not wait on an error it cannot
 // report.
-func TestLayoutOutcomeEndsWhenCanceled(t *testing.T) {
+func TestPatternOutcomeEndsWhenCanceled(t *testing.T) {
 	var paths []string
-	var objects []layoutObject
+	var objects []patternObject
 	for i := range 20 {
 		path := fmt.Sprintf("p%02d/", i)
 		paths = append(paths, path)
-		objects = append(objects, layoutObjects(path+"f-%04d.bin", 50)...)
+		objects = append(objects, patternObjects(path+"f-%04d.bin", 50)...)
 	}
-	read := newLayoutRead(layoutLimit(len(paths)+1), true, nil, int64(len(objects)))
-	figures := readLayouts(t, read, paths, objects, 1, 1)
+	read := newPatternRead(patternLimit(len(paths)+1), true, nil, int64(len(objects)))
+	figures := readPatterns(t, read, paths, objects, 1, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	done := make(chan error, 1)
@@ -153,10 +153,10 @@ func TestLayoutOutcomeEndsWhenCanceled(t *testing.T) {
 }
 
 // A path's sample made in pieces, merged in any order, and counts read in
-// any ranges give the layouts of one sample and one range.
-func TestLayoutSamplesMergeInAnyOrder(t *testing.T) {
+// any ranges give the patterns of one sample and one range.
+func TestPatternSamplesMergeInAnyOrder(t *testing.T) {
 	paths := []string{"a/", "b/"}
-	objects := append(layoutObjects("a/run-%05d/part.parquet", 7000), layoutObjects("b/%05d.log", 3000)...)
+	objects := append(patternObjects("a/run-%05d/part.parquet", 7000), patternObjects("b/%05d.log", 3000)...)
 	rules := func() map[string]*pathsummary.Rules {
 		s := pathsummary.NewSampler(256)
 		for _, object := range objects[:7000:7000] {
@@ -170,9 +170,9 @@ func TestLayoutSamplesMergeInAnyOrder(t *testing.T) {
 		}
 		return map[string]*pathsummary.Rules{"a/": r}
 	}()
-	outcome := func(ranges int, seed uint64) layoutOutcome {
-		read := newLayoutRead(layoutLimit(3), true, rules, int64(len(objects)))
-		figures := readLayouts(t, read, paths, objects, ranges, seed)
+	outcome := func(ranges int, seed uint64) patternOutcome {
+		read := newPatternRead(patternLimit(3), true, rules, int64(len(objects)))
+		figures := readPatterns(t, read, paths, objects, ranges, seed)
 		got, err := read.outcome(context.Background(), figures, read, rules, LayoutCountsReuse, 2)
 		if err != nil {
 			t.Fatal(err)
@@ -182,7 +182,7 @@ func TestLayoutSamplesMergeInAnyOrder(t *testing.T) {
 	one := outcome(1, 1)
 	for _, ranges := range []int{2, 5} {
 		if got := outcome(ranges, uint64(ranges)); !reflect.DeepEqual(got, one) {
-			t.Fatalf("in %d ranges and other pieces, the layouts differ", ranges)
+			t.Fatalf("in %d ranges and other pieces, the patterns differ", ranges)
 		}
 	}
 }
@@ -193,14 +193,14 @@ func TestLayoutSamplesMergeInAnyOrder(t *testing.T) {
 // hold the files, the new rules are kept and their estimate shown.
 func TestStoredRulesAtSmallSamples(t *testing.T) {
 	paths := []string{"data/"}
-	now := append(layoutObjects("data/run-%05d/part.parquet", 16000), layoutObjects("data/misc/%x.tmp", 4000)...)
+	now := append(patternObjects("data/run-%05d/part.parquet", 16000), patternObjects("data/misc/%x.tmp", 4000)...)
 	ctx := context.Background()
 
 	// build reads objects counting against rules and returns what it
 	// stores of data/, and the rules it keeps for it.
-	build := func(objects []layoutObject, rules *pathsummary.Rules, seed uint64) (int, *pathsummary.Rules) {
-		read := newLayoutRead(layoutLimitLeast, true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
-		figures := readLayouts(t, read, paths, objects, 2, seed)
+	build := func(objects []patternObject, rules *pathsummary.Rules, seed uint64) (int, *pathsummary.Rules) {
+		read := newPatternRead(patternLimitLeast, true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
+		figures := readPatterns(t, read, paths, objects, 2, seed)
 		got, err := read.outcome(ctx, figures, read, map[string]*pathsummary.Rules{"data/": rules}, LayoutCountsReuse, 2)
 		if err != nil {
 			t.Fatal(err)
@@ -212,19 +212,19 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 		var stored struct {
 			Inference pathsummary.Inference `json:"inference"`
 		}
-		if err := json.Unmarshal(got.Layouts["data/"], &stored); err != nil {
+		if err := json.Unmarshal(got.Patterns["data/"], &stored); err != nil {
 			t.Fatal(err)
 		}
-		kind := layoutCounted
+		kind := patternCounted
 		if stored.Inference.Estimate != nil {
-			kind = layoutEstimated
+			kind = patternEstimated
 		}
 		return kind, &kept
 	}
 
 	// Rules learned from another sample of the same files.
-	learnFrom := func(objects []layoutObject, every int) *pathsummary.Rules {
-		s := pathsummary.NewSampler(layoutLimitLeast)
+	learnFrom := func(objects []patternObject, every int) *pathsummary.Rules {
+		s := pathsummary.NewSampler(patternLimitLeast)
 		for i, object := range objects {
 			if i%every == 0 {
 				if err := s.Add(object.key, object.size); err != nil {
@@ -241,20 +241,20 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 	rules := learnFrom(now, 3)
 	for seed := range uint64(3) {
 		kind, kept := build(now, rules, seed)
-		if kind != layoutCounted || !kept.Equal(rules) {
+		if kind != patternCounted || !kept.Equal(rules) {
 			t.Fatalf("build %d: kind %d, rules kept %v", seed, kind, kept.Equal(rules))
 		}
 	}
 
-	old := learnFrom(layoutObjects("data/old-%05d.csv", 20000), 1)
-	if kind, kept := build(now, old, 9); kind != layoutEstimated || kept.Equal(old) {
+	old := learnFrom(patternObjects("data/old-%05d.csv", 20000), 1)
+	if kind, kept := build(now, old, 9); kind != patternEstimated || kept.Equal(old) {
 		t.Fatalf("after a change: kind %d, old rules kept %v", kind, kept.Equal(old))
 	}
 }
 
 // keyListing is objects, in key order, read in ranges of about equal
 // length, in batches of up to 1,000.
-type keyListing []layoutObject
+type keyListing []patternObject
 
 func (objects keyListing) Ranges(_ context.Context, n int) ([]usage.OrderedRange, error) {
 	var ranges []usage.OrderedRange
@@ -273,7 +273,7 @@ func (objects keyListing) Scan(_ context.Context, fn func(usage.Batch) error) er
 	return nil
 }
 
-type keyBatch []layoutObject
+type keyBatch []patternObject
 
 func (batch keyBatch) Len() int                  { return len(batch) }
 func (batch keyBatch) Key(i int) []byte          { return []byte(batch[i].key) }
@@ -287,29 +287,29 @@ func (keyBatch) Identity(int) usage.Identity     { return usage.Identity{} }
 // with at most 32 heavy files each, as the read ends and once folded into
 // their subtrees, though the rule by object count keeps every level of
 // deep chains of folders, many more paths than the samples were sized
-// for; the layouts do not depend on the ranges.
-func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
-	previous := layoutBudget
-	layoutBudget = 40_000
-	t.Cleanup(func() { layoutBudget = previous })
+// for; the patterns do not depend on the ranges.
+func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
+	previous := patternBudget
+	patternBudget = 40_000
+	t.Cleanup(func() { patternBudget = previous })
 
 	// Five branches of chains of 20 folders, 4,096 files in the deepest
 	// and 1,000 in each other but the first.
-	var objects []layoutObject
+	var objects []patternObject
 	for branch := range 5 {
 		chain := fmt.Sprintf("g%d/", branch)
 		for level := 1; level < 20; level++ {
 			chain += fmt.Sprintf("c%02d/", level)
 			if level < 19 {
-				objects = append(objects, layoutObjects(chain+"f%04d.bin", 1000)...)
+				objects = append(objects, patternObjects(chain+"f%04d.bin", 1000)...)
 			}
 		}
-		objects = append(objects, layoutObjects(chain+"f%04d.bin", 4096)...)
+		objects = append(objects, patternObjects(chain+"f%04d.bin", 4096)...)
 	}
-	slices.SortFunc(objects, func(left, right layoutObject) int { return strings.Compare(left.key, right.key) })
+	slices.SortFunc(objects, func(left, right patternObject) int { return strings.Compare(left.key, right.key) })
 	const minimum = 4096
 	// The read begins with samples sized for the root alone.
-	limit := layoutLimit(len(layoutScopes(nil)))
+	limit := patternLimit(len(patternScopes(nil)))
 
 	held := func(samplers []*pathsummary.Sampler) int {
 		names := 0
@@ -318,8 +318,8 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 		}
 		return names
 	}
-	build := func(workers int) layoutOutcome {
-		read := newLayoutRead(limit, true, nil, int64(len(objects)))
+	build := func(workers int) patternOutcome {
+		read := newPatternRead(limit, true, nil, int64(len(objects)))
 		request := usage.FiguresRequest{FolderMinimum: minimum, Workers: workers}
 		read.request(&request)
 		figures, err := usage.BuildFigures(t.Context(), keyListing(objects), request)
@@ -334,11 +334,11 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 		}
 		var kept []*pathsummary.Sampler
 		for _, figure := range figures.Paths {
-			if sample, ok := figure.Sample.(*layoutSample); ok {
+			if sample, ok := figure.Sample.(*patternSample); ok {
 				kept = append(kept, sample.sampler)
 			}
 		}
-		if names := held(kept); names > layoutBudget+32*len(kept) {
+		if names := held(kept); names > patternBudget+32*len(kept) {
 			t.Errorf("%d workers: the read ends holding %d names in %d samples", workers, names, len(kept))
 		}
 
@@ -347,7 +347,7 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if names := held(slices.Collect(maps.Values(read.owners))); names > layoutBudget+32*len(read.owners) {
+		if names := held(slices.Collect(maps.Values(read.owners))); names > patternBudget+32*len(read.owners) {
 			t.Errorf("%d workers: the folded samples hold %d names in %d", workers, names, len(read.owners))
 		}
 		return outcome
@@ -355,7 +355,7 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 	one := build(1)
 	for _, workers := range []int{3, 8} {
 		if got := build(workers); !reflect.DeepEqual(got, one) {
-			t.Errorf("%d workers: the layouts differ from one range's", workers)
+			t.Errorf("%d workers: the patterns differ from one range's", workers)
 		}
 	}
 }
@@ -363,8 +363,8 @@ func TestLayoutSamplesStayWithinTheBudget(t *testing.T) {
 // A count against rules sees a child folder of the build's profile under
 // its name: a folder whose every file the rules hold is covered, and no
 // branch of it is left unexplained.
-func TestCountedLayoutsCoverTheChildFolders(t *testing.T) {
-	objects := layoutObjects("a/part-%04d.bin", 4097)
+func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
+	objects := patternObjects("a/part-%04d.bin", 4097)
 	learned := pathsummary.NewSampler(4096)
 	for _, object := range objects {
 		if err := learned.Add(object.key, object.size); err != nil {
@@ -377,7 +377,7 @@ func TestCountedLayoutsCoverTheChildFolders(t *testing.T) {
 	}
 	rules := map[string]*pathsummary.Rules{"": root}
 
-	read := newLayoutRead(layoutLimit(1), true, rules, int64(len(objects)))
+	read := newPatternRead(patternLimit(1), true, rules, int64(len(objects)))
 	request := usage.FiguresRequest{Workers: 2}
 	read.request(&request)
 	figures, err := usage.BuildFigures(t.Context(), keyListing(objects), request)
@@ -392,7 +392,7 @@ func TestCountedLayoutsCoverTheChildFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := pathsummary.DecodeStored(outcome.Layouts[""])
+	summary, err := pathsummary.DecodeStored(outcome.Patterns[""])
 	if err != nil {
 		t.Fatal(err)
 	}

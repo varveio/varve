@@ -3,7 +3,7 @@
 #
 #   python3 provider.py PORT
 #
-# The bucket example-layouts holds the objects of KEPT, the bucket
+# The bucket example-patterns holds the objects of KEPT, the bucket
 # example-wide those of WIDE and the bucket example-plates those of
 # PLATES, each with a size and a storage class: the sizes are numbers in
 # an answer, and nothing of that size is kept anywhere. A request to list
@@ -29,7 +29,7 @@ REFUSAL = (
     b"<Error><Code>AccessDenied</Code><Message>Access Denied</Message>"
     b"<RequestId>scenario</RequestId><HostId>scenario</HostId></Error>"
 )
-KEPT_BUCKET = "example-layouts"
+KEPT_BUCKET = "example-patterns"
 WORDS = "amber basalt cedar delta ember fjord garnet harbor indigo juniper kelp lagoon maple nectar onyx pebble quartz reef sable tundra".split()
 KEPT = {
     "README.md": (1200, "STANDARD"),

@@ -1,6 +1,6 @@
-# PathLayouts: rules
+# PathPatterns: rules
 
-Every path, template and name in it is relative to `path`: the
+Every path, pattern and name in it is relative to `path`: the
 answer's `path` followed by one of them is a path inside the
 storage, and for the root the two are the same. A folder of a
 Filesystem has no `/` at its end, and one stands between the
@@ -11,7 +11,7 @@ inventory lists under the path, and `covered` and `outside`
 add up to `subtree`, `unsized_files` included; on a Filesystem
 `other_entries` with them adds up to it in `allocated_bytes`
 and `unmeasured_entries` too. A file with several names is
-counted as `getLayouts` says (*A folder of a
+counted as `getPathPatterns` says (*A folder of a
 Filesystem* in spec/api/getPathPatterns.md). Where the
 inventory records no length for a file, each `Measure` that
 counts the file leaves it out of `size_bytes` and counts it in
@@ -50,13 +50,13 @@ from a total: what it keeps out of the rows is counted in
 
 | Name | What it says |
 |---|---|
-| `ambiguous_title` | Two layouts or more would have been written as one template and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
+| `ambiguous_title` | Two patterns or more would have been written as one pattern and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
-| `field_limit` | A layout has more varying parts than a row carries, which is 16, and is no row |
-| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`buildFigures`, *Stored layouts*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
+| `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
+| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`buildFigures`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
-| `model_limit` | More layouts were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
-| `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the build's `sample_limit` and up to 32 large files (`buildFigures`, *Stored layouts*); the rows were learned from the sample |
+| `model_limit` | More patterns were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
+| `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the build's `sample_limit` and up to 32 large files (`buildFigures`, *Stored patterns*); the rows were learned from the sample |
 
 ## uncovered_branches
 
@@ -72,16 +72,16 @@ Empty when there is none and when `subtree.size_bytes` is
 null or 0. A folder may be here and not among
 `immediate_folders`, which names 32 at most. A client
 that shows one says that a summary of that folder alone
-shows its layout.
+shows its pattern.
 
 ## estimate
 
 A stored answer of the root or of a registered path of a Bucket
-(`buildFigures`, *Stored layouts*) is an estimate where the build's
+(`buildFigures`, *Stored patterns*) is an estimate where the build's
 sample of the names under the path did not hold every file and no
 count against rules replaced it. It is given only for a path of more
 than 1,000,000 objects, or for a path of fewer whose listing cannot be
-read: a path of fewer is otherwise read and counted (`getLayouts`,
+read: a path of fewer is otherwise read and counted (`getPathPatterns`,
 *What is read*). Its rows were learned from the
 sample, are rows of file names alone and never a repeated folder,
 and each gives `estimated_file_share`: its heavy files, the largest
@@ -105,12 +105,12 @@ on what they show. `immediate_folders`, `outside_examples`,
 over every file the build read, the name of a file as the listing
 spells its key. `abstained` is null: whether the rows describe the
 path weighs bytes, which an estimate does not, and files alone can
-mislead, as a layout of many small logs holding few of the bytes
+mislead, as a pattern of many small logs holding few of the bytes
 would. `algorithm_version` names the estimate.
 
 ## read_stopped
 
-A read asked for with `read_large` (`getLayouts`, *A large
+A read asked for with `read_large` (`getPathPatterns`, *A large
 path*) reads the objects under the path twice, the second time to
 count them against the rows learned the first time. Where the first
 read has not ended once a sixth of the time left to the read is

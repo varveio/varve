@@ -1,5 +1,5 @@
 type: object
-x-go-type: URILayouts
+x-go-type: URIPathPatterns
 description: An unsigned live result identified by its requested URI.
 allOf:
   - $ref: 'PathPatternFields.yaml'

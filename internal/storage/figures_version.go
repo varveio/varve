@@ -46,7 +46,7 @@ type VersionCounter interface {
 // begin with Prefix, in the transaction of the version, so that the
 // storage's figures stay complete: of every registered path that begins
 // with Prefix, its own figures in the new version (Own) and its profile,
-// layouts and rules counted from it, Layouts and Rules nil where a count
+// patterns and rules counted from it, Patterns and Rules nil where a count
 // stores none, and of those with own figures, their own figures in the
 // version replaced (Old); and OldRest and Rest, the objects of the range
 // no such path owns, in each version: the nearest registered path above
@@ -72,7 +72,7 @@ type VersionFigures struct {
 	Old            map[string]usage.OwnFigures
 	Rest, OldRest  usage.OwnFigures
 	Profiles       map[string]usage.Profile
-	Layouts        map[string][]byte
+	Patterns       map[string][]byte
 	Rules          map[string][]byte
 	RulesFormat    int
 }
@@ -82,7 +82,7 @@ type VersionFigures struct {
 // samples of the new version's read.
 type versionCount struct {
 	source  *FiguresSource
-	read    *layoutRead
+	read    *patternRead
 	request VersionCountRequest
 }
 
@@ -106,7 +106,7 @@ func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versio
 	}
 	request.Paths = source.Paths
 	count := &versionCount{source: source, request: VersionCountRequest{Old: old, New: request}}
-	count.read = newLayoutRead(layoutLimit(len(layoutScopes(source.Paths))), true, nil, math.MaxInt64)
+	count.read = newPatternRead(patternLimit(len(patternScopes(source.Paths))), true, nil, math.MaxInt64)
 	count.read.request(&count.request.New)
 	return count, nil
 }
@@ -125,7 +125,7 @@ func (count *versionCount) figures(ctx context.Context, counted *VersionCount, m
 		Own:            map[string]usage.OwnFigures{},
 		Old:            map[string]usage.OwnFigures{},
 		Profiles:       map[string]usage.Profile{},
-		Layouts:        map[string][]byte{},
+		Patterns:       map[string][]byte{},
 		Rules:          map[string][]byte{},
 		RulesFormat:    pathsummary.RulesFormat,
 	}
@@ -146,11 +146,11 @@ func (count *versionCount) figures(ctx context.Context, counted *VersionCount, m
 	}
 	count.read.adopt(counted.New)
 	for _, path := range slices.Sorted(slices.Values(folders)) {
-		layouts, rules, err := count.read.pathLayouts(ctx, counted.New, path)
+		layouts, rules, err := count.read.pathPatterns(ctx, counted.New, path)
 		if err != nil {
 			return nil, err
 		}
-		figures.Layouts[path] = layouts
+		figures.Patterns[path] = layouts
 		if rules != nil {
 			figures.Rules[path] = rules
 		}

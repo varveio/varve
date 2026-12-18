@@ -579,7 +579,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 	api := httptest.NewServer(responsecheck.Handler(t, NewAPIHandler(record.backend)))
 	defer api.Close()
 	const uri = "s3://fixture-bucket/"
-	for _, route := range []string{"usage", "layouts", "entries"} {
+	for _, route := range []string{"usage", "path-patterns", "entries"} {
 		before := requests.Load()
 		resp, err := api.Client().Get(api.URL + "/api/v1/public-bucket/" + route + "?uri=" + uri)
 		if err != nil {

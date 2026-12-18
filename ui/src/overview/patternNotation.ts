@@ -1,15 +1,15 @@
 import type { components } from "../api/v1.gen";
 
 /**
- * The notation of `varve summary`, made from the same answer (`getLayouts`) by the same
+ * The notation of `varve summary`, made from the same answer (`getPathPatterns`) by the same
  * rules as the command's table (internal/pathsummary: render.go, output.go, as the command reads
- * the answer back in internal/cli/summary.go). A template's numbered placeholder is written as
+ * the answer back in internal/cli/summary.go). A pattern's numbered placeholder is written as
  * what was seen there: `{hex}`, `{name · 18 values}`, `{map_a,map_b}`, `{001..030}`.
  */
 
-type Summary = components["schemas"]["PathLayouts"];
-type Row = components["schemas"]["LayoutRow"];
-type Field = components["schemas"]["LayoutField"];
+type Summary = components["schemas"]["PathPatterns"];
+type Row = components["schemas"]["PathPatternRow"];
+type Field = components["schemas"]["PathPatternField"];
 type WireMeasure = components["schemas"]["Measure"];
 
 /** Amount is a count of files and their size as the table prints it; a null size is unknown. */
@@ -180,7 +180,7 @@ export function fieldDisplay(field: Field): string {
 }
 
 /**
- * rowDisplay is a row's template with each numbered placeholder written as its field. A field
+ * rowDisplay is a row's pattern with each numbered placeholder written as its field. A field
  * spelled as an earlier one in every file is `{=A}`, and that earlier one `{A=…}`.
  */
 export function rowDisplay(row: Row): string {
@@ -189,7 +189,7 @@ export function rowDisplay(row: Row): string {
   const referred = new Set(row.fields.flatMap((field, index) => same(field, index) ?? []));
   [...referred].sort((a, b) => a - b).forEach((placeholder, index) => letters.set(placeholder, String.fromCharCode(65 + index)));
 
-  let rest = row.template;
+  let rest = row.pattern;
   let shown = "";
   row.fields.forEach((field, index) => {
     const marker = `{${index + 1}}`;
@@ -236,17 +236,17 @@ function foldedTitle(row: Row): { title: string; suffix: string } | undefined {
   return undefined;
 }
 
-/** LayoutMember is one row of a suffix group, by its ending. */
-export type LayoutMember = { suffix: string; amount: Amount };
+/** PatternMember is one row of a suffix group, by its ending. */
+export type PatternMember = { suffix: string; amount: Amount };
 
 /**
- * LayoutGroup is one line of the layouts table: a row alone, or the rows of one `group` of the
- * answer, whose templates differ only in an ending of the name.
+ * PatternGroup is one line of the patterns table: a row alone, or the rows of one `group` of the
+ * answer, whose patterns differ only in an ending of the name.
  */
-export type LayoutGroup = { title: string; amount: Amount; rows: Row[]; members: LayoutMember[] };
+export type PatternGroup = { title: string; amount: Amount; rows: Row[]; members: PatternMember[] };
 
-/** layoutGroups gathers the answer's rows by their `group`, each group where its first row stands. */
-export function layoutGroups(rows: Row[], onDisk: boolean): LayoutGroup[] {
+/** patternGroups gathers the answer's rows by their `group`, each group where its first row stands. */
+export function patternGroups(rows: Row[], onDisk: boolean): PatternGroup[] {
   const byGroup = new Map<number, Row[]>();
   for (const row of rows) byGroup.set(row.group, [...(byGroup.get(row.group) ?? []), row]);
 
@@ -263,7 +263,7 @@ export function layoutGroups(rows: Row[], onDisk: boolean): LayoutGroup[] {
         members: members.map((row, index) => ({ suffix: suffixes[index], amount: amount(row.matched, onDisk) })),
       };
     }
-    // A layout of one file is that file.
+    // A pattern of one file is that file.
     const title = first.matched.file_count === 1 && first.examples.length === 1 ? first.examples[0] : rowDisplay(first);
     return { title, amount: total, rows: members, members: [] };
   });
@@ -286,7 +286,7 @@ export function titleParts(title: string): TitlePart[] {
 }
 
 /**
- * plainWords says a cryptic layout in a sentence, under its title: one that ends in a level of
+ * plainWords says a cryptic pattern in a sentence, under its title: one that ends in a level of
  * too many different paths to spell out, `{name · 18 values}/{>256 paths}`. Any other title says
  * itself, and has none.
  */
@@ -338,17 +338,17 @@ export function fieldLines(row: Row): FieldLine[] {
 /** NamedFile is one file the answer names, with its size. */
 export type NamedFile = { path: string; bytes: number };
 
-/** LayoutsView is the answer as its layouts: the lines printed, the smaller ones, and what lies outside them all. */
-export type LayoutsView = {
-  view: "layouts";
-  /** Every layout of the answer, and what they hold together. */
+/** PatternsView is the answer as its patterns: the lines printed, the smaller ones, and what lies outside them all. */
+export type PatternsView = {
+  view: "patterns";
+  /** Every pattern of the answer, and what they hold together. */
   count: number;
   covered: Amount;
   sampled: number;
-  shown: LayoutGroup[];
-  smaller: LayoutGroup[];
+  shown: PatternGroup[];
+  smaller: PatternGroup[];
   smallerAmount: Amount;
-  /** morePast is the limit of layouts in one answer, when more exist than it holds. */
+  /** morePast is the limit of patterns in one answer, when more exist than it holds. */
   morePast?: number;
   outside: Amount;
   outsideUnnamed: number;
@@ -360,13 +360,13 @@ export type LayoutsView = {
 };
 
 /**
- * FoldersView is the answer where no layout sums the path up. The command then lists the folders
+ * FoldersView is the answer where no pattern sums the path up. The command then lists the folders
  * directly under the path; the page lists them under the card, so the view holds only what the
  * card says.
  */
 export type FoldersView = {
   view: "folders";
-  /** found is how many layouts there are that do not sum the path up; 0 when none repeats. */
+  /** found is how many patterns there are that do not sum the path up; 0 when none repeats. */
   found: number;
   covered: Amount;
   /** direct is what the files directly in the path hold; undefined where the answer does not list every folder, so it cannot say. */
@@ -377,10 +377,10 @@ export type FoldersView = {
 };
 
 /** SummaryView is what the command prints under its header for one answer. */
-export type SummaryView = { total: Amount; onDisk: boolean } & ({ view: "empty" } | LayoutsView | FoldersView);
+export type SummaryView = { total: Amount; onDisk: boolean } & ({ view: "empty" } | PatternsView | FoldersView);
 
-/** TEMPLATE_MAX_ROWS is the most layouts one answer shows (`getLayouts`, *How the rows are made*). */
-const TEMPLATE_MAX_ROWS = 15;
+/** MAX_PATTERN_ROWS is the most patterns one answer shows (`getPathPatterns`, *How the rows are made*). */
+const MAX_PATTERN_ROWS = 15;
 
 /** namedFiles are the files the answer names that have a name to show and a size above nothing: an empty placeholder is no largest file. */
 function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile[] {
@@ -391,7 +391,7 @@ function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile
 }
 
 /**
- * summaryView decides what a summary shows, as the command does: the layouts, where those that
+ * summaryView decides what a summary shows, as the command does: the patterns, where those that
  * each hold 1% or more together hold at least half of the files and a quarter of the bytes;
  * otherwise the folders directly under the path by size, then the files directly in it and the
  * largest files.
@@ -408,7 +408,7 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const dominant = !incomplete && !partial && knownBytes(total) && top && top.bytes > total.bytes! - top.bytes ? top : undefined;
   if (total.files === 0) return { view: "empty", total, onDisk };
 
-  const groups = layoutGroups(report.rows, onDisk);
+  const groups = patternGroups(report.rows, onDisk);
   const shown = groups.filter((group) => holdsOnePercent(group.amount, total));
   const smaller = groups.filter((group) => !shown.includes(group));
   const none: Amount = { files: 0, bytes: 0 };
@@ -417,14 +417,14 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
 
   if (!report.abstained && sumsUp) {
     return {
-      view: "layouts", total, onDisk, dominant,
+      view: "patterns", total, onDisk, dominant,
       count: groups.length,
       covered,
       sampled: report.sampled_file_count,
       shown,
       smaller,
       smallerAmount: smaller.map((group) => group.amount).reduce(plus, none),
-      morePast: report.caps.includes("model_limit") && groups.length >= TEMPLATE_MAX_ROWS ? TEMPLATE_MAX_ROWS : undefined,
+      morePast: report.caps.includes("model_limit") && groups.length >= MAX_PATTERN_ROWS ? MAX_PATTERN_ROWS : undefined,
       outside: amount(report.outside, onDisk),
       outsideUnnamed: report.outside_unnamed_count,
       branches: report.uncovered_branches.filter((branch) => branch.subtree.file_count !== 1).map((branch) => ({ name: branch.name, bytes: branch.unexplained_bytes })),

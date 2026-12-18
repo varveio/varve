@@ -3,10 +3,10 @@
 #
 # build.py makes lab/data/runs, beside lab/data/a.txt: README.md of 7 B,
 # raw/run-01 … 06.bin and logs/run-01 … 06.log of 11 B each, and
-# raw/run-07.bin, a hard link to README.md. So runs/ is two layouts of 6
+# raw/run-07.bin, a hard link to README.md. So runs/ is two patterns of 6
 # files and README.md outside them: 13 files of 139 B. raw/ alone has the
-# link under its own name: 7 files of 73 B, all in its one layout. Each
-# figure has the space on disk beside the length, and what the layouts
+# link under its own name: 7 files of 73 B, all in its one pattern. Each
+# figure has the space on disk beside the length, and what the patterns
 # cover, what is outside them and the folders' own blocks add up to the
 # folder's space.
 
@@ -34,7 +34,7 @@ cp stdout work.json
 
 varve summary lab/data/runs -o json
 stdin stdout
-exec jq -e --slurpfile storage work.json '.inventory_id == $storage[0].inventory_id and ([.rows[].template] | sort) == ["logs/run-{1}.log", "raw/run-{1}.bin"] and .covered.file_count == 12 and .covered.size_bytes == 132 and .outside.file_count == 1 and .outside.size_bytes == 7 and [.outside_examples[].path] == ["README.md"] and .subtree.file_count == 13 and .subtree.size_bytes == 139 and (.subtree.allocated_bytes | type) == "number" and .subtree.unmeasured_entries == 0 and .covered.allocated_bytes + .outside.allocated_bytes + .other_entries.allocated_bytes == .subtree.allocated_bytes and ([.largest_files[].allocated_bytes] | all(type == "number"))'
+exec jq -e --slurpfile storage work.json '.inventory_id == $storage[0].inventory_id and ([.rows[].pattern] | sort) == ["logs/run-{1}.log", "raw/run-{1}.bin"] and .covered.file_count == 12 and .covered.size_bytes == 132 and .outside.file_count == 1 and .outside.size_bytes == 7 and [.outside_examples[].path] == ["README.md"] and .subtree.file_count == 13 and .subtree.size_bytes == 139 and (.subtree.allocated_bytes | type) == "number" and .subtree.unmeasured_entries == 0 and .covered.allocated_bytes + .outside.allocated_bytes + .other_entries.allocated_bytes == .subtree.allocated_bytes and ([.largest_files[].allocated_bytes] | all(type == "number"))'
 
 varve summary lab/data/runs/raw -o json
 stdin stdout

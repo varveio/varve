@@ -16,7 +16,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve find`](cli/find.md) | Find registered paths by location, tags, size and age |
 | [`varve search`](cli/search.md) | Search registered paths and their metadata for text |
 | [`varve du`](cli/du.md) | Show folder or prefix sizes and estimated Bucket costs |
-| [`varve summary`](cli/summary.md) | Summarize repeating file name layouts under a folder or Bucket prefix |
+| [`varve summary`](cli/summary.md) | Summarize the repeating path patterns under a folder or Bucket prefix |
 | [`varve register`](cli/register.md) | Register a path and save its metadata |
 | [`varve edit`](cli/edit.md) | Edit a path's description, tags and attributes |
 | [`varve tag`](cli/tag.md) | Set tags on a path or list tags in the record |

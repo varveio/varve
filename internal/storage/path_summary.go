@@ -13,12 +13,12 @@ import (
 	"github.com/varveio/varve/internal/pathsummary"
 )
 
-type layoutSource interface {
-	BucketLayouts(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, error)
+type patternSource interface {
+	BucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, error)
 }
 
-type filesystemLayoutSource interface {
-	FilesystemLayouts(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, int64, bool, error)
+type filesystemPatternSource interface {
+	FilesystemPatterns(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, int64, bool, error)
 }
 
 // bucketFileCounter counts the objects at or under a path of a Bucket in
@@ -30,19 +30,19 @@ type bucketFileCounter interface {
 	BucketFiles(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (*int64, error)
 }
 
-// largeLayoutSource reads the layouts of a Bucket path with no limit on
-// the objects it reads (LayoutsRequest.ReadLarge). Where the context has a
+// largePatternSource reads the patterns of a Bucket path with no limit on
+// the objects it reads (PatternsRequest.ReadLarge). Where the context has a
 // deadline, the first pass stops once a share of the time left is spent,
 // and both passes read the objects it read by then, the first in the
-// order of their keys: stopped reports that. Like the layoutSource of a
+// order of their keys: stopped reports that. Like the patternSource of a
 // Bucket, it reads the version handle names alone, and refuses with an
 // error that wraps ErrInventoryMoved where that version is gone.
-type largeLayoutSource interface {
-	LargeBucketLayouts(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (summary pathsummary.Summary, stopped bool, err error)
+type largePatternSource interface {
+	LargeBucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (summary pathsummary.Summary, stopped bool, err error)
 }
 
-// LayoutsRequest is how PathLayouts answers one summary.
-type LayoutsRequest struct {
+// PatternsRequest is how PathPatterns answers one summary.
+type PatternsRequest struct {
 	// ReadLarge reads the listing under a path of a Bucket that holds
 	// more than ScanFileLimit objects, which is otherwise refused before
 	// any object is read; it lifts the limit on objects read, so the
@@ -60,8 +60,8 @@ type LayoutsRequest struct {
 	Begin func(context.Context) (context.Context, func(), error)
 }
 
-// Layouts is a summary PathLayouts made and what it was read from.
-type Layouts struct {
+// Patterns is a summary PathPatterns made and what it was read from.
+type Patterns struct {
 	Summary pathsummary.Summary
 
 	// Inventory is the inventory record whose listing supplied it.
@@ -78,14 +78,14 @@ type Layouts struct {
 	Files *int64
 }
 
-// LayoutsLimitPrefixListing is the reason a summary of a Bucket path above
+// PatternsLimitPrefixListing is the reason a summary of a Bucket path above
 // ScanFileLimit gives while an imported listing of one prefix is in use,
-// of which no inventory count stores layouts (buildFigures refuses it).
-const LayoutsLimitPrefixListing = "prefix_listing"
+// of which no inventory count stores patterns (buildFigures refuses it).
+const PatternsLimitPrefixListing = "prefix_listing"
 
-// layoutsRead is the reading of one summary's listing: Begin called at
-// most once across the attempts of PathLayouts, and the context it gave.
-type layoutsRead struct {
+// patternsRead is the reading of one summary's listing: Begin called at
+// most once across the attempts of PathPatterns, and the context it gave.
+type patternsRead struct {
 	begin func(context.Context) (context.Context, func(), error)
 	ctx   context.Context
 	end   func()
@@ -93,7 +93,7 @@ type layoutsRead struct {
 
 // start calls begin the first time, and gives the context the reading is
 // done in.
-func (read *layoutsRead) start(ctx context.Context) (context.Context, error) {
+func (read *patternsRead) start(ctx context.Context) (context.Context, error) {
 	if read.ctx != nil {
 		return read.ctx, nil
 	}
@@ -110,22 +110,22 @@ func (read *layoutsRead) start(ctx context.Context) (context.Context, error) {
 }
 
 // close ends the reading, where it began.
-func (read *layoutsRead) close() {
+func (read *patternsRead) close() {
 	if read.end != nil {
 		read.end()
 	}
 }
 
-// SupportsPathLayouts reports whether the inventory reader supplies Bucket layouts.
-func (s *Service) SupportsPathLayouts() bool {
-	_, ok := s.usages.(layoutSource)
+// SupportsPathPatterns reports whether the inventory reader supplies Bucket patterns.
+func (s *Service) SupportsPathPatterns() bool {
+	_, ok := s.usages.(patternSource)
 	return ok
 }
 
-// PathLayouts computes layouts and returns the inventory record whose
-// listing supplied them. The layout source refuses a listing that cannot be
+// PathPatterns computes patterns and returns the inventory record whose
+// listing supplied them. The pattern source refuses a listing that cannot be
 // read as recorded, such as one whose manifest changed since it was
-// attached, with INVALID_REQUEST; getLayouts answers that with
+// attached, with INVALID_REQUEST; getPathPatterns answers that with
 // INVENTORY_NOT_USABLE and the reason unreadable. Every other failure of
 // the source keeps its identity. When ctx is done (canceled or past its
 // deadline), ctx.Err() takes precedence over any failure of the source, a
@@ -139,19 +139,19 @@ func (s *Service) SupportsPathLayouts() bool {
 //
 // A path of a Bucket with no stored answer that holds more than
 // ScanFileLimit objects, by the record's count or else by the listing's key
-// index, is refused with LAYOUTS_ROW_LIMIT and the reason no layouts
+// index, is refused with LAYOUTS_ROW_LIMIT and the reason no patterns
 // are stored for it, before any object is read, unless request.ReadLarge.
 // One whose count neither knows is read under the summary's own limits.
 // The count and the read are of one version of the inventory: where it
 // moves to another between them, the summary is decided again, once, at
 // the version in use then.
-func (s *Service) PathLayouts(ctx context.Context, id extid.StorageID, path string, request LayoutsRequest) (Layouts, error) {
-	read := &layoutsRead{begin: request.Begin}
+func (s *Service) PathPatterns(ctx context.Context, id extid.StorageID, path string, request PatternsRequest) (Patterns, error) {
+	read := &patternsRead{begin: request.Begin}
 	defer read.close()
 
-	answer, err := s.pathLayouts(ctx, id, path, request, read)
+	answer, err := s.pathPatterns(ctx, id, path, request, read)
 	if errors.Is(err, ErrInventoryMoved) {
-		answer, err = s.pathLayouts(ctx, id, path, request, read)
+		answer, err = s.pathPatterns(ctx, id, path, request, read)
 	}
 	if errors.Is(err, ErrInventoryMoved) {
 		return answer, apierr.Wrap(apierr.CodeUnavailable, "the inventory in use moved to another version during the summary; try again", nil, err)
@@ -159,8 +159,8 @@ func (s *Service) PathLayouts(ctx context.Context, id extid.StorageID, path stri
 	return answer, err
 }
 
-func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path string, request LayoutsRequest, read *layoutsRead) (Layouts, error) {
-	var answer Layouts
+func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path string, request PatternsRequest, read *patternsRead) (Patterns, error) {
+	var answer Patterns
 	var filesystem FilesystemRecord
 	var bucket BucketRecord
 	var err error
@@ -195,7 +195,7 @@ func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path stri
 	if err != nil {
 		return answer, err
 	}
-	stored, found, err := s.storedPathLayouts(ctx, id, *handle, path)
+	stored, found, err := s.storedPathPatterns(ctx, id, *handle, path)
 	if err != nil {
 		return answer, err
 	}
@@ -220,15 +220,15 @@ func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path stri
 				return answer, err
 			}
 			if answer.Files, err = counter.BucketFiles(readCtx, bucket, id, *handle, path); err != nil {
-				return answer, s.layoutsReadError(readCtx, id, answer.Inventory.ID, err)
+				return answer, s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 			}
 		}
 		if !request.ReadLarge && answer.Files != nil && *answer.Files > ScanFileLimit {
-			reason, err := s.layoutsLimitReason(ctx, id, *handle, path)
+			reason, err := s.patternsLimitReason(ctx, id, *handle, path)
 			if err != nil {
 				return answer, err
 			}
-			return answer, layoutsFileLimit(*answer.Files, reason)
+			return answer, patternsFileLimit(*answer.Files, reason)
 		}
 	}
 	readCtx, err := read.start(ctx)
@@ -237,13 +237,13 @@ func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path stri
 	}
 
 	if id.Type == extid.Filesystem {
-		source, available := s.usages.(filesystemLayoutSource)
+		source, available := s.usages.(filesystemPatternSource)
 		if !available {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
 		var unread int64
 		var omitted bool
-		answer.Summary, unread, omitted, err = source.FilesystemLayouts(readCtx, filesystem, id, *handle, path, recorded)
+		answer.Summary, unread, omitted, err = source.FilesystemPatterns(readCtx, filesystem, id, *handle, path, recorded)
 		if err == nil && answer.Inventory.Result != nil && (unread > 0 || omitted) {
 			facts := *answer.Inventory.Result
 			if omitted {
@@ -255,26 +255,26 @@ func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path stri
 			answer.Inventory.Result = &facts
 		}
 	} else if request.ReadLarge {
-		source, available := s.usages.(largeLayoutSource)
+		source, available := s.usages.(largePatternSource)
 		if !available {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		answer.Summary, answer.Stopped, err = source.LargeBucketLayouts(readCtx, bucket, id, *handle, path)
+		answer.Summary, answer.Stopped, err = source.LargeBucketPatterns(readCtx, bucket, id, *handle, path)
 		if err == nil && answer.Stopped && answer.Inventory.Result != nil {
 			facts := *answer.Inventory.Result
 			facts.Coverage, facts.UnreadEntriesOnly = InventoryCoverageTruncated, nil
 			answer.Inventory.Result = &facts
 		}
 	} else {
-		source, available := s.usages.(layoutSource)
+		source, available := s.usages.(patternSource)
 		if !available {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		answer.Summary, err = source.BucketLayouts(readCtx, bucket, id, *handle, path, recorded)
+		answer.Summary, err = source.BucketPatterns(readCtx, bucket, id, *handle, path, recorded)
 	}
 	if err != nil {
 		answer.Summary, answer.Stopped = pathsummary.Summary{}, false
-		err = s.layoutsReadError(readCtx, id, answer.Inventory.ID, err)
+		err = s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 		if found && listingRefused(err) {
 			answer.Summary = stored
 			return answer, nil
@@ -286,18 +286,18 @@ func (s *Service) pathLayouts(ctx context.Context, id extid.StorageID, path stri
 
 // listingRefused reports whether err refuses the read of a listing
 // itself: a read-only server's refusal of an inventory kept in an object
-// store, or a listing that cannot be read as recorded (layoutsReadError).
+// store, or a listing that cannot be read as recorded (patternsReadError).
 func listingRefused(err error) bool {
 	var refusal *apierr.Error
 	return errors.As(err, &refusal) && (refusal.Code() == apierr.CodeReadOnly || refusal.Code() == codeInventoryNotUsable)
 }
 
-// layoutsReadError is err, a failure of a read of the listing of inventory
-// under ctx, as PathLayouts answers it: the context's end, a
+// patternsReadError is err, a failure of a read of the listing of inventory
+// under ctx, as PathPatterns answers it: the context's end, a
 // *pathsummary.Stopped among them, as it is; a listing the source refuses
 // as INVENTORY_NOT_USABLE with the reason unreadable; any other as it is,
 // a move to another version among them.
-func (s *Service) layoutsReadError(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
+func (s *Service) patternsReadError(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
 		return err
 	}
@@ -308,18 +308,18 @@ func (s *Service) layoutsReadError(ctx context.Context, id extid.StorageID, inve
 	return err
 }
 
-// layoutsLimitReason is why no layouts are stored to answer a summary of
-// path, the root or a folder of a Bucket: LayoutsLimitPrefixListing under
+// patternsLimitReason is why no patterns are stored to answer a summary of
+// path, the root or a folder of a Bucket: PatternsLimitPrefixListing under
 // a listing of one prefix, of which no inventory count stores them; and in
 // the names USAGE_FILE_LIMIT gives the same causes,
 // UsageLimitNotRegistered for a folder that is not registered, which
 // registering and an inventory count give them, and
 // UsageLimitFiguresNotCounted for the root or a registered folder, which
 // an inventory count gives them.
-func (s *Service) layoutsLimitReason(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (string, error) {
+func (s *Service) patternsLimitReason(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (string, error) {
 	switch {
 	case handle.ScopePrefix != "":
-		return LayoutsLimitPrefixListing, nil
+		return PatternsLimitPrefixListing, nil
 	case path == "":
 		return UsageLimitFiguresNotCounted, nil
 	}
@@ -333,31 +333,31 @@ func (s *Service) layoutsLimitReason(ctx context.Context, id extid.StorageID, ha
 	return UsageLimitFiguresNotCounted, nil
 }
 
-// layoutsFileLimit is LAYOUTS_ROW_LIMIT for a summary of a Bucket
+// patternsFileLimit is LAYOUTS_ROW_LIMIT for a summary of a Bucket
 // path that holds files objects, more than ScanFileLimit, which is not
 // read on request, for reason; it has read nothing.
-func layoutsFileLimit(files int64, reason string) error {
+func patternsFileLimit(files int64, reason string) error {
 	details := map[string]any{"entries_read": int64(0), "limit_rows": ScanFileLimit, "file_count": files, "reason": reason}
 	held := fmt.Sprintf("the path holds %d objects, more than the %d a summary reads on request", files, ScanFileLimit)
 	next := "ask with read_large to read it within the time limit"
 	switch reason {
 	case UsageLimitNotRegistered, UsageLimitFiguresNotCounted:
-		next = "run an inventory count to store its layouts, or " + next
+		next = "run an inventory count to store its patterns, or " + next
 	}
 	return apierr.New(apierr.CodeLayoutsRowLimit, held+"; "+next, details)
 }
 
-// storedPathLayouts is the summary stored for path, the root or a
+// storedPathPatterns is the summary stored for path, the root or a
 // registered path of a Bucket, when the storage's figures are complete
 // and counted from the inventory handle names at its manifest; false
 // otherwise, when the listing is read instead. It reads no listing,
 // whatever the files under path.
-func (s *Service) storedPathLayouts(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
-	reader, ok := s.repository.(StoredLayoutsReader)
+func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
+	reader, ok := s.repository.(StoredPatternsReader)
 	if id.Type != extid.Bucket || !ok || handle.InventoryID == nil {
 		return pathsummary.Summary{}, false, nil
 	}
-	stored, err := reader.StoredLayouts(ctx, id, path)
+	stored, err := reader.StoredPatterns(ctx, id, path)
 	if err != nil {
 		return pathsummary.Summary{}, false, err
 	}

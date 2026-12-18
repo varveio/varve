@@ -22,12 +22,12 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// layoutLake is lake with layouts of every size around a sample of 4,096
+// patternLake is lake with patterns of every size around a sample of 4,096
 // names: runs/ holds 6,000 runs files and a README, with runs/r-0001/
 // registered below it; logs/ 5,000 logs, registered, with nothing below
 // it; auto/ auto files that no one registered; and a few loose files at
 // the root.
-func layoutLake(t *testing.T, auto int) bucketRecord {
+func patternLake(t *testing.T, auto int) bucketRecord {
 	t.Helper()
 	store := newObjectStore(t, "example-lake")
 	store.pageSize = 1000
@@ -65,25 +65,25 @@ func layoutLake(t *testing.T, auto int) bucketRecord {
 	return record
 }
 
-// patterns is getLayouts of path in lake.
+// patterns is getPathPatterns of path in lake.
 func (record bucketRecord) patterns(t *testing.T, path string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/layouts?path="+path, "")
+	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	if status != http.StatusOK {
-		t.Fatalf("getLayouts %q = %d %v", path, status, answer)
+		t.Fatalf("getPathPatterns %q = %d %v", path, status, answer)
 	}
 	return answer
 }
 
-// storedLayouts are the summaries stored beside lake's profiles, by path.
-func (record bucketRecord) storedLayouts(t *testing.T) map[string]string {
+// storedPatterns are the summaries stored beside lake's profiles, by path.
+func (record bucketRecord) storedPatterns(t *testing.T) map[string]string {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+record.lister.home.DatabasePath()+"?mode=ro")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT p.path, p.layouts FROM path_profiles AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`)
+	rows, err := db.Query(`SELECT p.path, p.patterns FROM path_profiles AS p JOIN storage_resources AS s USING (storage_pk) WHERE s.slug = 'lake'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,18 +140,18 @@ func wantCounted(t *testing.T, path string, answer map[string]any) {
 	}
 }
 
-// A count stores, beside each profile, the layouts of the path's whole
-// subtree, and getLayouts answers from them without a read: where
+// A count stores, beside each profile, the patterns of the path's whole
+// subtree, and getPathPatterns answers from them without a read: where
 // the sample held every file, nested or not, they are what the read of
 // the inventory answers; otherwise an estimate, which answers only a
 // path too large to read (TestEstimateOnlyAboveTheReadLimit). A count
 // against the rules stored then counts the root and the path with
 // nothing registered below it, as the read counts them, and leaves the
 // parent above a registered path an estimate, which is read. Changing
-// the registered paths leaves the layouts stored and the answer read
+// the registered paths leaves the patterns stored and the answer read
 // from the inventory again.
-func TestStoredLayoutsAnswerFilePatterns(t *testing.T) {
-	lake := layoutLake(t, 3000)
+func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
+	lake := patternLake(t, 3000)
 	paths := []string{"", "runs/", "runs/r-0001/", "logs/"}
 	read := map[string]map[string]any{}
 	for _, path := range paths {
@@ -160,8 +160,8 @@ func TestStoredLayoutsAnswerFilePatterns(t *testing.T) {
 	}
 
 	first := lake.build(t, "")
-	if got := at(first, "layouts").(map[string]any); got["whole_sample_count"] != float64(1) || got["estimated_count"] != float64(3) || got["rule_counted_count"] != float64(0) || first["read_count"] != float64(1) {
-		t.Fatalf("layouts = %v", got)
+	if got := at(first, "patterns").(map[string]any); got["whole_sample_count"] != float64(1) || got["estimated_count"] != float64(3) || got["rule_counted_count"] != float64(0) || first["read_count"] != float64(1) {
+		t.Fatalf("patterns = %v", got)
 	}
 	if stored := lake.patterns(t, "runs/r-0001/"); !reflect.DeepEqual(stored, read["runs/r-0001/"]) {
 		t.Fatalf("stored runs/r-0001/ answers\n%v\nread\n%v", stored, read["runs/r-0001/"])
@@ -173,8 +173,8 @@ func TestStoredLayoutsAnswerFilePatterns(t *testing.T) {
 	}
 
 	second := lake.build(t, `{"layout_counts": "reuse"}`)
-	if got := at(second, "layouts").(map[string]any); got["whole_sample_count"] != float64(1) || got["rule_counted_count"] != float64(2) || got["estimated_count"] != float64(1) {
-		t.Fatalf("layouts = %v", got)
+	if got := at(second, "patterns").(map[string]any); got["whole_sample_count"] != float64(1) || got["rule_counted_count"] != float64(2) || got["estimated_count"] != float64(1) {
+		t.Fatalf("patterns = %v", got)
 	}
 	counted := lake.patterns(t, "logs/")
 	wantCounted(t, "logs/", counted)
@@ -186,12 +186,12 @@ func TestStoredLayoutsAnswerFilePatterns(t *testing.T) {
 		t.Fatalf("estimated runs/ answers\n%v\nread\n%v", answer, read["runs/"])
 	}
 
-	// A registration leaves the layouts stored, and the figures of the
+	// A registration leaves the patterns stored, and the figures of the
 	// storage complete, and stores those of the path it registers.
-	before := lake.storedLayouts(t)
+	before := lake.storedPatterns(t)
 	lake.register(t, "auto/")
-	if after := lake.storedLayouts(t); !reflect.DeepEqual(after["runs/"], before["runs/"]) || after["auto/"] == "" {
-		t.Fatalf("a registration changed the stored layouts, or stored none of its path")
+	if after := lake.storedPatterns(t); !reflect.DeepEqual(after["runs/"], before["runs/"]) || after["auto/"] == "" {
+		t.Fatalf("a registration changed the stored patterns, or stored none of its path")
 	}
 	if answer := lake.patterns(t, "runs/"); !reflect.DeepEqual(answer, read["runs/"]) {
 		t.Fatalf("runs/ after a registration answers\n%v\nread\n%v", answer, read["runs/"])
@@ -200,16 +200,16 @@ func TestStoredLayoutsAnswerFilePatterns(t *testing.T) {
 
 // A second read counts against the rules the first learned: the root and
 // the path with nothing registered below it are counted, the parent of a
-// registered path is an estimate, which is read, and the stored layouts
+// registered path is an estimate, which is read, and the stored patterns
 // are the same on one lane and on several.
-func TestSecondReadCountsLayouts(t *testing.T) {
-	lake := layoutLake(t, 3000)
+func TestSecondReadCountsPatterns(t *testing.T) {
+	lake := patternLake(t, 3000)
 	read := lake.patterns(t, "logs/")
 	runs := lake.patterns(t, "runs/")
 
 	answer := lake.build(t, `{"layout_counts": "full"}`)
-	if got := at(answer, "layouts").(map[string]any); got["rule_counted_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_count"] != float64(1) {
-		t.Fatalf("layouts = %v", got)
+	if got := at(answer, "patterns").(map[string]any); got["rule_counted_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_count"] != float64(1) {
+		t.Fatalf("patterns = %v", got)
 	}
 	if counted := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(counted), withoutSample(read)) {
 		t.Fatalf("counted logs/ answers\n%v\nread\n%v", counted, read)
@@ -221,18 +221,18 @@ func TestSecondReadCountsLayouts(t *testing.T) {
 	lanes := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(lanes)
 	lake.build(t, `{"layout_counts": "full"}`)
-	one := lake.storedLayouts(t)
+	one := lake.storedPatterns(t)
 	runtime.GOMAXPROCS(max(lanes, 4))
 	lake.build(t, `{"layout_counts": "full"}`)
-	if several := lake.storedLayouts(t); !reflect.DeepEqual(several, one) {
-		t.Fatal("the stored layouts depend on the lanes")
+	if several := lake.storedPatterns(t); !reflect.DeepEqual(several, one) {
+		t.Fatal("the stored patterns depend on the lanes")
 	}
 }
 
 // A folder registered by its count of objects, in the build's one read,
-// has its layouts stored as the read of the inventory answers them.
-func TestAutomaticRegistrationHasStoredLayouts(t *testing.T) {
-	lake := layoutLake(t, 3000)
+// has its patterns stored as the read of the inventory answers them.
+func TestAutomaticRegistrationHasStoredPatterns(t *testing.T) {
+	lake := patternLake(t, 3000)
 	read := lake.patterns(t, "auto/")
 	answer := lake.build(t, `{"register_min_objects": 2500}`)
 	if answer["read_count"] != float64(1) {
@@ -241,8 +241,8 @@ func TestAutomaticRegistrationHasStoredLayouts(t *testing.T) {
 	if stored := lake.patterns(t, "auto/"); !reflect.DeepEqual(stored, read) {
 		t.Fatalf("stored auto/ answers\n%v\nread\n%v", stored, read)
 	}
-	if lake.storedLayouts(t)["auto/"] == "" {
-		t.Fatal("auto/ has no stored layouts")
+	if lake.storedPatterns(t)["auto/"] == "" {
+		t.Fatal("auto/ has no stored patterns")
 	}
 }
 
@@ -251,9 +251,9 @@ func TestAutomaticRegistrationHasStoredLayouts(t *testing.T) {
 // read sampled as it found it; a later build with stored rules counts it
 // too.
 func TestSecondReadWithAutomaticRegistration(t *testing.T) {
-	lake := layoutLake(t, 6000)
+	lake := patternLake(t, 6000)
 	answer := lake.build(t, `{"register_min_objects": 5500, "layout_counts": "full"}`)
-	layouts := at(answer, "layouts").(map[string]any)
+	layouts := at(answer, "patterns").(map[string]any)
 	if answer["read_count"] != float64(2) || layouts["missing_rules_count"] != float64(0) {
 		t.Fatalf("build = %v", answer)
 	}
@@ -261,8 +261,8 @@ func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
 
 	later := lake.build(t, `{"register_min_objects": 5500, "layout_counts": "reuse"}`)
-	if got := at(later, "layouts").(map[string]any); got["missing_rules_count"] != float64(0) {
-		t.Fatalf("layouts = %v", got)
+	if got := at(later, "patterns").(map[string]any); got["missing_rules_count"] != float64(0) {
+		t.Fatalf("patterns = %v", got)
 	}
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
 }
@@ -272,8 +272,8 @@ func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 // small enough to read among them, which answers where its listing cannot
 // be read, and a folder that is not registered, which only a read answers,
 // does not.
-func TestStoredLayoutsReadNoListing(t *testing.T) {
-	lake := layoutLake(t, 3000)
+func TestStoredPatternsReadNoListing(t *testing.T) {
+	lake := patternLake(t, 3000)
 	lake.build(t, "")
 	location := lake.handle(t).Location
 	if !filepath.IsAbs(location) {
@@ -286,7 +286,7 @@ func TestStoredLayoutsReadNoListing(t *testing.T) {
 		wantEstimate(t, path, lake.patterns(t, path))
 	}
 	wantCounted(t, "runs/r-0001/", lake.patterns(t, "runs/r-0001/"))
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/layouts?path=auto/", ""); status == http.StatusOK {
+	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/", ""); status == http.StatusOK {
 		t.Fatalf("auto/ answered without its listing: %v", answer)
 	}
 }
@@ -298,7 +298,7 @@ func TestStoredLayoutsReadNoListing(t *testing.T) {
 // answers what the read answered before the count, rows, counts, sizes
 // and fields alike.
 func TestCountLeavesSmallPathsExact(t *testing.T) {
-	lake := layoutLake(t, 3000)
+	lake := patternLake(t, 3000)
 	paths := []string{"", "runs/", "logs/"}
 	read := map[string]map[string]any{}
 	for _, path := range paths {
@@ -307,7 +307,7 @@ func TestCountLeavesSmallPathsExact(t *testing.T) {
 	}
 
 	lake.build(t, "")
-	stored := lake.storedLayouts(t)
+	stored := lake.storedPatterns(t)
 	for _, path := range paths {
 		if !strings.Contains(stored[path], `"estimate"`) {
 			t.Fatalf("%q has no stored estimate: %s", path, stored[path])
@@ -323,7 +323,7 @@ func TestCountLeavesSmallPathsExact(t *testing.T) {
 // whether or not a registered path lies below it: the root, logs/ with
 // nothing below it and runs/ above runs/r-0001/.
 func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
-	lake := layoutLake(t, 3000)
+	lake := patternLake(t, 3000)
 	withScanLimit(t, 4000)
 	lake.build(t, "")
 	for _, path := range []string{"", "runs/", "logs/"} {
@@ -331,39 +331,39 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 	}
 
 	answer := lake.build(t, `{"layout_counts": "full"}`)
-	if got := at(answer, "layouts").(map[string]any); got["rule_counted_count"] != float64(3) || got["estimated_count"] != float64(0) {
-		t.Fatalf("layouts = %v", got)
+	if got := at(answer, "patterns").(map[string]any); got["rule_counted_count"] != float64(3) || got["estimated_count"] != float64(0) {
+		t.Fatalf("patterns = %v", got)
 	}
 	for _, path := range []string{"", "runs/", "logs/"} {
 		wantCounted(t, path, lake.patterns(t, path))
 	}
 }
 
-// refusedAsLarge asks getLayouts of path in lake and wants it refused
+// refusedAsLarge asks getPathPatterns of path in lake and wants it refused
 // before any object is read as LAYOUTS_ROW_LIMIT with reason and
 // files, the count, -1 for none.
 func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files int64) {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/layouts?path="+path, "")
+	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	details, _ := at(answer, "error.details").(map[string]any)
 	count, counted := details["file_count"]
 	if status != http.StatusUnprocessableEntity || at(answer, "error.code") != "LAYOUTS_ROW_LIMIT" ||
 		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_rows"] != float64(storage.ScanFileLimit) ||
 		files >= 0 && count != float64(files) || files < 0 && counted {
-		t.Fatalf("getLayouts %q = %d %v, want LAYOUTS_ROW_LIMIT with %s and %d files", path, status, answer, reason, files)
+		t.Fatalf("getPathPatterns %q = %d %v, want LAYOUTS_ROW_LIMIT with %s and %d files", path, status, answer, reason, files)
 	}
 }
 
 // A path of a Bucket with no stored answer is read on request only where
 // it holds at most storage.ScanFileLimit objects. Above it, the answer
 // says why, with the count, and reads nothing: a folder that is not
-// registered, a registered one or the root whose layouts are not stored,
+// registered, a registered one or the root whose patterns are not stored,
 // before the build. A stored answer is given at any size, a registration
 // stores that of its path, and a smaller folder is read as before.
 // read_large reads a large path as a read with no limit would, and is no
 // live read.
 func TestLargePathsAreNotReadOnRequest(t *testing.T) {
-	lake := layoutLake(t, 3000)
+	lake := patternLake(t, 3000)
 	read := lake.patterns(t, "auto/")
 	logs := lake.patterns(t, "logs/")
 	withScanLimit(t, 2500)
@@ -373,11 +373,11 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 	lake.refusedAsLarge(t, "", "figures_not_counted", 14004)
 	wantCounted(t, "auto/day-0001/", lake.patterns(t, "auto/day-0001/"))
 
-	status, large := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/layouts?path=auto/&read_large=true", "")
+	status, large := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")
 	if status != http.StatusOK || large["read_stopped"] != nil || !reflect.DeepEqual(large, read) {
 		t.Fatalf("read_large of auto/ = %d\n%v\nread with no limit\n%v", status, large, read)
 	}
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/layouts?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || at(answer, "error.details.field") != "read_large" {
+	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || at(answer, "error.details.field") != "read_large" {
 		t.Fatalf("read_large of a live read = %d %v", status, answer)
 	}
 

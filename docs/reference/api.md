@@ -236,9 +236,9 @@ Body: `PathQuery`
 | 200 | `PublicBucketUsage` |
 | default | `Error` |
 
-### getPublicBucketLayouts
+### getPublicBucketPathPatterns
 
-[`GET /public-bucket/layouts`](../../api/v1/openapi/paths/public-bucket-layouts.yaml): Read live layouts by public Bucket URI
+[`GET /public-bucket/path-patterns`](../../api/v1/openapi/paths/public-bucket-path-patterns.yaml): Read live patterns by public Bucket URI
 
 | Parameter | In | Required |
 |---|---|---|
@@ -248,7 +248,7 @@ Body: `PathQuery`
 
 | Status | Answer |
 |---|---|
-| 200 | `PublicBucketLayouts` |
+| 200 | `PublicBucketPathPatterns` |
 | default | `Error` |
 
 ### listPublicBucketEntries
@@ -318,9 +318,9 @@ Body: `PathQuery`
 | 200 | `PathUsage` |
 | default | `Error` |
 
-### getLayouts
+### getPathPatterns
 
-[`GET /storage/{storage}/layouts`](../../api/v1/openapi/paths/storage-by-storage-layouts.yaml): Summarize the repeating layouts of file or object names
+[`GET /storage/{storage}/path-patterns`](../../api/v1/openapi/paths/storage-by-storage-path-patterns.yaml): Summarize the repeating patterns of file or object names
 
 | Parameter | In | Required |
 |---|---|---|
@@ -334,7 +334,7 @@ Body: `PathQuery`
 
 | Status | Answer |
 |---|---|
-| 200 | `PathLayouts` |
+| 200 | `PathPatterns` |
 | default | `Error` |
 
 ### listStorage

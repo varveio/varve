@@ -247,10 +247,10 @@ func refusedRemote(status int, body string, id extid.StorageID, inventory string
 // Bucket uses an inventory kept in an object store, with a/ and deep/
 // registered and its figures counted. What the record holds is answered:
 // the storage, a path, the inventories, a grouped query of the paths, and
-// the usage and layouts of the root and of each registered path, from what
+// the usage and patterns of the root and of each registered path, from what
 // the count stored. Every read that would read the inventory is refused
 // READ_ONLY for the reason remote_inventory, twice over: entries, the
-// usage and layouts of a folder the count stored nothing for, and the
+// usage and patterns of a folder the count stored nothing for, and the
 // decision of a key given without its final slash, an object's (a) or not
 // (deep), which exact reads as given. A live read and a change of the
 // record are refused as before. The store serves no request, from the
@@ -276,9 +276,9 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		{http.MethodGet, served.base + "/usage", ""},
 		{http.MethodGet, served.base + "/usage?path=a/", ""},
 		{http.MethodGet, served.base + "/usage?path=deep/", ""},
-		{http.MethodGet, served.base + "/layouts", ""},
-		{http.MethodGet, served.base + "/layouts?path=a/", ""},
-		{http.MethodGet, served.base + "/layouts?path=deep/", ""},
+		{http.MethodGet, served.base + "/path-patterns", ""},
+		{http.MethodGet, served.base + "/path-patterns?path=a/", ""},
+		{http.MethodGet, served.base + "/path-patterns?path=deep/", ""},
 	} {
 		if status, body := served.call(read.method, read.target, read.body); status != http.StatusOK {
 			t.Errorf("%s %s = %d %s, want it answered from the record", read.method, read.target, status, body)
@@ -294,13 +294,13 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 			served.base + "/entries?path=bulk/&sort=size",
 			served.base + "/usage?path=bulk/",
 			served.base + "/usage?path=deep/&depth=2",
-			served.base + "/layouts?path=bulk/",
-			served.base + "/layouts?path=bulk/&read_large=true",
+			served.base + "/path-patterns?path=bulk/",
+			served.base + "/path-patterns?path=bulk/&read_large=true",
 			served.base + "/path?path=a",
 			served.base + "/path?path=deep",
 			served.base + "/entries?path=deep",
 			served.base + "/usage?path=deep",
-			served.base + "/layouts?path=deep",
+			served.base + "/path-patterns?path=deep",
 		} {
 			status, body := served.call(http.MethodGet, target, "")
 			if wrong := refusedRemote(status, body, served.id, inventory); wrong != "" {
@@ -312,7 +312,7 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 	for _, refusal := range []struct{ method, target, body, reason string }{
 		{http.MethodGet, served.base + "/entries?path=a/&source=live", "", "live_read"},
 		{http.MethodGet, served.base + "/usage?path=a/&source=live", "", "live_read"},
-		{http.MethodGet, served.base + "/layouts?path=a/&source=live", "", "live_read"},
+		{http.MethodGet, served.base + "/path-patterns?path=a/&source=live", "", "live_read"},
 		{http.MethodPost, served.base + "/paths", `{"path": "bulk/", "refresh": false}`, "operation"},
 		{http.MethodPost, served.base + "/inventories", `{}`, "operation"},
 		{http.MethodPost, served.base + "/figures", `{}`, "operation"},
@@ -336,7 +336,7 @@ func TestAServerReadsAnObjectStore(t *testing.T) {
 	for _, target := range []string{
 		served.base + "/entries?path=a/",
 		served.base + "/usage?path=bulk/",
-		served.base + "/layouts?path=bulk/",
+		served.base + "/path-patterns?path=bulk/",
 		served.base + "/path?path=deep",
 	} {
 		before := served.remote.requestCount()
@@ -487,10 +487,10 @@ func TestAServerSaysNothingOfAStoreItCannotRead(t *testing.T) {
 		}
 	}
 	cold := map[string]string{
-		"/entries?path=a/":    unavailable,
-		"/entries?path=a":     `"code":"INVALID_PATH"`,
-		"/usage?path=bulk/":   unavailable,
-		"/layouts?path=bulk/": unavailable,
+		"/entries?path=a/":          unavailable,
+		"/entries?path=a":           `"code":"INVALID_PATH"`,
+		"/usage?path=bulk/":         unavailable,
+		"/path-patterns?path=bulk/": unavailable,
 	}
 
 	served.remote.denyAll(denial, false)
@@ -833,8 +833,8 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 		if _, err := record.service.SummarizeLive(ctx, id, "", storage.UsageQuery{}, time.Minute, false); err == nil {
 			t.Errorf("the live usage of %s was read", id)
 		}
-		if _, _, err := record.service.LivePathLayouts(ctx, id, "", time.Minute, false); err == nil {
-			t.Errorf("the live layouts of %s were read", id)
+		if _, _, err := record.service.LivePathPatterns(ctx, id, "", time.Minute, false); err == nil {
+			t.Errorf("the live patterns of %s were read", id)
 		}
 	}
 	if opens != 0 {

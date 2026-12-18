@@ -82,7 +82,7 @@ check reclaimable space separately before deleting files.
 `the listing is readable, but this read reached its limit on files with several names`
 
 Varve limits how many hard-linked files it remembers. A refresh can end
-early, and a size or layouts report can stop without totals. For a disk usage
+early, and a size report or path summary can stop without totals. For a disk usage
 report, try a smaller folder.
 
 ## The listing table omits tags
@@ -90,7 +90,7 @@ report, try a smaller folder.
 Use `varve find --tag KEY=VALUE` to find registered paths with a tag.
 Use `varve show TARGET` to check one path. [Find registered paths](find-paths.md).
 
-## Layouts of a disk need sizes
+## A path summary of a disk needs sizes
 
 A listing of names alone cannot supply the sizes for `varve summary`.
 On a local disk with live listing on, use `summary --live`. For offline reads, use a listing with file measurements.

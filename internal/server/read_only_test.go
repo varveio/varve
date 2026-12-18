@@ -576,7 +576,7 @@ func TestReadOnlyListsNoStorageLive(t *testing.T) {
 	wantFailureDetails(t, wantFailure(t, err, apierr.CodeReadOnly, http.StatusForbidden), liveRead)
 	_, err = client.GetUsageWithResponse(t.Context(), slug, &apiv1.GetUsageParams{Path: &path, Source: &live})
 	wantFailureDetails(t, wantFailure(t, err, apierr.CodeReadOnly, http.StatusForbidden), liveRead)
-	_, err = client.GetLayoutsWithResponse(t.Context(), slug, &apiv1.GetLayoutsParams{Path: &path, Source: &live})
+	_, err = client.GetPathPatternsWithResponse(t.Context(), slug, &apiv1.GetPathPatternsParams{Path: &path, Source: &live})
 	wantFailureDetails(t, wantFailure(t, err, apierr.CodeReadOnly, http.StatusForbidden), liveRead)
 	if listing.live != 0 {
 		t.Errorf("the Bucket was read live %d times", listing.live)

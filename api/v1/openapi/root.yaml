@@ -63,7 +63,7 @@ paths:
 
   /public-bucket/usage: {$ref: paths/public-bucket-usage.yaml}
 
-  /public-bucket/layouts: {$ref: paths/public-bucket-path-patterns.yaml}
+  /public-bucket/path-patterns: {$ref: paths/public-bucket-path-patterns.yaml}
 
   /public-bucket/entries: {$ref: paths/public-bucket-entries.yaml}
 
@@ -71,7 +71,7 @@ paths:
 
   /storage/{storage}/usage: {$ref: paths/storage-by-storage-usage.yaml}
 
-  /storage/{storage}/layouts: {$ref: paths/storage-by-storage-path-patterns.yaml}
+  /storage/{storage}/path-patterns: {$ref: paths/storage-by-storage-path-patterns.yaml}
 
   # ── Storage ──────────────────────────────────────────────────────────────
   /storage: {$ref: paths/storage.yaml}
@@ -257,7 +257,7 @@ components:
     EntryIssue: {$ref: components/schemas/EntryIssue.yaml}
     EntrySort: {$ref: components/schemas/EntrySort.yaml}
     PublicBucketUsage: {$ref: components/schemas/PublicBucketUsage.yaml}
-    PublicBucketLayouts: {$ref: components/schemas/PublicBucketPathPatterns.yaml}
+    PublicBucketPathPatterns: {$ref: components/schemas/PublicBucketPathPatterns.yaml}
     PublicBucketEntries: {$ref: components/schemas/PublicBucketEntries.yaml}
     EntryPage: {$ref: components/schemas/EntryPage.yaml}
     EntryListing: {$ref: components/schemas/EntryListing.yaml}
@@ -296,17 +296,17 @@ components:
     MachineUsageInput: {$ref: components/schemas/MachineUsageInput.yaml}
     UncountedFilesystems: {$ref: components/schemas/UncountedFilesystems.yaml}
     UncountedFilesystem: {$ref: components/schemas/UncountedFilesystem.yaml}
-    LayoutFields: {$ref: components/schemas/PathPatternFields.yaml}
-    PathLayouts: {$ref: components/schemas/PathPatterns.yaml}
-    LayoutRow: {$ref: components/schemas/PathPatternRow.yaml}
-    LayoutEstimate: {$ref: components/schemas/PathPatternEstimate.yaml}
-    LayoutReadStopped: {$ref: components/schemas/PathPatternReadStopped.yaml}
-    LayoutField: {$ref: components/schemas/PathPatternField.yaml}
-    LayoutFieldValue: {$ref: components/schemas/PathPatternFieldValue.yaml}
-    LayoutDescriptor: {$ref: components/schemas/PathPatternDescriptor.yaml}
-    LayoutFile: {$ref: components/schemas/PathPatternFile.yaml}
-    LayoutFolder: {$ref: components/schemas/PathPatternFolder.yaml}
-    LayoutBranch: {$ref: components/schemas/PathPatternBranch.yaml}
+    PathPatternFields: {$ref: components/schemas/PathPatternFields.yaml}
+    PathPatterns: {$ref: components/schemas/PathPatterns.yaml}
+    PathPatternRow: {$ref: components/schemas/PathPatternRow.yaml}
+    PathPatternEstimate: {$ref: components/schemas/PathPatternEstimate.yaml}
+    PathPatternReadStopped: {$ref: components/schemas/PathPatternReadStopped.yaml}
+    PathPatternField: {$ref: components/schemas/PathPatternField.yaml}
+    PathPatternFieldValue: {$ref: components/schemas/PathPatternFieldValue.yaml}
+    PathPatternDescriptor: {$ref: components/schemas/PathPatternDescriptor.yaml}
+    PathPatternFile: {$ref: components/schemas/PathPatternFile.yaml}
+    PathPatternFolder: {$ref: components/schemas/PathPatternFolder.yaml}
+    PathPatternBranch: {$ref: components/schemas/PathPatternBranch.yaml}
 
     # ── Storage ────────────────────────────────────────────────────────────
     StorageKind: {$ref: components/schemas/StorageKind.yaml}

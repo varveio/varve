@@ -34,7 +34,7 @@ A read-only server reports the stored setting, as any server does, and reads not
 one of two sources (`Source`): `live`, the storage itself,
 or `inventory`, the inventory in use (`inventory_id`). Each
 operation says which source it takes when the request names none:
-`listEntries`, `getUsage`, `getLayouts`, `refreshPath`,
+`listEntries`, `getUsage`, `getPathPatterns`, `refreshPath`,
 and `registerPath` for the first observation of a path.
 However a supported source was chosen, it is checked by this one
 rule, in this order, and a source that fails is never replaced by the other.
@@ -133,7 +133,7 @@ read: the operation is refused with `INVENTORY_NOT_USABLE`
 and the reason `unreadable`, and nothing is published. The
 one exception is the first observation of a path being
 registered, which passes such an inventory over
-(`live_listing`). An answer from the figures and layouts
+(`live_listing`). An answer from the figures and patterns
 `buildFigures` stored for the inventory at its recorded
 manifest, and an answer a read-only server kept, read no
 listing and make no check (`importInventory`, *Reading it
@@ -165,11 +165,11 @@ takes the ID, never a slug.
 ## anonymous
 
 A Bucket with `anonymous: true` sends no provider credentials on live reads,
-including retries. This applies to entries, usage, layouts, first observations,
+including retries. This applies to entries, usage, patterns, first observations,
 refreshes and new inventory listings. A resumed inventory keeps the credential
 mode it was started with.
 
-For one live read, `listEntries`, `getUsage`, `getLayouts`, `refreshPath`
+For one live read, `listEntries`, `getUsage`, `getPathPatterns`, `refreshPath`
 and `createInventory` accept `anonymous: true`. So do `registerPath`,
 `updatePath` and `applyPathBatch` for first readings. These three registration operations refuse
 `anonymous` for a Filesystem with `INVALID_REQUEST` before writing. Registration still uses

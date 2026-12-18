@@ -19,8 +19,8 @@ properties:
       imported listing of one prefix in use, for a set of which
       that listing counts no file (`importInventory`, *Read usage above the
       prefix* in spec/api/importInventory-reads.md); in an
-      estimate of `getLayouts`, for a set it does not
-      count (`PathLayouts.estimate`); and in `direct` of a usage
+      estimate of `getPathPatterns`, for a set it does not
+      count (`PathPatterns.estimate`); and in `direct` of a usage
       report with `totals_only`, whose figures do not tell the files
       directly in the path from those in its folders. Nothing then
       says that the set is empty, which 0 would say.

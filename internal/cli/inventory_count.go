@@ -39,7 +39,7 @@ func (a *app) newInventoryCount() *cobra.Command {
 	command.Flags().BoolVar(&registerParents, "register-parents", false, "Register every folder above a registered path, as by default")
 	command.Flags().BoolVar(&noRegisterParents, "no-register-parents", false, "Leave the folders above registered paths as they are")
 	stringFlag(command, &registerLimit, "register-limit", "", formN, "Refuse to leave more than N automatic registrations (default 10,000)")
-	wordFlag(command, &layoutCounts, "layout-counts", "MODE", []string{"off", "reuse", "full"}, "Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)")
+	wordFlag(command, &layoutCounts, "layout-counts", "MODE", []string{"off", "reuse", "full"}, "Count patterns exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if registerParents && noRegisterParents {
@@ -139,8 +139,8 @@ func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuil
 			return err
 		}
 	}
-	layouts := build.Layouts
-	line := fmt.Sprintf("Layouts: %s from a whole sample, %s counted, %s estimated from samples of up to %s names",
+	layouts := build.Patterns
+	line := fmt.Sprintf("Patterns: %s from a whole sample, %s counted, %s estimated from samples of up to %s names",
 		FormatCount(layouts.WholeSampleCount), FormatCount(layouts.RuleCountedCount), FormatCount(layouts.EstimatedCount), FormatCount(layouts.SampleLimit))
 	if layouts.MissingRulesCount > 0 {
 		line += fmt.Sprintf("; %s had no rules yet, which the next count with --layout-counts reuse counts", FormatCount(layouts.MissingRulesCount))

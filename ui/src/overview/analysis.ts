@@ -83,7 +83,7 @@ export function pageQuery(storageID: string, path: string, filters?: OverviewFil
   return overviewPartsQuery(storageID, path, [], filters);
 }
 
-// getLayouts, “How much it reads”, refuses a known file count above limit_rows.
+// getPathPatterns, “How much it reads”, refuses a known file count above limit_rows.
 const LAYOUTS_ROW_LIMIT = 1_000_000;
 
 /** overSummaryLimit says a count of files is more than a summary reads. */
@@ -91,7 +91,7 @@ export function overSummaryLimit(count: number | null | undefined) {
   return count != null && count > LAYOUTS_ROW_LIMIT;
 }
 
-/** isBigOverview reports whether the unfiltered usage count exceeds the layouts limit. */
+/** isBigOverview reports whether the unfiltered usage count exceeds the patterns limit. */
 export function isBigOverview(usage: components["schemas"]["PathUsage"] | undefined) {
   const count = usage?.subtree.file_count;
   return count != null && count > LAYOUTS_ROW_LIMIT;

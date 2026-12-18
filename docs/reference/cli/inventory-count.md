@@ -17,7 +17,7 @@ unregistering one gives its files to the path above, so the
 figures stay counted; putting another inventory in use clears them.
 
 Varve also stores, for the root and each registered path, the
-layouts of its file names, as summary shows them: counted where a
+patterns of its file names, as summary shows them: counted where a
 sample of the names holds every file, estimated otherwise; summary
 reads a path of at most 1,000,000 objects in place of an estimate.
 With --layout-counts reuse, Varve counts in the same read the files
@@ -63,7 +63,7 @@ varve inventory count STORAGE
 
 | Flag | What it does |
 |---|---|
-| `--layout-counts MODE` | Count layouts exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read). One of `off`, `reuse` or `full`. |
+| `--layout-counts MODE` | Count patterns exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read). One of `off`, `reuse` or `full`. |
 | `--no-register-min-objects` | Register no folder by its count of objects. |
 | `--no-register-parents` | Leave the folders above registered paths as they are. |
 | `--register-limit N` | Refuse to leave more than N automatic registrations (default 10,000). |
@@ -94,7 +94,7 @@ Formats: `table` and `json` ([output formats](../output-formats.md)).
 - then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0
 - then `Coverage: truncated` when `coverage` is `truncated`
 - then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one
-- then `Layouts: S from a whole sample, C counted, E estimated from samples of up to L names`, S `whole_sample_count`, C `rule_counted_count` and E `estimated_count`, each number with thousands separators; then `; U had no rules yet, which the next count with --layout-counts reuse counts` when `missing_rules_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2
+- then `Patterns: S from a whole sample, C counted, E estimated from samples of up to L names`, S `whole_sample_count`, C `rule_counted_count` and E `estimated_count`, each number with thousands separators; then `; U had no rules yet, which the next count with --layout-counts reuse counts` when `missing_rules_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2
 - then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`
 
 ## Examples

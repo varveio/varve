@@ -72,29 +72,29 @@ build, its `size_bytes` is null only where no object has a length. A
 count of objects that differs from the inventory's own leaves the
 inventory as it is.
 
-## Stored layouts
+## Stored patterns
 
 The build also samples the names under the root and under each
 registered path ending in `/` as it reads. Beside each path's stored
-figures it stores the path's layouts, as `getLayouts` answers them
-(*How the rows are made* in getPathPatterns.md). `getLayouts` then answers
+figures it stores the path's patterns, as `getPathPatterns` answers them
+(*How the rows are made* in getPathPatterns.md). `getPathPatterns` then answers
 from them with no read of the listing:
 
 - Where the sample holds every file under the path, the summary is
   counted from it: it is what a read of the inventory answers.
-- Otherwise it is an estimate (`PathLayouts.estimate`) of the
+- Otherwise it is an estimate (`PathPatterns.estimate`) of the
   rows of file names learned from the sample, unless a count against
-  rules replaces it. `getLayouts` answers an estimate only for a path
+  rules replaces it. `getPathPatterns` answers an estimate only for a path
   of more than 1,000,000 objects, the most it reads on request, and
   reads a path of fewer (*What is read* in getPathPatterns.md).
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
 the answer reports and which is lower where the paths are many, and some
-of the path's largest files besides. The figures and the layouts do not
+of the path's largest files besides. The figures and the patterns do not
 depend on how many workers read the listing.
 
 **Counting against rules.** A count reads every file under a path
-against fixed rules, as the second pass of `getLayouts` does,
+against fixed rules, as the second pass of `getPathPatterns` does,
 and its summary is counted. A build counts in this way:
 
 - the root;
@@ -152,8 +152,8 @@ however many files it holds.
 `register_min_objects` is 1,000,000 unless the request gives another
 number, or null, which turns the rule off. 1,000,000 is the most files
 a summary reads one by one. So every folder too large to read on request
-gets stored figures, which answer its layouts and a usage report however
-large it is (`getUsage`, `getLayouts`, *A large path*).
+gets stored figures, which answer its patterns and a usage report however
+large it is (`getUsage`, `getPathPatterns`, *A large path*).
 
 With `register_parents` false and `register_min_objects` null, a build
 registers and unregisters nothing. A registration a rule makes is there
@@ -218,7 +218,7 @@ The folders of `register_parents` come from the registered paths in the
 record. A path that the rules leave unregistered gives its own objects
 to the nearest registered path above it, with no second read of the
 listing (`FiguresBuild.read_count` counts a second one only for
-layouts). A build that would leave the Bucket with more automatic
+patterns). A build that would leave the Bucket with more automatic
 registrations than `register_limit`, 10,000 unless the request says,
 stores nothing and answers `REGISTRATION_LIMIT` after its read.
 
@@ -249,7 +249,7 @@ again counts the current ones.
 
 The figures belong to the inventory and the registered paths they were
 counted for. A path's figures are its own figures, by storage class too,
-the figures of every object at or under it, and its stored layouts.
+the figures of every object at or under it, and its stored patterns.
 Each operation below changes them in its own write, and keeps them
 complete unless this section says otherwise.
 
@@ -261,11 +261,11 @@ complete unless this section says otherwise.
 | Registering an automatic registration, or writing metadata on it | Unchanged | Unchanged | Unchanged |
 | Unregistering a path (`unregisterPath`) | Removed, with its rules | The nearest one with own figures takes the path's own objects into its own figures. | Unchanged |
 | Relinking a path (`relinkPath`) | Each path it moves, and each automatic registration it drops, is unregistered as above. Each target is registered with no figures. | As for unregistering, for each path unregistered | Unchanged |
-| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures and rules as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it and its stored layouts, until a count. | Unchanged, carried to the new version |
+| A refresh that writes a new version of the inventory in use, of the keys under one folder (`refreshPath`) | Each registered path at or under the folder gets its figures and rules as a count of the new version would store them, one with no figures too, but see below. | The nearest one with own figures counts, in its own figures, the new version's objects under the folder that no registered path there owns, in place of the old. Every one loses its figures of every object under it and its stored patterns, until a count. | Unchanged, carried to the new version |
 
 A path above a refreshed folder that lost its figures of every object
-under it, and its stored layouts, is answered by a usage report and
-`getLayouts` as for figures not counted, until a count.
+under it, and its stored patterns, is answered by a usage report and
+`getPathPatterns` as for figures not counted, until a count.
 
 Where an operation cannot keep the figures exact, the user-visible
 outcome is one of these:
@@ -290,9 +290,9 @@ outcome is one of these:
   objects, the figures of the storage are no longer complete, until a
   count.
 
-Registering a path keeps the stored layouts of every other path as they
+Registering a path keeps the stored patterns of every other path as they
 were counted, so they can differ from what a new count stores. The
-stored layouts of a path go with its stored figures, and answer only
+stored patterns of a path go with its stored figures, and answer only
 while the figures are complete. The rules of a path stay while the path
 is registered, as counting against them is exact whatever listing they
 were learned from. A build, or a refresh of a folder that holds the

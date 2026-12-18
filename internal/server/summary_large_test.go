@@ -19,24 +19,24 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// largeLayouts is a Bucket's inventory of three objects under big/, read
-// with no limit (storage.LayoutsRequest.ReadLarge) as a read that stops
+// largePatterns is a Bucket's inventory of three objects under big/, read
+// with no limit (storage.PatternsRequest.ReadLarge) as a read that stops
 // early where stopped is set, or that holds until its context ends, having
 // read seven entries, where hold is set. reads counts its reads.
-type largeLayouts struct {
+type largePatterns struct {
 	memoryInventory
 	stopped, hold bool
 	reads         *atomic.Int32
 }
 
-func newLargeLayouts(stopped, hold bool) largeLayouts {
-	return largeLayouts{
+func newLargePatterns(stopped, hold bool) largePatterns {
+	return largePatterns{
 		memoryInventory: memoryInventory{objects: map[string]int64{"big/run-1.bin": 1, "big/run-2.bin": 1, "big/run-3.bin": 1}},
 		stopped:         stopped, hold: hold, reads: new(atomic.Int32),
 	}
 }
 
-func (source largeLayouts) LargeBucketLayouts(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathsummary.Summary, bool, error) {
+func (source largePatterns) LargeBucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathsummary.Summary, bool, error) {
 	source.reads.Add(1)
 	if source.hold {
 		<-ctx.Done()
@@ -53,7 +53,7 @@ func (source largeLayouts) LargeBucketLayouts(ctx context.Context, _ storage.Buc
 	return summary, source.stopped, err
 }
 
-func largeSummaryBackend(t *testing.T, source largeLayouts) Backend {
+func largeSummaryBackend(t *testing.T, source largePatterns) Backend {
 	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -72,17 +72,17 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 	limit := storage.ScanFileLimit
 	storage.ScanFileLimit = 2
 	t.Cleanup(func() { storage.ScanFileLimit = limit })
-	params := func(readLarge bool) *apiv1.GetLayoutsParams {
+	params := func(readLarge bool) *apiv1.GetPathPatternsParams {
 		path := "big/"
 		if !readLarge {
-			return &apiv1.GetLayoutsParams{Path: &path}
+			return &apiv1.GetPathPatternsParams{Path: &path}
 		}
-		return &apiv1.GetLayoutsParams{Path: &path, ReadLarge: new(true)}
+		return &apiv1.GetPathPatternsParams{Path: &path, ReadLarge: new(true)}
 	}
 
 	t.Run("by default", func(t *testing.T) {
-		source := newLargeLayouts(false, false)
-		_, err := localClient(t, largeSummaryBackend(t, source)).GetLayoutsWithResponse(t.Context(), "archive", params(false))
+		source := newLargePatterns(false, false)
+		_, err := localClient(t, largeSummaryBackend(t, source)).GetPathPatternsWithResponse(t.Context(), "archive", params(false))
 		failure := wantFailure(t, err, apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
 		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "not_registered"})
 		if source.reads.Load() != 0 {
@@ -92,11 +92,11 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 
 	for _, stopped := range []bool{true, false} {
 		t.Run(map[bool]string{true: "stopped", false: "completed"}[stopped], func(t *testing.T) {
-			ops := &operations{backend: largeSummaryBackend(t, newLargeLayouts(stopped, false))}
+			ops := &operations{backend: largeSummaryBackend(t, newLargePatterns(stopped, false))}
 			hold := &answerHold{}
 			ctx := context.WithValue(t.Context(), answerHoldKey{}, hold)
-			response, err := ops.GetLayouts(ctx, apiv1.GetLayoutsRequestObject{Storage: "archive", Params: *params(true)})
-			report, ok := response.(apiv1.GetLayouts200JSONResponse)
+			response, err := ops.GetPathPatterns(ctx, apiv1.GetPathPatternsRequestObject{Storage: "archive", Params: *params(true)})
+			report, ok := response.(apiv1.GetPathPatterns200JSONResponse)
 			if err != nil || !ok {
 				t.Fatalf("read_large = %v %v", response, err)
 			}
@@ -112,10 +112,10 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 	}
 
 	t.Run("time limit", func(t *testing.T) {
-		previous := layoutsLimit
-		layoutsLimit = time.Second
-		t.Cleanup(func() { layoutsLimit = previous })
-		_, err := localClient(t, largeSummaryBackend(t, newLargeLayouts(false, true))).GetLayoutsWithResponse(t.Context(), "archive", params(true))
+		previous := patternsLimit
+		patternsLimit = time.Second
+		t.Cleanup(func() { patternsLimit = previous })
+		_, err := localClient(t, largeSummaryBackend(t, newLargePatterns(false, true))).GetPathPatternsWithResponse(t.Context(), "archive", params(true))
 		failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
 		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 7, "limit_seconds": 1})
 	})
@@ -123,7 +123,7 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 	t.Run("live", func(t *testing.T) {
 		live := params(true)
 		live.Source = new(apiv1.SourceLive)
-		_, err := localClient(t, largeSummaryBackend(t, newLargeLayouts(false, false))).GetLayoutsWithResponse(t.Context(), "archive", live)
+		_, err := localClient(t, largeSummaryBackend(t, newLargePatterns(false, false))).GetPathPatternsWithResponse(t.Context(), "archive", live)
 		failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
 		if failure.Details()["field"] != "read_large" {
 			t.Fatalf("details = %v", failure.Details())
@@ -139,25 +139,25 @@ type storedAt struct {
 	summary []byte
 }
 
-func (record storedAt) StoredLayouts(ctx context.Context, id extid.StorageID, path string) (storage.StoredLayouts, error) {
+func (record storedAt) StoredPatterns(ctx context.Context, id extid.StorageID, path string) (storage.StoredPatterns, error) {
 	if path != record.stored {
-		return record.inventoryInUse.StoredLayouts(ctx, id, path)
+		return record.inventoryInUse.StoredPatterns(ctx, id, path)
 	}
-	return storage.StoredLayouts{InventoryID: record.handle.InventoryID, ManifestSHA256: record.handle.ManifestSHA256, Complete: true, Summary: record.summary}, nil
+	return storage.StoredPatterns{InventoryID: record.handle.InventoryID, ManifestSHA256: record.handle.ManifestSHA256, Complete: true, Summary: record.summary}, nil
 }
 
-// heldLarge is largeLayouts whose reads with no limit wait for release,
+// heldLarge is largePatterns whose reads with no limit wait for release,
 // noting in started that each began.
 type heldLarge struct {
-	largeLayouts
+	largePatterns
 	started chan struct{}
 	release chan struct{}
 }
 
-func (source heldLarge) LargeBucketLayouts(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
+func (source heldLarge) LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
 	source.started <- struct{}{}
 	<-source.release
-	return source.largeLayouts.LargeBucketLayouts(ctx, bucket, id, handle, path)
+	return source.largePatterns.LargeBucketPatterns(ctx, bucket, id, handle, path)
 }
 
 // TestReadOnlySummaryTakesATurnOnlyToRead asks a read-only server through
@@ -166,14 +166,14 @@ func (source heldLarge) LargeBucketLayouts(ctx context.Context, bucket storage.B
 // by the record's own count take no turn and answer at once, while a
 // summary that counts objects from the key index waits for one and is
 // UNAVAILABLE past scanWait, not LAYOUTS_TIME_LIMIT, though
-// layoutsLimit is shorter than its wait, and so does a read_large,
+// patternsLimit is shorter than its wait, and so does a read_large,
 // and a path without its final slash, which is decided from the inventory
 // before the folder's size.
 // Once the reads end, their turns are free again.
 func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
-	limit, wait, previous := storage.ScanFileLimit, scanWait, layoutsLimit
-	storage.ScanFileLimit, scanWait, layoutsLimit = 2, 300*time.Millisecond, time.Minute
-	t.Cleanup(func() { storage.ScanFileLimit, scanWait, layoutsLimit = limit, wait, previous })
+	limit, wait, previous := storage.ScanFileLimit, scanWait, patternsLimit
+	storage.ScanFileLimit, scanWait, patternsLimit = 2, 300*time.Millisecond, time.Minute
+	t.Cleanup(func() { storage.ScanFileLimit, scanWait, patternsLimit = limit, wait, previous })
 
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -196,16 +196,16 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	}
 	handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
 	repository := storedAt{inventoryInUse{Store: record.backend.Store, id: bucket, handle: handle}, "kept/", stored}
-	source := heldLarge{newLargeLayouts(false, false), make(chan struct{}, 2), make(chan struct{})}
+	source := heldLarge{newLargePatterns(false, false), make(chan struct{}, 2), make(chan struct{})}
 	source.objects["kept/a"] = 1
 	backend := Backend{Service: storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil), Store: record.backend.Store, ReadOnly: true}
 	client := localClient(t, backend)
 	ask := func(path string, readLarge bool) error {
-		params := &apiv1.GetLayoutsParams{Path: &path}
+		params := &apiv1.GetPathPatternsParams{Path: &path}
 		if readLarge {
 			params.ReadLarge = new(true)
 		}
-		_, err := client.GetLayoutsWithResponse(t.Context(), "archive", params)
+		_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", params)
 		return err
 	}
 
@@ -216,7 +216,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	}
 	// The reads begun keep their minute; a wait for a turn spends none of
 	// the time of a read, however short.
-	layoutsLimit = 100 * time.Millisecond
+	patternsLimit = 100 * time.Millisecond
 	start := time.Now()
 	if err := ask("kept/", false); err != nil {
 		t.Errorf("a stored answer = %v", err)
@@ -232,7 +232,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	// the folder's size is: that read takes a turn too.
 	wantFailure(t, ask("big", false), apierr.CodeUnavailable, http.StatusServiceUnavailable)
 
-	layoutsLimit = time.Minute
+	patternsLimit = time.Minute
 	close(source.release)
 	for range 2 {
 		if err := <-held; err != nil {

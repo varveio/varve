@@ -195,7 +195,7 @@ INSERT INTO path_profiles (
   profile_version,
   producer,
   profile,
-  layouts
+  patterns
 ) VALUES (
   ?,
   ?,
@@ -207,36 +207,36 @@ INSERT INTO path_profiles (
   ?
 );
 
--- name: GetPathLayouts :one
--- The stored layouts beside the profile of a path counted from an
+-- name: GetPathPatterns :one
+-- The stored patterns beside the profile of a path counted from an
 -- inventory at a manifest, null where the build stored none.
-SELECT layouts
+SELECT patterns
 FROM path_profiles
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path)
   AND inventory_id = sqlc.arg(inventory_id)
   AND manifest_sha256 = sqlc.arg(manifest_sha256);
 
--- name: ListLayoutRules :many
+-- name: ListPatternRules :many
 -- Every stored rule set of a storage's paths.
 SELECT
   path,
   rules_format,
   rules
-FROM path_layout_rules
+FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk);
 
--- name: DeleteStorageLayoutRules :exec
-DELETE FROM path_layout_rules
+-- name: DeleteStoragePatternRules :exec
+DELETE FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk);
 
--- name: DeletePathLayoutRules :exec
-DELETE FROM path_layout_rules
+-- name: DeletePathPatternRules :exec
+DELETE FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: InsertLayoutRules :exec
-INSERT INTO path_layout_rules (
+-- name: InsertPatternRules :exec
+INSERT INTO path_pattern_rules (
   storage_pk,
   path,
   rules_format,

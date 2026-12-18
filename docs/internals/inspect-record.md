@@ -134,4 +134,4 @@ PY
 ```
 
 The output is the profile of `mixed/` as one JSON object. Its `total` holds 3 files
-and 1053 bytes. Select `layouts` in place of `profile` for the summary of its layouts.
+and 1053 bytes. Select `patterns` in place of `profile` for the summary of its patterns.

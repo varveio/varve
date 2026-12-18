@@ -135,25 +135,25 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 		}
 	})
 
-	t.Run("getLayouts", func(t *testing.T) {
+	t.Run("getPathPatterns", func(t *testing.T) {
 		for _, c := range []read{
 			{"only the folder", "folder", nil, ok("folder/")},
 			{"only the folder, odd characters", "odd key #1", nil, ok("odd key #1/")},
 			{"only the object", "obj", nil, refused(apierr.CodeInvalidPath, http.StatusBadRequest, "obj")},
 			{"only the folder, exact", "folder", exact, refused(apierr.CodeInvalidPath, http.StatusBadRequest, "folder")},
 		} {
-			response, err := client.GetLayoutsWithResponse(ctx, "priced", &apiv1.GetLayoutsParams{Path: &c.path, Exact: c.exact})
-			check(t, "getLayouts", c, answerOf(t, err, func() (int, string) { return response.StatusCode(), response.JSON200.Path }))
+			response, err := client.GetPathPatternsWithResponse(ctx, "priced", &apiv1.GetPathPatternsParams{Path: &c.path, Exact: c.exact})
+			check(t, "getPathPatterns", c, answerOf(t, err, func() (int, string) { return response.StatusCode(), response.JSON200.Path }))
 		}
 
 		// pages, decided as the folder pages/ first, is then refused for
 		// its two objects, past a limit of one, without being read.
 		withScanLimit(t, 1)
 		path := "pages"
-		_, err := client.GetLayoutsWithResponse(ctx, "priced", &apiv1.GetLayoutsParams{Path: &path})
+		_, err := client.GetPathPatternsWithResponse(ctx, "priced", &apiv1.GetPathPatternsParams{Path: &path})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || fmt.Sprint(refusal.Details()["file_count"], refusal.Details()["entries_read"]) != "2 0" {
-			t.Errorf("getLayouts of pages past the limit = %v %v", err, refusal)
+			t.Errorf("getPathPatterns of pages past the limit = %v %v", err, refusal)
 		}
 	})
 

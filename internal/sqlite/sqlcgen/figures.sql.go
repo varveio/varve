@@ -154,22 +154,6 @@ func (q *Queries) DeleteOwnClassesAround(ctx context.Context, arg DeleteOwnClass
 	return err
 }
 
-const deletePathLayoutRules = `-- name: DeletePathLayoutRules :exec
-DELETE FROM path_layout_rules
-WHERE storage_pk = ?1
-  AND path = ?2
-`
-
-type DeletePathLayoutRulesParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-}
-
-func (q *Queries) DeletePathLayoutRules(ctx context.Context, arg DeletePathLayoutRulesParams) error {
-	_, err := q.db.ExecContext(ctx, deletePathLayoutRules, arg.StoragePk, arg.Path)
-	return err
-}
-
 const deletePathOwnClasses = `-- name: DeletePathOwnClasses :exec
 DELETE FROM path_own_classes
 WHERE storage_pk = ?1
@@ -183,6 +167,22 @@ type DeletePathOwnClassesParams struct {
 
 func (q *Queries) DeletePathOwnClasses(ctx context.Context, arg DeletePathOwnClassesParams) error {
 	_, err := q.db.ExecContext(ctx, deletePathOwnClasses, arg.StoragePk, arg.Path)
+	return err
+}
+
+const deletePathPatternRules = `-- name: DeletePathPatternRules :exec
+DELETE FROM path_pattern_rules
+WHERE storage_pk = ?1
+  AND path = ?2
+`
+
+type DeletePathPatternRulesParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+func (q *Queries) DeletePathPatternRules(ctx context.Context, arg DeletePathPatternRulesParams) error {
+	_, err := q.db.ExecContext(ctx, deletePathPatternRules, arg.StoragePk, arg.Path)
 	return err
 }
 
@@ -210,16 +210,6 @@ func (q *Queries) DeleteProfilesAround(ctx context.Context, arg DeleteProfilesAr
 	return err
 }
 
-const deleteStorageLayoutRules = `-- name: DeleteStorageLayoutRules :exec
-DELETE FROM path_layout_rules
-WHERE storage_pk = ?1
-`
-
-func (q *Queries) DeleteStorageLayoutRules(ctx context.Context, storagePk int64) error {
-	_, err := q.db.ExecContext(ctx, deleteStorageLayoutRules, storagePk)
-	return err
-}
-
 const deleteStorageOwnClasses = `-- name: DeleteStorageOwnClasses :exec
 DELETE FROM path_own_classes
 WHERE storage_pk = ?1
@@ -227,6 +217,16 @@ WHERE storage_pk = ?1
 
 func (q *Queries) DeleteStorageOwnClasses(ctx context.Context, storagePk int64) error {
 	_, err := q.db.ExecContext(ctx, deleteStorageOwnClasses, storagePk)
+	return err
+}
+
+const deleteStoragePatternRules = `-- name: DeleteStoragePatternRules :exec
+DELETE FROM path_pattern_rules
+WHERE storage_pk = ?1
+`
+
+func (q *Queries) DeleteStoragePatternRules(ctx context.Context, storagePk int64) error {
+	_, err := q.db.ExecContext(ctx, deleteStoragePatternRules, storagePk)
 	return err
 }
 
@@ -368,36 +368,6 @@ func (q *Queries) GetNearestCountedPath(ctx context.Context, arg GetNearestCount
 	return path, err
 }
 
-const getPathLayouts = `-- name: GetPathLayouts :one
-SELECT layouts
-FROM path_profiles
-WHERE storage_pk = ?1
-  AND path = ?2
-  AND inventory_id = ?3
-  AND manifest_sha256 = ?4
-`
-
-type GetPathLayoutsParams struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
-	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
-}
-
-// The stored layouts beside the profile of a path counted from an
-// inventory at a manifest, null where the build stored none.
-func (q *Queries) GetPathLayouts(ctx context.Context, arg GetPathLayoutsParams) ([]byte, error) {
-	row := q.db.QueryRowContext(ctx, getPathLayouts,
-		arg.StoragePk,
-		arg.Path,
-		arg.InventoryID,
-		arg.ManifestSha256,
-	)
-	var layouts []byte
-	err := row.Scan(&layouts)
-	return layouts, err
-}
-
 const getPathOwnFigures = `-- name: GetPathOwnFigures :one
 SELECT
   own_file_count,
@@ -438,6 +408,36 @@ func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresPa
 		&i.OwnCoverage,
 	)
 	return i, err
+}
+
+const getPathPatterns = `-- name: GetPathPatterns :one
+SELECT patterns
+FROM path_profiles
+WHERE storage_pk = ?1
+  AND path = ?2
+  AND inventory_id = ?3
+  AND manifest_sha256 = ?4
+`
+
+type GetPathPatternsParams struct {
+	StoragePk      int64  `db:"storage_pk"`
+	Path           string `db:"path"`
+	InventoryID    []byte `db:"inventory_id"`
+	ManifestSha256 string `db:"manifest_sha256"`
+}
+
+// The stored patterns beside the profile of a path counted from an
+// inventory at a manifest, null where the build stored none.
+func (q *Queries) GetPathPatterns(ctx context.Context, arg GetPathPatternsParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getPathPatterns,
+		arg.StoragePk,
+		arg.Path,
+		arg.InventoryID,
+		arg.ManifestSha256,
+	)
+	var patterns []byte
+	err := row.Scan(&patterns)
+	return patterns, err
 }
 
 const getRegistrationMethod = `-- name: GetRegistrationMethod :one
@@ -497,37 +497,6 @@ func (q *Queries) InsertAutomaticPath(ctx context.Context, arg InsertAutomaticPa
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const insertLayoutRules = `-- name: InsertLayoutRules :exec
-INSERT INTO path_layout_rules (
-  storage_pk,
-  path,
-  rules_format,
-  rules
-) VALUES (
-  ?,
-  ?,
-  ?,
-  ?
-)
-`
-
-type InsertLayoutRulesParams struct {
-	StoragePk   int64  `db:"storage_pk"`
-	Path        string `db:"path"`
-	RulesFormat int64  `db:"rules_format"`
-	Rules       []byte `db:"rules"`
-}
-
-func (q *Queries) InsertLayoutRules(ctx context.Context, arg InsertLayoutRulesParams) error {
-	_, err := q.db.ExecContext(ctx, insertLayoutRules,
-		arg.StoragePk,
-		arg.Path,
-		arg.RulesFormat,
-		arg.Rules,
-	)
-	return err
 }
 
 const insertPathOwnClass = `-- name: InsertPathOwnClass :exec
@@ -590,7 +559,7 @@ INSERT INTO path_profiles (
   profile_version,
   producer,
   profile,
-  layouts
+  patterns
 ) VALUES (
   ?,
   ?,
@@ -611,7 +580,7 @@ type InsertPathProfileParams struct {
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
-	Layouts        []byte `db:"layouts"`
+	Patterns       []byte `db:"patterns"`
 }
 
 func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfileParams) error {
@@ -623,7 +592,38 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 		arg.ProfileVersion,
 		arg.Producer,
 		arg.Profile,
-		arg.Layouts,
+		arg.Patterns,
+	)
+	return err
+}
+
+const insertPatternRules = `-- name: InsertPatternRules :exec
+INSERT INTO path_pattern_rules (
+  storage_pk,
+  path,
+  rules_format,
+  rules
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?
+)
+`
+
+type InsertPatternRulesParams struct {
+	StoragePk   int64  `db:"storage_pk"`
+	Path        string `db:"path"`
+	RulesFormat int64  `db:"rules_format"`
+	Rules       []byte `db:"rules"`
+}
+
+func (q *Queries) InsertPatternRules(ctx context.Context, arg InsertPatternRulesParams) error {
+	_, err := q.db.ExecContext(ctx, insertPatternRules,
+		arg.StoragePk,
+		arg.Path,
+		arg.RulesFormat,
+		arg.Rules,
 	)
 	return err
 }
@@ -656,45 +656,6 @@ func (q *Queries) ListAutomaticPaths(ctx context.Context, storagePk int64) ([]Li
 	for rows.Next() {
 		var i ListAutomaticPathsRow
 		if err := rows.Scan(&i.Path, &i.RegistrationMethod); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLayoutRules = `-- name: ListLayoutRules :many
-SELECT
-  path,
-  rules_format,
-  rules
-FROM path_layout_rules
-WHERE storage_pk = ?1
-`
-
-type ListLayoutRulesRow struct {
-	Path        string `db:"path"`
-	RulesFormat int64  `db:"rules_format"`
-	Rules       []byte `db:"rules"`
-}
-
-// Every stored rule set of a storage's paths.
-func (q *Queries) ListLayoutRules(ctx context.Context, storagePk int64) ([]ListLayoutRulesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLayoutRules, storagePk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListLayoutRulesRow{}
-	for rows.Next() {
-		var i ListLayoutRulesRow
-		if err := rows.Scan(&i.Path, &i.RulesFormat, &i.Rules); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -956,6 +917,45 @@ func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAt
 			&i.Producer,
 			&i.Profile,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPatternRules = `-- name: ListPatternRules :many
+SELECT
+  path,
+  rules_format,
+  rules
+FROM path_pattern_rules
+WHERE storage_pk = ?1
+`
+
+type ListPatternRulesRow struct {
+	Path        string `db:"path"`
+	RulesFormat int64  `db:"rules_format"`
+	Rules       []byte `db:"rules"`
+}
+
+// Every stored rule set of a storage's paths.
+func (q *Queries) ListPatternRules(ctx context.Context, storagePk int64) ([]ListPatternRulesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPatternRules, storagePk)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPatternRulesRow{}
+	for rows.Next() {
+		var i ListPatternRulesRow
+		if err := rows.Scan(&i.Path, &i.RulesFormat, &i.Rules); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

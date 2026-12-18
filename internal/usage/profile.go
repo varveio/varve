@@ -79,7 +79,7 @@ type Profile struct {
 	// something out, and how many objects lack a length or a time.
 	Coverage ProfileCoverage `json:"coverage"`
 
-	// Name layouts of the subtree's keys go here, as "layouts", in a later
+	// Name patterns of the subtree's keys go here, as "patterns", in a later
 	// version of the profile. This version has none.
 }
 

@@ -22,12 +22,12 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// heldLayouts is a Bucket's inventory of three keys whose summary read
+// heldPatterns is a Bucket's inventory of three keys whose summary read
 // holds: the pass numbered hold (1 the first, 2 the recount) reads the
 // first after keys, closes held and waits until its context ends, then
 // returns fail, or the context's error when fail is nil. A hold of 3 holds
 // the finished summary at its return.
-type heldLayouts struct {
+type heldPatterns struct {
 	memoryInventory
 	hold  int
 	after int
@@ -35,7 +35,7 @@ type heldLayouts struct {
 	held  chan struct{}
 }
 
-func (source heldLayouts) BucketLayouts(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (source heldPatterns) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
 	pass := 0
 	summary, err := pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
 		pass++
@@ -61,14 +61,14 @@ func (source heldLayouts) BucketLayouts(ctx context.Context, _ storage.BucketRec
 	return summary, err
 }
 
-// heldFilesystemLayouts reads measured rows and holds the completed result.
-type heldFilesystemLayouts struct {
+// heldFilesystemPatterns reads measured rows and holds the completed result.
+type heldFilesystemPatterns struct {
 	memoryInventory
 	rows []swathlisting.Entry
 	held chan struct{}
 }
 
-func (source heldFilesystemLayouts) FilesystemLayouts(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, int64, bool, error) {
+func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, int64, bool, error) {
 	var entriesRead int64
 	summary, err := pathsummary.ComputeFilesystem(ctx, func(_ *usage.Tally, visit func(string, int64, int64) error) error {
 		var entries int64
@@ -100,7 +100,7 @@ func (source heldFilesystemLayouts) FilesystemLayouts(ctx context.Context, _ sto
 	return summary, 0, false, err
 }
 
-func heldSummaryBackend(t *testing.T, source heldLayouts) Backend {
+func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {
 	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
@@ -137,11 +137,11 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 // is held is answered CANCELED, as before the limit, even when the read
 // then fails of itself.
 func TestSummaryTimeLimit(t *testing.T) {
-	limit := layoutsLimit
-	t.Cleanup(func() { layoutsLimit = limit })
+	limit := patternsLimit
+	t.Cleanup(func() { patternsLimit = limit })
 
 	t.Run("limit", func(t *testing.T) {
-		layoutsLimit = time.Second
+		patternsLimit = time.Second
 		for _, tc := range []struct {
 			name        string
 			hold, after int
@@ -154,8 +154,8 @@ func TestSummaryTimeLimit(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				held := make(chan struct{})
-				client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: tc.hold, after: tc.after, held: held}))
-				_, err := client.GetLayoutsWithResponse(t.Context(), "archive", nil)
+				client := localClient(t, heldSummaryBackend(t, heldPatterns{hold: tc.hold, after: tc.after, held: held}))
+				_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", nil)
 				select {
 				case <-held:
 				default:
@@ -171,7 +171,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 			record := newTestRecord(t)
 			held := make(chan struct{})
 			length, single, linked, device, inode := int64(1), uint32(1), uint32(2), uint64(1), uint64(2)
-			source := heldFilesystemLayouts{held: held, rows: []swathlisting.Entry{
+			source := heldFilesystemPatterns{held: held, rows: []swathlisting.Entry{
 				{Key: []byte("runs/"), Kind: swathlisting.KindDir, Device: &device},
 				{Key: []byte("runs/run-1.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &linked, Device: &device, Inode: &inode},
 				{Key: []byte("runs/run-2.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &single},
@@ -179,7 +179,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 				{Key: []byte("runs/run-4.bin"), Kind: swathlisting.KindFile, Size: &length, Links: &linked, Device: &device, Inode: &inode},
 			}}
 			client := localClient(t, summaryBackendWithInventory(t, record, record.id, source))
-			_, err := client.GetLayoutsWithResponse(t.Context(), "work", nil)
+			_, err := client.GetPathPatternsWithResponse(t.Context(), "work", nil)
 			select {
 			case <-held:
 			default:
@@ -191,11 +191,11 @@ func TestSummaryTimeLimit(t *testing.T) {
 	})
 
 	t.Run("unreadable as the limit ends", func(t *testing.T) {
-		layoutsLimit = time.Second
+		patternsLimit = time.Second
 		held := make(chan struct{})
 		unreadable := apierr.New(apierr.CodeInvalidRequest, "attached Swath inventory is refused: not the attached dataset; re-attach a Swath dataset", nil)
-		client := localClient(t, heldSummaryBackend(t, heldLayouts{hold: 1, after: 2, fail: unreadable, held: held}))
-		_, err := client.GetLayoutsWithResponse(t.Context(), "archive", nil)
+		client := localClient(t, heldSummaryBackend(t, heldPatterns{hold: 1, after: 2, fail: unreadable, held: held}))
+		_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", nil)
 		select {
 		case <-held:
 		default:
@@ -205,7 +205,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 	})
 
 	t.Run("caller cancels", func(t *testing.T) {
-		layoutsLimit = time.Hour
+		patternsLimit = time.Hour
 		for _, tc := range []struct {
 			name string
 			fail error
@@ -215,13 +215,13 @@ func TestSummaryTimeLimit(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				held := make(chan struct{})
-				handler := NewHandler(heldSummaryBackend(t, heldLayouts{hold: 1, after: 2, fail: tc.fail, held: held}))
+				handler := NewHandler(heldSummaryBackend(t, heldPatterns{hold: 1, after: 2, fail: tc.fail, held: held}))
 				ctx, cancel := context.WithCancel(t.Context())
 				go func() {
 					<-held
 					cancel()
 				}()
-				request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/layouts", nil)
+				request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/path-patterns", nil)
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, request)
 

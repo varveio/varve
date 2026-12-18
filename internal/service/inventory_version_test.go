@@ -127,10 +127,10 @@ type versionReads struct {
 	groupBytes any
 
 	// pageFiles and pageBytes are the total the root's page of names gives
-	// the folder data, and layoutFiles and layoutBytes what the file
+	// the folder data, and patternFiles and patternBytes what the file
 	// patterns of data count.
-	pageFiles, pageBytes     int64
-	layoutFiles, layoutBytes int64
+	pageFiles, pageBytes       int64
+	patternFiles, patternBytes int64
 }
 
 // reads reads the inventory in use every way an inventory is read: the
@@ -151,12 +151,12 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	answer, err := service.PathLayouts(ctx, record.id, "data", storage.LayoutsRequest{})
+	answer, err := service.PathPatterns(ctx, record.id, "data", storage.PatternsRequest{})
 	layouts := answer.Summary
 	if err != nil {
 		t.Fatalf("file patterns of data: %v", err)
 	}
-	reads.layoutFiles, reads.layoutBytes = layouts.Total.Count, layouts.Total.Length
+	reads.patternFiles, reads.patternBytes = layouts.Total.Count, layouts.Total.Length
 
 	data, err := service.Summarize(ctx, record.id, "data", storage.UsageQuery{Depth: 1})
 	if err != nil {
@@ -195,7 +195,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	if !slices.Equal(before.entries, []string{"data/a.txt", "data/sub/"}) || before.data.Files != 2 || before.data.SizeBytes != 5006 || before.root.Files != 4 || before.root.SizeBytes != 5023 || before.groupFiles != 2.0 || before.groupBytes != 5006.0 {
 		t.Fatalf("first version reads %+v", before)
 	}
-	if before.pageFiles != 2 || before.pageBytes != 5006 || before.layoutFiles != 2 || before.layoutBytes != 5006 {
+	if before.pageFiles != 2 || before.pageBytes != 5006 || before.patternFiles != 2 || before.patternBytes != 5006 {
 		t.Fatalf("first version: the root's page and the file patterns give data %+v, want 2 files of 5006 bytes each", before)
 	}
 
@@ -248,7 +248,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	if !slices.Equal(after.entries, []string{"data/new.txt", "data/sub/"}) || after.data.Files != 2 || after.data.SizeBytes != 5100 || after.root.Files != 4 || after.root.SizeBytes != 5117 || after.groupFiles != 2.0 || after.groupBytes != 5100.0 {
 		t.Fatalf("latest version reads %+v", after)
 	}
-	if after.pageFiles != 2 || after.pageBytes != 5100 || after.layoutFiles != 2 || after.layoutBytes != 5100 {
+	if after.pageFiles != 2 || after.pageBytes != 5100 || after.patternFiles != 2 || after.patternBytes != 5100 {
 		t.Fatalf("latest version: the root's page and the file patterns give data %+v, want 2 files of 5100 bytes each", after)
 	}
 	// Stored bytes measure the inventory's retained files independently
@@ -678,7 +678,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(record.work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var summary apiv1.PathLayouts
+	var summary apiv1.PathPatterns
 	output := run("summary", target, "--refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)

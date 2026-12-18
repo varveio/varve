@@ -64,7 +64,7 @@ func TestTemporaryInventoryReadsWhatTheListingFinds(t *testing.T) {
 			defer target.Close()
 		}
 		source := &listingSource{summaryRows: 100}
-		summary, _, err := source.temporaryLayouts(t.Context(), extid.StorageID{Type: extid.Filesystem}, target, filepath.Join(folder, path), 0)
+		summary, _, err := source.temporaryPatterns(t.Context(), extid.StorageID{Type: extid.Filesystem}, target, filepath.Join(folder, path), 0)
 		return summary.Total.Count, err
 	}
 

@@ -1,10 +1,10 @@
 type: object
 description: >-
-  One layout of a summary: a template, and the
+  One pattern of a summary: a pattern, and the
   files whose names have its form.
-required: [template, group, matched, fields, examples]
+required: [pattern, group, matched, fields, examples]
 properties:
-  template:
+  pattern:
     type: string
     description: >-
       The form of the names, relative to the summary's `path`:
@@ -18,7 +18,7 @@ properties:
       `css/jquery.js` for `{3}`). See *Repeated folders* in
       spec/api/getPathPatterns.md.
       A name that itself has a `{` or a `}` takes no
-      part in the rows, so a brace in a template is always a
+      part in the rows, so a brace in a pattern is always a
       placeholder's.
   group:
     type: integer
@@ -26,7 +26,7 @@ properties:
     maximum: 15
     description: >-
       The group the row is shown in. Rows of one group, four at
-      most, have templates that differ only in an ending of the
+      most, have patterns that differ only in an ending of the
       name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the
       product of a web crawl (`warc`, `wat` and `wet`), and a
       client may show them as one line. Groups are numbered from
@@ -36,7 +36,7 @@ properties:
     allOf:
       - $ref: 'Measure.yaml'
     description: >-
-      The files that match the template. No file is counted in two
+      The files that match the pattern. No file is counted in two
       rows. In an `estimate`, its `file_count` and `size_bytes` are
       null, and `estimated_file_share` is given.
   estimated_file_share:
@@ -46,12 +46,12 @@ properties:
     maximum: 1
     description: >-
       Given in an `estimate` alone: the estimated share of the files
-      under the path that match the template. No share of bytes is
+      under the path that match the pattern. No share of bytes is
       estimated.
   fields:
     type: array
     maxItems: 16
-    description: One item for each placeholder of the template, in the order of the placeholders.
+    description: One item for each placeholder of the pattern, in the order of the placeholders.
     items:
       $ref: 'PathPatternField.yaml'
   examples:
@@ -65,7 +65,7 @@ properties:
     items:
       type: string
 example:
-  template: runs/run-{1}/checkpoints/step-{2}.safetensors
+  pattern: runs/run-{1}/checkpoints/step-{2}.safetensors
   group: 1
   matched:
     file_count: 300

@@ -1,33 +1,33 @@
-# Summary layout rows and templates
+# Summary pattern rows
 
-A template describes the names it counted. Use it as a description, not as a pattern to select with.
+A pattern describes the names it counted. Use it as a description, not as a glob to select with.
 
-## Print layout coverage
+## Print pattern coverage
 
-Start the layouts view with `G layouts hold N files (P) · SIZE (Q)`.
-G counts every group in the answer, including those on the smaller-layouts line.
-For one group, use `1 layout holds`.
+Start the patterns view with `G patterns hold N files (P) · SIZE (Q)`.
+G counts every group in the answer, including those on the smaller-patterns line.
+For one group, use `1 pattern holds`.
 N and SIZE are the files and size of `covered`. P and Q are their shares of `subtree`.
 Omit Q and its brackets when the size of `covered` is not known.
 Append ` · from N sampled names`, using `sampled_file_count` for this N.
-For example, `  9 layouts hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names`.
+For example, `  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names`.
 
 With `--all`, a zero byte total is shown as `0 B of 0 B` and an unknown share is named.
-Nonempty full reports that show layouts explain ranges and, when two fields share a letter, what the link means.
-For an abstaining answer, `--layouts` also explains these when it shows layouts.
-When the answer abstained, the report says that the default report has no scope-wide layout table.
+Nonempty full reports that show patterns explain ranges and, when two fields share a letter, what the link means.
+For an abstaining answer, `--patterns` also explains these when it shows patterns.
+When the answer abstained, the report says that the default report has no scope-wide pattern table.
 
-## Print the layout rows
+## Print the pattern rows
 
 Then print the column heads. Start with two spaces and `FILES` right-aligned in 9 columns.
-Follow with two spaces and `SIZE` right-aligned in 10 columns, then two spaces and `LAYOUT`.
+Follow with two spaces and `SIZE` right-aligned in 10 columns, then two spaces and `PATTERN`.
 
 Print one line for each selected group, or for every group with `--all`.
-Under the heads print two spaces, its files, two spaces, its size, two spaces and its displayed template.
+Under the heads print two spaces, its files, two spaces, its size, two spaces and its displayed pattern.
 For example, `     24,192     5.5 GiB  logs/{2024,2025,2026}/{01..12}/{01..28}/app-{00..23}.log.gz`.
-A row that counts one file and has one example shows that path in place of a template. One name makes no layout.
+A row that counts one file and has one example shows that path in place of a pattern. One name makes no pattern.
 
-Start a suffix group's template with `per suffix: ` and the template its rows share.
+Start a suffix group's pattern with `per suffix: ` and the pattern its rows share.
 Put the endings in braces where the endings stand, joined by `,` in row order (`per suffix: data/ERR{#}/{HG,NA}{#}.final{.cram,.cram.crai}`).
 Each row has the counts its braces show.
 
@@ -36,13 +36,13 @@ Join these entries with ` | ` (`                .cram 2,504 files · 37.6 TiB | 
 If an ending does not fit, start a line for it after the same 16 spaces.
 These lines come before those of `--fields`.
 
-Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `LAYOUT` column (25 spaces).
+Under the last line of the first group printed, when its first row has an `examples` entry, indent to the start of the `PATTERN` column (25 spaces).
 Print `e.g. ` and the first of the `examples` of that row, cut to the width as any line is and whole with `--all`, which cuts no line (`                         e.g. logs/2024/01/01/app-00.log.gz`).
 No other group has an example line.
 
-## Display a field in a template
+## Display a field in a pattern
 
-In the row's `template`, replace each placeholder with what its field details prove, in braces.
+In the row's `pattern`, replace each placeholder with what its field details prove, in braces.
 Never leave a placeholder as its number. The report prints no bare `{1}`.
 The one part printed without braces is the value of a component `key=value` that has one value alone, which prints as that value (`day=2026-11-24`).
 
@@ -72,20 +72,20 @@ Where the description says a bare span contains every number, a field whose `ran
 When printing ends in that case, put its count after them, or `>256 values` where `distinct` is null.
 A name with letters in place of a number of a range, such as chrX among chr1 to chr22, is in another row or outside the rows.
 
-## Fit the displayed templates
+## Fit the displayed patterns
 
-1. If a printed group's template would exceed the terminal width less 24, first shorten the templates of every group printed.
-   When shortening those templates, set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
+1. If a printed group's pattern would exceed the terminal width less 24, first shorten the patterns of every group printed.
+   When shortening those patterns, set aside a leading letter and `=` in each brace. Shorten a brace if the remaining words exceed 12 characters or contain ` · `.
    For a brace that needs shortening, print `{#}` if those words begin with a digit or `>` or contain `..`. Print `{*}` otherwise.
    Keep other braces (`{HG,NA}`, `{1..22}`), letters (`{A=#}`, `{=A}`) and the endings of a suffix group.
-   Then print `{#} a number · {*} a name · --fields shows ranges and counts` as the last line of the layouts view, before `Next:`.
+   Then print `{#} a number · {*} a name · --fields shows ranges and counts` as the last line of the patterns view, before `Next:`.
 
-2. Then fit a template still wider than the width less 24. Keep its first and last components and replace whole components from its middle with one `…`.
+2. Then fit a pattern still wider than the width less 24. Keep its first and last components and replace whole components from its middle with one `…`.
    Remove the middle component of those left first, then another until it fits (`phase3/data/…/{ERR,SRR}{#}_{1,2}.filt.fastq.gz`).
 
 ## Fit the report lines
 
-Never cut the header or the lines for what layouts hold, smaller layouts, what is outside or `{#}`.
+Never cut the header or the lines for what patterns hold, smaller patterns, what is outside or `{#}`.
 Join their phrases with ` · `.
 If a phrase would make one of these lines wider than the terminal, start a new line with four spaces and the phrase.
 An outside line that does not fit names no folder.

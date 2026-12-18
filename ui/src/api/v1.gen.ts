@@ -320,7 +320,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/public-bucket/layouts": {
+    "/public-bucket/path-patterns": {
         parameters: {
             query?: never;
             header?: never;
@@ -328,10 +328,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read live layouts by public Bucket URI
+         * Read live patterns by public Bucket URI
          * @description Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
          */
-        get: operations["getPublicBucketLayouts"];
+        get: operations["getPublicBucketPathPatterns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -420,7 +420,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/storage/{storage}/layouts": {
+    "/storage/{storage}/path-patterns": {
         parameters: {
             query?: never;
             header?: never;
@@ -434,17 +434,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Summarize the repeating layouts of file or object names
+         * Summarize the repeating patterns of file or object names
          * @description Varve reads the inventory in use for
-         *     one folder or key prefix and reports recurring name templates, counts,
+         *     one folder or key prefix and reports recurring name patterns, counts,
          *     sizes and coverage. With source live it reads a local Filesystem through
          *     a temporary inventory that it removes before answering, or lists a Bucket prefix once.
          *
          *     With a scoped import, choose a path at or below its prefix. Reading a
          *     remote inventory can incur charges for the account that hosts it.
          *
-         *     Varve can return no templates if it finds too little repetition. It
-         *     returns an error without layouts if an inventory read reaches the 30-second limit or
+         *     Varve can return no patterns if it finds too little repetition. It
+         *     returns an error without patterns if an inventory read reaches the 30-second limit or
          *     exceeds one million distinct entries under the path. A path of a
          *     Bucket with no stored answer that the record or the inventory's
          *     key index counts more than one million objects under is refused
@@ -456,7 +456,7 @@ export interface paths {
          *
          *     The full rules are in spec/api/getPathPatterns.md, beside this file.
          */
-        get: operations["getLayouts"];
+        get: operations["getPathPatterns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1173,20 +1173,20 @@ export interface components {
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
          *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getLayouts`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
          *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/buildFigures.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-         *     | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-         *     | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
+         *     | `LAYOUTS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+         *     | `LAYOUTS_ROW_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its patterns), `figures_not_counted` (an inventory count stores the patterns of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores patterns). A client must accept another `reason`. `read_large` reads such a path |
          *     | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
          *     | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
          *     | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
-         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `buildFigures` was asked of a Filesystem | for that `getLayouts`, and for `buildFigures`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `buildFigures` was asked of a Filesystem | for that `getPathPatterns`, and for `buildFigures`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
          *     | `UNAVAILABLE` | 503 | The server cannot answer now | |
          * @example PATH_NOT_REGISTERED
          * @enum {string}
@@ -1397,7 +1397,7 @@ export interface components {
         Measure: {
             /**
              * Format: int64
-             * @description How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getLayouts`, for a set it does not count (`PathLayouts.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
+             * @description How many files are in the set; 0 is a count that was measured. Null in three cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); in an estimate of `getPathPatterns`, for a set it does not count (`PathPatterns.estimate`); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
              */
             file_count: number | null;
             /**
@@ -2769,13 +2769,13 @@ export interface components {
             s3_region?: string;
         } & components["schemas"]["PathUsageFields"];
         /** @description An unsigned live result identified by its requested URI. */
-        PublicBucketLayouts: {
+        PublicBucketPathPatterns: {
             /** @description The provider URI including the requested prefix. */
             uri: string;
             storage_id?: components["schemas"]["StorageID"];
             /** @description The S3 region used, when applicable. */
             s3_region?: string;
-        } & components["schemas"]["LayoutFields"];
+        } & components["schemas"]["PathPatternFields"];
         /** @description An unsigned live result identified by its requested URI. */
         PublicBucketEntries: {
             /** @description The provider URI including the requested prefix. */
@@ -3649,14 +3649,14 @@ export interface components {
             reason: "no_inventory" | "names_only" | "same_place";
         };
         /** @description Fields shared by recorded and public Bucket reads. */
-        LayoutFields: {
+        PathPatternFields: {
             /** @description The path summarized; empty for the root. A Bucket path given without its final slash and read as its key prefix is that prefix (*A Bucket path without its final slash* in spec/api/wire-rules.md). */
             path: string;
             /** @description The inventory read, or null for a live answer. */
             inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
             /** @description When the inventory's listing ended. */
             observed_at: components["schemas"]["Timestamp"];
-            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
+            /** @description The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getPathPatterns`, *A folder of a Filesystem* in spec/api/getPathPatterns.md). */
             coverage: components["schemas"]["Coverage"];
             /** @description The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise. */
             unread_entries_only?: components["schemas"]["UnreadEntriesOnly"];
@@ -3666,14 +3666,14 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathLayouts.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathPatterns.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
              * @description How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the build's samples held (`buildFigures`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
              */
             sampled_file_count: number;
-            /** @description How many different layouts were found in the names the rows were learned from, before any was left out (`getLayouts`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures. */
+            /** @description How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures. */
             candidate_count: number;
             /**
              * @description Each limit that shaped this answer, in the order of their
@@ -3683,7 +3683,7 @@ export interface components {
              * @example []
              */
             caps: string[];
-            /** @description True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
+            /** @description True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
             abstained: boolean | null;
             /**
              * @description Present when the rows were not counted but estimated from a
@@ -3692,9 +3692,9 @@ export interface components {
              *
              *     The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
              */
-            estimate?: components["schemas"]["LayoutEstimate"];
-            /** @description The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`. */
-            rows: components["schemas"]["LayoutRow"][];
+            estimate?: components["schemas"]["PathPatternEstimate"];
+            /** @description The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`. */
+            rows: components["schemas"]["PathPatternRow"][];
             /** @description The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire. */
             covered: components["schemas"]["Measure"];
             /** @description The files under the path that are in no row. */
@@ -3705,29 +3705,29 @@ export interface components {
              */
             outside_unnamed_count: number;
             /** @description A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four. */
-            outside_examples: components["schemas"]["LayoutFile"][];
+            outside_examples: components["schemas"]["PathPatternFile"][];
             /** @description Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds. */
             descriptors: components["schemas"]["Measure"];
             /** @description The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first. */
-            descriptor_files: components["schemas"]["LayoutDescriptor"][];
+            descriptor_files: components["schemas"]["PathPatternDescriptor"][];
             /** @description The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true. */
-            immediate_folders: components["schemas"]["LayoutFolder"][];
+            immediate_folders: components["schemas"]["PathPatternFolder"][];
             /**
              * @description The folders directly under the path that the rows say
-             *     little of (`getLayouts`): the bytes of each that no
+             *     little of (`getPathPatterns`): the bytes of each that no
              *     row holds (`unexplained_bytes`) are a twentieth or more
              *     of `subtree.size_bytes`.
              *
              *     The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
              */
-            uncovered_branches: components["schemas"]["LayoutBranch"][];
+            uncovered_branches: components["schemas"]["PathPatternBranch"][];
             /** @description The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true. */
-            largest_files: components["schemas"]["LayoutFile"][];
+            largest_files: components["schemas"]["PathPatternFile"][];
         };
         /**
-         * @description The repeating layouts of the names under one
+         * @description The repeating patterns of the names under one
          *     folder of a Filesystem or one path of a Bucket, read from the
-         *     inventory in use or a temporary live inventory (`getLayouts`).
+         *     inventory in use or a temporary live inventory (`getPathPatterns`).
          *
          *     The full rules are in spec/api/schemas/PathPatterns.md, beside this file.
          * @example {
@@ -3757,7 +3757,7 @@ export interface components {
          *       "abstained": false,
          *       "rows": [
          *         {
-         *           "template": "runs/run-{1}/checkpoints/step-{2}.safetensors",
+         *           "pattern": "runs/run-{1}/checkpoints/step-{2}.safetensors",
          *           "group": 1,
          *           "matched": {
          *             "file_count": 300,
@@ -3849,7 +3849,7 @@ export interface components {
          *           ]
          *         },
          *         {
-         *           "template": "logs/part-{1}.log.gz",
+         *           "pattern": "logs/part-{1}.log.gz",
          *           "group": 2,
          *           "matched": {
          *             "file_count": 8,
@@ -3972,7 +3972,7 @@ export interface components {
          *             "unsized_files": 0,
          *             "unmeasured_entries": 0
          *           },
-         *           "layout_confirmed": null
+         *           "pattern_confirmed": null
          *         },
          *         {
          *           "name": "logs",
@@ -3983,7 +3983,7 @@ export interface components {
          *             "unsized_files": 0,
          *             "unmeasured_entries": 0
          *           },
-         *           "layout_confirmed": null
+         *           "pattern_confirmed": null
          *         }
          *       ],
          *       "uncovered_branches": [],
@@ -4011,15 +4011,15 @@ export interface components {
          *       ]
          *     }
          */
-        PathLayouts: {
+        PathPatterns: {
             storage_id: components["schemas"]["StorageID"];
             /** @description Present when a read asked for with `read_large` stopped early: the answer summarizes the objects it read, the first under the path in the order of their keys, and `coverage` is `truncated`. Absent otherwise. */
-            read_stopped?: components["schemas"]["LayoutReadStopped"];
-        } & components["schemas"]["LayoutFields"];
+            read_stopped?: components["schemas"]["PathPatternReadStopped"];
+        } & components["schemas"]["PathPatternFields"];
         /**
-         * @description One layout of a summary: a template, and the files whose names have its form.
+         * @description One pattern of a summary: a pattern, and the files whose names have its form.
          * @example {
-         *       "template": "runs/run-{1}/checkpoints/step-{2}.safetensors",
+         *       "pattern": "runs/run-{1}/checkpoints/step-{2}.safetensors",
          *       "group": 1,
          *       "matched": {
          *         "file_count": 300,
@@ -4111,20 +4111,20 @@ export interface components {
          *       ]
          *     }
          */
-        LayoutRow: {
-            /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's. */
-            template: string;
-            /** @description The group the row is shown in. Rows of one group, four at most, have templates that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
+        PathPatternRow: {
+            /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a pattern is always a placeholder's. */
+            pattern: string;
+            /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
             group: number;
-            /** @description The files that match the template. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given. */
+            /** @description The files that match the pattern. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given. */
             matched: components["schemas"]["Measure"];
             /**
              * Format: double
-             * @description Given in an `estimate` alone: the estimated share of the files under the path that match the template. No share of bytes is estimated.
+             * @description Given in an `estimate` alone: the estimated share of the files under the path that match the pattern. No share of bytes is estimated.
              */
             estimated_file_share?: number;
-            /** @description One item for each placeholder of the template, in the order of the placeholders. */
-            fields: components["schemas"]["LayoutField"][];
+            /** @description One item for each placeholder of the pattern, in the order of the placeholders. */
+            fields: components["schemas"]["PathPatternField"][];
             /** @description Paths of files the row counts, relative to the summary's `path`: the first three in the order of their bytes, or all of them when the row has fewer. */
             examples: string[];
         };
@@ -4140,7 +4140,7 @@ export interface components {
          *       "covered_file_share": 0.0913
          *     }
          */
-        LayoutEstimate: {
+        PathPatternEstimate: {
             /**
              * Format: int64
              * @description The files under the path whose names can take part in the rows, counted.
@@ -4172,7 +4172,7 @@ export interface components {
          *       "file_count": 2345678
          *     }
          */
-        LayoutReadStopped: {
+        PathPatternReadStopped: {
             /** @description The time limit of the read, 30. */
             limit_seconds: number;
             /**
@@ -4182,7 +4182,7 @@ export interface components {
             file_count: number | null;
         };
         /**
-         * @description The field details of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
+         * @description The field details of one varying part of a row's pattern: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
          * @example {
          *       "placeholder": 1,
          *       "name": null,
@@ -4221,8 +4221,8 @@ export interface components {
          *       ]
          *     }
          */
-        LayoutField: {
-            /** @description The number in the placeholder this describes, which is 1 for `{1}`: the field's position in the template, from the left. */
+        PathPatternField: {
+            /** @description The number in the placeholder this describes, which is 1 for `{1}`: the field's position in the pattern, from the left. */
             placeholder: number;
             /** @description The key, when the part is the value of a component `key=value` (`day` for `day={1}`); otherwise null. */
             name: string | null;
@@ -4257,7 +4257,7 @@ export interface components {
             values: string[] | null;
             /** @description The `placeholder` of an earlier field of the same row whose value is spelled as this one's is in every file the row counts, the first such; null when there is none. It is proven over all those files and never guessed from a sample: two fields that merely have the same smallest and largest values are not said to be the same. */
             same_as_field: number | null;
-            /** @description How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null, but in an estimate (`PathLayouts.estimate`), where both are. */
+            /** @description How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null, but in an estimate (`PathPatterns.estimate`), where both are. */
             distinct: number | null;
             /** @description 256 when more than 256 different values were seen, past which they are not counted; otherwise null. */
             distinct_more_than: number | null;
@@ -4287,7 +4287,7 @@ export interface components {
             /** @description True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false. */
             calendar_timestamp: boolean;
             /** @description The values that the most files have, at most five: the one with the most files first, and of two with the same count the one that sorts first, comparing bytes. When `distinct` is at most five they are every value seen. Empty when `distinct` is null: a list that could not be counted to its end is not given in part. */
-            top_values: components["schemas"]["LayoutFieldValue"][];
+            top_values: components["schemas"]["PathPatternFieldValue"][];
         };
         /**
          * @description One value of a field of a summary, with the files that have it.
@@ -4296,7 +4296,7 @@ export interface components {
          *       "file_count": 10
          *     }
          */
-        LayoutFieldValue: {
+        PathPatternFieldValue: {
             /** @description The value, as it is spelled in a name. */
             value: string;
             /**
@@ -4306,7 +4306,7 @@ export interface components {
             file_count: number;
         };
         /**
-         * @description The descriptors of one name under the path of a layouts answer (`PathLayouts.outside_examples`).
+         * @description The descriptors of one name under the path of a patterns answer (`PathPatterns.outside_examples`).
          * @example {
          *       "name": "README.md",
          *       "nearest": "README.md",
@@ -4319,23 +4319,23 @@ export interface components {
          *       }
          *     }
          */
-        LayoutDescriptor: {
+        PathPatternDescriptor: {
             /** @description The name the files have, without a folder and as it is spelled (`README.md`). */
             name: string;
-            /** @description The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`LayoutFile.path`). */
+            /** @description The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`PathPatternFile.path`). */
             nearest: string | null;
             /** @description The files of that name under the path, added up. */
             matched: components["schemas"]["Measure"];
         };
         /**
-         * @description One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `PathLayouts`, *Which size* in spec/api/schemas/PathPatterns.md.
+         * @description One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `PathPatterns`, *Which size* in spec/api/schemas/PathPatterns.md.
          * @example {
          *       "path": "README.md",
          *       "size_bytes": 1208,
          *       "allocated_bytes": null
          *     }
          */
-        LayoutFile: {
+        PathPatternFile: {
             /** @description The file's path, relative to the summary's `path`. Null for a file whose name cannot be given here, because it is longer than 1,024 bytes or is not UTF-8: such a file can be among `largest_files`, where its size still counts, and is never an example. */
             path: string | null;
             /**
@@ -4360,19 +4360,19 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "layout_confirmed": null
+         *       "pattern_confirmed": null
          *     }
          */
-        LayoutFolder: {
+        PathPatternFolder: {
             /** @description Its name, without a `/`: the summary's `path`, the name and a `/` are its path inside the storage. */
             name: string;
             /** @description Every file under the folder, as the summary's `subtree` is of the path, its own folder's space among it on a Filesystem. */
             subtree: components["schemas"]["Measure"];
-            /** @description Null unless the summary's `abstained` is true. Then: true when the summary's rows, counted inside this folder alone and less one file for each row, hold at least half of its files, the half rounded up, so that the folder has a layout although the path as a whole has none to show; false when they do not, which says only that this answer confirmed none. A summary of the folder itself may find one. */
-            layout_confirmed: boolean | null;
+            /** @description Null unless the summary's `abstained` is true. Then: true when the summary's rows, counted inside this folder alone and less one file for each row, hold at least half of its files, the half rounded up, so that the folder has a pattern although the path as a whole has none to show; false when they do not, which says only that this answer confirmed none. A summary of the folder itself may find one. */
+            pattern_confirmed: boolean | null;
         };
         /**
-         * @description One folder directly under the path of a summary that the summary's rows say little of (`PathLayouts.uncovered_branches`).
+         * @description One folder directly under the path of a summary that the summary's rows say little of (`PathPatterns.uncovered_branches`).
          * @example {
          *       "name": "raw",
          *       "subtree": {
@@ -4392,16 +4392,16 @@ export interface components {
          *       "unexplained_bytes": 94200000000
          *     }
          */
-        LayoutBranch: {
-            /** @description Its name, without a `/`, as `LayoutFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its layout. */
+        PathPatternBranch: {
+            /** @description Its name, without a `/`, as `PathPatternFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its pattern. */
             name: string;
-            /** @description Every file under the folder, as `LayoutFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`PathLayouts`, *Which size*), is never null here: a folder is given only where the sizes are known. */
+            /** @description Every file under the folder, as `PathPatternFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`PathPatterns`, *Which size*), is never null here: a folder is given only where the sizes are known. */
             subtree: components["schemas"]["Measure"];
-            /** @description The folder's files that are in the summary's `rows`, added up, or in the one row that is counted where the summary's `abstained` is true (`PathLayouts.uncovered_branches`), as `subtree` counts them: `size_bytes` is their length on every storage, and `allocated_bytes` their space on disk on a Filesystem and null on a Bucket. The share of the folder that the rows hold is its `size_bytes` of `subtree.size_bytes` on a Bucket, and its `allocated_bytes` of `subtree.allocated_bytes` on a Filesystem (`PathLayouts`, *Which size*); it is given as the figures and not as a share, as the coverage of the path is (`PathLayouts.covered`), so that nothing is rounded on the wire. */
+            /** @description The folder's files that are in the summary's `rows`, added up, or in the one row that is counted where the summary's `abstained` is true (`PathPatterns.uncovered_branches`), as `subtree` counts them: `size_bytes` is their length on every storage, and `allocated_bytes` their space on disk on a Filesystem and null on a Bucket. The share of the folder that the rows hold is its `size_bytes` of `subtree.size_bytes` on a Bucket, and its `allocated_bytes` of `subtree.allocated_bytes` on a Filesystem (`PathPatterns`, *Which size*); it is given as the figures and not as a share, as the coverage of the path is (`PathPatterns.covered`), so that nothing is rounded on the wire. */
             covered: components["schemas"]["Measure"];
             /**
              * Format: int64
-             * @description The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`PathLayouts.uncovered_branches`).
+             * @description The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`PathPatterns.uncovered_branches`).
              */
             unexplained_bytes: number;
         };
@@ -5331,7 +5331,7 @@ export interface components {
          *           "live.azure_blob",
          *           "inventory.create",
          *           "query.groups",
-         *           "layouts"
+         *           "path-patterns"
          *         ],
          *         "read_only": false
          *       }
@@ -5363,7 +5363,7 @@ export interface components {
              *       "live.azure_blob",
              *       "inventory.create",
              *       "query.groups",
-             *       "layouts"
+             *       "path-patterns"
              *     ]
              */
             features: string[];
@@ -6130,7 +6130,7 @@ export interface components {
             expected_manifest_digest?: components["schemas"]["ManifestDigest"];
         };
         /**
-         * @description What a build registers on its own, and which layouts it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no layout against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+         * @description What a build registers on its own, and which patterns it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no pattern against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
          * @example {
          *       "register_min_objects": 1000000
          *     }
@@ -6144,7 +6144,7 @@ export interface components {
              *     fewer than half as many (`Path.registration_method`). Absent, it
              *     is 1,000,000, the most files a summary reads one by one: every
              *     folder too large for it to read on request gets stored figures,
-             *     which answer the layouts of it and a usage report however large it
+             *     which answer the patterns of it and a usage report however large it
              *     is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
              *     registrations it made as they are.
              *
@@ -6172,9 +6172,9 @@ export interface components {
              */
             register_limit?: number;
             /**
-             * @description Which layouts the build counts exactly. Every build samples the
+             * @description Which patterns the build counts exactly. Every build samples the
              *     names under the root and each registered path and stores a summary
-             *     of their layouts, counted where the sample holds every file and
+             *     of their patterns, counted where the sample holds every file and
              *     estimated otherwise. With `reuse`, the build also counts, in its
              *     one read, the files of the root, of each registered path with no
              *     registered path below it and of each registered folder of more
@@ -6182,7 +6182,7 @@ export interface components {
              *     before; with `full`, against the rules it learns, in a
              *     second read.
              *
-             *     The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+             *     The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
              * @default off
              * @enum {string}
              */
@@ -6229,7 +6229,7 @@ export interface components {
             capped_path_count: number;
             /** @description What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null. */
             automatic: (components["schemas"]["AutomaticRegistrations"] | components["schemas"]["NullValue"]) | null;
-            layouts: components["schemas"]["FiguresLayouts"];
+            patterns: components["schemas"]["FiguresLayouts"];
             /**
              * Format: int64
              * @description How many times the build read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
@@ -6274,10 +6274,10 @@ export interface components {
             truncated: boolean;
         };
         /**
-         * @description The stored layouts a build wrote, one set for the root and each
+         * @description The stored patterns a build wrote, one set for the root and each
          *     registered folder; a registration of an object's key has none.
          *
-         *     The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+         *     The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
          * @example {
          *       "whole_sample_count": 4690,
          *       "rule_counted_count": 0,
@@ -6290,17 +6290,17 @@ export interface components {
         FiguresLayouts: {
             /**
              * Format: int64
-             * @description The paths whose layouts were counted from a sample that held every file under the path.
+             * @description The paths whose patterns were counted from a sample that held every file under the path.
              */
             whole_sample_count: number;
             /**
              * Format: int64
-             * @description The paths whose layouts were counted against rules, every file under the path read.
+             * @description The paths whose patterns were counted against rules, every file under the path read.
              */
             rule_counted_count: number;
             /**
              * Format: int64
-             * @description The paths whose layouts were estimated from a sample.
+             * @description The paths whose patterns were estimated from a sample.
              */
             estimated_count: number;
             /**
@@ -6669,7 +6669,7 @@ export interface components {
         /** @example asc */
         DirectionParam: components["schemas"]["Direction"];
         /**
-         * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+         * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
          * @example 5
          */
         MaxDurationSecondsParam: number;
@@ -6689,7 +6689,7 @@ export interface components {
          */
         AnonymousParam: boolean;
         /**
-         * @description Read the inventory under a path of a Bucket counted to hold more than 1,000,000 objects, which a summary otherwise refuses before reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers within the 30-second limit: where its first pass would leave too little time to count, it stops early and summarizes the objects it read (`PathLayouts.read_stopped`). A stored answer is given as it is. `true` is refused with `INVALID_REQUEST` for a Filesystem and with `source: live`.
+         * @description Read the inventory under a path of a Bucket counted to hold more than 1,000,000 objects, which a summary otherwise refuses before reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers within the 30-second limit: where its first pass would leave too little time to count, it stops early and summarizes the objects it read (`PathPatterns.read_stopped`). A stored answer is given as it is. `true` is refused with `INVALID_REQUEST` for a Filesystem and with `source: live`.
          * @example true
          */
         ReadLargeParam: boolean;
@@ -7462,7 +7462,7 @@ export interface operations {
                  */
                 s3_region?: components["parameters"]["PublicBucketRegionParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
@@ -7500,7 +7500,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    getPublicBucketLayouts: {
+    getPublicBucketPathPatterns: {
         parameters: {
             query: {
                 /**
@@ -7514,7 +7514,7 @@ export interface operations {
                  */
                 s3_region?: components["parameters"]["PublicBucketRegionParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
@@ -7531,7 +7531,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicBucketLayouts"];
+                    "application/json": components["schemas"]["PublicBucketPathPatterns"];
                 };
             };
             default: components["responses"]["Error"];
@@ -7551,7 +7551,7 @@ export interface operations {
                  */
                 s3_region?: components["parameters"]["PublicBucketRegionParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
@@ -7614,7 +7614,7 @@ export interface operations {
                 /** @example asc */
                 direction?: components["parameters"]["DirectionParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
@@ -7684,7 +7684,7 @@ export interface operations {
                  */
                 anonymous?: components["parameters"]["AnonymousParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
@@ -7771,7 +7771,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    getLayouts: {
+    getPathPatterns: {
         parameters: {
             query?: {
                 /**
@@ -7792,12 +7792,12 @@ export interface operations {
                  */
                 anonymous?: components["parameters"]["AnonymousParam"];
                 /**
-                 * @description The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+                 * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
                  */
                 max_duration_seconds?: components["parameters"]["MaxDurationSecondsParam"];
                 /**
-                 * @description Read the inventory under a path of a Bucket counted to hold more than 1,000,000 objects, which a summary otherwise refuses before reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers within the 30-second limit: where its first pass would leave too little time to count, it stops early and summarizes the objects it read (`PathLayouts.read_stopped`). A stored answer is given as it is. `true` is refused with `INVALID_REQUEST` for a Filesystem and with `source: live`.
+                 * @description Read the inventory under a path of a Bucket counted to hold more than 1,000,000 objects, which a summary otherwise refuses before reading any (`LAYOUTS_ROW_LIMIT` with a `reason`). The read has no limit on entries and answers within the 30-second limit: where its first pass would leave too little time to count, it stops early and summarizes the objects it read (`PathPatterns.read_stopped`). A stored answer is given as it is. `true` is refused with `INVALID_REQUEST` for a Filesystem and with `source: live`.
                  * @example true
                  */
                 read_large?: components["parameters"]["ReadLargeParam"];
@@ -7820,7 +7820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PathLayouts"];
+                    "application/json": components["schemas"]["PathPatterns"];
                 };
             };
             default: components["responses"]["Error"];

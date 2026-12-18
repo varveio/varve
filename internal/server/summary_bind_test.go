@@ -29,7 +29,7 @@ func summaryWire(t *testing.T, keys ...string) map[string]json.RawMessage {
 		t.Fatal(err)
 	}
 
-	body, err := json.Marshal(layoutReport(summary))
+	body, err := json.Marshal(patternReport(summary))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,12 +77,12 @@ func TestSummaryReportWire(t *testing.T) {
 	})
 }
 
-func TestLayoutFoldersPreservesSizeOrder(t *testing.T) {
+func TestPatternFoldersPreservesSizeOrder(t *testing.T) {
 	s := pathsummary.Summary{Folders: []pathsummary.NamedMeasure{
 		{Name: "z", Measure: pathsummary.Measure{Count: 1, Size: 2}},
 		{Name: "a", Measure: pathsummary.Measure{Count: 1, Size: 1}},
 	}}
-	folders := layoutFolders(s)
+	folders := patternFolders(s)
 	if len(folders) != 2 || folders[0].Name != "z" || folders[1].Name != "a" {
 		t.Fatalf("folders = %+v", folders)
 	}
@@ -113,7 +113,7 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	report := layoutReport(summary)
+	report := patternReport(summary)
 	if len(report.UncoveredBranches) != 1 {
 		t.Fatalf("uncovered_branches = %+v", report.UncoveredBranches)
 	}
@@ -129,7 +129,7 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 
 // A field of whole numbers carries its range status, and how many numbers
 // it misses where that is known.
-func TestLayoutFieldCarriesMissingNumbers(t *testing.T) {
+func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
 	seven := int64(7)
 	for _, c := range []struct {
 		st      pathsummary.FieldStatistics
@@ -140,7 +140,7 @@ func TestLayoutFieldCarriesMissingNumbers(t *testing.T) {
 		{pathsummary.FieldStatistics{MoreThan: 256, Range: "unchecked"}, "null"},
 	} {
 		st := c.st
-		field := layoutField(pathsummary.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
+		field := patternField(pathsummary.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
 		data, err := json.Marshal(field)
 		if err != nil {
 			t.Fatal(err)

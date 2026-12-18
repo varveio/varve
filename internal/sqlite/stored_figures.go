@@ -251,24 +251,24 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	return level, nil
 }
 
-// StoredLayouts reads, in one read snapshot, the stored layouts of path in
-// a Bucket and what tells them current (storage.StoredLayouts): the
+// StoredPatterns reads, in one read snapshot, the stored patterns of path in
+// a Bucket and what tells them current (storage.StoredPatterns): the
 // inventory in use, the manifest of its handle, whether the storage's
 // figures are complete, and the summary beside the path's profile counted
 // from that inventory at that manifest.
-func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path string) (storage.StoredLayouts, error) {
+func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path string) (storage.StoredPatterns, error) {
 	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
-		return storage.StoredLayouts{}, err
+		return storage.StoredPatterns{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
-		return storage.StoredLayouts{}, classify(err)
+		return storage.StoredPatterns{}, classify(err)
 	}
-	var layouts storage.StoredLayouts
+	var layouts storage.StoredPatterns
 	if layouts.InventoryID, err = optionalInventoryID(stamp.InventoryID); err != nil {
-		return storage.StoredLayouts{}, err
+		return storage.StoredPatterns{}, err
 	}
 	if id.Type != extid.Bucket || layouts.InventoryID == nil || !stamp.HandleManifestSha256.Valid {
 		return layouts, nil
@@ -276,7 +276,7 @@ func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path 
 	manifest := stamp.HandleManifestSha256.String
 	layouts.ManifestSHA256 = manifest
 	layouts.Complete = figuresComplete(stamp)
-	summary, err := queries.GetPathLayouts(ctx, sqlcgen.GetPathLayoutsParams{
+	summary, err := queries.GetPathPatterns(ctx, sqlcgen.GetPathPatternsParams{
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    stamp.InventoryID,
@@ -286,32 +286,32 @@ func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path 
 		return layouts, nil
 	}
 	if err != nil {
-		return storage.StoredLayouts{}, classify(err)
+		return storage.StoredPatterns{}, classify(err)
 	}
-	if layouts.Summary, err = decodeStoredJSON("layouts summary", summary); err != nil {
-		return storage.StoredLayouts{}, err
+	if layouts.Summary, err = decodeStoredJSON("patterns summary", summary); err != nil {
+		return storage.StoredPatterns{}, err
 	}
 	return layouts, nil
 }
 
-// LayoutRules reads every rule set stored for a storage's paths, by path.
-func (store *Store) LayoutRules(ctx context.Context, id extid.StorageID) (map[string]storage.LayoutRules, error) {
+// PatternRules reads every rule set stored for a storage's paths, by path.
+func (store *Store) PatternRules(ctx context.Context, id extid.StorageID) (map[string]storage.PatternRules, error) {
 	queries := sqlcgen.New(store.db)
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queries.ListLayoutRules(ctx, storagePK)
+	rows, err := queries.ListPatternRules(ctx, storagePK)
 	if err != nil {
 		return nil, classify(err)
 	}
-	rules := make(map[string]storage.LayoutRules, len(rows))
+	rules := make(map[string]storage.PatternRules, len(rows))
 	for _, row := range rows {
 		text, err := decodeStoredJSON("rule set", row.Rules)
 		if err != nil {
 			return nil, err
 		}
-		rules[row.Path] = storage.LayoutRules{Format: int(row.RulesFormat), Rules: text}
+		rules[row.Path] = storage.PatternRules{Format: int(row.RulesFormat), Rules: text}
 	}
 	return rules, nil
 }

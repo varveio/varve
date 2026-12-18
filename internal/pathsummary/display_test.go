@@ -22,7 +22,7 @@ func TestDominantFileHasItsOwnLine(t *testing.T) {
 
 	want := "  One file is 57% of the bytes: full_dump.tar (400 B)"
 	at := slices.Index(lines, want)
-	if at < 1 || lines[at-1] != "  Outside the layout: 1 file · 400 B" {
+	if at < 1 || lines[at-1] != "  Outside the pattern: 1 file · 400 B" {
 		t.Fatalf("no dominant-file line after the outside line:\n%s", strings.Join(lines, "\n"))
 	}
 
@@ -63,7 +63,7 @@ func TestCappedFamilyIsCountedOutside(t *testing.T) {
 	if len(r.Omitted) != 1 || r.Loose.Measure.Count != 23 || r.Loose.Measure.Size != 920 || r.Matched.Count+r.Loose.Measure.Count != r.Total.Count {
 		t.Fatalf("omitted %v, outside %+v, covered %+v, total %+v", r.Omitted, r.Loose.Measure, r.Matched, r.Total)
 	}
-	if !slices.Contains(lines, "  Outside all 15 layouts: 23 files · 920 B · largest share in vault/ (900 B)") {
+	if !slices.Contains(lines, "  Outside all 15 patterns: 23 files · 920 B · largest share in vault/ (900 B)") {
 		t.Fatalf("the outside line does not count the family left out:\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -85,7 +85,7 @@ func TestOneFileFolderHasNoAdvice(t *testing.T) {
 	if strings.Contains(report, "solo/") {
 		t.Fatalf("a one-file folder is offered:\n%s", report)
 	}
-	if !strings.Contains(report, "\n  Outside the layout: 3 files · 210 B · largest share in pair/ (110 B)\n") || !slices.Contains(lines, "  Next: varve summary archive:pair/") {
+	if !strings.Contains(report, "\n  Outside the pattern: 3 files · 210 B · largest share in pair/ (110 B)\n") || !slices.Contains(lines, "  Next: varve summary archive:pair/") {
 		t.Fatalf("a two-file folder is not offered:\n%s", report)
 	}
 }

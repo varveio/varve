@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/v1.gen";
-import { fieldDisplay, fieldLines, filesText, layoutGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./patternNotation";
+import { fieldDisplay, fieldLines, filesText, patternGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./patternNotation";
 
-type Summary = components["schemas"]["PathLayouts"];
-type Row = components["schemas"]["LayoutRow"];
-type Field = components["schemas"]["LayoutField"];
+type Summary = components["schemas"]["PathPatterns"];
+type Row = components["schemas"]["PathPatternRow"];
+type Field = components["schemas"]["PathPatternField"];
 
 function measure(file_count: number, size_bytes: number | null) {
   return { file_count, size_bytes, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0 };
@@ -20,8 +20,8 @@ function field(placeholder: number, type: Field["type"], given: Partial<Field> =
 
 const top = (...values: [string, number][]) => values.map(([value, file_count]) => ({ value, file_count }));
 
-function row(template: string, group: number, files: number, bytes: number, fields: Field[] = [], examples = [template]): Row {
-  return { template, group, matched: measure(files, bytes), fields, examples };
+function row(pattern: string, group: number, files: number, bytes: number, fields: Field[] = [], examples = [pattern]): Row {
+  return { pattern, group, matched: measure(files, bytes), fields, examples };
 }
 
 function report(rows: Row[], extra: Partial<Summary> = {}): Summary {
@@ -54,7 +54,7 @@ it("writes each varying part as the command does", () => {
   expect(fieldDisplay(field(1, "var", { distinct: 1, top_values: top(["only", 4]) }))).toBe("only");
 });
 
-it("writes a row's template with its fields, and letters a part spelled as an earlier one", () => {
+it("writes a row's pattern with its fields, and letters a part spelled as an earlier one", () => {
   const hex = field(1, "hex_id", { distinct: 40 });
   const aligner = field(3, "var", { distinct: 2, top_values: top(["map_b", 40], ["map_a", 39]) });
   const variant = field(2, "var", { distinct: 2, top_values: top(["aligner_map_b_with_a_long_name", 40], ["aligner_map_a_with_a_long_name", 39]) });
@@ -70,16 +70,16 @@ it("splits a title into its text and its braces", () => {
   ]);
 });
 
-it("says a layout that ends in too many different paths in plain words, and leaves any other to its title", () => {
+it("says a pattern that ends in too many different paths in plain words, and leaves any other to its title", () => {
   expect(plainWords("{name · 18 values}/{>256 paths}")).toBe("18 different names at this level, each with more than 256 different paths under it — too varied to spell out");
   // Without a level of names before it, only the paths are counted.
   expect(plainWords("{>256 paths}")).toBe("More than 256 different paths at this level — too varied to spell out");
   expect(plainWords("results-{hex}/{name · 2 values}/quant.sf")).toBeUndefined();
 });
 
-it("shows rows of one group as one layout with its endings, and a layout of one file as that file", () => {
+it("shows rows of one group as one pattern with its endings, and a pattern of one file as that file", () => {
   const sample = () => field(1, "var", { distinct: 30 });
-  const groups = layoutGroups([
+  const groups = patternGroups([
     row("bam/{1}.bam", 1, 30, 9000, [sample()]),
     row("bam/{1}.bam.bai", 1, 30, 90, [sample()]),
     row("notes/{1}.txt", 2, 1, 5, [field(1, "var", { distinct: 1, top_values: top(["a note of some length that is not short", 1]) })], ["notes/README.txt"]),
@@ -122,7 +122,7 @@ it("writes sizes and shares as the command does", () => {
   expect([share(38501, 63657), share(1, 1000), share(999, 1000), share(1000, 1000), share(0, 10), share(1, 0)]).toEqual(["60%", "<1%", ">99%", "100%", "0%", "n/a"]);
 });
 
-it("shows the layouts where those of 1% or more hold half the files and a quarter of the bytes", () => {
+it("shows the patterns where those of 1% or more hold half the files and a quarter of the bytes", () => {
   const counter = () => field(1, "counter", { min: "001", max: "400", distinct_more_than: 256, range_status: "complete" });
   const answer = report([
     row("logs/{1}.log", 1, 400, 4000, [counter()]),
@@ -137,26 +137,26 @@ it("shows the layouts where those of 1% or more hold half the files and a quarte
   });
   const view = summaryView(answer, false);
 
-  expect(view.view).toBe("layouts");
-  if (view.view !== "layouts") return;
+  expect(view.view).toBe("patterns");
+  if (view.view !== "patterns") return;
   expect(view.shown.map((group) => group.title)).toEqual(["logs/{001..400}.log"]);
   expect(view.smaller.map((group) => group.title)).toEqual(["meta/{001..400}.json"]);
   expect(view.smallerAmount).toEqual({ files: 3, bytes: 3 });
   expect([view.count, view.covered.files, view.sampled, view.outside.files, view.outsideUnnamed]).toEqual([2, 403, 499, 97, 2]);
-  // Fewer layouts than an answer may hold, so none are past its limit; a folder of one file is no branch to open.
+  // Fewer patterns than an answer may hold, so none are past its limit; a folder of one file is no branch to open.
   expect(view.morePast).toBeUndefined();
   expect(view.branches).toEqual([{ name: "raw", bytes: 3900 }]);
   expect(view.example).toBe("logs/{1}.log");
 });
 
-it("leaves the folders to the list where the layouts do not sum the path up, and says the files directly in it and the largest", () => {
+it("leaves the folders to the list where the patterns do not sum the path up, and says the files directly in it and the largest", () => {
   const answer = report([row("x/{1}.txt", 1, 3, 3, [field(1, "var", { distinct: 3 })])], {
     abstained: true, subtree: measure(130, 1000), covered: measure(0, 0), outside: measure(130, 1000),
     immediate_folders: [
-      { name: "tiny", subtree: measure(1, 0), layout_confirmed: false },
-      { name: "align", subtree: measure(83, 990), layout_confirmed: true },
-      { name: "quant", subtree: measure(35, 0), layout_confirmed: null },
-      { name: "pipeline_info", subtree: measure(6, 10), layout_confirmed: false },
+      { name: "tiny", subtree: measure(1, 0), pattern_confirmed: false },
+      { name: "align", subtree: measure(83, 990), pattern_confirmed: true },
+      { name: "quant", subtree: measure(35, 0), pattern_confirmed: null },
+      { name: "pipeline_info", subtree: measure(6, 10), pattern_confirmed: false },
     ],
     largest_files: [{ path: "align/a.bam", size_bytes: 600, allocated_bytes: null }, { path: "align/b.bam", size_bytes: 300, allocated_bytes: null }, { path: "align/c.bam", size_bytes: 90, allocated_bytes: null }],
   });
@@ -180,7 +180,7 @@ it("says a path with no file is empty, and one whose files are all directly in i
 
 it("reads a Filesystem's figures as space on disk", () => {
   const onDisk = (files: number, allocated: number) => ({ ...measure(files, 1), allocated_bytes: allocated });
-  const view = summaryView(report([], { abstained: true, subtree: onDisk(4, 16384), outside: onDisk(4, 16384), covered: onDisk(0, 0), direct: onDisk(1, 4096), immediate_folders: [{ name: "a", subtree: onDisk(3, 12288), layout_confirmed: null }] }), true);
+  const view = summaryView(report([], { abstained: true, subtree: onDisk(4, 16384), outside: onDisk(4, 16384), covered: onDisk(0, 0), direct: onDisk(1, 4096), immediate_folders: [{ name: "a", subtree: onDisk(3, 12288), pattern_confirmed: null }] }), true);
 
   expect(view.total).toEqual({ files: 4, bytes: 16384 });
   expect(view.view === "folders" && view.direct).toEqual({ files: 1, bytes: 4096 });
@@ -193,28 +193,28 @@ it("reads a Filesystem's figures as space on disk", () => {
 function linesOf(view: ReturnType<typeof summaryView>): string[] {
   const size = view.onDisk ? "ON DISK" : "SIZE";
   if (view.view === "empty") return ["No files here."];
-  const dominant = view.view === "layouts" && view.dominant ? [`One file is ${share(view.dominant.bytes, view.total.bytes)} of the bytes: ${view.dominant.path} (${sizeText(view.dominant.bytes)})`] : [];
+  const dominant = view.view === "patterns" && view.dominant ? [`One file is ${share(view.dominant.bytes, view.total.bytes)} of the bytes: ${view.dominant.path} (${sizeText(view.dominant.bytes)})`] : [];
   if (view.view === "folders") {
     return [
-      view.found === 0 ? "No layout repeats here." : `No layout sums this up: ${view.found} found · ${share(view.covered.files, view.total.files)} of the files · ${share(view.covered.bytes, view.total.bytes)} of the bytes`,
+      view.found === 0 ? "No pattern repeats here." : `No pattern sums this up: ${view.found} found · ${share(view.covered.files, view.total.files)} of the files · ${share(view.covered.bytes, view.total.bytes)} of the bytes`,
       view.allDirect ? `All ${filesText(view.direct!.files)} are directly in this folder, in no folder under it.` : `${filesText(view.direct!.files)} directly in this folder · ${sizeText(view.direct!.bytes)}`,
       `Largest files: ${view.largest.map((file) => `${file.path} (${sizeText(file.bytes)})`).join(", ")}`,
     ];
   }
   return [
-    `${view.count} layouts hold ${filesText(view.covered.files)} (${share(view.covered.files, view.total.files)}) · ${sizeText(view.covered.bytes)} (${share(view.covered.bytes, view.total.bytes)}) · from ${view.sampled} sampled names`,
-    `FILES ${size} LAYOUT`,
+    `${view.count} patterns hold ${filesText(view.covered.files)} (${share(view.covered.files, view.total.files)}) · ${sizeText(view.covered.bytes)} (${share(view.covered.bytes, view.total.bytes)}) · from ${view.sampled} sampled names`,
+    `FILES ${size} PATTERN`,
     ...view.shown.flatMap((group) => [
       `${group.amount.files} ${sizeText(group.amount.bytes)} ${group.title}`,
       ...(group.members.length > 0 ? [group.members.map((member) => `${member.suffix} ${filesText(member.amount.files)} · ${sizeText(member.amount.bytes)}`).join(" | ")] : []),
     ]),
-    `Outside all ${view.count} layouts: ${filesText(view.outside.files)} · ${sizeText(view.outside.bytes)}${view.branches.length > 0 ? ` · largest share in ${view.branches.map((branch) => `${branch.name}/ (${sizeText(branch.bytes)})`).join(", ")}` : ""}`,
+    `Outside all ${view.count} patterns: ${filesText(view.outside.files)} · ${sizeText(view.outside.bytes)}${view.branches.length > 0 ? ` · largest share in ${view.branches.map((branch) => `${branch.name}/ (${sizeText(branch.bytes)})`).join(", ")}` : ""}`,
     ...dominant,
     `e.g. ${view.example}`,
   ];
 }
 
-// Golden cases: each `testdata/summary-NAME.json` is a `getLayouts` answer of a small local
+// Golden cases: each `testdata/summary-NAME.json` is a `getPathPatterns` answer of a small local
 // Filesystem record and `summary-NAME.txt` what `varve summary` printed for the same path, both
 // taken from the built binary, the text from its second line on. To renew them, ask both again.
 const answers = import.meta.glob<Summary>("./testdata/summary-*.json", { eager: true, import: "default" });
@@ -227,7 +227,7 @@ it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes
   let folders = false;
   const kept = body.filter((line) => {
     folders = / FOLDER$/.test(line) || (folders && /^\d+ \S+ \S+ \S+\//.test(line));
-    return !folders && !/^(No layout sums this prefix up\.|Next: )/.test(line);
+    return !folders && !/^(No pattern sums this prefix up\.|Next: )/.test(line);
   });
 
   expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${sizeText(view.total.bytes)} on disk$`));

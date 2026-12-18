@@ -1,8 +1,8 @@
 type: object
 description: |
-  The repeating layouts of the names under one
+  The repeating patterns of the names under one
   folder of a Filesystem or one path of a Bucket, read from the
-  inventory in use or a temporary live inventory (`getLayouts`).
+  inventory in use or a temporary live inventory (`getPathPatterns`).
 
   The full rules are in spec/api/schemas/PathPatterns.md, beside this file.
 allOf:
@@ -43,7 +43,7 @@ example:
   caps: []
   abstained: false
   rows:
-    - template: runs/run-{1}/checkpoints/step-{2}.safetensors
+    - pattern: runs/run-{1}/checkpoints/step-{2}.safetensors
       group: 1
       matched:
         file_count: 300
@@ -104,7 +104,7 @@ example:
         - runs/run-001/checkpoints/step-01000.safetensors
         - runs/run-001/checkpoints/step-02000.safetensors
         - runs/run-001/checkpoints/step-03000.safetensors
-    - template: logs/part-{1}.log.gz
+    - pattern: logs/part-{1}.log.gz
       group: 2
       matched:
         file_count: 8
@@ -192,7 +192,7 @@ example:
         allocated_bytes: null
         unsized_files: 0
         unmeasured_entries: 0
-      layout_confirmed: null
+      pattern_confirmed: null
     - name: logs
       subtree:
         file_count: 8
@@ -200,7 +200,7 @@ example:
         allocated_bytes: null
         unsized_files: 0
         unmeasured_entries: 0
-      layout_confirmed: null
+      pattern_confirmed: null
   uncovered_branches: []
   largest_files:
     - path: runs/run-001/checkpoints/step-01000.safetensors

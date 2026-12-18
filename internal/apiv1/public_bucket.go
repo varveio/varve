@@ -12,9 +12,9 @@ type URIUsage struct {
 	S3Region  *string `json:"s3_region,omitempty"`
 }
 
-// URILayouts carries a live layout report identified by its provider URI.
-type URILayouts struct {
-	PathLayouts
+// URIPathPatterns carries a live path summary identified by its provider URI.
+type URIPathPatterns struct {
+	PathPatterns
 	URI       string  `json:"uri"`
 	StorageID *string `json:"storage_id,omitempty"`
 	S3Region  *string `json:"s3_region,omitempty"`

@@ -1,7 +1,7 @@
 get:
-  operationId: getPublicBucketLayouts
+  operationId: getPublicBucketPathPatterns
   tags: [contents]
-  summary: Read live layouts by public Bucket URI
+  summary: Read live patterns by public Bucket URI
   description: >-
     Read the prefix unsigned and save nothing. Apply recorded settings and
     live-listing restrictions when the URI matches one Bucket. Refuse an

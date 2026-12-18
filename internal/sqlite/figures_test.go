@@ -398,9 +398,9 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"UPDATE inventory_handles SET figures_manifest_sha256 = '" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
 		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 1, 'varve', X'007B7D', X'025B5D')",
-		"INSERT INTO path_layout_rules VALUES (1, 'nowhere/', 1, X'007B7D')",
-		"INSERT INTO path_layout_rules VALUES (1, 'a/', 0, X'007B7D')",
-		"INSERT INTO path_layout_rules VALUES (1, 'a/', 1, X'7275')",
+		"INSERT INTO path_pattern_rules VALUES (1, 'nowhere/', 1, X'007B7D')",
+		"INSERT INTO path_pattern_rules VALUES (1, 'a/', 0, X'007B7D')",
+		"INSERT INTO path_pattern_rules VALUES (1, 'a/', 1, X'7275')",
 	} {
 		if _, err := record.store.db.Exec(statement); err == nil {
 			t.Errorf("%s: accepted", strings.SplitN(statement, " WHERE", 2)[0])

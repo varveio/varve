@@ -69,7 +69,7 @@ func TestTemporaryInventoryCleanup(t *testing.T) {
 				}
 			})
 			go func() {
-				summary, _, err := source.temporaryLayouts(ctx, extid.StorageID{Type: extid.Filesystem}, root, rootDir, 0)
+				summary, _, err := source.temporaryPatterns(ctx, extid.StorageID{Type: extid.Filesystem}, root, rootDir, 0)
 				if tc.name == "entry limit" {
 					var failure *apierr.Error
 					if errors.As(err, &failure) && failure.Details()["file_count"] != int64(1) {

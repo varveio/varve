@@ -1,11 +1,11 @@
-# getLayouts: rules
+# getPathPatterns: rules
 
 A request summarizes one path: the files under a Filesystem folder or the keys under a Bucket path.
-The path need not be registered. Each of the few rows gives a template such as
+The path need not be registered. Each of the few rows gives a pattern such as
 `runs/run-{1}/checkpoints/step-{2}.safetensors` and the files and bytes that match it.
 The answer gives what the rows together cover and what lies outside them.
-The operation stores nothing in the record: no row, no template and no figure.
-The next request works its answer out again, but where `buildFigures` stored the path's layouts.
+The operation stores nothing in the record: no row, no pattern and no figure.
+The next request works its answer out again, but where `buildFigures` stored the path's patterns.
 
 ## What is read
 
@@ -13,12 +13,12 @@ With omitted `source` or `source=inventory`, read the inventory in use.
 The root or a registered path of a Bucket may have stored figures that
 are complete (*Stored figures* in getUsage.md), an automatic registration
 among them (*Automatic registrations* in wire-rules.md). Answer it from the
-layouts `buildFigures` stored beside those figures, where it stored some,
+patterns `buildFigures` stored beside those figures, where it stored some,
 and read no listing: no limit of the read applies. A counted answer is
 given whatever the files under the path. An estimate
-(`PathLayouts.estimate`; *Stored layouts* in buildFigures.md) is given
+(`PathPatterns.estimate`; *Stored patterns* in buildFigures.md) is given
 only for a path of more than 1,000,000 objects. A path of fewer whose
-stored layouts are an estimate is read as a path with none is, and
+stored patterns are an estimate is read as a path with none is, and
 its answer counted. Where that read is refused, the estimate is the
 answer: by a read-only server that reads no inventory kept in an object
 store (`Server`, *A read-only server*), or as a listing that cannot be
@@ -27,7 +27,7 @@ Any other path of a Bucket counted to hold more than 1,000,000 objects is not re
 With either inventory request and no inventory in use, return `INVENTORY_REQUIRED` with reason `no_inventory` without opening a folder or contacting a provider.
 
 With `source=live`, list the folder of a reachable Filesystem on the server's own machine with live listing enabled into a temporary inventory outside the record.
-For a live request, apply the Filesystem layout rules to that temporary inventory and remove it on every exit.
+For a live request, apply the rules for a Filesystem to that temporary inventory and remove it on every exit.
 For a Bucket with live listing enabled, list the requested prefix once and reuse its rows for both passes.
 A live answer has a null `inventory_id`.
 
@@ -72,7 +72,7 @@ Such a path is never answered with counts of 0, nor with the files of the prefix
 
 Count regular files at or under the Filesystem folder in the selected listing, including the temporary listing for a live request.
 A directory, a symbolic link or any other nonregular entry is no file and appears in no row and no `file_count`.
-The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`PathLayouts`, [Which size](schemas/PathPatterns.md)).
+The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`PathPatterns`, [Which size](schemas/PathPatterns.md)).
 
 For a file with several names (hard links), count it in `subtree` and in each folder as `getUsage` does: once in each that holds one of its names.
 In the rows and `outside`, count it once under the first of its names at or under the requested folder, comparing the bytes of the listing's keys.
@@ -81,7 +81,7 @@ It alone is sampled and matched, counted in a row or in `outside`, shown as an e
 Ignore any name outside the requested folder. A summary of a folder below it chooses again within that folder.
 Two folder summaries may therefore each count a file that has a name in both.
 
-The read remembers at most 1,000,000 distinct files with several names, the limit `getUsage` has: at the next one it is refused with `INVENTORY_NOT_USABLE` and the reason `multi_name_limit`, and answers no layouts.
+The read remembers at most 1,000,000 distinct files with several names, the limit `getUsage` has: at the next one it is refused with `INVENTORY_NOT_USABLE` and the reason `multi_name_limit`, and answers no patterns.
 
 | Entry in the Filesystem listing | What the read counts |
 |---|---|
@@ -96,7 +96,7 @@ The read remembers at most 1,000,000 distinct files with several names, the limi
 
 A file's size is its space on disk, which the listing records as it does for `getUsage`.
 Every figure gives `allocated_bytes` beside the lengths in `size_bytes`.
-Every step that compares, ranks or shares bytes uses space on disk and never length (`PathLayouts`, [Which size](schemas/PathPatterns.md)).
+Every step that compares, ranks or shares bytes uses space on disk and never length (`PathPatterns`, [Which size](schemas/PathPatterns.md)).
 A file with several names takes its space once, under the name that counts it.
 
 A listing of names alone records no length and does not identify which names are one file.
@@ -105,22 +105,22 @@ Its `details` has `storage_id` and `kind`, which is `filesystem`.
 
 ## How the rows are made
 
-1. **Learn layouts from file names.** Use every eligible name when there are at most 65,536.
+1. **Learn patterns from file names.** Use every eligible name when there are at most 65,536.
    Otherwise use a sample of 65,536. In that sample, reserve up to 32 places for the largest eligible files.
    Fill the remaining places evenly, drawing the same names whatever order the inventory is read in (`sampled_file_count`, and the cap `sample_limit`).
-2. **Count against fixed candidates.** Fix the layouts found in step 1 (`candidate_count`) as the candidates, or 50 of them when there are more.
+2. **Count against fixed candidates.** Fix the patterns found in step 1 (`candidate_count`) as the candidates, or 50 of them when there are more.
    Read every file under the path once more and count it against all of them.
-   Two candidates that would be written as one template are joined into one where their names allow it; where they do not, at most one of them goes on to the last step, the others are no row, and the answer says so (`caps`, `ambiguous_title`).
+   Two candidates that would be written as one pattern are joined into one where their names allow it; where they do not, at most one of them goes on to the last step, the others are no row, and the answer says so (`caps`, `ambiguous_title`).
 3. **Choose at most 15 groups for the rows.** Choose by each group's counted files and bytes, never by its share of the sample.
-   A group is one candidate, or up to four whose templates differ only in an ending of the name, as `.bam` and `.bam.bai` do.
-   A client may show these as one layout with its endings. An answer has at most 50 rows.
+   A group is one candidate, or up to four whose patterns differ only in an ending of the name, as `.bam` and `.bam.bai` do.
+   A client may show these as one pattern with its endings. An answer has at most 50 rows.
 
    The 15 are those counted to have the most, but for an exchange: where they would leave a folder directly under the path with no row at all, though it holds a twentieth or more of the bytes under the path, a group with files in that folder takes the place of one of the 15 that has fewer bytes, once for such a folder.
-   It does so only where the rows still hold enough files to be shown as the layout (`abstained`) and no other such folder loses its only rows by it.
+   It does so only where the rows still hold enough files to be shown as the path's patterns (`abstained`) and no other such folder loses its only rows by it.
 
 A candidate that is not chosen is no row, and its files are counted in `outside`.
 Which rows appear may depend on a sample. No count or size does.
-The operation computes every `Measure` over all the files the inventory lists under the path. None is an estimate, but in a stored estimate, which counts no row (`PathLayouts.estimate`).
+The operation computes every `Measure` over all the files the inventory lists under the path. None is an estimate, but in a stored estimate, which counts no row (`PathPatterns.estimate`).
 A file is counted in at most one row, and a file that matches none is counted in `outside`.
 In `file_count` and `size_bytes`, `covered` and `outside` add up to `subtree`.
 On a Filesystem, include `other_entries` in that sum for `allocated_bytes`.
@@ -129,7 +129,7 @@ The same inventory gives the same answer, whatever order it is read in.
 ## Repeated folders
 
 Sibling folders whose subtrees repeat one another, whatever their names, may be one candidate: a row of repeated folders.
-Its template ends in a field of type `relative_path` (`LayoutRow.template`).
+Its pattern ends in a field of type `relative_path` (`PathPatternRow.pattern`).
 Step 1 finds these candidates in the same names it learns the rows of file names from.
 
 The `relative_path` field starts at a component and holds the rest of the name, including the file's name and extension.
@@ -210,19 +210,19 @@ In the first case the request then fails in the same way. In the second case the
 So rows of repeated folders never make an answer `abstained` that the rows of file names alone would show.
 A completed answer uses two reads. The choice between the two answers uses the recount and abstention rules, subject to the request limits.
 
-Where the rows' repeats are weighed (`abstained`, the exchange in step 3, `layout_confirmed`), subtract one file for a row of file names. For a row of repeated folders, subtract the files of the member folder that holds the most.
-For `layout_confirmed`, a repeated-folder row whose members are directly under the requested path contributes zero repeats to each member.
+Where the rows' repeats are weighed (`abstained`, the exchange in step 3, `pattern_confirmed`), subtract one file for a row of file names. For a row of repeated folders, subtract the files of the member folder that holds the most.
+For `pattern_confirmed`, a repeated-folder row whose members are directly under the requested path contributes zero repeats to each member.
 
-## What a template describes
+## What a pattern describes
 
 A row says that the files counted in it have names of that form.
 It does not say that every combination of its field values exists.
-A template is no pattern for a shell or a filter: no operation takes one.
+An inferred pattern is no glob for a shell and no filter: no operation takes one.
 
 ## What a field says
 
-Each varying part of a template has a field. The operation counts its field details over every file of the row, independently of the sample.
-For that varying part, the field details (`LayoutField`) give
+Each varying part of a pattern has a field. The operation counts its field details over every file of the row, independently of the sample.
+For that varying part, the field details (`PathPatternField`) give
 
 - the kind of text the values are,
 - how many different values there are,
@@ -240,10 +240,10 @@ The smallest and the largest alone never say that the values between them were s
 The answer names a folder directly under the path when the bytes it holds outside the rows are a twentieth or more of the bytes under the path.
 It names at most five such folders, those with the most uncovered bytes.
 For each, the answer gives what it holds, how much the rows hold and how much they do not (`uncovered_branches`).
-The rows are no account of those uncovered bytes. Summarize the folder itself to see its layout.
+The rows are no account of those uncovered bytes. Summarize the folder itself to see its patterns.
 Where `abstained` is true, a client shows the folders themselves (`immediate_folders`), and one row at most is counted here.
 
-## No layout
+## No patterns
 
 Where the rows cover too little of the path in files or in bytes, the answer says so (`abstained`).
 A client then shows the folders directly under the path and the largest files in place of the rows (`immediate_folders`, `largest_files`).
@@ -257,10 +257,10 @@ Without one, it is the objects at or under the path that the inventory's key ind
 Where it is more than 1,000,000, the request is refused with `LAYOUTS_ROW_LIMIT` before any object is read: every one of those objects is an entry, more than a read takes.
 Its `details` has `path`, the path read, `entries_read` 0, `limit_rows` 1000000, `file_count`, the count, and `reason`:
 
-| `reason` | The path | What stores its layouts |
+| `reason` | The path | What stores its patterns |
 |---|---|---|
 | `not_registered` | A folder that is not registered | An inventory count (`buildFigures`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
-| `figures_not_counted` | The root, or a registered folder, whose stored layouts are not those of the inventory in use and the paths registered now | An inventory count |
+| `figures_not_counted` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory count |
 | `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `buildFigures` stores none |
 
 `not_registered` and `figures_not_counted` name the causes `USAGE_FILE_LIMIT` names so; `prefix_listing` is this operation's own.
@@ -271,7 +271,7 @@ Where the inventory in use moves to another version between them, the request is
 
 With `read_large=true` the path is read whatever its count, with no limit on entries, within the 30 seconds of [How long it reads](#how-long-it-reads).
 Where its first read of the objects would leave too little of that time to finish the summary, it stops before an object that remains, having read at least one.
-The answer then summarizes the objects read by then, with `read_stopped` (`PathLayouts`, [read_stopped](schemas/PathPatterns.md#read_stopped)).
+The answer then summarizes the objects read by then, with `read_stopped` (`PathPatterns`, [read_stopped](schemas/PathPatterns.md#read_stopped)).
 A stored answer, and a refusal by the record's own count, read no part of the listing.
 A read-only server counts a request among its reads of inventories from when it first reads the listing, its key index included (`Server`, [A read-only server](schemas/Server.md#a-read-only-server)).
 
@@ -282,7 +282,7 @@ On a read-only server, the 30 seconds start when the request has its turn among 
 Deciding which path a Bucket path given without its final slash names ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)) reads the inventory before the 30 seconds start, and checking after the read that it still names it reads it after the read. A read begun again, for a path decided again, has what is left of the 30 seconds.
 Without `max_duration_seconds`, a live listing has no fixed time limit.
 If a positive `max_duration_seconds` stops a live listing, return the counted figures with `coverage=truncated` and no `unread_entries_only`.
-If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no layouts.
+If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no patterns.
 
 | Detail on the inventory time-limit refusal | Value |
 |---|---|
@@ -295,7 +295,7 @@ A caller that gives up first is answered `CANCELED`, as for any operation.
 ## How much it reads
 
 The operation reads at most 1,000,000 distinct entries under the path, counted as `entries_read` is counted [above](#how-long-it-reads), but with `read_large=true` ([A large path](#a-large-path)).
-At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no layouts: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
+At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no patterns: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
 
 If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUTS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
 

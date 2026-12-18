@@ -73,7 +73,7 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 
 	for name, call := range map[string]func() (int, map[string]any){
 		"file patterns": func() (int, map[string]any) {
-			return fresh.call(t, http.MethodGet, "/api/v1/storage/fixture-gcs/layouts?path=", "")
+			return fresh.call(t, http.MethodGet, "/api/v1/storage/fixture-gcs/path-patterns?path=", "")
 		},
 	} {
 		status, answer := call()

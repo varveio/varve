@@ -24,9 +24,9 @@ import (
 // figures, as a count stores them, of Path and of every registered path
 // under it that had own figures, which the read counted as registered:
 // the objects of one under it with none go to the nearest of those above
-// it. Profile, Layouts and Rules, in RulesFormat, are Path's as a count
+// it. Profile, Patterns and Rules, in RulesFormat, are Path's as a count
 // stores them, sampled with the limit the paths registered then set,
-// Layouts and Rules nil where it stores none.
+// Patterns and Rules nil where it stores none.
 //
 // Where Holder is not nil, the read was of the keys at or under it, the
 // nearest registered path above Path that has own figures, and Own holds
@@ -52,7 +52,7 @@ type RegistrationFigures struct {
 	Coverage       InventoryCoverage
 	Own            map[string]usage.OwnFigures
 	Profile        usage.Profile
-	Layouts        []byte
+	Patterns       []byte
 	Rules          []byte
 	RulesFormat    int
 }
@@ -113,21 +113,21 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		return nil, nil
 	}
 	// A count samples each path's names with the limit its paths set
-	// (layoutRead.adopt): those registered now, the root among them, and
+	// (patternRead.adopt): those registered now, the root among them, and
 	// this one and earlier, none of them registered or repeated.
 	scopes := len(source.Paths) + len(earlier) + 1
 	if _, rooted := slices.BinarySearch(source.Paths, ""); !rooted {
 		scopes++
 	}
-	limit := layoutLimit(scopes)
-	read := newLayoutRead(limit, true, nil, math.MaxInt64)
+	limit := patternLimit(scopes)
+	read := newPatternRead(limit, true, nil, math.MaxInt64)
 	read.request(&request)
 	figures, err := s.readRegistration(ctx, id, source, path, path, earlier, request)
 	if err != nil || figures == nil {
 		return nil, err
 	}
 	read.adopt(*figures)
-	layouts, rules, err := read.pathLayouts(ctx, *figures, path)
+	layouts, rules, err := read.pathPatterns(ctx, *figures, path)
 	if err != nil {
 		// What a count would refuse leaves the path with no figures.
 		return nil, ctx.Err()
@@ -140,7 +140,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		Coverage:       source.Coverage,
 		Own:            map[string]usage.OwnFigures{},
 		Profile:        figures.Paths[path].Profile,
-		Layouts:        layouts,
+		Patterns:       layouts,
 		Rules:          rules,
 		RulesFormat:    pathsummary.RulesFormat,
 	}
@@ -220,10 +220,10 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 	return &figures, nil
 }
 
-// pathLayouts is what a count with no layout counts stores of the layouts
+// pathPatterns is what a count with no pattern counts stores of the patterns
 // of path from the read's samples of figures, adopted: its summary and its
 // rules, each nil where it stores none, as for a path that is no folder.
-func (read *layoutRead) pathLayouts(ctx context.Context, figures usage.Figures, path string) (layouts, rules []byte, err error) {
+func (read *patternRead) pathPatterns(ctx context.Context, figures usage.Figures, path string) (layouts, rules []byte, err error) {
 	if path != "" && !strings.HasSuffix(path, "/") {
 		return nil, nil, nil
 	}

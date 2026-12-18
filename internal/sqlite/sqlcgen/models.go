@@ -159,13 +159,6 @@ type PathAttribute struct {
 	ValueJson string `db:"value_json"`
 }
 
-type PathLayoutRule struct {
-	StoragePk   int64  `db:"storage_pk"`
-	Path        string `db:"path"`
-	RulesFormat int64  `db:"rules_format"`
-	Rules       []byte `db:"rules"`
-}
-
 type PathOwnClass struct {
 	StoragePk        int64  `db:"storage_pk"`
 	Path             string `db:"path"`
@@ -178,6 +171,13 @@ type PathOwnClass struct {
 	MinimumBytes     int64  `db:"minimum_bytes"`
 }
 
+type PathPatternRule struct {
+	StoragePk   int64  `db:"storage_pk"`
+	Path        string `db:"path"`
+	RulesFormat int64  `db:"rules_format"`
+	Rules       []byte `db:"rules"`
+}
+
 type PathProfile struct {
 	StoragePk      int64  `db:"storage_pk"`
 	Path           string `db:"path"`
@@ -186,7 +186,7 @@ type PathProfile struct {
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
-	Layouts        []byte `db:"layouts"`
+	Patterns       []byte `db:"patterns"`
 }
 
 type PathTag struct {

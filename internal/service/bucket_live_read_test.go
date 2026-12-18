@@ -58,8 +58,8 @@ func TestR2BucketIsReadLive(t *testing.T) {
 		t.Errorf("live usage of logs/ = %+v, %v; want 3 files of 15 bytes", usage.Subtree, err)
 	}
 
-	layouts, _, err := record.service.LivePathLayouts(ctx, id, "logs/", time.Minute, false)
+	layouts, _, err := record.service.LivePathPatterns(ctx, id, "logs/", time.Minute, false)
 	if err != nil || layouts.Total.Count != 3 || layouts.Total.Size != 15 {
-		t.Errorf("live layouts of logs/ = %+v, %v; want 3 files of 15 bytes", layouts.Total, err)
+		t.Errorf("live patterns of logs/ = %+v, %v; want 3 files of 15 bytes", layouts.Total, err)
 	}
 }

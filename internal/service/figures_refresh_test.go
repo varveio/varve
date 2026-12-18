@@ -70,7 +70,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.layouts, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.patterns, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
 		var profile, layouts []byte
@@ -92,7 +92,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "profile " + path, fmt.Sprintf("%t %x %x", current, sha256.Sum256(profile), sha256.Sum256(layouts))
 	})
-	read(`SELECT path, rules FROM path_layout_rules`, func(r *sql.Rows) (string, string) {
+	read(`SELECT path, rules FROM path_pattern_rules`, func(r *sql.Rows) (string, string) {
 		var path string
 		var rules []byte
 		if err := r.Scan(&path, &rules); err != nil {
@@ -119,9 +119,9 @@ func (record bucketRecord) count(t *testing.T) {
 
 // wantRefreshKept checks got, the figures a refresh of prefix kept,
 // against fresh, a count of the same version: complete; every path's own
-// figures and class rows; the profile, layouts and rules of each path at
+// figures and class rows; the profile, patterns and rules of each path at
 // or under prefix; none of the profile of a path above it, whose subtree
-// changed; and the profile and layouts of every other path. It reports
+// changed; and the profile and patterns of every other path. It reports
 // whether the refresh kept the figures complete: one that could not tell a
 // figure clears them, which a count then restores.
 func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]string) bool {

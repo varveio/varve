@@ -1,20 +1,20 @@
 parameters:
   - $ref: '../components/parameters.yaml#/StorageParam'
 get:
-  operationId: getLayouts
+  operationId: getPathPatterns
   tags: [contents]
-  summary: Summarize the repeating layouts of file or object names
+  summary: Summarize the repeating patterns of file or object names
   description: |
     Varve reads the inventory in use for
-    one folder or key prefix and reports recurring name templates, counts,
+    one folder or key prefix and reports recurring name patterns, counts,
     sizes and coverage. With source live it reads a local Filesystem through
     a temporary inventory that it removes before answering, or lists a Bucket prefix once.
 
     With a scoped import, choose a path at or below its prefix. Reading a
     remote inventory can incur charges for the account that hosts it.
 
-    Varve can return no templates if it finds too little repetition. It
-    returns an error without layouts if an inventory read reaches the 30-second limit or
+    Varve can return no patterns if it finds too little repetition. It
+    returns an error without patterns if an inventory read reaches the 30-second limit or
     exceeds one million distinct entries under the path. A path of a
     Bucket with no stored answer that the record or the inventory's
     key index counts more than one million objects under is refused

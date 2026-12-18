@@ -4,19 +4,19 @@ The report rules apply alike to the inventory in use and to a temporary listing 
 
 ## Count files and space on a Filesystem
 
-For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getLayouts`](../../api/getPathPatterns.md).
+For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getPathPatterns`](../../api/getPathPatterns.md).
 A file with several names is in one row or outside them, under its first name in the order of the listing's keys inside TARGET.
 
 The header and each folder count space on disk as `du` counts it for the same folder, including the blocks of its folders and other entries.
 The header's size is the one `du` prints for TARGET.
 Every size the Filesystem report prints, and every size it chooses or shares by, is space on disk as `du` prints it, headed ON DISK.
-See `getLayouts` and *Which size* in [`PathLayouts`](../../api/schemas/PathPatterns.md).
+See `getPathPatterns` and *Which size* in [`PathPatterns`](../../api/schemas/PathPatterns.md).
 
 Where the report rules name `size_bytes` of the answer, use `allocated_bytes`.
 Where they name `unsized_files`, use `unmeasured_entries`.
 No length is printed but in `tsv`, `size_bytes`, and JSON.
 The header has ` on disk` after its SIZE (`work:data  20 files · 1.6 MiB on disk`).
-In both layouts and folders, the size column has the heading `ON DISK` in place of `SIZE`, right-aligned in the same 10 columns.
+In both patterns and folders, the size column has the heading `ON DISK` in place of `SIZE`, right-aligned in the same 10 columns.
 
 ## Report a Filesystem refusal
 
@@ -40,7 +40,7 @@ Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, w
 Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
 See `importInventory`, [*Refresh a path or summarize its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarize-its-files).
 
-1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getLayouts`, [*The checks*](../../api/getPathPatterns.md), check 3).
+1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getPathPatterns`, [*The checks*](../../api/getPathPatterns.md), check 3).
 2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
 
 Outside the prefix, the failure is `INVENTORY_NOT_USABLE` with the reason `outside_prefix`, exit 1, with nothing on standard output.
@@ -52,7 +52,7 @@ Never report the files of the prefix as though they were all that TARGET holds.
 ## Report a read limit
 
 An inventory summary that runs out of the operation's 30 seconds is the failure `LAYOUTS_TIME_LIMIT`, exit 1, with nothing on standard output.
-See *How long it reads* in [`getLayouts`](../../api/getPathPatterns.md).
+See *How long it reads* in [`getPathPatterns`](../../api/getPathPatterns.md).
 Print the sentence and the two steps of [`errors`](../../../cli/errors/LAYOUTS_TIME_LIMIT.yaml).
 The entries it read are a lower bound of what TARGET holds and print with `at least`.
 For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
@@ -73,8 +73,8 @@ Ctrl-C during a live summary produces no rows and exits 130.
 ## Read a large path
 
 A path of a Bucket that holds more than 1,000,000 objects and has no
-stored layouts is refused before any is read, as `LAYOUTS_ROW_LIMIT`
-with a `reason` (`getLayouts`, *A large path*), exit 1, with nothing
+stored patterns is refused before any is read, as `LAYOUTS_ROW_LIMIT`
+with a `reason` (`getPathPatterns`, *A large path*), exit 1, with nothing
 on standard output. Print [its sentence](../errors-inventories.md#the-summary-entry-limit-sentence)
 and [the large path steps](../errors-inventories.md#the-large-path-steps).
 With `-o json` the error is printed as the operation answered it.
@@ -106,7 +106,7 @@ See [Lower bounds](../output-human.md#lower-bounds).
 | File count and known size of a group or folder | As cells (`≥60` and `≥114.8 MiB`). |
 | Files and size of each ending under a suffix group | As cells. |
 | Size in round brackets of a folder named on the line of what is outside | As a cell. |
-| Header, layout totals, smaller layouts or folders, totals on the line of what is outside, and files directly in the folder | As lines. |
+| Header, pattern totals, smaller patterns or folders, totals on the line of what is outside, and files directly in the folder | As lines. |
 | With `--all`, the line of each folder of `uncovered_branches` and the line of README and similar files | As lines. |
 
 For example, the header reads `archive:  at least 129 files · at least 402.9 MiB`.

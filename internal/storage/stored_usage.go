@@ -17,7 +17,7 @@ import (
 
 // ScanFileLimit is the most files at or under a path of a Bucket that a
 // summary reads one by one from the inventory in use: above it, its
-// layouts are answered from stored figures or refused; and a
+// patterns are answered from stored figures or refused; and a
 // registration reads the keys of the path registered above it in its
 // stead no further than this (Service.registrationFigures). A usage
 // report has its own limit, UsageReadLimit. The count of a path is the
@@ -107,7 +107,7 @@ const (
 	// UsageLimitPrefixListing is the figures of a path while an imported
 	// listing of one prefix is in use, of which no inventory count stores
 	// figures: only a smaller question, or another listing, answers.
-	UsageLimitPrefixListing = LayoutsLimitPrefixListing
+	UsageLimitPrefixListing = PatternsLimitPrefixListing
 )
 
 // StoredFigures is what the record holds to answer a usage report of one

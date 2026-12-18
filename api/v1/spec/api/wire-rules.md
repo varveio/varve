@@ -66,13 +66,13 @@ A path travels in the query string or in a body, never as part of the URL path.
 In a Bucket, `runs/42` is the object with that key and `runs/42/` is the key prefix, and both may exist.
 A client often names a key prefix without its final slash.
 
-**Reads decide which is meant.** `listEntries`, `getUsage`, `getLayouts` and `getPath`, given a path of a recorded Bucket other than the root without a final `/`:
+**Reads decide which is meant.** `listEntries`, `getUsage`, `getPathPatterns` and `getPath`, given a path of a recorded Bucket other than the root without a final `/`:
 
 1. Answer for that key when something is at it: a registration of exactly that path, or an object with exactly that key in the inventory in use.
 2. Otherwise answer for `PATH/` as if it had been given, when the inventory in use proves that it has no object with the key and `PATH/` is registered or a key in that inventory begins with it. With no inventory in use, nothing is known to be at the key, and a registered `PATH/` is answered for.
 3. Otherwise answer for the key as given: a refusal such as `PATH_NOT_REGISTERED`, or a usage of a key with no object.
 
-The answer names the path it answered for: `path` in `Path`, `PathUsage`, `EntryPage` and `PathLayouts`, and `details.path` in a refusal.
+The answer names the path it answered for: `path` in `Path`, `PathUsage`, `EntryPage` and `PathPatterns`, and `details.path` in a refusal.
 So a client always sees that `runs/42` was read as `runs/42/`, and a read is never answered for the key prefix where the object is known to exist.
 `exact: true` takes the path as given, and reads no inventory to decide it.
 
@@ -149,7 +149,7 @@ So, by default:
 
 An answer gives one trace of the automatic registrations it leaves out: how many it left out, in `omitted_automatic_count` of `queryPaths`, `queryPathsGet` and `listEntries`, so that a client can ask for them.
 
-Two answers serve an automatic registration's stored figures, which are what it is for: a usage report of the folder itself (`getUsage`) and its layouts (`getLayouts`) are answered from them, as for any registered path.
+Two answers serve an automatic registration's stored figures, which are what it is for: a usage report of the folder itself (`getUsage`) and its patterns (`getPathPatterns`) are answered from them, as for any registered path.
 A usage report still counts its registered paths, its unregistered and described objects and its tags by the manual registrations alone: an automatic registration's objects are those of the nearest manual registration above it.
 
 `removeStorage` removes every registration of the storage, automatic or not.

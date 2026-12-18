@@ -1,26 +1,26 @@
 type: object
 description: |
-  The stored layouts a build wrote, one set for the root and each
+  The stored patterns a build wrote, one set for the root and each
   registered folder; a registration of an object's key has none.
 
-  The full rules are in spec/api/buildFigures.md#stored-layouts, beside this file.
+  The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
 required: [whole_sample_count, rule_counted_count, estimated_count, missing_rules_count, sample_limit, layout_counts]
 properties:
   whole_sample_count:
     type: integer
     format: int64
     minimum: 0
-    description: The paths whose layouts were counted from a sample that held every file under the path.
+    description: The paths whose patterns were counted from a sample that held every file under the path.
   rule_counted_count:
     type: integer
     format: int64
     minimum: 0
-    description: The paths whose layouts were counted against rules, every file under the path read.
+    description: The paths whose patterns were counted against rules, every file under the path read.
   estimated_count:
     type: integer
     format: int64
     minimum: 0
-    description: The paths whose layouts were estimated from a sample.
+    description: The paths whose patterns were estimated from a sample.
   missing_rules_count:
     type: integer
     format: int64

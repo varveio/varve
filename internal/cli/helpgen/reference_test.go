@@ -169,7 +169,7 @@ func TestReferenceLinkTargets(t *testing.T) {
 func TestReferenceNamesTheFeaturesACommandReaches(t *testing.T) {
 	pages := contractPages(t)
 
-	if !strings.Contains(pages["cli/summary.md"], "\nNeeds a server that lists `layouts`.\n") {
+	if !strings.Contains(pages["cli/summary.md"], "\nNeeds a server that lists `path-patterns`.\n") {
 		t.Errorf("cli/summary.md does not say which feature it needs:\n%s", pages["cli/summary.md"])
 	}
 	if !hasRow(pages["cli/find.md"], "| `--group-by KEY` |", "Needs a server that lists `query.groups`. |") {

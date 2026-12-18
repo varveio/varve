@@ -651,7 +651,7 @@ it("shows and hides the Registered panel with one button, by the browser's store
   window.localStorage.setItem("varve.registered.open", "false");
   openAtlas("");
 
-  // The layout is collapsed from the page's first render: nothing moves once it has loaded.
+  // The pattern is collapsed from the page's first render: nothing moves once it has loaded.
   await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
   expect(document.querySelector(".location-grid")?.getAttribute("data-panel")).toBe("hidden");
   const toggle = await screen.findByRole("button", { name: "Not registered" });
@@ -760,7 +760,7 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await waitFor(() => expect(asked()).toContain("/usage"));
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts" || path === "/paths")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns" || path === "/paths")).toEqual([]);
   expect(router.state.location.href).toBe("/s/archive/atlas/report.html");
 });
 
@@ -773,7 +773,7 @@ it("opens a folder addressed without its closing slash as the folder the server 
   // The address is replaced: Back leaves the storage, and does not return to the slashless one.
   expect(history.length).toBe(2);
   // Nothing claimed figures, a registration or a listing for the slashless key meanwhile.
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns")).toEqual([]);
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
@@ -819,7 +819,7 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
   expect(within(gone).getByRole("heading", { level: 2 }).textContent).toBe("Nothing is recorded or listed at this path");
   expect(router.state.location.href).toBe("/s/archive/atl");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns")).toEqual([]);
 });
 
 it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Try anyway is pressed", async () => {
@@ -827,8 +827,8 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
   const large = new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, file_count: 2345678, reason: "not_registered" });
   const readLarge: string[] = [];
   const { asked } = openKey("atlas/", () => notSized, 0, { answers: {
-    "/api/v1/record": { ...record, server: { features: ["layouts"], read_only: false } },
-    [`/api/v1/storage/${archive.id}/layouts`]: (url: URL) => {
+    "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
+    [`/api/v1/storage/${archive.id}/path-patterns`]: (url: URL) => {
       readLarge.push(url.searchParams.get("read_large") ?? "");
       return large;
     },
@@ -837,7 +837,7 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
 
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
-  expect(asked().filter((path) => path === "/layouts")).toEqual(["/layouts"]);
+  expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);
   expect(readLarge).toEqual([""]);
 
   fireEvent.click(inside.getByRole("button", { name: "Try anyway" }));

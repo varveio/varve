@@ -1,6 +1,6 @@
 type: object
 description: One folder directly under the path of a summary.
-required: [name, subtree, layout_confirmed]
+required: [name, subtree, pattern_confirmed]
 properties:
   name:
     type: string
@@ -14,7 +14,7 @@ properties:
       Every file under the folder, as the summary's `subtree` is
       of the path, its own folder's space among it on a
       Filesystem.
-  layout_confirmed:
+  pattern_confirmed:
     type: boolean
     nullable: true
     description: >-
@@ -22,7 +22,7 @@ properties:
       when the summary's rows, counted inside this folder alone
       and less one file for each row, hold at least half of its
       files, the half rounded up, so that the folder has a
-      layout although the path as a whole has none to show;
+      pattern although the path as a whole has none to show;
       false when they do not, which says only that this answer
       confirmed none. A summary of the folder itself may find
       one.
@@ -34,4 +34,4 @@ example:
     allocated_bytes: null
     unsized_files: 0
     unmeasured_entries: 0
-  layout_confirmed: null
+  pattern_confirmed: null

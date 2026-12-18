@@ -67,5 +67,5 @@ example:
       - live.azure_blob
       - inventory.create
       - query.groups
-      - layouts
+      - path-patterns
     read_only: false

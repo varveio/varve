@@ -19,7 +19,7 @@ FiguresBuildArchive:
       kept_count: 0
       invalid_name_count: 0
       truncated: false
-    layouts:
+    patterns:
       whole_sample_count: 2
       rule_counted_count: 0
       estimated_count: 1

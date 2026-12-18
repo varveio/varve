@@ -26,7 +26,7 @@ for.
 
 The command line sends what was typed whatever the list says and shows the server's refusal.
 It may use the list only to word a note or a next step.
-The browser reads the list before offering live browsing, machine refresh or layouts.
+The browser reads the list before offering live browsing, machine refresh or path summaries.
 
 | Feature | The server | Without it, a client |
 |---|---|---|
@@ -36,12 +36,12 @@ The browser reads the list before offering live browsing, machine refresh or lay
 | `live.azure_blob` | reads an Azure container as it is now, in the same three ways, within what its lister reads of one (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | reads an Azure container from its inventory in use, and expects no first size |
 | `inventory.create` | lists a whole storage itself and keeps the listing: `createInventory`, `resumeInventory`, `refreshMachine`, and `refreshPath` of a root | can import an inventory with `importInventory`. The browser hides machine refresh. A client can still request `createInventory`, `resumeInventory` or `refreshPath` of a root. |
 | `query.groups` | adds up grouped totals: `group_by` of `queryPaths` | sends the requested grouped query. The command line shows any server refusal. |
-| `layouts` | answers `getLayouts`: the repeating layouts of the names under one folder of a Filesystem or one path of a Bucket | does not offer layouts |
+| `path-patterns` | answers `getPathPatterns`: the repeating path patterns under one folder of a Filesystem or one path of a Bucket | does not offer path summaries |
 
 A `live.` name ends in `filesystem` or in a Bucket's `protocol`.
 This release's server always lists `query.groups`, and `live.s3`, `live.gcs`, `live.azure_blob` and `inventory.create` unless it is read-only.
 It lists `live.filesystem` when it has a lister for the system's disks and is not read-only.
-It lists `layouts` when its inventory reader supports layouts.
+It lists `path-patterns` when its inventory reader supports path summaries.
 
 ## A read-only server
 
@@ -59,7 +59,7 @@ inventories the record already holds.
 **What it answers.** These operations, and no other:
 `getRecord`, `listStorage`, `getStorage`, `listPaths`,
 `getPath`, `queryPaths`, `queryPathsGet`, `listEntries`, `getUsage`,
-`getLayouts`, `listTagKeys`, `listTagValues`,
+`getPathPatterns`, `listTagKeys`, `listTagValues`,
 `listInventories`, `getInventory`, `listMachines` and
 `getMachine`. `queryPaths` is the one `POST` among them: it
 reads.
@@ -74,7 +74,7 @@ refused that is malformed may be refused with `INVALID_REQUEST`
 first. The operations refused are every
 operation that writes, and eight that only read: five that read
 outside the record, `listPublicBucketEntries`,
-`getPublicBucketUsage` and `getPublicBucketLayouts`, which read a
+`getPublicBucketUsage` and `getPublicBucketPathPatterns`, which read a
 Bucket the record does not hold, and `listMachineMounts` and
 `checkMachineFilesystemMarkers`, which read the server's machine;
 and three that show its machine, `listCloudAccounts` and
@@ -84,7 +84,7 @@ machine's folders by their absolute paths. A later release that
 adds an operation says which of the two it is.
 
 **No live read.** `listEntries`, `getUsage` and
-`getLayouts` with `source: live` answer `READ_ONLY`, with
+`getPathPatterns` with `source: live` answer `READ_ONLY`, with
 `reason` `live_read`. With
 no `source` they read the inventory in use, as they do on any
 server, and refuse with `INVENTORY_REQUIRED` a storage that has
@@ -99,8 +99,8 @@ storage reports its stored settings all the same, its
 since each read of it can bill the account that hosts it. A request
 that would read one answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
-inventory: `listEntries`; `getUsage` and `getLayouts` where the
-figures and layouts an inventory count stored do not answer them; a
+inventory: `listEntries`; `getUsage` and `getPathPatterns` where the
+figures and patterns an inventory count stored do not answer them; a
 query of paths (`queryPaths`, `queryPathsGet`) whose grouped figures
 read a Filesystem's inventory in use; and a read given a Bucket path
 without its final slash that the inventory would decide (*A Bucket
@@ -113,15 +113,15 @@ stored of it answers as on any server.
 `largest` view, which reads every folder under its path, and a
 `getRecord` status view with more than 16 `tag` conditions answer
 `INVALID_REQUEST` naming the parameter. It reads inventories for
-at most two requests at once: usage reports, layouts
+at most two requests at once: usage reports, path summaries
 from when they first read the listing of an inventory, its
 key index included (a stored answer, or a refusal of a Bucket path by
-the record's own count, reads none and waits for no turn: `getLayouts`,
+the record's own count, reads none and waits for no turn: `getPathPatterns`,
 *A large path*; a Filesystem path the record counts too many files
 under is refused once it has its turn, before its listing is opened),
 entries,
 the lookups that decide a Bucket path given without its final slash
-(`getPath`, `getLayouts`), and queries of paths whose grouped figures
+(`getPath`, `getPathPatterns`), and queries of paths whose grouped figures
 read a Filesystem's inventory in use. Another such request waits
 at most 15 seconds for its turn, among at most 16 that wait, and
 otherwise answers `UNAVAILABLE`. Once it has its turn, a request
@@ -133,8 +133,8 @@ the clients of all of them have gone. Each is given the answer when
 it is a success or a refusal that depends only on the request and
 the record (any 4xx but 408, 409, 429 and 499), and otherwise reads
 anew, once. One request reads at most about a million objects of a
-Bucket's inventory for layouts, but one with `read_large`, which reads
-the path whole within the time a layouts read has (`getLayouts`, *A
+Bucket's inventory for a path summary, but one with `read_large`, which reads
+the path whole within the time a path summary has (`getPathPatterns`, *A
 large path*), and entries in name order read their
 page. A level sorted otherwise and a usage report the stored figures
 cannot answer read at most 5,000,000 rows under their path, not the
@@ -157,8 +157,8 @@ another connection commits to the record. It keeps a complete
 success of at most 8 MiB, within 64 MiB for all its answers, the
 least recently used given up first, and none for a request with
 `max_duration_seconds` or `anonymous` or whose answer depends on
-the time it is asked or on how fast it read: layouts read that
-stopped early (`PathLayouts.read_stopped`), and a page of entries
+the time it is asked or on how fast it read: a path summary that
+stopped early (`PathPatterns.read_stopped`), and a page of entries
 whose time to size its key prefixes ended, are not kept. It answers
 from the record file and the inventory files it opened: replacing
 them under a running server is not supported; restart it.

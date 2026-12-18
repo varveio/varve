@@ -54,7 +54,7 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 // with prepared, read for path from the inventory and manifest they are
 // counted for, and the registered paths under what it read that have own
 // figures, each with the own figures prepared gives it, path gets
-// prepared's own figures, profile, layouts and rules, and the nearest
+// prepared's own figures, profile, patterns and rules, and the nearest
 // registered path above it that has own figures gives up those own
 // objects: it keeps what prepared read of it, where prepared read it
 // (storage.RegistrationFigures.Holder), and otherwise what is left
@@ -156,7 +156,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Layouts); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Patterns); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -383,7 +383,7 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 // keeps an own newest time it can tell (usage.ReplaceOwn); the other
 // registered paths of the range, which have none, are those counted
 // without. It then gives each path of the range its own figures, class
-// rows, profile, layouts and rules in the new version, the holder its own
+// rows, profile, patterns and rules in the new version, the holder its own
 // with the range's part replaced, deletes the
 // profiles of the registered paths above the range, whose subtrees
 // changed, carries every other profile to the new version, and stamps the
@@ -456,13 +456,13 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Layouts[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Patterns[path]); err != nil {
 			return false, err
 		}
-		if _, folder := figures.Layouts[path]; !folder {
+		if _, folder := figures.Patterns[path]; !folder {
 			continue
 		}
-		if err := queries.DeletePathLayoutRules(ctx, sqlcgen.DeletePathLayoutRulesParams{StoragePk: storagePK, Path: path}); err != nil {
+		if err := queries.DeletePathPatternRules(ctx, sqlcgen.DeletePathPatternRulesParams{StoragePk: storagePK, Path: path}); err != nil {
 			return false, classify(err)
 		}
 		if err := insertRules(ctx, queries, storagePK, path, figures.RulesFormat, figures.Rules[path]); err != nil {
@@ -510,14 +510,14 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 	return rest
 }
 
-// insertProfile encodes a path's profile with its layouts, nil for none,
+// insertProfile encodes a path's profile with its patterns, nil for none,
 // and stores them (insertEncodedProfile).
 func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile, layouts []byte) error {
-	encodedProfile, encodedLayouts, err := encodeProfile(profile, layouts)
+	encodedProfile, encodedPatterns, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedLayouts)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedPatterns)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them
