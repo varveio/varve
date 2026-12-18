@@ -25,19 +25,19 @@ func TestSummaryTruncated(t *testing.T) {
 	measure := func(count, size int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
 	}
-	row := apiv1.FilePatternSummaryRow{
+	row := apiv1.LayoutRow{
 		Template: "ts/{1}.json",
-		Fields:   []apiv1.FilePatternSummaryField{{Placeholder: 1, Type: "iso_timestamp", Min: new("2026-01-01T00:00:00Z"), Max: new("2026-01-03T00:00:00Z")}},
+		Fields:   []apiv1.LayoutField{{Placeholder: 1, Type: "iso_timestamp", Min: new("2026-01-01T00:00:00Z"), Max: new("2026-01-03T00:00:00Z")}},
 		Matched:  measure(60, 120390180),
 		Examples: []string{"ts/2026-01-01T00:00:00Z.json"},
 	}
-	file := apiv1.FilePatternSummaryFile{Path: new("dump"), SizeBytes: new(int64(300000000))}
-	report := apiv1.FilePatternSummary{
+	file := apiv1.LayoutFile{Path: new("dump"), SizeBytes: new(int64(300000000))}
+	report := apiv1.PathLayouts{
 		Descriptors: apiv1.Measure{FileCount: new(int64(0))},
 		Coverage:    apiv1.CoverageTruncated, Subtree: measure(129, 422500000), Direct: measure(69, 302109820), Caps: []string{"sample_limit"}, SampledFileCount: 100,
-		Rows: []apiv1.FilePatternSummaryRow{row}, Covered: row.Matched, Outside: measure(69, 302109820),
-		ImmediateFolders: []apiv1.FilePatternSummaryFolder{{Name: "ts", Subtree: row.Matched, LayoutConfirmed: new(true)}},
-		LargestFiles:     []apiv1.FilePatternSummaryFile{file}, OutsideExamples: []apiv1.FilePatternSummaryFile{file},
+		Rows: []apiv1.LayoutRow{row}, Covered: row.Matched, Outside: measure(69, 302109820),
+		ImmediateFolders: []apiv1.LayoutFolder{{Name: "ts", Subtree: row.Matched, LayoutConfirmed: new(true)}},
+		LargestFiles:     []apiv1.LayoutFile{file}, OutsideExamples: []apiv1.LayoutFile{file},
 	}
 	for _, tc := range []struct {
 		name      string
@@ -94,7 +94,7 @@ archive:nested/  129 files · 402.9 MiB
 			// only when the layouts are asked for.
 			cmd.Flags().Bool("layouts", !tc.abstained, "")
 			target := "archive:" + tc.path
-			if err := (&app{}).writeSummary(cmd, time.Time{}, target, target, &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+			if err := (&app{}).writeSummary(cmd, time.Time{}, target, target, &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 				t.Fatal(err)
 			}
 			if got, want := stdout.String(), tc.body; got != want {
@@ -109,19 +109,19 @@ archive:nested/  129 files · 402.9 MiB
 
 func TestSummaryCounterEndpoints(t *testing.T) {
 	measure := apiv1.Measure{FileCount: new(int64(2)), SizeBytes: new(int64(20))}
-	report := apiv1.FilePatternSummary{
+	report := apiv1.PathLayouts{
 		Descriptors: apiv1.Measure{FileCount: new(int64(0))},
 		Subtree:     measure, Direct: measure, Covered: measure, Outside: apiv1.Measure{FileCount: new(int64(0))}, SampledFileCount: 2,
-		Rows: []apiv1.FilePatternSummaryRow{{
+		Rows: []apiv1.LayoutRow{{
 			Template: "chrom{1}", Matched: measure,
-			Fields: []apiv1.FilePatternSummaryField{{Placeholder: 1, Type: "counter", Min: new("11"), Max: new("20")}},
+			Fields: []apiv1.LayoutField{{Placeholder: 1, Type: "counter", Min: new("11"), Max: new("20")}},
 		}},
 	}
 
 	var stdout bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 	got := stdout.String()
@@ -157,14 +157,14 @@ func TestSummaryFolderCommand(t *testing.T) {
 // it.
 func TestSummaryNextCommand(t *testing.T) {
 	body := []byte(`{"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0},"path":"a//","caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},"uncovered_branches":[{"name":"it's here","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":1,"size_bytes":10},"unexplained_bytes":90}]}`)
-	var report apiv1.FilePatternSummary
+	var report apiv1.PathLayouts
 	if err := json.Unmarshal(body, &report); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
-	response := &apiv1.GetFilePatternsResponse{JSON200: &report, Body: body}
+	response := &apiv1.GetLayoutsResponse{JSON200: &report, Body: body}
 	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:a//", "s3://bucket/a//", response, false); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestSummaryNextCommand(t *testing.T) {
 // commands of the report, as in a step.
 func TestSummaryNextCommandKeepsEndpoint(t *testing.T) {
 	body := []byte(`{"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0},"path":"","caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},"uncovered_branches":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100},"covered":{"file_count":1,"size_bytes":10},"unexplained_bytes":90}]}`)
-	var report apiv1.FilePatternSummary
+	var report apiv1.PathLayouts
 	if err := json.Unmarshal(body, &report); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestSummaryNextCommandKeepsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	response := &apiv1.GetFilePatternsResponse{JSON200: &report, Body: body}
+	response := &apiv1.GetLayoutsResponse{JSON200: &report, Body: body}
 	if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", response, false); err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +234,9 @@ func TestSummaryFolderCommandControlByte(t *testing.T) {
 func TestSummaryNoHeader(t *testing.T) {
 	const body = `{"outside":{"file_count":0},"descriptors":{"file_count":0},"subtree":{"file_count":2,"size_bytes":20},"direct":{"file_count":2,"size_bytes":20},"covered":{"file_count":2,"size_bytes":20},"rows":[{"template":"ts/{1}.json","matched":{"file_count":2,"size_bytes":20},"examples":["ts/01.json"]}]}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {ok(body)},
-		"POST /api/v1/paths/query":                                  {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/storage/archive":                         {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"inv_d6jf8q0fctc5g3p2m7k0"}`)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {ok(body)},
+		"POST /api/v1/paths/query":                            {ok(`{"items":[],"next_cursor":null,"total":0}`)},
 	})
 
 	const header = "template\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"
@@ -251,15 +251,15 @@ func TestSummaryNoHeader(t *testing.T) {
 	runAgainst(t, server, "summary", "archive:", "-o", "table", "--no-header").check(t, table)
 }
 
-// TestSummaryTimeLimit prints FILE_PATTERNS_TIME_LIMIT with its limit, the
+// TestSummaryTimeLimit prints LAYOUTS_TIME_LIMIT with its limit, the
 // entries read as a lower bound of what the prefix holds, and two ways on;
 // with -o json it is the error as the operation answered it.
 func TestSummaryTimeLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	limit := refusal(http.StatusUnprocessableEntity, "FILE_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {limit},
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {limit},
 	})
 
 	runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
@@ -276,19 +276,19 @@ func TestSummaryTimeLimit(t *testing.T) {
 	if err := json.Unmarshal([]byte(run.stderr), &answer); err != nil || run.exit != 1 || run.stdout != "" {
 		t.Fatalf("json run = %+v: %v", run, err)
 	}
-	if answer.Error.Code != "FILE_PATTERNS_TIME_LIMIT" || answer.Error.Message != "the server's own words" || answer.Error.Details["entries_read"] != float64(21000000) || answer.Error.Details["limit_seconds"] != float64(30) {
+	if answer.Error.Code != "LAYOUTS_TIME_LIMIT" || answer.Error.Message != "the server's own words" || answer.Error.Details["entries_read"] != float64(21000000) || answer.Error.Details["limit_seconds"] != float64(30) {
 		t.Fatalf("json error = %+v", answer.Error)
 	}
 }
 
-// TestSummaryRowLimit prints FILE_PATTERNS_ROW_LIMIT with its limit and the same
-// two ways on as FILE_PATTERNS_TIME_LIMIT.
+// TestSummaryRowLimit prints LAYOUTS_ROW_LIMIT with its limit and the same
+// two ways on as LAYOUTS_TIME_LIMIT.
 func TestSummaryRowLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	limit := refusal(http.StatusUnprocessableEntity, "FILE_PATTERNS_ROW_LIMIT", `{"entries_read": 1000001, "limit_rows": 1000000}`)
+	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_ROW_LIMIT", `{"entries_read": 1000001, "limit_rows": 1000000}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {limit},
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {limit},
 	})
 
 	runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
@@ -299,17 +299,17 @@ func TestSummaryRowLimit(t *testing.T) {
 	})
 }
 
-// TestSummaryTimeLimitMappedLocal prints the du step of FILE_PATTERNS_TIME_LIMIT
+// TestSummaryTimeLimitMappedLocal prints the du step of LAYOUTS_TIME_LIMIT
 // for a local path that VARVE_PATH_MAP maps to a Bucket with the path as it
 // was typed, and the folder step under the Bucket address it maps to.
 func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	local := filepath.Join(t.TempDir(), "lake")
 	t.Setenv("VARVE_PATH_MAP", local+"=archive:lake/")
-	limit := refusal(http.StatusUnprocessableEntity, "FILE_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {limit},
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {limit},
 	})
 
 	runAgainst(t, server, "summary", local).check(t, commandRun{
@@ -321,11 +321,11 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 }
 
 // TestSummaryTimeLimitStepsQuoteAlike prints the folder step of
-// FILE_PATTERNS_TIME_LIMIT as every other step is printed, for the shell of this
+// LAYOUTS_TIME_LIMIT as every other step is printed, for the shell of this
 // platform, here for a prefix with a control byte.
 func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodeFilePatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false)
+	text := summaryLimitText(apierr.CodeLayoutsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false)
 
 	want := commandLine(programName+" summary", "archive:la\x01ke/FOLDER/")
 	if got := text.steps[1].text; got != want {
@@ -340,16 +340,16 @@ func TestSummaryGroupsFromAnswer(t *testing.T) {
 	measure := func(count, size int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
 	}
-	rows := []apiv1.FilePatternSummaryRow{
+	rows := []apiv1.LayoutRow{
 		{Template: "reads/sample.bam", Group: 1, Matched: measure(6, 5400), Examples: []string{"reads/sample.bam"}},
 		{Template: "reads/sample.bam.bai", Group: 1, Matched: measure(6, 540), Examples: []string{"reads/sample.bam.bai"}},
 	}
-	report := apiv1.FilePatternSummary{Descriptors: apiv1.Measure{FileCount: new(int64(0))}, Subtree: measure(12, 5940), Direct: measure(12, 5940), Covered: measure(12, 5940), Outside: measure(0, 0), SampledFileCount: 12, Rows: rows}
+	report := apiv1.PathLayouts{Descriptors: apiv1.Measure{FileCount: new(int64(0))}, Subtree: measure(12, 5940), Direct: measure(12, 5940), Covered: measure(12, 5940), Outside: measure(0, 0), SampledFileCount: 12, Rows: rows}
 	print := func() string {
 		var stdout bytes.Buffer
 		cmd := &cobra.Command{}
 		cmd.SetOut(&stdout)
-		if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+		if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 			t.Fatal(err)
 		}
 		return stdout.String()
@@ -390,18 +390,18 @@ func TestSummaryAddsKnownSizes(t *testing.T) {
 	measure := func(count int64, size *int64, unsized int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: size, UnsizedFiles: unsized}
 	}
-	rows := []apiv1.FilePatternSummaryRow{
+	rows := []apiv1.LayoutRow{
 		{Template: "reads/sample.bam", Group: 1, Matched: measure(1, new(int64(5400)), 0), Examples: []string{"reads/sample.bam"}},
 		{Template: "reads/sample.bam.bai", Group: 1, Matched: measure(1, nil, 1), Examples: []string{"reads/sample.bam.bai"}},
 	}
-	largest := []apiv1.FilePatternSummaryFile{{Path: new("reads/sample.bam"), SizeBytes: new(int64(5400))}}
-	report := apiv1.FilePatternSummary{Descriptors: measure(0, new(int64(0)), 0), Subtree: measure(2, new(int64(5400)), 1), Direct: measure(2, new(int64(5400)), 1), Covered: measure(2, new(int64(5400)), 1),
+	largest := []apiv1.LayoutFile{{Path: new("reads/sample.bam"), SizeBytes: new(int64(5400))}}
+	report := apiv1.PathLayouts{Descriptors: measure(0, new(int64(0)), 0), Subtree: measure(2, new(int64(5400)), 1), Direct: measure(2, new(int64(5400)), 1), Covered: measure(2, new(int64(5400)), 1),
 		Outside: measure(0, new(int64(0)), 0), SampledFileCount: 2, Rows: rows, LargestFiles: largest}
 	var stdout, stderr bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -431,15 +431,15 @@ func TestSummaryFilesystemPrintsSpaceOnDisk(t *testing.T) {
 	measure := func(count, length, allocated, unmeasured int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: new(length), AllocatedBytes: new(allocated), UnmeasuredEntries: unmeasured}
 	}
-	rows := []apiv1.FilePatternSummaryRow{{Template: "run-{1}.bin", Group: 1, Matched: measure(3, 30, 12288, 0), Examples: []string{"run-01.bin"}}}
-	largest := []apiv1.FilePatternSummaryFile{{Path: new("run-03.bin"), SizeBytes: new(int64(10)), AllocatedBytes: new(int64(4096))}}
-	report := apiv1.FilePatternSummary{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Descriptors: measure(0, 0, 0, 0), Subtree: measure(4, 1<<30, 20480, 1), Direct: measure(4, 1<<30, 20480, 1), Covered: measure(3, 30, 12288, 0),
+	rows := []apiv1.LayoutRow{{Template: "run-{1}.bin", Group: 1, Matched: measure(3, 30, 12288, 0), Examples: []string{"run-01.bin"}}}
+	largest := []apiv1.LayoutFile{{Path: new("run-03.bin"), SizeBytes: new(int64(10)), AllocatedBytes: new(int64(4096))}}
+	report := apiv1.PathLayouts{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Descriptors: measure(0, 0, 0, 0), Subtree: measure(4, 1<<30, 20480, 1), Direct: measure(4, 1<<30, 20480, 1), Covered: measure(3, 30, 12288, 0),
 		Outside: measure(1, 1<<30, 0, 1), OtherEntries: new(measure(0, 0, 8192, 0)), SampledFileCount: 4, Rows: rows, LargestFiles: largest}
 	var stdout, stderr bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -495,15 +495,15 @@ func TestSummaryAllNamesUnknownSpaceOnDisk(t *testing.T) {
 	measure := func(count, length int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: new(length), UnmeasuredEntries: count}
 	}
-	rows := []apiv1.FilePatternSummaryRow{{Template: "run-{1}.bin", Group: 1, Matched: measure(3, 30), Examples: []string{"run-01.bin"}}}
-	report := apiv1.FilePatternSummary{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Descriptors: measure(0, 0), Subtree: measure(3, 30), Direct: measure(3, 30), Covered: measure(3, 30),
+	rows := []apiv1.LayoutRow{{Template: "run-{1}.bin", Group: 1, Matched: measure(3, 30), Examples: []string{"run-01.bin"}}}
+	report := apiv1.PathLayouts{StorageID: "fs_d6jc2s8fctc5g3p2m7g0", Descriptors: measure(0, 0), Subtree: measure(3, 30), Direct: measure(3, 30), Covered: measure(3, 30),
 		Outside: measure(0, 0), SampledFileCount: 3, Rows: rows}
 	var stdout, stderr bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.Flags().Bool("all", true, "")
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "work:", "work:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -515,8 +515,8 @@ func TestSummaryAllNamesUnknownSpaceOnDisk(t *testing.T) {
 func TestSummaryRejectsNullFileCount(t *testing.T) {
 	body := `{"subtree":{"file_count":null},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/file-patterns": {ok(body)},
+		"GET /api/v1/storage/archive":                         {ok(standInArchive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/layouts": {ok(body)},
 	})
 	runAgainst(t, server, "summary", "archive:").check(t, commandRun{
 		exit: 1, stderr: "error: summary response contains a null file count\n  this is a fault in varve; --verbose shows the request\n  report it with varve version output at https://github.com/varveio/varve/issues\n",
@@ -527,10 +527,10 @@ func TestSummaryNoInventoryOnAnotherMachine(t *testing.T) {
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
 	const filesystem = `{"id":"` + id + `","slug":"work","kind":"filesystem","live_listing":true,"settings":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","path":"/mnt/work"}}`
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/work":                     {ok(filesystem)},
-		"GET /api/v1/storage/" + id:                    {ok(filesystem)},
-		"GET /api/v1/record":                           {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
-		"GET /api/v1/storage/" + id + "/file-patterns": {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine":"other","storage_id":"` + id + `"},"request_id":null}}`}},
+		"GET /api/v1/storage/work":               {ok(filesystem)},
+		"GET /api/v1/storage/" + id:              {ok(filesystem)},
+		"GET /api/v1/record":                     {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
+		"GET /api/v1/storage/" + id + "/layouts": {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine":"other","storage_id":"` + id + `"},"request_id":null}}`}},
 	})
 	runAgainst(t, server, "summary", "work:").check(t, commandRun{exit: 1, stderr: "error: work is a disk of the machine other, not of the one this record is on\n  to read it live: run the command on other\n"})
 }
@@ -542,30 +542,30 @@ func TestSummaryRelativePathField(t *testing.T) {
 	measure := func(count, size int64) apiv1.Measure {
 		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
 	}
-	field := func(placeholder int, typ apiv1.FilePatternSummaryFieldType, top ...string) apiv1.FilePatternSummaryField {
-		f := apiv1.FilePatternSummaryField{Placeholder: placeholder, Type: typ, Distinct: new(len(top)), TopValues: []apiv1.FilePatternSummaryFieldValue{}}
+	field := func(placeholder int, typ apiv1.LayoutFieldType, top ...string) apiv1.LayoutField {
+		f := apiv1.LayoutField{Placeholder: placeholder, Type: typ, Distinct: new(len(top)), TopValues: []apiv1.LayoutFieldValue{}}
 		for _, v := range top {
-			f.TopValues = append(f.TopValues, apiv1.FilePatternSummaryFieldValue{Value: v, FileCount: 16})
+			f.TopValues = append(f.TopValues, apiv1.LayoutFieldValue{Value: v, FileCount: 16})
 		}
 		return f
 	}
-	paths := field(2, apiv1.FilePatternSummaryFieldTypeRelativePath)
+	paths := field(2, apiv1.LayoutFieldTypeRelativePath)
 	paths.Distinct, paths.DistinctMoreThan = nil, new(256)
-	day := field(1, apiv1.FilePatternSummaryFieldTypeVar, "2026-11-24", "2026-11-25")
+	day := field(1, apiv1.LayoutFieldTypeVar, "2026-11-24", "2026-11-25")
 	day.Name = new("day")
-	reports := field(2, apiv1.FilePatternSummaryFieldTypeRelativePath)
+	reports := field(2, apiv1.LayoutFieldTypeRelativePath)
 	reports.Distinct = new(16)
-	rows := []apiv1.FilePatternSummaryRow{
+	rows := []apiv1.LayoutRow{
 		{Template: "runs/{1}/qc/{2}", Group: 1, Matched: measure(258, 2580), Examples: []string{"runs/run-alpha/qc//run-alpha.aaaa.log"},
-			Fields: []apiv1.FilePatternSummaryField{field(1, apiv1.FilePatternSummaryFieldTypeVar, "run-alpha", "run-beta"), paths}},
+			Fields: []apiv1.LayoutField{field(1, apiv1.LayoutFieldTypeVar, "run-alpha", "run-beta"), paths}},
 		{Template: "days/day={1}/{2}", Group: 2, Matched: measure(32, 320), Examples: []string{"days/day=2026-11-24/aaaa_report.adww"},
-			Fields: []apiv1.FilePatternSummaryField{day, reports}},
+			Fields: []apiv1.LayoutField{day, reports}},
 	}
-	report := apiv1.FilePatternSummary{Descriptors: apiv1.Measure{FileCount: new(int64(0))}, Subtree: measure(290, 2900), Direct: measure(290, 2900), Covered: measure(290, 2900), Outside: measure(0, 0), SampledFileCount: 290, Rows: rows}
+	report := apiv1.PathLayouts{Descriptors: apiv1.Measure{FileCount: new(int64(0))}, Subtree: measure(290, 2900), Direct: measure(290, 2900), Covered: measure(290, 2900), Outside: measure(0, 0), SampledFileCount: 290, Rows: rows}
 	var stdout bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&stdout)
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetFilePatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", &apiv1.GetLayoutsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"  runs/{run-alpha,run-beta}/qc/{>256 paths}\n", "  days/day={2026-11-24,2026-11-25}/{16 paths}\n"} {

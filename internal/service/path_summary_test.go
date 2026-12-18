@@ -112,7 +112,7 @@ func TestBucketLayoutsKeepsARefusalAsItsTimeEnds(t *testing.T) {
 // TestBucketLayoutsStopsAtTheRowLimit summarizes a small prefix of a larger
 // listing with the row limit at the number of keys under it, which it reads
 // in full, and at one less, which stops at the key past the limit with
-// FILE_PATTERNS_ROW_LIMIT.
+// LAYOUTS_ROW_LIMIT.
 func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 	dataset := swathFixture(t, s3Fixture)
 	handle := fixtureHandle(t, dataset)
@@ -139,8 +139,8 @@ func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 	source.summaryRows = under - 1
 	_, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0)
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeFilePatternsRowLimit ||
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
 		refusal.Details()["entries_read"] != under || refusal.Details()["limit_rows"] != under-1 {
-		t.Fatalf("summary past the limit = %v, want FILE_PATTERNS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
+		t.Fatalf("summary past the limit = %v, want LAYOUTS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
 	}
 }

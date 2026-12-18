@@ -171,7 +171,7 @@ func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) comma
 		"GET /api/v1/storage/" + dataID:                    {ok(data)},
 		"GET /api/v1/storage/" + dataID + "/usage":         {ok(usage)},
 		"GET /api/v1/inventories/inv_d6jf8q0fctc5g3p2m7k0": {ok(`{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "result": {"coverage": "full", "file_count": 2, "listing_finished_at": "` + listed + `"}}`)},
-		"GET /api/v1/storage/" + dataID + "/file-patterns": {ok(summary)},
+		"GET /api/v1/storage/" + dataID + "/layouts":       {ok(summary)},
 		"GET /api/v1/storage/" + dataID + "/path":          {ok(`{"storage_id": "` + dataID + `", "path": "Users", "registered_at": "` + listed + `"}`)},
 		"POST /api/v1/paths/query":                         {ok(`{"items": [], "next_cursor": null, "total": 0}`)},
 	})

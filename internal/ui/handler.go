@@ -415,7 +415,7 @@ var v1Routes = []v1Route{
 		queryValue: usageQueryValueAdmitted,
 		emptyBody:  true,
 	},
-	{method: http.MethodGet, pattern: "/storage/{storage}/file-patterns", optional: []string{"path"}},
+	{method: http.MethodGet, pattern: "/storage/{storage}/layouts", optional: []string{"path"}},
 	{method: http.MethodGet, pattern: "/record"},
 	{method: http.MethodGet, pattern: "/machines", optional: []string{"limit", "cursor"}},
 	{method: http.MethodGet, pattern: "/machines/{machine}"},

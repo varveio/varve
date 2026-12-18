@@ -9,7 +9,7 @@ import { atlasUsage, measure, usageChild } from "../test/v1-usage";
 import { isBigOverview, pageQuery } from "../overview/analysis";
 import { filePatternsQuery, ownSplit, WhatsInside } from "./WhatsInside";
 
-type Summary = components["schemas"]["FilePatternSummary"];
+type Summary = components["schemas"]["PathLayouts"];
 
 afterEach(() => {
   cleanup();
@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const patternsURL = `/api/v1/storage/${archive.id}/file-patterns`;
+const patternsURL = `/api/v1/storage/${archive.id}/layouts`;
 const usageURL = `/api/v1/storage/${archive.id}/usage`;
 const pathsURL = `/api/v1/storage/${archive.id}/paths`;
 
@@ -55,13 +55,13 @@ function Card({ offered, path = "atlas/", selfRegistered }: { offered: boolean; 
   return <WhatsInside kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
-function renderInside(answers: Record<string, unknown>, { features = ["file-patterns"], path, selfRegistered = false }: { features?: string[]; path?: string; selfRegistered?: boolean } = {}) {
+function renderInside(answers: Record<string, unknown>, { features = ["layouts"], path, selfRegistered = false }: { features?: string[]; path?: string; selfRegistered?: boolean } = {}) {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   const api = fakeAPI({ [usageURL]: atlasUsage, [pathsURL]: registeredBelow, ...answers });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(machineKeys.record, { ...record, server: { features } });
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}>
-    <Card offered={features.includes("file-patterns")} path={path} selfRegistered={selfRegistered} />
+    <Card offered={features.includes("layouts")} path={path} selfRegistered={selfRegistered} />
   </QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
@@ -193,7 +193,7 @@ it("shows no layouts of a path with more files than a summary reads, and leaves 
 });
 
 it("says so where reading the path took too long, and leaves the folders to the list", async () => {
-  renderInside({ [patternsURL]: new Failure(422, "FILE_PATTERNS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 400000 }) });
+  renderInside({ [patternsURL]: new Failure(422, "LAYOUTS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 400000 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText(/^Reading this folder took longer/)).textContent).toBe("Reading this folder took longer than 30 seconds, so no layouts are shown. Its folders are listed below.");
@@ -255,7 +255,7 @@ it("shows a summary that answered though the usage read failed, and waits for on
 });
 
 it("says a summary read too many entries in the limit's own figure, and offers Try again for a failure", async () => {
-  renderInside({ [patternsURL]: new Failure(422, "FILE_PATTERNS_ROW_LIMIT", "too many entries", { limit_rows: 1000000, entries_read: 1000000 }) });
+  renderInside({ [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many entries", { limit_rows: 1000000, entries_read: 1000000 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
   // The folder counts 322 files: the limit is on entries read, and the sentence claims nothing of the files.
   expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no layouts are looked for. Open a folder to see its layouts. Its folders are listed below.");

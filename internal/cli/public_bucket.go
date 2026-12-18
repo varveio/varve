@@ -56,10 +56,10 @@ func (s *session) publicUsage(ctx context.Context, at resolved, p apiv1.GetUsage
 	return &apiv1.GetUsageResponse{JSON200: &body.PathUsage, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
 }
 
-func (s *session) readLayouts(ctx context.Context, at resolved, p apiv1.GetFilePatternsParams) (*apiv1.GetFilePatternsResponse, error) {
+func (s *session) readLayouts(ctx context.Context, at resolved, p apiv1.GetLayoutsParams) (*apiv1.GetLayoutsResponse, error) {
 	target := at.public
 	if target == nil {
-		return s.client.GetFilePatternsWithResponse(ctx, at.storage.ID, &p)
+		return s.client.GetLayoutsWithResponse(ctx, at.storage.ID, &p)
 	}
 	response, err := s.client.GetPublicBucketLayoutsWithResponse(ctx, &apiv1.GetPublicBucketLayoutsParams{URI: target.uri, S3Region: target.region, MaxDurationSeconds: p.MaxDurationSeconds})
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *session) readLayouts(ctx context.Context, at resolved, p apiv1.GetFileP
 		return nil, unexpected(response.Status())
 	}
 	target.region, target.recordedID = body.S3Region, body.StorageID
-	return &apiv1.GetFilePatternsResponse{JSON200: &body.FilePatternSummary, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
+	return &apiv1.GetLayoutsResponse{JSON200: &body.PathLayouts, Body: response.Body, HTTPResponse: response.HTTPResponse}, nil
 }
 
 func (s *session) readEntries(ctx context.Context, at resolved, p apiv1.ListEntriesParams) (*apiv1.ListEntriesResponse, error) {

@@ -1,4 +1,4 @@
-# FilePatternSummary: rules
+# PathLayouts: rules
 
 Every path, template and name in it is relative to `path`: the
 answer's `path` followed by one of them is a path inside the
@@ -11,8 +11,8 @@ inventory lists under the path, and `covered` and `outside`
 add up to `subtree`, `unsized_files` included; on a Filesystem
 `other_entries` with them adds up to it in `allocated_bytes`
 and `unmeasured_entries` too. A file with several names is
-counted as `getFilePatterns` says (*A folder of a
-Filesystem* in spec/api/getFilePatterns.md). Where the
+counted as `getLayouts` says (*A folder of a
+Filesystem* in spec/api/getLayouts.md). Where the
 inventory records no length for a file, each `Measure` that
 counts the file leaves it out of `size_bytes` and counts it in
 `unsized_files`, as every `Measure` does, and likewise for its
@@ -76,4 +76,4 @@ shows its layout.
 
 ## Related rules
 
-- [A folder of a Filesystem](../getFilePatterns.md#a-folder-of-a-filesystem)
+- [A folder of a Filesystem](../getLayouts.md#a-folder-of-a-filesystem)

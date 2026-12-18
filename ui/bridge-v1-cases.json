@@ -46,7 +46,7 @@
     "GET /api/v1/storage/archive/usage?sort=files",
     "GET /api/v1/storage/archive/usage?sort=cost",
     "GET /api/v1/storage/archive/usage?sort=name",
-    "GET /api/v1/storage/archive/file-patterns?path=atlas%2F2026%2F",
+    "GET /api/v1/storage/archive/layouts?path=atlas%2F2026%2F",
     "GET /api/v1/record",
     "GET /api/v1/machines?limit=1",
     "GET /api/v1/machines/devbox",
@@ -624,7 +624,7 @@
       "request": "GET /api/v1/storage/archive/usage?path=atlas&path=orion",
       "require_route": true
     },
-    "GET /api/v1/storage/work/file-patterns?rank=size",
+    "GET /api/v1/storage/work/layouts?rank=size",
     {
       "request": "POST /api/v1/paths/query",
       "content_type": "application/jſon",

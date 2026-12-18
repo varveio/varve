@@ -1,11 +1,11 @@
   - name: summary
     group: paths
-    requires_capabilities: [file-patterns]
+    requires_capabilities: [layouts]
     summary: Summarize repeating file name layouts under a folder or Bucket prefix
     usage: varve summary TARGET
-    operation: getFilePatterns
+    operation: getLayouts
     operation_when:
-      - 'for recorded storage: `getFilePatterns`'
+      - 'for recorded storage: `getLayouts`'
       - 'for an unrecorded Bucket URI with --anonymous: `getPublicBucketLayouts`'
     formats: [table, tsv, json]
     description: |

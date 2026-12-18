@@ -157,7 +157,7 @@ func (record bucketRecord) reads(t *testing.T, paths, keys []string) map[string]
 		escaped := url.QueryEscape(path)
 		reads["ls "+path] = record.entries(t, escaped)
 		get("usage report "+path, "/api/v1/storage/lake/usage?depth=3&path="+escaped)
-		get("du "+path, "/api/v1/storage/lake/file-patterns?path="+escaped)
+		get("du "+path, "/api/v1/storage/lake/layouts?path="+escaped)
 	}
 	for _, key := range keys {
 		target := "/api/v1/storage/lake/path/refresh?path=" + url.QueryEscape(key)

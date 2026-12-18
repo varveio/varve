@@ -675,7 +675,7 @@ func TestReadRefreshUsesNewInventoryFigures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(record.work, "data", "layout.txt"), []byte("layout"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var summary apiv1.FilePatternSummary
+	var summary apiv1.PathLayouts
 	output := run("summary", target, "--refresh", "-o", "json")
 	if err := json.Unmarshal([]byte(output), &summary); err != nil {
 		t.Fatal(err)

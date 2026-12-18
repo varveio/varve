@@ -22,7 +22,7 @@ import (
 
 const summaryCommand = "summary"
 
-// summaryWait bounds the call of summary a little past getFilePatterns's own
+// summaryWait bounds the call of summary a little past getLayouts's own
 // 30-second limit, so that the operation's refusal arrives before the call
 // is given up.
 const summaryWait = 35 * time.Second
@@ -70,7 +70,7 @@ func (a *app) newSummary() *cobra.Command {
 				return err
 			}
 			readCtx, done := s.liveReadContext(ctx, at, source != nil, summaryWait)
-			params := apiv1.GetFilePatternsParams{Path: &at.path, Source: source, MaxDurationSeconds: budget}
+			params := apiv1.GetLayoutsParams{Path: &at.path, Source: source, MaxDurationSeconds: budget}
 			if live.anonymous {
 				params.Anonymous = new(true)
 			}
@@ -90,7 +90,7 @@ func (a *app) newSummary() *cobra.Command {
 			}
 			if err != nil {
 				var failure *apierr.Error
-				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodeFilePatternsRowLimit {
+				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodeLayoutsRowLimit {
 					details := failureDetails(failure.Details())
 					bytes := details.count("allocated_bytes")
 					sentence := fmt.Sprintf("summary reached its %s-entry limit after counting %s files and %s on disk",
@@ -99,7 +99,7 @@ func (a *app) newSummary() *cobra.Command {
 						{"to take an inventory", commandLine(programName+" inventory create", at.label())},
 					}})
 				}
-				if errors.As(err, &failure) && (failure.Code() == apierr.CodeFilePatternsTimeLimit || failure.Code() == apierr.CodeFilePatternsRowLimit) {
+				if errors.As(err, &failure) && (failure.Code() == apierr.CodeLayoutsTimeLimit || failure.Code() == apierr.CodeLayoutsRowLimit) {
 					return explained(failure, summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem))
 				}
 				return s.liveReadRefusal(at, target.word, err)
@@ -137,13 +137,13 @@ func (a *app) newSummary() *cobra.Command {
 	return command
 }
 
-// summaryLimitText is FILE_PATTERNS_TIME_LIMIT or FILE_PATTERNS_ROW_LIMIT for people:
+// summaryLimitText is LAYOUTS_TIME_LIMIT or LAYOUTS_ROW_LIMIT for people:
 // the limit, what the prefix holds at least, and two ways on. address is
 // the target as it is printed, typed as it was typed, and word its Bucket
 // address, under which the folder step names FOLDER/.
 func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool) failureText {
 	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
-	if code == apierr.CodeFilePatternsRowLimit {
+	if code == apierr.CodeLayoutsRowLimit {
 		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_rows")), printableTarget(address))
 	}
 
@@ -157,7 +157,7 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}}
 }
 
-func writeSummaryTSV(w io.Writer, r *apiv1.FilePatternSummary, noHeader bool) error {
+func writeSummaryTSV(w io.Writer, r *apiv1.PathLayouts, noHeader bool) error {
 	if !noHeader {
 		if _, err := fmt.Fprintln(w, "template\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes"); err != nil {
 			return err
@@ -179,7 +179,7 @@ func writeSummaryTSV(w io.Writer, r *apiv1.FilePatternSummary, noHeader bool) er
 	return nil
 }
 
-func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target string, response *apiv1.GetFilePatternsResponse, live bool) error {
+func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target string, response *apiv1.GetLayoutsResponse, live bool) error {
 	r := response.JSON200
 	flags := command.Flags()
 	fields, _ := flags.GetBool("fields")
@@ -262,13 +262,13 @@ func summaryFolderCommand(target, prefix, child string, filesystem bool) string 
 }
 
 // summaryHasCounts validates the counts consumed by the table and TSV renderers.
-func summaryHasCounts(r *apiv1.FilePatternSummary) bool {
+func summaryHasCounts(r *apiv1.PathLayouts) bool {
 	return r.Subtree.FileCount != nil && r.Direct.FileCount != nil && r.Covered.FileCount != nil &&
 		r.Outside.FileCount != nil && r.Descriptors.FileCount != nil &&
-		!slices.ContainsFunc(r.Rows, func(row apiv1.FilePatternSummaryRow) bool { return row.Matched.FileCount == nil }) &&
-		!slices.ContainsFunc(r.DescriptorFiles, func(file apiv1.FilePatternSummaryDescriptor) bool { return file.Matched.FileCount == nil }) &&
-		!slices.ContainsFunc(r.ImmediateFolders, func(folder apiv1.FilePatternSummaryFolder) bool { return folder.Subtree.FileCount == nil }) &&
-		!slices.ContainsFunc(r.UncoveredBranches, func(branch apiv1.FilePatternSummaryBranch) bool { return branch.Subtree.FileCount == nil })
+		!slices.ContainsFunc(r.Rows, func(row apiv1.LayoutRow) bool { return row.Matched.FileCount == nil }) &&
+		!slices.ContainsFunc(r.DescriptorFiles, func(file apiv1.LayoutDescriptor) bool { return file.Matched.FileCount == nil }) &&
+		!slices.ContainsFunc(r.ImmediateFolders, func(folder apiv1.LayoutFolder) bool { return folder.Subtree.FileCount == nil }) &&
+		!slices.ContainsFunc(r.UncoveredBranches, func(branch apiv1.LayoutBranch) bool { return branch.Subtree.FileCount == nil })
 }
 
 // tableMeasure gives the renderer the size it prints: the space on disk
@@ -290,7 +290,7 @@ func tableMeasure(m apiv1.Measure, onDisk bool) pathsummary.Measure {
 	return answer
 }
 
-func tableExamples(files []apiv1.FilePatternSummaryFile, onDisk bool) []pathsummary.Example {
+func tableExamples(files []apiv1.LayoutFile, onDisk bool) []pathsummary.Example {
 	var result []pathsummary.Example
 	for _, f := range files {
 		e := pathsummary.Example{Size: -1}
@@ -311,7 +311,7 @@ func tableExamples(files []apiv1.FilePatternSummaryFile, onDisk bool) []pathsumm
 
 // tableSummary gives the renderer the answer as the engine would have made
 // it, with the sizes of a Filesystem's answer the space on disk.
-func tableSummary(r *apiv1.FilePatternSummary, onDisk bool) pathsummary.Summary {
+func tableSummary(r *apiv1.PathLayouts, onDisk bool) pathsummary.Summary {
 	s := pathsummary.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),
 		Direct:  tableMeasure(r.Direct, onDisk),
@@ -369,7 +369,7 @@ func tableSummary(r *apiv1.FilePatternSummary, onDisk bool) pathsummary.Summary 
 
 // tableField reads a field's profile back into the engine's evidence.
 // Exactly one of distinct and distinct_more_than is set when it has one.
-func tableField(f apiv1.FilePatternSummaryField) pathsummary.Evidence {
+func tableField(f apiv1.LayoutField) pathsummary.Evidence {
 	e := pathsummary.Evidence{
 		Position: f.Placeholder - 1,
 		Name:     f.Name,

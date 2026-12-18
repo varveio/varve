@@ -4,13 +4,13 @@ The report rules apply alike to the inventory in use and to a temporary listing 
 
 ## Count files and space on a Filesystem
 
-For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getFilePatterns`](../../api/getFilePatterns.md).
+For a Filesystem folder, only regular files are files. See *A folder of a Filesystem* in [`getLayouts`](../../api/getLayouts.md).
 A file with several names is in one row or outside them, under its first name in the order of the listing's keys inside TARGET.
 
 The header and each folder count space on disk as `du` counts it for the same folder, including the blocks of its folders and other entries.
 The header's size is the one `du` prints for TARGET.
 Every size the Filesystem report prints, and every size it chooses or shares by, is space on disk as `du` prints it, headed ON DISK.
-See `getFilePatterns` and *Which size* in [`FilePatternSummary`](../../api/schemas/FilePatternSummary.md).
+See `getLayouts` and *Which size* in [`PathLayouts`](../../api/schemas/PathLayouts.md).
 
 Where the report rules name `size_bytes` of the answer, use `allocated_bytes`.
 Where they name `unsized_files`, use `unmeasured_entries`.
@@ -40,7 +40,7 @@ Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, w
 Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
 See `importInventory`, [*Refresh a path or summarize its files*](../../api/importInventory-reads.md#refresh-a-path-or-summarize-its-files).
 
-1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getFilePatterns`, [*The checks*](../../api/getFilePatterns.md), check 3).
+1. For a Filesystem, a listing of names alone is refused before the prefix check, as `NOT_IMPLEMENTED` (`getLayouts`, [*The checks*](../../api/getLayouts.md), check 3).
 2. Summarize a TARGET at or under the imported prefix as from any inventory. Any other TARGET is outside the prefix, including one above it and the root.
 
 Outside the prefix, the failure is `INVENTORY_NOT_USABLE` with the reason `outside_prefix`, exit 1, with nothing on standard output.
@@ -51,16 +51,16 @@ Never report the files of the prefix as though they were all that TARGET holds.
 
 ## Report a read limit
 
-An inventory summary that runs out of the operation's 30 seconds is the failure `FILE_PATTERNS_TIME_LIMIT`, exit 1, with nothing on standard output.
-See *How long it reads* in [`getFilePatterns`](../../api/getFilePatterns.md).
-Print the sentence and the two steps of [`errors`](../../../cli/errors/FILE_PATTERNS_TIME_LIMIT.yaml).
+An inventory summary that runs out of the operation's 30 seconds is the failure `LAYOUTS_TIME_LIMIT`, exit 1, with nothing on standard output.
+See *How long it reads* in [`getLayouts`](../../api/getLayouts.md).
+Print the sentence and the two steps of [`errors`](../../../cli/errors/LAYOUTS_TIME_LIMIT.yaml).
 The entries it read are a lower bound of what TARGET holds and print with `at least`.
 For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
 With `-o json` the error is printed as the operation answered it.
 
-A summary exceeding the operation's entry limit fails with `FILE_PATTERNS_ROW_LIMIT`, exit 1, with nothing on standard output.
-See [How much it reads](../../api/getFilePatterns.md#how-much-it-reads).
-For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/FILE_PATTERNS_ROW_LIMIT.yaml).
+A summary exceeding the operation's entry limit fails with `LAYOUTS_ROW_LIMIT`, exit 1, with nothing on standard output.
+See [How much it reads](../../api/getLayouts.md#how-much-it-reads).
+For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/LAYOUTS_ROW_LIMIT.yaml).
 With `-o json` the error is printed as the operation answered it.
 
 For a live entry-limit refusal in text output, report the files and space on disk counted before the limit and give only the `varve inventory create SLUG` step.

@@ -540,11 +540,11 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /public-bucket/file-patterns:
+  /public-bucket/layouts:
     get:
       operationId: getPublicBucketLayouts
       tags: [contents]
-      summary: Read live file-patterns by public Bucket URI
+      summary: Read live layouts by public Bucket URI
       description: >-
         Read the prefix unsigned and save nothing. Apply recorded settings and
         live-listing restrictions when the URI matches one Bucket. Refuse an
@@ -680,11 +680,11 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
-  /storage/{storage}/file-patterns:
+  /storage/{storage}/layouts:
     parameters:
       - $ref: '#/components/parameters/StorageParam'
     get:
-      operationId: getFilePatterns
+      operationId: getLayouts
       tags: [contents]
       summary: Summarize recurring file or object name patterns
       description: |
@@ -697,10 +697,10 @@ paths:
         remote inventory can incur charges for the account that hosts it.
 
         Varve can return no templates if it finds too little repetition. It
-        returns an error without patterns if an inventory read reaches the 30-second limit or
+        returns an error without layouts if an inventory read reaches the 30-second limit or
         exceeds one million distinct entries under the path.
 
-        The full rules are in spec/api/getFilePatterns.md, beside this file.
+        The full rules are in spec/api/getLayouts.md, beside this file.
       parameters:
         - $ref: '#/components/parameters/OptionalPathParam'
         - $ref: '#/components/parameters/SourceParam'
@@ -712,7 +712,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FilePatternSummary'
+                $ref: '#/components/schemas/PathLayouts'
         default:
           $ref: '#/components/responses/Error'
 
@@ -1899,7 +1899,7 @@ components:
       in: query
       description: >-
         The longest a live listing may take, in seconds. With getUsage and
-        getFilePatterns, a listing stopped by the limit reports lower bounds.
+        getLayouts, a listing stopped by the limit reports lower bounds.
         With listEntries, entries are ordered over the whole level, so the
         listing reads to its end before it answers. If the limit stops it
         first, items is empty, total and next_cursor are null, and
@@ -2331,17 +2331,17 @@ components:
         | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
         | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
         | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-        | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+        | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
         | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
         | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
         | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
         | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-        | `FILE_PATTERNS_TIME_LIMIT` | 422 | The `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-        | `FILE_PATTERNS_ROW_LIMIT` | 422 | `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+        | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+        | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
         | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
         | `CANCELED` | 499 | The caller gave up | |
         | `INTERNAL` | 500 | A fault in the server | |
-        | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+        | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getLayouts`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
         | `UNAVAILABLE` | 503 | The server cannot answer now | |
       enum:
         - INVALID_REQUEST
@@ -2379,8 +2379,8 @@ components:
         - INVENTORY_CONFLICT
         - STORAGE_NOT_LISTABLE
         - INCOMPLETE_COVERAGE
-        - FILE_PATTERNS_TIME_LIMIT
-        - FILE_PATTERNS_ROW_LIMIT
+        - LAYOUTS_TIME_LIMIT
+        - LAYOUTS_ROW_LIMIT
         - LISTING_FAILED
         - CANCELED
         - INTERNAL
@@ -4693,7 +4693,7 @@ components:
       x-go-type: URILayouts
       description: An unsigned live result identified by its requested URI.
       allOf:
-        - $ref: '#/components/schemas/FilePatternSummaryFields'
+        - $ref: '#/components/schemas/LayoutFields'
       required: [uri]
       properties:
         uri:
@@ -6281,7 +6281,7 @@ components:
         reason:
           type: string
           enum: [no_inventory, names_only, same_place]
-    FilePatternSummaryFields:
+    LayoutFields:
       type: object
       description: Fields shared by recorded and public Bucket reads.
       required:
@@ -6328,8 +6328,8 @@ components:
             The coverage of the inventory read, as `PathUsage.coverage`
             is; and for a folder of a Filesystem `truncated` also where
             the inventory records `full` and the summary left out a file
-            or a folder the listing could not give (`getFilePatterns`, *A
-            folder of a Filesystem* in spec/api/getFilePatterns.md).
+            or a folder the listing could not give (`getLayouts`, *A
+            folder of a Filesystem* in spec/api/getLayouts.md).
         unread_entries_only:
           allOf:
             - $ref: '#/components/schemas/UnreadEntriesOnly'
@@ -6386,7 +6386,7 @@ components:
           description: >-
             How many different layouts were found in the names the
             rows were learned from, before any was left out
-            (`getFilePatterns`). At most 50 of them go on to be counted
+            (`getLayouts`). At most 50 of them go on to be counted
             over every file, so the number may be above 50, and `caps`
             then has `model_limit`. It says how the rows were found
             and nothing of the figures.
@@ -6397,7 +6397,7 @@ components:
             Each limit that shaped this answer, in the order of their
             names; empty when none did.
 
-            The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
+            The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
           items:
             type: string
           example: []
@@ -6418,7 +6418,7 @@ components:
           maxItems: 50
           description: >-
             The layouts: the candidates of at most 15 groups, of the
-            up to 50 that were counted (`getFilePatterns`). They are in
+            up to 50 that were counted (`getLayouts`). They are in
             the order in which a client shows them, and a client keeps
             it: as a rule a row that was counted to have more comes
             before one that has less, and the rows of one group need
@@ -6426,7 +6426,7 @@ components:
             `abstained` is true. A layout that was found and is no row
             adds its files to `outside`.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryRow'
+            $ref: '#/components/schemas/LayoutRow'
         covered:
           allOf:
             - $ref: '#/components/schemas/Measure'
@@ -6466,7 +6466,7 @@ components:
             sorts first, less each that is already among the first
             four.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryFile'
+            $ref: '#/components/schemas/LayoutFile'
         descriptors:
           allOf:
             - $ref: '#/components/schemas/Measure'
@@ -6482,7 +6482,7 @@ components:
             order of the names. A client that shows one shows the
             first.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryDescriptor'
+            $ref: '#/components/schemas/LayoutDescriptor'
         immediate_folders:
           type: array
           maxItems: 32
@@ -6497,19 +6497,19 @@ components:
             (`caps`, `folder_limit`). They are given in every answer; a
             client shows them when `abstained` is true.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryFolder'
+            $ref: '#/components/schemas/LayoutFolder'
         uncovered_branches:
           type: array
           maxItems: 5
           description: |
             The folders directly under the path that the rows say
-            little of (`getFilePatterns`): the bytes of each that no
+            little of (`getLayouts`): the bytes of each that no
             row holds (`unexplained_bytes`) are a twentieth or more
             of `subtree.size_bytes`.
 
-            The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
+            The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryBranch'
+            $ref: '#/components/schemas/LayoutBranch'
         largest_files:
           type: array
           maxItems: 4
@@ -6519,17 +6519,17 @@ components:
             path sorts first. They are given in every answer; a client
             shows them when `abstained` is true.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryFile'
-    FilePatternSummary:
+            $ref: '#/components/schemas/LayoutFile'
+    PathLayouts:
       type: object
       description: |
         The repeating layouts of the names under one
         folder of a Filesystem or one path of a Bucket, read from the
-        inventory in use or a temporary live inventory (`getFilePatterns`).
+        inventory in use or a temporary live inventory (`getLayouts`).
 
-        The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
+        The full rules are in spec/api/schemas/PathLayouts.md, beside this file.
       allOf:
-        - $ref: '#/components/schemas/FilePatternSummaryFields'
+        - $ref: '#/components/schemas/LayoutFields'
       required: [storage_id]
       properties:
         storage_id:
@@ -6727,7 +6727,7 @@ components:
           - path: runs/run-001/checkpoints/step-04000.safetensors
             size_bytes: 27486000
             allocated_bytes: null
-    FilePatternSummaryRow:
+    LayoutRow:
       type: object
       description: >-
         One layout of a summary: a template, and the
@@ -6746,7 +6746,7 @@ components:
             In a repeated-folder row, the last placeholder is a `relative_path`
             field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with
             `css/jquery.js` for `{3}`). See *Repeated folders* in
-            spec/api/getFilePatterns.md.
+            spec/api/getLayouts.md.
             A name that itself has a `{` or a `}` takes no
             part in the rows, so a brace in a template is always a
             placeholder's.
@@ -6771,7 +6771,7 @@ components:
           maxItems: 16
           description: One item for each placeholder of the template, in the order of the placeholders.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryField'
+            $ref: '#/components/schemas/LayoutField'
         examples:
           type: array
           minItems: 1
@@ -6842,7 +6842,7 @@ components:
           - runs/run-001/checkpoints/step-01000.safetensors
           - runs/run-001/checkpoints/step-02000.safetensors
           - runs/run-001/checkpoints/step-03000.safetensors
-    FilePatternSummaryField:
+    LayoutField:
       type: object
       description: >-
         The profile of one varying part of a row's
@@ -6995,7 +6995,7 @@ components:
             `distinct` is null: a list that could not be counted to
             its end is not given in part.
           items:
-            $ref: '#/components/schemas/FilePatternSummaryFieldValue'
+            $ref: '#/components/schemas/LayoutFieldValue'
       example:
         placeholder: 1
         name: null
@@ -7020,7 +7020,7 @@ components:
             file_count: 10
           - value: '005'
             file_count: 10
-    FilePatternSummaryFieldValue:
+    LayoutFieldValue:
       type: object
       description: >-
         One value of a field of a summary, with the
@@ -7040,11 +7040,11 @@ components:
       example:
         value: '001'
         file_count: 10
-    FilePatternSummaryDescriptor:
+    LayoutDescriptor:
       type: object
       description: >-
         The descriptors of one name under the path of a
-        file pattern report (`FilePatternSummary.outside_examples`).
+        layouts report (`PathLayouts.outside_examples`).
       required: [name, nearest, matched]
       properties:
         name:
@@ -7059,7 +7059,7 @@ components:
             The path of the one nearest the path summarized, relative
             to it: the one with the fewest `/`, and of two such the
             one that sorts first. Null where that path cannot be given
-            here (`FilePatternSummaryFile.path`).
+            here (`LayoutFile.path`).
         matched:
           allOf:
             - $ref: '#/components/schemas/Measure'
@@ -7073,12 +7073,12 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
-    FilePatternSummaryFile:
+    LayoutFile:
       type: object
       description: >-
         One file of a summary, by its path and its two
         sizes (*Sizes* in spec/api/wire-rules.md); its size is that of
-        `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
+        `PathLayouts`, *Which size* in spec/api/schemas/PathLayouts.md.
       required: [path, size_bytes, allocated_bytes]
       properties:
         path:
@@ -7109,7 +7109,7 @@ components:
         path: README.md
         size_bytes: 1208
         allocated_bytes: null
-    FilePatternSummaryFolder:
+    LayoutFolder:
       type: object
       description: One folder directly under the path of a summary.
       required: [name, subtree, layout_confirmed]
@@ -7147,19 +7147,19 @@ components:
           unsized_files: 0
           unmeasured_entries: 0
         layout_confirmed: null
-    FilePatternSummaryBranch:
-      # FilePatternSummary rules: spec/api/schemas/FilePatternSummary.md
+    LayoutBranch:
+      # PathLayouts rules: spec/api/schemas/PathLayouts.md
       type: object
       description: >-
         One folder directly under the path of a summary
         that the summary's rows say little of
-        (`FilePatternSummary.uncovered_branches`).
+        (`PathLayouts.uncovered_branches`).
       required: [name, subtree, covered, unexplained_bytes]
       properties:
         name:
           type: string
           description: >-
-            Its name, without a `/`, as `FilePatternSummaryFolder.name` is:
+            Its name, without a `/`, as `LayoutFolder.name` is:
             the summary's `path`, the name and a `/` are its path
             inside the storage, which is the path to summarize to see
             its layout.
@@ -7167,9 +7167,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/Measure'
           description: >-
-            Every file under the folder, as `FilePatternSummaryFolder.subtree`
+            Every file under the folder, as `LayoutFolder.subtree`
             is. Its size, `size_bytes` on a Bucket and `allocated_bytes`
-            on a Filesystem (`FilePatternSummary`, *Which size*), is never null
+            on a Filesystem (`PathLayouts`, *Which size*), is never null
             here: a folder is given only where the sizes are known.
         covered:
           allOf:
@@ -7177,16 +7177,16 @@ components:
           description: >-
             The folder's files that are in the summary's `rows`, added
             up, or in the one row that is counted where the summary's
-            `abstained` is true (`FilePatternSummary.uncovered_branches`), as
+            `abstained` is true (`PathLayouts.uncovered_branches`), as
             `subtree` counts them: `size_bytes` is their length on
             every storage, and `allocated_bytes` their space on disk on
             a Filesystem and null on a Bucket. The share of the folder
             that the rows hold is its `size_bytes` of
             `subtree.size_bytes` on a Bucket, and its `allocated_bytes`
-            of `subtree.allocated_bytes` on a Filesystem (`FilePatternSummary`,
+            of `subtree.allocated_bytes` on a Filesystem (`PathLayouts`,
             *Which size*); it is given as the figures and not as a
             share, as the coverage of the path is
-            (`FilePatternSummary.covered`), so that nothing is rounded on the
+            (`PathLayouts.covered`), so that nothing is rounded on the
             wire.
         unexplained_bytes:
           type: integer
@@ -7198,7 +7198,7 @@ components:
             Filesystem `subtree.allocated_bytes` less
             `covered.allocated_bytes`, and is a
             twentieth or more of the bytes under the summary's path
-            (`FilePatternSummary.uncovered_branches`).
+            (`PathLayouts.uncovered_branches`).
       example:
         name: raw
         subtree:
@@ -8878,7 +8878,7 @@ components:
             - live.azure_blob
             - inventory.create
             - query.groups
-            - file-patterns
+            - layouts
           read_only: false
     Server:
       type: object
@@ -8900,7 +8900,7 @@ components:
             machine, and one `varve serve` or another.
 
             The full rules are in spec/api/schemas/Server.md#features, beside this file.
-          example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, file-patterns]
+          example: [live.filesystem, live.s3, live.gcs, live.azure_blob, inventory.create, query.groups, layouts]
         read_only:
           type: boolean
           description: |
@@ -12288,7 +12288,7 @@ components:
             - live.azure_blob
             - inventory.create
             - query.groups
-            - file-patterns
+            - layouts
           read_only: false
     MachineDevbox:
       summary: The machine `devbox`

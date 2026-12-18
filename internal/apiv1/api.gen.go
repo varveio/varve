@@ -255,8 +255,6 @@ const (
 	ErrorCodeCLOUDACCOUNTCONFLICT  ErrorCode = "CLOUD_ACCOUNT_CONFLICT"
 	ErrorCodeCLOUDACCOUNTINUSE     ErrorCode = "CLOUD_ACCOUNT_IN_USE"
 	ErrorCodeCLOUDACCOUNTNOTFOUND  ErrorCode = "CLOUD_ACCOUNT_NOT_FOUND"
-	ErrorCodeFILEPATTERNSROWLIMIT  ErrorCode = "FILE_PATTERNS_ROW_LIMIT"
-	ErrorCodeFILEPATTERNSTIMELIMIT ErrorCode = "FILE_PATTERNS_TIME_LIMIT"
 	ErrorCodeFORBIDDEN             ErrorCode = "FORBIDDEN"
 	ErrorCodeINCOMPLETECOVERAGE    ErrorCode = "INCOMPLETE_COVERAGE"
 	ErrorCodeINTERNAL              ErrorCode = "INTERNAL"
@@ -272,6 +270,8 @@ const (
 	ErrorCodeINVENTORYNOTRESUMABLE ErrorCode = "INVENTORY_NOT_RESUMABLE"
 	ErrorCodeINVENTORYNOTUSABLE    ErrorCode = "INVENTORY_NOT_USABLE"
 	ErrorCodeINVENTORYREQUIRED     ErrorCode = "INVENTORY_REQUIRED"
+	ErrorCodeLAYOUTSROWLIMIT       ErrorCode = "LAYOUTS_ROW_LIMIT"
+	ErrorCodeLAYOUTSTIMELIMIT      ErrorCode = "LAYOUTS_TIME_LIMIT"
 	ErrorCodeLISTINGFAILED         ErrorCode = "LISTING_FAILED"
 	ErrorCodeMACHINENOTFOUND       ErrorCode = "MACHINE_NOT_FOUND"
 	ErrorCodeMARKERCONFLICT        ErrorCode = "MARKER_CONFLICT"
@@ -306,10 +306,6 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeCLOUDACCOUNTNOTFOUND:
 		return true
-	case ErrorCodeFILEPATTERNSROWLIMIT:
-		return true
-	case ErrorCodeFILEPATTERNSTIMELIMIT:
-		return true
 	case ErrorCodeFORBIDDEN:
 		return true
 	case ErrorCodeINCOMPLETECOVERAGE:
@@ -339,6 +335,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeINVENTORYNOTUSABLE:
 		return true
 	case ErrorCodeINVENTORYREQUIRED:
+		return true
+	case ErrorCodeLAYOUTSROWLIMIT:
+		return true
+	case ErrorCodeLAYOUTSTIMELIMIT:
 		return true
 	case ErrorCodeLISTINGFAILED:
 		return true
@@ -381,78 +381,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeUNAUTHORIZED:
 		return true
 	case ErrorCodeUNAVAILABLE:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for FilePatternSummaryFieldRangeStatus.
-const (
-	FilePatternSummaryFieldRangeStatusComplete   FilePatternSummaryFieldRangeStatus = "complete"
-	FilePatternSummaryFieldRangeStatusIncomplete FilePatternSummaryFieldRangeStatus = "incomplete"
-)
-
-// Valid indicates whether the value is a known member of the FilePatternSummaryFieldRangeStatus enum.
-func (e FilePatternSummaryFieldRangeStatus) Valid() bool {
-	switch e {
-	case FilePatternSummaryFieldRangeStatusComplete:
-		return true
-	case FilePatternSummaryFieldRangeStatusIncomplete:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for FilePatternSummaryFieldType.
-const (
-	FilePatternSummaryFieldTypeCategorical    FilePatternSummaryFieldType = "categorical"
-	FilePatternSummaryFieldTypeCounter        FilePatternSummaryFieldType = "counter"
-	FilePatternSummaryFieldTypeDateCompact    FilePatternSummaryFieldType = "date_compact"
-	FilePatternSummaryFieldTypeDateIso        FilePatternSummaryFieldType = "date_iso"
-	FilePatternSummaryFieldTypeHexID          FilePatternSummaryFieldType = "hex_id"
-	FilePatternSummaryFieldTypeHexShard       FilePatternSummaryFieldType = "hex_shard"
-	FilePatternSummaryFieldTypeIsoTimestamp   FilePatternSummaryFieldType = "iso_timestamp"
-	FilePatternSummaryFieldTypeLocalTimestamp FilePatternSummaryFieldType = "local_timestamp"
-	FilePatternSummaryFieldTypeRelativePath   FilePatternSummaryFieldType = "relative_path"
-	FilePatternSummaryFieldTypeShortCode      FilePatternSummaryFieldType = "short_code"
-	FilePatternSummaryFieldTypeTimestampText  FilePatternSummaryFieldType = "timestamp_text"
-	FilePatternSummaryFieldTypeUUID           FilePatternSummaryFieldType = "uuid"
-	FilePatternSummaryFieldTypeVar            FilePatternSummaryFieldType = "var"
-	FilePatternSummaryFieldTypeYear           FilePatternSummaryFieldType = "year"
-)
-
-// Valid indicates whether the value is a known member of the FilePatternSummaryFieldType enum.
-func (e FilePatternSummaryFieldType) Valid() bool {
-	switch e {
-	case FilePatternSummaryFieldTypeCategorical:
-		return true
-	case FilePatternSummaryFieldTypeCounter:
-		return true
-	case FilePatternSummaryFieldTypeDateCompact:
-		return true
-	case FilePatternSummaryFieldTypeDateIso:
-		return true
-	case FilePatternSummaryFieldTypeHexID:
-		return true
-	case FilePatternSummaryFieldTypeHexShard:
-		return true
-	case FilePatternSummaryFieldTypeIsoTimestamp:
-		return true
-	case FilePatternSummaryFieldTypeLocalTimestamp:
-		return true
-	case FilePatternSummaryFieldTypeRelativePath:
-		return true
-	case FilePatternSummaryFieldTypeShortCode:
-		return true
-	case FilePatternSummaryFieldTypeTimestampText:
-		return true
-	case FilePatternSummaryFieldTypeUUID:
-		return true
-	case FilePatternSummaryFieldTypeVar:
-		return true
-	case FilePatternSummaryFieldTypeYear:
 		return true
 	default:
 		return false
@@ -672,6 +600,78 @@ func (e InventoryStatus) Valid() bool {
 	case InventoryStatusPending:
 		return true
 	case InventoryStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LayoutFieldRangeStatus.
+const (
+	LayoutFieldRangeStatusComplete   LayoutFieldRangeStatus = "complete"
+	LayoutFieldRangeStatusIncomplete LayoutFieldRangeStatus = "incomplete"
+)
+
+// Valid indicates whether the value is a known member of the LayoutFieldRangeStatus enum.
+func (e LayoutFieldRangeStatus) Valid() bool {
+	switch e {
+	case LayoutFieldRangeStatusComplete:
+		return true
+	case LayoutFieldRangeStatusIncomplete:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LayoutFieldType.
+const (
+	LayoutFieldTypeCategorical    LayoutFieldType = "categorical"
+	LayoutFieldTypeCounter        LayoutFieldType = "counter"
+	LayoutFieldTypeDateCompact    LayoutFieldType = "date_compact"
+	LayoutFieldTypeDateIso        LayoutFieldType = "date_iso"
+	LayoutFieldTypeHexID          LayoutFieldType = "hex_id"
+	LayoutFieldTypeHexShard       LayoutFieldType = "hex_shard"
+	LayoutFieldTypeIsoTimestamp   LayoutFieldType = "iso_timestamp"
+	LayoutFieldTypeLocalTimestamp LayoutFieldType = "local_timestamp"
+	LayoutFieldTypeRelativePath   LayoutFieldType = "relative_path"
+	LayoutFieldTypeShortCode      LayoutFieldType = "short_code"
+	LayoutFieldTypeTimestampText  LayoutFieldType = "timestamp_text"
+	LayoutFieldTypeUUID           LayoutFieldType = "uuid"
+	LayoutFieldTypeVar            LayoutFieldType = "var"
+	LayoutFieldTypeYear           LayoutFieldType = "year"
+)
+
+// Valid indicates whether the value is a known member of the LayoutFieldType enum.
+func (e LayoutFieldType) Valid() bool {
+	switch e {
+	case LayoutFieldTypeCategorical:
+		return true
+	case LayoutFieldTypeCounter:
+		return true
+	case LayoutFieldTypeDateCompact:
+		return true
+	case LayoutFieldTypeDateIso:
+		return true
+	case LayoutFieldTypeHexID:
+		return true
+	case LayoutFieldTypeHexShard:
+		return true
+	case LayoutFieldTypeIsoTimestamp:
+		return true
+	case LayoutFieldTypeLocalTimestamp:
+		return true
+	case LayoutFieldTypeRelativePath:
+		return true
+	case LayoutFieldTypeShortCode:
+		return true
+	case LayoutFieldTypeTimestampText:
+		return true
+	case LayoutFieldTypeUUID:
+		return true
+	case LayoutFieldTypeVar:
+		return true
+	case LayoutFieldTypeYear:
 		return true
 	default:
 		return false
@@ -2362,17 +2362,17 @@ type ErrorBody struct {
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-	// | `FILE_PATTERNS_TIME_LIMIT` | 422 | The `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-	// | `FILE_PATTERNS_ROW_LIMIT` | 422 | `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
-	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getLayouts`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
 	// | `UNAVAILABLE` | 503 | The server cannot answer now | |
 	//
 	//
@@ -2424,17 +2424,17 @@ type ErrorBody struct {
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getFilePatterns` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getFilePatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-// | `FILE_PATTERNS_TIME_LIMIT` | 422 | The `getFilePatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no file patterns (`getFilePatterns`, *How long it reads* in spec/api/getFilePatterns.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-// | `FILE_PATTERNS_ROW_LIMIT` | 422 | `getFilePatterns` met more entries under the path than it reads, and answers no file patterns (`getFilePatterns`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
+// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
-// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getFilePatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getFilePatterns`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getLayouts`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
 // | `UNAVAILABLE` | 503 | The server cannot answer now | |
 //
 // Example: PATH_NOT_REGISTERED
@@ -2494,377 +2494,6 @@ type Exclusions struct {
 
 	// Symlink Symbolic links met and not followed.
 	Symlink int64 `json:"symlink"`
-}
-
-// FilePatternSummary The repeating layouts of the names under one
-// folder of a Filesystem or one path of a Bucket, read from the
-// inventory in use or a temporary live inventory (`getFilePatterns`).
-//
-// The full rules are in spec/api/schemas/FilePatternSummary.md, beside this file.
-type FilePatternSummary struct {
-	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
-	Abstained bool `json:"abstained"`
-
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
-	AlgorithmVersion string `json:"algorithm_version"`
-
-	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getFilePatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
-	CandidateCount int `json:"candidate_count"`
-
-	// Caps Each limit that shaped this answer, in the order of their
-	// names; empty when none did.
-	//
-	// The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
-	//
-	//
-	// Example: []
-	Caps []string `json:"caps"`
-
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getFilePatterns`, *A folder of a Filesystem* in spec/api/getFilePatterns.md).
-	Coverage Coverage `json:"coverage"`
-
-	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
-	Covered Measure `json:"covered"`
-
-	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
-	DescriptorFiles []FilePatternSummaryDescriptor `json:"descriptor_files"`
-
-	// Descriptors Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds.
-	Descriptors Measure `json:"descriptors"`
-
-	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
-	Direct Measure `json:"direct"`
-
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
-	ImmediateFolders []FilePatternSummaryFolder `json:"immediate_folders"`
-
-	// InventoryID The inventory read, or null for a live answer.
-	InventoryID *InventoryID `json:"inventory_id"`
-
-	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
-	LargestFiles []FilePatternSummaryFile `json:"largest_files"`
-
-	// ObservedAt When the inventory's listing ended.
-	ObservedAt Timestamp `json:"observed_at"`
-
-	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
-	OtherEntries *Measure `json:"other_entries,omitempty"`
-
-	// Outside The files under the path that are in no row.
-	Outside Measure `json:"outside"`
-
-	// OutsideExamples A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four.
-	OutsideExamples []FilePatternSummaryFile `json:"outside_examples"`
-
-	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
-	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
-
-	// Path The path summarized; empty for the root.
-	Path string `json:"path"`
-
-	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
-	Rows []FilePatternSummaryRow `json:"rows"`
-
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
-	SampledFileCount int64 `json:"sampled_file_count"`
-
-	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
-	//
-	// Example: fs_d6jc2s8fctc5g3p2m7g0
-	StorageID StorageID `json:"storage_id"`
-
-	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
-	Subtree Measure `json:"subtree"`
-
-	// UncoveredBranches The folders directly under the path that the rows say
-	// little of (`getFilePatterns`): the bytes of each that no
-	// row holds (`unexplained_bytes`) are a twentieth or more
-	// of `subtree.size_bytes`.
-	//
-	// The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
-	UncoveredBranches []FilePatternSummaryBranch `json:"uncovered_branches"`
-
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
-	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
-}
-
-// FilePatternSummaryBranch One folder directly under the path of a summary that the summary's rows say little of (`FilePatternSummary.uncovered_branches`).
-//
-// Example: {"covered":{"allocated_bytes":null,"file_count":30,"size_bytes":1800000000,"unmeasured_entries":0,"unsized_files":0},"name":"raw","subtree":{"allocated_bytes":null,"file_count":1200,"size_bytes":96000000000,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":94200000000}
-type FilePatternSummaryBranch struct {
-	// Covered The folder's files that are in the summary's `rows`, added up, or in the one row that is counted where the summary's `abstained` is true (`FilePatternSummary.uncovered_branches`), as `subtree` counts them: `size_bytes` is their length on every storage, and `allocated_bytes` their space on disk on a Filesystem and null on a Bucket. The share of the folder that the rows hold is its `size_bytes` of `subtree.size_bytes` on a Bucket, and its `allocated_bytes` of `subtree.allocated_bytes` on a Filesystem (`FilePatternSummary`, *Which size*); it is given as the figures and not as a share, as the coverage of the path is (`FilePatternSummary.covered`), so that nothing is rounded on the wire.
-	Covered Measure `json:"covered"`
-
-	// Name Its name, without a `/`, as `FilePatternSummaryFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its layout.
-	Name string `json:"name"`
-
-	// Subtree Every file under the folder, as `FilePatternSummaryFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`FilePatternSummary`, *Which size*), is never null here: a folder is given only where the sizes are known.
-	Subtree Measure `json:"subtree"`
-
-	// UnexplainedBytes The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`FilePatternSummary.uncovered_branches`).
-	UnexplainedBytes int64 `json:"unexplained_bytes"`
-}
-
-// FilePatternSummaryDescriptor The descriptors of one name under the path of a file pattern report (`FilePatternSummary.outside_examples`).
-//
-// Example: {"matched":{"allocated_bytes":null,"file_count":1,"size_bytes":1208,"unmeasured_entries":0,"unsized_files":0},"name":"README.md","nearest":"README.md"}
-type FilePatternSummaryDescriptor struct {
-	// Matched The files of that name under the path, added up.
-	Matched Measure `json:"matched"`
-
-	// Name The name the files have, without a folder and as it is spelled (`README.md`).
-	Name string `json:"name"`
-
-	// Nearest The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`FilePatternSummaryFile.path`).
-	Nearest *string `json:"nearest"`
-}
-
-// FilePatternSummaryField The profile of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
-//
-// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
-type FilePatternSummaryField struct {
-	// CalendarTimestamp True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false.
-	CalendarTimestamp bool `json:"calendar_timestamp"`
-
-	// Distinct How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null.
-	Distinct *int `json:"distinct"`
-
-	// DistinctMoreThan 256 when more than 256 different values were seen, past which they are not counted; otherwise null.
-	DistinctMoreThan *int `json:"distinct_more_than"`
-
-	// FixedWidth The length of every value, in bytes, when all the values have one length; otherwise null.
-	FixedWidth *int `json:"fixed_width"`
-
-	// Max The largest value seen, as `min` is the smallest.
-	Max *string `json:"max"`
-
-	// Min The smallest value seen, as it is spelled in a name: by number where the values are digits, by the instant where they are times with a zone, otherwise in the order of the bytes. With `max` it says how far the values reach, and `range_status` says whether every value between the two was seen. Null when a value was too long to keep, which is longer than 128 bytes; `max` is then null too.
-	Min *string `json:"min"`
-
-	// Name The key, when the part is the value of a component `key=value` (`day` for `day={1}`); otherwise null.
-	Name *string `json:"name"`
-
-	// Placeholder The number in the placeholder this describes, which is 1 for `{1}`: the field's position in the template, from the left.
-	Placeholder int `json:"placeholder"`
-
-	// RangeStatus Whether every whole number from `min` to `max` was seen,
-	// for a field whose values are whole numbers: one of the
-	// type `counter`, `year` or `date_compact` whose `min` is
-	// not null. Null for every other field, of which nothing of
-	// the kind is said. A client must accept a word it does not
-	// know, and reads one as it reads `incomplete`.
-	//
-	// | Status | What it says |
-	// |---|---|
-	// | `complete` | Every whole number from `min` to `max` was seen |
-	// | `incomplete` | One was not seen, or it could not be shown that all were |
-	RangeStatus *FilePatternSummaryFieldRangeStatus `json:"range_status"`
-
-	// SameAsField The `placeholder` of an earlier field of the same row whose value is spelled as this one's is in every file the row counts, the first such; null when there is none. It is proven over all those files and never guessed from a sample: two fields that merely have the same smallest and largest values are not said to be the same.
-	SameAsField *int `json:"same_as_field"`
-
-	// TopValues The values that the most files have, at most five: the one with the most files first, and of two with the same count the one that sorts first, comparing bytes. When `distinct` is at most five they are every value seen. Empty when `distinct` is null: a list that could not be counted to its end is not given in part.
-	TopValues []FilePatternSummaryFieldValue `json:"top_values"`
-
-	// Type What kind of text the values are. A client must accept a
-	// word it does not know.
-	//
-	// | Type | The values |
-	// |---|---|
-	// | `counter` | digits |
-	// | `year` | four digits that read as a year, 1900 to 2099 |
-	// | `date_iso` | a date `YYYY-MM-DD` |
-	// | `date_compact` | a date `YYYYMMDD` |
-	// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
-	// | `local_timestamp` | a date and a time of day with no zone |
-	// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-	// | `hex_id` | hexadecimal digits, eight or more |
-	// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
-	// | `uuid` | a UUID |
-	// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
-	// | `categorical` | a word, one of the names at one place |
-	// | `relative_path` | the rest of a file name |
-	// | `var` | anything else |
-	Type FilePatternSummaryFieldType `json:"type"`
-
-	// Values Every value seen, in the order of their bytes, for a `short_code` that has at most four. Null for every other type, and for a `short_code` with more.
-	Values *[]string `json:"values"`
-}
-
-// FilePatternSummaryFieldRangeStatus Whether every whole number from `min` to `max` was seen,
-// for a field whose values are whole numbers: one of the
-// type `counter`, `year` or `date_compact` whose `min` is
-// not null. Null for every other field, of which nothing of
-// the kind is said. A client must accept a word it does not
-// know, and reads one as it reads `incomplete`.
-//
-// | Status | What it says |
-// |---|---|
-// | `complete` | Every whole number from `min` to `max` was seen |
-// | `incomplete` | One was not seen, or it could not be shown that all were |
-type FilePatternSummaryFieldRangeStatus string
-
-// FilePatternSummaryFieldType What kind of text the values are. A client must accept a
-// word it does not know.
-//
-// | Type | The values |
-// |---|---|
-// | `counter` | digits |
-// | `year` | four digits that read as a year, 1900 to 2099 |
-// | `date_iso` | a date `YYYY-MM-DD` |
-// | `date_compact` | a date `YYYYMMDD` |
-// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
-// | `local_timestamp` | a date and a time of day with no zone |
-// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-// | `hex_id` | hexadecimal digits, eight or more |
-// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
-// | `uuid` | a UUID |
-// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
-// | `categorical` | a word, one of the names at one place |
-// | `relative_path` | the rest of a file name |
-// | `var` | anything else |
-type FilePatternSummaryFieldType string
-
-// FilePatternSummaryFieldValue One value of a field of a summary, with the files that have it.
-//
-// Example: {"file_count":10,"value":"001"}
-type FilePatternSummaryFieldValue struct {
-	// FileCount How many of the files the row counts have this value at the field's place.
-	FileCount int64 `json:"file_count"`
-
-	// Value The value, as it is spelled in a name.
-	Value string `json:"value"`
-}
-
-// FilePatternSummaryFields Fields shared by recorded and public Bucket reads.
-type FilePatternSummaryFields struct {
-	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
-	Abstained bool `json:"abstained"`
-
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
-	AlgorithmVersion string `json:"algorithm_version"`
-
-	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getFilePatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
-	CandidateCount int `json:"candidate_count"`
-
-	// Caps Each limit that shaped this answer, in the order of their
-	// names; empty when none did.
-	//
-	// The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
-	//
-	//
-	// Example: []
-	Caps []string `json:"caps"`
-
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getFilePatterns`, *A folder of a Filesystem* in spec/api/getFilePatterns.md).
-	Coverage Coverage `json:"coverage"`
-
-	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
-	Covered Measure `json:"covered"`
-
-	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
-	DescriptorFiles []FilePatternSummaryDescriptor `json:"descriptor_files"`
-
-	// Descriptors Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds.
-	Descriptors Measure `json:"descriptors"`
-
-	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
-	Direct Measure `json:"direct"`
-
-	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
-	ImmediateFolders []FilePatternSummaryFolder `json:"immediate_folders"`
-
-	// InventoryID The inventory read, or null for a live answer.
-	InventoryID *InventoryID `json:"inventory_id"`
-
-	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
-	LargestFiles []FilePatternSummaryFile `json:"largest_files"`
-
-	// ObservedAt When the inventory's listing ended.
-	ObservedAt Timestamp `json:"observed_at"`
-
-	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
-	OtherEntries *Measure `json:"other_entries,omitempty"`
-
-	// Outside The files under the path that are in no row.
-	Outside Measure `json:"outside"`
-
-	// OutsideExamples A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four.
-	OutsideExamples []FilePatternSummaryFile `json:"outside_examples"`
-
-	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
-	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
-
-	// Path The path summarized; empty for the root.
-	Path string `json:"path"`
-
-	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getFilePatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
-	Rows []FilePatternSummaryRow `json:"rows"`
-
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
-	SampledFileCount int64 `json:"sampled_file_count"`
-
-	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
-	Subtree Measure `json:"subtree"`
-
-	// UncoveredBranches The folders directly under the path that the rows say
-	// little of (`getFilePatterns`): the bytes of each that no
-	// row holds (`unexplained_bytes`) are a twentieth or more
-	// of `subtree.size_bytes`.
-	//
-	// The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
-	UncoveredBranches []FilePatternSummaryBranch `json:"uncovered_branches"`
-
-	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
-	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
-}
-
-// FilePatternSummaryFile One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `FilePatternSummary`, *Which size* in spec/api/schemas/FilePatternSummary.md.
-//
-// Example: {"allocated_bytes":null,"path":"README.md","size_bytes":1208}
-type FilePatternSummaryFile struct {
-	// AllocatedBytes Its space on disk on a Filesystem; null when the listing does not record it, and always null on a Bucket, which has no such figure.
-	AllocatedBytes *int64 `json:"allocated_bytes"`
-
-	// Path The file's path, relative to the summary's `path`. Null for a file whose name cannot be given here, because it is longer than 1,024 bytes or is not UTF-8: such a file can be among `largest_files`, where its size still counts, and is never an example.
-	Path *string `json:"path"`
-
-	// SizeBytes Its length; null when the listing does not record it.
-	SizeBytes *int64 `json:"size_bytes"`
-}
-
-// FilePatternSummaryFolder One folder directly under the path of a summary.
-//
-// Example: {"layout_confirmed":null,"name":"runs","subtree":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0}}
-type FilePatternSummaryFolder struct {
-	// LayoutConfirmed Null unless the summary's `abstained` is true. Then: true when the summary's rows, counted inside this folder alone and less one file for each row, hold at least half of its files, the half rounded up, so that the folder has a layout although the path as a whole has none to show; false when they do not, which says only that this answer confirmed none. A summary of the folder itself may find one.
-	LayoutConfirmed *bool `json:"layout_confirmed"`
-
-	// Name Its name, without a `/`: the summary's `path`, the name and a `/` are its path inside the storage.
-	Name string `json:"name"`
-
-	// Subtree Every file under the folder, as the summary's `subtree` is of the path, its own folder's space among it on a Filesystem.
-	Subtree Measure `json:"subtree"`
-}
-
-// FilePatternSummaryRow One layout of a summary: a template, and the files whose names have its form.
-//
-// Example: {"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"}
-type FilePatternSummaryRow struct {
-	// Examples Paths of files the row counts, relative to the summary's `path`: the first three in the order of their bytes, or all of them when the row has fewer.
-	Examples []string `json:"examples"`
-
-	// Fields One item for each placeholder of the template, in the order of the placeholders.
-	Fields []FilePatternSummaryField `json:"fields"`
-
-	// Group The group the row is shown in. Rows of one group, four at most, have templates that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own.
-	Group int `json:"group"`
-
-	// Matched The files that match the template. No file is counted in two rows.
-	Matched Measure `json:"matched"`
-
-	// Template The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getFilePatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's.
-	Template string `json:"template"`
 }
 
 // FilesystemID A `StorageID` that is a Filesystem's (`fs_`), where a member can name no Bucket. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -3265,6 +2894,285 @@ type InventoryUse struct {
 //
 // Example: git.commit
 type Key = string
+
+// LayoutBranch One folder directly under the path of a summary that the summary's rows say little of (`PathLayouts.uncovered_branches`).
+//
+// Example: {"covered":{"allocated_bytes":null,"file_count":30,"size_bytes":1800000000,"unmeasured_entries":0,"unsized_files":0},"name":"raw","subtree":{"allocated_bytes":null,"file_count":1200,"size_bytes":96000000000,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":94200000000}
+type LayoutBranch struct {
+	// Covered The folder's files that are in the summary's `rows`, added up, or in the one row that is counted where the summary's `abstained` is true (`PathLayouts.uncovered_branches`), as `subtree` counts them: `size_bytes` is their length on every storage, and `allocated_bytes` their space on disk on a Filesystem and null on a Bucket. The share of the folder that the rows hold is its `size_bytes` of `subtree.size_bytes` on a Bucket, and its `allocated_bytes` of `subtree.allocated_bytes` on a Filesystem (`PathLayouts`, *Which size*); it is given as the figures and not as a share, as the coverage of the path is (`PathLayouts.covered`), so that nothing is rounded on the wire.
+	Covered Measure `json:"covered"`
+
+	// Name Its name, without a `/`, as `LayoutFolder.name` is: the summary's `path`, the name and a `/` are its path inside the storage, which is the path to summarize to see its layout.
+	Name string `json:"name"`
+
+	// Subtree Every file under the folder, as `LayoutFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`PathLayouts`, *Which size*), is never null here: a folder is given only where the sizes are known.
+	Subtree Measure `json:"subtree"`
+
+	// UnexplainedBytes The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`PathLayouts.uncovered_branches`).
+	UnexplainedBytes int64 `json:"unexplained_bytes"`
+}
+
+// LayoutDescriptor The descriptors of one name under the path of a layouts report (`PathLayouts.outside_examples`).
+//
+// Example: {"matched":{"allocated_bytes":null,"file_count":1,"size_bytes":1208,"unmeasured_entries":0,"unsized_files":0},"name":"README.md","nearest":"README.md"}
+type LayoutDescriptor struct {
+	// Matched The files of that name under the path, added up.
+	Matched Measure `json:"matched"`
+
+	// Name The name the files have, without a folder and as it is spelled (`README.md`).
+	Name string `json:"name"`
+
+	// Nearest The path of the one nearest the path summarized, relative to it: the one with the fewest `/`, and of two such the one that sorts first. Null where that path cannot be given here (`LayoutFile.path`).
+	Nearest *string `json:"nearest"`
+}
+
+// LayoutField The profile of one varying part of a row's template: what was seen there, counted over every file the row counts and not over a sample. Every member is in every answer.
+//
+// Example: {"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null}
+type LayoutField struct {
+	// CalendarTimestamp True for a `counter` whose every value has 14 digits that read as a date and a time of day, `YYYYMMDDhhmmss`, so that a client may show its `min` and `max` as times; otherwise false.
+	CalendarTimestamp bool `json:"calendar_timestamp"`
+
+	// Distinct How many different values were seen, counted exactly. Null when there are more than 256, which `distinct_more_than` then says: of this member and that one, exactly one is not null.
+	Distinct *int `json:"distinct"`
+
+	// DistinctMoreThan 256 when more than 256 different values were seen, past which they are not counted; otherwise null.
+	DistinctMoreThan *int `json:"distinct_more_than"`
+
+	// FixedWidth The length of every value, in bytes, when all the values have one length; otherwise null.
+	FixedWidth *int `json:"fixed_width"`
+
+	// Max The largest value seen, as `min` is the smallest.
+	Max *string `json:"max"`
+
+	// Min The smallest value seen, as it is spelled in a name: by number where the values are digits, by the instant where they are times with a zone, otherwise in the order of the bytes. With `max` it says how far the values reach, and `range_status` says whether every value between the two was seen. Null when a value was too long to keep, which is longer than 128 bytes; `max` is then null too.
+	Min *string `json:"min"`
+
+	// Name The key, when the part is the value of a component `key=value` (`day` for `day={1}`); otherwise null.
+	Name *string `json:"name"`
+
+	// Placeholder The number in the placeholder this describes, which is 1 for `{1}`: the field's position in the template, from the left.
+	Placeholder int `json:"placeholder"`
+
+	// RangeStatus Whether every whole number from `min` to `max` was seen,
+	// for a field whose values are whole numbers: one of the
+	// type `counter`, `year` or `date_compact` whose `min` is
+	// not null. Null for every other field, of which nothing of
+	// the kind is said. A client must accept a word it does not
+	// know, and reads one as it reads `incomplete`.
+	//
+	// | Status | What it says |
+	// |---|---|
+	// | `complete` | Every whole number from `min` to `max` was seen |
+	// | `incomplete` | One was not seen, or it could not be shown that all were |
+	RangeStatus *LayoutFieldRangeStatus `json:"range_status"`
+
+	// SameAsField The `placeholder` of an earlier field of the same row whose value is spelled as this one's is in every file the row counts, the first such; null when there is none. It is proven over all those files and never guessed from a sample: two fields that merely have the same smallest and largest values are not said to be the same.
+	SameAsField *int `json:"same_as_field"`
+
+	// TopValues The values that the most files have, at most five: the one with the most files first, and of two with the same count the one that sorts first, comparing bytes. When `distinct` is at most five they are every value seen. Empty when `distinct` is null: a list that could not be counted to its end is not given in part.
+	TopValues []LayoutFieldValue `json:"top_values"`
+
+	// Type What kind of text the values are. A client must accept a
+	// word it does not know.
+	//
+	// | Type | The values |
+	// |---|---|
+	// | `counter` | digits |
+	// | `year` | four digits that read as a year, 1900 to 2099 |
+	// | `date_iso` | a date `YYYY-MM-DD` |
+	// | `date_compact` | a date `YYYYMMDD` |
+	// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
+	// | `local_timestamp` | a date and a time of day with no zone |
+	// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
+	// | `hex_id` | hexadecimal digits, eight or more |
+	// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
+	// | `uuid` | a UUID |
+	// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
+	// | `categorical` | a word, one of the names at one place |
+	// | `relative_path` | the rest of a file name |
+	// | `var` | anything else |
+	Type LayoutFieldType `json:"type"`
+
+	// Values Every value seen, in the order of their bytes, for a `short_code` that has at most four. Null for every other type, and for a `short_code` with more.
+	Values *[]string `json:"values"`
+}
+
+// LayoutFieldRangeStatus Whether every whole number from `min` to `max` was seen,
+// for a field whose values are whole numbers: one of the
+// type `counter`, `year` or `date_compact` whose `min` is
+// not null. Null for every other field, of which nothing of
+// the kind is said. A client must accept a word it does not
+// know, and reads one as it reads `incomplete`.
+//
+// | Status | What it says |
+// |---|---|
+// | `complete` | Every whole number from `min` to `max` was seen |
+// | `incomplete` | One was not seen, or it could not be shown that all were |
+type LayoutFieldRangeStatus string
+
+// LayoutFieldType What kind of text the values are. A client must accept a
+// word it does not know.
+//
+// | Type | The values |
+// |---|---|
+// | `counter` | digits |
+// | `year` | four digits that read as a year, 1900 to 2099 |
+// | `date_iso` | a date `YYYY-MM-DD` |
+// | `date_compact` | a date `YYYYMMDD` |
+// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
+// | `local_timestamp` | a date and a time of day with no zone |
+// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
+// | `hex_id` | hexadecimal digits, eight or more |
+// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
+// | `uuid` | a UUID |
+// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
+// | `categorical` | a word, one of the names at one place |
+// | `relative_path` | the rest of a file name |
+// | `var` | anything else |
+type LayoutFieldType string
+
+// LayoutFieldValue One value of a field of a summary, with the files that have it.
+//
+// Example: {"file_count":10,"value":"001"}
+type LayoutFieldValue struct {
+	// FileCount How many of the files the row counts have this value at the field's place.
+	FileCount int64 `json:"file_count"`
+
+	// Value The value, as it is spelled in a name.
+	Value string `json:"value"`
+}
+
+// LayoutFields Fields shared by recorded and public Bucket reads.
+type LayoutFields struct {
+	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
+	Abstained bool `json:"abstained"`
+
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	AlgorithmVersion string `json:"algorithm_version"`
+
+	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getLayouts`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
+	CandidateCount int `json:"candidate_count"`
+
+	// Caps Each limit that shaped this answer, in the order of their
+	// names; empty when none did.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
+	//
+	//
+	// Example: []
+	Caps []string `json:"caps"`
+
+	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getLayouts.md).
+	Coverage Coverage `json:"coverage"`
+
+	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
+	Covered Measure `json:"covered"`
+
+	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
+	DescriptorFiles []LayoutDescriptor `json:"descriptor_files"`
+
+	// Descriptors Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds.
+	Descriptors Measure `json:"descriptors"`
+
+	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
+	Direct Measure `json:"direct"`
+
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	ImmediateFolders []LayoutFolder `json:"immediate_folders"`
+
+	// InventoryID The inventory read, or null for a live answer.
+	InventoryID *InventoryID `json:"inventory_id"`
+
+	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
+	LargestFiles []LayoutFile `json:"largest_files"`
+
+	// ObservedAt When the inventory's listing ended.
+	ObservedAt Timestamp `json:"observed_at"`
+
+	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
+	OtherEntries *Measure `json:"other_entries,omitempty"`
+
+	// Outside The files under the path that are in no row.
+	Outside Measure `json:"outside"`
+
+	// OutsideExamples A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four.
+	OutsideExamples []LayoutFile `json:"outside_examples"`
+
+	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
+	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
+
+	// Path The path summarized; empty for the root.
+	Path string `json:"path"`
+
+	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
+	Rows []LayoutRow `json:"rows"`
+
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	SampledFileCount int64 `json:"sampled_file_count"`
+
+	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
+	Subtree Measure `json:"subtree"`
+
+	// UncoveredBranches The folders directly under the path that the rows say
+	// little of (`getLayouts`): the bytes of each that no
+	// row holds (`unexplained_bytes`) are a twentieth or more
+	// of `subtree.size_bytes`.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
+	UncoveredBranches []LayoutBranch `json:"uncovered_branches"`
+
+	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
+}
+
+// LayoutFile One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `PathLayouts`, *Which size* in spec/api/schemas/PathLayouts.md.
+//
+// Example: {"allocated_bytes":null,"path":"README.md","size_bytes":1208}
+type LayoutFile struct {
+	// AllocatedBytes Its space on disk on a Filesystem; null when the listing does not record it, and always null on a Bucket, which has no such figure.
+	AllocatedBytes *int64 `json:"allocated_bytes"`
+
+	// Path The file's path, relative to the summary's `path`. Null for a file whose name cannot be given here, because it is longer than 1,024 bytes or is not UTF-8: such a file can be among `largest_files`, where its size still counts, and is never an example.
+	Path *string `json:"path"`
+
+	// SizeBytes Its length; null when the listing does not record it.
+	SizeBytes *int64 `json:"size_bytes"`
+}
+
+// LayoutFolder One folder directly under the path of a summary.
+//
+// Example: {"layout_confirmed":null,"name":"runs","subtree":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0}}
+type LayoutFolder struct {
+	// LayoutConfirmed Null unless the summary's `abstained` is true. Then: true when the summary's rows, counted inside this folder alone and less one file for each row, hold at least half of its files, the half rounded up, so that the folder has a layout although the path as a whole has none to show; false when they do not, which says only that this answer confirmed none. A summary of the folder itself may find one.
+	LayoutConfirmed *bool `json:"layout_confirmed"`
+
+	// Name Its name, without a `/`: the summary's `path`, the name and a `/` are its path inside the storage.
+	Name string `json:"name"`
+
+	// Subtree Every file under the folder, as the summary's `subtree` is of the path, its own folder's space among it on a Filesystem.
+	Subtree Measure `json:"subtree"`
+}
+
+// LayoutRow One layout of a summary: a template, and the files whose names have its form.
+//
+// Example: {"examples":["runs/run-001/checkpoints/step-01000.safetensors","runs/run-001/checkpoints/step-02000.safetensors","runs/run-001/checkpoints/step-03000.safetensors"],"fields":[{"calendar_timestamp":false,"distinct":30,"distinct_more_than":null,"fixed_width":3,"max":"030","min":"001","name":null,"placeholder":1,"range_status":"complete","same_as_field":null,"top_values":[{"file_count":10,"value":"001"},{"file_count":10,"value":"002"},{"file_count":10,"value":"003"},{"file_count":10,"value":"004"},{"file_count":10,"value":"005"}],"type":"counter","values":null},{"calendar_timestamp":false,"distinct":10,"distinct_more_than":null,"fixed_width":5,"max":"10000","min":"01000","name":null,"placeholder":2,"range_status":"incomplete","same_as_field":null,"top_values":[{"file_count":30,"value":"01000"},{"file_count":30,"value":"02000"},{"file_count":30,"value":"03000"},{"file_count":30,"value":"04000"},{"file_count":30,"value":"05000"}],"type":"counter","values":null}],"group":1,"matched":{"allocated_bytes":null,"file_count":300,"size_bytes":8245800000,"unmeasured_entries":0,"unsized_files":0},"template":"runs/run-{1}/checkpoints/step-{2}.safetensors"}
+type LayoutRow struct {
+	// Examples Paths of files the row counts, relative to the summary's `path`: the first three in the order of their bytes, or all of them when the row has fewer.
+	Examples []string `json:"examples"`
+
+	// Fields One item for each placeholder of the template, in the order of the placeholders.
+	Fields []LayoutField `json:"fields"`
+
+	// Group The group the row is shown in. Rows of one group, four at most, have templates that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own.
+	Group int `json:"group"`
+
+	// Matched The files that match the template. No file is counted in two rows.
+	Matched Measure `json:"matched"`
+
+	// Template The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getLayouts.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's.
+	Template string `json:"template"`
+}
 
 // Machine A machine: an environment in which the paths of its Filesystems are valid. It may be a container, and it is neither a host name nor a piece of hardware. It is a plain resource, not a storage: it has no paths, and its description and tags are its own. Nothing inherits a machine's tags, not its Filesystems and not their paths.
 //
@@ -4106,6 +4014,98 @@ type PathGroupValue struct {
 	Value *string `json:"value"`
 }
 
+// PathLayouts The repeating layouts of the names under one
+// folder of a Filesystem or one path of a Bucket, read from the
+// inventory in use or a temporary live inventory (`getLayouts`).
+//
+// The full rules are in spec/api/schemas/PathLayouts.md, beside this file.
+type PathLayouts struct {
+	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover.
+	Abstained bool `json:"abstained"`
+
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version. It is another name wherever a build may give other rows, or another profile of a field, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	AlgorithmVersion string `json:"algorithm_version"`
+
+	// CandidateCount How many different layouts were found in the names the rows were learned from, before any was left out (`getLayouts`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
+	CandidateCount int `json:"candidate_count"`
+
+	// Caps Each limit that shaped this answer, in the order of their
+	// names; empty when none did.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
+	//
+	//
+	// Example: []
+	Caps []string `json:"caps"`
+
+	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getLayouts.md).
+	Coverage Coverage `json:"coverage"`
+
+	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
+	Covered Measure `json:"covered"`
+
+	// DescriptorFiles The descriptors by their names, at most eight, in the order of the names. A client that shows one shows the first.
+	DescriptorFiles []LayoutDescriptor `json:"descriptor_files"`
+
+	// Descriptors Every descriptor under the path (`outside_examples`), whether a row counts it or not: the files a reader looks for first to learn what the path holds.
+	Descriptors Measure `json:"descriptors"`
+
+	// Direct The files directly in the path and in no folder under it, as `getUsage` counts them (`PathUsage.direct`).
+	Direct Measure `json:"direct"`
+
+	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32 are kept track of (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
+	ImmediateFolders []LayoutFolder `json:"immediate_folders"`
+
+	// InventoryID The inventory read, or null for a live answer.
+	InventoryID *InventoryID `json:"inventory_id"`
+
+	// LargestFiles The largest files under the path, in a row or not, at most four: largest first, and of two of one size the one whose path sorts first. They are given in every answer; a client shows them when `abstained` is true.
+	LargestFiles []LayoutFile `json:"largest_files"`
+
+	// ObservedAt When the inventory's listing ended.
+	ObservedAt Timestamp `json:"observed_at"`
+
+	// OtherEntries A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0.
+	OtherEntries *Measure `json:"other_entries,omitempty"`
+
+	// Outside The files under the path that are in no row.
+	Outside Measure `json:"outside"`
+
+	// OutsideExamples A few of the files that `outside` counts, at most eight and none twice. First up to four that a reader should not miss: a descriptor before any other file, then the file with fewer `/` in its path, then in the order of the bytes. A descriptor is a file named `README`, `LICENSE`, `COPYING`, `manifest`, `dataset_config` or `dataset_description`, in any case and with any extension. Then the four largest of all the files `outside` counts, largest first and of two of one size the one whose path sorts first, less each that is already among the first four.
+	OutsideExamples []LayoutFile `json:"outside_examples"`
+
+	// OutsideUnnamedCount How many of the files `outside` counts have a name that took no part and is given nowhere in the answer: an empty name, one that cannot be read as a name, or the marker of a folder. They are counted in `outside` and in `subtree` as every file is.
+	OutsideUnnamedCount int64 `json:"outside_unnamed_count"`
+
+	// Path The path summarized; empty for the root.
+	Path string `json:"path"`
+
+	// Rows The layouts: the candidates of at most 15 groups, of the up to 50 that were counted (`getLayouts`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A layout that was found and is no row adds its files to `outside`.
+	Rows []LayoutRow `json:"rows"`
+
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of 65,536 of them when it has. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	SampledFileCount int64 `json:"sampled_file_count"`
+
+	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
+	//
+	// Example: fs_d6jc2s8fctc5g3p2m7g0
+	StorageID StorageID `json:"storage_id"`
+
+	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
+	Subtree Measure `json:"subtree"`
+
+	// UncoveredBranches The folders directly under the path that the rows say
+	// little of (`getLayouts`): the bytes of each that no
+	// row holds (`unexplained_bytes`) are a twentieth or more
+	// of `subtree.size_bytes`.
+	//
+	// The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
+	UncoveredBranches []LayoutBranch `json:"uncovered_branches"`
+
+	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
+	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
+}
+
 // PathListSort What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
 //
 // Example: size
@@ -4692,7 +4692,7 @@ type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
-// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","file-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
+// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","layouts"],"name":"varve","read_only":false,"version":"0.1.0"}}
 type Record struct {
 	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
@@ -5036,7 +5036,7 @@ type Server struct {
 	// The full rules are in spec/api/schemas/Server.md#features, beside this file.
 	//
 	//
-	// Example: ["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","file-patterns"]
+	// Example: ["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","layouts"]
 	Features []string `json:"features"`
 
 	// Name Example: varve
@@ -6389,7 +6389,7 @@ type ListPublicBucketEntriesParams struct {
 	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
 	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 
 	// Sort What to order the entries by; `EntrySort` says how each choice orders them.
@@ -6411,7 +6411,7 @@ type GetPublicBucketLayoutsParams struct {
 	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
 	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 }
 
@@ -6423,7 +6423,7 @@ type GetPublicBucketUsageParams struct {
 	// S3Region AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
 	S3Region *PublicBucketRegionParam `form:"s3_region,omitempty" json:"s3_region,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 
 	// Depth How many levels of folders or key prefixes under the path the usage answers. 0 is the path alone, with empty `children`; 1, the default, is its children; 2 is theirs as well, each child with `children` of its own; and so on. A level the storage does not have answers nothing. Not a whole number of 0 or more is `INVALID_REQUEST` with `details.field` `depth`.
@@ -6493,7 +6493,7 @@ type ListEntriesParams struct {
 	Sort      *EntrySortParam `form:"sort,omitempty" json:"sort,omitempty"`
 	Direction *DirectionParam `form:"direction,omitempty" json:"direction,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 
 	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
@@ -6506,8 +6506,8 @@ type ListEntriesParams struct {
 	Cursor *CursorParam `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
-// GetFilePatternsParams defines parameters for GetFilePatterns.
-type GetFilePatternsParams struct {
+// GetLayoutsParams defines parameters for GetLayouts.
+type GetLayoutsParams struct {
 	// Path The path inside the storage. Absent or empty is the root.
 	Path *OptionalPathParam `form:"path,omitempty" json:"path,omitempty"`
 
@@ -6517,7 +6517,7 @@ type GetFilePatternsParams struct {
 	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
 	Anonymous *AnonymousParam `form:"anonymous,omitempty" json:"anonymous,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 }
 
@@ -6592,7 +6592,7 @@ type GetUsageParams struct {
 	// Anonymous Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
 	Anonymous *AnonymousParam `form:"anonymous,omitempty" json:"anonymous,omitempty"`
 
-	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getFilePatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
+	// MaxDurationSeconds The longest a live listing may take, in seconds. With getUsage and getLayouts, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
 	MaxDurationSeconds *MaxDurationSecondsParam `form:"max_duration_seconds,omitempty" json:"max_duration_seconds,omitempty"`
 
 	// Depth How many levels of folders or key prefixes under the path the usage answers. 0 is the path alone, with empty `children`; 1, the default, is its children; 2 is theirs as well, each child with `children` of its own; and so on. A level the storage does not have answers nothing. Not a whole number of 0 or more is `INVALID_REQUEST` with `details.field` `depth`.
@@ -7569,11 +7569,11 @@ type ClientInterface interface {
 	// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
 	ListPublicBucketEntries(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+	// GetPublicBucketLayouts Read live layouts by public Bucket URI
 	//
 	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
-	// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+	// Corresponds with GET /public-bucket/layouts (the `GetPublicBucketLayouts` operationId).
 	GetPublicBucketLayouts(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetPublicBucketUsage Read live usage by public Bucket URI
@@ -7728,25 +7728,6 @@ type ClientInterface interface {
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntries(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetFilePatterns Summarize recurring file or object name patterns
-	//
-	// Varve reads the inventory in use for
-	// one folder or key prefix and reports recurring name templates, counts,
-	// sizes and coverage. With source live it reads a local Filesystem through
-	// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
-	//
-	// With a scoped import, choose a path at or below its prefix. Reading a
-	// remote inventory can incur charges for the account that hosts it.
-	//
-	// Varve can return no templates if it finds too little repetition. It
-	// returns an error without patterns if an inventory read reaches the 30-second limit or
-	// exceeds one million distinct entries under the path.
-	//
-	// The full rules are in spec/api/getFilePatterns.md, beside this file.
-	//
-	// Corresponds with GET /storage/{storage}/file-patterns (the `GetFilePatterns` operationId).
-	GetFilePatterns(ctx context.Context, storage StorageParam, params *GetFilePatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// CreateInventoryWithBody Start an inventory of a whole Filesystem or Bucket
 	//
 	// Varve starts a whole-storage listing even when live browsing is off.
@@ -7816,6 +7797,25 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
 	ImportInventory(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLayouts Summarize recurring file or object name patterns
+	//
+	// Varve reads the inventory in use for
+	// one folder or key prefix and reports recurring name templates, counts,
+	// sizes and coverage. With source live it reads a local Filesystem through
+	// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
+	//
+	// With a scoped import, choose a path at or below its prefix. Reading a
+	// remote inventory can incur charges for the account that hosts it.
+	//
+	// Varve can return no templates if it finds too little repetition. It
+	// returns an error without layouts if an inventory read reaches the 30-second limit or
+	// exceeds one million distinct entries under the path.
+	//
+	// The full rules are in spec/api/getLayouts.md, beside this file.
+	//
+	// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
+	GetLayouts(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WriteStorageMarkerWithBody Write a Filesystem marker on disk
 	//
@@ -8524,11 +8524,11 @@ func (c *Client) ListPublicBucketEntries(ctx context.Context, params *ListPublic
 	return c.Client.Do(req)
 }
 
-// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
+// GetPublicBucketLayouts Read live layouts by public Bucket URI
 //
 // Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
-// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+// Corresponds with GET /public-bucket/layouts (the `GetPublicBucketLayouts` operationId).
 func (c *Client) GetPublicBucketLayouts(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetPublicBucketLayoutsRequest(c.Server, params)
 	if err != nil {
@@ -8813,35 +8813,6 @@ func (c *Client) ListEntries(ctx context.Context, storage StorageParam, params *
 	return c.Client.Do(req)
 }
 
-// GetFilePatterns Summarize recurring file or object name patterns
-//
-// Varve reads the inventory in use for
-// one folder or key prefix and reports recurring name templates, counts,
-// sizes and coverage. With source live it reads a local Filesystem through
-// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
-//
-// With a scoped import, choose a path at or below its prefix. Reading a
-// remote inventory can incur charges for the account that hosts it.
-//
-// Varve can return no templates if it finds too little repetition. It
-// returns an error without patterns if an inventory read reaches the 30-second limit or
-// exceeds one million distinct entries under the path.
-//
-// The full rules are in spec/api/getFilePatterns.md, beside this file.
-//
-// Corresponds with GET /storage/{storage}/file-patterns (the `GetFilePatterns` operationId).
-func (c *Client) GetFilePatterns(ctx context.Context, storage StorageParam, params *GetFilePatternsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetFilePatternsRequest(c.Server, storage, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // CreateInventoryWithBody Start an inventory of a whole Filesystem or Bucket
 //
 // Varve starts a whole-storage listing even when live browsing is off.
@@ -8942,6 +8913,35 @@ func (c *Client) ImportInventoryWithBody(ctx context.Context, storage StoragePar
 // Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
 func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewImportInventoryRequest(c.Server, storage, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetLayouts Summarize recurring file or object name patterns
+//
+// Varve reads the inventory in use for
+// one folder or key prefix and reports recurring name templates, counts,
+// sizes and coverage. With source live it reads a local Filesystem through
+// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
+//
+// With a scoped import, choose a path at or below its prefix. Reading a
+// remote inventory can incur charges for the account that hosts it.
+//
+// Varve can return no templates if it finds too little repetition. It
+// returns an error without layouts if an inventory read reaches the 30-second limit or
+// exceeds one million distinct entries under the path.
+//
+// The full rules are in spec/api/getLayouts.md, beside this file.
+//
+// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
+func (c *Client) GetLayouts(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLayoutsRequest(c.Server, storage, params)
 	if err != nil {
 		return nil, err
 	}
@@ -10671,7 +10671,7 @@ func NewGetPublicBucketLayoutsRequest(server string, params *GetPublicBucketLayo
 		return nil, err
 	}
 
-	operationPath := "/public-bucket/file-patterns"
+	operationPath := "/public-bucket/layouts"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11416,103 +11416,6 @@ func NewListEntriesRequest(server string, storage StorageParam, params *ListEntr
 	return req, nil
 }
 
-// NewGetFilePatternsRequest constructs an http.Request for the GetFilePatterns method
-func NewGetFilePatternsRequest(server string, storage StorageParam, params *GetFilePatternsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/storage/" + pathParam0 + "/file-patterns"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Path != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", *params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Source != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.Anonymous != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.MaxDurationSeconds != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewCreateInventoryRequest calls the generic CreateInventory builder with application/json body
 func NewCreateInventoryRequest(server string, storage StorageParam, body CreateInventoryJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -11603,6 +11506,103 @@ func NewImportInventoryRequestWithBody(server string, storage StorageParam, cont
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetLayoutsRequest constructs an http.Request for the GetLayouts method
+func NewGetLayoutsRequest(server string, storage StorageParam, params *GetLayoutsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/layouts"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Path != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "path", *params.Path, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Source != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Anonymous != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "anonymous", *params.Anonymous, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.MaxDurationSeconds != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "max_duration_seconds", *params.MaxDurationSeconds, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -12885,13 +12885,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /public-bucket/entries (the `ListPublicBucketEntries` operationId).
 	ListPublicBucketEntriesWithResponse(ctx context.Context, params *ListPublicBucketEntriesParams, reqEditors ...RequestEditorFn) (*ListPublicBucketEntriesResponse, error)
 
-	// GetPublicBucketLayoutsWithResponse Read live file-patterns by public Bucket URI
+	// GetPublicBucketLayoutsWithResponse Read live layouts by public Bucket URI
 	//
 	// Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+	// Corresponds with GET /public-bucket/layouts (the `GetPublicBucketLayouts` operationId).
 	GetPublicBucketLayoutsWithResponse(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*GetPublicBucketLayoutsResponse, error)
 
 	// GetPublicBucketUsageWithResponse Read live usage by public Bucket URI
@@ -13058,27 +13058,6 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntriesWithResponse(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*ListEntriesResponse, error)
 
-	// GetFilePatternsWithResponse Summarize recurring file or object name patterns
-	//
-	// Varve reads the inventory in use for
-	// one folder or key prefix and reports recurring name templates, counts,
-	// sizes and coverage. With source live it reads a local Filesystem through
-	// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
-	//
-	// With a scoped import, choose a path at or below its prefix. Reading a
-	// remote inventory can incur charges for the account that hosts it.
-	//
-	// Varve can return no templates if it finds too little repetition. It
-	// returns an error without patterns if an inventory read reaches the 30-second limit or
-	// exceeds one million distinct entries under the path.
-	//
-	// The full rules are in spec/api/getFilePatterns.md, beside this file.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /storage/{storage}/file-patterns (the `GetFilePatterns` operationId).
-	GetFilePatternsWithResponse(ctx context.Context, storage StorageParam, params *GetFilePatternsParams, reqEditors ...RequestEditorFn) (*GetFilePatternsResponse, error)
-
 	// CreateInventoryWithBodyWithResponse Start an inventory of a whole Filesystem or Bucket
 	//
 	// Varve starts a whole-storage listing even when live browsing is off.
@@ -13148,6 +13127,27 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /storage/{storage}/inventories/import (the `ImportInventory` operationId).
 	ImportInventoryWithResponse(ctx context.Context, storage StorageParam, body ImportInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportInventoryResponse, error)
+
+	// GetLayoutsWithResponse Summarize recurring file or object name patterns
+	//
+	// Varve reads the inventory in use for
+	// one folder or key prefix and reports recurring name templates, counts,
+	// sizes and coverage. With source live it reads a local Filesystem through
+	// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
+	//
+	// With a scoped import, choose a path at or below its prefix. Reading a
+	// remote inventory can incur charges for the account that hosts it.
+	//
+	// Varve can return no templates if it finds too little repetition. It
+	// returns an error without layouts if an inventory read reaches the 30-second limit or
+	// exceeds one million distinct entries under the path.
+	//
+	// The full rules are in spec/api/getLayouts.md, beside this file.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
+	GetLayoutsWithResponse(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*GetLayoutsResponse, error)
 
 	// WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
 	//
@@ -14846,54 +14846,6 @@ func (r ListEntriesResponse) ContentType() string {
 	return ""
 }
 
-type GetFilePatternsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *FilePatternSummary
-	// JSONDefault the response for an HTTP default `application/json` response
-	JSONDefault *Error
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetFilePatternsResponse) GetJSON200() *FilePatternSummary {
-	return r.JSON200
-}
-
-// GetJSONDefault returns the response for an HTTP default `application/json` response
-func (r GetFilePatternsResponse) GetJSONDefault() *Error {
-	return r.JSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r GetFilePatternsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetFilePatternsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetFilePatternsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetFilePatternsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type CreateInventoryResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14998,6 +14950,54 @@ func (r ImportInventoryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ImportInventoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetLayoutsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PathLayouts
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLayoutsResponse) GetJSON200() *PathLayouts {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetLayoutsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLayoutsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLayoutsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLayoutsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLayoutsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16006,13 +16006,13 @@ func (c *ClientWithResponses) ListPublicBucketEntriesWithResponse(ctx context.Co
 	return ParseListPublicBucketEntriesResponse(rsp)
 }
 
-// GetPublicBucketLayoutsWithResponse Read live file-patterns by public Bucket URI
+// GetPublicBucketLayoutsWithResponse Read live layouts by public Bucket URI
 //
 // Read the prefix unsigned and save nothing. Apply recorded settings and live-listing restrictions when the URI matches one Bucket. Refuse an ambiguous URI. For an unrecorded Bucket use only its provider's service.
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /public-bucket/file-patterns (the `GetPublicBucketLayouts` operationId).
+// Corresponds with GET /public-bucket/layouts (the `GetPublicBucketLayouts` operationId).
 func (c *ClientWithResponses) GetPublicBucketLayoutsWithResponse(ctx context.Context, params *GetPublicBucketLayoutsParams, reqEditors ...RequestEditorFn) (*GetPublicBucketLayoutsResponse, error) {
 	rsp, err := c.GetPublicBucketLayouts(ctx, params, reqEditors...)
 	if err != nil {
@@ -16257,33 +16257,6 @@ func (c *ClientWithResponses) ListEntriesWithResponse(ctx context.Context, stora
 	return ParseListEntriesResponse(rsp)
 }
 
-// GetFilePatternsWithResponse Summarize recurring file or object name patterns
-//
-// Varve reads the inventory in use for
-// one folder or key prefix and reports recurring name templates, counts,
-// sizes and coverage. With source live it reads a local Filesystem through
-// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
-//
-// With a scoped import, choose a path at or below its prefix. Reading a
-// remote inventory can incur charges for the account that hosts it.
-//
-// Varve can return no templates if it finds too little repetition. It
-// returns an error without patterns if an inventory read reaches the 30-second limit or
-// exceeds one million distinct entries under the path.
-//
-// The full rules are in spec/api/getFilePatterns.md, beside this file.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /storage/{storage}/file-patterns (the `GetFilePatterns` operationId).
-func (c *ClientWithResponses) GetFilePatternsWithResponse(ctx context.Context, storage StorageParam, params *GetFilePatternsParams, reqEditors ...RequestEditorFn) (*GetFilePatternsResponse, error) {
-	rsp, err := c.GetFilePatterns(ctx, storage, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetFilePatternsResponse(rsp)
-}
-
 // CreateInventoryWithBodyWithResponse Start an inventory of a whole Filesystem or Bucket
 //
 // Varve starts a whole-storage listing even when live browsing is off.
@@ -16376,6 +16349,33 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 		return nil, err
 	}
 	return ParseImportInventoryResponse(rsp)
+}
+
+// GetLayoutsWithResponse Summarize recurring file or object name patterns
+//
+// Varve reads the inventory in use for
+// one folder or key prefix and reports recurring name templates, counts,
+// sizes and coverage. With source live it reads a local Filesystem through
+// a temporary inventory that it removes before answering, or lists a Bucket prefix once.
+//
+// With a scoped import, choose a path at or below its prefix. Reading a
+// remote inventory can incur charges for the account that hosts it.
+//
+// Varve can return no templates if it finds too little repetition. It
+// returns an error without layouts if an inventory read reaches the 30-second limit or
+// exceeds one million distinct entries under the path.
+//
+// The full rules are in spec/api/getLayouts.md, beside this file.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
+func (c *ClientWithResponses) GetLayoutsWithResponse(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*GetLayoutsResponse, error) {
+	rsp, err := c.GetLayouts(ctx, storage, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLayoutsResponse(rsp)
 }
 
 // WriteStorageMarkerWithBodyWithResponse Write a Filesystem marker on disk
@@ -17732,39 +17732,6 @@ func ParseListEntriesResponse(rsp *http.Response) (*ListEntriesResponse, error) 
 	return response, nil
 }
 
-// ParseGetFilePatternsResponse parses an HTTP response from a GetFilePatternsWithResponse call
-func ParseGetFilePatternsResponse(rsp *http.Response) (*GetFilePatternsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetFilePatternsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest FilePatternSummary
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Error
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseCreateInventoryResponse parses an HTTP response from a CreateInventoryWithResponse call
 func ParseCreateInventoryResponse(rsp *http.Response) (*CreateInventoryResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17832,6 +17799,39 @@ func ParseImportInventoryResponse(rsp *http.Response) (*ImportInventoryResponse,
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLayoutsResponse parses an HTTP response from a GetLayoutsWithResponse call
+func ParseGetLayoutsResponse(rsp *http.Response) (*GetLayoutsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLayoutsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PathLayouts
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
@@ -18317,8 +18317,8 @@ type ServerInterface interface {
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	// (GET /public-bucket/entries)
 	ListPublicBucketEntries(w http.ResponseWriter, r *http.Request, params ListPublicBucketEntriesParams)
-	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
-	// (GET /public-bucket/file-patterns)
+	// GetPublicBucketLayouts Read live layouts by public Bucket URI
+	// (GET /public-bucket/layouts)
 	GetPublicBucketLayouts(w http.ResponseWriter, r *http.Request, params GetPublicBucketLayoutsParams)
 	// GetPublicBucketUsage Read live usage by public Bucket URI
 	// (GET /public-bucket/usage)
@@ -18347,15 +18347,15 @@ type ServerInterface interface {
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams)
-	// GetFilePatterns Summarize recurring file or object name patterns
-	// (GET /storage/{storage}/file-patterns)
-	GetFilePatterns(w http.ResponseWriter, r *http.Request, storage StorageParam, params GetFilePatternsParams)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// ImportInventory Import an existing listing as an external inventory
 	// (POST /storage/{storage}/inventories/import)
 	ImportInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
+	// GetLayouts Summarize recurring file or object name patterns
+	// (GET /storage/{storage}/layouts)
+	GetLayouts(w http.ResponseWriter, r *http.Request, storage StorageParam, params GetLayoutsParams)
 	// WriteStorageMarker Write a Filesystem marker on disk
 	// (POST /storage/{storage}/marker)
 	WriteStorageMarker(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -20010,8 +20010,60 @@ func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
-// GetFilePatterns operation middleware
-func (siw *ServerInterfaceWrapper) GetFilePatterns(w http.ResponseWriter, r *http.Request) {
+// CreateInventory operation middleware
+func (siw *ServerInterfaceWrapper) CreateInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInventory(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportInventory operation middleware
+func (siw *ServerInterfaceWrapper) ImportInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportInventory(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLayouts operation middleware
+func (siw *ServerInterfaceWrapper) GetLayouts(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -20026,7 +20078,7 @@ func (siw *ServerInterfaceWrapper) GetFilePatterns(w http.ResponseWriter, r *htt
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params GetFilePatternsParams
+	var params GetLayoutsParams
 
 	// ------------- Optional query parameter "path" -------------
 
@@ -20081,59 +20133,7 @@ func (siw *ServerInterfaceWrapper) GetFilePatterns(w http.ResponseWriter, r *htt
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetFilePatterns(w, r, storage, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateInventory operation middleware
-func (siw *ServerInterfaceWrapper) CreateInventory(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "storage" -------------
-	var storage StorageParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateInventory(w, r, storage)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ImportInventory operation middleware
-func (siw *ServerInterfaceWrapper) ImportInventory(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "storage" -------------
-	var storage StorageParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ImportInventory(w, r, storage)
+		siw.Handler.GetLayouts(w, r, storage, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21016,7 +21016,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/paths", wrapper.QueryPathsGet)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/paths/query", wrapper.QueryPaths)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/entries", wrapper.ListPublicBucketEntries)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/file-patterns", wrapper.GetPublicBucketLayouts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/layouts", wrapper.GetPublicBucketLayouts)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/public-bucket/usage", wrapper.GetPublicBucketUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/record", wrapper.GetRecord)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/record/machine", wrapper.UpdateRecordMachine)
@@ -21026,9 +21026,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}", wrapper.GetStorage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}", wrapper.UpdateStorage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/entries", wrapper.ListEntries)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/file-patterns", wrapper.GetFilePatterns)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories", wrapper.CreateInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/import", wrapper.ImportInventory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/layouts", wrapper.GetLayouts)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/marker", wrapper.WriteStorageMarker)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}/path", wrapper.UnregisterPath)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/path", wrapper.GetPath)
@@ -22253,46 +22253,6 @@ func (response ListEntriesdefaultJSONResponse) VisitListEntriesResponse(w http.R
 	return err
 }
 
-type GetFilePatternsRequestObject struct {
-	Storage StorageParam `json:"storage"`
-	Params  GetFilePatternsParams
-}
-
-type GetFilePatternsResponseObject interface {
-	VisitGetFilePatternsResponse(w http.ResponseWriter) error
-}
-
-type GetFilePatterns200JSONResponse FilePatternSummary
-
-func (response GetFilePatterns200JSONResponse) VisitGetFilePatternsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetFilePatternsdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response GetFilePatternsdefaultJSONResponse) VisitGetFilePatternsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateInventoryRequestObject struct {
 	Storage StorageParam `json:"storage"`
 	Body    *CreateInventoryJSONRequestBody
@@ -22390,6 +22350,46 @@ type ImportInventorydefaultJSONResponse struct {
 }
 
 func (response ImportInventorydefaultJSONResponse) VisitImportInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLayoutsRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Params  GetLayoutsParams
+}
+
+type GetLayoutsResponseObject interface {
+	VisitGetLayoutsResponse(w http.ResponseWriter) error
+}
+
+type GetLayouts200JSONResponse PathLayouts
+
+func (response GetLayouts200JSONResponse) VisitGetLayoutsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLayoutsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetLayoutsdefaultJSONResponse) VisitGetLayoutsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -22973,8 +22973,8 @@ type StrictServerInterface interface {
 	// ListPublicBucketEntries Read live entries by public Bucket URI
 	// (GET /public-bucket/entries)
 	ListPublicBucketEntries(ctx context.Context, request ListPublicBucketEntriesRequestObject) (ListPublicBucketEntriesResponseObject, error)
-	// GetPublicBucketLayouts Read live file-patterns by public Bucket URI
-	// (GET /public-bucket/file-patterns)
+	// GetPublicBucketLayouts Read live layouts by public Bucket URI
+	// (GET /public-bucket/layouts)
 	GetPublicBucketLayouts(ctx context.Context, request GetPublicBucketLayoutsRequestObject) (GetPublicBucketLayoutsResponseObject, error)
 	// GetPublicBucketUsage Read live usage by public Bucket URI
 	// (GET /public-bucket/usage)
@@ -23003,15 +23003,15 @@ type StrictServerInterface interface {
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(ctx context.Context, request ListEntriesRequestObject) (ListEntriesResponseObject, error)
-	// GetFilePatterns Summarize recurring file or object name patterns
-	// (GET /storage/{storage}/file-patterns)
-	GetFilePatterns(ctx context.Context, request GetFilePatternsRequestObject) (GetFilePatternsResponseObject, error)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(ctx context.Context, request CreateInventoryRequestObject) (CreateInventoryResponseObject, error)
 	// ImportInventory Import an existing listing as an external inventory
 	// (POST /storage/{storage}/inventories/import)
 	ImportInventory(ctx context.Context, request ImportInventoryRequestObject) (ImportInventoryResponseObject, error)
+	// GetLayouts Summarize recurring file or object name patterns
+	// (GET /storage/{storage}/layouts)
+	GetLayouts(ctx context.Context, request GetLayoutsRequestObject) (GetLayoutsResponseObject, error)
 	// WriteStorageMarker Write a Filesystem marker on disk
 	// (POST /storage/{storage}/marker)
 	WriteStorageMarker(ctx context.Context, request WriteStorageMarkerRequestObject) (WriteStorageMarkerResponseObject, error)
@@ -23918,33 +23918,6 @@ func (sh *strictHandler) ListEntries(w http.ResponseWriter, r *http.Request, sto
 	}
 }
 
-// GetFilePatterns operation middleware
-func (sh *strictHandler) GetFilePatterns(w http.ResponseWriter, r *http.Request, storage StorageParam, params GetFilePatternsParams) {
-	var request GetFilePatternsRequestObject
-
-	request.Storage = storage
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetFilePatterns(ctx, request.(GetFilePatternsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetFilePatterns")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetFilePatternsResponseObject); ok {
-		if err := validResponse.VisitGetFilePatternsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CreateInventory operation middleware
 func (sh *strictHandler) CreateInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
 	var request CreateInventoryRequestObject
@@ -24007,6 +23980,33 @@ func (sh *strictHandler) ImportInventory(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ImportInventoryResponseObject); ok {
 		if err := validResponse.VisitImportInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLayouts operation middleware
+func (sh *strictHandler) GetLayouts(w http.ResponseWriter, r *http.Request, storage StorageParam, params GetLayoutsParams) {
+	var request GetLayoutsRequestObject
+
+	request.Storage = storage
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLayouts(ctx, request.(GetLayoutsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLayouts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLayoutsResponseObject); ok {
+		if err := validResponse.VisitGetLayoutsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

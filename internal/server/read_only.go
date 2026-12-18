@@ -30,7 +30,7 @@ var readOnlyAnswers = map[string]bool{
 	"queryPathsGet":   true,
 	"listEntries":     true,
 	"getUsage":        true,
-	"getFilePatterns": true,
+	"getLayouts":      true,
 	"listTagKeys":     true,
 	"listTagValues":   true,
 	"listInventories": true,
@@ -217,7 +217,7 @@ func (gate scanGate) enter(ctx context.Context) (func(), error) {
 // PathLayouts, ListEntries, ReadGroupInventories).
 func readsInventories(request any) bool {
 	switch request := request.(type) {
-	case apiv1.GetUsageRequestObject, apiv1.GetFilePatternsRequestObject, apiv1.ListEntriesRequestObject:
+	case apiv1.GetUsageRequestObject, apiv1.GetLayoutsRequestObject, apiv1.ListEntriesRequestObject:
 		return true
 	case apiv1.QueryPathsRequestObject:
 		body := request.Body
@@ -323,7 +323,7 @@ func readsLive(request any) bool {
 		source = request.Params.Source
 	case apiv1.GetUsageRequestObject:
 		source = request.Params.Source
-	case apiv1.GetFilePatternsRequestObject:
+	case apiv1.GetLayoutsRequestObject:
 		source = request.Params.Source
 	}
 

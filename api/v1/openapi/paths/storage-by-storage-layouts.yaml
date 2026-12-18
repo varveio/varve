@@ -1,7 +1,7 @@
 parameters:
   - $ref: '../components/parameters.yaml#/StorageParam'
 get:
-  operationId: getFilePatterns
+  operationId: getLayouts
   tags: [contents]
   summary: Summarize recurring file or object name patterns
   description: |
@@ -14,10 +14,10 @@ get:
     remote inventory can incur charges for the account that hosts it.
 
     Varve can return no templates if it finds too little repetition. It
-    returns an error without patterns if an inventory read reaches the 30-second limit or
+    returns an error without layouts if an inventory read reaches the 30-second limit or
     exceeds one million distinct entries under the path.
 
-    The full rules are in spec/api/getFilePatterns.md, beside this file.
+    The full rules are in spec/api/getLayouts.md, beside this file.
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
     - $ref: '../components/parameters.yaml#/SourceParam'
@@ -29,6 +29,6 @@ get:
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/FilePatternSummary.yaml'
+            $ref: '../components/schemas/PathLayouts.yaml'
     default:
       $ref: '../components/responses.yaml#/Error'

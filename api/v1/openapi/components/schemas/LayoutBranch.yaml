@@ -1,15 +1,15 @@
-# FilePatternSummary rules: spec/api/schemas/FilePatternSummary.md
+# PathLayouts rules: spec/api/schemas/PathLayouts.md
 type: object
 description: >-
   One folder directly under the path of a summary
   that the summary's rows say little of
-  (`FilePatternSummary.uncovered_branches`).
+  (`PathLayouts.uncovered_branches`).
 required: [name, subtree, covered, unexplained_bytes]
 properties:
   name:
     type: string
     description: >-
-      Its name, without a `/`, as `FilePatternSummaryFolder.name` is:
+      Its name, without a `/`, as `LayoutFolder.name` is:
       the summary's `path`, the name and a `/` are its path
       inside the storage, which is the path to summarize to see
       its layout.
@@ -17,9 +17,9 @@ properties:
     allOf:
       - $ref: 'Measure.yaml'
     description: >-
-      Every file under the folder, as `FilePatternSummaryFolder.subtree`
+      Every file under the folder, as `LayoutFolder.subtree`
       is. Its size, `size_bytes` on a Bucket and `allocated_bytes`
-      on a Filesystem (`FilePatternSummary`, *Which size*), is never null
+      on a Filesystem (`PathLayouts`, *Which size*), is never null
       here: a folder is given only where the sizes are known.
   covered:
     allOf:
@@ -27,16 +27,16 @@ properties:
     description: >-
       The folder's files that are in the summary's `rows`, added
       up, or in the one row that is counted where the summary's
-      `abstained` is true (`FilePatternSummary.uncovered_branches`), as
+      `abstained` is true (`PathLayouts.uncovered_branches`), as
       `subtree` counts them: `size_bytes` is their length on
       every storage, and `allocated_bytes` their space on disk on
       a Filesystem and null on a Bucket. The share of the folder
       that the rows hold is its `size_bytes` of
       `subtree.size_bytes` on a Bucket, and its `allocated_bytes`
-      of `subtree.allocated_bytes` on a Filesystem (`FilePatternSummary`,
+      of `subtree.allocated_bytes` on a Filesystem (`PathLayouts`,
       *Which size*); it is given as the figures and not as a
       share, as the coverage of the path is
-      (`FilePatternSummary.covered`), so that nothing is rounded on the
+      (`PathLayouts.covered`), so that nothing is rounded on the
       wire.
   unexplained_bytes:
     type: integer
@@ -48,7 +48,7 @@ properties:
       Filesystem `subtree.allocated_bytes` less
       `covered.allocated_bytes`, and is a
       twentieth or more of the bytes under the summary's path
-      (`FilePatternSummary.uncovered_branches`).
+      (`PathLayouts.uncovered_branches`).
 example:
   name: raw
   subtree:

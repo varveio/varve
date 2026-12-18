@@ -37,7 +37,7 @@ On these lines, X is the folder's `unexplained_bytes`. P is the share of its siz
 | Full layouts report, uncovered folder with more than one file | Text after the folder figures |
 |---|---|
 | `abstained` is false | ` · X outside the layouts · P of its bytes in them` |
-| `abstained` is true and the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)) | ` · X outside the largest layout · P of its bytes in it` |
+| `abstained` is true and the answer counts one row for the folders ([`LayoutBranch`](../../../openapi/components/schemas/LayoutBranch.yaml)) | ` · X outside the largest layout · P of its bytes in it` |
 | `abstained` is true and no family is shown | The line ends with ` · X unexplained · P covered` |
 
 ## Report other entries and a dominant file in the layouts view
@@ -60,7 +60,7 @@ The descriptor line follows `One file is P of the bytes` where that line prints.
 Print `README, LICENSE and similar files, in the layouts or outside them · N files · SIZE`, taking the figures from `descriptors`.
 Append ` · e.g. ` and the `nearest` of the first of `descriptor_files` when it has one.
 
-When `abstained` is true, the report prints `Largest repeated family (P of scope): TEMPLATE` if the answer counts one row for the folders ([`FilePatternSummaryBranch`](../../../openapi/components/schemas/FilePatternSummaryBranch.yaml)).
+When `abstained` is true, the report prints `Largest repeated family (P of scope): TEMPLATE` if the answer counts one row for the folders ([`LayoutBranch`](../../../openapi/components/schemas/LayoutBranch.yaml)).
 P is that row's share of `subtree.size_bytes`, and TEMPLATE is its full displayed template.
 For an abstained answer, the full layouts report then shows the folders as the folders view prints them. Show every folder of `immediate_folders` and no line of smaller folders.
 In that folder listing, print the largest files last.

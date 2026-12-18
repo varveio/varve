@@ -1,15 +1,15 @@
 import type { components } from "../api/v1.gen";
 
 /**
- * The notation of `varve summary`, made from the same answer (`getFilePatterns`) by the same
+ * The notation of `varve summary`, made from the same answer (`getLayouts`) by the same
  * rules as the command's table (internal/pathsummary: render.go, output.go, as the command reads
  * the answer back in internal/cli/summary.go). A template's numbered placeholder is written as
  * what was seen there: `{hex}`, `{name · 18 values}`, `{map_a,map_b}`, `{001..030}`.
  */
 
-type Summary = components["schemas"]["FilePatternSummary"];
-type Row = components["schemas"]["FilePatternSummaryRow"];
-type Field = components["schemas"]["FilePatternSummaryField"];
+type Summary = components["schemas"]["PathLayouts"];
+type Row = components["schemas"]["LayoutRow"];
+type Field = components["schemas"]["LayoutField"];
 type WireMeasure = components["schemas"]["Measure"];
 
 /** Amount is a count of files and their size as the table prints it; a null size is unknown. */
@@ -372,7 +372,7 @@ export type FoldersView = {
 /** SummaryView is what the command prints under its header for one answer. */
 export type SummaryView = { total: Amount; onDisk: boolean } & ({ view: "empty" } | LayoutsView | FoldersView);
 
-/** TEMPLATE_MAX_ROWS is the most layouts one answer shows (`getFilePatterns`, *How the rows are made*). */
+/** TEMPLATE_MAX_ROWS is the most layouts one answer shows (`getLayouts`, *How the rows are made*). */
 const TEMPLATE_MAX_ROWS = 15;
 
 /** namedFiles are the files the answer names that have a name to show and a size above nothing: an empty placeholder is no largest file. */

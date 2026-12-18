@@ -290,10 +290,10 @@ var figureReaders = []figureReader{
 		}
 		return ofFacts(registered.Observation.Subtree)
 	}},
-	{"getFilePatterns", func(t *testing.T, p *figureProbe, path string) *figures {
-		response, err := p.client.GetFilePatternsWithResponse(t.Context(), p.storage, &apiv1.GetFilePatternsParams{Path: &path})
+	{"getLayouts", func(t *testing.T, p *figureProbe, path string) *figures {
+		response, err := p.client.GetLayoutsWithResponse(t.Context(), p.storage, &apiv1.GetLayoutsParams{Path: &path})
 		if err != nil || response.JSON200 == nil {
-			t.Fatalf("getFilePatterns at %q = %v, %v", path, err, string(response.Body))
+			t.Fatalf("getLayouts at %q = %v, %v", path, err, string(response.Body))
 		}
 		return ofMeasure(response.JSON200.Subtree)
 	}},
@@ -345,7 +345,7 @@ var figureExemptions = []struct {
 	}, "PathGroup, *Partition files among registered paths*: a path adds its own, less the registered paths below it"},
 	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
-	{[]string{"refreshPath", "getFilePatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
+	{[]string{"refreshPath", "getLayouts"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
 	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
 	{[]string{"getUsage child of parent"}, func(f figureFixture, path string) bool {
 		return above(f, parentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })

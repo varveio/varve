@@ -144,9 +144,9 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
 	newer := `{"items":[{"storage_id":"` + id + `","path":"proj/run-2/"}],"next_cursor":null,"total":1}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":                  {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
-		"GET /api/v1/storage/" + id + "/file-patterns": {ok(summary)},
-		"POST /api/v1/paths/query":                     {ok(newer)},
+		"GET /api/v1/storage/archive":            {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
+		"GET /api/v1/storage/" + id + "/layouts": {ok(summary)},
+		"POST /api/v1/paths/query":               {ok(newer)},
 	})
 
 	got := runAgainst(t, server, "summary", "archive:proj/run-2/")

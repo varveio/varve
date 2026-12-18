@@ -4,7 +4,7 @@ Summary offers two machine formats. In the table report, notes explain missing m
 
 ## Read the JSON answer
 
-`-o json` prints the answer of `getFilePatterns` whole ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape)).
+`-o json` prints the answer of `getLayouts` whole ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape)).
 It includes `rows` when `abstained` is true.
 It includes every field of every row with its whole profile, with `--fields` and without it.
 Its templates keep their numbered placeholders, `{1}` and `{2}`.

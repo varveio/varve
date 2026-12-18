@@ -160,7 +160,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 	}
 
 	for _, path := range []string{"", "a/", "other/"} {
-		_, err := record.client.GetFilePatternsWithResponse(t.Context(), id, &apiv1.GetFilePatternsParams{Path: &path})
+		_, err := record.client.GetLayoutsWithResponse(t.Context(), id, &apiv1.GetLayoutsParams{Path: &path})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.HTTPStatus() != 409 ||
 			refusal.Details()["reason"] != "outside_prefix" || refusal.Details()["path"] != path {
@@ -168,7 +168,7 @@ func TestUseImportedBucketPrefix(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"a/b/", "a/b/missing/"} {
-		report, err := record.client.GetFilePatternsWithResponse(t.Context(), id, &apiv1.GetFilePatternsParams{Path: &path})
+		report, err := record.client.GetLayoutsWithResponse(t.Context(), id, &apiv1.GetLayoutsParams{Path: &path})
 		if err != nil {
 			t.Fatalf("summary of %q: %v", path, err)
 		}

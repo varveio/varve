@@ -44,8 +44,8 @@ properties:
       The coverage of the inventory read, as `PathUsage.coverage`
       is; and for a folder of a Filesystem `truncated` also where
       the inventory records `full` and the summary left out a file
-      or a folder the listing could not give (`getFilePatterns`, *A
-      folder of a Filesystem* in spec/api/getFilePatterns.md).
+      or a folder the listing could not give (`getLayouts`, *A
+      folder of a Filesystem* in spec/api/getLayouts.md).
   unread_entries_only:
     allOf:
       - $ref: 'UnreadEntriesOnly.yaml'
@@ -102,7 +102,7 @@ properties:
     description: >-
       How many different layouts were found in the names the
       rows were learned from, before any was left out
-      (`getFilePatterns`). At most 50 of them go on to be counted
+      (`getLayouts`). At most 50 of them go on to be counted
       over every file, so the number may be above 50, and `caps`
       then has `model_limit`. It says how the rows were found
       and nothing of the figures.
@@ -113,7 +113,7 @@ properties:
       Each limit that shaped this answer, in the order of their
       names; empty when none did.
 
-      The full rules are in spec/api/schemas/FilePatternSummary.md#caps, beside this file.
+      The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
     items:
       type: string
     example: []
@@ -134,7 +134,7 @@ properties:
     maxItems: 50
     description: >-
       The layouts: the candidates of at most 15 groups, of the
-      up to 50 that were counted (`getFilePatterns`). They are in
+      up to 50 that were counted (`getLayouts`). They are in
       the order in which a client shows them, and a client keeps
       it: as a rule a row that was counted to have more comes
       before one that has less, and the rows of one group need
@@ -142,7 +142,7 @@ properties:
       `abstained` is true. A layout that was found and is no row
       adds its files to `outside`.
     items:
-      $ref: 'FilePatternSummaryRow.yaml'
+      $ref: 'LayoutRow.yaml'
   covered:
     allOf:
       - $ref: 'Measure.yaml'
@@ -182,7 +182,7 @@ properties:
       sorts first, less each that is already among the first
       four.
     items:
-      $ref: 'FilePatternSummaryFile.yaml'
+      $ref: 'LayoutFile.yaml'
   descriptors:
     allOf:
       - $ref: 'Measure.yaml'
@@ -198,7 +198,7 @@ properties:
       order of the names. A client that shows one shows the
       first.
     items:
-      $ref: 'FilePatternSummaryDescriptor.yaml'
+      $ref: 'LayoutDescriptor.yaml'
   immediate_folders:
     type: array
     maxItems: 32
@@ -213,19 +213,19 @@ properties:
       (`caps`, `folder_limit`). They are given in every answer; a
       client shows them when `abstained` is true.
     items:
-      $ref: 'FilePatternSummaryFolder.yaml'
+      $ref: 'LayoutFolder.yaml'
   uncovered_branches:
     type: array
     maxItems: 5
     description: |
       The folders directly under the path that the rows say
-      little of (`getFilePatterns`): the bytes of each that no
+      little of (`getLayouts`): the bytes of each that no
       row holds (`unexplained_bytes`) are a twentieth or more
       of `subtree.size_bytes`.
 
-      The full rules are in spec/api/schemas/FilePatternSummary.md#uncovered_branches, beside this file.
+      The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
     items:
-      $ref: 'FilePatternSummaryBranch.yaml'
+      $ref: 'LayoutBranch.yaml'
   largest_files:
     type: array
     maxItems: 4
@@ -235,4 +235,4 @@ properties:
       path sorts first. They are given in every answer; a client
       shows them when `abstained` is true.
     items:
-      $ref: 'FilePatternSummaryFile.yaml'
+      $ref: 'LayoutFile.yaml'
