@@ -1071,6 +1071,21 @@ func TestNestedFolderRowConfirmsByItsRepeats(t *testing.T) {
 // numbers make, which would otherwise take the names from the repeated
 // folder, more rows than an answer shows.
 func TestFolderRowDisplacesRowsMostlyInside(t *testing.T) {
+	keys := displacingFolders()
+	s, err := Compute(context.Background(), fromRows(keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFolderSummary(t, keys, s)
+	checkRows(t, s, "784 {S0,S1,S2,S3}/{196 paths}")
+	if s.Abstain || s.Loose.Measure.Count != 65 {
+		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Loose.Measure)
+	}
+}
+
+// displacingFolders is S0 to S3, each with 195 names of 65 stems and
+// anchor.txt, and S4 with one more name of each stem, in key order.
+func displacingFolders() []Example {
 	var stems []string
 	for _, a := range "abc" {
 		for b := 'a'; b <= 'z' && len(stems) < 65; b++ {
@@ -1090,13 +1105,103 @@ func TestFolderRowDisplacesRowsMostlyInside(t *testing.T) {
 		keys = append(keys, Example{Key: "S4/" + stem + "4.dat", Size: 100})
 	}
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
-	s, err := Compute(context.Background(), fromRows(keys))
-	if err != nil {
-		t.Fatal(err)
+	return keys
+}
+
+// A repeated folder that displaces groups of rows of file names is kept
+// only where it holds more than the first and the groups an answer would
+// show beside it: fourteen of them beside the first, fifteen where there
+// is none, the largest first; a tie keeps the first.
+func TestDisplacingCountsTheGroupsAnAnswerShows(t *testing.T) {
+	ones := func(n int) []int {
+		g := make([]int, n)
+		for i := range g {
+			g[i] = 1
+		}
+		return g
 	}
-	checkFolderSummary(t, keys, s)
-	checkRows(t, s, "784 {S0,S1,S2,S3}/{196 paths}")
-	if s.Abstain || s.Loose.Measure.Count != 65 {
-		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Loose.Measure)
+	for _, c := range []struct {
+		taken, held int
+		kept        bool
+		groups      []int
+		want        bool
+	}{
+		{10, 4, true, []int{3, 3}, false},
+		{11, 4, true, []int{3, 3}, true},
+		{14, 0, true, ones(15), false},
+		{15, 0, true, ones(15), true},
+		{15, 0, false, ones(15), false},
+		{16, 0, false, ones(15), true},
+		{23, 0, true, append(ones(13), 10, 1), false},
+		{24, 0, true, append(ones(13), 10, 1), true},
+	} {
+		if got := displacing(c.taken, c.held, c.kept, c.groups); got != c.want {
+			t.Errorf("displacing(%d, %d, %v, %v) = %v", c.taken, c.held, c.kept, c.groups, got)
+		}
+	}
+}
+
+// Admission weighs a cluster once for both of its rules, and charges the
+// work of each. Where the work left allows both, the rule that displaces
+// groups is the answer; where it allows the first rule but not the one
+// that displaces groups, the first is the answer and the search stops.
+func TestDisplacingAdmissionIsBounded(t *testing.T) {
+	keys := displacingFolders()
+	items := make(sampleHeap, len(keys))
+	for i, x := range keys {
+		items[i] = sampleItem{x: x}
+	}
+	leaves, _ := discoverSample(items, map[string]bool{})
+	search := func() (*folderSearch, []*sibling) {
+		s := &folderSearch{folderWork: &folderWork{ctx: context.Background()}, items: items, leaves: leaves, owner: make([]int32, len(items))}
+		for i := range s.owner {
+			s.owner[i] = -1
+		}
+		for mi, m := range leaves {
+			for _, it := range m.items {
+				s.owner[it] = int32(mi)
+			}
+		}
+		var members []*sibling
+		for i := 0; i < len(keys); {
+			name, _, _ := strings.Cut(keys[i].Key, "/")
+			m := &sibling{name: name, lo: i, tails: map[string]int{}}
+			for i < len(keys) && strings.HasPrefix(keys[i].Key, name+"/") {
+				if shape, ok := tailShape(keys[i].Key[len(name)+1:], name); ok {
+					m.tails[shape]++
+				}
+				i++
+			}
+			m.hi = i
+			if name != "S4" {
+				members = append(members, m)
+			}
+		}
+		return s, members
+	}
+
+	s, members := search()
+	if m := s.admit(members, ""); m == nil || len(m.folder.Tails) != 196 || len(m.displaced) == 0 {
+		t.Fatal("the folders make no repeated-folder row that displaces groups")
+	}
+	// Weighing charges four units a file; each rule charges two a
+	// relative path of each member.
+	files, paths := 0, 0
+	for _, m := range members {
+		files += m.hi - m.lo
+		paths += len(m.tails)
+	}
+	first := 4*files + 2*paths
+
+	s, members = search()
+	s.done = folderWorkLimit - first - 2*paths
+	if m := s.admit(members, ""); m == nil || len(m.folder.Tails) != 196 {
+		t.Fatal("admission charged more than one weighing and two rules")
+	}
+
+	s, members = search()
+	s.done = folderWorkLimit - first
+	if m := s.admit(members, ""); m == nil || len(m.folder.Tails) == 196 || s.done != folderWorkLimit {
+		t.Fatal("admission went past the work left, or dropped the first rule")
 	}
 }
