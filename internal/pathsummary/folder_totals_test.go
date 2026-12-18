@@ -94,6 +94,14 @@ func TestCappedFoldersWithSharedFiles(t *testing.T) {
 		t.Errorf("caps %v, report:\n%s", s.Inference.Reasons, report)
 	}
 
+	// A file linked into the root and one folder counts in direct and in
+	// that folder.
+	rooted := slices.Clone(entries)
+	rooted[0].Key = []byte("README")
+	if s, err = ComputeFilesystem(t.Context(), entryScan(rooted)); err != nil || !slices.Contains(s.Inference.Reasons, "folder_overlap") {
+		t.Errorf("root and folder: caps %v, error %v", s.Inference.Reasons, err)
+	}
+
 	// Below the cap, keep the direct figure but do not sum the two
 	// folders hidden after the first 16. They have one inode in common.
 	small := slices.Clone(entries[:18])
@@ -160,6 +168,11 @@ func TestFolderOverlapOfSymlinkBlocks(t *testing.T) {
 	capped := report(entries, "d00/link", "d01/link", true)
 	if !strings.Contains(capped, "overlap") || strings.Contains(capped, "+ other folders") {
 		t.Errorf("capped report:\n%s", capped)
+	}
+	// direct counts files alone, so a link in the root and one in a child
+	// count the blocks once, in the child.
+	if root := report(entries, "link", "d00/link", true); strings.Contains(root, "overlap") {
+		t.Errorf("root and child:\n%s", root)
 	}
 	same := report(entries, "d00/link", "d00/sub/link", true)
 	if strings.Contains(same, "overlap") || !strings.Contains(same, "+ other folders and entries · 1 file · 8.0 KiB") {

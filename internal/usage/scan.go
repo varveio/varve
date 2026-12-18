@@ -224,10 +224,9 @@ func (counts *Tally) Result() Result {
 }
 
 // FoldersOverlap reports, after Result, whether Direct and the immediate
-// children count any hard-linked entry in more than one place. Every
-// linked inode has at least one claim because Tally has no filter.
+// children count any hard-linked entry in more than one of them.
 func (counts *Tally) FoldersOverlap() bool {
-	return counts.counts.linkedPlaces > len(counts.linked.inodes)
+	return counts.counts.overlap
 }
 
 // Identified reports whether a refresh's tally counts a Filesystem entry

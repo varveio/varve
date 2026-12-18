@@ -267,10 +267,13 @@ type tally struct {
 	// each file counted in, and overlaps, by figure key, what the figures
 	// derived from owners (a registered path's inclusive, a tag value,
 	// described) would count twice: a file with names in two slots.
-	partition    ownerPartition
-	linked       linkedFiles
-	linkedPlaces int // Distinct (inode, Direct or immediate child) claims.
-	overlaps     map[string]*Measure
+	partition ownerPartition
+	linked    linkedFiles
+	// placed holds the hard-linked entries counted in Direct or in an
+	// immediate child, and overlap says one was counted in two of them.
+	placed   map[FileID]bool
+	overlap  bool
+	overlaps map[string]*Measure
 
 	histogram histogram
 	largest   largestCounts
@@ -411,11 +414,20 @@ func (counts *tally) first(item object, kind figure, label []byte) bool {
 	if !item.identity.Linked {
 		return true
 	}
-	first := counts.linked.claim(item.identity.ID, figureKey(kind, label))
-	if first && (kind == figureDirect || kind == figureChild) {
-		counts.linkedPlaces++
+	return counts.linked.claim(item.identity.ID, figureKey(kind, label))
+}
+
+// place notes that Direct or an immediate child counted item, which each
+// counts once: a hard-linked entry counted in a second of them overlaps.
+func (counts *tally) place(item object) {
+	if !item.identity.Linked {
+		return
 	}
-	return first
+	if counts.placed == nil {
+		counts.placed = map[FileID]bool{}
+	}
+	counts.overlap = counts.overlap || counts.placed[item.identity.ID]
+	counts.placed[item.identity.ID] = true
 }
 
 // firstInSlot is first for a figure labeled by a registered path's slot,
@@ -572,6 +584,9 @@ func (counts *tally) addSpace(item object) {
 // to the folder's undescribed objects.
 func (counts *tally) folderShare(item object, kind figure, label []byte, undescribed bool) folderShare {
 	share := folderShare{allocation: item.identity.allocation, size: item.size, counted: counts.first(item, kind, label)}
+	if share.counted && kind == figureChild {
+		counts.place(item)
+	}
 	if undescribed {
 		described := figureChildUndescribed
 		if kind == figureNext {
@@ -641,6 +656,9 @@ func (counts *tally) addFolders(item object, rest, child []byte, isChild bool, s
 			} else {
 				counts.direct.merge(item.measure(1))
 				counts.directClasses.add(class, item.size)
+			}
+			if !space || item.size > 0 {
+				counts.place(item)
 			}
 		}
 		return
