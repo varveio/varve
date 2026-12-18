@@ -240,3 +240,29 @@ func TestSummaryTimeLimit(t *testing.T) {
 		}
 	})
 }
+
+// A summary whose reading ran out of its time is a time limit, unless it
+// is an answer that read no entry, as a stored answer decided again after
+// a move to another version.
+func TestSummaryOutOfTime(t *testing.T) {
+	expired, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(-time.Second), errPatternsLimit)
+	defer cancel()
+	<-expired.Done()
+	for _, tc := range []struct {
+		err     error
+		entries int64
+		want    bool
+	}{
+		{nil, 0, false},
+		{nil, 3, true},
+		{context.DeadlineExceeded, 0, true},
+		{errors.New("the listing failed"), 3, false},
+	} {
+		if got := outOfTime(tc.err, expired, tc.entries); got != tc.want {
+			t.Errorf("%v with %d entries: %v, want %v", tc.err, tc.entries, got, tc.want)
+		}
+	}
+	if outOfTime(nil, t.Context(), 3) || outOfTime(nil, nil, 3) {
+		t.Error("a reading with time left ran out of it")
+	}
+}

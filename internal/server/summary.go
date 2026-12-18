@@ -92,11 +92,10 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 	}
 	report, path, entriesRead, err := ops.getPathPatterns(ctx, request, begin)
 
-	ended := err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	switch {
 	case ctx.Err() != nil:
 		return nil, domainError(ctx.Err(), request.Storage)
-	case ended && readCtx != nil && errors.Is(context.Cause(readCtx), errPatternsLimit):
+	case outOfTime(err, readCtx, entriesRead):
 		entries := entriesRead
 		var stopped *pathsummary.Stopped
 		if errors.As(err, &stopped) {
@@ -107,6 +106,20 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 		return nil, domainError(patternsReadLimitAt(err, path), request.Storage)
 	}
 	return apiv1.GetPathPatterns200JSONResponse(report), nil
+}
+
+// outOfTime reports whether the summary's reading ran out of its time
+// limit before the summary ended. An answer that read no entry, as a
+// stored one after a move to another version, did not wait on the
+// reading, and stands.
+func outOfTime(err error, readCtx context.Context, entriesRead int64) bool {
+	if readCtx == nil || !errors.Is(context.Cause(readCtx), errPatternsLimit) {
+		return false
+	}
+	if err == nil {
+		return entriesRead > 0
+	}
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject, budget time.Duration) (apiv1.GetPathPatternsResponseObject, error) {

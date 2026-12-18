@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -393,5 +394,25 @@ func TestPathPatternsServesEarlierStoredSummaries(t *testing.T) {
 		if got := answer.Summary; got.Version != tc.version || len(got.Top) == 0 || got.Top[0].Examples == nil {
 			t.Errorf("%s of %d files: answered %+v", tc.version, tc.files, got)
 		}
+	}
+}
+
+// A move to another version found once the reading has run out of its
+// time ends the summary with that: a second attempt could only answer
+// past the time limit.
+func TestPathPatternsMovedPastItsTime(t *testing.T) {
+	test := newPatternsTest(t)
+	reads := []string{}
+	source := countedPatterns{files: new(int64(3)), reads: &reads, read: func(context.Context) error { return storage.ErrInventoryMoved }}
+	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	begin := func(ctx context.Context) (context.Context, func(), error) {
+		reads = append(reads, "begin")
+		expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		return expired, func() { cancel(); reads = append(reads, "end") }, nil
+	}
+	_, err := service.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{Begin: begin})
+	if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(reads, []string{"begin", "count", "read", "end"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
 	}
 }
