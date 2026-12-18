@@ -9,9 +9,10 @@ import (
 	"testing"
 )
 
-// When the largest files tie, taking the first 32 in uniform priority
-// order removes almost every backup from measurement. Vary the scope to
-// exercise independent samples of the same file mix.
+// A tenth of the files are backups of one size, the largest. Taking the
+// 32 heavy files among them in uniform priority order would take the
+// sampled backups out of the uniform names that stand for the others, and
+// leave their share near 32 files. Each scope samples the same mix anew.
 func TestEstimateTiedLargestFiles(t *testing.T) {
 	const scopes = 8
 	var sum float64
