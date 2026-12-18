@@ -25,7 +25,7 @@ No table and no line abbreviates a count (`1.2M`): only the adaptive view of `du
 
 `tsv` and JSON keep their formats for counts.
 A `tsv` value is the number as JSON has it, digits alone.
-The one note `tsv` keeps uses table wording.
+The notes and warnings `tsv` keeps use table wording.
 
 A line prints a time as `2026-11-25 16:48 UTC`, always UTC.
 A cell prints an age (`40s ago`, `3m ago`, `5h ago`, `12d ago`), or `never` for none.
@@ -120,6 +120,7 @@ Where the list's `total` is null, the note is `note: 100 shown, and there are mo
 |---|---|
 | `-o json`, any note or warning | Omit it. |
 | `-o tsv`, note for a key whose values `--group-limit` cut ([`find`](commands/find.md)) or for a cut list | Keep the note. |
+| `summary -o tsv`, [truncated coverage](commands/summary-inventory.md#print-figures-for-a-truncated-listing) | Keep the coverage warning or unread entries note. |
 | `tsv`, any other note or warning | Omit it. |
 
 ## Fitting a terminal

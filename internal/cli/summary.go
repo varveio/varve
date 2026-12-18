@@ -137,6 +137,7 @@ func (a *app) newSummary() *cobra.Command {
 			case formatJSON:
 				return writeJSON(writer, response.Body)
 			case formatTSV:
+				writeSummaryCoverage(command.ErrOrStderr(), response.JSON200, source != nil)
 				return writeSummaryTSV(writer, response.JSON200, a.flags.noHeader)
 			default:
 				now := a.now()
@@ -267,14 +268,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	}
 	sizes := step{text: targetLine(commandLine(programName+" du", source...), target)}
 	options.FolderSizes = a.connected(command, []step{sizes})[0].text
-	switch {
-	case r.ReadStopped != nil:
-		a.warn(command, readStoppedWarning(r))
-	case r.UnreadEntriesOnly != nil:
-		a.noteUnreadEntries(command, *r.UnreadEntriesOnly, r.Path != "" && !live)
-	case options.Truncated:
-		a.warn(command, "the listing is not complete")
-	}
+	writeSummaryCoverage(command.ErrOrStderr(), r, live)
 	options.Source = inventorySourceLine(now, r.ObservedAt, false)
 	if live {
 		options.Source = listedLive(r.ObservedAt)
@@ -298,6 +292,19 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	}
 
 	return nil
+}
+
+// writeSummaryCoverage reports a partial read for both table and TSV.
+// Only JSON carries coverage in the result itself.
+func writeSummaryCoverage(w io.Writer, r *apiv1.PathPatterns, live bool) {
+	switch {
+	case r.ReadStopped != nil:
+		writeMessage(w, "warning", readStoppedWarning(r), nil)
+	case r.UnreadEntriesOnly != nil:
+		writeMessage(w, "note", unreadEntriesNote(*r.UnreadEntriesOnly, r.Path != "" && !live), nil)
+	case r.Coverage == apiv1.CoverageTruncated:
+		writeMessage(w, "warning", "the listing is not complete", nil)
+	}
 }
 
 // readStoppedWarning says that a read asked for with --read-large stopped

@@ -67,7 +67,8 @@ For a live entry-limit refusal in text output, report the files and space on dis
 
 When `summary` selects a live read, `--max-duration` bounds the listing.
 If the deadline stops the live listing, return lower bounds and exit 0.
-In `table`, a deadline-stopped live summary marks lower bounds with `≥` and warns `the listing is not complete`.
+A deadline-stopped live summary warns `the listing is not complete` in `table` and `tsv`.
+Only `table` marks lower bounds with `≥`.
 Ctrl-C during a live summary produces no rows and exits 130.
 
 ## Read a large path
@@ -91,7 +92,7 @@ On a Filesystem, reject `--refresh --read-large` with `INVALID_REQUEST`
 
 A read that stopped early has `read_stopped`, and exit 0. Its figures are
 lower bounds, printed as for a [truncated listing](#print-figures-for-a-truncated-listing),
-and in `table` the warning `the listing is not complete` is replaced by
+and in `table` and `tsv` the warning `the listing is not complete` is replaced by
 `the read stopped early to answer within N seconds: these are the first
 COUNT of TOTAL objects by name`, N `read_stopped.limit_seconds`, COUNT
 `subtree.file_count` and TOTAL `read_stopped.file_count`, each with commas
@@ -100,8 +101,8 @@ objects by name`. `tsv` and JSON print the answer as for any summary.
 
 ## Print figures for a truncated listing
 
-When the answer's `coverage` is `truncated` without the unread-entries-only indication, every count and every known size that the report adds up is a lower bound and never prints bare.
-In a truncated `table` report without `unread_entries_only`, mark aggregate bounds with `≥` in cells and live report lines, and `at least` in inventory report lines.
+When the answer's `coverage` is `truncated` without the unread-entries-only indication, every count and every known size that the report adds up is a lower bound.
+In `table`, mark aggregate bounds with `≥` in cells and live report lines, and `at least` in inventory report lines.
 See [Lower bounds](../output-human.md#lower-bounds).
 
 | Aggregate in a truncated report without `unread_entries_only` | How to print it |
@@ -117,7 +118,7 @@ The shares are those of the bounds, printed as any share is.
 The count of names sampled prints as it is.
 So does the size of one file among the largest files.
 No line says that one file holds more than half of the bytes.
-The warning `the listing is not complete` is printed, as `du` prints it.
+In `table` and `tsv`, print the warning `the listing is not complete` on standard error.
 
 With `unread_entries_only` the figures print bare and the [unread entries note](../output-coverage.md#unread-entries) takes the place of the warning.
 The conclusions that need a complete listing are still left out.
