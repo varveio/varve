@@ -516,7 +516,7 @@ func (reader groupReader) ReadGroupOwn(ctx context.Context, _ extid.StorageID, _
 // Filesystem for a grouped query: a read that the admitted context ends,
 // at a server's limit of a read, answers that context's cause; a listing
 // too large for the memory a read keeps is INVENTORY_NOT_USABLE with the
-// reason index_limit; any other failure to read it, with unreadable.
+// reason index_too_large; any other failure to read it, with unreadable.
 func TestReadGroupInventoriesRefusals(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	inventory := extid.Payload{}

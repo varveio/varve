@@ -101,15 +101,15 @@ func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
 		path, query, reason string
 		files               float64
 	}{
-		{"", "depth=1", "figures_not_counted", 13},
-		{"a/", "depth=0", "figures_not_counted", 8},
-		{"a/", "query=" + url.QueryEscape("ext:json"), "figures_not_counted", 8},
+		{"", "depth=1", "not_analyzed", 13},
+		{"a/", "depth=0", "not_analyzed", 8},
+		{"a/", "query=" + url.QueryEscape("ext:json"), "not_analyzed", 8},
 	} {
 		status, answer := usageOf(t, record, refused.path, refused.query)
 		details, _ := answer["error"].(map[string]any)["details"].(map[string]any)
 		if status != http.StatusUnprocessableEntity || details["reason"] != refused.reason || details["file_count"] != refused.files ||
-			details["exact"] != true || details["limit_files"] != float64(5) {
-			t.Errorf("usage of %q with %q = %d %v, want USAGE_FILE_LIMIT %s of %v files", refused.path, refused.query, status, answer, refused.reason, refused.files)
+			details["file_count_exact"] != true || details["limit_files"] != float64(5) {
+			t.Errorf("usage of %q with %q = %d %v, want USAGE_READ_LIMIT %s of %v files", refused.path, refused.query, status, answer, refused.reason, refused.files)
 		}
 	}
 	for _, path := range []string{"a/y/", "a/b/", "q/"} {

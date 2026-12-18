@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { atlasUsage } from "../../test/v1-usage";
 import { establishSession, resetSessionForTest } from "../session";
-import { getUsage, notSized, notSizedText } from "./usage";
+import { getUsage, withoutStoredTotals, withoutStoredTotalsText } from "./usage";
 import { APIFailure, type ErrorBody } from "./request";
 
 beforeEach(() => resetSessionForTest());
@@ -51,19 +51,19 @@ it("refuses a storage segment that would name another route, before any request"
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-describe("notSized", () => {
-  const refusal = (reason: string) => new APIFailure({ code: "USAGE_FILE_LIMIT", message: "too large", details: { reason, limit_files: 1_000_000, exact: true }, request_id: null }, 422);
+describe("withoutStoredTotals", () => {
+  const refusal = (reason: string) => new APIFailure({ code: "USAGE_READ_LIMIT", message: "too large", details: { reason, limit_files: 1_000_000, exact: true }, request_id: null }, 422);
 
-  it("says a folder that is not registered is not sized, with the limit", () => {
-    expect(notSized(refusal("not_registered"))).toEqual({ limit: 1_000_000 });
-    expect(notSizedText({ limit: 1_000_000 }, true)).toBe("Not sized: more than 1,000,000 objects. Run an inventory analysis to size it. If it is still not sized, register it.");
+  it("says a folder that is not registered has no stored totals, with the limit", () => {
+    expect(withoutStoredTotals(refusal("not_registered"))).toEqual({ limit: 1_000_000 });
+    expect(withoutStoredTotalsText({ limit: 1_000_000 }, true)).toBe("No stored totals: more than 1,000,000 objects. Run an inventory analysis to store its totals. If it still has none, register it.");
     // A read-only server counts nothing: it is not offered.
-    expect(notSizedText({ limit: 1_000_000 }, false)).toBe("Not sized: more than 1,000,000 objects.");
+    expect(withoutStoredTotalsText({ limit: 1_000_000 }, false)).toBe("No stored totals: more than 1,000,000 objects.");
   });
 
   it("leaves every other refusal a failure", () => {
-    expect(notSized(refusal("needs_files"))).toBeUndefined();
-    expect(notSized(refusal("figures_not_counted"))).toBeUndefined();
-    expect(notSized(new Error("network"))).toBeUndefined();
+    expect(withoutStoredTotals(refusal("not_in_stored_totals"))).toBeUndefined();
+    expect(withoutStoredTotals(refusal("not_analyzed"))).toBeUndefined();
+    expect(withoutStoredTotals(new Error("network"))).toBeUndefined();
   });
 });

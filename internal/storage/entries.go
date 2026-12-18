@@ -242,7 +242,7 @@ type level struct {
 // returns a truncated page with no entries; a read from an inventory has no
 // such bound. A Bucket level from its inventory in ascending name order is
 // the exception: only its page is read (bucketNamePage), and any other
-// order of a level too large to sum whole is SORT_ROW_LIMIT
+// order of a level too large to sum whole is SORT_READ_LIMIT
 // (BucketLevelSortChecker). It never follows a symbolic link
 // and writes nothing.
 func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {

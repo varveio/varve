@@ -187,7 +187,7 @@ type InvalidInventoryReason string
 const (
 	InventoryInVarveStore   InvalidInventoryReason = "in_varve_store"
 	InventoryNotAListing    InvalidInventoryReason = "not_a_listing"
-	InventoryIndexLimit     InvalidInventoryReason = "index_limit"
+	InventoryIndexLimit     InvalidInventoryReason = "index_too_large"
 	InventoryDigestMismatch InvalidInventoryReason = "digest_mismatch"
 	InventoryOtherStorage   InvalidInventoryReason = "other_storage"
 	InventoryScoped         InvalidInventoryReason = "scoped"

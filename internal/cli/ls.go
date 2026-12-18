@@ -268,8 +268,8 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 			s.app.warn(s.command, "Folder totals are missing because this read reached its limit on files with several names.")
 			continue
 		}
-		if warning.Code == apiv1.EntryWarningCodeNotSized {
-			s.notePrefixesNotSized(at, warning.Count, result.items)
+		if warning.Code == apiv1.EntryWarningCodeNotSummed {
+			s.notePrefixesNotSummed(at, warning.Count, result.items)
 			continue
 		}
 		s.app.warn(s.command, fmt.Sprintf("%s: %s", warning.Code, FormatCount(warning.Count)))
@@ -289,26 +289,26 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	return s.noteMeasuredAfter(ctx, at.storage, scope, &path, listing.ObservedAt.Time)
 }
 
-// sortRefusal is SORT_ROW_LIMIT for people, in text output: the target
-// has too many entries to sort, or holds too many objects to size them,
+// sortRefusal is SORT_READ_LIMIT for people, in text output: the target
+// has too many entries to sort, or holds too many files to sum its entries,
 // the listing by name, and for a level too large to size by an order du
 // has, what gives its folders in that order (sortedFoldersStep); nil for
 // any other failure.
 func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err error) error {
 	var failure *apierr.Error
-	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodeSortRowLimit {
+	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodeSortReadLimit {
 		return nil
 	}
 
 	details := failureDetails(failure.Details())
-	limit := FormatCount(details.count("limit_rows"))
+	files := FormatCount(details.count("limit_files"))
 	shown, kept := redacted(word)
-	text := failureText{sentence: fmt.Sprintf("%s holds more than %s objects, too many to sort by anything but name", shown, limit)}
+	text := failureText{sentence: fmt.Sprintf("%s holds more than %s files, too many to sort by anything but name", shown, files)}
 	switch details.text("reason") {
 	case "entries":
-		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, limit)
-	case "objects":
-		text.sentence = fmt.Sprintf("%s holds more than %s objects, too many to size its entries for a sort", shown, limit)
+		text.sentence = fmt.Sprintf("%s has more than %s entries, too many to sort by anything but name", shown, FormatCount(details.count("limit_entries")))
+	case "files":
+		text.sentence = fmt.Sprintf("%s holds more than %s files, too many to sum its entries for a sort", shown, files)
 	}
 	if kept == len(word) {
 		dash := ""
@@ -316,7 +316,7 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 			dash = " --"
 		}
 		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
-		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "objects" && (field == "size" || field == "file_size" || field == "files") {
+		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "files" && (field == "size" || field == "file_size" || field == "files") {
 			text.steps = append(text.steps, s.sortedFoldersSteps(ctx, at, word, dash, field)...)
 		}
 	}
@@ -334,7 +334,7 @@ func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, das
 	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
 		return []step{{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}}
 	}
-	_, uncounted := usageLimit(err, "figures_not_counted")
+	_, uncounted := usageLimit(err, "not_analyzed")
 	_, unregistered := usageLimit(err, "not_registered")
 	if !uncounted && !unregistered || s.serverReadOnly(ctx) {
 		return nil
@@ -343,21 +343,21 @@ func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, das
 	if uncounted {
 		return []step{{"to store its totals", count}}
 	}
-	// A count registers every folder this large, but not from a truncated
-	// inventory: registering the level sizes it there.
-	return []step{{"to size it", count}, {"if it is still not sized", commandLine(programName+" register", at.at(at.path))}}
+	// An analysis registers every folder this large, but not from a
+	// truncated inventory: registering the level gives it stored totals there.
+	return []step{{"to store its totals", count}, {"if it still has none", commandLine(programName+" register", at.at(at.path))}}
 }
 
-// notePrefixesNotSized says how many key prefixes of the listing have no totals,
-// as summing them would read too much, and how to size the first.
-func (s *session) notePrefixesNotSized(at resolved, count int64, items []apiv1.Entry) {
-	sentence := FormatCount(count) + " key prefixes here are not sized: too large to sum for a listing"
+// notePrefixesNotSummed says how many key prefixes of the listing have no totals,
+// as summing them would read too much, and how to sum the first.
+func (s *session) notePrefixesNotSummed(at resolved, count int64, items []apiv1.Entry) {
+	sentence := FormatCount(count) + " key prefixes here are not summed: too large to sum for a listing"
 	if count == 1 {
-		sentence = "1 key prefix here is not sized: too large to sum for a listing"
+		sentence = "1 key prefix here is not summed: too large to sum for a listing"
 	}
 	for _, entry := range items {
 		if entry.Subtree == nil && entry.Path != nil && (entry.Kind == apiv1.EntryKindPrefix || entry.Kind == apiv1.EntryKindObjectAndPrefix) {
-			s.app.note(s.command, sentence, step{"to size one", commandLine(programName+" du", at.at(*entry.Path))})
+			s.app.note(s.command, sentence, step{"to sum one", commandLine(programName+" du", at.at(*entry.Path))})
 			return
 		}
 	}

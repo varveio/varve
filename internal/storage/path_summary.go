@@ -139,7 +139,7 @@ func (s *Service) SupportsPathPatterns() bool {
 //
 // A path of a Bucket with no stored answer that holds more than
 // ScanFileLimit objects, by the record's count or else by the listing's key
-// index, is refused with LAYOUTS_ROW_LIMIT and the reason no patterns
+// index, is refused with PATH_PATTERNS_READ_LIMIT and the reason no patterns
 // are stored for it, before any object is read, unless request.ReadLarge.
 // One whose count neither knows is read under the summary's own limits.
 // The count and the read are of one version of the inventory: where it
@@ -311,7 +311,7 @@ func (s *Service) patternsReadError(ctx context.Context, id extid.StorageID, inv
 // patternsLimitReason is why no patterns are stored to answer a summary of
 // path, the root or a folder of a Bucket: PatternsLimitPrefixListing under
 // a listing of one prefix, of which no inventory analysis stores them; and in
-// the names USAGE_FILE_LIMIT gives the same causes,
+// the names USAGE_READ_LIMIT gives the same causes,
 // UsageLimitNotRegistered for a folder that is not registered, which
 // registering and an inventory analysis give them, and
 // UsageLimitFiguresNotCounted for the root or a registered folder, which
@@ -333,18 +333,18 @@ func (s *Service) patternsLimitReason(ctx context.Context, id extid.StorageID, h
 	return UsageLimitFiguresNotCounted, nil
 }
 
-// patternsFileLimit is LAYOUTS_ROW_LIMIT for a summary of a Bucket
+// patternsFileLimit is PATH_PATTERNS_READ_LIMIT for a summary of a Bucket
 // path that holds files objects, more than ScanFileLimit, which is not
 // read on request, for reason; it has read nothing.
 func patternsFileLimit(files int64, reason string) error {
-	details := map[string]any{"entries_read": int64(0), "limit_rows": ScanFileLimit, "file_count": files, "reason": reason}
+	details := map[string]any{"entries_read": int64(0), "limit_entries": ScanFileLimit, "file_count": files, "reason": reason}
 	held := fmt.Sprintf("the path holds %d objects, more than the %d a summary reads on request", files, ScanFileLimit)
 	next := "ask with read_large to read it within the time limit"
 	switch reason {
 	case UsageLimitNotRegistered, UsageLimitFiguresNotCounted:
 		next = "run an inventory analysis to store its patterns, or " + next
 	}
-	return apierr.New(apierr.CodeLayoutsRowLimit, held+"; "+next, details)
+	return apierr.New(apierr.CodePathPatternsReadLimit, held+"; "+next, details)
 }
 
 // storedPathPatterns is the summary stored for path, the root or a

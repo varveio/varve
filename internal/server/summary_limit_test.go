@@ -128,7 +128,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 }
 
 // TestSummaryTimeLimit holds the summary's read until its limit, lowered
-// to one second, ends it: the answer is LAYOUTS_TIME_LIMIT with the
+// to one second, ends it: the answer is PATH_PATTERNS_TIME_LIMIT with the
 // distinct entries read, which in the recount are the three of the first
 // pass and not those of both passes, and for a summary finished as the
 // limit ends are all three. A read that fails of itself as the limit ends,
@@ -161,7 +161,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 				default:
 					t.Fatal("the read was never held")
 				}
-				failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
+				failure := wantFailure(t, err, apierr.CodePathPatternsTimeLimit, http.StatusUnprocessableEntity)
 				wantFailureDetails(t, failure, map[string]any{"path": "", "entries_read": tc.entries, "limit_seconds": 1})
 			})
 		}
@@ -185,7 +185,7 @@ func TestSummaryTimeLimit(t *testing.T) {
 			default:
 				t.Fatal("the completed Filesystem read was never held")
 			}
-			failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
+			failure := wantFailure(t, err, apierr.CodePathPatternsTimeLimit, http.StatusUnprocessableEntity)
 			wantFailureDetails(t, failure, map[string]any{"path": "", "entries_read": 5, "limit_seconds": 1})
 		})
 	})

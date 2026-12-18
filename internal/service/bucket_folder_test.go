@@ -152,7 +152,7 @@ func TestBucketPathWithoutItsFinalSlash(t *testing.T) {
 		path := "pages"
 		_, err := client.GetPathPatternsWithResponse(ctx, "priced", &apiv1.GetPathPatternsParams{Path: &path})
 		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || fmt.Sprint(refusal.Details()["file_count"], refusal.Details()["entries_read"]) != "2 0" {
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || fmt.Sprint(refusal.Details()["file_count"], refusal.Details()["entries_read"]) != "2 0" {
 			t.Errorf("getPathPatterns of pages past the limit = %v %v", err, refusal)
 		}
 	})

@@ -18,7 +18,7 @@ import (
 func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "needs_files", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)
+	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_in_stored_totals", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
 	sentence := "error: archive:big/ holds more than 100,000,000 files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file\n"
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
@@ -35,7 +35,7 @@ func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 		}
 		want := sentence
 		if !readOnly {
-			want += "  to count them again: varve inventory analyze archive\n"
+			want += "  to store them again: varve inventory analyze archive\n"
 		}
 		runAgainst(t, server, "du", "archive:big/", "-o", "tsv").check(t, commandRun{stderr: want, exit: 1})
 	}
@@ -47,7 +47,7 @@ func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 func TestPrefixListingRefusalAdvisesNoCount(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	limited := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "prefix_listing", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)
+	limited := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "prefix_listing", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":          {ok(bucket)},
 		"GET /api/v1/storage/" + id:            {ok(bucket)},

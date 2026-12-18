@@ -142,7 +142,7 @@ in `allocated_bytes` for measures and file examples.
   `storage.ScanFileLimit` objects, counted by the record or else by the
   listing's key index (`BucketFiles`) without reading them; one whose
   count neither knows is read under the summary's own limits. Above it,
-  the answer is `LAYOUTS_ROW_LIMIT` with a reason. `read_large`
+  the answer is `PATH_PATTERNS_READ_LIMIT` with a reason. `read_large`
   reads it anyway with no entry limit (`LargeBucketPatterns`): a first pass
   past a sixth of the time left stops before an entry that remains, and
   the recount reads the same first keys (`patternScan`), so the answer
@@ -155,7 +155,7 @@ in `allocated_bytes` for measures and file examples.
   [TestPathPatternsOfALargePath](../../internal/storage/path_summary_test.go) ·
   [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_patterns_test.go) ·
   [TestSummaryOfALargeFolder](../../internal/server/summary_large_test.go)
-- The inventory read's 30-second deadline (`patternsLimit`) gives `LAYOUTS_TIME_LIMIT`
+- The inventory read's 30-second deadline (`patternsLimit`) gives `PATH_PATTERNS_TIME_LIMIT`
   instead of a summary. Its `entries_read` is a lower bound on the number
   of entries in the folder. It counts distinct entries read, including
   directories, links and extra names, once across the two passes. A caller

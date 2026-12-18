@@ -14,7 +14,7 @@ import (
 )
 
 // TestIndexLimitRefusesUse refuses a listing whose key indexes need more
-// memory than a read keeps with the reason index_limit, wherever it is
+// memory than a read keeps with the reason index_too_large, wherever it is
 // read, and any other failure as unreadable.
 func TestIndexLimitRefusesUse(t *testing.T) {
 	ctx := context.Background()

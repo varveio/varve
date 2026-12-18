@@ -343,7 +343,7 @@ Steps:
 - Otherwise, for `outside_prefix` reading the inventory in use, show how to inspect the listed prefix and find other inventories. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-outside-the-inventory-prefix).
 - For `refresh --inventory`, show where to find the listings for the requested storage. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-named-inventory-step).
 - for `du` or `summary` with reason `multi_name_limit`, print no step: the listing is readable
-- For the inventory in use with reason `index_limit`: `to use none: varve storage edit SLUG --no-inventory`
+- For the inventory in use with reason `index_too_large`: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use: `to list it anew: varve inventory create SLUG`
 - For an unreadable inventory in use: `to use none: varve storage edit SLUG --no-inventory`
 - For an unreadable inventory in use: `to read it again: put its listing back where it was`. [Rules](../../api/v1/spec/cli/errors-inventories.md#steps-to-restore-an-unreadable-listing).
@@ -391,7 +391,7 @@ Steps:
 
 - With --require-full, show how to keep the part of the path that Varve could read. [Rules](../../api/v1/spec/cli/errors.md#the-lower-bound-step).
 
-## [LAYOUTS_TIME_LIMIT](../../api/v1/cli/errors/LAYOUTS_TIME_LIMIT.yaml)
+## [PATH_PATTERNS_TIME_LIMIT](../../api/v1/cli/errors/PATH_PATTERNS_TIME_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -402,7 +402,7 @@ Steps:
 - `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
 - Show how to summarize one folder under the original target. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-smaller-summary-step).
 
-## [LAYOUTS_ROW_LIMIT](../../api/v1/cli/errors/LAYOUTS_ROW_LIMIT.yaml)
+## [PATH_PATTERNS_READ_LIMIT](../../api/v1/cli/errors/PATH_PATTERNS_READ_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
@@ -413,33 +413,33 @@ Steps:
 - for a live summary, give only `to take an inventory: varve inventory create SLUG`
 - With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](../../api/v1/spec/cli/errors-inventories.md#the-large-path-steps) alone
 - For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed
-- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.
+- For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.
 
-## [USAGE_FILE_LIMIT](../../api/v1/cli/errors/USAGE_FILE_LIMIT.yaml)
+## [USAGE_READ_LIMIT](../../api/v1/cli/errors/USAGE_READ_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-file-limit-sentence).
+Sentence: Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-read-limit-sentence).
 
 Steps:
 
-- For `figures_not_counted`: `to count them: varve inventory analyze STORAGE`, STORAGE the storage slug
-- For `needs_files`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory analyze STORAGE` instead
-- For `not_registered`: `to size it: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered
+- For `not_analyzed`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug
+- For `not_in_stored_totals`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to store them again: varve inventory analyze STORAGE` instead
+- For `not_registered`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it still has none: varve register TARGET`, for the folder an analysis leaves unregistered
 - For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
-- On a read-only server, which counts nothing, no step that runs varve inventory analyze
+- On a read-only server, which analyzes nothing, no step that runs varve inventory analyze
 - For a `reason` the command does not know, the server's message and no step
 
-## [SORT_ROW_LIMIT](../../api/v1/cli/errors/SORT_ROW_LIMIT.yaml)
+## [SORT_READ_LIMIT](../../api/v1/cli/errors/SORT_READ_LIMIT.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](../../api/v1/spec/cli/commands/ls.md#sort-a-large-bucket-level).
+Sentence: Say that TARGET has too many entries to sort by anything but name, or holds too many files to sum its entries for a sort. [Rules](../../api/v1/spec/cli/commands/ls.md#sort-a-large-bucket-level).
 
 Steps:
 
 - `to list it by name: varve ls TARGET`, TARGET as it was typed
-- For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to store its totals: varve inventory analyze STORAGE` where it has no stored totals and the server writes
+- For `files` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to store its totals: varve inventory analyze STORAGE` where it has no stored totals and the server writes
 
 ## [REGISTRATION_LIMIT](../../api/v1/cli/errors/REGISTRATION_LIMIT.yaml)
 

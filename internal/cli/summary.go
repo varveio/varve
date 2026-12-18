@@ -101,19 +101,19 @@ func (a *app) newSummary() *cobra.Command {
 			}
 			if err != nil {
 				var failure *apierr.Error
-				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodeLayoutsRowLimit {
+				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit {
 					details := failureDetails(failure.Details())
 					bytes := details.count("allocated_bytes")
 					sentence := fmt.Sprintf("summary reached its %s-entry limit after counting %s files and %s on disk",
-						FormatCount(details.count("limit_rows")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
+						FormatCount(details.count("limit_entries")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
 					return explained(failure, failureText{sentence: sentence, steps: []step{
 						{"to take an inventory", commandLine(programName+" inventory create", at.label())},
 					}})
 				}
-				if errors.As(err, &failure) && failure.Code() == apierr.CodeLayoutsRowLimit && failure.Details()["reason"] != nil {
+				if errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit && failure.Details()["reason"] != nil {
 					return explained(failure, summaryLargeText(failureDetails(failure.Details()), at.address(), target.word, at.label(), s.serverReadOnly(ctx)))
 				}
-				if errors.As(err, &failure) && (failure.Code() == apierr.CodeLayoutsTimeLimit || failure.Code() == apierr.CodeLayoutsRowLimit) {
+				if errors.As(err, &failure) && (failure.Code() == apierr.CodePathPatternsTimeLimit || failure.Code() == apierr.CodePathPatternsReadLimit) {
 					return explained(failure, summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem))
 				}
 				return s.liveReadRefusal(at, target.word, err)
@@ -157,13 +157,13 @@ func (a *app) newSummary() *cobra.Command {
 	return command
 }
 
-// summaryLargeText is LAYOUTS_ROW_LIMIT for people where it has a
+// summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
 // reason: a path of a Bucket that a summary does not read on request,
 // how to read it anyway and, by the reason, what stores its patterns, which
 // a read-only server does not, or how to list it. address is the target as
 // it is printed, typed as it was typed, and storage the storage's slug.
 func summaryLargeText(details failureDetails, address, typed, storage string, readOnly bool) failureText {
-	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_rows")))
+	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
 	if _, kept := redacted(typed); kept < len(typed) {
 		return failureText{sentence: sentence}
 	}
@@ -175,7 +175,7 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 		// A count registers every folder this large, but not from a
 		// truncated inventory: registering the path is the step there.
 		steps = append(steps, step{"to store its patterns", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
-	case reason == "figures_not_counted" && !readOnly:
+	case reason == "not_analyzed" && !readOnly:
 		steps = append(steps, step{"to store its patterns", count})
 	case reason == "prefix_listing":
 		steps = append(steps, step{"to list what it holds, a page at a time", targetLine(programName+" ls", typed)})
@@ -183,14 +183,14 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 	return failureText{sentence: sentence, steps: steps}
 }
 
-// summaryLimitText is LAYOUTS_TIME_LIMIT or LAYOUTS_ROW_LIMIT for people:
+// summaryLimitText is PATH_PATTERNS_TIME_LIMIT or PATH_PATTERNS_READ_LIMIT for people:
 // the limit, what the prefix holds at least, and two ways on. address is
 // the target as it is printed, typed as it was typed, and word its Bucket
 // address, under which the folder step names FOLDER/.
 func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool) failureText {
 	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
-	if code == apierr.CodeLayoutsRowLimit {
-		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_rows")), printableTarget(address))
+	if code == apierr.CodePathPatternsReadLimit {
+		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
 	}
 
 	if _, kept := redacted(typed); kept < len(typed) {

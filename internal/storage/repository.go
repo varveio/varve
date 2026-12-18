@@ -567,7 +567,7 @@ type BucketChildrenSource interface {
 // BucketLevelSortChecker checks a Bucket level read from its inventory
 // before it is read whole.
 type BucketLevelSortChecker interface {
-	// CheckLevelSortable refuses, with SORT_ROW_LIMIT, a level under
+	// CheckLevelSortable refuses, with SORT_READ_LIMIT, a level under
 	// prefix that has too many entries to order, or holds too many
 	// objects for every one of its child prefixes to be summed for a
 	// sort.

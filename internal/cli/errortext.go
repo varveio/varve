@@ -132,10 +132,10 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 			text.steps = []step{{"to keep what can be read, as a lower bound", "leave out --require-full"}}
 		}
 		return text
-	case apierr.CodeUsageFileLimit:
+	case apierr.CodeUsageReadLimit:
 		switch details.text("reason") {
-		case "not_registered", "figures_not_counted", "needs_files":
-			return s.describeUsageFileLimit(ctx, details)
+		case "not_registered", "not_analyzed", "not_in_stored_totals":
+			return s.describeUsageReadLimit(ctx, details)
 		}
 		// A reason the command does not know is told in the server's words.
 		return message
@@ -168,31 +168,31 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	}
 }
 
-// describeUsageFileLimit is USAGE_FILE_LIMIT for people: why the stored
+// describeUsageReadLimit is USAGE_READ_LIMIT for people: why the stored
 // totals of a path above the limit do not answer, and what does
-// (api/v1/spec/cli/errors-inventories.md, *The usage file limit
+// (api/v1/spec/cli/errors-inventories.md, *The usage read limit
 // sentence*).
-func (s *session) describeUsageFileLimit(ctx context.Context, details failureDetails) failureText {
+func (s *session) describeUsageReadLimit(ctx context.Context, details failureDetails) failureText {
 	target := printableTarget(s.pathTarget(ctx, details))
 	limit := FormatCount(details.count("limit_files"))
 	storage := strings.TrimSuffix(s.addressIn(ctx, details, ""), ":")
 	count := commandLine(programName+" inventory analyze", storage)
-	// A read-only server counts nothing, so no step counts through one.
+	// A read-only server analyzes nothing, so no step analyzes through one.
 	writes := !s.serverReadOnly(ctx)
 	if details.text("reason") == "not_registered" {
-		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
+		text := failureText{sentence: target + " has no stored totals: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
-			// A count registers every folder this large, but not from
-			// a truncated inventory or above its own minimum:
-			// registering the path always sizes it.
-			text.steps = []step{{"to size it", count}, {"if it is still not sized", commandLine(programName+" register", s.pathTarget(ctx, details))}}
+			// An analysis registers every folder this large, but not
+			// from a truncated inventory or above its own minimum:
+			// registering the path always gives it stored totals.
+			text.steps = []step{{"to store its totals", count}, {"if it still has none", commandLine(programName+" register", s.pathTarget(ctx, details))}}
 		}
 		return text
 	}
-	if details.text("reason") == "figures_not_counted" {
-		text := failureText{sentence: target + " holds more than " + limit + " files, and its stored totals are not counted for the inventory in use and the paths registered now"}
+	if details.text("reason") == "not_analyzed" {
+		text := failureText{sentence: target + " holds more than " + limit + " files, and it has no stored totals for the inventory in use and the paths registered now"}
 		if writes {
-			text.steps = []step{{"to count them", count}}
+			text.steps = []step{{"to store its totals", count}}
 		}
 		return text
 	}
@@ -200,9 +200,9 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	switch {
 	case !s.duAsksForFiles():
 		// A plain du was refused: its stored totals list fewer
-		// folders than there are, which a count replaces.
+		// folders than there are, which an analysis replaces.
 		if writes {
-			text.steps = []step{{"to count them again", count}}
+			text.steps = []step{{"to store them again", count}}
 		}
 	default:
 		text.steps = []step{{"to see what its stored totals hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
@@ -455,10 +455,10 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 			return failureText{sentence: id + " cannot be put in use: its listing was not kept to one filesystem", steps: oneFilesystemStep(slug)}
 		}
 		reasons := map[string]string{
-			"other_storage": "it lists another storage",
-			"not_completed": "it is not completed",
-			"unreadable":    "its listing cannot be used as it is",
-			"index_limit":   indexLimitReason,
+			"other_storage":   "it lists another storage",
+			"not_completed":   "it is not completed",
+			"unreadable":      "its listing cannot be used as it is",
+			"index_too_large": indexLimitReason,
 		}
 		reason, known := reasons[details.text("reason")]
 		if !known {
@@ -479,7 +479,7 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 		}
 	}
 
-	if details.text("reason") == "index_limit" {
+	if details.text("reason") == "index_too_large" {
 		return failureText{
 			sentence: fmt.Sprintf("the inventory in use for %s cannot be read (%s): %s", slug, id, indexLimitReason),
 			steps:    []step{{"to use none", commandLine(programName+" storage edit", slug) + " --no-inventory"}},
@@ -496,7 +496,7 @@ func (s *session) describeNotUsable(ctx context.Context, details failureDetails)
 	}
 }
 
-// indexLimitReason is INVENTORY_NOT_USABLE's reason index_limit in words.
+// indexLimitReason is INVENTORY_NOT_USABLE's reason index_too_large in words.
 const indexLimitReason = "its listing's key indexes need more memory than a read keeps"
 
 // describeNamedNotUsable is INVENTORY_NOT_USABLE for refresh --inventory:
@@ -515,7 +515,7 @@ func (s *session) describeNamedNotUsable(ctx context.Context, details failureDet
 			printableTarget(s.pathTarget(ctx, details)))
 	case "unreadable":
 		reason = "its listing cannot be used as it is"
-	case "index_limit":
+	case "index_too_large":
 		reason = indexLimitReason
 	default:
 		reason = details.text("reason")

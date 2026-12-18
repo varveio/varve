@@ -26,7 +26,7 @@ func indexLimit(err error) bool {
 // markIndexLimit is err, a failure to open or read a recorded listing,
 // marked with storage.ErrIndexLimit when it is the index limit
 // (indexLimit), so that storage refuses the inventory with the reason
-// index_limit; any other error is returned as it is.
+// index_too_large; any other error is returned as it is.
 func markIndexLimit(err error) error {
 	if !indexLimit(err) {
 		return err
@@ -34,7 +34,7 @@ func markIndexLimit(err error) error {
 	return fmt.Errorf("%w: %w", storage.ErrIndexLimit, err)
 }
 
-// indexLimitRefusal is INVENTORY_NOT_USABLE with the reason index_limit
+// indexLimitRefusal is INVENTORY_NOT_USABLE with the reason index_too_large
 // for the inventory handle records, when err, met reading it, is the
 // index limit (indexLimit); any other error, and any error of a handle
 // that records no inventory, is returned as it is.

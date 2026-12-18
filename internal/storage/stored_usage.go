@@ -87,15 +87,15 @@ func (s *Service) usageLimits() UsageLimits {
 	return UsageLimits{Rows: UsageReadLimit, Folders: UsageFolderLimit}
 }
 
-// The reasons of USAGE_FILE_LIMIT.
+// The reasons of USAGE_READ_LIMIT.
 const (
 	// UsageLimitFiguresNotCounted is a path whose stored totals could
 	// answer but are not counted for the inventory in use and the paths
 	// registered now: an inventory analysis would answer it.
-	UsageLimitFiguresNotCounted = "figures_not_counted"
+	UsageLimitFiguresNotCounted = "not_analyzed"
 	// UsageLimitNeedsFiles is a question stored totals never answer: a
 	// filter, a tree below the immediate children, or the largest view.
-	UsageLimitNeedsFiles = "needs_files"
+	UsageLimitNeedsFiles = "not_in_stored_totals"
 	// UsageLimitNotRegistered is the figures of a path that is not
 	// registered, which has none stored: registering it and an inventory
 	// analysis would answer them.
@@ -317,7 +317,7 @@ type storedAnswer struct {
 // be read: the figures do not answer all of it, or leave out child
 // folders that UsageQuery.AllChildren asks for, and the read is within
 // the limit, or its size is not known. Otherwise, above the limit, it
-// refuses with USAGE_FILE_LIMIT. A list of child folders the
+// refuses with USAGE_READ_LIMIT. A list of child folders the
 // figures cut short (Result.OtherChildren) answers only an order by size:
 // its 256 are the largest by size. Where such a list is all the figures
 // hold of the children asked for in another order, largestOnly is how
@@ -413,7 +413,7 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket Bu
 	if handle.ScopePrefix != "" && reason != UsageLimitNeedsFiles {
 		reason = UsageLimitPrefixListing
 	}
-	return nil, 0, usageFileLimit(id, path, rows, s.usageLimits().Rows, reason)
+	return nil, 0, usageReadLimit(id, path, rows, s.usageLimits().Rows, reason)
 }
 
 // usageReadRows is how many rows of the inventory in use a read of path
@@ -454,9 +454,9 @@ func mayHoldOneFolder(profile usage.Profile) bool {
 	return folders == 1 && direct == 0 || folders == 0 && direct == 1
 }
 
-// usageFileLimit is USAGE_FILE_LIMIT for a usage report of path, for
+// usageReadLimit is USAGE_READ_LIMIT for a usage report of path, for
 // reason: a read of it takes rows rows of the inventory, more than limit.
-func usageFileLimit(id extid.StorageID, path string, rows, limit int64, reason string) error {
+func usageReadLimit(id extid.StorageID, path string, rows, limit int64, reason string) error {
 	held := fmt.Sprintf("holds %d files, more than the %d a request reads", rows, limit)
 	var message string
 	switch reason {
@@ -469,17 +469,17 @@ func usageFileLimit(id extid.StorageID, path string, rows, limit int64, reason s
 	default:
 		message = "the path " + held + ", and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"
 	}
-	return apierr.New(apierr.CodeUsageFileLimit, message, map[string]any{
-		"storage_id":  id.String(),
-		"path":        path,
-		"file_count":  rows,
-		"exact":       true,
-		"limit_files": limit,
-		"reason":      reason,
+	return apierr.New(apierr.CodeUsageReadLimit, message, map[string]any{
+		"storage_id":       id.String(),
+		"path":             path,
+		"file_count":       rows,
+		"file_count_exact": true,
+		"limit_files":      limit,
+		"reason":           reason,
 	})
 }
 
-// usageFolderLimit is USAGE_FILE_LIMIT for a usage report of path whose
+// usageFolderLimit is USAGE_READ_LIMIT for a usage report of path whose
 // read would hold the figures of more folders than limits.Folders at
 // once (usage.ErrFolderLimit). largestOnly, where above 0, is how many
 // child folders the path's stored totals name, the largest by size,
@@ -489,7 +489,7 @@ func usageFolderLimit(id extid.StorageID, path string, limits UsageLimits, large
 	if largestOnly > 0 {
 		message = fmt.Sprintf("the path has more child folders than a request holds, %d at once, and its stored totals name only its %d largest, by size, not the first in the order asked; they answer an order by size, and a listing of the path gives its folders by name, a page at a time", limits.Folders, largestOnly)
 	}
-	return apierr.New(apierr.CodeUsageFileLimit, message, map[string]any{
+	return apierr.New(apierr.CodeUsageReadLimit, message, map[string]any{
 		"storage_id":    id.String(),
 		"path":          path,
 		"limit_files":   limits.Rows,

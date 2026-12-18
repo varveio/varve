@@ -215,7 +215,7 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 }
 
 // inventoryUnreadable is the refusal of the inventory in use, whose
-// listing could not be opened or read for err: index_limit when its key
+// listing could not be opened or read for err: index_too_large when its key
 // indexes need more memory than a read keeps (ErrIndexLimit), else
 // unreadable.
 func inventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {

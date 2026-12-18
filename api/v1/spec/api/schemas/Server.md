@@ -159,7 +159,7 @@ least recently used given up first, and none for a request with
 `max_duration_seconds` or `anonymous` or whose answer depends on
 the time it is asked or on how fast it read: a path summary that
 stopped early (`PathPatterns.read_stopped`), and a page of entries
-whose time to size its key prefixes ended, are not kept. It answers
+whose time to sum its key prefixes ended, are not kept. It answers
 from the record file and the inventory files it opened: replacing
 them under a running server is not supported; restart it.
 

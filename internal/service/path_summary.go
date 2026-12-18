@@ -20,8 +20,8 @@ import (
 )
 
 // summaryRowLimit is the most distinct entries a summary reads under its
-// path, counted as LAYOUTS_TIME_LIMIT counts them. At one more the first
-// pass stops, before the recount, with LAYOUTS_ROW_LIMIT. On generated
+// path, counted as PATH_PATTERNS_TIME_LIMIT counts them. At one more the first
+// pass stops, before the recount, with PATH_PATTERNS_READ_LIMIT. On generated
 // listings of ten times as many keys the engine's first pass took 3.2 to 3.5
 // seconds and both passes 17 to 20, growing linearly; at this limit a summary
 // reads for a few seconds at most, well inside getPathPatterns's 30, which
@@ -29,28 +29,28 @@ import (
 // backend can lower it before opening one.
 var summaryRowLimit int64 = 1_000_000
 
-// summaryRowsExceeded is LAYOUTS_ROW_LIMIT for a read that had read
+// summaryRowsExceeded is PATH_PATTERNS_READ_LIMIT for a read that had read
 // entries, more than limit; entries is a lower bound of those under the
 // path.
 func summaryRowsExceeded(entries, limit int64) error {
 	message := fmt.Sprintf("the path holds more than %d entries, the most a summary reads; summarize a narrower folder or prefix", limit)
-	return apierr.New(apierr.CodeLayoutsRowLimit, message, map[string]any{"entries_read": entries, "limit_rows": limit})
+	return apierr.New(apierr.CodePathPatternsReadLimit, message, map[string]any{"entries_read": entries, "limit_entries": limit})
 }
 
-// recordedRowsExceeded is LAYOUTS_ROW_LIMIT for a summary of a path
+// recordedRowsExceeded is PATH_PATTERNS_READ_LIMIT for a summary of a path
 // under which the record counts files, more than limit. Each file is an
 // entry, so the summary is refused before the listing is opened, having read
 // none.
 func recordedRowsExceeded(files, limit int64) error {
 	message := fmt.Sprintf("the inventory records %d files under the path, more than the %d entries a summary reads; summarize a narrower folder or prefix", files, limit)
-	return apierr.New(apierr.CodeLayoutsRowLimit, message, map[string]any{"entries_read": int64(0), "limit_rows": limit, "file_count": files})
+	return apierr.New(apierr.CodePathPatternsReadLimit, message, map[string]any{"entries_read": int64(0), "limit_entries": limit, "file_count": files})
 }
 
-// rowLimited returns the LAYOUTS_ROW_LIMIT that err carries, which a pattern
+// rowLimited returns the PATH_PATTERNS_READ_LIMIT that err carries, which a pattern
 // read answers as it is.
 func rowLimited(err error) (*apierr.Error, bool) {
 	var refusal *apierr.Error
-	return refusal, errors.As(err, &refusal) && refusal.Code() == apierr.CodeLayoutsRowLimit
+	return refusal, errors.As(err, &refusal) && refusal.Code() == apierr.CodePathPatternsReadLimit
 }
 
 // largeFirstPassShare is the share of the time left to a read with no
@@ -121,7 +121,7 @@ func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.Buc
 }
 
 // bucketPatterns reads the patterns of path from the listing handle names,
-// refusing with LAYOUTS_ROW_LIMIT past limit entries. With early,
+// refusing with PATH_PATTERNS_READ_LIMIT past limit entries. With early,
 // its first pass may stop (patternScan): stopped says so.
 func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathsummary.Summary, stopped bool, err error) {
 	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, false)
@@ -168,7 +168,7 @@ type batchScanner interface {
 }
 
 // patternScan is the scan of the objects under path that pathsummary.Compute
-// replays, in one lane, refusing with LAYOUTS_ROW_LIMIT past limit
+// replays, in one lane, refusing with PATH_PATTERNS_READ_LIMIT past limit
 // entries. Where past is set, the first pass looks at it before the first
 // entry of each batch and every stopCheckRows entries, once it has read
 // one, and stops where it reports true, before an entry that remains: the

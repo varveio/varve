@@ -187,7 +187,7 @@ it("shows no patterns of a path with more files than a summary reads, and leaves
   const many = measure(5003071, 63000000000000);
   const answer = { ...atlasUsage, subtree: many, children: [usageChild("atlas/work/", "prefix", measure(5000000, 62000000000000)), usageChild("atlas/small/", "prefix", measure(3000, 1000))] };
   // The server refuses such a path before reading, where it stored no patterns.
-  renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many", { limit_rows: 1000000, entries_read: 0, file_count: 5003071 }) });
+  renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. Its folders are listed below.");
@@ -196,7 +196,7 @@ it("shows no patterns of a path with more files than a summary reads, and leaves
 });
 
 it("says so where reading the path took too long, and leaves the folders to the list", async () => {
-  renderInside({ [patternsURL]: new Failure(422, "LAYOUTS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 400000 }) });
+  renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 400000 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText(/^Reading this folder took longer/)).textContent).toBe("Reading this folder took longer than 30 seconds, so no patterns are shown. Its folders are listed below.");
@@ -258,7 +258,7 @@ it("shows a summary that answered though the usage read failed, and waits for on
 });
 
 it("says a summary read too many entries in the limit's own figure, and offers Try again for a failure", async () => {
-  renderInside({ [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many entries", { limit_rows: 1000000, entries_read: 1000000 }) });
+  renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many entries", { limit_entries: 1000000, entries_read: 1000000 }) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
   // The folder counts 322 files: the limit is on entries read, and the sentence claims nothing of the files.
   expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. Its folders are listed below.");
@@ -273,7 +273,7 @@ it("says a summary read too many entries in the limit's own figure, and offers T
 
 it("says nothing at a storage's root with more files than a summary reads: the command over the list is the whole card", async () => {
   const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
-  renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "LAYOUTS_ROW_LIMIT", "too many", { limit_rows: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
+  renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect(await inside.findByText("varve du archive:")).toBeTruthy();
@@ -316,7 +316,7 @@ it("shows a counted summary the record stored for a path over a million files, u
 
 /** largeFolder is the server's answer for a folder of a Bucket it does not read on request: its count, and why no patterns are stored. */
 function largeFolder(reason: string, fileCount: number) {
-  return new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, reason, file_count: fileCount });
+  return new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many objects", { entries_read: 0, limit_entries: 1000000, reason, file_count: fileCount });
 }
 
 /** readLarge answers the default summary with refused and the one with read_large with answer, counting each. */
@@ -336,7 +336,7 @@ it("says in one line that a large folder is not described on the spot, reads not
   expect(asked(patternsURL)).toBe(1);
   cleanup();
 
-  renderInside({ [patternsURL]: largeFolder("figures_not_counted", 2345678) }, { selfRegistered: true, stored: true });
+  renderInside({ [patternsURL]: largeFolder("not_analyzed", 2345678) }, { selfRegistered: true, stored: true });
   const registered = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect((await registered.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
   cleanup();
@@ -377,7 +377,7 @@ it("says a read that stopped early is of the first objects by name, and shows wh
 });
 
 it("says a read that ran out of its time found no pattern, with what it read", async () => {
-  const timeLimit = new Failure(422, "LAYOUTS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 21000000 });
+  const timeLimit = new Failure(422, "PATH_PATTERNS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 21000000 });
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), timeLimit) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
@@ -388,7 +388,7 @@ it("says a read that ran out of its time found no pattern, with what it read", a
 
 it("says the same of a Bucket's root, under the summary command, with Try anyway", async () => {
   const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
-  renderInside({ [usageURL]: root, [patternsURL]: largeFolder("figures_not_counted", 5003071) }, { path: "" });
+  renderInside({ [usageURL]: root, [patternsURL]: largeFolder("not_analyzed", 5003071) }, { path: "" });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
@@ -396,9 +396,9 @@ it("says the same of a Bucket's root, under the summary command, with Try anyway
   expect(inside.getByRole("button", { name: "Copy command: varve summary archive:" })).toBeTruthy();
 });
 
-it("dates a read asked for with Try anyway by its inventory, though the folder's usage is not sized", async () => {
-  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
-  renderInside({ [usageURL]: notSized, [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
+it("dates a read asked for with Try anyway by its inventory, though the folder has no stored totals", async () => {
+  const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
+  renderInside({ [usageURL]: withoutStoredTotals, [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Try anyway" }));

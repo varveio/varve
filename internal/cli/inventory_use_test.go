@@ -53,7 +53,7 @@ func TestInventoryUse(t *testing.T) {
 	t.Run("index limit", func(t *testing.T) {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			inventoryRoute: {ok(standInNotUsed)},
-			patchRoute:     {refusal(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_limit"}`)},
+			patchRoute:     {refusal(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_too_large"}`)},
 			workByID:       {ok(standInWork)},
 		})
 

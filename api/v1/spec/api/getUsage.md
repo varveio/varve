@@ -76,7 +76,7 @@ that:
 
 A request that the stored totals do not answer whole reads the
 listing under the path, one by one or summed by key prefix. That read
-takes at most 100,000,000 rows of the inventory, and at most 5,000,000
+takes at most 100,000,000 files of the inventory, and at most 5,000,000
 on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)).
 The rows are counted by the path's stored count, or by a count the
 record holds of a folder holding it where that is within the limit.
@@ -84,15 +84,15 @@ Else they are counted from where the keys under the path lie in the
 inventory, which reads none of them. A read whose rows neither counts
 is made, within the time a request reads for. The limit is of what the
 request reads: a small path of a large Bucket is read. Above that limit,
-where `file_count` is the path's own count and `exact` is true:
+where `file_count` is the path's own count and `file_count_exact` is true:
 
 | Request | Answer |
 |---|---|
 | Parts the stored totals do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored totals; `unavailable_parts` names those left out. |
-| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored totals leave child folders out, of the root or a registered path whose stored totals are complete, or of a path the next row answers whole | `USAGE_FILE_LIMIT` with reason `needs_files`. |
+| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored totals leave child folders out, of the root or a registered path whose stored totals are complete, or of a path the next row answers whole | `USAGE_READ_LIMIT` with reason `not_in_stored_totals`. |
 | Any other request of a path that is not registered, which the complete stored totals of the nearest registered path above it name as one of its child folders | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them. `direct` has a null file count, sizes and cost, and the answer has no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
-| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. An inventory analysis sizes it: it registers every folder this large (`analyzeInventory`, `register_min_objects`). Only a count with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
-| Any request of the root or a registered path whose stored totals are not complete | `USAGE_FILE_LIMIT` with reason `figures_not_counted`. An inventory analysis answers it, or what of it the stored totals hold. |
+| Any other request of a path that is not registered: it has no stored totals | `USAGE_READ_LIMIT` with reason `not_registered`. An inventory analysis stores its totals: it registers every folder this large (`analyzeInventory`, `register_min_objects`). Only a count with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
+| Any request of the root or a registered path whose stored totals are not complete | `USAGE_READ_LIMIT` with reason `not_analyzed`. An inventory analysis answers it, or what of it the stored totals hold. |
 
 While an imported listing of one prefix is in use, which no inventory analysis reads (`analyzeInventory`, reason `outside_prefix`), the last two rows answer reason `prefix_listing` instead: no analysis stores totals that answer it.
 
@@ -105,9 +105,9 @@ once for each of the read's workers that reads keys of it. A `depth` of
 or `panel_path`, which read the child folders. A read that would hold
 more stops. Where the stored totals answer the request in part, or
 leave out child folders that `all_children=true` asks for, the answer
-is theirs, as above the limit of rows. Otherwise the request is
-`USAGE_FILE_LIMIT` with reason `many_folders`, `limit_folders` and
-`limit_files` that server's limits, and no `file_count` or `exact`.
+is theirs, as above the limit of files. Otherwise the request is
+`USAGE_READ_LIMIT` with reason `many_folders`, `limit_folders` and
+`limit_files` that server's limits, and no `file_count` or `file_count_exact`.
 
 An answer from stored totals takes them, the registered paths it counts
 by and the inventory in use from one snapshot of the record. Where that

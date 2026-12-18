@@ -115,12 +115,12 @@ func TestInventoryCountOnes(t *testing.T) {
 	}
 }
 
-// A path too large to size names the count that sizes it, with the
+// A path too large to read whole names the analysis that stores its totals, with the
 // connection flags given, but not on a read-only server, which counts
 // nothing.
 func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	notSized := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_registered", "file_count": 2000000, "exact": true, "limit_files": 1000000}`)
+	notSized := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_registered", "file_count": 2000000, "file_count_exact": true, "limit_files": 1000000}`)
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
@@ -129,14 +129,14 @@ func TestNotSizedStepOnAReadOnlyServer(t *testing.T) {
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
 		got := runAgainst(t, server, "du", "archive:big/")
-		step := "  to size it: varve inventory analyze archive\n  if it is still not sized: varve register archive:big/\n"
-		if got.exit != 1 || !strings.Contains(got.stderr, "error: archive:big/ is not sized: it holds more than 1,000,000 objects, and it is not registered\n") || readOnly == strings.Contains(got.stderr, step) {
+		step := "  to store its totals: varve inventory analyze archive\n  if it still has none: varve register archive:big/\n"
+		if got.exit != 1 || !strings.Contains(got.stderr, "error: archive:big/ has no stored totals: it holds more than 1,000,000 objects, and it is not registered\n") || readOnly == strings.Contains(got.stderr, step) {
 			t.Errorf("read-only %t: %+v, want the step %q only on a server that writes", readOnly, got, step)
 		}
 	}
 }
 
-// A reason of USAGE_FILE_LIMIT the command does not know is told in the
+// A reason of USAGE_READ_LIMIT the command does not know is told in the
 // server's words, with no step.
 func TestUnknownUsageLimitReason(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
@@ -144,7 +144,7 @@ func TestUnknownUsageLimitReason(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":          {ok(bucket)},
 		"GET /api/v1/storage/" + id:            {ok(bucket)},
-		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "a_later_reason", "file_count": 2000000, "exact": true, "limit_files": 1000000}`)},
+		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "a_later_reason", "file_count": 2000000, "file_count_exact": true, "limit_files": 1000000}`)},
 		"GET /api/v1/record":                   {ok(`{"server": {"read_only": false, "features": []}}`)},
 	})
 	runAgainst(t, server, "du", "archive:big/").check(t, commandRun{stderr: "error: the server's own words\n", exit: 1})

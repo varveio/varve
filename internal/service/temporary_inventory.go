@@ -118,8 +118,8 @@ func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.Sto
 	}
 	facts.Unread, facts.Omitted = max(facts.Unread, read.unread), read.omitted
 	if rows.limited {
-		return summary, facts, apierr.New(apierr.CodeLayoutsRowLimit, "the live listing exceeded the summary entry limit", map[string]any{
-			"entries_read": source.summaryRows + 1, "limit_rows": source.summaryRows,
+		return summary, facts, apierr.New(apierr.CodePathPatternsReadLimit, "the live listing exceeded the summary entry limit", map[string]any{
+			"entries_read": source.summaryRows + 1, "limit_entries": source.summaryRows,
 			"file_count": summary.Total.Count, "allocated_bytes": summary.Total.Size,
 		})
 	}

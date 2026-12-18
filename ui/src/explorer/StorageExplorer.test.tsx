@@ -3467,9 +3467,9 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
         prefix("logs/"),
         { ...prefix("raw/"), path: null, display_name: "r\uFFFD/", raw_key: "cv8v" },
       ],
-      total: null, next_cursor: "next", omitted_automatic_count: 0, listing, warnings: [{ code: "not_sized", count: 4 }],
+      total: null, next_cursor: "next", omitted_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 4 }],
     },
-    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, omitted_automatic_count: 0, listing, warnings: [{ code: "not_sized", count: 1 }] },
+    next: { path: "", items: [prefix("more/")], total: null, next_cursor: null, omitted_automatic_count: 0, listing, warnings: [{ code: "not_summed", count: 1 }] },
   };
   const orders: (string | null)[] = [];
   const sized: string[] = [];
@@ -3479,7 +3479,7 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
     if (url.pathname.endsWith("/entries") && url.searchParams.get("source") === "inventory") {
       orders.push(url.searchParams.get("sort"));
       if (url.searchParams.get("sort") !== null) {
-        return Response.json({ error: { code: "SORT_ROW_LIMIT", message: "too many objects", details: { field: "sort", limit_rows: 1000000 }, request_id: null } }, { status: 422 });
+        return Response.json({ error: { code: "SORT_READ_LIMIT", message: "too many objects", details: { field: "sort", limit_files: 1000000, reason: "files" }, request_id: null } }, { status: 422 });
       }
       return Response.json(pages[url.searchParams.get("cursor") ?? ""]);
     }
@@ -3498,20 +3498,20 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
   const logs = await within(table).findByRole("row", { name: /logs/ });
   expect(orders).toEqual(["size", null]);
   expect(screen.getByRole("columnheader", { name: /Name/ }).getAttribute("aria-sort")).toBe("ascending");
-  expect(within(logs).getAllByText(/not sized/).length).toBeGreaterThan(0);
-  expect(within(row(/empty/)).queryByText(/not sized/)).toBeNull();
+  expect(within(logs).getAllByText(/not summed/).length).toBeGreaterThan(0);
+  expect(within(row(/empty/)).queryByText(/not summed/)).toBeNull();
   expect(within(row(/r\uFFFD/)).queryByRole("button", { name: /^Size/ })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Load more" }));
   await within(table).findByRole("row", { name: /more/ });
-  expect(screen.getByText("5 key prefixes here are not sized: too large to sum for this listing. Size one to sum it.")).toBeTruthy();
+  expect(screen.getByText("5 key prefixes here are not summed: too large to sum for this listing. Sum one to see its totals.")).toBeTruthy();
   expect(orders).toEqual(["size", null, null]);
 
-  await user.click(within(logs).getAllByRole("button", { name: /^Size logs/ })[0]);
+  await user.click(within(logs).getAllByRole("button", { name: /^Sum logs/ })[0]);
   await waitFor(() => expect(logs.textContent).toContain("2.0 KiB"));
-  await user.click(within(row(/huge/)).getAllByRole("button", { name: /^Size huge/ })[0]);
+  await user.click(within(row(/huge/)).getAllByRole("button", { name: /^Sum huge/ })[0]);
   await waitFor(() => expect(row(/huge/).textContent).toContain("too large to size here"));
-  await user.click(within(row(/gone/)).getAllByRole("button", { name: /^Size gone/ })[0]);
+  await user.click(within(row(/gone/)).getAllByRole("button", { name: /^Sum gone/ })[0]);
   await waitFor(() => expect(row(/gone/).textContent).toContain("inventory changed"));
   expect(sized).toEqual(["logs/", "huge/", "gone/"]);
 
@@ -3519,5 +3519,5 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
   const sizeHeading = within(table).getAllByRole("columnheader").find((heading) => heading.textContent?.endsWith("Size"));
   await user.click(within(sizeHeading!).getByRole("button"));
   await waitFor(() => expect((router.state.location.search as { sort?: string }).sort).toBeDefined());
-  expect(await screen.findByText(/too many objects to sort by anything but name/)).toBeTruthy();
+  expect(await screen.findByText(/too many files to sum its entries for a sort/)).toBeTruthy();
 });

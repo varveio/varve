@@ -28,7 +28,7 @@ A refusal records nothing.
 
 1. `in_varve_store` — `location` is at or under the folder `inventories` of Varve's record. What Varve wrote is never external.
 2. `not_a_listing` — The server cannot read the manifest at `location`, or the manifest or a file it names fails the lister's own checks ([*What the server reads*](#what-the-server-reads)). A missing beginning or end time also fails this check.
-3. `index_limit` — Reading the listing for check 2 needs more memory for the key indexes of its files than the server keeps for an import. This says nothing against the listing.
+3. `index_too_large` — Reading the listing for check 2 needs more memory for the key indexes of its files than the server keeps for an import. This says nothing against the listing.
 4. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
 5. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
 6. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported).

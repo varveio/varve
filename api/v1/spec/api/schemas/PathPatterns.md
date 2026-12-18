@@ -123,7 +123,7 @@ order of their keys, and they may not be like the others: every
 `unread_entries_only`, and `read_stopped` says that the read stopped,
 with the objects the record or the inventory's key index counts under
 the path. A read that has not answered when the time ends is
-`LAYOUTS_TIME_LIMIT`, as any read is.
+`PATH_PATTERNS_TIME_LIMIT`, as any read is.
 
 ## Related rules
 

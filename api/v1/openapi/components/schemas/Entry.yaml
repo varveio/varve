@@ -58,7 +58,7 @@ properties:
       total can be null when the
       page reaches the limit on files with several names
       (`multi_name_limit`), and a key prefix's when summing it
-      would read too much for one page (`not_sized`).
+      would read too much for one page (`not_summed`).
   issue:
     oneOf:
       - $ref: 'EntryIssue.yaml'

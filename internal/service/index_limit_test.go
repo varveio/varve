@@ -20,7 +20,7 @@ func lowerRecordedIndexLimit(t *testing.T) {
 
 // TestImportWithUseMeetsTheIndexLimit imports a listing that putting in
 // use cannot read within the index limit: the import stands, not in use,
-// with the use_error index_limit, and the inventory is answered by
+// with the use_error index_too_large, and the inventory is answered by
 // getInventory and listInventories.
 func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 	record := newWiredRecord(t)
@@ -33,8 +33,8 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 	}
 	inventory := answer["inventory"].(map[string]any)
 	useError, _ := inventory["use_error"].(map[string]any)
-	if inventory["in_use"] != false || useError == nil || useError["details"].(map[string]any)["reason"] != "index_limit" {
-		t.Fatalf("imported inventory = %v, want it not in use with the use_error index_limit", inventory)
+	if inventory["in_use"] != false || useError == nil || useError["details"].(map[string]any)["reason"] != "index_too_large" {
+		t.Fatalf("imported inventory = %v, want it not in use with the use_error index_too_large", inventory)
 	}
 
 	if status, got := record.call(t, http.MethodGet, "/api/v1/inventories/"+inventory["id"].(string), ""); status != http.StatusOK {
@@ -48,7 +48,7 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 // TestReadsInUseMeetTheIndexLimit reads an inventory in use, kept in an
 // object store, whose key indexes need more than a read keeps: reopened
 // through its pins, it reads no part until the file patterns of the
-// Bucket scan it, which are refused with the reason index_limit. A grouped
+// Bucket scan it, which are refused with the reason index_too_large. A grouped
 // query of a Bucket reads its stored totals, and no listing.
 func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	serveSwathFixture(t, gcsListing(t))
@@ -79,8 +79,8 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 		status, answer := call()
 		failure, _ := answer["error"].(map[string]any)
 		details, _ := failure["details"].(map[string]any)
-		if status != http.StatusConflict || failure["code"] != "INVENTORY_NOT_USABLE" || details["reason"] != "index_limit" {
-			t.Errorf("%s = %d %v, want INVENTORY_NOT_USABLE with the reason index_limit", name, status, answer)
+		if status != http.StatusConflict || failure["code"] != "INVENTORY_NOT_USABLE" || details["reason"] != "index_too_large" {
+			t.Errorf("%s = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", name, status, answer)
 		}
 	}
 }

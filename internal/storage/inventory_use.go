@@ -90,7 +90,7 @@ const (
 	UseRefusedUnreadable       = "unreadable"
 	UseRefusedNotOneFilesystem = "not_one_filesystem"
 	UseRefusedVolumeChanged    = "volume_changed"
-	UseRefusedIndexLimit       = "index_limit"
+	UseRefusedIndexLimit       = "index_too_large"
 
 	// UseRefusedSettledByList is recorded, never answered: listInventories
 	// settled the listing and put nothing in use.
@@ -338,7 +338,7 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 
 // unreadable is the context's error when it is done, a storage that is
 // gone as it is, and otherwise the refusal of a listing that cannot be
-// read: index_limit when its key indexes need more memory than a read
+// read: index_too_large when its key indexes need more memory than a read
 // keeps (ErrIndexLimit), else unreadable.
 func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {

@@ -25,7 +25,7 @@ func init() {
 }
 
 // patternsLimit bounds the read of one summary, as UsageTimeout bounds a
-// usage report's; past it the operation answers LAYOUTS_TIME_LIMIT. A test
+// usage report's; past it the operation answers PATH_PATTERNS_TIME_LIMIT. A test
 // lowers it.
 var patternsLimit = 30 * time.Second
 
@@ -48,7 +48,7 @@ func (ops *operations) featuresWithPathPatterns() []string {
 // inventories, which a wait that fails answers UNAVAILABLE. A caller that
 // gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
-// LAYOUTS_TIME_LIMIT, unless the read failed of itself.
+// PATH_PATTERNS_TIME_LIMIT, unless the read failed of itself.
 func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject) (apiv1.GetPathPatternsResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
@@ -104,7 +104,7 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 		}
 		return nil, patternsTimedOut(path, entries, err)
 	case err != nil:
-		return nil, domainError(layoutsRowLimitAt(err, path), request.Storage)
+		return nil, domainError(patternsReadLimitAt(err, path), request.Storage)
 	}
 	return apiv1.GetPathPatterns200JSONResponse(report), nil
 }
@@ -123,7 +123,7 @@ func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.Ge
 	}
 	summary, facts, err := ops.backend.Service.LivePathPatterns(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
-		return nil, domainErrorWithContext(ctx, layoutsRowLimitAt(err, path), request.Storage)
+		return nil, domainErrorWithContext(ctx, patternsReadLimitAt(err, path), request.Storage)
 	}
 
 	report := livePatternReport(summary, facts, path)
@@ -215,19 +215,19 @@ func patternsTimedOut(path string, entries int64, cause error) error {
 	seconds := int64(patternsLimit / time.Second)
 	message := fmt.Sprintf("the summary did not finish in %d seconds; it had read %d entries", seconds, entries)
 
-	return apierr.Wrap(apierr.CodeLayoutsTimeLimit, message, map[string]any{
+	return apierr.Wrap(apierr.CodePathPatternsTimeLimit, message, map[string]any{
 		"path":          path,
 		"entries_read":  entries,
 		"limit_seconds": seconds,
 	}, cause)
 }
 
-// layoutsRowLimitAt is err, naming path in its details where it is
-// LAYOUTS_ROW_LIMIT: a client sees which path was read, as a Bucket path
+// patternsReadLimitAt is err, naming path in its details where it is
+// PATH_PATTERNS_READ_LIMIT: a client sees which path was read, as a Bucket path
 // given without its final slash may be read with it.
-func layoutsRowLimitAt(err error, path string) error {
+func patternsReadLimitAt(err error, path string) error {
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit {
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit {
 		return err
 	}
 	details := refusal.Details()

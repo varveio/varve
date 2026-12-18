@@ -7,7 +7,7 @@ import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type Measure, type MeasuredSpace, notSized, notSizedText, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
+import { type Measure, type MeasuredSpace, withoutStoredTotals, withoutStoredTotalsText, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
 import { getPath, nearestPathQuery, pathAbove, pathKeys } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
@@ -1122,8 +1122,8 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
         This {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
       </Notice>, false);
     }
-    const unsized = notSized(overview.error);
-    if (unsized) return frame(<Notice kind="info">{notSizedText(unsized, canWrite)}</Notice>, false);
+    const unsized = withoutStoredTotals(overview.error);
+    if (unsized) return frame(<Notice kind="info">{withoutStoredTotalsText(unsized, canWrite)}</Notice>, false);
     // A filter, a deeper read or stored totals not there yet, of a path too large to read one by one:
     // the refusal says which, and what answers it.
     const limited = usageLimited(overview.error);

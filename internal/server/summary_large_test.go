@@ -63,11 +63,11 @@ func largeSummaryBackend(t *testing.T, source largePatterns) Backend {
 
 // TestSummaryOfALargeFolder lowers the limit of a summary read on request
 // below the three objects under big/: by default the answer is
-// LAYOUTS_ROW_LIMIT with the count and the reason, and nothing is
+// PATH_PATTERNS_READ_LIMIT with the count and the reason, and nothing is
 // read; with read_large, a read that stopped early answers its objects
 // with read_stopped and truncated coverage, which a read-only server does
 // not keep, and one that completed has neither and may be kept; a read that
-// its time limit ends is LAYOUTS_TIME_LIMIT with what it read.
+// its time limit ends is PATH_PATTERNS_TIME_LIMIT with what it read.
 func TestSummaryOfALargeFolder(t *testing.T) {
 	limit := storage.ScanFileLimit
 	storage.ScanFileLimit = 2
@@ -83,8 +83,8 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 	t.Run("by default", func(t *testing.T) {
 		source := newLargePatterns(false, false)
 		_, err := localClient(t, largeSummaryBackend(t, source)).GetPathPatternsWithResponse(t.Context(), "archive", params(false))
-		failure := wantFailure(t, err, apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
-		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "not_registered"})
+		failure := wantFailure(t, err, apierr.CodePathPatternsReadLimit, http.StatusUnprocessableEntity)
+		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 0, "limit_entries": 2, "file_count": 3, "reason": "not_registered"})
 		if source.reads.Load() != 0 {
 			t.Error("a refused summary read its folder")
 		}
@@ -116,7 +116,7 @@ func TestSummaryOfALargeFolder(t *testing.T) {
 		patternsLimit = time.Second
 		t.Cleanup(func() { patternsLimit = previous })
 		_, err := localClient(t, largeSummaryBackend(t, newLargePatterns(false, true))).GetPathPatternsWithResponse(t.Context(), "archive", params(true))
-		failure := wantFailure(t, err, apierr.CodeLayoutsTimeLimit, http.StatusUnprocessableEntity)
+		failure := wantFailure(t, err, apierr.CodePathPatternsTimeLimit, http.StatusUnprocessableEntity)
 		wantFailureDetails(t, failure, map[string]any{"path": "big/", "entries_read": 7, "limit_seconds": 1})
 	})
 
@@ -165,7 +165,7 @@ func (source heldLarge) LargeBucketPatterns(ctx context.Context, bucket storage.
 // two reads of large folders (read_large): a stored answer and a refusal
 // by the record's own count take no turn and answer at once, while a
 // summary that counts objects from the key index waits for one and is
-// UNAVAILABLE past scanWait, not LAYOUTS_TIME_LIMIT, though
+// UNAVAILABLE past scanWait, not PATH_PATTERNS_TIME_LIMIT, though
 // patternsLimit is shorter than its wait, and so does a read_large,
 // and a path without its final slash, which is decided from the inventory
 // before the folder's size.
@@ -221,8 +221,8 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	if err := ask("kept/", false); err != nil {
 		t.Errorf("a stored answer = %v", err)
 	}
-	wantFailureDetails(t, wantFailure(t, ask("", false), apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity),
-		map[string]any{"path": "", "entries_read": 0, "limit_rows": 2, "file_count": 3, "reason": "figures_not_counted"})
+	wantFailureDetails(t, wantFailure(t, ask("", false), apierr.CodePathPatternsReadLimit, http.StatusUnprocessableEntity),
+		map[string]any{"path": "", "entries_read": 0, "limit_entries": 2, "file_count": 3, "reason": "not_analyzed"})
 	if took := time.Since(start); took >= scanWait {
 		t.Errorf("the answers that take no turn took %v", took)
 	}
@@ -239,7 +239,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 			t.Errorf("a held read = %v", err)
 		}
 	}
-	wantFailure(t, ask("big/", false), apierr.CodeLayoutsRowLimit, http.StatusUnprocessableEntity)
+	wantFailure(t, ask("big/", false), apierr.CodePathPatternsReadLimit, http.StatusUnprocessableEntity)
 	source.started = make(chan struct{}, 2)
 	if err := ask("big/", true); err != nil {
 		t.Errorf("a read once the turns are free = %v", err)

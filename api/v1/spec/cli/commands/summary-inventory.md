@@ -51,14 +51,14 @@ Never report the files of the prefix as though they were all that TARGET holds.
 
 ## Report a read limit
 
-An inventory summary that runs out of the operation's 30 seconds is the failure `LAYOUTS_TIME_LIMIT`, exit 1, with nothing on standard output.
+An inventory summary that runs out of the operation's 30 seconds is the failure `PATH_PATTERNS_TIME_LIMIT`, exit 1, with nothing on standard output.
 See *How long it reads* in [`getPathPatterns`](../../api/getPathPatterns.md).
 Print the sentence and the two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_TIME_LIMIT.yaml).
 The entries it read are a lower bound of what TARGET holds and print with `at least`.
 For an inventory summary, the CLI waits 35 seconds so the operation's refusal can reach it.
 With `-o json` the error is printed as the operation answered it.
 
-A summary exceeding the operation's entry limit fails with `LAYOUTS_ROW_LIMIT`, exit 1, with nothing on standard output.
+A summary exceeding the operation's entry limit fails with `PATH_PATTERNS_READ_LIMIT`, exit 1, with nothing on standard output.
 See [How much it reads](../../api/getPathPatterns.md#how-much-it-reads).
 For an inventory entry-limit refusal in text output, print the sentence and two steps of [`errors`](../../../cli/errors/PATH_PATTERNS_READ_LIMIT.yaml).
 With `-o json` the error is printed as the operation answered it.
@@ -73,7 +73,7 @@ Ctrl-C during a live summary produces no rows and exits 130.
 ## Read a large path
 
 A path of a Bucket that holds more than 1,000,000 objects and has no
-stored patterns is refused before any is read, as `LAYOUTS_ROW_LIMIT`
+stored patterns is refused before any is read, as `PATH_PATTERNS_READ_LIMIT`
 with a `reason` (`getPathPatterns`, *A large path*), exit 1, with nothing
 on standard output. Print [its sentence](../errors-inventories.md#the-summary-entry-limit-sentence)
 and [the large path steps](../errors-inventories.md#the-large-path-steps).
@@ -84,7 +84,7 @@ whatever the count. It excludes `--live` and `--anonymous`; where no
 inventory is in use, so that the summary would read storage live, it is a
 usage mistake, exit 2: `--read-large reads the inventory in use`. It
 waits as an inventory summary does. A read that the time limit ends is
-`LAYOUTS_TIME_LIMIT`, reported as above.
+`PATH_PATTERNS_TIME_LIMIT`, reported as above.
 
 A read that stopped early has `read_stopped`, and exit 0. Its figures are
 lower bounds, printed as for a [truncated listing](#print-figures-for-a-truncated-listing),

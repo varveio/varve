@@ -780,8 +780,8 @@ it("opens a folder addressed without its closing slash as the folder the server 
 
 it("opens a folder addressed without its closing slash as the folder a refusal names, so that no write is offered for the bare key", async () => {
   // The folder is not registered and too large to size: the usage read refuses, naming the folder it was asked of.
-  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { storage_id: archive.id, path: "atlas/", reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
-  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? notSized : nothingAt);
+  const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { storage_id: archive.id, path: "atlas/", reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
+  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? withoutStoredTotals : nothingAt);
 
   await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
@@ -823,10 +823,10 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
 });
 
 it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Try anyway is pressed", async () => {
-  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
-  const large = new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, file_count: 2345678, reason: "not_registered" });
+  const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
+  const large = new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many objects", { entries_read: 0, limit_entries: 1000000, file_count: 2345678, reason: "not_registered" });
   const readLarge: string[] = [];
-  const { asked } = openKey("atlas/", () => notSized, 0, { answers: {
+  const { asked } = openKey("atlas/", () => withoutStoredTotals, 0, { answers: {
     "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
     [`/api/v1/storage/${archive.id}/path-patterns`]: (url: URL) => {
       readLarge.push(url.searchParams.get("read_large") ?? "");

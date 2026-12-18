@@ -305,7 +305,10 @@ function ListingRefused({ byName, error, kind, relativePath, storageID }: { byNa
   const refused = error instanceof APIFailure && error.code === "INVALID_PATH";
   const reason = refused ? error.body.details.reason : undefined;
   const record = useQuery({ ...pathRecordQuery(storageID, relativePath), enabled: refused && reason === undefined });
-  if (sortRefused(error)) return <p className="secondary p-3">This level holds too many objects to sort by anything but name. <LocationLink href={byName}>List it by name</LocationLink></p>;
+  if (sortRefused(error)) {
+    const entries = error instanceof APIFailure && error.body.details?.reason === "entries";
+    return <p className="secondary p-3">{entries ? "This level has too many entries to sort by anything but name." : "This level holds too many files to sum its entries for a sort."} <LocationLink href={byName}>List it by name</LocationLink></p>;
+  }
   const noun = kind === "bucket" ? "an object" : "a file";
   if (reason === "not_a_folder") return <p className="secondary p-3">This is {noun}, so it has no contents to list.</p>;
 
@@ -324,26 +327,26 @@ function listsNothingHere(error: Error | null) {
   return error instanceof APIFailure && error.code === "INVALID_PATH" && error.body.details?.reason === "not_in_inventory";
 }
 
-/** sortRefused says a listing refused its order: a Bucket level too large to sum whole is listed by name alone (SORT_ROW_LIMIT). */
+/** sortRefused says a listing refused its order: a Bucket level too large to sum whole is listed by name alone (SORT_READ_LIMIT). */
 function sortRefused(error: Error | null) {
-  return error instanceof APIFailure && error.code === "SORT_ROW_LIMIT";
+  return error instanceof APIFailure && error.code === "SORT_READ_LIMIT";
 }
 
 /**
- * NotSized stands where a key prefix's size would be when the listing left it out, as summing it
- * would read too much for one page (`not_sized`): never a 0 or a guess. Its button sums that one
+ * NotSummed stands where a key prefix's size would be when the listing left it out, as summing it
+ * would read too much for one page (`not_summed`): never a 0 or a guess. Its button sums that one
  * prefix (`getUsage`), which reads every object under it, and shows the sum only when it is of the
  * inventory the page was listed from (`inventoryID`), marked as a lower bound where the page's or
  * the sum's figures are. A row whose name is not valid text (`inert`) has no path to sum.
  */
-function NotSized({ bound, inert, inventoryID, kind, path, storageID }: { bound: boolean; inert: boolean; inventoryID: string | null; kind: "filesystem" | "bucket"; path: string; storageID: string }) {
+function NotSummed({ bound, inert, inventoryID, kind, path, storageID }: { bound: boolean; inert: boolean; inventoryID: string | null; kind: "filesystem" | "bucket"; path: string; storageID: string }) {
   const [asked, setAsked] = useState(false);
   const usage = useQuery({ ...subtreeQuery(storageID, path), enabled: asked });
   if (!asked) {
-    return <span className="secondary" title="Too large to sum for this listing">not sized{!inert && <>{" "}
-      <Button aria-label={`Size ${finalComponent(path)}`} className="header-link" onClick={() => setAsked(true)} title="Sum the objects under this prefix; that reads every one of them" variant="link">Size</Button></>}</span>;
+    return <span className="secondary" title="Too large to sum for this listing">not summed{!inert && <>{" "}
+      <Button aria-label={`Sum ${finalComponent(path)}`} className="header-link" onClick={() => setAsked(true)} title="Sum the objects under this prefix; that reads every one of them" variant="link">Sum</Button></>}</span>;
   }
-  if (usage.isPending) return <span className="secondary">sizing…</span>;
+  if (usage.isPending) return <span className="secondary">summing…</span>;
   // A refusal that gives its reason, such as a prefix too large to sum here, says so; any other failure is a failure.
   if (usage.isError) {
     const tooLarge = usage.error instanceof APIFailure && usage.error.status === 422 && typeof usage.error.body.details.reason === "string";
@@ -947,7 +950,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const shownName = isFolder(child) ? `${name}/` : name;
   const unavailable = child.issue === "nested_mount" ? "on another disk" : UNREAD_ISSUES.has(child.issue) ? <Unreadable /> : null;
   const size = contentsSizeCell(child, kind, bound);
-  const notSized = child.not_sized ? <NotSized bound={bound} inert={inert} inventoryID={listedInventory ?? null} kind={kind} path={child.path} storageID={resource.id} /> : null;
+  const notSummed = child.not_summed ? <NotSummed bound={bound} inert={inert} inventoryID={listedInventory ?? null} kind={kind} path={child.path} storageID={resource.id} /> : null;
   const length = apparent ? contentsSize(child, bound) : null;
   const items = contentsItems(child, bound);
   const modified = contentsModified(child);
@@ -981,7 +984,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
       {inert && <span className="visually-hidden">Name is not valid text; Varve cannot record it</span>}
       {unavailable
         ? <div className="contents-mobile-facts">{unavailable}</div>
-        : (size || notSized || items || perMonth || modified) && <div className="contents-mobile-facts">{notSized}{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={objects} suffix={noData ? items.text === "1" ? " object" : " objects" : items.text === "1" ? " file" : " files"} />}{perMonth && !placeholder && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
+        : (size || notSummed || items || perMonth || modified) && <div className="contents-mobile-facts">{notSummed}{size && <ContentsValue fact={size} size />}{length && <ContentsValue fact={{ ...length, text: apparentSizeFact(length.text) }} />}{items && <ContentsValue fact={objects} suffix={noData ? items.text === "1" ? " object" : " objects" : items.text === "1" ? " file" : " files"} />}{perMonth && !placeholder && <span>{perMonth}</span>}{modified && <ContentsValue fact={modified} />}</div>}
       {share && description && <p className="contents-mobile-description">{description}</p>}
     </TableCell>
     {cols.about && <TableCell className="wide-only contents-about">
@@ -998,7 +1001,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
     {unavailable
       ? <TableCell className="wide-only contents-unreadable" colSpan={1 + (apparent ? 1 : 0) + (cols.files ? 1 : 0) + (priced ? 1 : 0) + (cols.when ? 1 : 0)}>{unavailable}</TableCell>
       : <>
-        <TableCell className="wide-only contents-number">{notSized ?? <ContentsValue fact={size} size />}</TableCell>
+        <TableCell className="wide-only contents-number">{notSummed ?? <ContentsValue fact={size} size />}</TableCell>
         {apparent && <TableCell className="wide-only contents-number"><ContentsValue fact={length} size /></TableCell>}
         {cols.files && <TableCell className="wide-only contents-number contents-files" data-objects={noData || undefined}><ContentsValue fact={objects} /></TableCell>}
         {priced && <TableCell className="wide-only contents-number">{placeholder ? <span className="secondary">—</span> : <UsdText bounded={costBound} cents={Boolean(share)} cost={child.estimated_storage_cost} />}</TableCell>}
@@ -1046,8 +1049,8 @@ function warningText(warning: EntryPage["warnings"][number]) {
   if (warning.code === "unknown_lengths") {
     return vocabulary["unknown-lengths"].sentence;
   }
-  if (warning.code === "not_sized") {
-    return `${warning.count === 1 ? "1 key prefix here is" : `${warning.count.toLocaleString()} key prefixes here are`} not sized: too large to sum for this listing. Size one to sum it.`;
+  if (warning.code === "not_summed") {
+    return `${warning.count === 1 ? "1 key prefix here is" : `${warning.count.toLocaleString()} key prefixes here are`} not summed: too large to sum for this listing. Sum one to see its totals.`;
   }
   return `Listing warning: ${warning.code} (${warning.count}).`;
 }
@@ -1169,7 +1172,7 @@ function ContentsList({ canRegister, controls, here, inside = false, kind, live,
   const [display, setDisplay] = useListDisplay();
   // A Filesystem's listing can add its entries' lengths beside their space on disk; a Bucket's one size is its length.
   const apparent = kind === "filesystem" && display.apparentSize;
-  // A Bucket level too large to sum whole refuses every order but the name's (SORT_ROW_LIMIT). An
+  // A Bucket level too large to sum whole refuses every order but the name's (SORT_READ_LIMIT). An
   // address that names no order, whose own is by size, then lists the level by name instead.
   // Once refused, the order is not asked for again while this level is shown.
   const [byName, setByName] = useState(false);

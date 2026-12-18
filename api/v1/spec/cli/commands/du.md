@@ -104,7 +104,7 @@ In every case of a missing path in an incomplete inventory, with `unread_entries
 On a terminal, with `table` or `wide` and none of `--depth`, `--by` and `--sort` given, `du` draws the adaptive view for a folder or prefix.
 For a request that may draw the view, `du` sends `view=largest` with `depth=0` and draws from that answer.
 `getUsage` returns the largest items. Varve draws the adaptive view from that list and uses the fixed table when the list is empty.
-Where `getUsage` refuses that request with `USAGE_FILE_LIMIT` and the reason `needs_files`, `du` asks again with `depth=1` and no view, prints the fixed table of that answer, and then the note `note: the largest items under TARGET need each file, and it holds more than N; these are its folders`, TARGET the path the answer names and N `details.limit_files`.
+Where `getUsage` refuses that request with `USAGE_READ_LIMIT` and the reason `not_in_stored_totals`, `du` asks again with `depth=1` and no view, prints the fixed table of that answer, and then the note `note: the largest items under TARGET need each file, and it holds more than N; these are its folders`, TARGET the path the answer names and N `details.limit_files`.
 With the reason `many_folders` it does the same, and the note is `note: the largest items under TARGET need more folders than a read holds, N; these are its folders`, N `details.limit_folders`.
 Where the server answers no largest view, as a read-only server does (`INVALID_REQUEST` with `details.field` `view`), it does the same, and the note is `note: this server does not give the largest items under TARGET; these are its folders`.
 Where the request at depth 1 is refused, `du` prints that refusal.

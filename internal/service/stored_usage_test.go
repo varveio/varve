@@ -227,8 +227,8 @@ func TestStoredUsageMatchesTheListing(t *testing.T) {
 
 	leaveFiguresIncomplete(t, record)
 	status, answer := usageOf(t, record, "a/", storedQuery)
-	if status != http.StatusUnprocessableEntity || errorReason(answer) != "figures_not_counted" {
-		t.Fatalf("usage with figures not complete above the limit = %d %v, want USAGE_FILE_LIMIT figures_not_counted", status, answer)
+	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_analyzed" {
+		t.Fatalf("usage with figures not complete above the limit = %d %v, want USAGE_READ_LIMIT not_analyzed", status, answer)
 	}
 
 	defaultScanLimits()
@@ -285,8 +285,8 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 
 	for _, query := range []string{"query=ext:csv", "depth=2", "view=largest"} {
 		status, answer := usageOf(t, record, "a/", query)
-		if status != http.StatusUnprocessableEntity || errorReason(answer) != "needs_files" {
-			t.Errorf("%s = %d %v, want USAGE_FILE_LIMIT needs_files", query, status, answer)
+		if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_in_stored_totals" {
+			t.Errorf("%s = %d %v, want USAGE_READ_LIMIT not_in_stored_totals", query, status, answer)
 		}
 	}
 	// m/ holds only its own key, which the profile of the root counts
@@ -294,16 +294,16 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 	// key index counts it.
 	status, answer = usageOf(t, record, "m/", "")
 	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_registered" {
-		t.Errorf("unregistered m/ = %d %v, want USAGE_FILE_LIMIT not_registered", status, answer)
+		t.Errorf("unregistered m/ = %d %v, want USAGE_READ_LIMIT not_registered", status, answer)
 	}
-	if details := answer["error"].(map[string]any)["details"].(map[string]any); details["file_count"] != float64(1) || details["exact"] != true {
+	if details := answer["error"].(map[string]any)["details"].(map[string]any); details["file_count"] != float64(1) || details["file_count_exact"] != true {
 		t.Errorf("details of m/ = %v, want its one object", details)
 	}
 	// a/y/z/ is no child of a registered path: the record knows only the
 	// count of the folder that holds it, and the key index its own.
 	status, answer = usageOf(t, record, "a/y/z/", "")
 	if details, _ := answer["error"].(map[string]any)["details"].(map[string]any); status != http.StatusUnprocessableEntity ||
-		details["reason"] != "not_registered" || details["file_count"] != float64(1) || details["exact"] != true {
+		details["reason"] != "not_registered" || details["file_count"] != float64(1) || details["file_count_exact"] != true {
 		t.Errorf("unregistered a/y/z/ = %d %v, want not_registered by its own count", status, answer)
 	}
 
@@ -323,8 +323,8 @@ func TestStoredUsageAfterAnotherInventory(t *testing.T) {
 
 	withScanLimit(t, 0)
 	status, answer := usageOf(t, record, "", "")
-	if status != http.StatusUnprocessableEntity || errorReason(answer) != "figures_not_counted" {
-		t.Fatalf("root usage = %d %v, want USAGE_FILE_LIMIT figures_not_counted", status, answer)
+	if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_analyzed" {
+		t.Fatalf("root usage = %d %v, want USAGE_READ_LIMIT not_analyzed", status, answer)
 	}
 
 	defaultScanLimits()
@@ -583,9 +583,9 @@ func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
 		status, answer := record.serve("GET", "/api/v1/storage/priced/path-patterns?path="+path, "")
 		failure, _ := answer["error"].(map[string]any)
 		details, _ := failure["details"].(map[string]any)
-		if status != http.StatusUnprocessableEntity || failure["code"] != "LAYOUTS_ROW_LIMIT" ||
+		if status != http.StatusUnprocessableEntity || failure["code"] != "PATH_PATTERNS_READ_LIMIT" ||
 			details["entries_read"] != float64(0) || details["file_count"] != files {
-			t.Errorf("file patterns of %q = %d %v, want LAYOUTS_ROW_LIMIT before reading, with file_count %v", path, status, answer, files)
+			t.Errorf("file patterns of %q = %d %v, want PATH_PATTERNS_READ_LIMIT before reading, with file_count %v", path, status, answer, files)
 		}
 	}
 }
@@ -718,8 +718,8 @@ func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 		left["subtree"].(map[string]any)["file_count"] != float64(44) {
 		t.Fatalf("usage = %d, %d children, left out %v", status, len(answer["children"].([]any)), left)
 	}
-	if status, answer := usageOf(t, record, "", "sort=files"); status != http.StatusUnprocessableEntity || errorReason(answer) != "needs_files" {
-		t.Errorf("sort=files above the limit = %d %v, want USAGE_FILE_LIMIT needs_files", status, answer)
+	if status, answer := usageOf(t, record, "", "sort=files"); status != http.StatusUnprocessableEntity || errorReason(answer) != "not_in_stored_totals" {
+		t.Errorf("sort=files above the limit = %d %v, want USAGE_READ_LIMIT not_in_stored_totals", status, answer)
 	}
 
 	// At the limit the listing is read, and every folder listed by name.
@@ -825,8 +825,8 @@ func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 	}
 	for _, query := range []string{"query=ext:json", "depth=2", "view=largest"} {
 		status, answer := usageOf(t, record, "a/y/", query)
-		if status != http.StatusUnprocessableEntity || errorReason(answer) != "needs_files" {
-			t.Errorf("a/y/ with %s = %d %v, want USAGE_FILE_LIMIT needs_files", query, status, answer)
+		if status != http.StatusUnprocessableEntity || errorReason(answer) != "not_in_stored_totals" {
+			t.Errorf("a/y/ with %s = %d %v, want USAGE_READ_LIMIT not_in_stored_totals", query, status, answer)
 		}
 	}
 

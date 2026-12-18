@@ -146,16 +146,16 @@ func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 }
 
 // TestShowCostUncountedStep is show's Cost line for a path above what a
-// read counts whose stored totals are not counted: the inventory analysis
+// read counts with no current stored totals: the inventory analysis
 // of its Bucket as the step, but on a read-only server, which gets none.
 func TestShowCostUncountedStep(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const line = "Cost:           not known: its stored totals are not counted for the inventory in use and the paths registered now"
+	const line = "Cost:           not known: it has no stored totals for the inventory in use and the paths registered now"
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
 			"GET /api/v1/storage/" + id + "/path":  {ok(`{"path":"lake/","registered_at":"2026-11-29T09:05:00.000000000Z"}`)},
-			"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"path": "lake/", "reason": "figures_not_counted", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)},
+			"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"path": "lake/", "reason": "not_analyzed", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)},
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
 		want := line + "; run varve inventory analyze archive\n"

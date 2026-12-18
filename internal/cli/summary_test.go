@@ -252,12 +252,12 @@ func TestSummaryNoHeader(t *testing.T) {
 	runAgainst(t, server, "summary", "archive:", "-o", "table", "--no-header").check(t, table)
 }
 
-// TestSummaryTimeLimit prints LAYOUTS_TIME_LIMIT with its limit, the
+// TestSummaryTimeLimit prints PATH_PATTERNS_TIME_LIMIT with its limit, the
 // entries read as a lower bound of what the prefix holds, and two ways on;
 // with -o json it is the error as the operation answered it.
 func TestSummaryTimeLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
@@ -277,16 +277,16 @@ func TestSummaryTimeLimit(t *testing.T) {
 	if err := json.Unmarshal([]byte(run.stderr), &answer); err != nil || run.exit != 1 || run.stdout != "" {
 		t.Fatalf("json run = %+v: %v", run, err)
 	}
-	if answer.Error.Code != "LAYOUTS_TIME_LIMIT" || answer.Error.Message != "the server's own words" || answer.Error.Details["entries_read"] != float64(21000000) || answer.Error.Details["limit_seconds"] != float64(30) {
+	if answer.Error.Code != "PATH_PATTERNS_TIME_LIMIT" || answer.Error.Message != "the server's own words" || answer.Error.Details["entries_read"] != float64(21000000) || answer.Error.Details["limit_seconds"] != float64(30) {
 		t.Fatalf("json error = %+v", answer.Error)
 	}
 }
 
-// TestSummaryRowLimit prints LAYOUTS_ROW_LIMIT with its limit and the same
-// two ways on as LAYOUTS_TIME_LIMIT.
+// TestSummaryRowLimit prints PATH_PATTERNS_READ_LIMIT with its limit and the same
+// two ways on as PATH_PATTERNS_TIME_LIMIT.
 func TestSummaryRowLimit(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_ROW_LIMIT", `{"entries_read": 1000001, "limit_rows": 1000000}`)
+	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", `{"entries_read": 1000001, "limit_entries": 1000000}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
@@ -300,7 +300,7 @@ func TestSummaryRowLimit(t *testing.T) {
 	})
 }
 
-// TestSummaryLargePath prints LAYOUTS_ROW_LIMIT with a reason, a
+// TestSummaryLargePath prints PATH_PATTERNS_READ_LIMIT with a reason, a
 // path of a Bucket not read on request, with its count, or without one,
 // the step that reads it anyway and the step that stores its patterns by
 // the reason; --read-large sends read_large, and is refused with --live
@@ -311,23 +311,23 @@ func TestSummaryLargePath(t *testing.T) {
 	for _, tc := range []struct {
 		details, sentence, step string
 	}{
-		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "not_registered"}`,
+		{`{"entries_read": 0, "limit_entries": 1000000, "file_count": 2345678, "reason": "not_registered"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			"  to store its patterns: varve inventory analyze archive\n" +
 				"  if they are still not stored: varve register archive:lake/\n"},
-		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "figures_not_counted"}`,
+		{`{"entries_read": 0, "limit_entries": 1000000, "file_count": 2345678, "reason": "not_analyzed"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			"  to store its patterns: varve inventory analyze archive\n"},
-		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "prefix_listing"}`,
+		{`{"entries_read": 0, "limit_entries": 1000000, "file_count": 2345678, "reason": "prefix_listing"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			"  to list what it holds, a page at a time: varve ls archive:lake/\n"},
-		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "a_later_reason"}`,
+		{`{"entries_read": 0, "limit_entries": 1000000, "file_count": 2345678, "reason": "a_later_reason"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			""},
 	} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":                               {ok(archive)},
-			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {refusal(http.StatusUnprocessableEntity, "LAYOUTS_ROW_LIMIT", tc.details)},
+			"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_READ_LIMIT", tc.details)},
 		})
 		runAgainst(t, server, "summary", "archive:lake/").check(t, commandRun{
 			stderr: "error: " + tc.sentence + "\n" +
@@ -338,7 +338,7 @@ func TestSummaryLargePath(t *testing.T) {
 
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(archive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)},
 	})
 	runAgainst(t, server, "summary", "archive:lake/", "--read-large").check(t, commandRun{
 		stderr: "error: summary exceeded 30 seconds: archive:lake/ holds at least 21,000,000 entries\n" +
@@ -366,7 +366,7 @@ func TestSummaryLargePath(t *testing.T) {
 // a read-only server, and every step for a typed target that names a
 // secret, as the other summary limits do.
 func TestSummaryLargePathSteps(t *testing.T) {
-	details := failureDetails{"entries_read": float64(0), "limit_rows": float64(1000000), "file_count": float64(2345678), "reason": "not_registered"}
+	details := failureDetails{"entries_read": float64(0), "limit_entries": float64(1000000), "file_count": float64(2345678), "reason": "not_registered"}
 	text := summaryLargeText(details, "archive:lake/", "archive:lake/", "archive", true)
 	if len(text.steps) != 1 || !strings.HasSuffix(text.steps[0].text, "--read-large") {
 		t.Errorf("read-only steps = %+v", text.steps)
@@ -423,14 +423,14 @@ func TestSummaryReadStopped(t *testing.T) {
 	}
 }
 
-// TestSummaryTimeLimitMappedLocal prints the du step of LAYOUTS_TIME_LIMIT
+// TestSummaryTimeLimitMappedLocal prints the du step of PATH_PATTERNS_TIME_LIMIT
 // for a local path that VARVE_PATH_MAP maps to a Bucket with the path as it
 // was typed, and the folder step under the Bucket address it maps to.
 func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	local := filepath.Join(t.TempDir(), "lake")
 	t.Setenv("VARVE_PATH_MAP", local+"=archive:lake/")
-	limit := refusal(http.StatusUnprocessableEntity, "LAYOUTS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                               {ok(standInArchive)},
 		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {limit},
@@ -445,11 +445,11 @@ func TestSummaryTimeLimitMappedLocal(t *testing.T) {
 }
 
 // TestSummaryTimeLimitStepsQuoteAlike prints the folder step of
-// LAYOUTS_TIME_LIMIT as every other step is printed, for the shell of this
+// PATH_PATTERNS_TIME_LIMIT as every other step is printed, for the shell of this
 // platform, here for a prefix with a control byte.
 func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodeLayoutsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false)
+	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "archive:la\x01ke/", "archive:la\x01ke/", "archive:la\x01ke/", "la\x01ke/", false)
 
 	want := commandLine(programName+" summary", "archive:la\x01ke/FOLDER/")
 	if got := text.steps[1].text; got != want {
@@ -457,12 +457,12 @@ func TestSummaryTimeLimitStepsQuoteAlike(t *testing.T) {
 	}
 }
 
-// TestSummaryTimeLimitStepsOfADashTarget: both steps of LAYOUTS_TIME_LIMIT
+// TestSummaryTimeLimitStepsOfADashTarget: both steps of PATH_PATTERNS_TIME_LIMIT
 // for a target that begins with a dash put it after "--", so neither is
 // read as flags when pasted.
 func TestSummaryTimeLimitStepsOfADashTarget(t *testing.T) {
 	details := failureDetails{"entries_read": float64(3), "limit_seconds": float64(30)}
-	text := summaryLimitText(apierr.CodeLayoutsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true)
+	text := summaryLimitText(apierr.CodePathPatternsTimeLimit, details, "home:/srv/-data/", "-data", "-data", "/srv/-data/", true)
 
 	for index, want := range []string{"varve du --depth 1 -- -data", "varve summary -- -data/FOLDER/"} {
 		if got := text.steps[index].text; got != want {

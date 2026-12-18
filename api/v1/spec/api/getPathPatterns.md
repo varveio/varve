@@ -42,16 +42,16 @@ The first check that fails decides the answer.
    | First matching condition for an inventory request | Refusal |
    |---|---|
    | No inventory in use | `INVENTORY_REQUIRED` with reason `no_inventory`. |
-   | A path of a Filesystem under which the record counts more than 1,000,000 files | `LAYOUTS_ROW_LIMIT` before opening the listing. See [How much it reads](#how-much-it-reads). |
-   | Without `read_large=true`, a path of a Bucket with no stored answer that the inventory in use covers and that the record or the inventory's key index counts more than 1,000,000 objects under | `LAYOUTS_ROW_LIMIT` with a `reason`, having read no object. See [A large path](#a-large-path). |
+   | A path of a Filesystem under which the record counts more than 1,000,000 files | `PATH_PATTERNS_READ_LIMIT` before opening the listing. See [How much it reads](#how-much-it-reads). |
+   | Without `read_large=true`, a path of a Bucket with no stored answer that the inventory in use covers and that the record or the inventory's key index counts more than 1,000,000 objects under | `PATH_PATTERNS_READ_LIMIT` with a `reason`, having read no object. See [A large path](#a-large-path). |
    | The listing cannot be read as recorded | `INVENTORY_NOT_USABLE` with reason `unreadable`. |
    | A Filesystem listing of names alone | `NOT_IMPLEMENTED`. |
    | A single-prefix import with the requested path outside its prefix, including above it | `INVENTORY_NOT_USABLE` with reason `outside_prefix` and that reason's `details`. See [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use). |
 
 4. **During the read.** Whichever limit the read meets first decides the answer.
 
-   - Inventory time limit: `LAYOUTS_TIME_LIMIT`.
-   - Entry limit: `LAYOUTS_ROW_LIMIT`.
+   - Inventory time limit: `PATH_PATTERNS_TIME_LIMIT`.
+   - Entry limit: `PATH_PATTERNS_READ_LIMIT`.
    - Filesystem limit on files with several names: `INVENTORY_NOT_USABLE` with the reason `multi_name_limit`.
 
 ## Which files
@@ -254,16 +254,16 @@ The rows are in the answer all the same.
 A path of a Bucket with no stored answer is counted before it is read.
 The count is the record's, as [How much it reads](#how-much-it-reads) says, a count of 0 included.
 Without one, it is the objects at or under the path that the inventory's key index places, counted from where their keys lie without reading any object.
-Where it is more than 1,000,000, the request is refused with `LAYOUTS_ROW_LIMIT` before any object is read: every one of those objects is an entry, more than a read takes.
-Its `details` has `path`, the path read, `entries_read` 0, `limit_rows` 1000000, `file_count`, the count, and `reason`:
+Where it is more than 1,000,000, the request is refused with `PATH_PATTERNS_READ_LIMIT` before any object is read: every one of those objects is an entry, more than a read takes.
+Its `details` has `path`, the path read, `entries_read` 0, `limit_entries` 1000000, `file_count`, the count, and `reason`:
 
 | `reason` | The path | What stores its patterns |
 |---|---|---|
 | `not_registered` | A folder that is not registered | An inventory analysis (`analyzeInventory`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
-| `figures_not_counted` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory analysis |
+| `not_analyzed` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory analysis |
 | `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `analyzeInventory` stores none |
 
-`not_registered` and `figures_not_counted` name the causes `USAGE_FILE_LIMIT` names so; `prefix_listing` is this operation's own.
+`not_registered` and `not_analyzed` name the causes `USAGE_READ_LIMIT` names so; `prefix_listing` is this operation's own.
 A client must accept a `reason` it does not know.
 Where neither the record nor the key index counts the path, it is read as any path is, under the limits of [How much it reads](#how-much-it-reads).
 The count and the read are of one version of the inventory in use.
@@ -282,7 +282,7 @@ On a read-only server, the 30 seconds start when the request has its turn among 
 Deciding which path a Bucket path given without its final slash names ([*A Bucket path without its final slash*](wire-rules.md#a-bucket-path-without-its-final-slash)) reads the inventory before the 30 seconds start, and checking after the read that it still names it reads it after the read. A read begun again, for a path decided again, has what is left of the 30 seconds.
 Without `max_duration_seconds`, a live listing has no fixed time limit.
 If a positive `max_duration_seconds` stops a live listing, return the counted figures with `coverage=truncated` and no `unread_entries_only`.
-If the 30-second inventory deadline expires before the answer is ready, return `LAYOUTS_TIME_LIMIT` with no patterns.
+If the 30-second inventory deadline expires before the answer is ready, return `PATH_PATTERNS_TIME_LIMIT` with no patterns.
 
 | Detail on the inventory time-limit refusal | Value |
 |---|---|
@@ -295,11 +295,11 @@ A caller that gives up first is answered `CANCELED`, as for any operation.
 ## How much it reads
 
 The operation reads at most 1,000,000 distinct entries under the path, counted as `entries_read` is counted [above](#how-long-it-reads), but with `read_large=true` ([A large path](#a-large-path)).
-At the entry after that, before it reads the entries a second time, it answers `LAYOUTS_ROW_LIMIT` and no patterns: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_rows`, 1000000.
+At the entry after that, before it reads the entries a second time, it answers `PATH_PATTERNS_READ_LIMIT` and no patterns: `details` has `path`, the path read; `entries_read`, the entries it had read, a lower bound of the entries there; and `limit_entries`, 1000000.
 
-If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUTS_ROW_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
+If a live listing exceeds 1,000,000 distinct entries under the path, its `PATH_PATTERNS_READ_LIMIT` details also give the `file_count` and `allocated_bytes` counted before the limit.
 
-For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `LAYOUTS_ROW_LIMIT` before opening the listing.
+For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `PATH_PATTERNS_READ_LIMIT` before opening the listing.
 For this preflight refusal, give `entries_read` of 0 and the recorded `file_count`; for a Bucket, also its `reason` ([A large path](#a-large-path)).
 The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them from the figures an inventory analysis stored from the listing as it is now (`analyzeInventory`).
 It counts them so at a registered path, and at a folder that the stored totals of the nearest registered path above it name as one of its child folders.

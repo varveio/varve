@@ -6,7 +6,7 @@ import type { components } from "../api/v1.gen";
 import { vocabulary } from "../api/vocabulary.gen";
 import { APIFailure, get, route } from "../api/v1/request";
 import { AppError } from "../app/App";
-import { notSized, notSizedText, type PathUsage } from "../api/v1/usage";
+import { withoutStoredTotals, withoutStoredTotalsText, type PathUsage } from "../api/v1/usage";
 import { LocationLink } from "../components/LocationLink";
 import { CommandStrip } from "../components/CommandLine";
 import { pathSelector } from "../components/PathRowParts";
@@ -60,9 +60,9 @@ export function pathPatternsQuery(storageID: string, path: string, inventoryID: 
   };
 }
 
-/** largeRefusal is a summary's refusal of a path of a Bucket it does not read on request (`LAYOUTS_ROW_LIMIT` with a `reason`): the count, null where unknown, and why no patterns are stored. */
+/** largeRefusal is a summary's refusal of a path of a Bucket it does not read on request (`PATH_PATTERNS_READ_LIMIT` with a `reason`): the count, null where unknown, and why no patterns are stored. */
 function largeRefusal(error: unknown) {
-  if (!(error instanceof APIFailure) || error.code !== "LAYOUTS_ROW_LIMIT" || typeof error.body.details.reason !== "string") return undefined;
+  if (!(error instanceof APIFailure) || error.code !== "PATH_PATTERNS_READ_LIMIT" || typeof error.body.details.reason !== "string") return undefined;
   return { files: Number(error.body.details.file_count ?? 0), reason: error.body.details.reason };
 }
 
@@ -130,14 +130,14 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   const [triedFor, setTriedFor] = useState<{ inventoryID: string | null } | undefined>();
   const tried = triedFor !== undefined && triedFor.inventoryID === (inventoryID ?? null);
   const anyway = useQuery({ ...pathPatternsQuery(resource.id, relativePath, inventoryID, true), enabled: tried && large !== undefined });
-  const limit = !large && patterns.error instanceof APIFailure && (patterns.error.code === "LAYOUTS_TIME_LIMIT" || patterns.error.code === "LAYOUTS_ROW_LIMIT") ? patterns.error : undefined;
+  const limit = !large && patterns.error instanceof APIFailure && (patterns.error.code === "PATH_PATTERNS_TIME_LIMIT" || patterns.error.code === "PATH_PATTERNS_READ_LIMIT") ? patterns.error : undefined;
   // A summary of another inventory than the one the usage counts is not this page's: it waits for its own.
   const answered = patterns.data ?? (tried ? anyway.data : undefined);
   const summary = answered && (!counted || answered.inventory_id === counted.inventory_id) ? answered : undefined;
   // The command that prints this answer: the folders by size where a summary reads too many files and none was stored.
   const command = varveCommand(large
     ? ["summary", target, ...(tried ? ["--read-large"] : [])]
-    : [!summary && (big || limit?.code === "LAYOUTS_ROW_LIMIT") ? "du" : "summary", target]);
+    : [!summary && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT") ? "du" : "summary", target]);
   const failed = patterns.error && !limit && !large ? patterns.error : !summary && !counted ? usage.error : undefined;
 
   let body: ReactNode;
@@ -178,24 +178,24 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   } else if (large) {
     // A folder of a Bucket, or its root, that the server reads only when asked.
     body = <LargeFolder anyway={anyway} large={large} root={relativePath === ""} onTry={() => setTriedFor({ inventoryID: inventoryID ?? null })} resource={resource} target={target} tried={tried} />;
-  } else if (relativePath === "" && (big || limit?.code === "LAYOUTS_ROW_LIMIT")) {
+  } else if (relativePath === "" && (big || limit?.code === "PATH_PATTERNS_READ_LIMIT")) {
     // A storage's root over the summary's limit says nothing: the command over the list is its whole card.
     body = null;
   } else if (big || limit || (!offered && counted)) {
     // No summary is no finding: it is said in the quiet line, under the command that lists the folders.
     body = <>
       <p className="inside-note">
-        {limit?.code === "LAYOUTS_TIME_LIMIT"
+        {limit?.code === "PATH_PATTERNS_TIME_LIMIT"
           ? `Reading this folder took longer than ${String(limit.body.details.limit_seconds ?? 30)} seconds, so no patterns are shown.`
-          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_rows ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
+          : limit ? `This folder holds more than the ${Number(limit.body.details.limit_entries ?? 1_000_000).toLocaleString("en-US")} entries a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
           : big && counted ? `${filesText(counted.subtree.file_count ?? 0)} here, more than the 1,000,000 a summary reads, so no patterns are looked for. Open a folder to see its patterns.`
           : "This server does not look for patterns."}
         {" "}Its folders are listed below.
       </p>
       <OwnSplit onDisk={onDisk} selfRegistered={selfRegistered} usage={counted} />
     </>;
-  } else if (failed && notSized(failed)) {
-    body = <p className="inside-lead">{notSizedText(notSized(failed)!, canWrite)}</p>;
+  } else if (failed && withoutStoredTotals(failed)) {
+    body = <p className="inside-lead">{withoutStoredTotalsText(withoutStoredTotals(failed)!, canWrite)}</p>;
   } else if (failed) {
     body = <AppError error={failed} />;
   } else if (rootSize === "pending") {
@@ -259,13 +259,13 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   // read-only server. A count of a truncated inventory registers no folder by its objects, so a
   // folder that is not registered may need registering first.
   const canWrite = useCanWrite();
-  const ready = canWrite && (large.reason === "not_registered" || large.reason === "figures_not_counted")
+  const ready = canWrite && (large.reason === "not_registered" || large.reason === "not_analyzed")
     ? <> Running <code className="font-mono">{count}</code> keeps its patterns ready.{large.reason === "not_registered" && <> If they are still not stored, register it with <code className="font-mono">{register}</code> and count again.</>}</>
     : null;
   // An answer of another inventory than the page's is not this page's: it waits for its own.
   if (tried && (anyway.isFetching || anyway.data)) return <InsideSkeleton note="Reading the inventory, for up to 30 seconds…" />;
 
-  const gaveUp = tried && anyway.error instanceof APIFailure && anyway.error.code === "LAYOUTS_TIME_LIMIT" ? anyway.error : undefined;
+  const gaveUp = tried && anyway.error instanceof APIFailure && anyway.error.code === "PATH_PATTERNS_TIME_LIMIT" ? anyway.error : undefined;
   if (gaveUp) {
     const read = Number(gaveUp.body.details.entries_read ?? 0).toLocaleString("en-US");
     return <p className="inside-note">Gave up reading after {String(gaveUp.body.details.limit_seconds ?? 30)} seconds, having read {read} objects, before any pattern was found.{ready} Its folders are listed below.</p>;

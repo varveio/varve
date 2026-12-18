@@ -43,7 +43,7 @@ it("says a refused listing without credentials was made without them", () => {
 });
 
 it("has a sentence for every reason the contract gives a refused use", () => {
-  for (const reason of ["other_storage", "scoped", "not_completed", "outside_prefix", "unreadable", "volume_changed", "index_limit"]) {
+  for (const reason of ["other_storage", "scoped", "not_completed", "outside_prefix", "unreadable", "volume_changed", "index_too_large"]) {
     const refusal = { ...workNamesRefused.use_error, details: { reason } };
     const detail = inventoryState({ ...workNamesRefused, use_error: refusal }).detail;
     expect(detail, reason).not.toBe("INVENTORY_NOT_USABLE");

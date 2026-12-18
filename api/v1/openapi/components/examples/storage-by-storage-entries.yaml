@@ -145,7 +145,7 @@ EntryPageNamesOnly:
   summary: Inside `atlas/runs` on the Filesystem, from a listing of names alone
   description: >-
     The inventory in use records no length, space on disk or time: a
-    file, and a folder whose files are counted and not sized. Both are
+    file, and a folder whose files are counted and not summed. Both are
     counted in the warning, and the listing, which read every entry,
     is `full`.
   value:

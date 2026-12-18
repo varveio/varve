@@ -199,14 +199,14 @@ func duQuery(now time.Time, tags []string, text string) (string, error) {
 
 // duRead asks getUsage for at with params; where the largest view needs
 // each file of a path that holds more than a read counts one by one
-// (USAGE_FILE_LIMIT, needs_files), or more folders than a read holds
+// (USAGE_READ_LIMIT, not_in_stored_totals), or more folders than a read holds
 // (many_folders), or the server answers no largest view, as a read-only
 // server does (INVALID_REQUEST on view), it asks for the folders instead,
 // depth 1 with no view, which params then says, and gives the note that
 // says why, for after the rows.
 func (s *session) duRead(ctx context.Context, at resolved, params *apiv1.GetUsageParams) (*apiv1.GetUsageResponse, string, error) {
 	response, err := s.duUsage(ctx, at, *params)
-	limit, files := usageLimit(err, "needs_files")
+	limit, files := usageLimit(err, "not_in_stored_totals")
 	folders, many := usageLimit(err, "many_folders")
 	unanswered := viewRefused(err)
 	if !files && !many && !unanswered || params.View == nil {
@@ -235,7 +235,7 @@ func viewRefused(err error) bool {
 	return errors.As(err, &failure) && failure.Code() == apierr.CodeInvalidRequest && failureDetails(failure.Details()).text("field") == "view"
 }
 
-// folderLimitRefusal is USAGE_FILE_LIMIT for a read that would hold more
+// folderLimitRefusal is USAGE_READ_LIMIT for a read that would hold more
 // folders than a read holds (many_folders), for people, in text output:
 // the sentence, and the steps that answer whatever the folders hold
 // (api/v1/spec/cli/errors-inventories.md, *The folder limit sentence*):
@@ -285,13 +285,13 @@ func (s *session) folderLimitRefusal(ctx context.Context, word string, params ap
 	return explained(failure, text)
 }
 
-// usageLimit is the limit of err when it is USAGE_FILE_LIMIT for reason
+// usageLimit is the limit of err when it is USAGE_READ_LIMIT for reason
 // (getUsage, *Stored totals*), and whether it is: limit_folders for a
 // read that would hold more folders than that (many_folders), and
 // limit_files otherwise.
 func usageLimit(err error, reason string) (int64, bool) {
 	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageReadLimit {
 		return 0, false
 	}
 	details := failureDetails(failure.Details())
@@ -591,7 +591,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 			if left.FolderCount == 1 {
 				folders = " more folder"
 			}
-			return newFailure(apierr.CodeUsageFileLimit, nil,
+			return newFailure(apierr.CodeUsageReadLimit, nil,
 				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored totals name the largest",
 				step{"to list every folder by name", commandLine(programName+" ls --all -o tsv", path)})
 		}

@@ -178,7 +178,7 @@ func (test patternsTest) layouts(ctx context.Context, repository countedInventor
 
 // TestPathPatternsOfALargePath summarizes a path of a Bucket with no stored
 // patterns by its count of objects: at the limit it is read; above it, it is
-// refused with LAYOUTS_ROW_LIMIT and the reason, having read no
+// refused with PATH_PATTERNS_READ_LIMIT and the reason, having read no
 // object; with ReadLarge it is read with no limit, and a read that stopped
 // says so, with the count. A count the record holds, 0 among them, reads
 // nothing and begins no reading; a count of the key index begins it, once,
@@ -201,7 +201,7 @@ func TestPathPatternsOfALargePath(t *testing.T) {
 		{name: "at the limit", path: "big/", files: &limit, reads: []string{"begin", "count", "read", "end"}},
 		{name: "above the limit", path: "big/", files: new(limit + 1), reason: "not_registered", reads: []string{"begin", "count", "end"}},
 		{name: "not counted", path: "big/", reads: []string{"begin", "count", "read", "end"}},
-		{name: "the root counted by the record", path: "", repository: countedInventoryInUse{rootFiles: new(limit + 1)}, reason: "figures_not_counted", reads: []string{}},
+		{name: "the root counted by the record", path: "", repository: countedInventoryInUse{rootFiles: new(limit + 1)}, reason: "not_analyzed", reads: []string{}},
 		{name: "an empty root, not placed", path: "", repository: countedInventoryInUse{rootFiles: new(int64(0))}, reads: []string{"begin", "read", "end"}},
 		{name: "a listing of one prefix", path: "big/", repository: countedInventoryInUse{prefix: "big/"}, files: new(limit + 1), reason: "prefix_listing", reads: []string{"begin", "count", "end"}},
 		{name: "read large", path: "big/", files: new(limit + 1), readLarge: true, reads: []string{"begin", "count", "large", "end"}},
@@ -221,11 +221,11 @@ func TestPathPatternsOfALargePath(t *testing.T) {
 				return
 			}
 			var refusal *apierr.Error
-			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit {
-				t.Fatalf("PathPatterns() error = %v, want LAYOUTS_ROW_LIMIT", err)
+			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit {
+				t.Fatalf("PathPatterns() error = %v, want PATH_PATTERNS_READ_LIMIT", err)
 			}
 			details := refusal.Details()
-			if details["reason"] != tc.reason || details["entries_read"] != int64(0) || details["limit_rows"] != limit ||
+			if details["reason"] != tc.reason || details["entries_read"] != int64(0) || details["limit_entries"] != limit ||
 				details["file_count"] != limit+1 || strings.Contains(refusal.Message(), "storage.") {
 				t.Fatalf("PathPatterns() refusal = %v %v", refusal.Message(), details)
 			}

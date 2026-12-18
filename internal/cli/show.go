@@ -217,13 +217,13 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 		// cover the path, so it has no cost for it.
 		return pathCost{}
 	}
-	if limit, notSized := usageLimit(err, "not_registered"); notSized {
-		return pathCost{line: "not known: not sized, it holds more than " + FormatCount(limit) + " objects"}
+	if limit, unregistered := usageLimit(err, "not_registered"); unregistered {
+		return pathCost{line: "not known: no stored totals, it holds more than " + FormatCount(limit) + " objects"}
 	}
-	if _, limited := usageLimit(err, "figures_not_counted"); limited {
-		// The path holds more than a read counts one by one, and its
-		// stored totals are not counted (getUsage, *Stored totals*).
-		line := "not known: its stored totals are not counted for the inventory in use and the paths registered now"
+	if _, limited := usageLimit(err, "not_analyzed"); limited {
+		// The path holds more than a read counts one by one, and it has
+		// no current stored totals (getUsage, *Stored totals*).
+		line := "not known: it has no stored totals for the inventory in use and the paths registered now"
 		if !s.serverReadOnly(ctx) {
 			count := commandLine(programName+" inventory analyze", at.label())
 			line += "; run " + s.app.connected(s.command, []step{{text: count}})[0].text

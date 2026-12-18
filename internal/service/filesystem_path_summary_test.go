@@ -190,8 +190,8 @@ func TestFilesystemPathPatterns(t *testing.T) {
 		source.summaryRows = 9
 		response, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
-			refusal.Details()["entries_read"] != float64(10) || refusal.Details()["limit_rows"] != float64(9) || response != nil {
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
+			refusal.Details()["entries_read"] != float64(10) || refusal.Details()["limit_entries"] != float64(9) || response != nil {
 			t.Fatalf("above the row limit: response %v, error %v", response, err)
 		}
 	})
@@ -437,15 +437,15 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	default:
 	}
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
-		refusal.Details()["entries_read"] != int64(2) || refusal.Details()["limit_rows"] != int64(1) {
-		t.Fatalf("summary error = %v, want LAYOUTS_ROW_LIMIT with entries_read 2, limit_rows 1", err)
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
+		refusal.Details()["entries_read"] != int64(2) || refusal.Details()["limit_entries"] != int64(1) {
+		t.Fatalf("summary error = %v, want PATH_PATTERNS_READ_LIMIT with entries_read 2, limit_entries 1", err)
 	}
 }
 
 // TestPathPatternsRefusesARecordedCountUnread summarizes the root of a
 // listing, and a registered path read from it, with the row limit one below
-// the files the record counts there: each is LAYOUTS_ROW_LIMIT with
+// the files the record counts there: each is PATH_PATTERNS_READ_LIMIT with
 // entries_read 0 and the count, answered before the listing is opened. The
 // listing's files are removed first and its reader counts every open.
 func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
@@ -488,9 +488,9 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		source.summaryRows = files - 1
 		_, err := service.PathPatterns(ctx, id, path, storage.PatternsRequest{})
 		var refusal *apierr.Error
-		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit || refusal.Details()["entries_read"] != int64(0) ||
-			refusal.Details()["limit_rows"] != files-1 || refusal.Details()["file_count"] != files {
-			t.Fatalf("summary of %q = %v, want LAYOUTS_ROW_LIMIT with entries_read 0, limit_rows %d, file_count %d", path, err, files-1, files)
+		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["entries_read"] != int64(0) ||
+			refusal.Details()["limit_entries"] != files-1 || refusal.Details()["file_count"] != files {
+			t.Fatalf("summary of %q = %v, want PATH_PATTERNS_READ_LIMIT with entries_read 0, limit_entries %d, file_count %d", path, err, files-1, files)
 		}
 	}
 	if opened != 0 {

@@ -340,17 +340,17 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 }
 
 // refusedAsLarge asks getPathPatterns of path in lake and wants it refused
-// before any object is read as LAYOUTS_ROW_LIMIT with reason and
+// before any object is read as PATH_PATTERNS_READ_LIMIT with reason and
 // files, the count, -1 for none.
 func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files int64) {
 	t.Helper()
 	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
 	details, _ := at(answer, "error.details").(map[string]any)
 	count, counted := details["file_count"]
-	if status != http.StatusUnprocessableEntity || at(answer, "error.code") != "LAYOUTS_ROW_LIMIT" ||
-		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_rows"] != float64(storage.ScanFileLimit) ||
+	if status != http.StatusUnprocessableEntity || at(answer, "error.code") != "PATH_PATTERNS_READ_LIMIT" ||
+		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_entries"] != float64(storage.ScanFileLimit) ||
 		files >= 0 && count != float64(files) || files < 0 && counted {
-		t.Fatalf("getPathPatterns %q = %d %v, want LAYOUTS_ROW_LIMIT with %s and %d files", path, status, answer, reason, files)
+		t.Fatalf("getPathPatterns %q = %d %v, want PATH_PATTERNS_READ_LIMIT with %s and %d files", path, status, answer, reason, files)
 	}
 }
 
@@ -369,8 +369,8 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 	withScanLimit(t, 2500)
 
 	lake.refusedAsLarge(t, "auto/", "not_registered", 3000)
-	lake.refusedAsLarge(t, "logs/", "figures_not_counted", 5000)
-	lake.refusedAsLarge(t, "", "figures_not_counted", 14004)
+	lake.refusedAsLarge(t, "logs/", "not_analyzed", 5000)
+	lake.refusedAsLarge(t, "", "not_analyzed", 14004)
 	wantCounted(t, "auto/day-0001/", lake.patterns(t, "auto/day-0001/"))
 
 	status, large := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true", "")

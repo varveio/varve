@@ -61,9 +61,9 @@ export const vocabulary = {
     "sentence": "The inventory date is when the listing finished reading the storage.",
     "term": "Inventory date"
   },
-  "inventory-not-usable-index-limit": {
+  "inventory-not-usable-index-too-large": {
     "sentence": "The key indexes of this listing need more memory than a read keeps.",
-    "term": "Index limit"
+    "term": "Index too large"
   },
   "inventory-not-usable-unreadable": {
     "sentence": "This listing cannot be used as it is. Try another listing for this storage.",

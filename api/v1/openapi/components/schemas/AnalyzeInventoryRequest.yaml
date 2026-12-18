@@ -23,7 +23,7 @@ properties:
       is 1,000,000, the most files a summary reads one by one: every
       folder too large for it to read on request gets stored totals,
       which answer the patterns of it and a usage report however large it
-      is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
+      is (`PATH_PATTERNS_READ_LIMIT`, `USAGE_READ_LIMIT`). Null turns the rule off, and leaves the
       registrations it made as they are.
 
       The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
@@ -41,7 +41,7 @@ properties:
       unregister those it registered that are no longer above one. Each
       folder on the way down to a registered path then has stored
       totals, which answer a usage report of it however many files it
-      holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
+      holds (`USAGE_READ_LIMIT`). The rule needs no read of its own.
       False leaves the registrations it made as they are.
 
       The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
