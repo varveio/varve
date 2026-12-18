@@ -87,9 +87,9 @@ func TestIDsAreDecidedPerGroup(t *testing.T) {
 	checkRows(t, s, "3 fig{1,2,3}.dat", "3 tab{1,2,3}.dat")
 }
 
-// A one-digit number in a group of ids varies only where the group's own
-// names vary it: A1 and A2 under north stay apart though south adds A3.
-func TestOneDigitsInIDGroupsArePinnedPerGroup(t *testing.T) {
+// A token beside ids that takes fewer than five values stays literal:
+// A1, A2 and A3 make a row each, and none joins A1 and A2.
+func TestFewTokensBesideIDsStayLiteral(t *testing.T) {
 	var names []string
 	ids := []string{"x7k2", "m4p9", "q8z3", "w2j5", "h6t1"}
 	for _, prefix := range []string{"north_A1", "north_A2", "south_A3"} {
@@ -98,11 +98,7 @@ func TestOneDigitsInIDGroupsArePinnedPerGroup(t *testing.T) {
 		}
 	}
 	s := checkedSummary(t, keysOf(names...))
-	for _, row := range s.Top {
-		if strings.Contains(row.Display(), "A{1,2}") {
-			t.Fatal(rowTitles(s))
-		}
-	}
+	checkRows(t, s, "5 north_A1_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 north_A2_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 south_A3_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
 	checkDiscoveryIsCount(t, keysOf(names...))
 }
 
@@ -168,6 +164,7 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 		for _, at := range m.items {
 			key := items[at].x.Key
 			parts, raw := splitPath(key), strings.Split(key, "/")
+			claimed := false
 			for _, c := range claims {
 				if predicates[c.index].Folder != nil {
 					continue
@@ -176,8 +173,12 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 					if c.index != i && rules.models[c.index].row.Template != m.row.Template {
 						t.Fatalf("%q: learned in %q, claimed by %q", key, m.row.Template, rules.models[c.index].row.Template)
 					}
+					claimed = true
 					break
 				}
+			}
+			if !claimed {
+				t.Fatalf("%q: learned in %q, claimed by no rule", key, m.row.Template)
 			}
 		}
 	}
