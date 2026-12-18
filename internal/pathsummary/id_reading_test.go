@@ -133,12 +133,11 @@ func TestOneDigitFoldersNeedOneForm(t *testing.T) {
 	checkRows(t, s, "12 c/{0,1,2,3}/{0,1,2}")
 }
 
-// The rows that codes, short numbers and words make, as discovery reads
-// them now: codes of letters and digits of one width are ids, a quarter
-// and a chromosome number are counters (chrX stays outside), folders of
-// them are a category where each repeats its files, nine folders of one
-// file each make no row, and words of one width make no row even with a
-// digit in one of them.
+// The rows that codes, short numbers and words make: codes of letters and
+// digits of one width are ids, a quarter and a chromosome number are
+// counters (chrX stays outside), folders of them are a category where each
+// repeats its files, nine folders of one file each make no row, and words
+// of one width make no row even with a digit in one of them.
 func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 	var chrs, chrFolders, versions []string
 	for i := 1; i <= 22; i++ {

@@ -18,7 +18,8 @@ import (
 // bef, 391). The id reading, kind 'k', reads each token whole as one
 // capture, so that such siblings share a shape. Discovery takes a family
 // in it only where the values are ids (idFamilies); a row learned in it
-// matches a name read the same way (readTokens).
+// matches a name read the same way and projected on it (readTokens in
+// discovery, tokenReader.project in a count).
 const idKind = 'k'
 
 // tokenBytes appends to dst, for each byte of s, whether it is in a

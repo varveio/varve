@@ -938,7 +938,9 @@ func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (*model, bool, [
 	slices.Sort(tails)
 	// This check and the claim count below each visit every member's
 	// shapes once; a shape every member has is one that each of them
-	// added to its support.
+	// added to its support. The passes over the cluster's files, here and
+	// in the tally of the rule, are the work charged when it was weighed,
+	// four units a file.
 	cost := 0
 	for _, m := range members {
 		cost += 2 * len(m.tails)

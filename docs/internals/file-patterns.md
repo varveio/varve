@@ -80,16 +80,20 @@ whole folder.
 
 The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
 `key=value` folders as fields and leaves the rest of a name literal. A
-number of two digits or more is a field. Digits that end a word after
-one to five lowercase letters (`v1`, `chr1`) are a counter, a field as
-wider numbers are. Another one-digit number in a file name, at its start
+number of two digits or more is a field. In a file name, digits that end
+a word after one to five lowercase letters (`v1`, `chr1`) are a counter,
+a field as wider numbers are, and so is a one-digit number of a pair
+joined by an underscore or a hyphen (`1_1.bin`, `__7_15`) or one after a
+space or a dot between digits (`Track 1`, `1.5`), however few values
+appear. Another one-digit number in a file name, at its start
 (`1_a.bin`), after a delimiter (`part-1`), or as the one run of digits in
 a word (`M1`, `res1km`), is a field where a sibling shows a wider number
 at its place or three values appear there (`numberDistinct`); one after a
 delimiter at the end of the stem also opens where the siblings of every
 folder vary it alike, as a short code does (`siblingCodes`). Until then
-the rule spells it, or fixes its value. A word of several runs of
-digits (`r1i1p1f1`) stays literal. A one-digit folder name (a bare
+the rule spells it, or fixes its value. In a word of several runs of
+digits, a run of one digit stays literal and a wider run is a number
+(`r1i12p1f1` reads `12`). A one-digit folder name (a bare
 number, a dotted version or a trailing counter) is a field where a
 sibling folder shows a wider number at its place (`1/` beside `10/`), or
 three such folders hold one relative shape (`digitEvidence`), at most
@@ -100,7 +104,8 @@ a token, as one capture of kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM`
 and `39f` beside `006` share a shape. Captures the scanner reads whole and
 that are not plain numbers or short codes, such as dates and hex ids,
 stay; hidden files and descriptors are not read so. A family is the names
-of one shape in this reading. At each token place, the family's distinct
+of one route in this reading, its numbers and dates taken alike. At each
+token place, the family's distinct
 values decide what it is:
 
 - digits alone: a number, a field where a value is wider than one digit

@@ -162,7 +162,8 @@ Otherwise both steps go by files alone, and in step 2 by names outside the folde
 2. A group that holds a quarter or more of those files, or a quarter or more of their bytes, or that also holds names outside those folders, keeps its own names. The candidate leaves out their forms.
    Where a group keeps its names only for those outside the folders, and holds fewer names outside than inside them, weigh too the candidate that takes the forms of every such group, applying steps 3 and 4 to both.
    That candidate leaves the rows of those groups out of the answer, and their names outside the folders are counted in `outside`.
-   Keep it instead of the first where it takes more of the names learned than the first takes together with the groups it leaves out, counting only the groups that hold the most names learned, fourteen of them beside a first candidate kept and fifteen where the first is not kept.
+   Keep it instead of the first where it takes more of the names learned than the first takes together with the groups it leaves out.
+   Count only as many of those groups as an answer shows beside the first: fifteen, or fourteen where the first candidate is kept, since it shows a row of its own; the groups that hold the most names learned count first.
 3. The forms that every sibling still has must then hold at least half of the names the candidate may take under each, and at least two of them.
    A sibling that falls short leaves the candidate, and steps 1 to 3 are applied again to the siblings that remain, which must be two or more.
 4. Keep the candidate only when more than four forms are left to it, two of its folders or more hold its names, and it repeats more than the groups it replaces.

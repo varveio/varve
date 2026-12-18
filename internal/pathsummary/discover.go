@@ -398,7 +398,7 @@ func (sb *siblings) dirKey(name string, fanout int) branchKey {
 // the one-digit numbers and short codes that do not vary among its
 // siblings pinned. A pinned oneDigit capture is spelled in the rule, so
 // that it takes no place among a rule's captures; matching reads it back
-// (readTokens).
+// (tokenReader.project).
 func (sb *siblings) leafKey(l *leafEntry) {
 	p, route := l.scan, l.route
 	key := branchKey{leaf: true}
