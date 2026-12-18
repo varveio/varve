@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -98,8 +99,11 @@ type Sampler struct {
 
 	files, eligible Measure
 	unnamed         int64
-	reasons         map[string]bool
-	largest         []Example
+
+	// reasons are the limits that kept names out of the uniform sample,
+	// and persistent those of names that no folder prefix makes eligible.
+	reasons, persistent map[string]bool
+	largest             []Example
 }
 
 // NewSampler returns an empty Sampler whose uniform sample holds at most
@@ -227,16 +231,26 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 		return nil
 	}
 	s.count(x, m, why)
+	// On-demand scans already use relative keys and replay the listing
+	// for the count. They never need to retain ineligible names, nor ask
+	// which prefix would admit them.
+	cut := -1
+	if wholeKey {
+		cut = prefixCut(key)
+	}
 	switch why {
 	case "unnamed":
 		s.unnamed++
 	case "literal":
 	default:
-		s.reason(why)
+		s.reason(why, cut > 0)
 	}
-	// On-demand scans already use relative keys and replay the listing
-	// for the count. They never need to retain ineligible names.
 	if !wholeKey || len(key) > storedKeyBytes {
+		if cut > 0 {
+			// A name that a prefix admits but that is too long to keep
+			// leaves every such prefix's eligible files uncounted.
+			s.includeCuts(cut, math.MaxInt)
+		}
 		s.drop()
 		return nil
 	}
@@ -244,41 +258,45 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 		x.Key = strings.Clone(key)
 		s.rest = append(s.rest, sampleItem{x: x})
 	} else {
-		s.keepRelative(x, true)
+		s.keepRelative(x, cut, true)
 	}
 	return nil
 }
 
-func (s *Sampler) reason(why string) {
+// reason records why a name took no part, and whether some folder prefix
+// would make it eligible.
+func (s *Sampler) reason(why string, relative bool) {
 	if s.reasons == nil {
 		s.reasons = map[string]bool{}
 	}
 	s.reasons[why] = true
+	if !relative {
+		if s.persistent == nil {
+			s.persistent = map[string]bool{}
+		}
+		s.persistent[why] = true
+	}
 }
 
 // drop makes the Sampler partial: it no longer holds every file.
 func (s *Sampler) drop() {
 	for _, it := range s.rest {
-		s.keepRelative(it.x, false)
+		s.keepRelative(it.x, prefixCut(it.x.Key), false)
 	}
 	s.partial, s.rest = true, nil
 }
 
-// keepRelative samples an ineligible key if dropping a folder prefix
-// could admit it, cloning the key where it is kept if clone is set.
+// keepRelative samples an ineligible key that removing its first cut
+// bytes makes eligible, cloning the key where it is kept if clone is set,
+// and leaves out one that no prefix admits, whose cut is not positive.
 // Record the required cut even for an evicted key: a sample of a larger
 // population cannot establish a smaller one's size.
-func (s *Sampler) keepRelative(x Example, clone bool) {
-	key := x.Key
-	if len(key) > storedKeyBytes || !utf8.ValidString(key) || strings.HasSuffix(key, "/") {
-		return
-	}
-	cut := relativeCut(key)
+func (s *Sampler) keepRelative(x Example, cut int, clone bool) {
 	if cut <= 0 {
 		return
 	}
 	s.includeCuts(cut, cut)
-	d := digest(key)
+	d := digest(x.Key)
 	v := sampleItem{x: x, hash: [16]byte(d[:16])}
 	addM(&s.relative.eligible, v.measure())
 	if s.relative.keep(v, clone) {
@@ -286,11 +304,15 @@ func (s *Sampler) keepRelative(x Example, clone bool) {
 	}
 }
 
-// relativeCut is the length of the shortest prefix of key whose removal
+// prefixCut is the length of the shortest prefix of key whose removal
 // leaves a name short, shallow and free of braces and NUL enough to take
-// part, and -1 where the file name itself cannot. It reads key once, from
-// the end, and no further back than the eligible length.
-func relativeCut(key string) int {
+// part. It is not positive where key needs no prefix removed or no
+// folder prefix suffices. It reads key from the end, no further back
+// than the eligible length, once its encoding is checked.
+func prefixCut(key string) int {
+	if !utf8.ValidString(key) || strings.HasSuffix(key, "/") {
+		return -1
+	}
 	low := max(len(key)-TemplateKeyBytes, 0)
 	cut, name, slashes := low, -1, 0
 	// A slash just before low still ends a folder there.
@@ -366,17 +388,15 @@ func (s *Sampler) forPrefix(prefix string) *Sampler {
 	if !s.CanEstimate(prefix) {
 		// Filtering a sample cannot recover the population size needed
 		// to estimate a share. Report the limit instead.
-		view.reasons = maps.Clone(s.reasons)
-		view.reason("sample_limit")
+		view.reasons = map[string]bool{"sample_limit": true}
+		maps.Copy(view.reasons, s.reasons)
 		return &view
 	}
 	r := s.relative
 	view.uniform = commonSample(s.uniform, r.uniform, s.eligible.Count, r.eligible.Count, sampleLess)
 	view.heavy = commonSample(s.heavy, r.heavy, s.eligible.Count, r.eligible.Count, heavyLess)
 	addM(&view.eligible, r.eligible)
-	if view.eligible.Count == view.files.Count {
-		view.reasons = nil
-	}
+	view.reasons = s.persistent
 	return &view
 }
 
@@ -524,7 +544,7 @@ func (s *Sampler) Merge(other *Sampler) error {
 	addM(&s.eligible, other.eligible)
 	s.unnamed += other.unnamed
 	for why := range other.reasons {
-		s.reason(why)
+		s.reason(why, !other.persistent[why])
 	}
 	for _, x := range other.largest {
 		s.largest = topEx(s.largest, x, 4, bySize)
@@ -541,7 +561,7 @@ func (s *Sampler) Merge(other *Sampler) error {
 		}
 	} else {
 		for _, it := range other.rest {
-			s.keepRelative(it.x, false)
+			s.keepRelative(it.x, prefixCut(it.x.Key), false)
 		}
 	}
 

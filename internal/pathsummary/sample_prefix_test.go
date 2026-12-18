@@ -346,6 +346,53 @@ func TestSamplerLendsSlots(t *testing.T) {
 	}
 }
 
+// Below a deep prefix every name takes part, and a folder marker there
+// takes no part for its own reason. The estimate must not report the
+// depth of the whole keys, which the prefix removes.
+func TestSamplerRelativeReasons(t *testing.T) {
+	prefix := strings.Repeat("d/", TemplateDepthLimit)
+	files := []file{{prefix + "empty/", 0}}
+	for i := range 100 {
+		files = append(files, file{fmt.Sprintf("%spart-%03d.bin", prefix, i), 1})
+	}
+	s := NewSampler(32)
+	feed(t, s, files)
+	rules, err := Learn(t.Context(), s, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := rules.Summarize(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(summary.Inference.Reasons, "depth_limit") || !slices.Contains(summary.Inference.Reasons, "sample_limit") {
+		t.Fatalf("reasons %v", summary.Inference.Reasons)
+	}
+	root, err := Learn(t.Context(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary, err = root.Summarize(t.Context(), s); err != nil || !slices.Contains(summary.Inference.Reasons, "depth_limit") {
+		t.Fatalf("root reasons %v, %v", summary.Inference.Reasons, err)
+	}
+}
+
+// A key longer than a sample keeps can still be eligible below a long
+// prefix. Its prefix's eligible files are then not all counted, and no
+// estimate rests on them.
+func TestSamplerUnkeptRelativeName(t *testing.T) {
+	prefix := strings.Repeat("x", 3*TemplateKeyBytes) + "/"
+	files := []file{{prefix + strings.Repeat("y", TemplateKeyBytes-4) + ".bin", 1}}
+	for i := range 100 {
+		files = append(files, file{fmt.Sprintf("%spart-%03d.bin", prefix, i), 1})
+	}
+	s := NewSampler(32)
+	feed(t, s, files)
+	if s.CanEstimate(prefix) || !s.CanEstimate("") {
+		t.Fatal("estimates a population it did not count")
+	}
+}
+
 // A file name of exactly the eligible length takes part once its folder,
 // however long, is removed.
 func TestSamplerLongestRelativeName(t *testing.T) {
