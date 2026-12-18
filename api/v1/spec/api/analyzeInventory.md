@@ -90,13 +90,17 @@ from them with no read of the listing:
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
 the answer reports and which is lower where the paths are many, and some
-of the path's largest files besides. Eligible whole keys and keys that
-can qualify after a prefix is removed share these slots. Each group
-can use the other's spare slots. An exact count checks each name
-relative to the path. An estimate uses the second group only when the
-path makes the entire group eligible. If only some of the group qualify,
-the estimate reports `sample_limit`. Rules for the next count can still
-use both groups by checking each sampled name relative to the path.
+of the path's largest files besides. Two kinds of name share these
+slots: a key that takes part whole, and a key that takes part only once
+a folder prefix is removed, being too long or too deep or having a brace
+in a folder's name. Each kind uses the slots the other leaves free. Where
+a path's files are of both kinds in numbers, each kind keeps half the
+slots: an estimate of the path then rests on as few as half the names,
+and a path whose own prefix leaves the second kind out, the root among
+them, learns from as few as half. Patterns are learned
+from every sampled name that takes part relative to the path. An
+estimate takes in the second kind only where the path's prefix makes
+every name of that kind take part, and otherwise reports `sample_limit`.
 The figures and patterns do not depend on how many workers read the listing.
 
 **Exact counts.** An exact count reads every file under a path
@@ -136,12 +140,12 @@ against known patterns and its sample does not hold every file, the
 analysis also learns new patterns from the sample. The known patterns
 stay unless the new ones hold more of the sampled files by more than
 the sample's own error. Then the new patterns are stored for the next
-analysis, and the exact count is still shown. Show the estimate instead only
-when its displayed rows alone also beat the displayed exact count by
-that margin. Candidate rows that the estimate omits cannot displace a
-counted answer. When the sample cannot measure both groups of names,
-keep the count. If it matched no files, learn rules from both groups
-for the next analysis.
+analysis, and the exact count is still shown. The estimate is shown
+instead only where the rows it shows hold more of the files than the
+counted rows do, by that margin too; patterns it does not show take no
+part in that comparison. Where the estimate leaves out names of the
+second kind above, the count is shown, and new patterns are stored only
+where the known ones matched no file.
 
 Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.

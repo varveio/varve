@@ -4,6 +4,8 @@
 package pathsummary
 
 import (
+	"container/heap"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -226,5 +228,120 @@ func TestSamplerAboveRelativeNames(t *testing.T) {
 	}
 	if !s.CanEstimate(folder) || rules.eligible != 300 || rules.sampled != root.sampled {
 		t.Fatalf("learned from %d of %d, root learned from %d of %d", rules.sampled, rules.eligible, root.sampled, root.eligible)
+	}
+}
+
+// Names that no folder prefix makes eligible take no slot: a file name
+// with a brace, a file name too long, a folder marker. The sample is then
+// exactly the lowest priorities and the largest files of the eligible
+// names, however the files are split and merged, and the rules and the
+// estimate are those of a Sampler holding just those names.
+func TestSamplerWithoutRelativeNames(t *testing.T) {
+	const limit = 40
+	var files []file
+	var eligibleItems []sampleItem
+	for i := range 400 {
+		key, size := fmt.Sprintf("set-%d/part-%05d.csv", i%7, i), int64(i*7919%1000)
+		switch i % 9 {
+		case 1:
+			key = fmt.Sprintf("set-%d/{part}-%d.csv", i%7, i)
+		case 2:
+			key = fmt.Sprintf("set-%d/%s-%d.bin", i%7, strings.Repeat("x", TemplateKeyBytes), i)
+		case 3:
+			key, size = fmt.Sprintf("set-%d/folder-%d/", i%7, i), 0
+		default:
+			d := digest(key)
+			eligibleItems = append(eligibleItems, sampleItem{x: Example{Key: key, Size: size}, hash: [16]byte(d[:16])})
+		}
+		files = append(files, file{key, size})
+	}
+	whole := NewSampler(limit)
+	feed(t, whole, files)
+	merged := NewSampler(2 * limit)
+	feed(t, merged, files[:150])
+	merged.Reduce(limit)
+	for _, part := range [][]file{files[150:151], files[151:300], files[300:]} {
+		s := NewSampler(limit)
+		feed(t, s, part)
+		if err := merged.Merge(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	lowest := slices.SortedFunc(slices.Values(eligibleItems), func(a, b sampleItem) int { return cmpBy(sampleLess, a, b) })[:limit]
+	largest := slices.SortedFunc(slices.Values(eligibleItems), func(a, b sampleItem) int { return cmpBy(heavyLess, a, b) })[:limit/2]
+	plain := *whole
+	plain.uniform = append(sampleHeap{}, lowest...)
+	heap.Init(&plain.uniform)
+	plain.heavy = largest
+	want := learnAndEstimate(t, &plain)
+	for _, s := range []*Sampler{whole, merged} {
+		uniform := slices.SortedFunc(slices.Values(s.uniform), func(a, b sampleItem) int { return cmpBy(sampleLess, a, b) })
+		if s.relative != nil || s.uniformLimit != limit || s.heavyLimit != limit/2 ||
+			!slices.Equal(uniform, lowest) || !slices.Equal(s.heavy, largest) {
+			t.Fatalf("sample differs: %d uniform, %d heavy, relative %v", len(s.uniform), len(s.heavy), s.relative != nil)
+		}
+		if got := learnAndEstimate(t, s); got != want {
+			t.Fatalf("rules or estimate differ:\n%s\n%s", got, want)
+		}
+	}
+}
+
+// learnAndEstimate encodes the rules of the root learned from s and the
+// estimate they give.
+func learnAndEstimate(t *testing.T, s *Sampler) string {
+	t.Helper()
+	rules, err := Learn(t.Context(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := rules.Summarize(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data) + "\n" + encode(t, summary)
+}
+
+// Whole keys and names that a prefix makes eligible split the slots evenly
+// when both are many, and either lends the other the slots it leaves
+// unused, whichever arrives first and however the files are merged.
+func TestSamplerLendsSlots(t *testing.T) {
+	const limit = 32
+	deep := strings.Repeat("d/", TemplateDepthLimit)
+	for _, tc := range []struct{ whole, relative, wantWhole, wantRelative, heavyWhole, heavyRelative int }{
+		{100, 3, limit - 3, 3, limit/2 - 3, 3},
+		{3, 100, 3, limit - 3, 3, limit/2 - 3},
+		{100, 100, limit / 2, limit / 2, limit / 4, limit / 4},
+	} {
+		var wholeFiles, relativeFiles []file
+		for i := range tc.whole {
+			wholeFiles = append(wholeFiles, file{fmt.Sprintf("%spart-%03d.bin", deep[:2*(TemplateDepthLimit-2)], i), int64(i)})
+		}
+		for i := range tc.relative {
+			relativeFiles = append(relativeFiles, file{fmt.Sprintf("%spart-%03d.bin", deep, i), int64(i)})
+		}
+		first, second := NewSampler(limit), NewSampler(limit)
+		feed(t, first, wholeFiles)
+		feed(t, first, relativeFiles)
+		feed(t, second, relativeFiles)
+		feed(t, second, wholeFiles)
+		merged, other := NewSampler(limit), NewSampler(limit)
+		feed(t, merged, relativeFiles)
+		feed(t, other, wholeFiles)
+		if err := merged.Merge(other); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []*Sampler{first, second, merged} {
+			r := s.relative
+			if len(s.uniform) != tc.wantWhole || len(r.uniform) != tc.wantRelative ||
+				len(s.heavy) != tc.heavyWhole || len(r.heavy) != tc.heavyRelative {
+				t.Errorf("%d whole and %d relative names: kept %d and %d, heavy %d and %d",
+					tc.whole, tc.relative, len(s.uniform), len(r.uniform), len(s.heavy), len(r.heavy))
+			}
+		}
 	}
 }
