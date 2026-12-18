@@ -54,10 +54,12 @@ var samplers atomic.Uint64
 // Bucket's whole key. A scope's prefix is stripped when it is learned
 // (Learn).
 //
-// A complete sample tests eligibility relative to the scope. A partial
-// sample keeps whole keys so that it can be merged into any parent.
-// Eligible whole keys and keys that require removing a prefix share the
-// slots. Each can use the other's spare slots (balance).
+// A complete sample judges each name relative to the scope it is learned
+// for. A partial one keeps whole keys, so that it merges into any scope
+// above, in two groups that share the limit and the heavy slots: names
+// eligible whole, and names that removing a folder prefix makes eligible
+// (relative). Each group lends the other the slots it leaves unused
+// (balance), and holds at least half where both have more names.
 //
 // A Sampler holds at most limit + 32 names. Each costs about 92 bytes of
 // heap besides the name itself (measured on 64-bit Linux), so 4,096 names
@@ -497,9 +499,11 @@ func (s *Sampler) heavier(v sampleItem) bool {
 	return len(s.heavy) < s.heavyLimit || s.heavyLimit > 0 && heavyLess(v, s.heavy[len(s.heavy)-1])
 }
 
-// heavyLess orders larger files first. Break size ties on the second
-// half of the hash. Using the uniform order here would remove the first
-// sampled names of a tied size from the names left for measurement.
+// heavyLess orders the heavy files: the larger first, and of two of one
+// size the one of lower priority by the second half of the hash. Which
+// files of a tied size are heavy then does not depend on which of them
+// the uniform sample holds, so the uniform names that are not heavy
+// remain a uniform sample of the files that are not.
 func heavyLess(a, b sampleItem) bool {
 	if a.x.Size != b.x.Size {
 		return a.x.Size > b.x.Size

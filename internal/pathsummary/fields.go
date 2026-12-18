@@ -41,7 +41,7 @@ type ValueFrequency struct {
 type FieldStatistics struct {
 	Width        int              `json:"fixed_width,omitempty"`
 	CompleteDays bool             `json:"-"`
-	Overlong     bool             `json:"overlong,omitempty"`
+	Overlong     bool             `json:"overlong,omitempty"` // a value longer than TemplateValueBytes; an answer then gives no endpoints
 	Timestamp    bool             `json:"calendar_timestamp,omitempty"`
 	Distinct     int              `json:"distinct,omitempty"`
 	MoreThan     int              `json:"distinct_more_than,omitempty"`
@@ -156,9 +156,10 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 	if s.chunks == nil {
 		s.anchor = n
 	}
-	// A span longer than the file count proves a gap. Allow one extra
-	// chunk's worth of numbers so we can still count small gaps. Circular
-	// distance is a lower bound on the distance between the integers.
+	// A span longer than the file count proves a gap; one chunk's worth
+	// of numbers more is kept so that a small gap is still counted.
+	// Circular distance is a lower bound on the distance between the
+	// integers.
 	if min(n-s.anchor, s.anchor-n) >= scopeNames+rangeChunkSize {
 		s.unchecked = true
 		s.chunks = nil
