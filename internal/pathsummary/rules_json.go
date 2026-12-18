@@ -15,9 +15,10 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// RulesFormat is the version of the encoding of Rules. A change to the
-// encoding, or to what a count makes of the same rules, takes another.
-const RulesFormat = 2
+// RulesFormat is the version of the encoding of Rules, and a change to
+// the encoding takes another. A change to what a count makes of the same
+// rules takes another algorithm version, which the encoding carries.
+const RulesFormat = 1
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
 // nothing of the sample they were learned from.
