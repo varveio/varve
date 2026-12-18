@@ -150,8 +150,10 @@ func TestIDFoldersOfDifferentFiles(t *testing.T) {
 }
 
 // Folders that the scan reads as dates, words and counters, quarters,
-// chromosomes, versions and words stay as it reads them, and fewer than
-// five ids, or ids of unlike widths, make no field.
+// chromosomes, versions and words stay as it reads them, many of them a
+// category of folder names, and fewer than five ids, or ids of unlike
+// widths, that the scan reads each into a route of its own, make no field:
+// no folder's rule holds an id capture.
 func TestFoldersThatAreNoIDs(t *testing.T) {
 	folders := func(format string, from, to int) []string {
 		var names []string
@@ -173,11 +175,17 @@ func TestFoldersThatAreNoIDs(t *testing.T) {
 		{folders("Q%d", 1, 4), []string{"36 d/{Q1,Q2,Q3,Q4}/photo-{01..09}.jpg"}},
 		{folders("2024-Q%d", 1, 4), []string{"9 d/2024-Q1/photo-{01..09}.jpg", "9 d/2024-Q2/photo-{01..09}.jpg", "9 d/2024-Q3/photo-{01..09}.jpg", "9 d/2024-Q4/photo-{01..09}.jpg"}},
 		{strings.Fields("alpha bravo charlie delta echo foxtrot golf hotel"), []string{"72 d/{name · 8 values}/photo-{01..09}.jpg"}},
-		{strings.Fields("x7k2m4 p9q8z3 w2j5h6 t1x7k2"), []string{"36 d/{p9q8z3,t1x7k2,w2j5h6,x7k2m4}/photo-{01..09}.jpg"}},
-		{strings.Fields("x7k2 p9q8z3 w2j5h6t1 q8z m4p9q8z3w2"), []string{"45 d/{name · 5 values}/photo-{01..09}.jpg"}},
+		{strings.Fields("x72km4 p93q8z w25jh6 t17xk2"), []string{"9 d/p93q8z/photo-{01..09}.jpg", "9 d/t17xk2/photo-{01..09}.jpg", "9 d/w25jh6/photo-{01..09}.jpg", "9 d/x72km4/photo-{01..09}.jpg"}},
+		{strings.Fields("x72k p93q8z w25jh6t1 q83 m49pq83zw2"), []string{"9 d/m49pq83zw2/photo-{01..09}.jpg", "9 d/p93q8z/photo-{01..09}.jpg", "9 d/q83/photo-{01..09}.jpg", "9 d/w25jh6t1/photo-{01..09}.jpg", "9 d/x72k/photo-{01..09}.jpg"}},
 	} {
 		t.Run(c.names[0], func(t *testing.T) {
-			checkRows(t, checkedSummary(t, under(c.names)), c.rows...)
+			s := checkedSummary(t, under(c.names))
+			checkRows(t, s, c.rows...)
+			for _, row := range s.Top {
+				if hasIDCapture(row.Rule.Segments[1].Shape) {
+					t.Fatalf("%s reads its folders as ids", row.Display())
+				}
+			}
 		})
 	}
 }
@@ -376,6 +384,20 @@ func TestUUIDsInsideFolderNames(t *testing.T) {
 		if !strings.Contains(s.Top[0].Rule.Segments[1].Shape, mark+"u") {
 			t.Fatalf("%s: the folder is read %q, want a UUID", c.row, s.Top[0].Rule.Segments[1].Shape)
 		}
+		checkDiscoveryIsCount(t, in)
+	}
+}
+
+// A token that the scan of a folder name keeps whole, a compact timestamp
+// or a commit, is no id: a row of ids beside such a folder does not take
+// its files, in a count or in the independent count.
+func TestKeptTokensBesideIDFolders(t *testing.T) {
+	ids := strings.Fields("x72km49pq8 z37wj56ht1 q83zw25jx7 m49pq83zw2 h61tx72km4 k27mp94qz8")
+	for _, kept := range []string{"20240101T1200Z", "68b9930a74962f3c42eee71f51e6dd2646269199"} {
+		names := append(slices.Clone(ids), kept)
+		in := idFolders(len(names), func(i int) string { return "d/run_" + names[i] }, "a.dat", "b.dat")
+		s := checkedSummary(t, in)
+		checkRows(t, s, "6 d/run_{name · 6 values}/a.dat", "6 d/run_{name · 6 values}/b.dat")
 		checkDiscoveryIsCount(t, in)
 	}
 }

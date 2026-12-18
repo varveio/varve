@@ -1096,8 +1096,9 @@ func refRead(s, shape string, dir bool) ([]string, bool) {
 		case 'k':
 			kept := refKept(v, hi == len(s)-len(suffix(s)))
 			if dir {
-				kept = lo == 0 && hi == len(s) && refKept(v, false)
+				kept = lo == 0 && hi == len(s) && refKept(v, false) || refCommit(v, s)
 			}
+			kept = kept || refCompactTime(v)
 			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || kept {
 				return nil, false
 			}
@@ -1128,6 +1129,24 @@ func refKept(v string, atExtension bool) bool {
 		return false
 	}
 	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && (atExtension || strings.ContainsAny(v, "0123456789"))
+}
+
+// refCompactTime reports whether the scanner keeps token v whole as a
+// compact timestamp: a day, T, hours and minutes, seconds or not, and Z.
+func refCompactTime(v string) bool {
+	for _, layout := range []string{"20060102T1504Z", "20060102T150405Z"} {
+		if _, err := time.Parse(layout, v); err == nil && len(v) == len(layout) {
+			return true
+		}
+	}
+	return false
+}
+
+// refCommit reports whether the scanner of folder name s keeps token v
+// whole as a commit: 40 or 64 hex digits, where the name holds two digits
+// in a row, which the scanner reads as a field without the commit.
+func refCommit(v, s string) bool {
+	return (len(v) == 40 || len(v) == 64) && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && regexp.MustCompile(`[0-9]{2}`).MatchString(s)
 }
 
 // refClaimOrder orders the paths of predicates as the contract says a file
