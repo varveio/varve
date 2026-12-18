@@ -234,12 +234,19 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 	for _, l := range sb.leaves {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
+	// Names of one folder are consecutive in the sample, so a folder's
+	// key is made once for all of them.
+	var last string
+	var key branchKey
+	known := false
 	for _, c := range set {
 		name, at := segmentAt(items[c.index].x.Key, c.pos)
 		if at < 0 {
 			continue
 		}
-		key := sb.dirKey(name, w.fanout)
+		if !known || name != last {
+			last, key, known = name, sb.dirKey(name, w.fanout), true
+		}
 		groups[key] = append(groups[key], c)
 	}
 	var reader tokenReader
@@ -267,6 +274,11 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, oneDigits: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
 	var hexCount, letters [5]int
 	enums := map[position]siblingCodes{}
+	// The scan of the last folder name, which its names share, as they
+	// are consecutive in the sample.
+	var lastDir string
+	var dir part
+	numeric, known := false, false
 	for _, c := range set {
 		s, next := segmentAt(items[c.index].x.Key, c.pos)
 		if next < 0 {
@@ -307,8 +319,11 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			}
 			continue
 		}
-		p := scanSegment(s, true)
-		if numericDirectory(s) {
+		if !known || s != lastDir {
+			lastDir, dir, numeric, known = s, scanSegment(s, true), numericDirectory(s), true
+		}
+		p := dir
+		if numeric {
 			shape := routeShape(p.shape)
 			var tail string
 			formed := false
