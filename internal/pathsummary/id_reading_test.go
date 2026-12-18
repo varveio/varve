@@ -69,8 +69,8 @@ func TestNonLettersStayLiteral(t *testing.T) {
 			t.Fatal(names, rowTitles(s))
 		}
 	}
-	if cls := byteClasses(nil, "é😀1"); cls[0] != letterByte || cls[1] != letterByte || cls[2] != otherByte || cls[6] != digitByte {
-		t.Fatal(cls)
+	if in := tokenBytes(nil, "é😀1"); !slices.Equal(in, []bool{true, true, false, false, false, false, true}) {
+		t.Fatal(in)
 	}
 }
 

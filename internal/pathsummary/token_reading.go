@@ -21,42 +21,25 @@ import (
 // matches a name read the same way (readTokens).
 const idKind = 'k'
 
-// Classes of the bytes of a name for the id reading.
-const (
-	otherByte  = 0
-	letterByte = 'l'
-	digitByte  = 'd'
-)
-
-// byteClasses appends to dst the class of each byte of s: an ASCII
-// digit, a letter (an ASCII letter, or every byte of a character that
-// Unicode calls a letter or a mark), or other: punctuation, symbols,
-// emoji, digits of other scripts, which stay literal and bound tokens. A
-// character is never split.
-func byteClasses(dst []byte, s string) []byte {
+// tokenBytes appends to dst, for each byte of s, whether it is in a
+// token: an ASCII digit or letter, or a byte of a character that Unicode
+// calls a letter or a mark. Punctuation, symbols, emoji and digits of
+// other scripts stay literal and bound tokens. A character is never
+// split.
+func tokenBytes(dst []bool, s string) []bool {
 	for i := 0; i < len(s); {
 		c := s[i]
-		switch {
-		case digit(c):
-			dst = append(dst, digitByte)
+		if c < utf8.RuneSelf {
+			dst = append(dst, digit(c) || letter(c))
 			i++
-		case letter(c):
-			dst = append(dst, letterByte)
-			i++
-		case c < utf8.RuneSelf:
-			dst = append(dst, otherByte)
-			i++
-		default:
-			r, size := utf8.DecodeRuneInString(s[i:])
-			class := byte(otherByte)
-			if r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsMark(r)) {
-				class = letterByte
-			}
-			for range size {
-				dst = append(dst, class)
-			}
-			i += size
+			continue
 		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		in := r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsMark(r))
+		for range size {
+			dst = append(dst, in)
+		}
+		i += size
 	}
 	return dst
 }
@@ -78,7 +61,7 @@ func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == o
 // rules (project), keeping its buffers from one name to the next. The
 // zero value is ready to use.
 type tokenReader struct {
-	classes []byte
+	inToken []bool
 	spans   []captureSpan
 	shape   []byte
 	values  []string
@@ -95,8 +78,8 @@ func (r *tokenReader) read(s string, p part) part {
 	if !readable(s) {
 		return p
 	}
-	r.classes = byteClasses(r.classes[:0], s)
-	cls := r.classes
+	r.inToken = tokenBytes(r.inToken[:0], s)
+	in := r.inToken
 	spans := r.spans[:0]
 	at, k := 0, 0
 	for i := 0; i < len(p.shape); i++ {
@@ -105,7 +88,7 @@ func (r *tokenReader) read(s string, p part) part {
 			continue
 		}
 		v := p.values[k]
-		spans = append(spans, captureSpan{at, at + len(v), p.shape[i+1], v, slices.Contains(cls[at:at+len(v)], otherByte)})
+		spans = append(spans, captureSpan{at, at + len(v), p.shape[i+1], v, slices.Contains(in[at:at+len(v)], false)})
 		at += len(v)
 		k++
 		i++
@@ -130,7 +113,7 @@ func (r *tokenReader) read(s string, p part) part {
 			si++
 			continue
 		}
-		if cls[i] == otherByte {
+		if !in[i] {
 			b = append(b, s[i])
 			i++
 			continue
@@ -138,7 +121,7 @@ func (r *tokenReader) read(s string, p part) part {
 		// The token runs to the next byte outside one, or to a capture
 		// that spans tokens.
 		j := i
-		for j < end && cls[j] != otherByte {
+		for j < end && in[j] {
 			j++
 		}
 		for x := si; x < len(spans) && spans[x].at < j; x++ {
