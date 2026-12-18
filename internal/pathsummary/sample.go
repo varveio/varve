@@ -90,8 +90,9 @@ type Sampler struct {
 	partial bool
 
 	// While partial, relative samples the keys that need a prefix
-	// removed to qualify. Track the shortest prefix lengths that
-	// admit any and all of these names, including the evicted ones.
+	// removed to qualify: their uniform sample, heavy files and eligible
+	// count alone. Track the shortest prefix lengths that admit any and
+	// all of these names, including the evicted ones.
 	relative       *Sampler
 	minCut, maxCut int
 
@@ -143,8 +144,7 @@ func (s *Sampler) Reduce(limit int) {
 		s.drop()
 	}
 	if r := s.relative; r != nil {
-		// This group holds only eligible names and has no rest to drop.
-		r.limit, r.partial = limit, r.files.Count > int64(limit)
+		r.limit = limit
 		s.balance()
 		r.compact()
 	} else {
@@ -244,7 +244,7 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 		x.Key = strings.Clone(key)
 		s.rest = append(s.rest, sampleItem{x: x})
 	} else {
-		s.keepRelative(x)
+		s.keepRelative(x, true)
 	}
 	return nil
 }
@@ -259,33 +259,63 @@ func (s *Sampler) reason(why string) {
 // drop makes the Sampler partial: it no longer holds every file.
 func (s *Sampler) drop() {
 	for _, it := range s.rest {
-		s.keepRelative(it.x)
+		s.keepRelative(it.x, false)
 	}
 	s.partial, s.rest = true, nil
 }
 
 // keepRelative samples an ineligible key if dropping a folder prefix
-// could admit it. Record the required cut even for an evicted key: a
-// sample of a larger population cannot establish a smaller one's size.
-func (s *Sampler) keepRelative(x Example) {
+// could admit it, cloning the key where it is kept if clone is set.
+// Record the required cut even for an evicted key: a sample of a larger
+// population cannot establish a smaller one's size.
+func (s *Sampler) keepRelative(x Example, clone bool) {
 	key := x.Key
 	if len(key) > storedKeyBytes || !utf8.ValidString(key) || strings.HasSuffix(key, "/") {
 		return
 	}
-	cut := max(len(key)-TemplateKeyBytes, strings.LastIndexAny(key, "{}\x00")+1)
-	if cut > strings.LastIndexByte(key, '/')+1 {
-		return // The file name alone cannot take part.
-	}
-	for depth := strings.Count(key[cut:], "/"); depth >= TemplateDepthLimit; depth-- {
-		cut += strings.IndexByte(key[cut:], '/') + 1
-	}
-	if cut == 0 {
+	cut := relativeCut(key)
+	if cut <= 0 {
 		return
 	}
 	s.includeCuts(cut, cut)
 	d := digest(key)
-	s.relative.addItem(sampleItem{x: x, hash: [16]byte(d[:16])})
-	s.balance()
+	v := sampleItem{x: x, hash: [16]byte(d[:16])}
+	addM(&s.relative.eligible, v.measure())
+	if s.relative.keep(v, clone) {
+		s.balance()
+	}
+}
+
+// relativeCut is the length of the shortest prefix of key whose removal
+// leaves a name short, shallow and free of braces and NUL enough to take
+// part, and -1 where the file name itself cannot. It reads key once, from
+// the end, and no further back than the eligible length.
+func relativeCut(key string) int {
+	low := max(len(key)-TemplateKeyBytes, 0)
+	cut, name, slashes := low, -1, 0
+	for i := len(key) - 1; i >= low; i-- {
+		switch key[i] {
+		case '/':
+			if name < 0 {
+				name = i + 1
+			}
+			if slashes++; slashes == TemplateDepthLimit {
+				return within(max(cut, i+1), name)
+			}
+		case '{', '}', 0:
+			return within(max(cut, i+1), name)
+		}
+	}
+	return within(cut, name)
+}
+
+// within is cut where it ends in the folders before the file name, which
+// starts at name, and -1 otherwise.
+func within(cut, name int) int {
+	if name < 0 || cut > name {
+		return -1
+	}
+	return cut
 }
 
 func (s *Sampler) includeCuts(low, high int) {
@@ -365,8 +395,20 @@ func (s *Sampler) addItem(v sampleItem) {
 	m := v.measure()
 	addM(&s.eligible, m)
 	s.count(v.x, m, "")
+	if s.keep(v, true) {
+		s.balance()
+	}
+}
+
+// keep keeps an eligible file of priority v among the heavy files or in
+// the uniform sample where it belongs there, cloning its key if clone is
+// set, and reports whether it kept it.
+func (s *Sampler) keep(v sampleItem, clone bool) bool {
 	heavy, uniform := s.heavier(v), s.admits(v)
-	if heavy || uniform {
+	if !heavy && !uniform {
+		return false
+	}
+	if clone {
 		v.x.Key = strings.Clone(v.x.Key)
 	}
 	if heavy {
@@ -375,9 +417,7 @@ func (s *Sampler) addItem(v sampleItem) {
 	if uniform {
 		s.keepUniform(v)
 	}
-	if s.relative != nil && (heavy || uniform) {
-		s.balance()
-	}
+	return true
 }
 
 // keepHeavy keeps an eligible file of priority v among the heavy files
@@ -500,7 +540,7 @@ func (s *Sampler) Merge(other *Sampler) error {
 		}
 	} else {
 		for _, it := range other.rest {
-			s.keepRelative(it.x)
+			s.keepRelative(it.x, false)
 		}
 	}
 

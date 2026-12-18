@@ -264,3 +264,35 @@ func TestSamplerRefusals(t *testing.T) {
 		t.Fatal("a refusal changed the sample")
 	}
 }
+
+// BenchmarkSamplerAdd feeds 32,768 keys of sizes up to 1 MiB to a Sampler
+// of 4,096 names: ordinary keys, and keys too deep to take part unless a
+// prefix is removed, mixed in the share each case names.
+func BenchmarkSamplerAdd(b *testing.B) {
+	deep := strings.Repeat("d/", TemplateDepthLimit)
+	for _, tc := range []struct {
+		name  string
+		every int
+	}{{"ordinary", 0}, {"half deep", 2}, {"all deep", 1}} {
+		keys := make([]string, 32768)
+		sizes := make([]int64, len(keys))
+		for i := range keys {
+			sizes[i] = int64(i) * 2654435761 % (1 << 20)
+			keys[i] = fmt.Sprintf("logs/%02d/%02d/part-%05d.json", i%12, i%28, i)
+			if tc.every > 0 && i%tc.every == 0 {
+				keys[i] = deep + keys[i]
+			}
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				s := NewSampler(4096)
+				for i, key := range keys {
+					if err := s.Add(key, sizes[i]); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
