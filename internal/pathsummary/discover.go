@@ -151,11 +151,15 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 		leafWide := map[position]bool{}
 		enums := map[position]siblingCodes{}
 		ones := newDigitEvidence()
+		// The leaves as the scan reads them; then the token families
+		// that take some of them (idFamilies).
+		var leaves []leafEntry
 		for _, c := range set {
 			s, next := segmentAt(items[c.index].x.Key, c.pos)
 			if next < 0 {
 				p := scanSegment(s, false)
 				shape := routeShape(p.shape)
+				leaves = append(leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
 				tail := p.shape
 				for i, v := range p.values {
 					at := strings.IndexByte(tail, 0)
@@ -268,17 +272,11 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			return r
 		}
 		groups := map[branchKey][]cursor{}
-		// The leaves as the scan reads them, then the token families
-		// that take some of them (idFamilies).
-		var leaves []leafEntry
-		for _, c := range set {
-			name, next := segmentAt(items[c.index].x.Key, c.pos)
-			if next >= 0 {
-				continue
-			}
-			p := scanSegment(name, false)
+		var reader tokenReader
+		for j := range leaves {
+			l := &leaves[j]
+			p, route := l.scan, l.route
 			key := branchKey{leaf: true}
-			route := routeShape(p.shape)
 			// A pinned oneDigit capture is spelled in the rule, so that it
 			// takes no place among a rule's captures; matching reads it
 			// back (readTokens).
@@ -306,7 +304,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 			}
 			shape.WriteString(tail)
 			key.rule.Shape = shape.String()
-			leaves = append(leaves, leafEntry{name: name, cursor: c, key: key, scan: p})
+			l.key = key
 		}
 		pathFields := 0
 		for _, r := range path {
@@ -378,7 +376,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 							ps[i] = part{shape: s}
 						}
 						if i+1 == len(raw) {
-							ps[i], _ = readTokens(s, ps[i], r.Shape)
+							ps[i], _ = readTokens(&reader, s, ps[i], r.Shape)
 						}
 					}
 				}

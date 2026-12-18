@@ -70,7 +70,7 @@ func TestNonLettersStayLiteral(t *testing.T) {
 			}
 		}
 	}
-	if cls := byteClasses("é😀1"); cls[0] != letterByte || cls[1] != letterByte || cls[2] != otherByte || cls[6] != digitByte {
+	if cls := byteClasses(nil, "é😀1"); cls[0] != letterByte || cls[1] != letterByte || cls[2] != otherByte || cls[6] != digitByte {
 		t.Fatal(cls)
 	}
 }

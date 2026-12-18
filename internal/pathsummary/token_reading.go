@@ -28,60 +28,74 @@ const (
 	digitByte  = 'd'
 )
 
-// byteClasses classifies each byte of s: an ASCII digit, a letter (an
-// ASCII letter, or every byte of a character that Unicode calls a letter
-// or a mark), or other: punctuation, symbols, emoji, digits of other
-// scripts, which stay literal and bound tokens. A character is never
-// split.
-func byteClasses(s string) []byte {
-	cls := make([]byte, len(s))
+// byteClasses appends to dst the class of each byte of s: an ASCII
+// digit, a letter (an ASCII letter, or every byte of a character that
+// Unicode calls a letter or a mark), or other: punctuation, symbols,
+// emoji, digits of other scripts, which stay literal and bound tokens. A
+// character is never split.
+func byteClasses(dst []byte, s string) []byte {
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
 		case digit(c):
-			cls[i] = digitByte
+			dst = append(dst, digitByte)
 			i++
 		case letter(c):
-			cls[i] = letterByte
+			dst = append(dst, letterByte)
 			i++
 		case c < utf8.RuneSelf:
+			dst = append(dst, otherByte)
 			i++
 		default:
 			r, size := utf8.DecodeRuneInString(s[i:])
+			class := byte(otherByte)
 			if r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsMark(r)) {
-				for k := i; k < i+size; k++ {
-					cls[k] = letterByte
-				}
+				class = letterByte
+			}
+			for range size {
+				dst = append(dst, class)
 			}
 			i += size
 		}
 	}
-	return cls
+	return dst
 }
 
+// captureSpan is a capture of a name's scan: its bytes in the name, its
+// kind and value, and whether it crosses a byte outside a token.
 type captureSpan struct {
 	at, end int
 	kind    byte
 	value   string
+	crosses bool
 }
 
 // numberKind reports whether a capture of the scan is a plain number,
 // which the id reading takes into a token.
 func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == oneDigit }
 
-// idReading is the id reading of s, a file name whose scan is p: each
-// token of the stem becomes one 'k' capture, letters, digits or both,
-// unless the scan reads it whole as captures other than plain numbers and
-// short codes ('e'): a date, a year or a hex id stays. A
-// capture of p that spans more than one token (a date, a UUID) stays,
-// and the reading reads around it. Where no token changes it returns p. It
-// reads s and p only, so a name has one reading in every sample and count.
-func idReading(s string, p part) part {
+// tokenReader reads names in the id reading (read), keeping its buffers
+// from one name to the next. The zero value is ready to use.
+type tokenReader struct {
+	classes []byte
+	spans   []captureSpan
+	shape   []byte
+}
+
+// read is the id reading of s, a file name whose scan is p: each token of
+// the stem becomes one 'k' capture, letters, digits or both, unless the
+// scan reads it whole as captures other than plain numbers and short
+// codes ('e'): a date, a year or a hex id stays. A capture of p that
+// spans more than one token (a date, a UUID) stays, and the reading reads
+// around it. Where no token changes it returns p. It reads s and p only,
+// so a name has one reading in every sample and count.
+func (r *tokenReader) read(s string, p part) part {
 	if !readable(s) {
 		return p
 	}
-	cls := byteClasses(s)
-	var spans []captureSpan
+	r.classes = byteClasses(r.classes[:0], s)
+	cls := r.classes
+	spans := r.spans[:0]
 	at, k := 0, 0
 	for i := 0; i < len(p.shape); i++ {
 		if p.shape[i] != 0 {
@@ -89,44 +103,40 @@ func idReading(s string, p part) part {
 			continue
 		}
 		v := p.values[k]
-		spans = append(spans, captureSpan{at, at + len(v), p.shape[i+1], v})
+		spans = append(spans, captureSpan{at, at + len(v), p.shape[i+1], v, slices.Contains(cls[at:at+len(v)], otherByte)})
 		at += len(v)
 		k++
 		i++
 	}
-	crossing := func(sp captureSpan) bool {
-		for i := sp.at; i < sp.end; i++ {
-			if cls[i] == otherByte {
-				return true
-			}
-		}
-		return false
-	}
+	r.spans = spans
 	end := len(s) - len(suffix(s))
+	// The reading has at most a value for each capture and each token.
+	n := len(spans)
+	for i := range end {
+		if cls[i] != otherByte && (i == 0 || cls[i-1] == otherByte) {
+			n++
+		}
+	}
 
-	var b strings.Builder
-	var values []string
+	b := r.shape[:0]
+	values := make([]string, 0, n)
 	changed := false
 	si := 0
-	emit := func(sp captureSpan) {
-		b.WriteByte(0)
-		b.WriteByte(sp.kind)
-		values = append(values, sp.value)
-	}
 	for i := 0; i < len(s); {
 		if i >= end {
 			// The extension, which the scan leaves literal.
-			b.WriteString(s[i:])
+			b = append(b, s[i:]...)
 			break
 		}
-		if si < len(spans) && spans[si].at == i && crossing(spans[si]) {
-			emit(spans[si])
+		if si < len(spans) && spans[si].at == i && spans[si].crosses {
+			b = append(b, 0, spans[si].kind)
+			values = append(values, spans[si].value)
 			i = spans[si].end
 			si++
 			continue
 		}
 		if cls[i] == otherByte {
-			b.WriteByte(s[i])
+			b = append(b, s[i])
 			i++
 			continue
 		}
@@ -137,7 +147,7 @@ func idReading(s string, p part) part {
 			j++
 		}
 		for x := si; x < len(spans) && spans[x].at < j; x++ {
-			if spans[x].at >= i && crossing(spans[x]) {
+			if spans[x].at >= i && spans[x].crosses {
 				j = spans[x].at
 				break
 			}
@@ -157,20 +167,21 @@ func idReading(s string, p part) part {
 		}
 		if kept && covered == j {
 			for _, sp := range inner {
-				emit(sp)
+				b = append(b, 0, sp.kind)
+				values = append(values, sp.value)
 			}
 		} else {
-			b.WriteByte(0)
-			b.WriteByte(idKind)
+			b = append(b, 0, idKind)
 			values = append(values, s[i:j])
 			changed = true
 		}
 		i = j
 	}
+	r.shape = b
 	if !changed {
 		return p
 	}
-	return part{shape: b.String(), values: values}
+	return part{shape: string(b), values: values}
 }
 
 // readable reports whether the id reading reads file name s: not a hidden
@@ -267,55 +278,63 @@ func (c *idCount) counter() bool {
 // they disagree. The result's shape has the rule's route where it reports
 // true.
 func projectTokens(t part, shape string) (part, bool) {
-	var b strings.Builder
-	var values []string
+	values := make([]string, 0, len(t.values))
+	// The result's shape is shape with the kinds of t's captures; kinds
+	// is a copy of shape once one of them differs.
+	var kinds []byte
 	ti, ri, k := 0, 0, 0
 	for ti < len(t.shape) {
-		if t.shape[ti] == 0 {
-			kind, v := t.shape[ti+1], t.values[k]
-			k++
-			ti += 2
-			switch {
-			case ri+1 < len(shape) && shape[ri] == 0:
-				if kind == idKind && shape[ri+1] == routeKind('n') && digits(v) {
-					// A token of digits alone at a number place.
-					kind = 'n'
-				}
-				if routeKind(kind) != shape[ri+1] {
-					return part{}, false
-				}
-				b.WriteByte(0)
-				b.WriteByte(kind)
-				values = append(values, v)
-				ri += 2
-			case (kind == idKind || kind == oneDigit) && strings.HasPrefix(shape[ri:], v):
-				b.WriteString(v)
-				ri += len(v)
-			default:
+		if t.shape[ti] != 0 {
+			if ri >= len(shape) || shape[ri] != t.shape[ti] {
 				return part{}, false
 			}
+			ti++
+			ri++
 			continue
 		}
-		if ri >= len(shape) || shape[ri] != t.shape[ti] {
+		kind, v := t.shape[ti+1], t.values[k]
+		k++
+		ti += 2
+		switch {
+		case ri+1 < len(shape) && shape[ri] == 0:
+			if kind == idKind && shape[ri+1] == routeKind('n') && digits(v) {
+				// A token of digits alone at a number place.
+				kind = 'n'
+			}
+			if routeKind(kind) != shape[ri+1] {
+				return part{}, false
+			}
+			if kind != shape[ri+1] {
+				if kinds == nil {
+					kinds = []byte(shape)
+				}
+				kinds[ri+1] = kind
+			}
+			values = append(values, v)
+			ri += 2
+		case (kind == idKind || kind == oneDigit) && strings.HasPrefix(shape[ri:], v):
+			ri += len(v)
+		default:
 			return part{}, false
 		}
-		b.WriteByte(t.shape[ti])
-		ti++
-		ri++
 	}
 	if ri != len(shape) {
 		return part{}, false
 	}
-	return part{shape: b.String(), values: values}, true
+	if kinds != nil {
+		shape = string(kinds)
+	}
+	return part{shape: shape, values: values}, true
 }
 
 // readTokens is the reading of a file name s, scanned as p, that a rule
 // of shape asks for: the id reading projected on it where the shape is
 // one learned in that reading, the scan projected on it where the scan
-// has a oneDigit capture the rule may spell, and p otherwise.
-func readTokens(s string, p part, shape string) (part, bool) {
+// has a oneDigit capture the rule may spell, and p otherwise. Where it
+// reports true, the result's route is shape.
+func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
 	if hasTokens(shape) {
-		return projectTokens(idReading(s, p), shape)
+		return projectTokens(r.read(s, p), shape)
 	}
 	if !hasOnes(p.shape) {
 		return p, true
@@ -343,13 +362,14 @@ type branchKey struct {
 	mask    uint16
 }
 
-// leafEntry is a file name at one place of the walk with its scan, the
-// cursor that reached it and the key that groups it.
+// leafEntry is a file name at one place of the walk with the cursor that
+// reached it, its scan and the scan's route, and the key that groups it.
 type leafEntry struct {
 	name   string
 	cursor cursor
-	key    branchKey
 	scan   part
+	route  string
+	key    branchKey
 }
 
 // idGroup is the names of one family that share a shape once the places
@@ -419,8 +439,9 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 	readings := make([]part, len(leaves))
 	places := make([][]idCount, len(leaves))
 	families := map[string][]idCount{}
+	var reader tokenReader
 	for j, l := range leaves {
-		t := idReading(l.name, l.scan)
+		t := reader.read(l.name, l.scan)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
 			continue
 		}

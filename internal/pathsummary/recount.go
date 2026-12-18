@@ -19,6 +19,7 @@ type directoryRow struct {
 type dirCache struct {
 	scopeNames       uint64
 	leaf             leafRun
+	reader           tokenReader
 	lastShape, route string
 	prefix           string
 	ready            bool
@@ -87,41 +88,39 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		d.route = routeShape(d.lastShape)
 	}
 	// A name with more captures than a rule holds matches no row of the
-	// scan; a row learned in the id reading may still take it with fewer,
+	// scan; a row that reads it otherwise may still take it with fewer,
 	// as discovery did.
 	over = d.fields+len(leaf.values) > TemplateMaxFields
 	ones := hasOnes(leaf.shape)
 	base := k[i:]
-	// The id reading of the name, read once where a row asks for it, and
-	// projected on each row learned in it whose literal ends the name has.
+	// The id reading of the name, read once where a row asks for it.
 	var tokens part
 	read := false
 	for i := range d.rows {
 		r := &d.rows[i]
-		if (r.tokens || ones) && (!strings.HasPrefix(base, r.prefix) || !strings.HasSuffix(base, r.suffix)) {
+		rule := models[r.index].row.Rule
+		if !r.tokens && (!ones || r.leafShape == d.route) {
+			if !over && rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
+				return r, leaf, false
+			}
 			continue
 		}
+		// A row learned in the id reading, or one that may spell a pinned
+		// oneDigit capture of the scan, takes the name projected on it
+		// (projectTokens), where the name has the row's literal ends.
+		if !strings.HasPrefix(base, r.prefix) || !strings.HasSuffix(base, r.suffix) {
+			continue
+		}
+		t := leaf
 		if r.tokens {
 			if !read {
-				tokens = idReading(base, leaf)
+				tokens = d.reader.read(base, leaf)
 				read = true
 			}
-			p, ok := projectTokens(tokens, r.leafShape)
-			if ok && d.fields+len(p.values) <= TemplateMaxFields && models[r.index].row.Rule.acceptsLeaf(r.leafShape, routeShape(p.shape), p.values, r.fields) {
-				return r, p, false
-			}
-			continue
+			t = tokens
 		}
-		if ones && r.leafShape != d.route {
-			// A rule may spell a pinned oneDigit capture of the scan.
-			p, ok := projectTokens(leaf, r.leafShape)
-			if ok && d.fields+len(p.values) <= TemplateMaxFields && models[r.index].row.Rule.acceptsLeaf(r.leafShape, routeShape(p.shape), p.values, r.fields) {
-				return r, p, false
-			}
-			continue
-		}
-		if !over && models[r.index].row.Rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
-			return r, leaf, false
+		if p, ok := projectTokens(t, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
+			return r, p, false
 		}
 	}
 	return nil, leaf, over

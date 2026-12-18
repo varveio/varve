@@ -224,12 +224,9 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	for _, d := range dirs {
 		offset += len(d.values)
 	}
-	leaf := parts[last]
-	leaf, ok = readTokens(raw[last], leaf, path[last].Shape)
-	if !ok {
-		return nil, false
-	}
-	if !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
+	var reader tokenReader
+	leaf, ok := readTokens(&reader, raw[last], parts[last], path[last].Shape)
+	if !ok || !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
 		return nil, false
 	}
 	return parts, true
