@@ -66,6 +66,13 @@ func timestampSpelling(s string) bool {
 }
 
 func parsedTimestamp(s string) (time.Time, bool) {
+	// Each layout begins with a year, which time.Parse reads as four
+	// characters: a digit or a sign, then three digits. A string that does
+	// not begin so is refused before parsing, whose error allocates; an id
+	// compared as a value (lessValue) seldom does.
+	if len(s) < 4 || !digit(s[0]) && s[0] != '+' && s[0] != '-' || !digits(s[1:4]) {
+		return time.Time{}, false
+	}
 	layout := time.RFC3339Nano
 	if len(s) == 14 {
 		layout = "20060102T1504Z"
