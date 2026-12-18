@@ -200,13 +200,14 @@ type sampleWalk struct {
 }
 
 // siblings is what the names at one place of the walk show of each
-// other: the leaves as the scan reads them, the places where a sibling
-// shows a wider number in a folder name (wide) or a file name (leafWide),
-// the short fields that matching sibling vocabularies open, one-digit
-// evidence, the widths of hex folder names that are shards (mask), and
-// the literal folder names with the counts of their classes.
+// other: the leaves and the folder names, each folder once, as the scan
+// reads them, the places where a sibling shows a wider number in a folder
+// name (wide) or a file name (leafWide), the short fields that matching
+// sibling vocabularies open, one-digit evidence, the widths of hex folder
+// names that are shards (mask), and the literal folder names with the
+// counts of their classes.
 type siblings struct {
-	leaves           []leafEntry
+	leaves, dirs     []leafEntry
 	wide, leafWide   map[place]bool
 	openEnum         map[position]bool
 	oneDigits        *digitEvidence
@@ -234,20 +235,22 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 	for _, l := range sb.leaves {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
-	// Names of one folder are consecutive in the sample, so a folder's
-	// key is made once for all of them.
-	var last string
-	var key branchKey
-	known := false
+	for j := range sb.dirs {
+		sb.dirs[j].key = sb.dirKey(sb.dirs[j].name, w.fanout)
+	}
+	idFamilies(sb.dirs, pathFields, partition, true)
+	// The names under one folder are consecutive in the sample, and
+	// siblings listed the folder once for them, in this order.
+	d := -1
 	for _, c := range set {
 		name, at := segmentAt(items[c.index].x.Key, c.pos)
 		if at < 0 {
 			continue
 		}
-		if !known || name != last {
-			last, key, known = name, sb.dirKey(name, w.fanout), true
+		if d < 0 || name != sb.dirs[d].name {
+			d++
 		}
-		groups[key] = append(groups[key], c)
+		groups[sb.dirs[d].key] = append(groups[sb.dirs[d].key], c)
 	}
 	var reader tokenReader
 	for key, rows := range groups {
@@ -321,6 +324,7 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 		}
 		if !known || s != lastDir {
 			lastDir, dir, numeric, known = s, scanSegment(s, true), numericDirectory(s), true
+			sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: dir, route: routeShape(dir.shape)})
 		}
 		p := dir
 		if numeric {
@@ -487,10 +491,16 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 				ps[i] = part{mark + "w", []string{s}}
 			default:
 				ps[i] = scanSegment(s, i+1 < len(raw))
-				if shortHex(s) && !digits(s) && i+1 < len(raw) {
+				switch {
+				case i+1 < len(raw) && hasIDCapture(r.Shape):
+					// A folder of a group of ids, which projects on its
+					// rule as a leaf does; its values outlive the
+					// reader's next reading.
+					p, _ := readTokens(reader, s, ps[i], r.Shape, true)
+					ps[i] = part{p.shape, slices.Clone(p.values)}
+				case shortHex(s) && !digits(s) && i+1 < len(raw):
 					ps[i] = part{shape: s}
-				}
-				if i+1 == len(raw) {
+				case i+1 == len(raw):
 					// The leaf's rule is its key's, which discovery made
 					// of this scan, or of this name's id reading,
 					// spelling only values that every name of the key

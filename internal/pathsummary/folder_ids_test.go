@@ -1,0 +1,179 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"crypto/sha1"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// idFolders puts each of names in each of count folders that name makes
+// of its index, in key order.
+func idFolders(count int, name func(int) string, names ...string) []Example {
+	var keys []string
+	for i := range count {
+		for _, n := range names {
+			keys = append(keys, name(i)+"/"+n)
+		}
+	}
+	slices.Sort(keys)
+	return keysOf(keys...)
+}
+
+// photos is nine numbered photos.
+func photos() []string {
+	var names []string
+	for j := 1; j <= 9; j++ {
+		names = append(names, fmt.Sprintf("photo-%02d.jpg", j))
+	}
+	return names
+}
+
+// idWith draws an id of n characters of alphabet (randomID) with one of
+// must at place at, so that every id has a character of must.
+func idWith(r *rand.Rand, alphabet string, n int, must string, at int) string {
+	b := []byte(randomID(r, alphabet, n))
+	b[at] = must[r.IntN(len(must))]
+	return string(b)
+}
+
+// Sibling folders named by ids, with a word and a delimiter before them
+// or not, whatever their first character, read as one id field, as
+// file names do: one row of each kind of file inside them, counted alike
+// by discovery, a count, a count on lanes and loaded rules. An id that
+// the scan reads whole as a hex id stays in a row of its own, as it does
+// beside ids in file names.
+func TestIDFoldersAreOneField(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	const nonHex = "GHJKMNPQRSTVWXYZ"
+	sha := func(i int) string {
+		sum := sha1.Sum(fmt.Appendf(nil, "%d\n", i+1))
+		return fmt.Sprintf("%x", sum[:5])
+	}
+	digitLed := make([]string, 300)
+	for i := range digitLed {
+		digitLed[i] = randomID(r, "0123456789", 1) + idWith(r, crockford, 9, nonHex, 4)
+	}
+	mixedCase := make([]string, 300)
+	for i := range mixedCase {
+		mixedCase[i] = idWith(r, "abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", 10, "23456789", 3)
+	}
+	runs := make([]string, 300)
+	for i := range runs {
+		runs[i] = idWith(r, crockford, 10, nonHex, 7)
+	}
+	var twoUp []string
+	for _, id := range runs {
+		for p := 1; p <= 3; p++ {
+			twoUp = append(twoUp, fmt.Sprintf("runs/%s/logs/part-%03d.txt", id, p))
+		}
+	}
+	slices.Sort(twoUp)
+	for _, c := range []struct {
+		name string
+		keys []Example
+		rows []string
+	}{
+		{"a word, a delimiter and ten hex digits", idFolders(1500, func(i int) string { return "lab/users/usr_" + sha(i) }, photos()...),
+			[]string{"13500 lab/users/usr_{name · >256 values}/photo-{01..09}.jpg"}},
+		{"ids that begin with a digit", idFolders(300, func(i int) string { return "d/" + digitLed[i] }, photos()...),
+			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+		{"mixed-case ids", idFolders(300, func(i int) string { return "d/" + mixedCase[i] }, photos()...),
+			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+		{"ids two folders up", keysOf(twoUp...),
+			[]string{"900 runs/{name · >256 values}/logs/part-{001,002,003}.txt"}},
+		{"a hex id among ids", idFolders(6, func(i int) string {
+			return "d/" + []string{"1A2B3C4D5E", "x7k2m4p9q8", "z3w2j5h6t1", "q8z3w2j5x7", "m4p9q8z3w2", "h6t1x7k2m4"}[i]
+		}, photos()...),
+			[]string{"45 d/{name · 5 values}/photo-{01..09}.jpg", "9 d/1A2B3C4D5E/photo-{01..09}.jpg"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkRows(t, checkedSummary(t, c.keys), c.rows...)
+			checkDiscoveryIsCount(t, c.keys)
+		})
+	}
+}
+
+// Folders of one shape that hex ids and UUIDs name are one field already,
+// as the scan reads the whole name.
+func TestHexAndUUIDFoldersStayAsTheScanReadsThem(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 8))
+	hexIDs, uuids := make([]string, 300), make([]string, 300)
+	for i := range hexIDs {
+		hexIDs[i] = idWith(r, "0123456789abcdef", 8, "0123456789", 2)
+		uuids[i] = fmt.Sprintf("%08x-%04x-4%03x-a%03x-%012x", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
+	}
+	keys := idFolders(300, func(i int) string { return "d/" + hexIDs[i] }, photos()...)
+	checkRows(t, checkedSummary(t, keys), "2700 d/{hex}/photo-{01..09}.jpg")
+	checkDiscoveryIsCount(t, keys)
+	keys = idFolders(300, func(i int) string { return "d/" + uuids[i] }, photos()...)
+	checkRows(t, checkedSummary(t, keys), "2700 d/{id}/photo-{01..09}.jpg")
+	checkDiscoveryIsCount(t, keys)
+}
+
+// Id folders that hold different files are one id field for each kind
+// of file: each row counts the folders that hold its files, and no row
+// takes a file of another kind.
+func TestIDFoldersOfDifferentFiles(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	var keys []string
+	for i := range 300 {
+		id := "d/" + idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 5)
+		switch i % 3 {
+		case 0:
+			for _, p := range photos() {
+				keys = append(keys, id+"/"+p)
+			}
+		case 1:
+			keys = append(keys, id+"/report.pdf", id+"/summary.json")
+		case 2:
+			keys = append(keys, id+"/log-001.txt", id+"/log-002.txt")
+		}
+	}
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	checkRows(t, checkedSummary(t, in),
+		"900 d/{name · 100 values}/photo-{01..09}.jpg",
+		"200 d/{name · 100 values}/log-{001,002}.txt",
+		"100 d/{name · 100 values}/report.pdf",
+		"100 d/{name · 100 values}/summary.json")
+	checkDiscoveryIsCount(t, in)
+}
+
+// Folders that the scan reads as dates, words and counters, quarters,
+// chromosomes, versions and words stay as it reads them, and fewer than
+// five ids, or ids of unlike widths, make no field.
+func TestFoldersThatAreNoIDs(t *testing.T) {
+	folders := func(format string, from, to int) []string {
+		var names []string
+		for i := from; i <= to; i++ {
+			names = append(names, fmt.Sprintf(format, i))
+		}
+		return names
+	}
+	under := func(names []string) []Example {
+		return idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+	}
+	for _, c := range []struct {
+		names []string
+		rows  []string
+	}{
+		{folders("2024-01-%02d", 1, 20), []string{"180 d/{2024-01-01..2024-01-20}/photo-{01..09}.jpg"}},
+		{folders("v%d", 1, 9), []string{"81 d/{name · 9 values}/photo-{01..09}.jpg"}},
+		{append(folders("chr%d", 1, 22), "chrX"), []string{"90 d/{name · 10 values}/photo-{01..09}.jpg", "117 d/chr{10..22}/photo-{01..09}.jpg"}},
+		{folders("Q%d", 1, 4), []string{"36 d/{Q1,Q2,Q3,Q4}/photo-{01..09}.jpg"}},
+		{folders("2024-Q%d", 1, 4), []string{"9 d/2024-Q1/photo-{01..09}.jpg", "9 d/2024-Q2/photo-{01..09}.jpg", "9 d/2024-Q3/photo-{01..09}.jpg", "9 d/2024-Q4/photo-{01..09}.jpg"}},
+		{strings.Fields("alpha bravo charlie delta echo foxtrot golf hotel"), []string{"72 d/{name · 8 values}/photo-{01..09}.jpg"}},
+		{strings.Fields("x7k2m4 p9q8z3 w2j5h6 t1x7k2"), []string{"36 d/{p9q8z3,t1x7k2,w2j5h6,x7k2m4}/photo-{01..09}.jpg"}},
+		{strings.Fields("x7k2 p9q8z3 w2j5h6t1 q8z m4p9q8z3w2"), []string{"45 d/{name · 5 values}/photo-{01..09}.jpg"}},
+	} {
+		t.Run(c.names[0], func(t *testing.T) {
+			checkRows(t, checkedSummary(t, under(c.names)), c.rows...)
+		})
+	}
+}

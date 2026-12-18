@@ -268,6 +268,15 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, raw []st
 				return nil, false
 			}
 			p = part{r.Shape, []string{s}}
+		case hasIDCapture(r.Shape):
+			// A folder of a group of ids takes the name's id reading
+			// projected on it, read from its scan as discovery read it.
+			var reader tokenReader
+			t, ok := readTokens(&reader, s, scanSegment(s, true), r.Shape, true)
+			if !ok {
+				return nil, false
+			}
+			p = t
 		default:
 			if !matchesRoute(p.shape, r.Shape) {
 				if r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
