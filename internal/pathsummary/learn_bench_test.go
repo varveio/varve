@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -163,11 +164,33 @@ func ordinaryListing() []Example {
 	return listing
 }
 
+// idFolderListing is 2,000 folders named by ids, each holding the same
+// 15 kinds of file, 30,000 files in key order: a row of each kind over
+// every folder.
+func idFolderListing() []Example {
+	r := rand.New(rand.NewPCG(5, 6))
+	kinds := strings.Fields("report.pdf summary.json photo.jpg thumb.png notes.txt data.csv index.html style.css app.js log.txt meta.xml map.geojson table.parquet model.bin config.yaml")
+	var keys []string
+	for range 2000 {
+		id := idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+		for _, k := range kinds {
+			keys = append(keys, "users/usr_"+id+"/"+k)
+		}
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	listing := make([]Example, len(keys))
+	for i, k := range keys {
+		listing[i] = Example{Key: k, Size: int64(100 + r.IntN(10000))}
+	}
+	return listing
+}
+
 // BenchmarkLearnAndRecount learns rules from a sample of 4,096 names of a
 // listing, the most a stored path keeps, and counts the whole listing
-// against them, as a stored path's count does: the mixed listing, and
-// the ordinary one, where the id reading and one-digit evidence find
-// nothing.
+// against them, as a stored path's count does: the mixed listing, one of
+// folders named by ids, and the ordinary one, where the id reading and
+// one-digit evidence find nothing.
 func BenchmarkLearnAndRecount(b *testing.B) {
 	b.Run("mixed", func(b *testing.B) {
 		learnAndRecount(b, mixedListing(), []string{
@@ -177,6 +200,12 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 			"200 bands/res{1,2,3,4}km_{001..050}.tif",
 			"600 levels/{0..5}/tile_{000..099}.png",
 			"2000 samples/{name · 8 values}/qc/{250 paths}",
+		})
+	})
+	b.Run("idfolders", func(b *testing.B) {
+		learnAndRecount(b, idFolderListing(), []string{
+			"2000 users/usr_{name · >256 values}/report.pdf",
+			"2000 users/usr_{name · >256 values}/config.yaml",
 		})
 	})
 	b.Run("ordinary", func(b *testing.B) {
