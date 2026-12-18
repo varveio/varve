@@ -68,6 +68,7 @@ func join(a, b Evidence) Evidence {
 		a.Codes = joinCodes(a.Codes, b.Codes)
 	}
 	a.Type = widen(a.Type, b.Type)
+	a.typeConflict = a.typeConflict || b.typeConflict
 	if a.Type != "SHORT_CODE" {
 		a.Codes = ""
 	}
@@ -90,6 +91,21 @@ func join(a, b Evidence) Evidence {
 	return a
 }
 
+// includeBytes keeps the byte order alongside number and instant order.
+// The fixed-width decimal fast path leaves both nil: seed them from the
+// ordinary endpoints as soon as any other spelling joins the field.
+func (s *fieldCounter) includeBytes(prev Evidence, lo, hi string) {
+	if s.byteMin == nil {
+		s.byteMin, s.byteMax = []byte(prev.Min), []byte(prev.Max)
+	}
+	if lo < string(s.byteMin) {
+		s.byteMin = append(s.byteMin[:0], lo...)
+	}
+	if hi > string(s.byteMax) {
+		s.byteMax = append(s.byteMax[:0], hi...)
+	}
+}
+
 func (t *tally) merge(b *tally) {
 	// A lane that counted none has no evidence to hold the others to.
 	if b.m.Count == 0 && !b.m.bad {
@@ -106,6 +122,14 @@ func (t *tally) merge(b *tally) {
 	} else {
 		for i, s := range b.stats {
 			t.stats[i].merge(s)
+			if t.stats[i].maxWidth > TemplateValueBytes {
+				continue
+			}
+			if s.byteMin != nil {
+				t.stats[i].includeBytes(t.fields[i], string(s.byteMin), string(s.byteMax))
+			} else {
+				t.stats[i].includeBytes(t.fields[i], b.fields[i].Min, b.fields[i].Max)
+			}
 		}
 	}
 
@@ -138,7 +162,7 @@ func observeFields(t *tally, parts []part, idx int) {
 		for _, v := range p.values {
 			i := strings.IndexByte(shape, 0)
 			typ := types[shape[i+1]]
-			if idx < len(t.fields) && shape[i+1] == 'n' {
+			if idx < len(t.fields) && shape[i+1] == 'n' && (t.stats == nil || t.stats[idx].byteMin == nil) {
 				f := &t.fields[idx]
 				if f.Complete && typ == f.Type && len(v) == len(f.Min) && len(v) == len(f.Max) {
 					f.Multiple = f.Multiple || v != f.Min
@@ -170,6 +194,9 @@ func observeFields(t *tally, parts []part, idx int) {
 			} else {
 				prev := t.fields[idx]
 				next := join(prev, f)
+				if t.stats != nil && next.Complete && len(v) <= TemplateValueBytes {
+					t.stats[idx].includeBytes(prev, v, v)
+				}
 				if next.Min != prev.Min {
 					next.Min = strings.Clone(next.Min)
 				}
@@ -203,7 +230,10 @@ func constant(v, typ string) Evidence {
 		typ = "TIMESTAMP_TEXT"
 	}
 	if typ == "SHORT_CODE" {
-		return Evidence{Type: typ, Min: v, Max: v, Complete: true, Codes: strings.Clone(v)}
+		if uppercase(v) {
+			return Evidence{Type: typ, Min: v, Max: v, Complete: true, Codes: strings.Clone(v)}
+		}
+		typ = "CATEGORICAL"
 	}
 	if len(v) > TemplateValueBytes {
 		return Evidence{Type: typ, longDigest: sha256.Sum256([]byte(v))}
@@ -214,6 +244,9 @@ func constant(v, typ string) Evidence {
 func widen(a, b string) string {
 	if a == b {
 		return a
+	}
+	if a == "SHORT_CODE" && b == "CATEGORICAL" || a == "CATEGORICAL" && b == "SHORT_CODE" {
+		return "CATEGORICAL"
 	}
 	numeric := func(t string) bool { return t == "COUNTER" || t == "YEAR" || t == "DATE_COMPACT" || t == "HEX_ID" }
 	if numeric(a) && numeric(b) {

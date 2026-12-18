@@ -42,6 +42,9 @@ func renderRow(path []rule, g *tally) Row {
 				if len(g.stats) > 0 {
 					c := g.stats[idx-1]
 					f.Type = c.fieldType(f.Type)
+					if f.Complete && c.byteMin != nil && c.maxWidth <= TemplateValueBytes && mixedValues(f.Min, f.Max) {
+						f.Min, f.Max = string(c.byteMin), string(c.byteMax)
+					}
 					f.Statistics = c.summary(f)
 				}
 				f.Position = len(r.Fields)
@@ -216,11 +219,14 @@ func shortList(f Evidence) string {
 		values := make([]string, 0, len(st.Top))
 		for _, v := range st.Top {
 			if v.Value == "" || strings.ContainsAny(v.Value, ",{} \t\r\n") || strings.Contains(v.Value, "..") {
-				break
+				return ""
 			}
 			values = append(values, displayValue(f, v.Value))
 		}
 		sort.Slice(values, func(i, j int) bool { return lessValue(values[i], values[j]) })
+		if mixedValues(values[0], values[len(values)-1]) {
+			sort.Strings(values)
+		}
 		list := strings.Join(values, ",")
 		if len(values) == 1 && st.Distinct == 1 && len(list) <= 32 {
 			return list

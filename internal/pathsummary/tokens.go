@@ -81,8 +81,9 @@ func descriptor(stem string) bool {
 	return false
 }
 
-// Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
-func plausible(s string) bool {
+// dateShape checks the spelling only. A date-like prefix followed by T
+// can still be timestamp text when the date itself is impossible.
+func dateShape(s string) bool {
 	if len(s) == 10 {
 		if s[4] != '-' || s[7] != '-' {
 			return false
@@ -90,6 +91,24 @@ func plausible(s string) bool {
 		s = s[:4] + s[5:7] + s[8:]
 	}
 	return len(s) == 8 && digits(s) && s[:4] >= "1900" && s[:4] <= "2099" && s[4:6] >= "01" && s[4:6] <= "12" && s[6:] >= "01" && s[6:] <= "31"
+}
+
+// Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
+func plausible(s string) bool {
+	return dateShape(s) && validDay(s)
+}
+
+// Only the last few days of a dateShape depend on the month and leap year.
+func validDay(s string) bool {
+	if s[len(s)-2:] <= "28" {
+		return true
+	}
+	layout := "20060102"
+	if len(s) == 10 {
+		layout = time.DateOnly
+	}
+	_, err := time.Parse(layout, s)
+	return err == nil
 }
 
 // CloudFront appends a random hexadecimal identifier before compression.
@@ -360,7 +379,7 @@ func calendarToken(s string, i, end int) (int, byte) {
 			}
 		}
 	}
-	if i+10 <= end && s[i+4] == '-' && plausible(s[i:i+10]) {
+	if i+10 <= end && s[i+4] == '-' && dateShape(s[i:i+10]) {
 		j := i + 10
 		if j+9 <= end && s[j] == 'T' && s[j+3] == ':' && s[j+6] == ':' && digits(s[j+1:j+3]) && digits(s[j+4:j+6]) && digits(s[j+7:j+9]) && s[j+1:j+3] <= "23" && s[j+4:j+6] <= "59" && s[j+7:j+9] <= "59" {
 			j += 9
@@ -380,6 +399,9 @@ func calendarToken(s string, i, end int) (int, byte) {
 			}
 		}
 		if j == end || delimiter(s[j]) {
+			if j == i+10 && !validDay(s[i:j]) {
+				return i, 0
+			}
 			kind := byte('d')
 			if j-i >= 20 {
 				if _, err := time.Parse(time.RFC3339, s[i:j]); err == nil {

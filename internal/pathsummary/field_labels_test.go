@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,59 @@ func TestLeadingCheckpointCoordinate(t *testing.T) {
 		}
 		if len(result.Top) != 1 || result.Top[0].Template != "{1}"+sep+"01.bin" {
 			t.Errorf("leading coordinate with %q: got %+v", sep, result.Top)
+		}
+	}
+}
+
+func TestMixedFieldExtrema(t *testing.T) {
+	for _, tc := range []struct {
+		name, pattern, kind, first, last string
+		values                           []string
+	}{
+		{"hex", "part-%s.bin", "HEX_ID", "0000000a", "99999999", []string{"99999999", "0000000a", "0000000b", "00000100"}},
+		{"short and hex", "part-%s.bin", "VAR", "0000000a", "99", []string{"99", "0000000a", "0000000b", "01"}},
+		{"partition", "id=%s/file.bin", "VAR", "00098", "9999", []string{"01", "9999", "000ab", "00098"}},
+		{"digits only", "id=%s/file.bin", "VAR", "01", "9999", []string{"01", "9999", "00098"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rows []Example
+			for _, value := range tc.values {
+				rows = append(rows, Example{Key: fmt.Sprintf(tc.pattern, value), Size: 1})
+			}
+			result, err := Compute(t.Context(), fromRows(rows))
+			if err != nil || len(result.Top) != 1 || len(result.Top[0].Fields) != 1 {
+				t.Fatal(err, result.Top)
+			}
+			f := result.Top[0].Fields[0]
+			if f.Type != tc.kind || f.Min != tc.first || f.Max != tc.last {
+				t.Errorf("got %s %s..%s, want %s %s..%s", f.Type, f.Min, f.Max, tc.kind, tc.first, tc.last)
+			}
+		})
+	}
+}
+
+// A lane that saw only digits may need their byte order after a merge,
+// even when it no longer knows each distinct spelling.
+func TestMixedFieldAfterDistinctCap(t *testing.T) {
+	files := []file{{"part-0000000a.bin", 1}, {"part-99999999.bin", 1}}
+	for n := range distinctCap + 1 {
+		files = append(files, file{fmt.Sprintf("part-%09d.bin", 100+n), 1})
+	}
+	files = sortedFiles(files)
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, files)
+	rules, err := LearnForCount(t.Context(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lanes := range []int{1, 4} {
+		result := countOnLanes(t, rules, files, lanes, 3)
+		if len(result.Top) != 1 || len(result.Top[0].Fields) != 1 {
+			t.Fatal(result.Top)
+		}
+		f := result.Top[0].Fields[0]
+		if f.Min != "0000000a" || f.Max != "99999999" || f.Statistics.MoreThan != distinctCap {
+			t.Errorf("%d lanes: %s..%s, want 0000000a..99999999", lanes, f.Min, f.Max)
 		}
 	}
 }

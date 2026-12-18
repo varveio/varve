@@ -162,8 +162,14 @@ func (r *Rules) measure(ctx context.Context, group strata, models []*model, boun
 		return nil, err
 	}
 	for i := range state.models {
-		t := &state.models[i]
-		t.files = float64(t.m.Count) + float64(scores.models[i].m.Count)*group.weight
+		t, score := &state.models[i], &scores.models[i]
+		t.files = float64(t.m.Count) + float64(score.m.Count)*group.weight
+		if score.m.Count > 0 {
+			for j, f := range t.fields {
+				kind := widen(f.Type, score.fields[j].Type)
+				t.fields[j].typeConflict = score.stats[j].fieldType(kind) != f.Type
+			}
+		}
 	}
 	return state, nil
 }
@@ -226,16 +232,21 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 		}
 		// A row holds at least the files sampled in it. Its measure has
 		// whole files and no bytes, so that no choice weighs bytes.
-		h := heavyState.models[i].m.Count
-		rank := float64(h) + float64(t.m.Count-h)*expansion
-		n := max(int64(math.Round(rank)), t.m.Count)
+		// Keep a lone discovery hit at one: expanding it could fold a
+		// singleton into a suffix group, admitting too many groups.
+		n := t.m.Count
+		if n > 1 {
+			h := heavyState.models[i].m.Count
+			rank := float64(h) + float64(n-h)*expansion
+			n = max(int64(math.Round(rank)), n)
+		}
 		t.m = Measure{Count: n, Unsized: n}
 		// A sample cannot show that a capture the rule leaves free is the
 		// same in every file, nor its values.
 		fixed := models[i].row.Rule.Fixed
 		for j, f := range t.fields {
 			if j >= len(fixed) || fixed[j] == "" {
-				t.fields[j] = Evidence{Type: t.stats[j].fieldType(f.Type), Name: f.Name, Multiple: true}
+				t.fields[j] = Evidence{Type: t.stats[j].fieldType(f.Type), Name: f.Name, Multiple: true, typeConflict: f.typeConflict}
 			}
 		}
 		t.members, t.stats, t.equal = nil, nil, nil
@@ -256,7 +267,7 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 		}
 		return min(files/float64(summary.Total.Count), 1)
 	}
-	var covered float64
+	regroupEstimate(summary.Top)
 	for _, rows := range [][]Row{summary.Top, summary.Omitted} {
 		for i := range rows {
 			row := &rows[i]
@@ -264,6 +275,7 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 			row.Measure, row.instance = Measure{}, 0
 		}
 	}
+	var covered float64
 	for _, row := range summary.Top {
 		covered += row.estimated
 	}
@@ -284,6 +296,40 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	summary.SharedIdentities = false
 	summary.Abstain = false
 	return summary, nil
+}
+
+// regroupEstimate lets measurement correct what the winning rows show
+// without choosing any rows. A lone discovery hit can turn out to repeat,
+// which costs at most its own singleton slot. Widen a disputed field for
+// the whole suffix group so the correction cannot split it.
+func regroupEstimate(rows []Row) {
+	var mixed [TemplateMaxRows + 1][TemplateMaxFields]bool
+	changed := false
+	for i := range rows {
+		row := &rows[i]
+		if row.Measure.Count == 1 && row.estimated > 1 {
+			row.Measure.Count = int64(math.Round(row.estimated))
+			changed = true
+		}
+		for j, f := range row.Fields {
+			if f.typeConflict {
+				mixed[row.Group][j] = true
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return
+	}
+	for _, row := range rows {
+		for j := range row.Fields {
+			if mixed[row.Group][j] {
+				row.Fields[j].Type = "VAR"
+				row.Fields[j].typeConflict = false
+			}
+		}
+	}
+	numberGroups(rows)
 }
 
 // largest returns the Sampler's largest files with keys relative to the

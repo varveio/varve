@@ -40,7 +40,8 @@ type ValueFrequency struct {
 // FieldStatistics describes observations across all names matching the row.
 type FieldStatistics struct {
 	Width        int              `json:"fixed_width,omitempty"`
-	CompleteDays bool             `json:"-"`
+	CompleteDays bool             `json:"complete_days,omitempty"`
+	Overlong     bool             `json:"overlong,omitempty"`
 	Timestamp    bool             `json:"calendar_timestamp,omitempty"`
 	Distinct     int              `json:"distinct,omitempty"`
 	MoreThan     int              `json:"distinct_more_than,omitempty"`
@@ -67,6 +68,10 @@ type fieldCounter struct {
 	anchor             uint64
 	observations       int64
 	minWidth, maxWidth int
+
+	// A field may mix numbers with text, even after its counts are lost.
+	// For fixed-width counters the ordinary extrema already give byte order.
+	byteMin, byteMax []byte
 }
 
 func (s *fieldCounter) count(v string, n int64) {
@@ -191,7 +196,8 @@ func (s *fieldCounter) merge(b fieldCounter) {
 }
 
 func (s fieldCounter) summary(f Evidence) *FieldStatistics {
-	r := &FieldStatistics{}
+	// A zero-padded counter can be longer than both of its endpoints.
+	r := &FieldStatistics{Overlong: s.maxWidth > TemplateValueBytes}
 	if s.minWidth == s.maxWidth {
 		r.Width = s.minWidth
 		r.Timestamp = r.Width == 14 && !s.invalidTimestamp && f.Type == "COUNTER"

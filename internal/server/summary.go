@@ -312,8 +312,8 @@ func patternReport(s pathsummary.Summary) apiv1.PathPatterns {
 	return report
 }
 
-// patternField gives the engine's profile of a field. An endpoint longer than
-// the contract keeps is null, and so is the range status that depends on it.
+// patternField omits both endpoints and the range if any value is too long,
+// including a zero-padded counter between two shorter endpoints.
 func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
 	field := apiv1.PathPatternField{
 		Placeholder: e.Position + 1,
@@ -327,11 +327,12 @@ func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
 	if e.Type == "SHORT_CODE" && e.Codes != "" {
 		field.Values = new(strings.Split(e.Codes, ","))
 	}
-	if e.Complete && len(e.Min) <= pathsummary.TemplateValueBytes && len(e.Max) <= pathsummary.TemplateValueBytes {
+	st := e.Statistics
+	if e.Complete && (st == nil || !st.Overlong) &&
+		len(e.Min) <= pathsummary.TemplateValueBytes && len(e.Max) <= pathsummary.TemplateValueBytes {
 		field.Min, field.Max = &e.Min, &e.Max
 	}
 
-	st := e.Statistics
 	if st == nil {
 		return field
 	}

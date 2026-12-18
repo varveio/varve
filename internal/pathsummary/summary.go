@@ -81,6 +81,10 @@ type Evidence struct {
 	Multiple   bool    `json:"multiple"`
 	Complete   bool    `json:"complete"`
 
+	// A held-out name rules out the discovery type. Keep it until the
+	// estimate has chosen the rows to show.
+	typeConflict bool
+
 	// SameAsField is the one-based template marker with the same spelling on every matched path.
 	SameAsField int `json:"same_as_field,omitempty"`
 }

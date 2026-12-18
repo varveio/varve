@@ -6,6 +6,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -366,5 +367,32 @@ func TestPathPatternsReadsASmallPathOverItsEstimate(t *testing.T) {
 				t.Fatalf("PathPatterns() answered the stored summary %t, want %t", answered, tc.answered)
 			}
 		})
+	}
+}
+
+// Summaries written before relative discovery and overlap reporting can
+// be wrong even when the inventory has not changed. Ignore those results
+// without allowing an upgrade to bypass the usual read limit.
+func TestPathPatternsAfterUpgrade(t *testing.T) {
+	test := newPatternsTest(t)
+	for _, n := range []int64{4097, storage.ScanFileLimit + 1} {
+		var reads []string
+		saved := storedInventoryInUse{
+			countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}, rootFiles: &n},
+			summary:               fmt.Appendf(nil, `{"format":1,"algorithm_version":"sample-frozen-8","abstain":true,"total":{"file_count":%d}}`, n),
+		}
+		source := countedPatterns{reads: &reads}
+		svc := storage.New(saved, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+		_, err := svc.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
+		if n <= storage.ScanFileLimit {
+			if err != nil || !slices.Equal(reads, []string{"read"}) {
+				t.Errorf("small path: reads %v, error %v", reads, err)
+			}
+			continue
+		}
+		var refusal *apierr.Error
+		if len(reads) != 0 || !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["reason"] != "not_analyzed" {
+			t.Errorf("large path: reads %v, error %v", reads, err)
+		}
 	}
 }

@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	swathlisting "github.com/varveio/swath/reader/listing"
@@ -151,6 +152,35 @@ func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
 		}
 		if err := json.Unmarshal(data, &got); err != nil || got.RangeStatus != c.st.Range || string(got.MissingCount) != c.missing {
 			t.Errorf("%+v: %s", c.st, data)
+		}
+	}
+}
+
+// A zero-padded interior value can exceed the limit even when the
+// smallest and largest spellings both fit.
+func TestPatternFieldOverlongInterior(t *testing.T) {
+	for _, width := range []int{pathsummary.TemplateValueBytes, pathsummary.TemplateValueBytes + 1} {
+		middle := strings.Repeat("0", width-1) + "2"
+		// Repeated values rank the long spelling outside the top five.
+		keys := []string{"part-" + middle + ".bin"}
+		for _, n := range []string{"01", "03", "04", "05", "06"} {
+			keys = append(keys, "part-"+n+".bin", "part-"+n+".bin")
+		}
+		wire := summaryWire(t, keys...)
+		var rows []struct {
+			Fields []map[string]json.RawMessage `json:"fields"`
+		}
+		if err := json.Unmarshal(wire["rows"], &rows); err != nil || len(rows) != 1 || len(rows[0].Fields) != 1 {
+			t.Fatalf("rows = %s, %v", wire["rows"], err)
+		}
+		field := rows[0].Fields[0]
+		for name, want := range map[string]string{"min": `"01"`, "max": `"06"`, "range_status": `"complete"`, "missing_count": "0"} {
+			if width > pathsummary.TemplateValueBytes {
+				want = "null"
+			}
+			if got := string(field[name]); got != want {
+				t.Errorf("%d bytes: %s = %s, want %s", width, name, got, want)
+			}
 		}
 	}
 }
