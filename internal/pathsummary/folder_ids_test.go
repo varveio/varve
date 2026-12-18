@@ -112,12 +112,22 @@ func TestHexAndUUIDFoldersStayAsTheScanReadsThem(t *testing.T) {
 		hexIDs[i] = idWith(r, "0123456789abcdef", 8, "0123456789", 2)
 		uuids[i] = fmt.Sprintf("%08x-%04x-4%03x-a%03x-%012x", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
 	}
-	keys := idFolders(300, func(i int) string { return "d/" + hexIDs[i] }, photos()...)
-	checkRows(t, checkedSummary(t, keys), "2700 d/{hex}/photo-{01..09}.jpg")
-	checkDiscoveryIsCount(t, keys)
-	keys = idFolders(300, func(i int) string { return "d/" + uuids[i] }, photos()...)
-	checkRows(t, checkedSummary(t, keys), "2700 d/{id}/photo-{01..09}.jpg")
-	checkDiscoveryIsCount(t, keys)
+	for _, c := range []struct {
+		names []string
+		row   string
+		shape string
+	}{
+		{hexIDs, "2700 d/{hex}/photo-{01..09}.jpg", mark + "q"},
+		{uuids, "2700 d/{id}/photo-{01..09}.jpg", mark + "u"},
+	} {
+		keys := idFolders(300, func(i int) string { return "d/" + c.names[i] }, photos()...)
+		s := checkedSummary(t, keys)
+		checkRows(t, s, c.row)
+		if got := s.Top[0].Rule.Segments[1].Shape; got != c.shape {
+			t.Fatalf("%s: the folder is read %q, want %q", c.row, got, c.shape)
+		}
+		checkDiscoveryIsCount(t, keys)
+	}
 }
 
 // Id folders that hold different files are one id field for each kind
@@ -227,6 +237,17 @@ func TestIDFoldersBelowAVariableParent(t *testing.T) {
 	in := keysOf(keys...)
 	s := checkedSummary(t, in)
 	checkRows(t, s, "60 run-{01..05}/{name · 6 values}/part-{001,002}.dat", "4 run-{01,02}/2024/part-{001,002}.dat")
+	checkDiscoveryIsCount(t, in)
+	// Two years beside the ids keep a path of their own, which has the
+	// template of the ids' row and so is its alternative.
+	keys = append(keys, "run-03/2025/part-001.dat", "run-03/2025/part-002.dat")
+	slices.Sort(keys)
+	in = keysOf(keys...)
+	s = checkedSummary(t, in)
+	checkRows(t, s, "66 run-{01..05}/{name · 8 values}/part-{001,002}.dat")
+	if p := s.Top[0].Rule; !hasIDCapture(p.Segments[1].Shape) || len(p.Alternatives) != 1 || p.Alternatives[0][1].Shape != mark+"q" {
+		t.Fatalf("rule %+v", p)
+	}
 	checkDiscoveryIsCount(t, in)
 }
 
@@ -343,7 +364,7 @@ func TestIDFoldersBelowAnyParentAlike(t *testing.T) {
 // like ids are not read as ids, and each keeps its own named field.
 func TestPartitionKeysAreNotIDs(t *testing.T) {
 	var keys []string
-	for i, kv := range strings.Fields("s1a=red s2b=blue s3c=green s4d=black s5e=white") {
+	for i, kv := range strings.Fields("x72km4=red p93q8z=blue w25jh6=green t17xk2=black h61tx7=white") {
 		for n := 1; n <= 3; n++ {
 			keys = append(keys, fmt.Sprintf("%s/part-%03d.bin", kv, n+i))
 		}
@@ -505,4 +526,73 @@ func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
 		}
 		checkDiscoveryIsCount(t, in)
 	}
+}
+
+// Ids read where a folder of ids holds files named by ids, where a number
+// stands beside the id in a folder name, where hidden and descriptor
+// folders stand beside the folders of ids, and from a partial sample,
+// which Summarize estimates.
+func TestIDFoldersInPlace(t *testing.T) {
+	r := rand.New(rand.NewPCG(17, 18))
+	ids := make([]string, 300)
+	for i := range ids {
+		ids[i] = idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+	}
+	var both, numbered, beside []string
+	for i, id := range ids {
+		both = append(both, "d/"+id+"/"+ids[(i+1)%len(ids)]+".bin", "d/"+id+"/"+ids[(i+2)%len(ids)]+".bin")
+		numbered = append(numbered, fmt.Sprintf("d/run_%02d_%s/a.dat", 10+i%40, id), fmt.Sprintf("d/run_%02d_%s/b.dat", 10+i%40, id))
+		beside = append(beside, "d/"+id+"/a.dat", "d/"+id+"/b.dat")
+	}
+	beside = append(beside, "d/.git/a.dat", "d/.git/b.dat", "d/README/a.dat", "d/README/b.dat")
+	for _, c := range []struct {
+		keys []string
+		row  string
+		at   []int
+	}{
+		{both, "600 d/{name · >256 values}/{name · >256 values}.bin", []int{1, 2}},
+		{numbered, "300 d/run_{10..49}_{name · >256 values}/a.dat", []int{1}},
+		{beside, "300 d/{name · >256 values}/a.dat", []int{1}},
+	} {
+		slices.Sort(c.keys)
+		in := keysOf(c.keys...)
+		s := checkedSummary(t, in)
+		if !slices.Contains(rowTitles(s), c.row) {
+			t.Fatalf("rows %v, want %q among them", rowTitles(s), c.row)
+		}
+		for _, at := range c.at {
+			checkIDCapture(t, s, c.row, at)
+		}
+		checkDiscoveryIsCount(t, in)
+	}
+
+	// A sample of 256 of the 600 names estimates one row of the ids.
+	sampler := NewSampler(256)
+	for _, k := range beside {
+		if err := sampler.Add(k, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(t.Context(), sampler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	est, err := rules.Summarize(t.Context(), sampler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if est.Inference.Method != "sample_estimate" || len(est.Top) == 0 || !hasIDCapture(est.Top[0].Rule.Segments[1].Shape) {
+		t.Fatalf("estimate %+v of rows %v", est.Inference, rowTitles(est))
+	}
+}
+
+// A sample code of five characters or more, S1A01 to S5E05, is beyond the
+// short-code rule, which stops below five characters: its folders are read
+// as ids. This records the outcome, so that a change to it is deliberate.
+func TestLongerSampleCodesAreRead(t *testing.T) {
+	names := strings.Fields("S1A01 S2B02 S3C03 S4D04 S5E05")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+	s := checkedSummary(t, in)
+	checkRows(t, s, "45 d/{S1A01,S2B02,S3C03,S4D04,S5E05}/photo-{01..09}.jpg")
+	checkIDCapture(t, s, "45 d/{S1A01,S2B02,S3C03,S4D04,S5E05}/photo-{01..09}.jpg", 1)
 }
