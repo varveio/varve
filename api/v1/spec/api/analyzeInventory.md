@@ -90,8 +90,12 @@ from them with no read of the listing:
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
 the answer reports and which is lower where the paths are many, and some
-of the path's largest files besides. The figures and the patterns do not
-depend on how many workers read the listing.
+of the path's largest files besides. When a prefix makes all whole keys ineligible,
+unused sample slots can hold names that become eligible under that prefix.
+An exact count checks each name relative to the path. An estimate uses
+these names only when the path removes the obstacle for the entire sample
+population. Otherwise it reports `sample_limit`.
+The figures and patterns do not depend on how many workers read the listing.
 
 **Exact counts.** An exact count reads every file under a path
 against fixed patterns, as the second pass of `getPathPatterns` does,
@@ -130,10 +134,10 @@ against known patterns and its sample does not hold every file, the
 analysis also learns new patterns from the sample. The known patterns
 stay unless the new ones hold more of the sampled files by more than
 the sample's own error. Then the new patterns are stored for the next
-analysis, and the exact count is still shown. Where the new patterns
-also hold more than the exact count does by that margin, the count
-leaves out files the new patterns hold, and their estimate is shown
-instead.
+analysis, and the exact count is still shown. Show the estimate instead only
+when its displayed rows alone also beat the displayed exact count by
+that margin. Candidate rows that the estimate omits cannot displace a
+counted answer.
 
 Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.

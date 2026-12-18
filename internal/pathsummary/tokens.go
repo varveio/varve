@@ -161,8 +161,8 @@ func shortDecimal(s string, start, end int, dir bool) bool {
 	if dir {
 		return false
 	}
-	if start == 0 {
-		return numericTuple(s[end:])
+	if start == 0 && numericTuple(s[end:]) {
+		return true
 	}
 	if start >= 2 && (s[start-1] == '_' || s[start-1] == '-') && digit(s[start-2]) {
 		return true

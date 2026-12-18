@@ -9,6 +9,15 @@ import (
 	"strings"
 )
 
+// Numeric and hex values share a route. A short decimal in the same
+// field rules out the eight-digit minimum for a hexadecimal ID.
+func (c *fieldCounter) fieldType(kind string) string {
+	if kind == "HEX_ID" && c.observations > 0 && c.minWidth < 8 {
+		return "VAR"
+	}
+	return kind
+}
+
 func renderRow(path []rule, g *tally) Row {
 	r := Row{Measure: g.m, Examples: g.examples, Fields: []Evidence{}, estimated: g.files}
 	var title strings.Builder
@@ -32,6 +41,7 @@ func renderRow(path []rule, g *tally) Row {
 			} else {
 				if len(g.stats) > 0 {
 					c := g.stats[idx-1]
+					f.Type = c.fieldType(f.Type)
 					f.Statistics = c.summary(f)
 				}
 				f.Position = len(r.Fields)

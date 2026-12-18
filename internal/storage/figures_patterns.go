@@ -64,7 +64,11 @@ const (
 // be estimated to hold than another, from a sample of uniform names, for
 // the difference to be more than the sample's own error.
 func coverageMargin(uniform int) float64 {
-	return max(patternCoverageGain, 3*0.5/math.Sqrt(float64(max(uniform, 1))))
+	if uniform == 0 {
+		// Every eligible name was counted, so there is no sampling error.
+		return patternCoverageGain
+	}
+	return max(patternCoverageGain, 3*0.5/math.Sqrt(float64(uniform)))
 }
 
 // patternLimit is the names each path's sample holds in a build of scopes
@@ -584,7 +588,8 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		if count.Total.Count > 0 {
 			covered = float64(count.Matched.Count) / float64(count.Total.Count)
 		}
-		if gained-covered <= margin {
+		// Only the displayed file-name rows could replace the exact answer.
+		if summary.Inference.Estimate.Covered-covered <= margin {
 			// The count stands; the next build counts the new rules.
 			keep.rules = rules
 			return keep, nil
@@ -613,7 +618,7 @@ func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures
 	learned := make([]*pathsummary.Rules, len(learn))
 	err := forEach(ctx, len(learn), workers, func(ctx context.Context, i int) error {
 		var err error
-		learned[i], err = pathsummary.Learn(ctx, read.owners[learn[i]], learn[i])
+		learned[i], err = pathsummary.LearnForCount(ctx, read.owners[learn[i]], learn[i])
 		return err
 	})
 	if err != nil {

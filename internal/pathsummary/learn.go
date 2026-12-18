@@ -14,6 +14,11 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
+const (
+	countVersion    = "sample-frozen-9"
+	estimateVersion = "sample-estimate-2"
+)
+
 // Rules are the frozen layouts learned for one scope from a sample
 // (Learn): the rows that are counted, and where they include repeated
 // folders the rows of file names alone beside them. They hold none of the
@@ -45,7 +50,31 @@ type Rules struct {
 // the Samplers of the registered paths below it are merged into it. The
 // prefix is a folder, ending in a slash, or empty for the root. An error
 // is the context's, a prefix that is no folder or a key outside the scope.
+// For an estimate, some uniform names are reserved for measurement.
 func Learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
+	s = s.forPrefix(prefix)
+	if !s.complete() && s.eligible.Count > int64(len(s.uniform)) {
+		training, test := s.split()
+		if len(test) != 0 {
+			view := *s
+			view.uniform = training
+			s = &view
+		}
+	}
+	return learnScope(ctx, s, prefix)
+}
+
+// LearnForCount uses the full discovery budget for a subsequent exact
+// count. Its rules cannot estimate shares from the same sample.
+func LearnForCount(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
+	r, err := learnScope(ctx, s, prefix)
+	if err == nil {
+		r.sampler = 0
+	}
+	return r, err
+}
+
+func learnScope(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		return nil, fmt.Errorf("scope %q is not a folder", prefix)
 	}
@@ -232,7 +261,7 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 func (r *Rules) frame(onDisk bool) Summary {
 	return Summary{
 		Scope:       "subtree",
-		Version:     "sample-frozen-8",
+		Version:     countVersion,
 		Top:         []Row{},
 		OnDisk:      onDisk,
 		Inference:   Inference{Method: "sample_frozen_recount", SampleSize: ptr(r.sampled)},
@@ -302,7 +331,7 @@ func finish(r Summary, children []usage.Folder, state *laneState, models []*mode
 	models = mergeRecountTitles(models, state.matched)
 
 	r.Distinct = distinct
-	branches := r.immediateFolders(children, state.matched, state.matchedCapped)
+	branches := r.immediateFolders(children, state, reasons)
 	if err := publishRows(&r, state, branches, models, reasons); err != nil {
 		return Summary{}, err
 	}

@@ -400,3 +400,41 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 		t.Errorf("%d counted, uncovered branches %+v; want the root counted and a/ covered", outcome.Counted, summary.UncoveredBranches)
 	}
 }
+
+// Learning five more families improves the rules for the next count,
+// but the same 15 slots cannot show more of these equal-size families.
+func TestKnownCountCompetesWithDisplayedEstimate(t *testing.T) {
+	const families, perFamily = 20, 400
+	oldSample := pathsummary.NewSampler(patternLimitMost)
+	current := pathsummary.NewSampler(patternLimitMost)
+	for family := range families {
+		for i := range perFamily {
+			key := fmt.Sprintf("item%c-%05d.dat", 'a'+family, i)
+			if family < pathsummary.TemplateMaxRows {
+				if err := oldSample.Add(key, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := current.Add(key, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ctx := t.Context()
+	old, err := pathsummary.Learn(ctx, oldSample, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := pathsummary.Summary{
+		Total:   pathsummary.Measure{Count: families * perFamily},
+		Matched: pathsummary.Measure{Count: pathsummary.TemplateMaxRows * perFamily},
+	}
+	read := patternRead{owners: map[string]*pathsummary.Sampler{"": current}}
+	result, err := read.settle(ctx, "", usage.PathFigures{}, map[string]pathsummary.Summary{"": count}, map[string]*pathsummary.Rules{"": old}, PatternCountsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.kind != patternCounted || result.rules.Equal(old) {
+		t.Fatalf("kind %v, kept old rules %v, estimate %+v; want the exact count and new rules", result.kind, result.rules.Equal(old), result.summary.Inference.Estimate)
+	}
+}

@@ -80,8 +80,8 @@ properties:
     type: string
     minLength: 1
     description: >-
-      The name of the way the rows were made, `sample-frozen-8`
-      in this version, or `sample-estimate-1` for an estimate
+      The name of the way the rows were made, `sample-frozen-9`
+      in this version, or `sample-estimate-2` for an estimate
       (`PathPatterns.estimate`). It is another name wherever an analysis may
       give other rows, or other field details, for the
       same inventory: a client that keeps an answer compares the
@@ -96,7 +96,8 @@ properties:
       How many names the rows were learned from. It is every name
       that can take part when `caps` has no `sample_limit`, and a
       sample of them when it has: 65,536 in a read, and in a stored
-      answer as many as the analysis's samples held (`analyzeInventory`).
+      answer the names used for discovery (`analyzeInventory`).
+      An estimate reserves other sampled names to measure the rows.
       A name that cannot take part
       (`caps`) is not among them, so the count may be below
       `subtree.file_count` without a sample. It says how the

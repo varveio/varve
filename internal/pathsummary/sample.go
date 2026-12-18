@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/usage"
 )
@@ -51,11 +53,10 @@ var samplers atomic.Uint64
 // Bucket's whole key. A scope's prefix is stripped when it is learned
 // (Learn).
 //
-// Eligibility for the uniform sample and the heavy files is judged on the
-// key as fed. A key too long or too deep as fed takes no part in an
-// estimate for any scope, though it may be short enough relative to the
-// scope, and the estimate's limits say so; an exact summary replays every
-// file and judges it relative to the scope, as Compute does.
+// A complete sample tests eligibility relative to the scope. A partial
+// sample uses whole keys so that it can be merged into any parent. When
+// no whole key qualifies, the same slots can sample names made eligible
+// by stripping a common prefix (forPrefix).
 //
 // A Sampler holds at most limit + 32 names. Each costs about 92 bytes of
 // heap besides the name itself (measured on 64-bit Linux), so 4,096 names
@@ -88,6 +89,12 @@ type Sampler struct {
 	rest    []sampleItem
 	partial bool
 
+	// relative occupies the unused sample slots only while partial and
+	// without any eligible whole key. cut is the shortest prefix length
+	// that makes every file it represents eligible.
+	relative *Sampler
+	cut      int
+
 	files, eligible Measure
 	unnamed         int64
 	reasons         map[string]bool
@@ -112,7 +119,7 @@ func (s *Sampler) Add(key string, size int64) error {
 	if size == UnknownLength {
 		m.Unsized = 1
 	}
-	return s.add(key, m)
+	return s.add(key, m, true)
 }
 
 // Limit reports the most names the Sampler's uniform sample holds.
@@ -132,6 +139,9 @@ func (s *Sampler) Reduce(limit int) {
 	}
 	s.version++
 	s.limit, s.heavyLimit = limit, min(heavySlots, limit/2)
+	if s.relative != nil {
+		s.relative.Reduce(limit)
+	}
 	for len(s.uniform) > limit {
 		lost := heap.Pop(&s.uniform).(sampleItem)
 		s.rejected = &lost
@@ -148,6 +158,9 @@ func (s *Sampler) Reduce(limit int) {
 
 // Retained reports how many names s holds, at most its limit and 32.
 func (s *Sampler) Retained() int {
+	if s.relative != nil {
+		return s.relative.Retained()
+	}
 	return len(s.uniform) + len(s.heavy) + len(s.rest)
 }
 
@@ -168,7 +181,7 @@ func overflows(a, b Measure) bool {
 }
 
 // add feeds a file whose measure m counts one file.
-func (s *Sampler) add(key string, m Measure) error {
+func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 	if overflows(s.files, m) {
 		return usage.ErrSizeOverflow
 	}
@@ -188,12 +201,17 @@ func (s *Sampler) add(key string, m Measure) error {
 	default:
 		s.reason(why)
 	}
-	if len(key) > storedKeyBytes {
+	// On-demand scans already use relative keys and replay the listing
+	// for the count. They never need to retain ineligible names.
+	if !wholeKey || len(key) > storedKeyBytes {
 		s.drop()
+		return nil
 	}
 	if s.complete() {
 		x.Key = strings.Clone(key)
 		s.rest = append(s.rest, sampleItem{x: x})
+	} else if s.eligible.Count == 0 {
+		s.keepRelative(x)
 	}
 	return nil
 }
@@ -207,14 +225,67 @@ func (s *Sampler) reason(why string) {
 
 // drop makes the Sampler partial: it no longer holds every file.
 func (s *Sampler) drop() {
+	if s.eligible.Count == 0 {
+		for _, it := range s.rest {
+			s.keepRelative(it.x)
+		}
+	}
 	s.partial, s.rest = true, nil
+}
+
+// keepRelative samples an ineligible key if dropping a folder prefix
+// could admit it. Record the required cut even for an evicted key: a
+// sample of a larger population cannot establish a smaller one's size.
+func (s *Sampler) keepRelative(x Example) {
+	key := x.Key
+	if len(key) > storedKeyBytes || !utf8.ValidString(key) || strings.HasSuffix(key, "/") {
+		return
+	}
+	cut := max(len(key)-TemplateKeyBytes, strings.LastIndexAny(key, "{}\x00")+1)
+	if cut > strings.LastIndexByte(key, '/')+1 {
+		return // The file name alone cannot take part.
+	}
+	for depth := strings.Count(key[cut:], "/"); depth >= TemplateDepthLimit; depth-- {
+		cut += strings.IndexByte(key[cut:], '/') + 1
+	}
+	if cut == 0 {
+		return
+	}
+	s.cut = max(s.cut, cut)
+	if s.relative == nil {
+		s.relative = NewSampler(s.limit)
+	}
+	d := digest(key)
+	s.relative.addItem(sampleItem{x: x, hash: [16]byte(d[:16])})
+}
+
+// forPrefix uses the relative sample only if the scope removes the
+// obstacle for its entire population. Keep the totals of all files.
+func (s *Sampler) forPrefix(prefix string) *Sampler {
+	if s.relative == nil || prefix == "" {
+		return s
+	}
+	view := *s
+	view.relative = nil
+	if len(prefix) < s.cut {
+		// Filtering a sample cannot recover the population size needed
+		// to estimate a share. Report the limit instead.
+		view.reasons = maps.Clone(s.reasons)
+		view.reason("sample_limit")
+		return &view
+	}
+	view.uniform, view.heavy, view.eligible = s.relative.uniform, s.relative.heavy, s.relative.eligible
+	if view.eligible.Count == view.files.Count {
+		view.reasons = nil
+	}
+	return &view
 }
 
 // count counts a file fed, eligible or not, why being the reason that it
 // is not.
 func (s *Sampler) count(x Example, m Measure, why string) {
 	addM(&s.files, m)
-	if s.files.Count > int64(s.limit) {
+	if s.complete() && s.files.Count > int64(s.limit) {
 		s.drop()
 	}
 	s.observeLargest(x, why)
@@ -224,8 +295,11 @@ func (s *Sampler) count(x Example, m Measure, why string) {
 // cloned once where the Sampler keeps it.
 func (s *Sampler) addItem(v sampleItem) {
 	m := v.measure()
-	s.count(v.x, m, "")
+	if s.relative != nil {
+		s.relative, s.cut = nil, 0
+	}
 	addM(&s.eligible, m)
+	s.count(v.x, m, "")
 	heavy, uniform := s.heavier(v), s.admits(v)
 	if heavy || uniform {
 		v.x.Key = strings.Clone(v.x.Key)
@@ -331,6 +405,20 @@ func (s *Sampler) Merge(other *Sampler) error {
 	}
 	if s.complete() {
 		s.rest = append(s.rest, other.rest...)
+	} else if s.eligible.Count != 0 {
+		s.relative, s.cut = nil, 0
+	} else if other.relative != nil {
+		if s.relative == nil {
+			s.relative = NewSampler(s.limit)
+		}
+		s.cut = max(s.cut, other.cut)
+		if err := s.relative.Merge(other.relative); err != nil {
+			return err
+		}
+	} else {
+		for _, it := range other.rest {
+			s.keepRelative(it.x)
+		}
 	}
 
 	// The union keeps its limit lowest priorities, and none at or past a
@@ -370,6 +458,12 @@ func cmpBy(less func(a, b sampleItem) bool, a, b sampleItem) int {
 // limit, and reasons gets sample_limit where they are not every eligible
 // name.
 func (s *Sampler) training(prefix string, reasons map[string]bool) (sampleHeap, int64, int, error) {
+	// An exact recount needs no population estimate. Unlike forPrefix
+	// it can filter even a mixed sample after removing the prefix.
+	filter := s.relative != nil && prefix != ""
+	if filter {
+		s = s.relative
+	}
 	relative := func(it sampleItem) (sampleItem, error) {
 		key, ok := strings.CutPrefix(it.x.Key, prefix)
 		if !ok {
@@ -412,6 +506,12 @@ func (s *Sampler) training(prefix string, reasons map[string]bool) (sampleHeap, 
 			if items[i], err = relative(it); err != nil {
 				return nil, 0, 0, err
 			}
+		}
+		if filter {
+			items = slices.DeleteFunc(items, func(it sampleItem) bool {
+				_, ok := eligible(it.x.Key, it.x.Size)
+				return !ok
+			})
 		}
 		count = s.eligible.Count
 	}

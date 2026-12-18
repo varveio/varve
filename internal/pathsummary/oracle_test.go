@@ -107,6 +107,9 @@ func refSummarize(entries []refEntry, rules []refRule, recount bool) *refRoute {
 				}
 				f.Type = widen(f.Type, types[other[strings.IndexByte(other, 0)+1]])
 			}
+			if f.Type == "HEX_ID" && slices.ContainsFunc(v, func(value string) bool { return len(value) < 8 }) {
+				f.Type = "VAR"
+			}
 			if !complete {
 				f.Min = ""
 				f.Max = ""

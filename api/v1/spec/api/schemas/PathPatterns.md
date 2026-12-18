@@ -54,6 +54,7 @@ from a total: what it keeps out of the rows is counted in
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
 | `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
 | `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
+| `folder_overlap` | The immediate folder counts and direct files can count the same file more than once. This includes a file linked across folders and a sole folder object also counted as direct in a capped report. Subtracting these counts from the parent cannot establish a remainder. |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
 | `model_limit` | More patterns were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
 | `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the analysis's `sample_limit` and up to 32 large files (`analyzeInventory`, *Stored patterns*); the rows were learned from the sample |
@@ -84,12 +85,21 @@ than 1,000,000 objects, or for a path of fewer whose listing cannot be
 read: a path of fewer is otherwise read and counted (`getPathPatterns`,
 *What is read*). Its rows were learned from the
 sample, are rows of file names alone and never a repeated folder,
-and each gives `estimated_file_share`: its largest files, the
-`largest_file_count` largest eligible ones, counted, and its other files
-estimated from the `uniform_sample_size` names sampled evenly from
-the other eligible files, as their share of that sample times the
-eligible files that are not among the largest, over `subtree.file_count`. The
-shares add up to `covered_file_share`, which is at most 1. No share
+and each gives `estimated_file_share`.
+
+The largest eligible files (`largest_file_count`) take part in discovery
+and count once each. Remove them from the uniform sample.
+Split the remaining `uniform_sample_size` names in hash order. Use the first
+half, rounded down, for discovery and ranking. Reserve the rest for measurement.
+When the uniform sample already holds every eligible name, use all of them
+and count them directly.
+
+Credit a row with each of its discovery files once, including the largest
+files. For the remaining eligible files, multiply their number by the
+fraction of the measurement sample that matches the row. Divide the sum
+by `subtree.file_count`. The measurement names have no say in which rows
+win. The displayed shares add up to `covered_file_share`, at most 1.
+No share
 of bytes is estimated: on files of very different sizes a sample
 cannot tell bytes apart.
 

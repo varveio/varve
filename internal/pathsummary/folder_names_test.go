@@ -184,7 +184,7 @@ func TestRulesThatPinDifferentCaptures(t *testing.T) {
 	for _, row := range s.Top {
 		rows = append(rows, fmt.Sprintf("%d %d %s", row.Measure.Count, row.Measure.Size, row.Display()))
 	}
-	want := []string{"3 210 {hex}/{hex}.5.x/out-{12,14}.bin", "3 30 1/{hex}.5.x/out-11.bin", "1 10 1/" + h[3] + ".6.x/out-13.bin"}
+	want := []string{"3 210 {1,6fb9e302,a82c0e17}/{hex}.5.x/out-{12,14}.bin", "3 30 1/{hex}.5.x/out-11.bin", "1 10 1/" + h[3] + ".6.x/out-13.bin"}
 	if !slices.Equal(rows, want) {
 		t.Fatalf("rows\n%s", strings.Join(rows, "\n"))
 	}
