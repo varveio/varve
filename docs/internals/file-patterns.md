@@ -184,7 +184,7 @@ relative to the scope; an estimate uses the second group only for a
 prefix that makes every name of it eligible (`Sampler.CanEstimate`).
 [balance and forPrefix](../../internal/pathsummary/sample.go) ·
 [TestSamplerLendsSlots](../../internal/pathsummary/sample_prefix_test.go) ·
-[TestSamplerWithoutRelativeNames](../../internal/pathsummary/sample_prefix_test.go)
+[TestSamplerMatchesThePreviousRelease](../../internal/pathsummary/sample_prefix_test.go)
 
 `Rules.Summarize` then answers from memory. A scope whose files all fit
 in its Sampler is counted, as the second pass would count it. A larger

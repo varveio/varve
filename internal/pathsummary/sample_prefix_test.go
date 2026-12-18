@@ -4,9 +4,11 @@
 package pathsummary
 
 import (
-	"container/heap"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -231,17 +233,48 @@ func TestSamplerAboveRelativeNames(t *testing.T) {
 	}
 }
 
-// Names that no folder prefix makes eligible take no slot: a file name
-// with a brace, a file name too long, a folder marker. The sample is then
-// exactly the lowest priorities and the largest files of the eligible
-// names, however the files are split and merged, and the rules and the
-// estimate are those of a Sampler holding just those names.
-func TestSamplerWithoutRelativeNames(t *testing.T) {
-	const limit = 40
-	var files []file
-	var eligibleItems []sampleItem
-	for i := range 400 {
-		key, size := fmt.Sprintf("set-%d/part-%05d.csv", i%7, i), int64(i*7919%1000)
+// testdata/sampler/main.json is goldenOf as the previous release computes
+// it: this file's goldenListing, goldenRecord and goldenOf, run against
+// that release's package with the record written out as indented JSON.
+// A listing with no key that a prefix would make eligible gives the same
+// sample, rules, estimate and on-demand summary, but for the algorithm
+// versions they name. Two differences the record cannot show: the heavy
+// files of one size are ordered by another half of the hash, and the
+// uniform sample no longer keeps room for one name past its limit.
+func TestSamplerMatchesThePreviousRelease(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "sampler", "main.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.ReplaceAll(data, []byte("sample-frozen-8"), []byte(countVersion))
+	data = bytes.ReplaceAll(data, []byte("sample-estimate-1"), []byte(estimateVersion))
+	var want goldenRecord
+	if err := json.Unmarshal(data, &want); err != nil {
+		t.Fatal(err)
+	}
+	// Compare the encodings: an Example keeps a digest that JSON leaves out.
+	wantJSON, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotJSON, err := json.MarshalIndent(goldenOf(t), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(gotJSON, wantJSON) {
+		t.Fatalf("differs from the previous release:\n%s", gotJSON)
+	}
+}
+
+// goldenListing is a listing with no key that a folder prefix would make
+// eligible: names in folders, file names with a brace, file names too long
+// to take part, folder markers and files of unknown size. No two sizes
+// are equal, so which files are the largest does not depend on the order
+// that breaks a tie.
+func goldenListing() []Example {
+	var rows []Example
+	for i := range 600 {
+		key, size := fmt.Sprintf("set-%d/part-%05d.csv", i%7, i), int64(i*7919%6007+1)
 		switch i % 9 {
 		case 1:
 			key = fmt.Sprintf("set-%d/{part}-%d.csv", i%7, i)
@@ -249,61 +282,58 @@ func TestSamplerWithoutRelativeNames(t *testing.T) {
 			key = fmt.Sprintf("set-%d/%s-%d.bin", i%7, strings.Repeat("x", TemplateKeyBytes), i)
 		case 3:
 			key, size = fmt.Sprintf("set-%d/folder-%d/", i%7, i), 0
-		default:
-			d := digest(key)
-			eligibleItems = append(eligibleItems, sampleItem{x: Example{Key: key, Size: size}, hash: [16]byte(d[:16])})
+		case 4:
+			size = UnknownLength
 		}
-		files = append(files, file{key, size})
+		rows = append(rows, Example{Key: key, Size: size})
 	}
-	whole := NewSampler(limit)
-	feed(t, whole, files)
-	merged := NewSampler(2 * limit)
-	feed(t, merged, files[:150])
-	merged.Reduce(limit)
-	for _, part := range [][]file{files[150:151], files[151:300], files[300:]} {
-		s := NewSampler(limit)
-		feed(t, s, part)
-		if err := merged.Merge(s); err != nil {
+	return rows
+}
+
+// goldenRecord is what a Sampler of 40 names fed goldenListing holds, the
+// rules learned from it for the root, their estimate, and what Compute
+// answers of the same listing.
+type goldenRecord struct {
+	Uniform, Heavy, Rest []string
+	Rejected             string
+	Partial              bool
+	Files, Eligible      Measure
+	Unnamed              int64
+	Reasons              map[string]bool
+	Largest              []Example
+	Rules, Estimate      json.RawMessage
+	Compute              json.RawMessage
+}
+
+func goldenOf(t *testing.T) goldenRecord {
+	t.Helper()
+	listing := goldenListing()
+	s := NewSampler(40)
+	for _, x := range listing {
+		if err := s.Add(x.Key, x.Size); err != nil {
 			t.Fatal(err)
 		}
 	}
-
-	lowest := slices.SortedFunc(slices.Values(eligibleItems), func(a, b sampleItem) int { return cmpBy(sampleLess, a, b) })[:limit]
-	largest := slices.SortedFunc(slices.Values(eligibleItems), func(a, b sampleItem) int { return cmpBy(heavyLess, a, b) })[:limit/2]
-	plain := *whole
-	plain.uniform = append(sampleHeap{}, lowest...)
-	heap.Init(&plain.uniform)
-	plain.heavy = largest
-	want := learnAndEstimate(t, &plain)
-	for _, s := range []*Sampler{whole, merged} {
-		uniform := slices.SortedFunc(slices.Values(s.uniform), func(a, b sampleItem) int { return cmpBy(sampleLess, a, b) })
-		if s.relative != nil || s.uniformLimit != limit || s.heavyLimit != limit/2 ||
-			!slices.Equal(uniform, lowest) || !slices.Equal(s.heavy, largest) {
-			t.Fatalf("sample differs: %d uniform, %d heavy, relative %v", len(s.uniform), len(s.heavy), s.relative != nil)
-		}
-		if got := learnAndEstimate(t, s); got != want {
-			t.Fatalf("rules or estimate differ:\n%s\n%s", got, want)
-		}
-	}
-}
-
-// learnAndEstimate encodes the rules of the root learned from s and the
-// estimate they give.
-func learnAndEstimate(t *testing.T, s *Sampler) string {
-	t.Helper()
+	state := stateOf(s)
 	rules, err := Learn(t.Context(), s, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := rules.Summarize(t.Context(), s)
+	estimate, err := rules.Summarize(t.Context(), s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(rules)
+	computed, err := Compute(t.Context(), fromRows(listing))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(data) + "\n" + encode(t, summary)
+	r := goldenRecord{Uniform: state.Uniform, Heavy: state.Heavy, Rest: state.Rest, Rejected: state.Rejected, Partial: state.Partial,
+		Files: state.Files, Eligible: state.Eligible, Unnamed: state.Unnamed, Reasons: state.Reasons, Largest: state.Largest}
+	if r.Rules, err = json.Marshal(rules); err != nil {
+		t.Fatal(err)
+	}
+	r.Estimate, r.Compute = json.RawMessage(encode(t, estimate)), json.RawMessage(encode(t, computed))
+	return r
 }
 
 // Whole keys and names that a prefix makes eligible split the slots evenly
