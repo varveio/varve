@@ -440,3 +440,54 @@ func TestPathPatternsMovedTwicePastItsTime(t *testing.T) {
 		t.Fatalf("reads %v, error %v", reads, err)
 	}
 }
+
+// publishedDuringLookup is a record whose inventory in use moves to
+// another version, which has the root's patterns stored, while the
+// summary looks up the stored patterns of the first. Each version counts
+// more objects than a summary reads on request.
+type publishedDuringLookup struct {
+	recordedInventoryInUse
+	summary   []byte
+	published *bool
+}
+
+func (record publishedDuringLookup) version() (extid.Payload, string) {
+	if *record.published {
+		return extid.Payload{2}, "b"
+	}
+	return extid.Payload{1}, "a"
+}
+
+func (record publishedDuringLookup) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	id, manifest := record.version()
+	return storage.InventoryHandleRecord{InventoryID: &id, ManifestSHA256: manifest}, true, nil
+}
+
+func (record publishedDuringLookup) GetInventoryRecord(_ context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	manifest := map[byte]string{1: "a", 2: "b"}[id[0]]
+	files := storage.ScanFileLimit + 1
+	return storage.InventoryRecord{ID: id, Result: &storage.InventoryResult{FileCount: &files, ManifestSHA256: manifest}}, nil
+}
+
+func (record publishedDuringLookup) StoredPatterns(context.Context, extid.StorageID, string) (storage.StoredPatterns, error) {
+	*record.published = true
+	return storage.StoredPatterns{InventoryID: &extid.Payload{2}, ManifestSHA256: "b", Complete: true, Summary: record.summary}, nil
+}
+
+// A move to another version between reading the inventory in use and
+// looking up its stored patterns is decided again at the new version,
+// whose stored answer stands, rather than refused by the old count.
+func TestPathPatternsMovedBeforeTheStoredLookup(t *testing.T) {
+	test := newPatternsTest(t)
+	stored, err := pathsummary.EncodeStored(pathsummary.Summary{Version: "stored", Total: pathsummary.Measure{Count: storage.ScanFileLimit + 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := []string{}
+	repository := publishedDuringLookup{recordedInventoryInUse{test.store}, stored, new(false)}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
+	if err != nil || !answer.Stored || answer.Summary.Version != "stored" || len(reads) != 0 {
+		t.Fatalf("answer %+v, reads %v, error %v", answer.Summary, reads, err)
+	}
+}
