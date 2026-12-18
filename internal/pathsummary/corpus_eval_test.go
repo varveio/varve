@@ -86,6 +86,7 @@ func TestCorpusEvaluate(t *testing.T) {
 	}()
 
 	var mu sync.Mutex
+	evaluated := 0
 	work := make(chan string)
 	var group sync.WaitGroup
 	for range workers {
@@ -108,12 +109,22 @@ func TestCorpusEvaluate(t *testing.T) {
 				}
 				mu.Lock()
 				_, err = out.Write(append(line, '\n'))
+				evaluated++
 				mu.Unlock()
 				if err != nil {
 					t.Error(id, err)
 				}
 			}
 		})
+	}
+	listed := map[string]bool{}
+	for _, f := range m.Folders {
+		listed[f.ID] = true
+	}
+	for id := range only {
+		if !listed[id] {
+			t.Errorf("VARVE_LAYOUT_ONLY names %q, which the manifest does not list", id)
+		}
 	}
 	for _, f := range m.Folders {
 		if len(only) == 0 || only[f.ID] {
@@ -122,6 +133,9 @@ func TestCorpusEvaluate(t *testing.T) {
 	}
 	close(work)
 	group.Wait()
+	if evaluated == 0 {
+		t.Error("no folder was evaluated")
+	}
 }
 
 // readCorpusFolder reads a folder's cached listing: a gzip TSV of a size
@@ -240,7 +254,7 @@ func evaluateFolder(id string, rows []Example, limit int) ([]byte, error) {
 		a.Outside = append(a.Outside, x.Key)
 	}
 	// At most 2,000 files, evenly spaced, for the spread of each row.
-	step := max(1, len(rows)/2000)
+	step := max(1, (len(rows)+1999)/2000)
 	for _, row := range s.Top {
 		cr := corpusRow{Template: row.Template, Display: row.Display(), Count: row.Measure.Count, Size: row.Measure.Size, Group: row.Group, Examples: row.Examples}
 		cr.Folder = row.Rule != nil && row.Rule.Folder != nil
