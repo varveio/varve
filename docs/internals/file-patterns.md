@@ -172,6 +172,16 @@ Sampler per registered path and fold each into the paths above it.
 [Sampler and Merge](../../internal/pathsummary/sample.go) ·
 [TestSamplerMergeIsExact](../../internal/pathsummary/sampler_test.go)
 
+A partial Sampler keeps two groups within its limit: names eligible as
+whole keys, and names that only removing a folder prefix makes
+eligible, such as a key more than 32 folders deep. Each group lends the
+other the slots it leaves unused. `Learn` checks every sampled name
+relative to the scope; an estimate uses the second group only for a
+prefix that makes every name of it eligible (`Sampler.CanEstimate`).
+[balance and forPrefix](../../internal/pathsummary/sample.go) ·
+[TestSamplerLendsSlots](../../internal/pathsummary/sample_prefix_test.go) ·
+[TestSamplerWithoutRelativeNames](../../internal/pathsummary/sample_prefix_test.go)
+
 `Rules.Summarize` then answers from memory. A scope whose files all fit
 in its Sampler is counted, as the second pass would count it. A larger
 scope gets an estimate labeled `sample_estimate`: rows of file names
@@ -224,8 +234,11 @@ stored ones only when they hold more of the sampled files by more than
 `coverageMargin`: three standard errors of a share near a half,
 `3 * 0.5 / sqrt(n)` for `n` uniform names, and never less than
 `patternCoverageGain`, 0.02. That is 0.094 with 256 names and 0.023 with
-4,096. The count is still shown, unless the new rules also hold more
-than the count matched by the same margin: the estimate is then shown.
+4,096. The count is still shown, unless the rows the estimate shows
+hold more than the count's rows matched by the same margin: the
+estimate is then shown. Where the path's sample cannot measure rules
+(`Sampler.CanEstimate`), the count stands, and new rules replace the
+stored ones only where those matched no file.
 [settle and coverageMargin](../../internal/storage/figures_patterns.go) ·
 [TestStoredRulesAtSmallSamples](../../internal/storage/figures_patterns_test.go)
 

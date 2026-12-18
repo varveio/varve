@@ -316,8 +316,10 @@ func readStoppedWarning(r *apiv1.PathPatterns) string {
 	return stopped + " objects by name"
 }
 
-// summaryReadFlags keeps both folder commands on the same live source,
-// even if an inventory is selected later. Never repeat a refresh.
+// summaryReadFlags are the flags that put a suggested command on the
+// same live read as this one: --live, or --anonymous with any
+// --s3-region, and any --max-duration. An inventory read has none, and
+// none repeats --refresh.
 func summaryReadFlags(command *cobra.Command, live bool) []string {
 	if !live {
 		return nil
