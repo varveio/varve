@@ -251,9 +251,10 @@ func (c *idCount) number() bool {
 	return c.n > 0 && c.numbers == c.n
 }
 
-// counter reports whether a number place is a field.
+// counter reports whether the values are a number that is a field: one
+// of them is wider than a digit, or numberDistinct of them appear.
 func (c *idCount) counter() bool {
-	return c.wide || c.n >= numberDistinct
+	return c.number() && (c.wide || c.n >= numberDistinct)
 }
 
 // project reads t, the id reading of a name or its scan, against shape,
@@ -477,7 +478,7 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 			if kind == idKind {
 				c := &places[j][i]
 				switch {
-				case c.number() && c.counter():
+				case c.counter():
 					kind = 'n'
 				case c.number() || !c.shaped():
 					shape.WriteString(v)
