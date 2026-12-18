@@ -78,10 +78,10 @@ A request that the stored totals do not answer whole reads the
 listing under the path, one by one or summed by key prefix. That read
 takes at most 100,000,000 files of the inventory, and at most 5,000,000
 on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)).
-The rows are counted by the path's stored count, or by a count the
+The files are counted by the path's stored count, or by a count the
 record holds of a folder holding it where that is within the limit.
 Else they are counted from where the keys under the path lie in the
-inventory, which reads none of them. A read whose rows neither counts
+inventory, which reads none of them. A read whose files neither counts
 is made, within the time a request reads for. The limit is of what the
 request reads: a small path of a large Bucket is read. Above that limit,
 where `file_count` is the path's own count and `file_count_exact` is true:
@@ -89,7 +89,7 @@ where `file_count` is the path's own count and `file_count_exact` is true:
 | Request | Answer |
 |---|---|
 | Parts the stored totals do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored totals; `unavailable_parts` names those left out. |
-| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored totals leave child folders out, of the root or a registered path whose stored totals are complete, or of a path the next row answers whole | `USAGE_READ_LIMIT` with reason `not_in_stored_totals`. |
+| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored totals leave child folders out, of the root or a registered path whose stored totals are complete, or of a path the next row answers whole | `USAGE_READ_LIMIT` with reason `detail_not_stored`. |
 | Any other request of a path that is not registered, which the complete stored totals of the nearest registered path above it name as one of its child folders | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them. `direct` has a null file count, sizes and cost, and the answer has no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
 | Any other request of a path that is not registered: it has no stored totals | `USAGE_READ_LIMIT` with reason `not_registered`. An inventory analysis stores its totals: it registers every folder this large (`analyzeInventory`, `register_min_objects`). Only an analysis with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
 | Any request of the root or a registered path whose stored totals are not complete | `USAGE_READ_LIMIT` with reason `not_analyzed`. An inventory analysis answers it, or what of it the stored totals hold. |
@@ -130,7 +130,7 @@ An answer read from the listing lists every folder or key prefix in
 256 in the order `sort` gives, and `children_left_out` counts the rest,
 with every file under them. With `all_children=true`, where it would
 leave some out, the listing is read instead, as where the stored totals
-do not answer. Only above the limits of that read, of rows and of
+do not answer. Only above the limits of that read, of files and of
 folders, is the answer from stored totals given with
 `children_left_out`. A child's own `children`, at a `depth` above 1,
 lists every one.

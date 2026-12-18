@@ -208,8 +208,8 @@ export function measureText(value: PathFigures | undefined, measure: Measure, ba
  * withoutFigures counts a value's paths that add no figure of their own: never refreshed, or with
  * no stored totals yet, whose files are left out or counted under the path above them.
  */
-export function withoutFigures(value: Pick<PathFigures, "unobserved_count" | "without_totals_count" | "totals_above_count">) {
-  return value.unobserved_count + value.without_totals_count + value.totals_above_count;
+export function withoutFigures(value: Pick<PathFigures, "unobserved_count" | "without_stored_totals_count" | "totals_in_ancestor_count">) {
+  return value.unobserved_count + value.without_stored_totals_count + value.totals_in_ancestor_count;
 }
 
 /** measureTitle is a cell's hover: its paths, and for an attribute how many carry a number. */

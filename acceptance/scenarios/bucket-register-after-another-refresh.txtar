@@ -36,4 +36,4 @@ varve find lake: --group-by owner
 ! stderr 'no figures'
 
 -- totals.jq --
-[.groups.owner.values[] | [.value, .file_count, .size_bytes, .without_totals_count + .totals_above_count + .unobserved_count]] | sort_by(.[0] // "")
+[.groups.owner.values[] | [.value, .file_count, .size_bytes, .without_stored_totals_count + .totals_in_ancestor_count + .unobserved_count]] | sort_by(.[0] // "")

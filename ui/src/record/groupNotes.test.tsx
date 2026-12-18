@@ -17,7 +17,7 @@ function figures(counters: Partial<PathGroupValue> = {}): PathGroupValue {
   return {
     value: "dana", path_count: 4, file_count: 10, size_bytes: 1000, allocated_bytes: null, unsized_files: 0, unmeasured_entries: 0,
     size_unknown_count: 0, allocation_unknown_count: 0, estimated_storage_cost: null, cost_unknown_count: 0, last_modified_at: null,
-    unobserved_count: 0, without_totals_count: 0, totals_above_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
+    unobserved_count: 0, without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null,
     ...counters,
   } as PathGroupValue;
 }
@@ -36,12 +36,12 @@ function renderNotes(shown: GroupAnswer, group: Grouping = { rows: "owner", meas
 }
 
 it("says, as find does, which paths add no figure of their own", () => {
-  expect(figureNotes(figures({ unobserved_count: 1, without_totals_count: 1, totals_above_count: 1 }), "Size", false).map((note) => note.text)).toEqual([
+  expect(figureNotes(figures({ unobserved_count: 1, without_stored_totals_count: 1, totals_in_ancestor_count: 1 }), "Size", false).map((note) => note.text)).toEqual([
     "1 path was never refreshed and is not in Size.",
     "1 path has no stored totals yet and is not in Size; an inventory analysis stores them (varve inventory analyze --help).",
     "1 path has no stored totals of its own yet; its files are in Size under the registered path above it; an inventory analysis stores them (varve inventory analyze --help).",
   ]);
-  expect(figureNotes(figures({ unobserved_count: 3, without_totals_count: 2, totals_above_count: 2 }), "Files", true).map((note) => note.text)).toEqual([
+  expect(figureNotes(figures({ unobserved_count: 3, without_stored_totals_count: 2, totals_in_ancestor_count: 2 }), "Files", true).map((note) => note.text)).toEqual([
     "3 paths were registered after the inventory in use, which lists nothing there, and are not in Files.",
     "2 paths have no stored totals yet and are not in Files; an inventory analysis stores them (varve inventory analyze --help).",
     "2 paths have no stored totals of their own yet; their files are in Files under the registered paths above them; an inventory analysis stores them (varve inventory analyze --help).",
@@ -58,7 +58,7 @@ it("says the paths never refreshed were registered after the inventory where eve
 });
 
 it("notes the paths that add no figure of their own with no command, and reads nothing", () => {
-  const fetcher = renderNotes(answer(figures({ unobserved_count: 1, without_totals_count: 2, totals_above_count: 1 })));
+  const fetcher = renderNotes(answer(figures({ unobserved_count: 1, without_stored_totals_count: 2, totals_in_ancestor_count: 1 })));
   const notes = screen.getByRole("note", { name: "What these figures leave out" });
   expect(within(notes).getByText("1 path was registered after the inventory in use, which lists nothing there, and is not in Size.")).toBeTruthy();
   expect(within(notes).getByText("2 paths have no stored totals yet and are not in Size; an inventory analysis stores them (varve inventory analyze --help).")).toBeTruthy();

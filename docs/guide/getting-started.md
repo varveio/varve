@@ -143,7 +143,7 @@ Tags:           owner=dana
 ## 7. See owned and unowned space
 
 Grouped totals come from the totals an inventory analysis stores for the
-registered paths. Count the inventory in use, which reads it once and
+registered paths. Analyze the inventory in use, which reads it once and
 writes nothing to the bucket.
 
 <!-- example: continue -->

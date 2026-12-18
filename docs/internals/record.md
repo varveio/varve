@@ -46,7 +46,7 @@ counted for. The
 write refuses, writing nothing, when the inventory in use, its manifest on
 the inventory or the handle, or the generation differ from what the read
 began with, or when the figures are not of every path of the storage.
-[Writer](../../internal/sqlite/analysis.go) · [Builder](../../internal/usage/analysis.go)
+[Writer](../../internal/sqlite/figures.go) · [Builder](../../internal/usage/figures.go)
 
 Triggers on `paths` increment `registration_generation` on every insert and
 delete. A writer that registers or unregisters a Bucket's path while its

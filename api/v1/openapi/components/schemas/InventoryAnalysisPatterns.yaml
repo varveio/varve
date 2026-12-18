@@ -4,18 +4,18 @@ description: |
   registered folder; a registration of an object's key has none.
 
   The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-required: [whole_sample_path_count, exact_path_count, estimated_path_count, no_known_patterns_path_count, sample_limit, pattern_counts]
+required: [whole_sample_path_count, full_read_path_count, estimated_path_count, no_known_patterns_path_count, sample_limit, pattern_counts]
 properties:
   whole_sample_path_count:
     type: integer
     format: int64
     minimum: 0
     description: The paths whose patterns were counted from a sample that held every file under the path.
-  exact_path_count:
+  full_read_path_count:
     type: integer
     format: int64
     minimum: 0
-    description: The paths whose patterns were counted exactly, every file under the path read against them.
+    description: The paths whose patterns were counted in a full read, every file under the path read against them. A count from a whole sample is as exact.
   estimated_path_count:
     type: integer
     format: int64
@@ -46,7 +46,7 @@ properties:
     description: The `pattern_counts` the analysis ran with.
 example:
   whole_sample_path_count: 4690
-  exact_path_count: 0
+  full_read_path_count: 0
   estimated_path_count: 167
   no_known_patterns_path_count: 0
   sample_limit: 823

@@ -134,7 +134,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		return text
 	case apierr.CodeUsageReadLimit:
 		switch details.text("reason") {
-		case "not_registered", "not_analyzed", "not_in_stored_totals":
+		case "not_registered", "not_analyzed", "detail_not_stored":
 			return s.describeUsageReadLimit(ctx, details)
 		}
 		// A reason the command does not know is told in the server's words.
@@ -146,7 +146,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		reason := details.text("reason")
 		if s.command.CommandPath() == programName+" inventory analyze" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
 			storage := s.storageLabel(ctx, details.text("storage_id"))
-			message.steps = []step{{"to count again", commandLine(programName+" inventory analyze", storage)}}
+			message.steps = []step{{"to analyze again", commandLine(programName+" inventory analyze", storage)}}
 		}
 		return message
 	case apierr.CodeCanceled:
@@ -196,7 +196,7 @@ func (s *session) describeUsageReadLimit(ctx context.Context, details failureDet
 		}
 		return text
 	}
-	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"}
+	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file"}
 	switch {
 	case !s.duAsksForFiles():
 		// A plain du was refused: its stored totals list fewer

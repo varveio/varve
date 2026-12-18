@@ -18,8 +18,8 @@ import (
 func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "not_in_stored_totals", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
-	sentence := "error: archive:big/ holds more than 100,000,000 files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file\n"
+	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "detail_not_stored", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
+	sentence := "error: archive:big/ holds more than 100,000,000 files, and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file\n"
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":          {ok(bucket)},

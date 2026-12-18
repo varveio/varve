@@ -802,17 +802,17 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 // noteGroupUnobserved writes the notes of the paths of a key's printed
 // values that add no figure of their own, counted in PATHS: those never
 // refreshed (unobserved_count), not in FILES or SIZE; those of a Bucket
-// with no stored totals whose files no path adds (without_totals_count); and
+// with no stored totals whose files no path adds (without_stored_totals_count); and
 // those whose files the registered path above them adds
-// (totals_above_count). The last two say an inventory analysis stores
+// (totals_in_ancestor_count). The last two say an inventory analysis stores
 // figures (figuresSource). The notes give no step: the answer alone does
 // not say which command would give such a path figures.
 func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
 	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
-		uncounted += value.WithoutTotalsCount
-		above += value.TotalsAboveCount
+		uncounted += value.WithoutStoredTotalsCount
+		above += value.TotalsInAncestorCount
 	}
 	if s.app.format == formatTSV || s.app.format == formatJSON {
 		return

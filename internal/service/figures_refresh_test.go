@@ -202,7 +202,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 			values[fmt.Sprint(row["value"])] = row
 		}
 		keep, untagged := values["keep"], values["<nil>"]
-		if keep["path_count"] != float64(1) || keep["file_count"] != nil || keep["totals_above_count"] != test.above || keep["without_totals_count"] != test.unscoped || keep["unobserved_count"] != float64(0) {
+		if keep["path_count"] != float64(1) || keep["file_count"] != nil || keep["totals_in_ancestor_count"] != test.above || keep["without_stored_totals_count"] != test.unscoped || keep["unobserved_count"] != float64(0) {
 			t.Errorf("scope %q: keep = %v, want b/ with no figures, counted above %v, uncounted %v", test.scope, keep, test.above, test.unscoped)
 		}
 		if test.files != nil && untagged["file_count"] != test.files {

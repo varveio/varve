@@ -1,6 +1,6 @@
 type: object
 description: >-
-  One pattern of a summary: a pattern, and the
+  One row of a summary: a path pattern, and the
   files whose names have its form.
 required: [pattern, group, matched, fields, examples]
 properties:

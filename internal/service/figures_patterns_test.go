@@ -160,7 +160,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	}
 
 	first := lake.build(t, "")
-	if got := at(first, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["estimated_path_count"] != float64(3) || got["exact_path_count"] != float64(0) || first["read_count"] != float64(1) {
+	if got := at(first, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["estimated_path_count"] != float64(3) || got["full_read_path_count"] != float64(0) || first["read_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if stored := lake.patterns(t, "runs/r-0001/"); !reflect.DeepEqual(stored, read["runs/r-0001/"]) {
@@ -173,7 +173,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	}
 
 	second := lake.build(t, `{"pattern_counts": "known"}`)
-	if got := at(second, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["exact_path_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
+	if got := at(second, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["full_read_path_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	counted := lake.patterns(t, "logs/")
@@ -208,7 +208,7 @@ func TestSecondReadCountsPatterns(t *testing.T) {
 	runs := lake.patterns(t, "runs/")
 
 	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
-	if got := at(answer, "patterns").(map[string]any); got["exact_path_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
+	if got := at(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if counted := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(counted), withoutSample(read)) {
@@ -331,7 +331,7 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 	}
 
 	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
-	if got := at(answer, "patterns").(map[string]any); got["exact_path_count"] != float64(3) || got["estimated_path_count"] != float64(0) {
+	if got := at(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(3) || got["estimated_path_count"] != float64(0) {
 		t.Fatalf("patterns = %v", got)
 	}
 	for _, path := range []string{"", "runs/", "logs/"} {

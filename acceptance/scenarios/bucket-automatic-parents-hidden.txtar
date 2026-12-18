@@ -27,5 +27,5 @@ varve find lake: --group-by owner
 stdout '^owner +nina +1 +0 +0 B '
 varve find lake: --group-by owner -o json
 cp stdout groups.json
-exec jq -e '[.groups.owner.values[]] | all(.path_count >= ([.unobserved_count, .without_totals_count, .totals_above_count, .truncated_count, .size_unknown_count, .cost_unknown_count, .allocation_unknown_count] | max))' groups.json
+exec jq -e '[.groups.owner.values[]] | all(.path_count >= ([.unobserved_count, .without_stored_totals_count, .totals_in_ancestor_count, .truncated_count, .size_unknown_count, .cost_unknown_count, .allocation_unknown_count] | max))' groups.json
 exec jq -e '.omitted_automatic_count == 2 and ([.groups.owner.values[].unobserved_count] | add) == 0' groups.json

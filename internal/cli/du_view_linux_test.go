@@ -685,7 +685,7 @@ func TestDuLiveBucketClasses(t *testing.T) {
 // usage report answered for, and why.
 func TestDuNamesTheFolderItRead(t *testing.T) {
 	for _, refusal := range []struct{ details, note string }{
-		{`{"reason":"not_in_stored_totals","limit_files":1000000}`, "note: the largest items under archive:ia/ need each file, and it holds more than 1,000,000; these are its folders"},
+		{`{"reason":"detail_not_stored","limit_files":1000000}`, "note: the largest items under archive:ia/ need each file, and it holds more than 1,000,000; these are its folders"},
 		{`{"reason":"many_folders","limit_files":100000000,"limit_folders":1000000}`, "note: the largest items under archive:ia/ need more folders than a read holds, 1,000,000; these are its folders"},
 	} {
 		duNamesTheFolderItRead(t, refusal.details, refusal.note)

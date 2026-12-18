@@ -199,14 +199,14 @@ func duQuery(now time.Time, tags []string, text string) (string, error) {
 
 // duRead asks getUsage for at with params; where the largest view needs
 // each file of a path that holds more than a read counts one by one
-// (USAGE_READ_LIMIT, not_in_stored_totals), or more folders than a read holds
+// (USAGE_READ_LIMIT, detail_not_stored), or more folders than a read holds
 // (many_folders), or the server answers no largest view, as a read-only
 // server does (INVALID_REQUEST on view), it asks for the folders instead,
 // depth 1 with no view, which params then says, and gives the note that
 // says why, for after the rows.
 func (s *session) duRead(ctx context.Context, at resolved, params *apiv1.GetUsageParams) (*apiv1.GetUsageResponse, string, error) {
 	response, err := s.duUsage(ctx, at, *params)
-	limit, files := usageLimit(err, "not_in_stored_totals")
+	limit, files := usageLimit(err, "detail_not_stored")
 	folders, many := usageLimit(err, "many_folders")
 	unanswered := viewRefused(err)
 	if !files && !many && !unanswered || params.View == nil {

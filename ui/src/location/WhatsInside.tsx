@@ -256,11 +256,11 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).shown;
   const register = varveCommand(["register", target]).shown;
   // An analysis stores the patterns of a folder this large, registering it where it is not: not on a
-  // read-only server. A count of a truncated inventory registers no folder by its objects, so a
+  // read-only server. An analysis of a truncated inventory registers no folder by its objects, so a
   // folder that is not registered may need registering first.
   const canWrite = useCanWrite();
   const ready = canWrite && (large.reason === "not_registered" || large.reason === "not_analyzed")
-    ? <> Running <code className="font-mono">{count}</code> keeps its patterns ready.{large.reason === "not_registered" && <> If they are still not stored, register it with <code className="font-mono">{register}</code> and count again.</>}</>
+    ? <> Running <code className="font-mono">{count}</code> keeps its patterns ready.{large.reason === "not_registered" && <> If they are still not stored, register it with <code className="font-mono">{register}</code> and analyze again.</>}</>
     : null;
   // An answer of another inventory than the page's is not this page's: it waits for its own.
   if (tried && (anyway.isFetching || anyway.data)) return <InsideSkeleton note="Reading the inventory, for up to 30 seconds…" />;
@@ -417,7 +417,7 @@ function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource
         </tr>)}
       </tbody>
     </table>}
-    {/* A read-only server counts nothing: it offers no count. */}
+    {/* A read-only server analyzes nothing: it offers no analysis. */}
     <p className="inside-note">No file was counted and no share of the bytes is estimated, so whether these patterns sum this folder up is not decided.{canWrite && <> To count them exactly: <code className="font-mono">{count.shown}</code></>}</p>
   </>;
 }

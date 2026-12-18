@@ -401,18 +401,18 @@ type PathGroupValue struct {
 // add, which has no space on disk. Of the paths with no figure to add,
 // UnobservedCount counts those never refreshed: on the partition rule,
 // registered after the inventory's listing ended, of which it lists
-// nothing; WithoutTotalsCount those with no stored totals whose files no
-// path of the answer adds, and TotalsAboveCount those with no stored
+// nothing; WithoutStoredTotalsCount those with no stored totals whose files no
+// path of the answer adds, and TotalsInAncestorCount those with no stored
 // totals of their own whose files the nearest registered path above them
 // adds (GroupOwn.Holder).
 type PathCounts struct {
-	CostUnknownCount       int64
-	SizeUnknownCount       int64
-	AllocationUnknownCount int64
-	UnobservedCount        int64
-	WithoutTotalsCount     int64
-	TotalsAboveCount       int64
-	TruncatedCount         int64
+	CostUnknownCount         int64
+	SizeUnknownCount         int64
+	AllocationUnknownCount   int64
+	UnobservedCount          int64
+	WithoutStoredTotalsCount int64
+	TotalsInAncestorCount    int64
+	TruncatedCount           int64
 }
 
 // GroupPaths groups members by their value of the key at keyIndex
@@ -719,9 +719,9 @@ func (total *PathGroupValue) add(member GroupMember, figure *subtreeFigure, abov
 	case ownUncounted:
 		total.addUnknown()
 		if above {
-			total.TotalsAboveCount++
+			total.TotalsInAncestorCount++
 		} else {
-			total.WithoutTotalsCount++
+			total.WithoutStoredTotalsCount++
 		}
 		return nil
 	case ownMeasuredAfter, ownOutsideScope:

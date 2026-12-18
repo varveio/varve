@@ -366,8 +366,8 @@ Sentence: the message
 
 Steps:
 
-- For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory analyze STORAGE`, STORAGE the storage slug
-- On a read-only server, which counts nothing, no step
+- For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to analyze again: varve inventory analyze STORAGE`, STORAGE the storage slug
+- On a read-only server, which analyzes nothing, no step
 
 ## [STORAGE_NOT_LISTABLE](../../api/v1/cli/errors/STORAGE_NOT_LISTABLE.yaml)
 
@@ -424,7 +424,7 @@ Sentence: Say that the target holds more files than a request reads, and why its
 Steps:
 
 - For `not_analyzed`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug
-- For `not_in_stored_totals`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to store them again: varve inventory analyze STORAGE` instead
+- For `detail_not_stored`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to store them again: varve inventory analyze STORAGE` instead
 - For `not_registered`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it still has none: varve register TARGET`, for the folder an analysis leaves unregistered
 - For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
 - On a read-only server, which analyzes nothing, no step that runs varve inventory analyze

@@ -5,9 +5,10 @@ post:
   tags: [inventories]
   summary: Analyze the inventory in use and store its totals
   description: |
-    Varve reads every object of a Bucket's inventory in use once and
+    Varve reads every object of a Bucket's inventory in use once, or
+    twice with `pattern_counts` `fresh`, and
     stores, for the root and each registered path, its own totals, its
-    own totals by storage class, and stored totals of everything at or
+    own totals by storage class, and the totals of everything at or
     under it. A path's own objects are those it is the nearest
     registered path of. Nothing is stored until the whole listing is
     read, and nothing is stored when the inventory in use or the

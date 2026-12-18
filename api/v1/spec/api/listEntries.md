@@ -65,7 +65,7 @@ Each key prefix of the page, `prefix` or `object_and_prefix`, gets its `subtree`
 The first two ways read the record once for the page.
 The page and its prefixes' totals are of one inventory version: the one the request found in use, also when another is put in use meanwhile. Where that version was removed since, the inventory having moved to a later one, a first page may be read again at the version in use, and a continuation is refused.
 
-A key prefix summed from the inventory has its `estimated_storage_cost`, and so has one given by its level's stored totals where they split it by storage class at the class minimums of the page's `pricing`, a registered path given its observation's totals included; one given by its observation that neither gives an estimate, or not sized, has none.
+A key prefix summed from the inventory has its `estimated_storage_cost`, and so has one given by its level's stored totals where they split it by storage class at the class minimums of the page's `pricing`, a registered path given its observation's totals included; one given by its observation that neither gives an estimate, or not summed, has none.
 
 Ordered by any other field, or by `name` descending, the page needs every entry's figures, which sums every object of the level, as a usage report of the level reads them (`getUsage`).
 When the level holds more than 100,000,000 files, 5,000,000 on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)), as where its keys lie in the inventory shows without reading them, refuse the request with `SORT_READ_LIMIT`, status 422, with `details` `{"field":"sort","limit_files":100000000,"reason":"files"}`, `limit_files` that server's limit.

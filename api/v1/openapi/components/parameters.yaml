@@ -68,7 +68,7 @@ UsageAllChildrenParam:
     inside the path. An answer from stored totals lists 256 at most
     (`children_left_out`); where it would leave some out, the listing
     is read instead, as where the stored totals do not answer, within
-    the rows a request reads (*Stored totals* in spec/api/getUsage.md).
+    the files a request reads (*Stored totals* in spec/api/getUsage.md).
     Above them, the answer from stored totals is given, with
     `children_left_out`. An answer read from the listing lists every one
     whatever this says.

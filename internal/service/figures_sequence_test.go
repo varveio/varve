@@ -440,7 +440,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 
 // wantCleared checks that a refresh left the figures of kept no longer
 // complete, and that a query of its paths then adds no figure and counts
-// them in without_totals_count, whose note's step is an inventory analysis.
+// them in without_stored_totals_count, whose note's step is an inventory analysis.
 func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]string) {
 	t.Helper()
 	if got["complete"] != "false" {
@@ -449,7 +449,7 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 	}
 	answer := kept.queryAnswer(t, `{"include": ["summary"], "filter": {"storage_ids": ["`+kept.id.String()+`"]}}`)
 	summary := at(answer, "summary").(map[string]any)
-	if uncounted, _ := summary["without_totals_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["totals_above_count"] != float64(0) {
+	if uncounted, _ := summary["without_stored_totals_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["totals_in_ancestor_count"] != float64(0) {
 		t.Errorf("%s: a query of the cleared figures = %v, want the paths uncounted and no figure", step, summary)
 	}
 }
@@ -460,7 +460,7 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 // paths with no own totals, their files count under the path above them,
 // which can have another value: then the summary's figures of the
 // unfiltered query are compared, and each such path must count in
-// without_totals_count or totals_above_count of each answer.
+// without_stored_totals_count or totals_in_ancestor_count of each answer.
 func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally map[string]int) {
 	t.Helper()
 	rows, uncounted := kept.storedRows(t), 0
@@ -493,8 +493,8 @@ func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally 
 		}
 		tally["public answers compared with paths counted above"]++
 		summary := at(got, "summary").(map[string]any)
-		if summary["without_totals_count"].(float64)+summary["totals_above_count"].(float64) != float64(uncounted) {
-			t.Errorf("%s: queryPaths with filter %q counts %v uncounted and %v counted above; %d paths have no own totals", step, filter, summary["without_totals_count"], summary["totals_above_count"], uncounted)
+		if summary["without_stored_totals_count"].(float64)+summary["totals_in_ancestor_count"].(float64) != float64(uncounted) {
+			t.Errorf("%s: queryPaths with filter %q counts %v uncounted and %v counted above; %d paths have no own totals", step, filter, summary["without_stored_totals_count"], summary["totals_in_ancestor_count"], uncounted)
 		}
 		if filter != "" {
 			continue

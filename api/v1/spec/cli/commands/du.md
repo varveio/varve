@@ -104,7 +104,7 @@ In every case of a missing path in an incomplete inventory, with `unread_entries
 On a terminal, with `table` or `wide` and none of `--depth`, `--by` and `--sort` given, `du` draws the adaptive view for a folder or prefix.
 For a request that may draw the view, `du` sends `view=largest` with `depth=0` and draws from that answer.
 `getUsage` returns the largest items. Varve draws the adaptive view from that list and uses the fixed table when the list is empty.
-Where `getUsage` refuses that request with `USAGE_READ_LIMIT` and the reason `not_in_stored_totals`, `du` asks again with `depth=1` and no view, prints the fixed table of that answer, and then the note `note: the largest items under TARGET need each file, and it holds more than N; these are its folders`, TARGET the path the answer names and N `details.limit_files`.
+Where `getUsage` refuses that request with `USAGE_READ_LIMIT` and the reason `detail_not_stored`, `du` asks again with `depth=1` and no view, prints the fixed table of that answer, and then the note `note: the largest items under TARGET need each file, and it holds more than N; these are its folders`, TARGET the path the answer names and N `details.limit_files`.
 With the reason `many_folders` it does the same, and the note is `note: the largest items under TARGET need more folders than a read holds, N; these are its folders`, N `details.limit_folders`.
 Where the server answers no largest view, as a read-only server does (`INVALID_REQUEST` with `details.field` `view`), it does the same, and the note is `note: this server does not give the largest items under TARGET; these are its folders`.
 Where the request at depth 1 is refused, `du` prints that refusal.
@@ -211,7 +211,7 @@ Where it still leaves N out, print the rows it lists, then exit 1 with `error: T
 
 ## Report a path counted whole
 
-When the answer has [`totals_only`](../../../openapi/components/schemas/PathUsage.yaml), print with `table` and `wide` the note `note: slug:path is counted whole, from the stored totals of the registered path above it: its folders and the files directly in it are not listed`, with the step `to list them: varve inventory analyze slug` where `coverage` is `full`, as a count registers every folder that large, and `to list them: varve register slug:path` where it is not, as a count of a truncated inventory registers no folder by its objects; no step on a read-only server.
+When the answer has [`totals_only`](../../../openapi/components/schemas/PathUsage.yaml), print with `table` and `wide` the note `note: slug:path is counted whole, from the stored totals of the registered path above it: its folders and the files directly in it are not listed`, with the step `to list them: varve inventory analyze slug` where `coverage` is `full`, as an analysis registers every folder that large, and `to list them: varve register slug:path` where it is not, as an analysis of a truncated inventory registers no folder by its objects; no step on a read-only server.
 `tsv` and JSON print no such note.
 
 ## Report unpriced Bucket objects

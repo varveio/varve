@@ -350,10 +350,10 @@ function NotSummed({ bound, inert, inventoryID, kind, path, storageID }: { bound
   // A refusal that gives its reason, such as a prefix too large to sum here, says so; any other failure is a failure.
   if (usage.isError) {
     const tooLarge = usage.error instanceof APIFailure && usage.error.status === 422 && typeof usage.error.body.details.reason === "string";
-    return <span className="secondary" title={usage.error.message}>{tooLarge ? "too large to size here" : "could not size"}</span>;
+    return <span className="secondary" title={usage.error.message}>{tooLarge ? "too large to sum here" : "could not sum"}</span>;
   }
   if (inventoryID !== null && usage.data.inventory_id !== inventoryID) {
-    return <span className="secondary" title="The inventory in use changed since this list was read. Reload the list to size it.">inventory changed</span>;
+    return <span className="secondary" title="The inventory in use changed since this list was read. Reload the list to sum it.">inventory changed</span>;
   }
 
   const subtree = usage.data.subtree;

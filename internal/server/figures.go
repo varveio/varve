@@ -90,7 +90,7 @@ func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.Analy
 		Automatic:          automatic,
 		Patterns: apiv1.InventoryAnalysisPatterns{
 			WholeSamplePathCount:     int64(build.Patterns.Sampled),
-			ExactPathCount:           int64(build.Patterns.Counted),
+			FullReadPathCount:        int64(build.Patterns.Counted),
 			EstimatedPathCount:       int64(build.Patterns.Estimated),
 			NoKnownPatternsPathCount: int64(build.Patterns.Uncounted),
 			SampleLimit:              int64(build.Patterns.Limit),

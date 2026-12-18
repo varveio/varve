@@ -103,7 +103,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	}
 	status, answer := serve(http.MethodGet, filtered, "")
 	wantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
-		map[string]any{"reason": "not_in_stored_totals", "limit_files": float64(30), "file_count": float64(40)})
+		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
 	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
 	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})

@@ -291,11 +291,11 @@ func TestFindGroupNotesGiveNoStep(t *testing.T) {
 	for _, test := range []struct {
 		name, basis, counts, want string
 	}{
-		{"never refreshed", "subtree", `"unobserved_count": 2, "without_totals_count": 0, "totals_above_count": 0`,
+		{"never refreshed", "subtree", `"unobserved_count": 2, "without_stored_totals_count": 0, "totals_in_ancestor_count": 0`,
 			"note: owner: 2 paths were never refreshed and are not in FILES or SIZE\n"},
-		{"registered after the inventory", "partition", `"unobserved_count": 1, "without_totals_count": 0, "totals_above_count": 0`,
+		{"registered after the inventory", "partition", `"unobserved_count": 1, "without_stored_totals_count": 0, "totals_in_ancestor_count": 0`,
 			"note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n"},
-		{"no figures", "partition", `"unobserved_count": 0, "without_totals_count": 2, "totals_above_count": 1`,
+		{"no figures", "partition", `"unobserved_count": 0, "without_stored_totals_count": 2, "totals_in_ancestor_count": 1`,
 			"note: owner: 2 paths have no stored totals yet and are not in FILES or SIZE; an inventory analysis stores them (varve inventory analyze --help)\n" +
 				"note: owner: 1 path has no stored totals of its own yet; its files are in FILES and SIZE under the registered path above it; an inventory analysis stores them (varve inventory analyze --help)\n"},
 	} {

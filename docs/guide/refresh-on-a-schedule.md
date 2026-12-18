@@ -21,7 +21,7 @@ varve register ./lab/runs/42
 
 ## 1. Try the refresh by hand
 
-This job allows an hour for a live read. It replaces the stored totals
+This job allows an hour for a live read. It replaces the recorded observation
 only after a complete read.
 
 <!-- example: continue -->

@@ -2288,7 +2288,7 @@ commands:
       - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
       - 'then `Extension lists cut short: N paths` when `capped_path_count` is above 0, `1 path` for one'
-      - 'then `Patterns: S paths from a whole sample, C counted exactly, E estimated from samples of up to L names`, S `whole_sample_path_count`, `path` for one, C `exact_path_count` and E `estimated_path_count`, each number with thousands separators; then `; U had no known patterns yet, which the next analysis with --pattern-counts known counts` when `no_known_patterns_path_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2'
+      - 'then `Patterns: S paths from a whole sample, C from a full read, E estimated from samples of up to L names plus the largest files`, S `whole_sample_path_count`, `path` for one, C `full_read_path_count` and E `estimated_path_count`, each number with thousands separators; then `; U had no known patterns yet, which the next analysis with --pattern-counts known counts` when `no_known_patterns_path_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2'
       - 'then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`'
     examples:
       - varve inventory analyze archive
@@ -3296,8 +3296,8 @@ errors:
   - code: INVENTORY_CONFLICT
     sentence: the message
     steps:
-      - 'For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory analyze STORAGE`, STORAGE the storage slug'
-      - 'On a read-only server, which counts nothing, no step'
+      - 'For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to analyze again: varve inventory analyze STORAGE`, STORAGE the storage slug'
+      - 'On a read-only server, which analyzes nothing, no step'
   - code: STORAGE_NOT_LISTABLE
     sentence: the message
     message: 'Say what the lister cannot read and name the storage or unknown provider. [Rules](spec/cli/errors-storage.md#the-unlistable-storage-message).'
@@ -3323,7 +3323,7 @@ errors:
     sentence: 'Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-read-limit-sentence).'
     steps:
       - 'For `not_analyzed`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug'
-      - 'For `not_in_stored_totals`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to store them again: varve inventory analyze STORAGE` instead'
+      - 'For `detail_not_stored`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to store them again: varve inventory analyze STORAGE` instead'
       - 'For `not_registered`: `to store its totals: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it still has none: varve register TARGET`, for the folder an analysis leaves unregistered'
       - 'For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
       - 'On a read-only server, which analyzes nothing, no step that runs varve inventory analyze'

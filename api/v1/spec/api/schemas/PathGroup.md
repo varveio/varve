@@ -22,13 +22,13 @@ Counts, sizes and modification times describe the files the inventory lists.
 The observation time is the end of its listing.
 Count a path as truncated when the inventory could not read everything it holds.
 A Bucket may not be analyzed for the inventory in use and the paths registered now, or its stored totals may have been counted at a class minimum other than the one the Bucket's price line has now.
-Then no path of the storage adds: each adds nothing and is counted in `without_totals_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+Then no path of the storage adds: each adds nothing and is counted in `without_stored_totals_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
 Registering and unregistering a path, and a refresh of the keys under a folder, keep the Bucket analyzed, but in the cases [`analyzeInventory`](../analyzeInventory.md#when-stored-totals-are-cleared) names.
 A path whose registration could not store its totals has none, and adds nothing.
 It is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
 Its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.
-Such a path is counted in `totals_above_count` where the path holding its files adds in the answer, its files in the value of that path.
-It is counted in `without_totals_count` where the path holding its files does not add, as when the scope leaves it out: no figure of the answer then has its files.
+Such a path is counted in `totals_in_ancestor_count` where the path holding its files adds in the answer, its files in the value of that path.
+It is counted in `without_stored_totals_count` where the path holding its files does not add, as when the scope leaves it out: no figure of the answer then has its files.
 An inventory analysis gives either its own totals, unless it leaves the path one that the next paragraph counts in `unobserved_count` or `truncated_count`.
 
 A path adds its own

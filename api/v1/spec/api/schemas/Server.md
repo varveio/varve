@@ -137,7 +137,7 @@ Bucket's inventory for a path summary, but one with `read_large`, which reads
 the path whole within the time a path summary has (`getPathPatterns`, *A
 large path*), and entries in name order read their
 page. A level sorted otherwise and a usage report the stored totals
-cannot answer read at most 5,000,000 rows under their path, not the
+cannot answer read at most 5,000,000 files under their path, not the
 100,000,000 of a server that is not read-only, and are refused where
 they would read more, counted before they read; one whose count
 neither the record nor the inventory's key index gives is read whole.

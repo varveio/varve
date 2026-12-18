@@ -165,7 +165,7 @@ A filter that lists them takes each as a registered path: it adds its own object
 Each group counts by its own members: with `group_unfiltered_keys`, a group that holds an automatic registration the summary does not gives it its objects, and the summary gives them to the path above it.
 `total`, and the `path_count` of the summary and of each group value, count the listed paths alone.
 The counts of paths whose figures are unknown, truncated or not priced count a path that adds and is not listed only where its own totals are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it is not listed in.
-An automatic registration that a filter hides counts in none of these counts, nor in `unobserved_count`, `without_totals_count` or `totals_above_count`: it adds the own objects the stored totals give it, and nothing where they give none.
+An automatic registration that a filter hides counts in none of these counts, nor in `unobserved_count`, `without_stored_totals_count` or `totals_in_ancestor_count`: it adds the own objects the stored totals give it, and nothing where they give none.
 No automatic registration counts in `unobserved_count`: the analysis that made it read what the inventory holds there.
 
 ## Sizes

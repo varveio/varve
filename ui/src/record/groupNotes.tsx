@@ -12,7 +12,7 @@ import type { PathFigures } from "./model";
  */
 
 /** NoteCounts are the counters the notes read: of the summary, the table's All row. */
-type NoteCounts = Pick<PathFigures, "unobserved_count" | "without_totals_count" | "totals_above_count">;
+type NoteCounts = Pick<PathFigures, "unobserved_count" | "without_stored_totals_count" | "totals_in_ancestor_count">;
 
 /**
  * listedNothing says, as find says it, whether every storage of `rows` is a Bucket on the partition
@@ -39,7 +39,7 @@ const FIGURES_SOURCE = "; an inventory analysis stores them (varve inventory ana
  */
 export function figureNotes(counts: NoteCounts, label: string, listedNothing: boolean) {
   const notes: Array<{ kind: "unobserved" | "uncounted" | "above"; text: string }> = [];
-  const { unobserved_count: unobserved, without_totals_count: uncounted, totals_above_count: above } = counts;
+  const { unobserved_count: unobserved, without_stored_totals_count: uncounted, totals_in_ancestor_count: above } = counts;
   const one = (count: number, single: string, plural: string) => count === 1 ? single : plural;
   if (unobserved > 0) {
     notes.push({ kind: "unobserved", text: listedNothing

@@ -21,7 +21,7 @@ InventoryAnalysisArchive:
       truncated: false
     patterns:
       whole_sample_path_count: 2
-      exact_path_count: 0
+      full_read_path_count: 0
       estimated_path_count: 1
       no_known_patterns_path_count: 0
       sample_limit: 4096

@@ -1381,7 +1381,7 @@ it("marks the figures of a truncated listing as lower bounds, rounded down", asy
 
 /** groupValue is one value of a grouped tag key, holding `size` bytes in one path. */
 function groupValue(value: string | null, size: number | null, more: Partial<PathGroupValue> = {}): PathGroupValue {
-  return { value, path_count: 1, file_count: 10, size_bytes: size, allocated_bytes: null, unsized_files: size === null ? 10 : 0, unmeasured_entries: 0, size_unknown_count: 0, allocation_unknown_count: 1, estimated_storage_cost: usd("1.000000"), cost_unknown_count: 0, last_modified_at: null, unobserved_count: 0, without_totals_count: 0, totals_above_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null, ...more };
+  return { value, path_count: 1, file_count: 10, size_bytes: size, allocated_bytes: null, unsized_files: size === null ? 10 : 0, unmeasured_entries: 0, size_unknown_count: 0, allocation_unknown_count: 1, estimated_storage_cost: usd("1.000000"), cost_unknown_count: 0, last_modified_at: null, unobserved_count: 0, without_stored_totals_count: 0, totals_in_ancestor_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null, ...more };
 }
 
 const tagKeys = page([{ key: "lifecycle", path_count: 3, value_count: 1 }, { key: "owner", path_count: 1, value_count: 1 }, { key: "project", path_count: 2, value_count: 3 }]);

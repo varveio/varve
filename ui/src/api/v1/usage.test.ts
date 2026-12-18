@@ -62,7 +62,7 @@ describe("withoutStoredTotals", () => {
   });
 
   it("leaves every other refusal a failure", () => {
-    expect(withoutStoredTotals(refusal("not_in_stored_totals"))).toBeUndefined();
+    expect(withoutStoredTotals(refusal("detail_not_stored"))).toBeUndefined();
     expect(withoutStoredTotals(refusal("not_analyzed"))).toBeUndefined();
     expect(withoutStoredTotals(new Error("network"))).toBeUndefined();
   });

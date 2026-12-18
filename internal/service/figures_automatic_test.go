@@ -721,7 +721,7 @@ func TestEachRuleKeepsItsOwnRegistrations(t *testing.T) {
 
 // pathCounters are the counts of paths of a group's value and of a
 // summary, none of which can be more than its paths.
-var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "cost_unknown_count", "unobserved_count", "without_totals_count", "totals_above_count", "truncated_count"}
+var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "cost_unknown_count", "unobserved_count", "without_stored_totals_count", "totals_in_ancestor_count", "truncated_count"}
 
 // Registering a folder automatically changes no figure of a query that
 // leaves automatic registrations out: it counts as before the folder was

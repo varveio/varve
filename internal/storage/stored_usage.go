@@ -95,7 +95,7 @@ const (
 	UsageLimitFiguresNotCounted = "not_analyzed"
 	// UsageLimitNeedsFiles is a question stored totals never answer: a
 	// filter, a tree below the immediate children, or the largest view.
-	UsageLimitNeedsFiles = "not_in_stored_totals"
+	UsageLimitNeedsFiles = "detail_not_stored"
 	// UsageLimitNotRegistered is the figures of a path that is not
 	// registered, which has none stored: registering it and an inventory
 	// analysis would answer them.
@@ -467,7 +467,7 @@ func usageReadLimit(id extid.StorageID, path string, rows, limit int64, reason s
 	case UsageLimitPrefixListing:
 		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory analysis stores totals"
 	default:
-		message = "the path " + held + ", and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"
+		message = "the path " + held + ", and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file"
 	}
 	return apierr.New(apierr.CodeUsageReadLimit, message, map[string]any{
 		"storage_id":       id.String(),

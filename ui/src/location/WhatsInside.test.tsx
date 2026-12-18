@@ -329,7 +329,7 @@ it("says in one line that a large folder is not described on the spot, reads not
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
-  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and count again.`);
+  expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
   expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("status")).toBeNull();
@@ -382,7 +382,7 @@ it("says a read that ran out of its time found no pattern, with what it read", a
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
-  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any pattern was found. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and count again. Its folders are listed below.`);
+  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any pattern was found. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again. Its folders are listed below.`);
   expect(inside.queryByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeNull();
 });
 

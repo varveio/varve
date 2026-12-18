@@ -14,7 +14,7 @@ properties:
     type: array
     description: >-
       The parts `include` asked for that the answer does not have:
-      it is counted from the figures stored for the path, which do
+      it is counted from the totals stored for the path, which do
       not hold them, and the path holds more files than a request
       reads one by one (*Stored totals* in spec/api/getUsage.md).
       Absent when the answer has every part asked for.
@@ -45,7 +45,7 @@ properties:
     description: >-
       True where the answer has the path's totals alone, not split
       into the files directly in it and its child folders: it counts
-      the path whole, from the figures stored for the nearest
+      the path whole, from the totals stored for the nearest
       registered path above it, which name the path as one of its
       child folders, the path not registered and holding more files
       than a request reads one by one (*Stored totals* in

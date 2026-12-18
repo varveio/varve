@@ -97,7 +97,7 @@ An estimate counts nothing that a sample cannot prove. Each row's
 `matched`, and `covered`, `outside` and `descriptors`, have a null
 `file_count` and `size_bytes`; a field has its `placeholder`, `name`
 and `type`, and no extremes, values, distinct count, range status or
-`same_as_field`; a placeholder stands wherever the rule does not fix
+`same_as_field`; a placeholder stands wherever the pattern does not fix
 the value, though the sample saw one alone; and the rows are grouped
 on what they show. `immediate_folders`, `outside_examples`,
 `descriptor_files` and `uncovered_branches` are empty. `subtree`,

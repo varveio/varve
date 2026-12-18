@@ -199,7 +199,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 			t.Fatalf("groups = %+v, want three tagged groups", rows)
 		}
 		for _, row := range rows {
-			if row.FileCount != nil || row.WithoutTotalsCount != row.PathCount || row.UnobservedCount != 0 || row.CostUnknownCount != row.PathCount {
+			if row.FileCount != nil || row.WithoutStoredTotalsCount != row.PathCount || row.UnobservedCount != 0 || row.CostUnknownCount != row.PathCount {
 				t.Errorf("group = %+v, want no count and every path uncounted", row)
 			}
 		}

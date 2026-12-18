@@ -30,7 +30,7 @@ cmpvars stdout want/fields.txt TIME
 cp stdout fields.txt
 
 varve inventory analyze plates
-stdout '^Patterns: 0 paths from a whole sample, 0 counted exactly, 2 estimated from samples of up to 4,096 names$'
+stdout '^Patterns: 0 paths from a whole sample, 0 from a full read, 2 estimated from samples of up to 4,096 names plus the largest files$'
 
 varve summary plates:scans/
 stdin stdout

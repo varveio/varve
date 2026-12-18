@@ -3510,7 +3510,7 @@ it("lists a Bucket level too large to sort by size by name, and sizes a prefix t
   await user.click(within(logs).getAllByRole("button", { name: /^Sum logs/ })[0]);
   await waitFor(() => expect(logs.textContent).toContain("2.0 KiB"));
   await user.click(within(row(/huge/)).getAllByRole("button", { name: /^Sum huge/ })[0]);
-  await waitFor(() => expect(row(/huge/).textContent).toContain("too large to size here"));
+  await waitFor(() => expect(row(/huge/).textContent).toContain("too large to sum here"));
   await user.click(within(row(/gone/)).getAllByRole("button", { name: /^Sum gone/ })[0]);
   await waitFor(() => expect(row(/gone/).textContent).toContain("inventory changed"));
   expect(sized).toEqual(["logs/", "huge/", "gone/"]);

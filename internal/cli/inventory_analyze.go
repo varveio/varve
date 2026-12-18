@@ -140,8 +140,8 @@ func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.Invent
 		}
 	}
 	patterns := build.Patterns
-	line := fmt.Sprintf("Patterns: %s from a whole sample, %s counted exactly, %s estimated from samples of up to %s names",
-		plural(patterns.WholeSamplePathCount, "path"), FormatCount(patterns.ExactPathCount), FormatCount(patterns.EstimatedPathCount), FormatCount(patterns.SampleLimit))
+	line := fmt.Sprintf("Patterns: %s from a whole sample, %s from a full read, %s estimated from samples of up to %s names plus the largest files",
+		plural(patterns.WholeSamplePathCount, "path"), FormatCount(patterns.FullReadPathCount), FormatCount(patterns.EstimatedPathCount), FormatCount(patterns.SampleLimit))
 	if patterns.NoKnownPatternsPathCount > 0 {
 		line += fmt.Sprintf("; %s had no known patterns yet, which the next analysis with --pattern-counts known counts", FormatCount(patterns.NoKnownPatternsPathCount))
 	}

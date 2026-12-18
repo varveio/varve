@@ -106,7 +106,7 @@ other summary limits do.
 | Reason | Sentence |
 |---|---|
 | `not_analyzed` | `TARGET holds more than N files, and it has no stored totals for the inventory in use and the paths registered now` |
-| `not_in_stored_totals` | `TARGET holds more than N files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file` |
+| `detail_not_stored` | `TARGET holds more than N files, and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file` |
 | `not_registered` | `TARGET has no stored totals: it holds more than N objects, and it is not registered` |
 
 `du` gives `not_registered` as this refusal, exit 1, in every format: in

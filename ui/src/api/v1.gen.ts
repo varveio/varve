@@ -919,9 +919,10 @@ export interface paths {
         put?: never;
         /**
          * Analyze the inventory in use and store its totals
-         * @description Varve reads every object of a Bucket's inventory in use once and
+         * @description Varve reads every object of a Bucket's inventory in use once, or
+         *     twice with `pattern_counts` `fresh`, and
          *     stores, for the root and each registered path, its own totals, its
-         *     own totals by storage class, and stored totals of everything at or
+         *     own totals by storage class, and the totals of everything at or
          *     under it. A path's own objects are those it is the nearest
          *     registered path of. Nothing is stored until the whole listing is
          *     read, and nothing is stored when the inventory in use or the
@@ -1180,7 +1181,7 @@ export interface components {
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `PATH_PATTERNS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `PATH_PATTERNS_READ_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_entries`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_entries`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `not_analyzed` (an inventory analysis stores the patterns of the root or the registered folder, whose stored patterns are not of the inventory in use and the paths registered now), both as for `USAGE_READ_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
-         *     | `USAGE_READ_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more files than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `file_count_exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so has no stored totals, whatever is asked. `not_in_stored_totals`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `not_analyzed`: the root or a registered path has no stored totals for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `not_analyzed` while an imported listing of one prefix is in use, of which no inventory analysis stores totals. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `file_count_exact` |
+         *     | `USAGE_READ_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more files than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `file_count_exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so has no stored totals, whatever is asked. `detail_not_stored`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `not_analyzed`: the root or a registered path has no stored totals for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `not_analyzed` while an imported listing of one prefix is in use, of which no inventory analysis stores totals. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `file_count_exact` |
          *     | `SORT_READ_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 files, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; for `reason` `files`, `limit_files`: 100000000, 5000000 on a read-only server; for `reason` `entries`, `limit_entries`: 1000000, 40000 on a read-only server; a client must accept another `reason`, or none |
          *     | `REGISTRATION_LIMIT` | 422 | `analyzeInventory`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the analysis would have left |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
@@ -2106,8 +2107,8 @@ export interface components {
          *               "cost_unknown_count": 1,
          *               "last_modified_at": "2026-11-24T22:15:03.000000000Z",
          *               "unobserved_count": 0,
-         *               "without_totals_count": 0,
-         *               "totals_above_count": 0,
+         *               "without_stored_totals_count": 0,
+         *               "totals_in_ancestor_count": 0,
          *               "truncated_count": 0,
          *               "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
          *               "newest_observed_at": "2026-11-25T16:48:41.192735911Z"
@@ -2126,8 +2127,8 @@ export interface components {
          *               "cost_unknown_count": 1,
          *               "last_modified_at": "2026-11-20T09:12:44.000000000Z",
          *               "unobserved_count": 0,
-         *               "without_totals_count": 0,
-         *               "totals_above_count": 0,
+         *               "without_stored_totals_count": 0,
+         *               "totals_in_ancestor_count": 0,
          *               "truncated_count": 0,
          *               "oldest_observed_at": "2026-11-25T16:48:43.007311250Z",
          *               "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
@@ -2280,8 +2281,8 @@ export interface components {
          *           "cost_unknown_count": 0,
          *           "last_modified_at": "2026-10-02T11:00:00.000000000Z",
          *           "unobserved_count": 0,
-         *           "without_totals_count": 0,
-         *           "totals_above_count": 0,
+         *           "without_stored_totals_count": 0,
+         *           "totals_in_ancestor_count": 0,
          *           "truncated_count": 0,
          *           "oldest_observed_at": "2026-11-24T03:10:00.000000000Z",
          *           "newest_observed_at": "2026-11-24T03:10:00.000000000Z"
@@ -2338,8 +2339,8 @@ export interface components {
          *       "cost_unknown_count": 3,
          *       "last_modified_at": null,
          *       "unobserved_count": 3,
-         *       "without_totals_count": 0,
-         *       "totals_above_count": 0,
+         *       "without_stored_totals_count": 0,
+         *       "totals_in_ancestor_count": 0,
          *       "truncated_count": 0,
          *       "oldest_observed_at": null,
          *       "newest_observed_at": null
@@ -2406,12 +2407,12 @@ export interface components {
              * Format: int64
              * @description Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
              */
-            without_totals_count: number;
+            without_stored_totals_count: number;
             /**
              * Format: int64
-             * @description Paths with this value, in an analyzed Bucket, whose registration stored no totals of their own. Their files are in the totals of the nearest registered path above each that has some, which adds them in the value of that path. Each adds nothing itself. An inventory analysis gives each totals of its own (`analyzeInventory`), but the paths `without_totals_count` names that it does not.
+             * @description Paths with this value, in an analyzed Bucket, whose registration stored no totals of their own. Their files are in the totals of the nearest registered path above each that has some, which adds them in the value of that path. Each adds nothing itself. An inventory analysis gives each totals of its own (`analyzeInventory`), but the paths `without_stored_totals_count` names that it does not.
              */
-            totals_above_count: number;
+            totals_in_ancestor_count: number;
             /**
              * Format: int64
              * @description Paths with this value whose counts and any known sizes are
@@ -2500,8 +2501,8 @@ export interface components {
          *       "cost_unknown_count": 2,
          *       "last_modified_at": "2026-11-24T22:15:03.000000000Z",
          *       "unobserved_count": 0,
-         *       "without_totals_count": 0,
-         *       "totals_above_count": 0,
+         *       "without_stored_totals_count": 0,
+         *       "totals_in_ancestor_count": 0,
          *       "truncated_count": 0,
          *       "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
          *       "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
@@ -2542,9 +2543,9 @@ export interface components {
             /** Format: int64 */
             unobserved_count: number;
             /** Format: int64 */
-            without_totals_count: number;
+            without_stored_totals_count: number;
             /** Format: int64 */
-            totals_above_count: number;
+            totals_in_ancestor_count: number;
             /** Format: int64 */
             truncated_count: number;
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
@@ -3033,7 +3034,7 @@ export interface components {
          */
         PathUsage: {
             storage_id: components["schemas"]["StorageID"];
-            /** @description The parts `include` asked for that the answer does not have: it is counted from the figures stored for the path, which do not hold them, and the path holds more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). Absent when the answer has every part asked for. */
+            /** @description The parts `include` asked for that the answer does not have: it is counted from the totals stored for the path, which do not hold them, and the path holds more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). Absent when the answer has every part asked for. */
             unavailable_parts?: components["schemas"]["UsagePart"][];
             /** @description The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored totals lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given. */
             children_left_out?: {
@@ -3044,7 +3045,7 @@ export interface components {
                 folder_count: number;
                 subtree: components["schemas"]["Measure"];
             };
-            /** @description True where the answer has the path's totals alone, not split into the files directly in it and its child folders: it counts the path whole, from the figures stored for the nearest registered path above it, which name the path as one of its child folders, the path not registered and holding more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). `direct` then counts nothing it knows: its file count, sizes and cost are null; and `children` lists none, whatever `depth`. Every other figure counts every file under the path. Absent otherwise. */
+            /** @description True where the answer has the path's totals alone, not split into the files directly in it and its child folders: it counts the path whole, from the totals stored for the nearest registered path above it, which name the path as one of its child folders, the path not registered and holding more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). `direct` then counts nothing it knows: its file count, sizes and cost are null; and `children` lists none, whatever `depth`. Every other figure counts every file under the path. Absent otherwise. */
             totals_only?: boolean;
         } & components["schemas"]["PathUsageFields"];
         /** @description The figures shared by storage and machine usage reports. */
@@ -4017,7 +4018,7 @@ export interface components {
             read_stopped?: components["schemas"]["PathPatternReadStopped"];
         } & components["schemas"]["PathPatternFields"];
         /**
-         * @description One pattern of a summary: a pattern, and the files whose names have its form.
+         * @description One row of a summary: a path pattern, and the files whose names have its form.
          * @example {
          *       "pattern": "runs/run-{1}/checkpoints/step-{2}.safetensors",
          *       "group": 1,
@@ -6281,7 +6282,7 @@ export interface components {
          *     The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
          * @example {
          *       "whole_sample_path_count": 4690,
-         *       "exact_path_count": 0,
+         *       "full_read_path_count": 0,
          *       "estimated_path_count": 167,
          *       "no_known_patterns_path_count": 0,
          *       "sample_limit": 823,
@@ -6296,9 +6297,9 @@ export interface components {
             whole_sample_path_count: number;
             /**
              * Format: int64
-             * @description The paths whose patterns were counted exactly, every file under the path read against them.
+             * @description The paths whose patterns were counted in a full read, every file under the path read against them. A count from a whole sample is as exact.
              */
-            exact_path_count: number;
+            full_read_path_count: number;
             /**
              * Format: int64
              * @description The paths whose patterns were estimated from a sample.
@@ -6579,7 +6580,7 @@ export interface components {
          */
         UsageSortParam: components["schemas"]["UsageSort"];
         /**
-         * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored totals lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored totals do not answer, within the rows a request reads (*Stored totals* in spec/api/getUsage.md). Above them, the answer from stored totals is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
+         * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored totals lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored totals do not answer, within the files a request reads (*Stored totals* in spec/api/getUsage.md). Above them, the answer from stored totals is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
          * @example true
          */
         UsageAllChildrenParam: boolean;
@@ -7705,7 +7706,7 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
-                 * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored totals lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored totals do not answer, within the rows a request reads (*Stored totals* in spec/api/getUsage.md). Above them, the answer from stored totals is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
+                 * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored totals lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored totals do not answer, within the files a request reads (*Stored totals* in spec/api/getUsage.md). Above them, the answer from stored totals is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
                  * @example true
                  */
                 all_children?: components["parameters"]["UsageAllChildrenParam"];

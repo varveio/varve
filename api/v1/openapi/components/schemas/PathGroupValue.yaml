@@ -14,8 +14,8 @@ required:
   - cost_unknown_count
   - last_modified_at
   - unobserved_count
-  - without_totals_count
-  - totals_above_count
+  - without_stored_totals_count
+  - totals_in_ancestor_count
   - truncated_count
   - oldest_observed_at
   - newest_observed_at
@@ -134,7 +134,7 @@ properties:
       measurement is above it in the same value (`PathGroup`). So a
       value can have a size and a count here. No other path in a
       storage on the `partition` rule is counted here.
-  without_totals_count:
+  without_stored_totals_count:
     type: integer
     format: int64
     minimum: 0
@@ -152,7 +152,7 @@ properties:
       refresh after the end of the listing was not written into that
       listing, and counts it in `truncated_count`. No analysis reads a
       listing of one prefix (reason `outside_prefix`).
-  totals_above_count:
+  totals_in_ancestor_count:
     type: integer
     format: int64
     minimum: 0
@@ -162,7 +162,7 @@ properties:
       the nearest registered path above each that has some, which adds
       them in the value of that path. Each adds nothing itself. An
       inventory analysis gives each totals of its own
-      (`analyzeInventory`), but the paths `without_totals_count` names that it
+      (`analyzeInventory`), but the paths `without_stored_totals_count` names that it
       does not.
   truncated_count:
     type: integer
@@ -222,8 +222,8 @@ example:
   cost_unknown_count: 3
   last_modified_at: null
   unobserved_count: 3
-  without_totals_count: 0
-  totals_above_count: 0
+  without_stored_totals_count: 0
+  totals_in_ancestor_count: 0
   truncated_count: 0
   oldest_observed_at: null
   newest_observed_at: null

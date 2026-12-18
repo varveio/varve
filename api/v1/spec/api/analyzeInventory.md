@@ -9,7 +9,7 @@ registered paths from them (*Stored totals* in getUsage.md), and
 
 The checks come in this order, and the first that fails decides the answer:
 
-1. A body that is not a `AnalyzeInventoryRequest`, a member below its
+1. A body that is not an `AnalyzeInventoryRequest`, a member below its
    minimum, or `register_limit` with `register_parents` false and
    `register_min_objects` null: `INVALID_REQUEST` with the `field`.
 2. No storage by that ID or slug: `STORAGE_NOT_FOUND`.
@@ -62,7 +62,7 @@ it. Past 8,192 extensions under a path, it keeps those that come first by
 a fixed order: names with a letter before names of digits alone, then
 shorter first, then in byte order. A list that left something out says
 so, and the answer counts the paths whose stored totals have one in
-`capped_path_count`. The answer is a `InventoryAnalysis`.
+`capped_path_count`. The answer is an `InventoryAnalysis`.
 
 The analysis also gives the inventory its `file_count`, `size_bytes` and
 `unsized_files` where the inventory has no sum of the lengths. Such an
@@ -139,7 +139,7 @@ Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.
 
 The analysis stores the patterns it counts by for each estimated path
-and each path it counted exactly. They are kept for later analyses and
+and each path it counted in a full read. They are kept for later analyses and
 are not answered as such.
 
 ## Registering by object count
@@ -245,7 +245,7 @@ was registered or unregistered since the read began. It then stores
 nothing and answers `INVENTORY_CONFLICT` with `storage_id`,
 `expected_inventory_id` (the inventory read), `inventory_id` (the one in
 use, or null), and `reason`: `inventory` or `registrations`. Running it
-again counts the current ones.
+again analyzes the current ones.
 
 ## When stored totals are cleared
 
