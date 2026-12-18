@@ -91,7 +91,8 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	// A name with more captures than a rule holds matches no row of the
 	// scan; a row that reads it otherwise may still take it with fewer,
 	// as discovery did.
-	over = d.fields+len(leaf.values) > TemplateMaxFields
+	// A oneDigit capture, which a rule may spell, need take no place.
+	over = d.fields+len(leaf.values)-strings.Count(leaf.shape, oneDigitMark) > TemplateMaxFields
 	ones := hasOnes(leaf.shape)
 	base := k[i:]
 	// The id reading of the name, read once where a row asks for it.

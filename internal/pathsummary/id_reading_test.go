@@ -51,12 +51,18 @@ func TestWordsAreNotRead(t *testing.T) {
 func TestPinnedOneDigitsTakeNoCapture(t *testing.T) {
 	p := "A1_B1_C1_D1_E1_F1_G1_H1_I1_J1_K1_L1_M1_N1_O1_P1_"
 	s := checkedSummary(t, keysOf(p+"part-001.dat", p+"part-002.dat"))
-	if s.Abstain || len(s.Top) != 1 || s.Top[0].Measure.Count != 2 || slices.Contains(s.Inference.Reasons, "field_limit") {
+	if s.Abstain || len(s.Top) != 1 || s.Top[0].Measure.Count != 2 || len(s.Top[0].Rule.Fixed) != 1 || slices.Contains(s.Inference.Reasons, "field_limit") {
 		t.Fatal(s.Abstain, s.Inference.Reasons, rowTitles(s))
 	}
 	s = checkedSummary(t, keysOf(p+"Q1_part-001.dat", p+"Q1_part-002.dat", p+"Q10_part-001.dat", p+"Q10_part-002.dat"))
-	if len(s.Top) != 1 || s.Top[0].Measure.Count != 4 {
+	if len(s.Top) != 1 || s.Top[0].Measure.Count != 4 || len(s.Top[0].Rule.Fixed) != 2 {
 		t.Fatal(rowTitles(s))
+	}
+	// A name of seventeen such numbers and no field is no name over the
+	// limit of fields, in discovery or in the count.
+	s = checkedSummary(t, keysOf(p+"part-001.dat", p+"part-002.dat", p+"Q1.dat"))
+	if slices.Contains(s.Inference.Reasons, "field_limit") {
+		t.Fatal(s.Inference.Reasons, rowTitles(s))
 	}
 }
 
