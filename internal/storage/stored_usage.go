@@ -461,11 +461,11 @@ func usageReadLimit(id extid.StorageID, path string, rows, limit int64, reason s
 	var message string
 	switch reason {
 	case UsageLimitFiguresNotCounted:
-		message = "the path " + held + ", and its stored totals are not counted for the inventory in use and the paths registered now; run an inventory analysis"
+		message = "the path " + held + ", and it has no stored totals for the inventory in use and the paths registered now; run an inventory analysis"
 	case UsageLimitNotRegistered:
-		message = "the path is not sized: it " + held + ", and it is not registered; run an inventory analysis, which registers every folder this large"
+		message = "the path has no stored totals: it " + held + ", and it is not registered; run an inventory analysis, which registers every folder this large"
 	case UsageLimitPrefixListing:
-		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory analysis stores figures"
+		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory analysis stores totals"
 	default:
 		message = "the path " + held + ", and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"
 	}
