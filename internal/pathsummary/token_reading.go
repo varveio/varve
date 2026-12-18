@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
@@ -501,6 +502,7 @@ type idGroup struct {
 // where the key's rule captures the whole name, as a hex shard's does.
 type scanKey struct {
 	n      int
+	names  []int
 	first  []string
 	name   string
 	varies bool
@@ -561,23 +563,19 @@ func (p *idPlace) mayHoldIDs() bool {
 // names; elsewhere the name keeps its token literally, and names that
 // differ there are in different groups.
 // A group is taken only where every id place holds ids among the group's
-// own names (idCount.ids), it holds every name of each key of the scan
-// that it touches, so that the scan keeps no rule for any of them, it
-// joins two such keys or more, and no key of two names or more that would
-// make a row by itself, its names varying or the folders above holding
-// captures, holds half of it, unless it is a category of folder names,
-// which is a field of names as a field of ids is. (A key of one name makes a row by itself
-// under a partition folder, but holds less than half of a group, which
-// holds five ids or more.) A group may leave one name of a key it touches
-// to the scan where no partition folder is above: one that the reading
-// leaves as the scan reads it, as 2024.fgb beside the ids x7k2.fgb and
-// 1234.fgb, or one of another width, as logs/ beside folders of ids. A
-// file name alone then makes no row, and a folder alone makes rows only
-// of what varies inside it, so no rule of the scan takes the group's
-// names. pathFields is the captures of the folders above; a
-// group with more captures than a rule holds is not taken. With dir the
+// own names (idCount.ids); where it joins two keys of the scan or more;
+// where no key of two names or more that would make a row by itself, its
+// names varying or the folders above holding captures, holds half of it,
+// unless it is a category of folder names, which is a field of names as a
+// field of ids is; and where a count would keep its names in its row
+// (idGroup.taken): it takes each name of a key it touches that its rule
+// fits, such as logs/ beside folders of ids, and leaves to the scan the
+// names its rule does not fit, such as 2024.fgb or hex ids beside the ids
+// x7k2.fgb and 1234.fgb, only where the key's rule claims after the
+// group's (claimsFirst). pathFields is the captures of the folders above;
+// a group with more captures than a rule holds is not taken. With dir the
 // names are folder names, read whole, and a group's key is a folder's.
-func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
+func idFamilies(leaves []leafEntry, pathFields int, dir bool) {
 	if !mayHoldIDs(leaves) {
 		return
 	}
@@ -608,18 +606,19 @@ func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 		return
 	}
 	scans := map[branchKey]*scanKey{}
-	for _, l := range leaves {
+	for j, l := range leaves {
 		k := scans[l.key]
 		if k == nil {
 			k = &scanKey{first: l.scan.values, name: l.name}
 			scans[l.key] = k
 		}
 		k.n++
+		k.names = append(k.names, j)
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values) || l.key.rule.Width != 0 && l.name != k.name
 	}
 	for _, shape := range order {
 		g := groups[shape]
-		if !g.taken(scans, pathFields, partition) {
+		if !g.taken(shape, leaves, scans, pathFields, dir) {
 			continue
 		}
 		key := branchKey{leaf: !dir, rule: rule{Shape: shape}}
@@ -798,8 +797,13 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 	return groups, order
 }
 
-// taken reports whether discovery takes the group (idFamilies).
-func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition bool) bool {
+// taken reports whether discovery takes the group of shape (idFamilies),
+// and takes into it each name of a key it touches that its rule fits, as
+// a count would. The names of such a key that its rule does not fit stay
+// with the scan, where the key's rule claims a name after the group's
+// rule does (claimsFirst), so that a count puts the group's names in its
+// row.
+func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*scanKey, pathFields int, dir bool) bool {
 	if pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
 		return false
 	}
@@ -812,12 +816,35 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition 
 			return false
 		}
 	}
+	in := make(map[int]bool, len(g.members))
+	for _, j := range g.members {
+		in[j] = true
+	}
+	var reader tokenReader
+	for k, n := range g.keys {
+		s := scans[k]
+		if n == s.n {
+			continue
+		}
+		for _, j := range s.names {
+			if in[j] {
+				continue
+			}
+			seg := segment{name: leaves[j].name, scan: leaves[j].scan, dir: dir}
+			if _, ok := reader.fit(&seg, shape); ok {
+				in[j] = true
+				g.members = append(g.members, j)
+				g.keys[k]++
+				continue
+			}
+			if !claimsFirst(shape, k) {
+				return false
+			}
+		}
+	}
 	largest := 0
 	for k, n := range g.keys {
 		s := scans[k]
-		if n != s.n && (partition || s.n-n != 1) {
-			return false
-		}
 		// A category of folder names is a field of names, as a field of
 		// ids is, wherever its parent: it never keeps a group apart.
 		if s.n >= 2 && k.rule.Category == "" && (s.varies || pathFields > 0) {
@@ -825,4 +852,20 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition 
 		}
 	}
 	return 2*largest < len(g.members)
+}
+
+// claimsFirst reports whether a count offers a name to a rule of shape, a
+// group's, before the rule of scan key k, as claimOrder ranks the paths of
+// a row of each that differ only there: fewer captures first, then the
+// lesser encoding. A key that pins a value claims first.
+func claimsFirst(shape string, k branchKey) bool {
+	if k.mask != 0 {
+		return false
+	}
+	if a, b := strings.Count(shape, mark), strings.Count(k.rule.Shape, mark); a != b {
+		return a < b
+	}
+	x, _ := json.Marshal(rule{Shape: shape})
+	y, _ := json.Marshal(k.rule)
+	return string(x) < string(y)
 }

@@ -233,15 +233,14 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 	for _, r := range path {
 		pathFields += strings.Count(r.Shape, mark)
 	}
-	partition := slices.ContainsFunc(path, func(r rule) bool { return strings.Contains(r.Shape, mark+"p") })
-	idFamilies(sb.leaves, pathFields, partition, false)
+	idFamilies(sb.leaves, pathFields, false)
 	for _, l := range sb.leaves {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
 	for j := range sb.dirs {
 		sb.dirs[j].key = sb.dirKey(&sb.dirs[j], w.fanout)
 	}
-	idFamilies(sb.dirs, pathFields, partition, true)
+	idFamilies(sb.dirs, pathFields, true)
 	for i, c := range set {
 		if d := sb.folderOf[i]; d >= 0 {
 			groups[sb.dirs[d].key] = append(groups[sb.dirs[d].key], c)

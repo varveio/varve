@@ -478,3 +478,31 @@ func TestYearFoldersBesideIDFolders(t *testing.T) {
 		checkRows(t, sum, "5 d/{h61t,m49p,q83z,w25j,x72k}/part-001.dat")
 	}
 }
+
+// A family of ids survives the names of its scan keys that the scan keeps
+// for itself, below a partition folder too: a thousand base32 ids among
+// which the scan reads a few as hex ids and one as a number, and two
+// strays of the ids' letters that share the ids' key, which the row of ids
+// takes as a count would. The hex ids keep a path of their own, which the
+// row of ids holds as an alternative, as their template is the ids'.
+func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
+	r := rand.New(rand.NewPCG(15, 16))
+	names := []string{"3f2a9c1e", "0b7d4e6a", "9c8e1f2d", "7a6b5c4d", "12345678", "AB1", "CD2"}
+	for range 1000 {
+		names = append(names, idWith(r, crockford, 8, "GHJKMNPQRSTVWXYZ", 3))
+	}
+	for _, parent := range []string{"d/", "year=2024/"} {
+		in := idFolders(len(names), func(i int) string { return parent + names[i] }, "a.dat", "b.dat")
+		s := checkedSummary(t, in)
+		at := strings.Count(parent, "/")
+		if len(s.Top) != 2 {
+			t.Fatalf("%s: %v", parent, rowTitles(s))
+		}
+		for _, row := range s.Top {
+			if row.Measure.Count != 1007 || !hasIDCapture(row.Rule.Segments[at].Shape) || len(row.Rule.Alternatives) != 1 || row.Rule.Alternatives[0][at].Shape != mark+"q" {
+				t.Fatalf("%s: %d %s, segment %q, alternatives %v", parent, row.Measure.Count, row.Display(), row.Rule.Segments[at].Shape, row.Rule.Alternatives)
+			}
+		}
+		checkDiscoveryIsCount(t, in)
+	}
+}
