@@ -1081,6 +1081,7 @@ func TestFolderRowDisplacesRowsMostlyInside(t *testing.T) {
 	if s.Abstain || s.Loose.Measure.Count != 65 {
 		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Loose.Measure)
 	}
+	checkDiscoveryIsCount(t, keys)
 }
 
 // displacingFolders is S0 to S3, each with 195 names of 65 stems and

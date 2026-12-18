@@ -6,6 +6,7 @@ package pathsummary
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -60,14 +61,12 @@ func TestPinnedOneDigitsTakeNoCapture(t *testing.T) {
 }
 
 // Only letters (and marks) of any script make tokens: emoji and digits of
-// other scripts stay literal.
+// other scripts stay literal, so five such names make no row.
 func TestNonLettersStayLiteral(t *testing.T) {
 	for _, names := range []string{"😀.txt 😁.txt 😂.txt 😃.txt 😄.txt", "١.txt ٢.txt ٣.txt ٤.txt ٥.txt", "a😀1.txt b😁2.txt c😂3.txt d😃4.txt e😄5.txt"} {
 		s := checkedSummary(t, keysOf(strings.Fields(names)...))
-		for _, row := range s.Top {
-			if strings.Contains(row.Template, "😀") || strings.Contains(row.Display(), "name") {
-				t.Fatal(names, rowTitles(s))
-			}
+		if !s.Abstain || len(s.Top) != 0 || s.Loose.Measure.Count != 5 {
+			t.Fatal(names, rowTitles(s))
 		}
 	}
 	if cls := byteClasses(nil, "é😀1"); cls[0] != letterByte || cls[1] != letterByte || cls[2] != otherByte || cls[6] != digitByte {
@@ -112,76 +111,147 @@ func TestDigitIDsJoinTheirFamily(t *testing.T) {
 // folders of unrelated files, or of unrelated subfolders, stay apart,
 // while chunk coordinates and pyramid levels join.
 func TestOneDigitFoldersNeedOneForm(t *testing.T) {
-	for _, names := range []string{
-		"1/alpha_one.md 1/beta_two.md 2/gamma_three.md 2/delta_four.md 3/eps_five.md 3/zeta_six.md",
-		"v-1/legacy/part-001.csv v-1/legacy/part-002.csv v-2/api/part-001.csv v-2/api/part-002.csv v-3/train/part-001.csv v-3/train/part-002.csv",
-	} {
-		s := checkedSummary(t, keysOf(strings.Fields(names)...))
-		for _, row := range s.Top {
-			if strings.Contains(row.Display(), "{1,2,3}") || strings.Contains(row.Display(), "{1..3}") {
-				t.Fatal(names, rowTitles(s))
-			}
-		}
+	s := checkedSummary(t, keysOf(strings.Fields("1/alpha_one.md 1/beta_two.md 2/gamma_three.md 2/delta_four.md 3/eps_five.md 3/zeta_six.md")...))
+	if !s.Abstain || len(s.Top) != 0 {
+		t.Fatal(rowTitles(s))
 	}
+	s = checkedSummary(t, keysOf(strings.Fields("v-1/legacy/part-001.csv v-1/legacy/part-002.csv v-2/api/part-001.csv v-2/api/part-002.csv v-3/train/part-001.csv v-3/train/part-002.csv")...))
+	checkRows(t, s, "2 v-1/legacy/part-{001,002}.csv", "2 v-2/api/part-{001,002}.csv", "2 v-3/train/part-{001,002}.csv")
 	var chunks []string
 	for a := range 4 {
 		for b := range 3 {
 			chunks = append(chunks, fmt.Sprintf("c/%d/%d", a, b))
 		}
 	}
-	s := checkedSummary(t, keysOf(chunks...))
+	s = checkedSummary(t, keysOf(chunks...))
 	checkRows(t, s, "12 c/{0,1,2,3}/{0,1,2}")
 }
 
-// checkDiscoveryIsCount checks that every name the rules were learned from
-// is counted in the row whose rule discovery put it in: one claim order
-// for discovery, a count, a count on lanes and loaded rules.
+// The rows that codes, short numbers and words make, as discovery reads
+// them now: codes of letters and digits of one width are ids, a quarter
+// and a chromosome number are counters (chrX stays outside), folders of
+// them are a category where each repeats its files, nine folders of one
+// file each make no row, and words of one width make no row even with a
+// digit in one of them.
+func TestCodesNumbersAndWordsAsRead(t *testing.T) {
+	var chrs, chrFolders, versions []string
+	for i := 1; i <= 22; i++ {
+		chrs = append(chrs, fmt.Sprintf("chr%d.fa", i))
+		chrFolders = append(chrFolders, fmt.Sprintf("chr%d/reads.bam", i), fmt.Sprintf("chr%d/reads.bai", i))
+	}
+	chrs = append(chrs, "chrX.fa")
+	chrFolders = append(chrFolders, "chrX/reads.bam", "chrX/reads.bai")
+	for i := 1; i <= 9; i++ {
+		versions = append(versions, fmt.Sprintf("v%d/out.bin", i))
+	}
+	for _, c := range []struct {
+		names []string
+		rows  []string
+	}{
+		{strings.Fields("H1N1.txt H3N2.txt H5N1.txt H7N9.txt H9N2.txt"), []string{"5 {H1N1,H3N2,H5N1,H7N9,H9N2}.txt"}},
+		{strings.Fields("black.txt white.txt br0wn.txt gr33n.txt a11ce.txt"), []string{"5 {a11ce,black,br0wn,gr33n,white}.txt"}},
+		{strings.Fields("alpha.dat bravo.dat delt4.dat gamma.dat omega.dat"), nil},
+		{strings.Fields("Q1.csv Q2.csv Q3.csv Q4.csv"), []string{"4 Q{1,2,3,4}.csv"}},
+		{strings.Fields("Q1/report.json Q1/data.bin Q2/report.json Q2/data.bin Q3/report.json Q3/data.bin Q4/report.json Q4/data.bin"), []string{"4 {Q1,Q2,Q3,Q4}/data.bin", "4 {Q1,Q2,Q3,Q4}/report.json"}},
+		{chrs, []string{"22 chr{1..22}.fa"}},
+		{chrFolders, []string{"10 {name · 10 values}/reads.bai", "10 {name · 10 values}/reads.bam", "13 chr{10..22}/reads.bai", "13 chr{10..22}/reads.bam"}},
+		{versions, nil},
+	} {
+		s := checkedSummary(t, keysOf(c.names...))
+		checkRows(t, s, c.rows...)
+	}
+}
+
+// checkDiscoveryIsCount checks that every name the rules were learned
+// from, all of keys, is counted in the row whose rule discovery put it in:
+// each name is in one row of discovery, a repeated-folder row's where one
+// holds it, and a count of the names in rows, a count of them on three
+// lanes and a count of them by the rules loaded from their encoding each
+// give every row the names discovery put in it.
 func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 	t.Helper()
+	ctx := context.Background()
 	s := NewSampler(InferenceSampleK)
 	for _, x := range keys {
 		if err := s.Add(x.Key, x.Size); err != nil {
 			t.Fatal(err)
 		}
 	}
-	rules, err := Learn(context.Background(), s, "")
+	rules, err := Learn(ctx, s, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	items, _, _, err := s.training("", map[string]bool{})
-	if err != nil {
-		t.Fatal(err)
+	if !s.complete() {
+		t.Fatal("the sample does not hold every name")
 	}
-	predicates := make([]*Predicate, len(rules.models))
-	for i, m := range rules.models {
-		predicates[i] = m.row.Rule
+
+	// The row of each sampled name in discovery.
+	rowOf := map[int32]string{}
+	for _, m := range rules.models {
+		if m.folder == nil {
+			continue
+		}
+		for _, at := range m.items {
+			rowOf[at] = m.row.Template
+		}
 	}
-	claims := claimOrder(predicates)
-	for i, m := range rules.models {
+	inFolder := maps.Clone(rowOf)
+	for _, m := range rules.models {
 		if m.folder != nil {
 			continue
 		}
 		for _, at := range m.items {
-			key := items[at].x.Key
-			parts, raw := splitPath(key), strings.Split(key, "/")
-			claimed := false
-			for _, c := range claims {
-				if predicates[c.index].Folder != nil {
-					continue
-				}
-				if _, ok := predicates[c.index].matchPath(c.path, parts, raw); ok {
-					if c.index != i && rules.models[c.index].row.Template != m.row.Template {
-						t.Fatalf("%q: learned in %q, claimed by %q", key, m.row.Template, rules.models[c.index].row.Template)
-					}
-					claimed = true
-					break
-				}
+			if _, ok := inFolder[at]; ok {
+				continue
 			}
-			if !claimed {
-				t.Fatalf("%q: learned in %q, claimed by no rule", key, m.row.Template)
+			if old, ok := rowOf[at]; ok && old != m.row.Template {
+				t.Fatalf("name %d learned in %q and %q", at, old, m.row.Template)
 			}
+			rowOf[at] = m.row.Template
 		}
 	}
+	want := map[string]int64{}
+	for _, template := range rowOf {
+		want[template]++
+	}
+	// The rules may count names that discovery put in no row too; the
+	// counts read only the names it did.
+	items, _, _, err := s.training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var placed []Example
+	for at := range rowOf {
+		placed = append(placed, items[at].x)
+	}
+	slices.SortFunc(placed, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
+
+	counted := func(how string, sum Summary) {
+		t.Helper()
+		got := map[string]int64{}
+		for _, row := range append(slices.Clone(sum.Top), sum.Omitted...) {
+			got[row.Template] += row.Measure.Count
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("%s counts rows %v, discovery %v", how, got, want)
+		}
+	}
+	scan := fromRows(placed)
+	sum, err := rules.Recount(ctx, scan, int64(len(placed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted("a count", sum)
+	var files []file
+	for _, x := range placed {
+		files = append(files, file{x.Key, x.Size})
+	}
+	counted("a count on three lanes", countOnLanes(t, rules, files, 3, 1))
+	sum, err = roundTrip(t, rules).Recount(ctx, scan, int64(len(placed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted("a count of loaded rules", sum)
 }
 
 // Whether a place holds ids is decided by its distinct values, not by
