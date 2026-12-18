@@ -198,9 +198,10 @@ func wordForm(v string) bool {
 type idCount struct {
 	seen map[string]bool
 	// n is the distinct values, width the width of the first in
-	// characters; withDigit and mixed are those that have a digit, and
-	// that are neither digits alone nor a word and a counter.
-	n, width, withDigit, mixed int
+	// characters; withDigit, numbers and mixed are those that have a
+	// digit, that are digits alone, and that are neither digits alone nor
+	// a word and a counter.
+	n, width, withDigit, numbers, mixed int
 	// mixedWidths reports values of more than one width, wide a value
 	// of more than one character.
 	mixedWidths, wide bool
@@ -225,7 +226,10 @@ func (c *idCount) add(v string) {
 	if strings.ContainsAny(v, "0123456789") {
 		c.withDigit++
 	}
-	if !digits(v) && !wordForm(v) {
+	switch {
+	case digits(v):
+		c.numbers++
+	case !wordForm(v):
 		c.mixed++
 	}
 }
@@ -242,6 +246,18 @@ func (c *idCount) shaped() bool {
 // one stray name among numbers or words is no id.
 func (c *idCount) ids() bool {
 	return c.shaped() && c.mixed >= 2 && 4*c.mixed >= c.n
+}
+
+// number reports whether the values are digits alone: a number, which
+// varies as the scan's numbers do, where numberDistinct values or one of
+// more than one digit appear (counter).
+func (c *idCount) number() bool {
+	return c.n > 0 && c.numbers == c.n
+}
+
+// counter reports whether a number place is a field.
+func (c *idCount) counter() bool {
+	return c.wide || c.n >= numberDistinct
 }
 
 // projectTokens reads t, the id reading of a name or its scan, against
@@ -261,6 +277,10 @@ func projectTokens(t part, shape string) (part, bool) {
 			ti += 2
 			switch {
 			case ri+1 < len(shape) && shape[ri] == 0:
+				if kind == idKind && shape[ri+1] == routeKind('n') && digits(v) {
+					// A token of digits alone at a number place.
+					kind = 'n'
+				}
 				if routeKind(kind) != shape[ri+1] {
 					return part{}, false
 				}
@@ -354,13 +374,14 @@ type scanKey struct {
 // idFamilies takes leaves into groups of the id reading, setting their
 // keys. A family is the names of one route in the reading. An id place in
 // it is a field where its distinct values across the family may be ids
-// (idCount.shaped); at another place the name keeps its token literally,
-// and names that differ there are in different groups. A group is taken
-// only where every id place holds ids among the group's own names
-// (idCount.ids), it holds every name of each key of the scan that it
-// touches, so that the scan keeps no rule for any of them, it joins two
-// such keys or more, and no key that would make a row by itself holds
-// half of it. pathFields is the captures of the folders above; a
+// (idCount.shaped); a place of digits alone is a number, a field where it
+// is a counter (idCount.counter); at another place the name keeps its
+// token literally, and names that differ there are in different groups.
+// A group is taken only where every id place holds ids among the group's
+// own names (idCount.ids), it holds every name of each key of the scan
+// that it touches, so that the scan keeps no rule for any of them, it
+// joins two such keys or more, and no key that would make a row by itself
+// holds half of it. pathFields is the captures of the folders above; a
 // group with more captures than a rule holds is not taken.
 func idFamilies(leaves []leafEntry, pathFields int) {
 	readings, places := idReadings(leaves)
@@ -421,8 +442,9 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 
 // idGroups groups the leaves that have a reading by their shape with each
 // id place that does not vary in their family spelled, leaving out those
-// with no id place that varies. It returns the groups by shape and the
-// shapes in the order of their first leaf.
+// with no id place that varies. A place of digits alone is a number: a
+// field where it is a counter, spelled where it is not. It returns the
+// groups by shape and the shapes in the order of their first leaf.
 func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[string]*idGroup, []string) {
 	groups := map[string]*idGroup{}
 	var order []string
@@ -440,11 +462,16 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 			shape.WriteString(tail[:at])
 			tail = tail[at+2:]
 			if kind == idKind {
-				if !places[j][i].shaped() {
+				c := &places[j][i]
+				switch {
+				case c.number() && c.counter():
+					kind = 'n'
+				case c.number() || !c.shaped():
 					shape.WriteString(v)
 					continue
+				default:
+					ids = append(ids, len(values))
 				}
-				ids = append(ids, len(values))
 			}
 			shape.WriteByte(0)
 			shape.WriteByte(routeKind(kind))

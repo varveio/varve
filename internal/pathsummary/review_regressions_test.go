@@ -198,3 +198,52 @@ func TestIDsCountDistinctValues(t *testing.T) {
 	s := checkedSummary(t, keysOf(names...))
 	checkRows(t, s, "10 a1b2c_{2020..2029}.dat", "10 d3e4f_{2020..2029}.dat")
 }
+
+// opaqueIDs is n ids of eight characters of base 32, the same for the
+// same seed.
+func opaqueIDs(n int, seed uint32) []string {
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	x := seed*7919 + 17
+	ids := make([]string, n)
+	for i := range ids {
+		b := make([]byte, 8)
+		for j := range b {
+			x = x*1664525 + 1013904223
+			b[j] = alphabet[(x>>24)%32]
+		}
+		ids[i] = string(b)
+	}
+	return ids
+}
+
+// A place of digits alone beside ids is a number, which varies as the
+// scan's numbers do: a counter of three digits, and a one-digit number
+// that takes three values, are fields of the row of ids, and a one-digit
+// number that takes two stays spelled.
+func TestNumbersBesideIDs(t *testing.T) {
+	var counters []string
+	for i, id := range opaqueIDs(10, 1) {
+		counters = append(counters, fmt.Sprintf("part_%03d_%s.bin", i+1, id))
+	}
+	shards := func(n int) []string {
+		var names []string
+		for s := 1; s <= n; s++ {
+			for _, id := range opaqueIDs(5, uint32(s)) {
+				names = append(names, fmt.Sprintf("shard_%d_%s.bin", s, id))
+			}
+		}
+		return names
+	}
+	for _, c := range []struct {
+		names []string
+		rows  []string
+	}{
+		{counters, []string{"10 part_{001..010}_{name · 10 values}.bin"}},
+		{shards(3), []string{"15 shard_{1,2,3}_{name · 15 values}.bin"}},
+		{shards(2), []string{"5 shard_1_{name · 5 values}.bin", "5 shard_2_{name · 5 values}.bin"}},
+	} {
+		s := checkedSummary(t, keysOf(c.names...))
+		checkRows(t, s, c.rows...)
+		checkDiscoveryIsCount(t, keysOf(c.names...))
+	}
+}
