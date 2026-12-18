@@ -151,11 +151,15 @@ export function WhatsInside({ inventoryID, kind, offered, patterns, relativePath
   } else if (summary) {
     // A summary of a path of any size is shown: one over the files a summary reads is the record's, or the one a person asked for.
     const view = summaryView(summary, onDisk);
+    const missing = onDisk ? summary.subtree.unmeasured_entries : summary.subtree.unsized_files;
     body = <>
       {summary.read_stopped
         ? <p className="inside-note">{stoppedText(summary)}</p>
         : summary.coverage === "truncated" && counted?.unread_entries_only == null && <p className="inside-note">The inventory is incomplete, so every count and size here is a lower bound.</p>}
-      {view.view === "empty" && <p className="inside-lead">No files here.</p>}
+      {missing > 0 && <p className="inside-note">{onDisk
+        ? `Disk usage excludes ${missing.toLocaleString("en-US")} ${missing === 1 ? "entry" : "entries"} with no recorded allocation.`
+        : `Sizes exclude ${filesText(missing)} with no recorded length.`}</p>}
+      {view.view === "empty" && <p className="inside-lead">{summary.coverage === "truncated" ? "No files observed." : "No files here."}</p>}
       {view.view === "patterns" && <Patterns ambiguous={summary.caps.includes("ambiguous_title")} folderHref={folderHref} onDisk={onDisk} view={view} total={view.total} />}
       {view.view === "folders" && <>
         {/* One rule: a summary leads Inside with a headline only where its patterns sum the folder up.

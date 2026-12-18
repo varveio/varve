@@ -96,6 +96,27 @@ it("shows the patterns as the command prints them, under the command, and opens 
   expect(inside.getByText(/more than 256 values, 001..300, none missing/)).toBeTruthy();
 });
 
+it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {
+  const subtree = { ...measure(20, 900), unsized_files: 10 };
+  const rows = [
+    { pattern: "sample-{1}.bam", group: 1, matched: measure(10, 900), fields: [counter], examples: [] },
+    { pattern: "sample-{1}.bam.bai", group: 1, matched: { ...measure(10, null), unsized_files: 10 }, fields: [counter], examples: [] },
+  ];
+  renderInside({ [patternsURL]: summary({ subtree, direct: subtree, covered: subtree, outside: measure(0, 0), rows }) });
+  const table = within(await screen.findByRole("table", { name: "Patterns" }));
+  expect(table.getByRole("cell", { name: "900 B" })).toBeTruthy();
+  expect(table.getByRole("row", { name: /\.bam\.bai 10 files · unknown/ })).toBeTruthy();
+  expect(screen.getByText("Sizes exclude 10 files with no recorded length.")).toBeTruthy();
+});
+
+it("does not call a truncated listing with zero files empty", async () => {
+  const subtree = measure(0, 0);
+  renderInside({ [patternsURL]: summary({ coverage: "truncated", subtree, direct: subtree, outside: subtree, abstained: true }) });
+  expect(await screen.findByText(/The inventory is incomplete/)).toBeTruthy();
+  expect(screen.getByText("No files observed.")).toBeTruthy();
+  expect(screen.queryByText("No files here.")).toBeNull();
+});
+
 it("says that no pattern repeats and leaves the folders and the files directly here to the list below it, keeping the largest files", async () => {
   const { asked } = renderInside({ [patternsURL]: folders });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));

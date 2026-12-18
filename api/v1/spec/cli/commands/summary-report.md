@@ -68,7 +68,8 @@ When a nonempty answer abstains, the report says that the default shows 0 patter
 `--patterns` shows the patterns and `--folders` the folders, whatever the answer holds.
 The full report (`--all`) shows the patterns unless `--folders` is given.
 
-When `subtree.file_count` is 0, `No files here.` follows the header.
+When `subtree.file_count` is 0, `No files here.` follows the header for full coverage.
+With truncated coverage, print `No files observed.` instead.
 With `--all`, `0 names sampled · 0 pattern groups shown` comes before it in that empty report.
 
 Varve judges whether to show a pattern for the selected prefix as a whole, so changing the prefix can change which families appear as rows.

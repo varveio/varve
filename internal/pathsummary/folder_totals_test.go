@@ -1,0 +1,127 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/varveio/swath/reader/listing"
+)
+
+func TestNoFilesInPartialSummary(t *testing.T) {
+	for _, options := range []TableOptions{{Incomplete: true}, {Truncated: true, All: true}} {
+		_, lines := writeReport(t, nil, options)
+		if !slices.Contains(lines, "  No files observed.") || slices.Contains(lines, "  No files here.") {
+			t.Errorf("partial report:\n%s", strings.Join(lines, "\n"))
+		}
+	}
+}
+
+func TestEmptyFolderHasNoPattern(t *testing.T) {
+	s, err := ComputeFilesystem(t.Context(), entryScan([]listing.Entry{
+		{Key: []byte("empty/"), Kind: listing.KindDir, AllocatedBytes: new(int64(4096))},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Abstain || len(s.Folders) != 1 || s.FolderLayouts["empty"] {
+		t.Errorf("abstained %v, folders %v, layouts %v", s.Abstain, s.Folders, s.FolderLayouts)
+	}
+}
+
+// A single object named a/ counts both directly and in a/. Subtracting
+// both figures from the total would hide the last folder's file.
+func TestCappedFolderWithSoleObject(t *testing.T) {
+	files := []file{{"a/", 0}}
+	for i := range folderCap {
+		files = append(files, file{fmt.Sprintf("d%02d/item", i), 4096})
+	}
+	sample := NewSampler(InferenceSampleK)
+	feed(t, sample, files)
+	rules, err := Learn(t.Context(), sample, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted, err := rules.Summarize(t.Context(), sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := EncodeStored(counted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := DecodeStored(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := WriteTable(&out, s, "archive:", "now", TableOptions{View: ViewFolders, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	report := out.String()
+	if !slices.Contains(s.Inference.Reasons, "folder_overlap") || !strings.Contains(report, "  a/\n") ||
+		!strings.Contains(report, "overlap") || strings.Contains(report, "directly in this folder") {
+		t.Errorf("caps %v, report:\n%s", s.Inference.Reasons, report)
+	}
+}
+
+// Both large folders count the same inode. Even a positive difference
+// between the parent and their sum would understate the other folders.
+func TestCappedFoldersWithSharedFiles(t *testing.T) {
+	var entries []listing.Entry
+	for i := range folderCap + 1 {
+		file := listing.Entry{Key: fmt.Appendf(nil, "d%02d/item", i), Kind: listing.KindFile, Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))}
+		if i < 2 {
+			file.Key = fmt.Appendf(nil, "d%02d/README", i)
+			file.Device, file.Inode, file.Links = new(uint64(1)), new(uint64(9)), new(uint32(2))
+			file.AllocatedBytes = new(int64(16384))
+		}
+		entries = append(entries, file)
+	}
+	s, err := ComputeFilesystem(t.Context(), entryScan(entries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := folderView(t, s)
+	if !slices.Contains(s.Inference.Reasons, "folder_overlap") || !strings.Contains(report, "  d01/") ||
+		!strings.Contains(report, "overlap") || strings.Contains(report, "+ other folders") {
+		t.Errorf("caps %v, report:\n%s", s.Inference.Reasons, report)
+	}
+
+	// Below the cap, keep the direct figure but do not sum the two
+	// folders hidden after the first 16. They have one inode in common.
+	small := slices.Clone(entries[:18])
+	small[0].AllocatedBytes, small[1].AllocatedBytes = new(int64(1)), new(int64(1))
+	small = append(small, listing.Entry{Key: []byte("file"), Kind: listing.KindFile, Links: new(uint32(1)), AllocatedBytes: new(int64(4096))})
+	s, err = ComputeFilesystem(t.Context(), entryScan(small))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := folderView(t, s); !strings.Contains(got, "+ 2 smaller folders\n  1 file directly in this folder · 4.0 KiB") {
+		t.Errorf("uncapped report:\n%s", got)
+	}
+}
+
+// The direct measure holds files alone. The remainder includes the
+// current directory's own blocks even when every child folder is empty.
+func TestCappedFoldersWithDirectoryBlocks(t *testing.T) {
+	entries := []listing.Entry{
+		{Kind: listing.KindDir, AllocatedBytes: new(int64(4096))},
+		{Key: []byte("file"), Kind: listing.KindFile, Links: new(uint32(1)), AllocatedBytes: new(int64(4096))},
+	}
+	for i := range folderCap + 1 {
+		entries = append(entries, listing.Entry{Key: fmt.Appendf(nil, "d%02d/", i), Kind: listing.KindDir, AllocatedBytes: new(int64(4096))})
+	}
+	s, err := ComputeFilesystem(t.Context(), entryScan(entries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := folderView(t, s)
+	if !strings.Contains(report, "+ other folders and entries · 0 files · 136.0 KiB") || !strings.Contains(report, "1 file directly in this folder · 4.0 KiB") {
+		t.Errorf("report:\n%s", report)
+	}
+}

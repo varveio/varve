@@ -111,6 +111,15 @@ When `caps` has `folder_limit`, `immediate_folders` has 32 of the folders direct
 In either case, the answer names too few folders for the smaller-folders line: print instead `+ other folders · M files · SIZE` for what `subtree` holds beyond the printed folders and `direct`, then the direct-files line as without the folder limit, so that the table adds up to `subtree`, and then `More than 32 folders here. To list them by size: ` and the command of `varve du`.
 Leave out the `+ other folders` and direct-files lines where `subtree` or `direct` has files of unknown size, or the listing is incomplete or truncated, whose lower bounds give no difference.
 
+On a Filesystem with nonzero space in `other_entries`, label this remainder
+`+ other folders and entries`. It can include the current folder's own blocks.
+Show a remainder with positive size even if its file count is zero.
+
+When `caps` includes `folder_overlap`, print `Some counts overlap. The total counts each file once.`
+after the folder rows. With the folder limit, omit the remainder and direct-files
+lines. Without the limit, keep the number of smaller folders but omit their
+combined file count and size.
+
 ## Finish the folders view
 
 Then print `Largest files: ` and the first of `largest_files` as `PATH (SIZE)`, using `[path omitted]` for a null path.
