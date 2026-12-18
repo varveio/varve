@@ -293,7 +293,8 @@ func (s *Sampler) keepRelative(x Example, clone bool) {
 func relativeCut(key string) int {
 	low := max(len(key)-TemplateKeyBytes, 0)
 	cut, name, slashes := low, -1, 0
-	for i := len(key) - 1; i >= low; i-- {
+	// A slash just before low still ends a folder there.
+	for i := len(key) - 1; i >= max(low-1, 0); i-- {
 		switch key[i] {
 		case '/':
 			if name < 0 {

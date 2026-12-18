@@ -345,3 +345,18 @@ func TestSamplerLendsSlots(t *testing.T) {
 		}
 	}
 }
+
+// A file name of exactly the eligible length takes part once its folder,
+// however long, is removed.
+func TestSamplerLongestRelativeName(t *testing.T) {
+	prefix := strings.Repeat("x", 2*TemplateKeyBytes) + "/"
+	s := NewSampler(4)
+	for i := range 10 {
+		if err := s.Add(fmt.Sprintf("%s%0*d", prefix, TemplateKeyBytes, i), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.relative == nil || s.relative.eligible.Count != 10 || s.minCut != len(prefix) {
+		t.Fatal("the names are not sampled relative to their folder")
+	}
+}
