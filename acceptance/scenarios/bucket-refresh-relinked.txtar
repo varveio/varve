@@ -26,7 +26,7 @@ varve register lake:reg/ --tag owner=dana
 varve register lake:reg/mid/f/ --tag owner=bob
 varve register lake:reg/mid/f-1/ --tag owner=gil
 varve inventory create lake
-varve inventory count lake --no-register-parents --no-register-min-objects
+varve inventory analyze lake --no-register-parents --no-register-min-objects
 varve find lake: --group-by owner -o json
 cp stdout groups.json
 exec jq -c -f totals.jq groups.json
@@ -46,10 +46,10 @@ stdout '^\[\["bob",null,null\],\["dana",1057,44\],\["gil",null,null\]\]$'
 
 # find and show note the moved folders with no step.
 varve find lake: --group-by owner
-stderr '^note: owner: 2 paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them; an inventory count stores figures \(varve inventory count --help\)\n'
+stderr '^note: owner: 2 paths have no stored totals of their own yet; their files are in FILES and SIZE under the registered paths above them; an inventory analysis stores them \(varve inventory analyze --help\)\n'
 ! stderr '  to '
 varve find lake:reg/mid/f2/ --group-by owner
-stderr '^note: owner: 1 path has no figures yet and is not in FILES or SIZE; an inventory count stores figures \(varve inventory count --help\)\n'
+stderr '^note: owner: 1 path has no stored totals yet and is not in FILES or SIZE; an inventory analysis stores them \(varve inventory analyze --help\)\n'
 ! stderr '  to '
 varve show lake:reg/mid/f2/
 stdout '^Cost: +not known: the inventory as of .* lists nothing here, and the path was registered after it$'

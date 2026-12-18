@@ -429,7 +429,7 @@ func cutToMicrosecond(value *time.Time) *time.Time {
 // next, as capture.count asks (storage.VersionCountRequest), each counting
 // as registered the paths that begin with the prefix. A listing that
 // cannot be counted so gives no count, and the version clears the stored
-// figures it changed; cancellation is the context's error.
+// totals it changed; cancellation is the context's error.
 func (capture *versionCapture) countRange(ctx context.Context, next *reader.Dataset) (*storage.VersionCount, error) {
 	prefix := capture.captured.Prefix()
 	count := func(dataset *reader.Dataset, request usage.FiguresRequest) (usage.Figures, error) {
@@ -440,7 +440,7 @@ func (capture *versionCapture) countRange(ctx context.Context, next *reader.Data
 		listing.span = keySpan(prefix)
 		request.Paths = slices.DeleteFunc(slices.Clone(request.Paths), func(path string) bool { return !strings.HasPrefix(path, prefix) })
 		request.UnreadEntries = unreadEntries(dataset.Metadata())
-		return usage.BuildFigures(ctx, listing, request)
+		return usage.AnalyzeInventory(ctx, listing, request)
 	}
 	old, err := count(capture.lease.listing.dataset, capture.count.Old)
 	if err == nil {

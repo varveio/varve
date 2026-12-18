@@ -2573,7 +2573,7 @@ it("links to separate volumes with their own retained figures in Contents", asyn
   expect(cache.querySelector(".contents-mobile-facts")?.textContent).toBe("—");
   expect(cells(cache)).toEqual({ files: "—", size: "—" });
   expect([...reads].sort()).toEqual([cacheID, dataID, workID].sort());
-  // A folder of this Filesystem keeps its own figures.
+  // A folder of this Filesystem keeps its own totals.
   expect(cells(screen.getByRole("link", { name: "Open path etc" }).closest("tr")!)).toEqual({ files: "3", size: "—" });
 });
 
@@ -2896,7 +2896,7 @@ it("says what lies in the volumes inside a folder, one, two, three or four, neve
     wide.querySelectorAll(".phone-facts").forEach((fact) => fact.remove());
     expect.soft(wide.textContent).not.toMatch(/\d(?:\.\d+)? GiB/);
     await expect.poll(() => line.querySelector(".phone-facts")?.textContent).toContain("/people/alice On disk: unavailable · Apparent size: 157 GiB");
-    // The folder's own figures stay what its listing measured.
+    // The folder's own totals stay what its listing measured.
     expect(cells(people)).toEqual({ files: "0", size: "0 B" });
     for (const sum of sums[added]) expect(people.textContent).not.toContain(sum);
     cleanup();

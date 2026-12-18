@@ -6,7 +6,7 @@ On success, Varve returns the storage as it was and a count of what went with it
 
 Count every registered path of the storage but three kinds.
 The root does not count, whatever is written on it: it is the storage's own description and tags.
-An automatic registration (`Path.registration_method` other than `manual`) does not count: a build registered it, not a person.
+An automatic registration (`Path.registration_method` other than `manual`) does not count: an inventory analysis registered it, not a person.
 A path that is Varve's alone does not count either.
 For this exception, the path must be one of the folders Varve itself registers: the folder that holds its record, and its own folders inside it.
 It must have no description but the one Varve gave it, and no tag or attribute but those whose keys begin `varve.`.

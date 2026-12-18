@@ -1,5 +1,5 @@
 type: object
-description: What a build with `register_min_objects` or `register_parents` registered and unregistered on its own.
+description: What an analysis with `register_min_objects` or `register_parents` registered and unregistered on its own.
 required: [register_min_objects, register_parents, registered_count, removed_count, kept_count, invalid_name_count, truncated]
 properties:
   register_min_objects:

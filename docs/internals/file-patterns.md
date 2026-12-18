@@ -191,7 +191,7 @@ whose lanes merge into the same summary.
 
 `inventory count` uses these pieces to store every registered path's
 layouts, which `summary` answers from with no read; see
-[the record](record.md#stored-figures). A stored estimate answers only a
+[the record](record.md#stored-totals). A stored estimate answers only a
 path of more than `storage.ScanFileLimit` objects: a smaller one is read
 on request, so a count never makes its summary less exact. The estimate
 answers it only where that read is refused: by a read-only server over

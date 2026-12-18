@@ -14,8 +14,8 @@ required:
   - cost_unknown_count
   - last_modified_at
   - unobserved_count
-  - uncounted_count
-  - counted_above_count
+  - without_totals_count
+  - totals_above_count
   - truncated_count
   - oldest_observed_at
   - newest_observed_at
@@ -134,36 +134,35 @@ properties:
       measurement is above it in the same value (`PathGroup`). So a
       value can have a size and a count here. No other path in a
       storage on the `partition` rule is counted here.
-  uncounted_count:
+  without_totals_count:
     type: integer
     format: int64
     minimum: 0
     description: >-
       Paths with this value in a Bucket on the `partition` rule that
-      have no stored figures, and whose files no path of the answer
-      adds. Such a path is any path of a Bucket whose stored figures
-      are not counted for the inventory in use and the paths
-      registered now. It is also a path whose registration stored
+      have no stored totals, and whose files no path of the answer
+      adds. Such a path is any path of a Bucket that is not analyzed
+      for the inventory in use and the paths registered now. It is also a path whose registration stored
       none, where the registered path above it that holds its files
-      adds nothing here. Each adds nothing. An inventory count of a
-      listing of the whole Bucket gives each figures (`buildFigures`),
+      adds nothing here. Each adds nothing. An inventory analysis of a
+      listing of the whole Bucket gives each its stored totals (`analyzeInventory`),
       with two exceptions. It counts one registered after the end of
       the listing, never refreshed, of which the listing holds nothing,
       in `unobserved_count`. It keeps the newer observation of one whose
       refresh after the end of the listing was not written into that
-      listing, and counts it in `truncated_count`. No count takes a
+      listing, and counts it in `truncated_count`. No analysis reads a
       listing of one prefix (reason `outside_prefix`).
-  counted_above_count:
+  totals_above_count:
     type: integer
     format: int64
     minimum: 0
     description: >-
-      Paths with this value, in a Bucket whose stored figures are
-      counted, whose registration stored no figures of their own. The
-      nearest registered path above each that has figures adds its
-      files, in the value of that path. Each adds nothing
-      itself. An inventory count gives each figures of its own
-      (`buildFigures`), but the paths `uncounted_count` names that it
+      Paths with this value, in an analyzed Bucket, whose registration
+      stored no totals of their own. Their files are in the totals of
+      the nearest registered path above each that has some, which adds
+      them in the value of that path. Each adds nothing itself. An
+      inventory analysis gives each totals of its own
+      (`analyzeInventory`), but the paths `without_totals_count` names that it
       does not.
   truncated_count:
     type: integer
@@ -223,8 +222,8 @@ example:
   cost_unknown_count: 3
   last_modified_at: null
   unobserved_count: 3
-  uncounted_count: 0
-  counted_above_count: 0
+  without_totals_count: 0
+  totals_above_count: 0
   truncated_count: 0
   oldest_observed_at: null
   newest_observed_at: null

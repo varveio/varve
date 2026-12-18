@@ -26,7 +26,7 @@ The source line and the notes of this page and of an incomplete listing apply to
 Print a line with the target, `subtree.file_count` files and `subtree.size_bytes` as a size, each after `at least ` when the answer is a lower bound (*Print figures for a truncated listing* in [summary-inventory.md](summary-inventory.md)), and the names sampled, `heavy_file_count` and `uniform_sample_size` added up, saying that no file of a pattern was counted.
 Then a `FILES` and `PATTERN` header and, for each row, its `estimated_file_share` as `~N%`, a whole percent, or `<1%` below one half percent, and its `pattern` as the answer has it, a path as [output names](../output-names.md) print one.
 Then `Together about N% of the files`, from `covered_file_share`, or `Together under 1% of the files` below one half percent, and that whether these patterns describe the target is not decided, as no share of the bytes is estimated.
-Then, except on a read-only server and for a public Bucket, the step `To count them exactly: varve inventory count STORAGE --layout-counts full`, STORAGE the storage's slug, with the connection flags the command was given.
+Then, except on a read-only server and for a public Bucket, the step `To count them exactly: varve inventory analyze STORAGE --layout-counts full`, STORAGE the storage's slug, with the connection flags the command was given.
 
 ## Print the report at full width
 

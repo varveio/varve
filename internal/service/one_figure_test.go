@@ -137,7 +137,7 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := p.backend.Service.BuildFigures(t.Context(), extid.StorageID{ID: id}, storage.FiguresOptions{}); err != nil {
+		if _, err := p.backend.Service.AnalyzeInventory(t.Context(), extid.StorageID{ID: id}, storage.FiguresOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -355,7 +355,7 @@ var figureExemptions = []struct {
 		return slices.ContainsFunc(f.targets, func(other string) bool { return other != path && within(other, path) })
 	}, "PathGroup, *Partition files among registered paths*: a path adds its own, less the registered paths below it"},
 	{[]string{"queryPaths group"}, func(f figureFixture, _ string) bool { return f.bucket && f.scope != "" },
-		"buildFigures: a listing of one prefix counts no stored figures, so a group has none to add"},
+		"analyzeInventory: a listing of one prefix counts no stored totals, so a group has none to add"},
 	{[]string{"getUsage registered", "getUsage summary registered"}, above, "UsageFigures.registered ranks by own: above the prefix the path registered at it owns every file listed"},
 	{[]string{"getPath"}, above, "importInventory-reads, *Observe registered paths*: no observation above the prefix"},
 	{[]string{"refreshPath", "getPathPatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},

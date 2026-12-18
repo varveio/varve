@@ -61,8 +61,8 @@ example:
       cost_unknown_count: 0
       last_modified_at: '2026-10-02T11:00:00.000000000Z'
       unobserved_count: 0
-      uncounted_count: 0
-      counted_above_count: 0
+      without_totals_count: 0
+      totals_above_count: 0
       truncated_count: 0
       oldest_observed_at: '2026-11-24T03:10:00.000000000Z'
       newest_observed_at: '2026-11-24T03:10:00.000000000Z'

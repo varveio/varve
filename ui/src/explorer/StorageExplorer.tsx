@@ -255,8 +255,8 @@ function subtreeBound(child: Child, lowerBounds: boolean) {
 }
 
 /** LISTED says where a row's figures are from, a file's own and a folder's alike: the listing shown, an inventory or a live one. */
-/** AUTOMATIC_MARK names the mark of a folder an inventory count registered for its figures alone, which is not a registration a person made. */
-const AUTOMATIC_MARK = "Not registered; an inventory count keeps figures for this folder";
+/** AUTOMATIC_MARK names the mark of a folder an inventory analysis registered for its figures alone, which is not a registration a person made. */
+const AUTOMATIC_MARK = "Not registered; an inventory analysis keeps figures for this folder";
 
 const LISTED = "From the listing";
 
@@ -654,7 +654,7 @@ function RegisteredLocation(props: LocationProps & { current: PathRow }) {
     </div>
     {refresh.failure}
     {props.below}
-    {/* One line of the path's own figures, from its last refresh; a root's also names its inventory. */}
+    {/* One line of the path's own totals, from its last refresh; a root's also names its inventory. */}
     <HeaderLine
         listing={props.listing}
         // A breadcrumb that names the machine says it once; the line then does not.
@@ -961,7 +961,7 @@ function ContentsRow({ apparent, below = 0, bound, canRegister, child, cols = AL
   const placeholder = Boolean(share) && isPlaceholder(child);
   const noData = Boolean(share) && kind === "bucket" && folder && !placeholder && rowBytes(kind, child) === 0 && child.listing_stats !== null;
   const objects = noData && items ? { ...items, detail: undefined, source: `${items.text} ${items.text === "1" ? "object" : "objects"} of 0 B: the listing does not say whether they are empty-folder placeholders or empty files` } : items;
-  // A folder an inventory count registered on its own takes the outline of the mark.
+  // A folder an inventory analysis registered on its own takes the outline of the mark.
   const automatic = registeredAutomatically(child);
   const mark = <Bookmark aria-hidden fill={automatic ? "none" : "currentColor"} />;
 

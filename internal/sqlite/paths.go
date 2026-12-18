@@ -561,7 +561,7 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 }
 
 // ensureRegisteredPath registers path when it has no row and reports
-// whether it created one. A new row of a Bucket whose stored figures are
+// whether it created one. A new row of a Bucket whose stored totals are
 // complete keeps them complete and exact, with figures, those read for it,
 // or none (registerFigures). A request that registers a path chooses it:
 // an automatic registration there, a folder that is not registered to

@@ -1,4 +1,4 @@
-# An inventory count registers the folders above a manual registration
+# An inventory analysis registers the folders above a manual registration
 # automatically. A query that leaves automatic registrations out takes
 # them as folders that are not registered: a parent above a registered
 # path that holds nothing is not a path that was never refreshed, and no
@@ -19,7 +19,7 @@ waitfor tcp 127.0.0.1:$S3
 varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous
 varve register lake:none/deep/empty/ --tag owner=nina
 varve inventory create lake
-varve inventory count lake
+varve inventory analyze lake
 
 varve find lake: --group-by owner
 ! stderr 'never refreshed'
@@ -27,5 +27,5 @@ varve find lake: --group-by owner
 stdout '^owner +nina +1 +0 +0 B '
 varve find lake: --group-by owner -o json
 cp stdout groups.json
-exec jq -e '[.groups.owner.values[]] | all(.path_count >= ([.unobserved_count, .uncounted_count, .counted_above_count, .truncated_count, .size_unknown_count, .cost_unknown_count, .allocation_unknown_count] | max))' groups.json
+exec jq -e '[.groups.owner.values[]] | all(.path_count >= ([.unobserved_count, .without_totals_count, .totals_above_count, .truncated_count, .size_unknown_count, .cost_unknown_count, .allocation_unknown_count] | max))' groups.json
 exec jq -e '.omitted_automatic_count == 2 and ([.groups.owner.values[].unobserved_count] | add) == 0' groups.json

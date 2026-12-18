@@ -343,7 +343,7 @@ func TestLsContentsFitsNameInTerminalCells(t *testing.T) {
 
 // TestLsContentsBoundsATruncatedListing checks that ls of a truncated
 // inventory puts ≥ before a folder's FILES, ON DISK and wide SIZE, as du
-// does, keeps an unknown size a dash and a file's own figures exact, and
+// does, keeps an unknown size a dash and a file's own totals exact, and
 // prints a complete listing's figures bare.
 func TestLsContentsBoundsATruncatedListing(t *testing.T) {
 	const answer = `{"items": [` +
@@ -927,7 +927,7 @@ func TestLsSortRowLimit(t *testing.T) {
 	runAgainst(t, uncounted, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
 		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
 			"  to list it by name: varve ls archive:lake/\n" +
-			"  to count its stored figures: varve inventory count archive\n",
+			"  to store its totals: varve inventory analyze archive\n",
 		exit: 1,
 	})
 	// A level not registered is sized by a count, or else by registering
@@ -935,7 +935,7 @@ func TestLsSortRowLimit(t *testing.T) {
 	runAgainst(t, unregistered, "ls", "archive:lake/", "--sort", "size").check(t, commandRun{
 		stderr: "error: archive:lake/ holds more than 100,000,000 objects, too many to size its entries for a sort\n" +
 			"  to list it by name: varve ls archive:lake/\n" +
-			"  to size it: varve inventory count archive\n" +
+			"  to size it: varve inventory analyze archive\n" +
 			"  if it is still not sized: varve register archive:lake/\n",
 		exit: 1,
 	})

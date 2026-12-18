@@ -1,6 +1,6 @@
-# A record from before inventory counts, whose Bucket's listing it counts
-# at more objects than an inventory count registers folders by and which
-# has no stored figures, answers du of a small folder, du -d 2, ls --sort
+# A record from before inventory analyses, whose Bucket's listing it counts
+# at more objects than an inventory analysis registers folders by and which
+# has no stored totals, answers du of a small folder, du -d 2, ls --sort
 # size, show's cost and a missing path as that release did, with no count
 # run first: each read is of the few objects under its path.
 

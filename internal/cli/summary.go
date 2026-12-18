@@ -139,7 +139,7 @@ func (a *app) newSummary() *cobra.Command {
 				// public Bucket, which the record does not hold.
 				count := ""
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
-					count = a.connected(command, []step{{text: commandLine(programName+" inventory count", at.label(), "--layout-counts", "full")}})[0].text
+					count = a.connected(command, []step{{text: commandLine(programName+" inventory analyze", at.label(), "--layout-counts", "full")}})[0].text
 				}
 				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, source != nil); err != nil {
 					return err
@@ -169,7 +169,7 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 	}
 
 	steps := []step{{"to read it anyway, within 30 seconds", targetLine(programName+" summary", typed, "--read-large")}}
-	count := commandLine(programName+" inventory count", storage)
+	count := commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {
 	case reason == "not_registered" && !readOnly:
 		// A count registers every folder this large, but not from a

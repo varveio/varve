@@ -313,11 +313,11 @@ func TestSummaryLargePath(t *testing.T) {
 	}{
 		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "not_registered"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
-			"  to store its patterns: varve inventory count archive\n" +
+			"  to store its patterns: varve inventory analyze archive\n" +
 				"  if they are still not stored: varve register archive:lake/\n"},
 		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "figures_not_counted"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
-			"  to store its patterns: varve inventory count archive\n"},
+			"  to store its patterns: varve inventory analyze archive\n"},
 		{`{"entries_read": 0, "limit_rows": 1000000, "file_count": 2345678, "reason": "prefix_listing"}`,
 			"summary does not read archive:lake/ on request: it holds 2,345,678 objects, more than 1,000,000",
 			"  to list what it holds, a page at a time: varve ls archive:lake/\n"},
@@ -382,7 +382,7 @@ func TestSummaryLargePathSteps(t *testing.T) {
 	for _, step := range dash.steps {
 		lines = append(lines, step.text)
 	}
-	if want := []string{"varve summary --read-large -- -lake/", "varve inventory count archive", "varve register -- -lake/"}; !slices.Equal(lines, want) {
+	if want := []string{"varve summary --read-large -- -lake/", "varve inventory analyze archive", "varve register -- -lake/"}; !slices.Equal(lines, want) {
 		t.Errorf("steps of a dash target = %q, want %q", lines, want)
 	}
 }
@@ -725,13 +725,13 @@ func TestSummaryEstimate(t *testing.T) {
 		Rows:     []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share, Examples: []string{"00001.log"}}},
 	}
 	var table, tsv bytes.Buffer
-	if err := writeEstimate(&table, "", "lake:logs/", false, "varve inventory count lake --layout-counts full", r); err != nil {
+	if err := writeEstimate(&table, "", "lake:logs/", false, "varve inventory analyze lake --layout-counts full", r); err != nil {
 		t.Fatal(err)
 	}
 	want := "lake:logs/: 5,000 files, 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n\n" +
 		"  FILES  PATTERN\n    ~75%  {1}.log\n\n" +
 		"Together about 75% of the files. No share of the bytes is estimated, so whether these patterns describe lake:logs/ is not decided.\n" +
-		"To count them exactly: varve inventory count lake --layout-counts full\n"
+		"To count them exactly: varve inventory analyze lake --layout-counts full\n"
 	if table.String() != want {
 		t.Errorf("table =\n%s\nwant\n%s", table.String(), want)
 	}
@@ -764,10 +764,10 @@ func TestSummaryEstimateNotes(t *testing.T) {
 	cmd.Flags().Bool("all", false, "")
 	cmd.Flags().Bool("patterns", false, "")
 	cmd.Flags().Bool("folders", false, "")
-	if err := (&app{}).writeSummary(cmd, time.Time{}, "lake:logs/", "lake:logs/", "varve inventory count lake --layout-counts full", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "lake:logs/", "lake:logs/", "varve inventory analyze lake --layout-counts full", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), "~50%  {1}.log") || !strings.Contains(stdout.String(), "varve inventory count lake --layout-counts full") {
+	if !strings.Contains(stdout.String(), "~50%  {1}.log") || !strings.Contains(stdout.String(), "varve inventory analyze lake --layout-counts full") {
 		t.Errorf("stdout = %q", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "not complete") || !strings.Contains(stderr.String(), "2 files") {
@@ -792,8 +792,8 @@ func TestSummaryEstimateTypedByURI(t *testing.T) {
 		if !strings.Contains(got.stdout, ": at least 5,000 files, at least 488.3 KiB.") || !strings.Contains(got.stdout, "  run\\u{20}/{1}.log\n") {
 			t.Errorf("read-only %t: stdout = %q, want lower bounds and the space escaped", readOnly, got.stdout)
 		}
-		step := "To count them exactly: varve --endpoint " + server.URL + " inventory count sample --layout-counts full\n"
-		if readOnly == strings.Contains(got.stdout, step) || strings.Contains(got.stdout, "inventory count s3") {
+		step := "To count them exactly: varve --endpoint " + server.URL + " inventory analyze sample --layout-counts full\n"
+		if readOnly == strings.Contains(got.stdout, step) || strings.Contains(got.stdout, "inventory analyze s3") {
 			t.Errorf("read-only %t: stdout = %q, want the step %q only on a server that writes", readOnly, got.stdout, step)
 		}
 	}

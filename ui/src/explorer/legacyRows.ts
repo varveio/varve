@@ -97,8 +97,8 @@ export const rowKeys = {
 };
 
 /**
- * registeredAutomatically says whether an inventory count registered the row on its own, for its
- * stored figures: any method but manual, one this release does not know included.
+ * registeredAutomatically says whether an inventory analysis registered the row on its own, for its
+ * stored totals: any method but manual, one this release does not know included.
  */
 export function registeredAutomatically(row: Pick<PathRow, "registered" | "registration_method">) {
   return row.registered && row.registration_method !== undefined && row.registration_method !== "manual";

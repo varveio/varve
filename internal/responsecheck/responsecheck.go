@@ -40,7 +40,7 @@ var (
 // file that answers it. internal/server's run leaves them out and
 // internal/service's run requires them.
 var AnsweredInService = map[string]string{
-	"buildFigures 200":                "inventory_figures_test.go: a Bucket's inventory counted",
+	"analyzeInventory 200":            "inventory_figures_test.go: a Bucket's inventory counted",
 	"getPublicBucketUsage 200":        "public_bucket_test.go: live public Bucket read",
 	"getPublicBucketPathPatterns 200": "public_bucket_test.go: live public Bucket read",
 	"listPublicBucketEntries 200":     "public_bucket_test.go: live public Bucket read",

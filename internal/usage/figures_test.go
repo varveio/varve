@@ -61,14 +61,14 @@ func buildTestFigures(t *testing.T, workers int) Figures {
 	t.Helper()
 
 	run := writeRun(t, figureRows())
-	figures, err := BuildFigures(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Workers: workers, Reference: published})
+	figures, err := AnalyzeInventory(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Workers: workers, Reference: published})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return figures
 }
 
-// Each registered path's profile and own figures are what a usage report
+// Each registered path's profile and own totals are what a usage report
 // of the path, by the same registered paths and class minimums, counts:
 // its total, direct objects, size bands, extensions, storage classes and
 // child folders, and each path's own objects.
@@ -195,7 +195,7 @@ func TestFiguresMatchTheUsageReport(t *testing.T) {
 	}
 }
 
-// Own figures of the small Bucket, path by path: an object belongs to its
+// Own totals of the small Bucket, path by path: an object belongs to its
 // exact key's registration, then to the nearest folder registered above
 // it, then to the root; an empty registered path owns a measured zero;
 // a path owning an object with no time has no newest time.
@@ -322,7 +322,7 @@ func TestProfileListsAreExact(t *testing.T) {
 
 	var first []byte
 	for _, workers := range []int{1, 2, 7} {
-		figures, err := BuildFigures(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers})
+		figures, err := AnalyzeInventory(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +386,7 @@ func addCounts(left, right ProfileCount) ProfileCount {
 // figure, fail the build, as they fail a usage report.
 func TestFiguresRefuseWhatAUsageReportRefuses(t *testing.T) {
 	nul := []testRow{row("a\x00b", 1, time.Hour, "")}
-	if _, err := BuildFigures(t.Context(), memoryRun(nul), FiguresRequest{Workers: 1}); !errors.Is(err, ErrInvalidObject) {
+	if _, err := AnalyzeInventory(t.Context(), memoryRun(nul), FiguresRequest{Workers: 1}); !errors.Is(err, ErrInvalidObject) {
 		t.Errorf("a key with a NUL: %v, want %v", err, ErrInvalidObject)
 	}
 	var large []testRow
@@ -394,7 +394,7 @@ func TestFiguresRefuseWhatAUsageReportRefuses(t *testing.T) {
 		large = append(large, row(fmt.Sprintf("%d", index), math.MaxInt64/2, time.Hour, ""))
 	}
 	for _, workers := range []int{1, 3} {
-		if _, err := BuildFigures(t.Context(), memoryRun(large), FiguresRequest{Workers: workers}); !errors.Is(err, ErrSizeOverflow) {
+		if _, err := AnalyzeInventory(t.Context(), memoryRun(large), FiguresRequest{Workers: workers}); !errors.Is(err, ErrSizeOverflow) {
 			t.Errorf("%d ranges: lengths past the largest figure: %v, want %v", workers, err, ErrSizeOverflow)
 		}
 	}
@@ -410,7 +410,7 @@ func TestProfileNamesTheLargestExtensions(t *testing.T) {
 	rows = append(rows, row("z.parquet", 1<<30, time.Hour, ""))
 	slices.SortFunc(rows, func(left, right testRow) int { return strings.Compare(left.Key, right.Key) })
 	for _, workers := range []int{1, 2, 7} {
-		figures, err := BuildFigures(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers})
+		figures, err := AnalyzeInventory(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -429,7 +429,7 @@ func TestFiguresRefuseTooManyStorageClasses(t *testing.T) {
 		rows = append(rows, row(fmt.Sprintf("%04d", index), 1, time.Hour, fmt.Sprintf("CLASS_%d", index)))
 	}
 	for _, workers := range []int{1, 3} {
-		if _, err := BuildFigures(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers}); !errors.Is(err, ErrStorageClasses) {
+		if _, err := AnalyzeInventory(t.Context(), memoryRun(rows), FiguresRequest{Workers: workers}); !errors.Is(err, ErrStorageClasses) {
 			t.Errorf("%d ranges: %v, want %v", workers, err, ErrStorageClasses)
 		}
 	}

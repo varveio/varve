@@ -37,7 +37,7 @@ func (record inventoryInUse) GetInventoryHandle(ctx context.Context, id extid.St
 }
 
 // StoredFigures is the record's, read in the snapshot of record.handle,
-// which no stored figures are counted for.
+// which no stored totals are counted for.
 func (record inventoryInUse) StoredFigures(ctx context.Context, id extid.StorageID, path string, every bool) (storage.StoredFigures, error) {
 	figures, err := record.Store.StoredFigures(ctx, id, path, every)
 	if err == nil && id == record.id {

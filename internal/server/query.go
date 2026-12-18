@@ -251,8 +251,8 @@ func (query pathQuery) summary(result storage.PathQueryResult) (apiv1.PathSummar
 		CostUnknownCount:       value.CostUnknownCount,
 		LastModifiedAt:         value.LastModifiedAt,
 		UnobservedCount:        value.UnobservedCount,
-		UncountedCount:         value.UncountedCount,
-		CountedAboveCount:      value.CountedAboveCount,
+		WithoutTotalsCount:     value.WithoutTotalsCount,
+		TotalsAboveCount:       value.TotalsAboveCount,
 		TruncatedCount:         value.TruncatedCount,
 		OldestObservedAt:       value.OldestObservedAt,
 		NewestObservedAt:       value.NewestObservedAt,
@@ -262,7 +262,7 @@ func (query pathQuery) summary(result storage.PathQueryResult) (apiv1.PathSummar
 
 // groupMembers is the members in the group of key, "" for the summary: a
 // member that counts only in the group of an unfiltered key is left out
-// of every other, and each member has the own figures of its group's set
+// of every other, and each member has the own totals of its group's set
 // (storage.MembersOf).
 func groupMembers(result storage.PathQueryResult, key string) []storage.GroupMember {
 	if len(result.GroupUnfilteredKeys) == 0 {

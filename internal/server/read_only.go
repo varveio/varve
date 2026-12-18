@@ -78,7 +78,7 @@ var readOnlyAnswers = map[string]bool{
 	"deleteInventory":     false,
 	"cancelInventory":     false,
 	"resumeInventory":     false,
-	"buildFigures":        false,
+	"analyzeInventory":    false,
 }
 
 // readOnlyPosts are the routes of the queries that read with a POST, by

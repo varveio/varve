@@ -638,19 +638,19 @@ Body: `ImportInventoryRequest`
 | 201 | `CreateInventoryResult` |
 | default | `Error` |
 
-### buildFigures
+### analyzeInventory
 
-[`POST /storage/{storage}/figures`](../../api/v1/openapi/paths/storage-by-storage-figures.yaml): Count the inventory in use into stored figures
+[`POST /storage/{storage}/analysis`](../../api/v1/openapi/paths/storage-by-storage-analysis.yaml): Analyze the inventory in use and store its totals
 
 | Parameter | In | Required |
 |---|---|---|
 | `storage` | path | yes |
 
-Body: `BuildFiguresRequest`
+Body: `AnalyzeInventoryRequest`
 
 | Status | Answer |
 |---|---|
-| 200 | `FiguresBuild` |
+| 200 | `InventoryAnalysis` |
 | default | `Error` |
 
 ### listInventories

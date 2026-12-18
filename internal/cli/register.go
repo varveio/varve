@@ -22,7 +22,7 @@ import (
 const anonymousRegistrationHelp = "Use no credentials if registration reads the Bucket live"
 
 // registerLimit is a registration's own time limit: none, as registering
-// a path of a Bucket whose stored figures are counted reads its keys for as
+// a path of an analyzed Bucket reads its keys for as
 // long as that takes, and the server bounds a live first reading.
 const registerLimit time.Duration = 0
 

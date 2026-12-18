@@ -44,7 +44,7 @@ func (store *Store) RelinkSources(ctx context.Context, named storage.NamedStorag
 // of the first move or a registered path under it has a row, it refuses
 // with *storage.PathAlreadyRegisteredError naming the first: the
 // automatic registrations under the path, and at or under the target,
-// are unregistered first, as the next build of stored figures rebuilds
+// are unregistered first, as the next build of stored totals rebuilds
 // them. Otherwise every move gets a new row at its target, a manual
 // registration, made at now with no
 // observation and the description, tags and attributes of its source,
@@ -149,7 +149,7 @@ func relinkSources(ctx context.Context, queries *sqlcgen.Queries, named storage.
 
 // dropAutomatic unregisters the automatic registrations at or under
 // path but keep, each giving its own objects back to the nearest
-// registered path above it that has own figures (relinkFigures).
+// registered path above it that has own totals (relinkFigures).
 func dropAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path, keep string, figures *relinkFigures) error {
 	dropped, err := queries.DeleteAutomaticAtOrUnder(ctx, sqlcgen.DeleteAutomaticAtOrUnderParams{StoragePk: storagePK, Keep: keep, Path: path})
 	if err != nil {
@@ -185,7 +185,7 @@ func refuseRegisteredTarget(ctx context.Context, queries *sqlcgen.Queries, stora
 // target, then deletes the source rows, whose tags and attributes go with
 // them by the schema's cascade. No target is a source: a relink's target
 // is neither above nor under its path, and has no row. A target has no
-// stored figures, its objects staying with the path above that holds
+// stored totals, its objects staying with the path above that holds
 // them, and each source gives its own to that path (relinkFigures).
 func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now string, figures *relinkFigures) error {
 	for _, move := range moves {

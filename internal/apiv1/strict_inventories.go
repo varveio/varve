@@ -56,12 +56,12 @@ func (request *CreateInventoryRequest) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON refuses a body of null, a null member but
 // register_min_objects, which null turns off, and unknown request members.
 // An omitted body never reaches it.
-func (request *BuildFiguresRequest) UnmarshalJSON(data []byte) error {
+func (request *AnalyzeInventoryRequest) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return errors.New("the body is null, not an object")
 	}
 
-	type closed BuildFiguresRequest
+	type closed AnalyzeInventoryRequest
 	body := struct {
 		*closed
 		RegisterParents optionalMember `json:"register_parents"`

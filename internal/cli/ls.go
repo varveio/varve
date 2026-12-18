@@ -51,7 +51,7 @@ func (a *app) newLs() *cobra.Command {
 	stringFlag(command, &flags.maxDuration, "max-duration", "", formDuration, "Set a time limit for the listing with --live or --anonymous")
 	stringFlag(command, &flags.region, "s3-region", "", "REGION", publicRegionHelp)
 	command.Flags().BoolVar(&flags.anonymous, "anonymous", false, anonymousReadHelp)
-	command.Flags().BoolVar(&flags.automatic, "include-automatic", false, "Also mark REGISTERED the folders an inventory count registered automatically")
+	command.Flags().BoolVar(&flags.automatic, "include-automatic", false, "Also mark REGISTERED the folders an inventory analysis registered automatically")
 	flags.fields.add(command)
 	flags.paging.add(command)
 
@@ -326,7 +326,7 @@ func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err
 // sortedFoldersSteps are the steps that give the folders of a level too
 // large to size for a sort, in the order field names: du's, where
 // getUsage answers it with the level's folders, as the level's stored
-// figures do; where the server writes, an inventory count where they are
+// totals do; where the server writes, an inventory analysis where they are
 // not counted, and where the level is not registered the steps that size
 // it, as the refusal of its usage gives them; none otherwise.
 func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, dash, field string) []step {
@@ -339,9 +339,9 @@ func (s *session) sortedFoldersSteps(ctx context.Context, at resolved, word, das
 	if !uncounted && !unregistered || s.serverReadOnly(ctx) {
 		return nil
 	}
-	count := commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))
+	count := commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
 	if uncounted {
-		return []step{{"to count its stored figures", count}}
+		return []step{{"to store its totals", count}}
 	}
 	// A count registers every folder this large, but not from a truncated
 	// inventory: registering the level sizes it there.

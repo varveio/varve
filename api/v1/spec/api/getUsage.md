@@ -39,22 +39,22 @@ partial figures, and unrelated paths are refused with
 `INVENTORY_NOT_USABLE` and reason `outside_prefix`.
 [What is read while it is in use](importInventory-reads.md#what-is-read-while-it-is-in-use)
 
-## Stored figures
+## Stored totals
 
-An inventory count (`buildFigures`) stores, for a Bucket's root and
+An inventory analysis (`analyzeInventory`) stores, for a Bucket's root and
 each registered path, the figures of the whole subtree and of the
 path's own files. They are complete while the inventory in use, its
-manifest and the registered paths are those they were counted for, and
+manifest and the registered paths are those they were analyzed for, and
 the class minimums of the Bucket's price line those they were counted
 at. Registering and unregistering a path keep them complete, but in
-the cases `buildFigures` names (*When stored figures are cleared*). Figures that are
+the cases `analyzeInventory` names (*When stored totals are cleared*). Figures that are
 not complete are not used. Neither are those of a path that holds a
-registered path whose registration could not store its figures: such a
+registered path whose registration could not store its totals: such a
 path is answered as one whose figures are not complete.
 
 An inventory read of the root or of a registered key prefix, an
 automatic registration among them (*Automatic registrations* in
-wire-rules.md), is answered from its stored figures, without reading the
+wire-rules.md), is answered from its stored totals, without reading the
 listing, when they are complete and hold all it asks. They hold all it
 asks when the request has no `query`, no `view`, and a `depth` of 0 or
 1. Its parts must be among `unfiltered`, `ages`, `size_bands`, `types`,
@@ -74,7 +74,7 @@ that:
   year that shows the window in at most 60 bins;
 - no row has `row_observed_at` or `observed_at`.
 
-A request that the stored figures do not answer whole reads the
+A request that the stored totals do not answer whole reads the
 listing under the path, one by one or summed by key prefix. That read
 takes at most 100,000,000 rows of the inventory, and at most 5,000,000
 on a read-only server ([`Server`](schemas/Server.md#a-read-only-server)).
@@ -88,13 +88,13 @@ where `file_count` is the path's own count and `exact` is true:
 
 | Request | Answer |
 |---|---|
-| Parts the stored figures do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored figures; `unavailable_parts` names those left out. |
-| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored figures leave child folders out, of the root or a registered path whose stored figures are complete, or of a path the next row answers whole | `USAGE_FILE_LIMIT` with reason `needs_files`. |
-| Any other request of a path that is not registered, which the complete stored figures of the nearest registered path above it name as one of its child folders | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them. `direct` has a null file count, sizes and cost, and the answer has no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
-| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. An inventory count sizes it: it registers every folder this large (`buildFigures`, `register_min_objects`). Only a count with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
-| Any request of the root or a registered path whose stored figures are not complete | `USAGE_FILE_LIMIT` with reason `figures_not_counted`. An inventory count answers it, or what of it the stored figures hold. |
+| Parts the stored totals do not hold: `median_bytes`, `largest_one_percent_size_bytes`, `largest_files`, `inspection`, `hints`, a `timeline` at `hour`, `day` or `week`, and `panel_path` where the path may hold one folder alone | The rest from the stored totals; `unavailable_parts` names those left out. |
+| A `query`, a `depth` above 1, `view=largest`, or a `sort` other than `size` or `file_size` where the stored totals leave child folders out, of the root or a registered path whose stored totals are complete, or of a path the next row answers whole | `USAGE_FILE_LIMIT` with reason `needs_files`. |
+| Any other request of a path that is not registered, which the complete stored totals of the nearest registered path above it name as one of its child folders | The path whole, from that entry, with `totals_only`: `subtree`, `folder_markers`, `classes`, the costs, `registered`, `unregistered`, and the parts `described`, `tags`, `kinds` and `unfiltered` as a read of the listing gives them. `direct` has a null file count, sizes and cost, and the answer has no `children`, whatever `depth`. `unavailable_parts` names every other part asked for, and `panel_path`. |
+| Any other request of a path that is not registered: it is not sized | `USAGE_FILE_LIMIT` with reason `not_registered`. An inventory analysis sizes it: it registers every folder this large (`analyzeInventory`, `register_min_objects`). Only a count with `register_min_objects` null or above the folder's count of objects, or of a truncated listing, leaves it to be registered by hand. |
+| Any request of the root or a registered path whose stored totals are not complete | `USAGE_FILE_LIMIT` with reason `figures_not_counted`. An inventory analysis answers it, or what of it the stored totals hold. |
 
-While an imported listing of one prefix is in use, which no inventory count reads (`buildFigures`, reason `outside_prefix`), the last two rows answer reason `prefix_listing` instead: no count stores figures that answer it.
+While an imported listing of one prefix is in use, which no inventory analysis reads (`analyzeInventory`, reason `outside_prefix`), the last two rows answer reason `prefix_listing` instead: no analysis stores totals that answer it.
 
 A read of the listing, of a Bucket or a Filesystem, from the inventory
 or live, holds the figures of at most 300,000 folders at once, 40,000
@@ -103,19 +103,19 @@ them that a `depth` above 1 or `view=largest` lists. A folder counts
 once for each of the read's workers that reads keys of it. A `depth` of
 0 holds none, unless it asks for `view=largest`, `inspection`, `hints`
 or `panel_path`, which read the child folders. A read that would hold
-more stops. Where the stored figures answer the request in part, or
+more stops. Where the stored totals answer the request in part, or
 leave out child folders that `all_children=true` asks for, the answer
 is theirs, as above the limit of rows. Otherwise the request is
 `USAGE_FILE_LIMIT` with reason `many_folders`, `limit_folders` and
 `limit_files` that server's limits, and no `file_count` or `exact`.
 
-An answer from stored figures takes them, the registered paths it counts
+An answer from stored totals takes them, the registered paths it counts
 by and the inventory in use from one snapshot of the record. Where that
 inventory, or its version, is no longer the one the request began with,
 the request is read again; where it keeps changing, the answer is
 `UNAVAILABLE`.
 
-A Filesystem has no stored figures, and its usage reads the listing.
+A Filesystem has no stored totals, and its usage reads the listing.
 
 ## Select the result
 
@@ -126,12 +126,12 @@ refused together. A request without `view` is answered without
 `largest`, and with every other member as it is with it.
 
 An answer read from the listing lists every folder or key prefix in
-`children`. An answer from stored figures lists 256 at most: the first
+`children`. An answer from stored totals lists 256 at most: the first
 256 in the order `sort` gives, and `children_left_out` counts the rest,
 with every file under them. With `all_children=true`, where it would
-leave some out, the listing is read instead, as where the stored figures
+leave some out, the listing is read instead, as where the stored totals
 do not answer. Only above the limits of that read, of rows and of
-folders, is the answer from stored figures given with
+folders, is the answer from stored totals given with
 `children_left_out`. A child's own `children`, at a `depth` above 1,
 lists every one.
 

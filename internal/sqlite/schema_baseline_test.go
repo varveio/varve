@@ -304,7 +304,7 @@ func bucketInsert(id, slug string) string {
 
 // TestTagAndInventoryFolderLookupsSeekTheirIndexes asks SQLite how it runs
 // the own-contents tag lookup, the inventory folder status write and the
-// reads of the own figures under a path, and finds each seeking the index
+// reads of the own totals under a path, and finds each seeking the index
 // built for the fields it filters by.
 func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 	store, err := Open(context.Background(), filepath.Join(t.TempDir(), "varve.db"))

@@ -23,7 +23,7 @@ varve inventory COMMAND
 | [`varve inventory list`](inventory-list.md) | List inventories in the record |
 | [`varve inventory show`](inventory-show.md) | Show an inventory by ID |
 | [`varve inventory use`](inventory-use.md) | Put a saved listing in use for its storage |
-| [`varve inventory count`](inventory-count.md) | Count a Bucket's inventory into stored figures |
+| [`varve inventory analyze`](inventory-analyze.md) | Analyze a Bucket's inventory and store its totals |
 | [`varve inventory cancel`](inventory-cancel.md) | Ask an active listing to stop |
 | [`varve inventory resume`](inventory-resume.md) | Resume an interrupted listing |
 | [`varve inventory remove`](inventory-remove.md) | Remove an inventory from the record |

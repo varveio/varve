@@ -18,8 +18,8 @@ import (
 // a storage with when FiguresOptions.RegisterLimit is 0.
 const DefaultRegisterLimit = 10_000
 
-// FiguresOptions are what a build of stored figures registers on its own,
-// so that the folders registered have stored figures. With a positive
+// FiguresOptions are what a build of stored totals registers on its own,
+// so that the folders registered have stored totals. With a positive
 // RegisterMinObjects it registers every folder of the Bucket, a key prefix
 // ending in "/", of at least that many objects; with RegisterParents,
 // every folder above a manual registration. On each build it keeps an

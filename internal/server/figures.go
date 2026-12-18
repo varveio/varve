@@ -11,10 +11,10 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// BuildFigures counts the inventory in use of the Bucket the route names
-// into stored figures and answers what it counted
+// AnalyzeInventory counts the inventory in use of the Bucket the route names
+// into stored totals and answers what it counted
 // (api/v1/spec/api/analyzeInventory.md).
-func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFiguresRequestObject) (apiv1.BuildFiguresResponseObject, error) {
+func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
 	}
@@ -58,7 +58,7 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		return nil, err
 	}
 
-	build, err := ops.backend.Service.BuildFigures(ctx, id, options)
+	build, err := ops.backend.Service.AnalyzeInventory(ctx, id, options)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
@@ -76,7 +76,7 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 			automatic.RegisterMinObjects = &registered.MinObjects
 		}
 	}
-	return apiv1.BuildFigures200JSONResponse{
+	return apiv1.AnalyzeInventory200JSONResponse{
 		StorageID:          id.String(),
 		InventoryID:        extid.NewInventoryID(build.InventoryID).String(),
 		ManifestDigest:     apiv1.ManifestDigest(storage.ManifestDigest(build.ManifestSHA256)),
@@ -88,13 +88,13 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		Coverage:           apiv1.Coverage(build.Coverage),
 		CappedPathCount:    int64(build.CappedProfiles),
 		Automatic:          automatic,
-		Patterns: apiv1.FiguresLayouts{
+		Patterns: apiv1.InventoryAnalysisPatterns{
 			WholeSampleCount:  int64(build.Patterns.Sampled),
 			RuleCountedCount:  int64(build.Patterns.Counted),
 			EstimatedCount:    int64(build.Patterns.Estimated),
 			MissingRulesCount: int64(build.Patterns.Uncounted),
 			SampleLimit:       int64(build.Patterns.Limit),
-			LayoutCounts:      apiv1.FiguresLayoutsLayoutCounts(build.Patterns.Counts),
+			LayoutCounts:      apiv1.InventoryAnalysisPatternsLayoutCounts(build.Patterns.Counts),
 		},
 		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),

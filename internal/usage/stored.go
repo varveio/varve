@@ -9,22 +9,22 @@ import (
 	"time"
 )
 
-// StoredParts are the panels an answer from stored figures can count
-// (FromStored): those that the profile of a subtree and the own figures of
+// StoredParts are the panels an answer from stored totals can count
+// (FromStored): those that the profile of a subtree and the own totals of
 // its registered paths hold. A timeline is one of them at a resolution of
 // a month or coarser only.
 const StoredParts = PartSizes | PartAges | PartTimeline | PartTypes | PartTags | PartDescribed | PartKinds
 
 // Stored is what the record keeps for the root of a Bucket or one of its
 // registered paths, from one count of the inventory in use
-// (BuildFigures): the profile of its whole subtree, and the own figures of
+// (AnalyzeInventory): the profile of its whole subtree, and the own totals of
 // every registered path at or under it, by path.
 type Stored struct {
 	Profile Profile
 	Own     map[string]OwnFigures
 }
 
-// Unanswered says why stored figures do not answer a request, which a scan
+// Unanswered says why stored totals do not answer a request, which a scan
 // of the listing would.
 type Unanswered string
 
@@ -34,13 +34,13 @@ const (
 	// UnansweredTree is a tree deeper than the path's immediate children,
 	// or every folder at every depth (Request.Largest).
 	UnansweredTree Unanswered = "tree"
-	// UnansweredFigures is stored figures that do not fit the request:
+	// UnansweredFigures is stored totals that do not fit the request:
 	// counted at other class minimums or against another listing end, of
 	// a registered path missing from them, or of a Filesystem.
 	UnansweredFigures Unanswered = "figures"
 )
 
-// UnansweredError is a request stored figures cannot answer at all
+// UnansweredError is a request stored totals cannot answer at all
 // (FromStored), for Reason.
 type UnansweredError struct {
 	Reason Unanswered
@@ -48,10 +48,10 @@ type UnansweredError struct {
 }
 
 func (err *UnansweredError) Error() string {
-	return "usage: stored figures do not answer this request: " + string(err.Reason) + ": " + err.Detail
+	return "usage: stored totals do not answer this request: " + string(err.Reason) + ": " + err.Detail
 }
 
-// FromStored answers request, of the scope whose stored figures are
+// FromStored answers request, of the scope whose stored totals are
 // stored, as Compute answers it from a scan of the same listing at the
 // manifest they were counted from, with the same registered paths: the
 // summary, the immediate children, and the panels among StoredParts.
@@ -59,7 +59,7 @@ func (err *UnansweredError) Error() string {
 // and largest one percent, the largest files, the inspection lists and the
 // hints, which need each file, the panel path where the scope holds one
 // folder alone, and a timeline finer than a month. It refuses, with an
-// UnansweredError, a request no answer from stored figures can give: a
+// UnansweredError, a request no answer from stored totals can give: a
 // filter, a tree below the immediate children, the largest view, a
 // Filesystem's measures, and figures that do not fit the request.
 //
@@ -139,7 +139,7 @@ func FromStored(request Request, stored Stored) (Result, Parts, error) {
 
 // ChildParts are the panels an answer from the figures of a child folder
 // in its parent's profile can count (FromStoredChild): those that follow
-// from the registered paths' own figures and their tags.
+// from the registered paths' own totals and their tags.
 const ChildParts = PartTags | PartDescribed | PartKinds
 
 // FromStoredChild answers request, of a scope that is not registered and
@@ -186,7 +186,7 @@ func FromStoredChild(request Request, stored Stored, child ProfileChild) (Result
 
 // ownRest gives the nearest registered path above the scope what no
 // registered path in the scope owns of scoped, as a scan's tally gives it
-// to that path: nothing in a registered scope, whose own figures and those
+// to that path: nothing in a registered scope, whose own totals and those
 // of the paths under it hold all of it, and in a scope that is not
 // registered, the objects under no registered path in it.
 func ownRest(request Request, scoped Measure, total classSplit, owners []Measure, ownerClasses []classSplit, inScope []bool) {
@@ -206,7 +206,7 @@ func ownRest(request Request, scoped Measure, total classSplit, owners []Measure
 	ownerClasses[above].merge(restClasses, nil)
 }
 
-// AddOwn is the own figures of two paths as one path's: counts and
+// AddOwn is the own totals of two paths as one path's: counts and
 // classes added, the newest time the newer, with the objects that have it,
 // or none when either has an object and no newest time, as OwnFigures
 // states.
@@ -245,11 +245,11 @@ func AddOwn(own, other OwnFigures) OwnFigures {
 }
 
 // OwnChange is how taking some of a path's own objects away from its own
-// figures came out (SubtractOwn).
+// totals came out (SubtractOwn).
 type OwnChange int
 
 const (
-	// OwnExact is the own figures of the objects left.
+	// OwnExact is the own totals of the objects left.
 	OwnExact OwnChange = iota
 	// OwnUnknown is objects left whose figures the two cannot tell: the
 	// objects taken away hold every one modified at the newest time, or
@@ -359,15 +359,15 @@ func subtractOwn(own, part OwnFigures) (left OwnFigures, known bool, change OwnC
 }
 
 // storedRefusal is the UnansweredError of a request that the stored
-// figures of profile do not answer at all (FromStored), nil if none.
+// totals of profile do not answer at all (FromStored), nil if none.
 func storedRefusal(request Request, profile Profile) error {
 	switch {
 	case request.FilesystemMeasures || request.Components:
-		return &UnansweredError{Reason: UnansweredFigures, Detail: "a Filesystem has no stored figures"}
+		return &UnansweredError{Reason: UnansweredFigures, Detail: "a Filesystem has no stored totals"}
 	case !request.Filter.IsEmpty():
 		return &UnansweredError{Reason: UnansweredFilter, Detail: "a filter needs each file"}
 	case request.Largest || request.ChildDepth > 1:
-		return &UnansweredError{Reason: UnansweredTree, Detail: "stored figures hold the immediate children alone"}
+		return &UnansweredError{Reason: UnansweredTree, Detail: "stored totals hold the immediate children alone"}
 	case !request.Reference.IsZero() && !request.Reference.Equal(profile.Reference):
 		return &UnansweredError{Reason: UnansweredFigures, Detail: "the profile was counted against another listing end"}
 	}
@@ -463,7 +463,7 @@ func storedOwners(request Request, stored Stored, classes *classIndex) ([]Measur
 		inScope[slot] = true
 		own, ok := stored.Own[row.Path]
 		if !ok {
-			return nil, nil, nil, &UnansweredError{Reason: UnansweredFigures, Detail: fmt.Sprintf("no own figures for %q", row.Path)}
+			return nil, nil, nil, &UnansweredError{Reason: UnansweredFigures, Detail: fmt.Sprintf("no own totals for %q", row.Path)}
 		}
 		owners[slot] = own.Measure
 		for _, class := range own.Classes {
@@ -540,7 +540,7 @@ func monthTimeline(months []ProfileGroup, reference time.Time, requested Resolut
 	return counts.timelineFrom(reference, Filter{}, requested, ResolutionMonth), true
 }
 
-// SameOwn reports whether two own figures are the same: their counts, their
+// SameOwn reports whether two own totals are the same: their counts, their
 // newest time and the objects modified then, and their classes, in any
 // order.
 func SameOwn(a, b OwnFigures) bool {

@@ -22,9 +22,8 @@
       gives lower bounds. On a Filesystem, the report shows space on
       disk and counts each file once.
 
-      For the root or a registered path of a Bucket that inventory count
-      counted, Varve answers from the stored patterns where they are
-      counted, whatever the files under it. Where they are an estimate,
+      For the root or a registered path of an analyzed Bucket, Varve
+      answers from the stored patterns where they are counted, whatever the files under it. Where they are an estimate,
       each pattern's share of the files with no sizes and no verdict on
       whether the patterns describe the path, Varve answers from them
       only for a path of more than 1,000,000 objects, and reads a

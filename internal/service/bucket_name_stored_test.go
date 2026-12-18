@@ -15,7 +15,7 @@ import (
 // registered folders under them, a folder marker that holds more, a lone
 // one, a registered folder that holds nothing and one that is a folder
 // marker alone. A child of the root or of a registered folder is sized
-// from the stored figures, and the inventory sums no prefix of it. Once
+// from the stored totals, and the inventory sums no prefix of it. Once
 // the figures are not complete for the paths registered, every page is
 // the same page, member for member, costs included, sized by sums.
 func TestBucketNamePageFromStoredFigures(t *testing.T) {
@@ -48,7 +48,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 			want = []string{"m/"}
 		}
 		if registered := path != "n/" && path != "q/"; registered && !reflect.DeepEqual(*summed, want) {
-			t.Errorf("entries of %q summed %q, want %q, every other prefix from the stored figures", path, *summed, want)
+			t.Errorf("entries of %q summed %q, want %q, every other prefix from the stored totals", path, *summed, want)
 		}
 		for _, entry := range stored[path] {
 			if (entry.Kind == storage.EntryKindPrefix || entry.Kind == storage.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
@@ -60,7 +60,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	for _, entry := range stored[""] {
 		kinds[string(entry.Key)] = entry.Kind
 		if string(entry.Key) == "q/" && entry.Cost == nil {
-			t.Errorf("q/ = %+v, want its estimate from the stored figures", entry)
+			t.Errorf("q/ = %+v, want its estimate from the stored totals", entry)
 		}
 	}
 	for key, kind := range map[string]storage.EntryKind{"a/": storage.EntryKindObjectAndPrefix, "m/": storage.EntryKindObject, "n/": storage.EntryKindPrefix, "q/": storage.EntryKindPrefix, "e": storage.EntryKindObject} {
@@ -77,7 +77,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 			t.Errorf("entries of the root summed nothing once the figures were not complete")
 		}
 		if !reflect.DeepEqual(withoutRegistrationTimes(summedPage), withoutRegistrationTimes(stored[path])) {
-			t.Errorf("entries of %q by sums differ from those from stored figures:\n sums %+v\nstored %+v", path, summedPage, stored[path])
+			t.Errorf("entries of %q by sums differ from those from stored totals:\n sums %+v\nstored %+v", path, summedPage, stored[path])
 		}
 	}
 }

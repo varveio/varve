@@ -16,11 +16,11 @@ import (
 
 // VersionCountRequest asks the preparation of a version of a Bucket's
 // inventory in use to count the keys of the range the version replaced,
-// as a count of stored figures does (usage.BuildFigures): in the version
+// as a count of stored totals does (usage.AnalyzeInventory): in the version
 // it replaces with Old, and in the new one with New. Each counts as
 // registered the paths of its Paths that begin with the range's prefix;
 // the preparation sets each request's UnreadEntries from its listing.
-// Old's are the registered paths with own figures, which own their
+// Old's are the registered paths with own totals, which own their
 // objects in the version replaced; New's are every registered path, so
 // that one with no figures gets them, as a count gives them.
 type VersionCountRequest struct {
@@ -41,22 +41,22 @@ type VersionCounter interface {
 	CountVersion(request VersionCountRequest)
 }
 
-// VersionFigures are the stored figures a new version of a Bucket's
+// VersionFigures are the stored totals a new version of a Bucket's
 // inventory in use publishes for the range it replaced, the keys that
 // begin with Prefix, in the transaction of the version, so that the
 // storage's figures stay complete: of every registered path that begins
-// with Prefix, its own figures in the new version (Own) and its profile,
+// with Prefix, its own totals in the new version (Own) and its profile,
 // patterns and rules counted from it, Patterns and Rules nil where a count
-// stores none, and of those with own figures, their own figures in the
+// stores none, and of those with own totals, their own totals in the
 // version replaced (Old); and OldRest and Rest, the objects of the range
 // no such path owns, in each version: the nearest registered path above
-// the range that has own figures owns them. A path of Own that is not in
-// Old has no own figures before the version, and its objects there are
+// the range that has own totals owns them. A path of Own that is not in
+// Old has no own totals before the version, and its objects there are
 // in OldRest or the Old of the path of the range above it.
 //
 // The writer checks them against the record: the inventory, manifest and
 // coverage of complete figures, the registered paths of the range, those
-// with own figures each with Old and the others with none. It gives each
+// with own totals each with Old and the others with none. It gives each
 // its Own and the rest, and the holder of the range its own with OldRest
 // replaced by Rest (usage.ReplaceOwn). The profile of every registered path above the
 // range, of a subtree the version changed, is no longer stored; the

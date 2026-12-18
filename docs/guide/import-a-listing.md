@@ -55,9 +55,9 @@ Varve reads the listing where it lives. For a remote listing, those
 reads can incur charges for the account that hosts it. For a whole
 Bucket listing at a cloud address, Varve checks each file but does not
 read every object: the inventory counts the objects and shows their
-size as unknown until `varve inventory count` sums them. Putting it in
+size as unknown until `varve inventory analyze` sums them. Putting it in
 use reads the sizes of the registered paths, and of none when the
-listing holds more than 1,000,000 objects: the count reads those.
+listing holds more than 1,000,000 objects: the analysis reads those.
 
 <!-- example: continue -->
 ```console

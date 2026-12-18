@@ -26,7 +26,7 @@ func wantStoredJSONColumns(t *testing.T, db *sql.DB) {
 FROM sqlite_master AS m
 JOIN pragma_table_info(m.name) AS c
 WHERE m.type = 'table'
-  AND c.name IN ('profile', 'layouts', 'rules')
+  AND c.name IN ('profile', 'patterns', 'rules')
 ORDER BY 1`)
 	want := []string{"path_pattern_rules.rules BLOB 1", "path_profiles.patterns BLOB 0", "path_profiles.profile BLOB 1"}
 	if !slices.Equal(got, want) {
@@ -84,7 +84,7 @@ func TestStoredJSONRoundTrip(t *testing.T) {
 
 	stored := queryLines(t, record.store.db, `SELECT
   path || ' ' || typeof(profile) || ' ' || hex(substr(profile, 1, 1)) || ' ' || length(profile) || ' ' ||
-  coalesce(typeof(layouts) || ' ' || hex(substr(layouts, 1, 1)) || ' ' || length(layouts), 'null')
+  coalesce(typeof(patterns) || ' ' || hex(substr(patterns, 1, 1)) || ' ' || length(patterns), 'null')
 FROM path_profiles
 WHERE path IN ('a/', 'a/b/', 'x/')
 ORDER BY path`)

@@ -60,7 +60,7 @@
         help: Read this public Bucket live without credentials
       - name: include-automatic
         sends: 'include_automatic: true; marks an automatic registration REGISTERED. [Rules](spec/cli/commands/ls.md#the-registered-column).'
-        help: Also mark REGISTERED the folders an inventory count registered automatically
+        help: Also mark REGISTERED the folders an inventory analysis registered automatically
       - {use_flag: limit}
       - {use_flag: all}
     excludes:

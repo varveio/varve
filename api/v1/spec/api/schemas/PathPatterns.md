@@ -53,10 +53,10 @@ from a total: what it keeps out of the rows is counted in
 | `ambiguous_title` | Two patterns or more would have been written as one pattern and could not be joined; at most one of them went on to the choice of the rows, and the others are no row |
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
 | `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
-| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`buildFigures`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
+| `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted against rules (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
 | `model_limit` | More patterns were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
-| `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the build's `sample_limit` and up to 32 large files (`buildFigures`, *Stored patterns*); the rows were learned from the sample |
+| `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the analysis's `sample_limit` and up to 32 large files (`analyzeInventory`, *Stored patterns*); the rows were learned from the sample |
 
 ## uncovered_branches
 
@@ -77,7 +77,7 @@ shows its pattern.
 ## estimate
 
 A stored answer of the root or of a registered path of a Bucket
-(`buildFigures`, *Stored patterns*) is an estimate where the build's
+(`analyzeInventory`, *Stored patterns*) is an estimate where the analysis's
 sample of the names under the path did not hold every file and no
 count against rules replaced it. It is given only for a path of more
 than 1,000,000 objects, or for a path of fewer whose listing cannot be
@@ -102,7 +102,7 @@ the value, though the sample saw one alone; and the rows are grouped
 on what they show. `immediate_folders`, `outside_examples`,
 `descriptor_files` and `uncovered_branches` are empty. `subtree`,
 `direct`, `largest_files` and `outside_unnamed_count` are counted,
-over every file the build read, the name of a file as the listing
+over every file the analysis read, the name of a file as the listing
 spells its key. `abstained` is null: whether the rows describe the
 path weighs bytes, which an estimate does not, and files alone can
 mislead, as a pattern of many small logs holding few of the bytes

@@ -79,8 +79,8 @@ type ClearOwnFiguresAroundParams struct {
 	ReplacedPath string `db:"replaced_path"`
 }
 
-// The own figures of every registered path at, under or above
-// replaced_path, by a Bucket's rule: only a Bucket has stored figures
+// The own totals of every registered path at, under or above
+// replaced_path, by a Bucket's rule: only a Bucket has stored totals
 // (PublishFigures), so this and the two statements below leave a
 // Filesystem's paths as they are.
 func (q *Queries) ClearOwnFiguresAround(ctx context.Context, arg ClearOwnFiguresAroundParams) error {
@@ -313,7 +313,7 @@ type GetFiguresStampRow struct {
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
 }
 
-// What stored figures of a storage are counted for and checked against:
+// What stored totals of a storage are counted for and checked against:
 // its registration generation, its inventory in use with that inventory's
 // current manifest on its row and on its handle, and the manifest and
 // generation its figures were counted for.
@@ -349,7 +349,7 @@ type GetNearestCountedPathParams struct {
 	Paths     []string `db:"paths"`
 }
 
-// The longest of paths that is registered and has own figures.
+// The longest of paths that is registered and has own totals.
 func (q *Queries) GetNearestCountedPath(ctx context.Context, arg GetNearestCountedPathParams) (string, error) {
 	query := getNearestCountedPath
 	var queryParams []interface{}
@@ -395,7 +395,7 @@ type GetPathOwnFiguresRow struct {
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 }
 
-// One registered path's own figures, null where none are stored.
+// One registered path's own totals, null where none are stored.
 func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresParams) (GetPathOwnFiguresRow, error) {
 	row := q.db.QueryRowContext(ctx, getPathOwnFigures, arg.StoragePk, arg.Path)
 	var i GetPathOwnFiguresRow
@@ -767,7 +767,7 @@ type ListOwnFiguresUnderRow struct {
 	OwnCoverage       sql.NullString `db:"own_coverage"`
 }
 
-// The own figures of every registered path from lower_path up to before
+// The own totals of every registered path from lower_path up to before
 // upper_path, null where none are stored.
 func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnderParams) ([]ListOwnFiguresUnderRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOwnFiguresUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
@@ -1079,7 +1079,7 @@ type SumOwnFilesUnderParams struct {
 	UpperPath string `db:"upper_path"`
 }
 
-// The objects that the own figures of the registered paths from
+// The objects that the own totals of the registered paths from
 // lower_path up to before upper_path count.
 func (q *Queries) SumOwnFilesUnder(ctx context.Context, arg SumOwnFilesUnderParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)

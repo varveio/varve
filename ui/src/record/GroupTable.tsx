@@ -61,7 +61,7 @@ function footnote(group: Grouping, { columns, omittedAutomatic, rows }: GroupAns
     : "Counts registered paths, by each one's effective value."];
   if (rows.overlaps && storageMeasure(measure)) parts.push("Paths with different values nest here, so an object can count under two values.");
   // The figures still hold their objects, so leaving them out of Paths changes no total.
-  if (omittedAutomatic) parts.push(`Paths leaves out ${omittedAutomatic.toLocaleString()} ${omittedAutomatic === 1 ? "folder" : "folders"} an inventory count registered automatically; their objects still count in the figures.`);
+  if (omittedAutomatic) parts.push(`Paths leaves out ${omittedAutomatic.toLocaleString()} ${omittedAutomatic === 1 ? "folder" : "folders"} an inventory analysis registered automatically; their objects still count in the figures.`);
   // The server keeps the values with the most paths for every measure but size and files.
   const shown = rows.values.length.toLocaleString();
   const total = rows.total_values.toLocaleString();
@@ -100,7 +100,7 @@ export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   const stale = answer.isPlaceholderData || (answer.isFetching && !answer.isPending);
 
   const pivot = Boolean(group.columns);
-  // In a pivot, the last of the row's own figures is edged off from the cells that follow.
+  // In a pivot, the last of the row's own totals is edged off from the cells that follow.
   const leadEnd = (className: string) => pivot ? `${className} group-lead-end` : className;
   const columnValues = data?.columns
     ? ordered(data.columns.values, { by: "measure", desc: true }, figure).filter((value, index, all) => value.value === null || index < GROUP_COLUMNS || all.length <= GROUP_COLUMNS + 1)

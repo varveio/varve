@@ -12,9 +12,9 @@ A new path gets its first measurement from the inventory in use if
 listed there. Otherwise Varve can read storage for up to five
 seconds. Use --no-refresh to skip the measurement.
 
-In a Bucket whose figures inventory count stored, Varve also reads
-the inventory under the new path, with --no-refresh too, and stores
-its figures, so that grouped totals stay counted. This takes as
+In an analyzed Bucket, Varve also reads the inventory under the new
+path, with --no-refresh too, and stores its totals, so that the
+Bucket stays analyzed. This takes as
 long as the files under the path take to read.
 
 With -f, pass a JSON object whose only member is items. Each item

@@ -51,13 +51,13 @@ func (listing *figuresListing) ReadFigures(context.Context, extid.StorageID, Fig
 	return usage.Figures{Paths: map[string]usage.PathFigures{"": {}}}, listing.failed
 }
 
-// BuildFigures refuses in the order of the contract's checks, before it
+// AnalyzeInventory refuses in the order of the contract's checks, before it
 // reads the listing: a Filesystem first, then a storage with no inventory
 // in use, then an imported listing of one prefix, even with no location,
 // then a listing with no location; and it answers a count the record
 // refused, or one whose listing moved to a later version, as
 // INVENTORY_CONFLICT with the reason.
-func TestBuildFiguresChecksInOrder(t *testing.T) {
+func TestAnalyzeInventoryChecksInOrder(t *testing.T) {
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}}
 	inventory := extid.Payload{3}
@@ -86,10 +86,10 @@ func TestBuildFiguresChecksInOrder(t *testing.T) {
 			listing := &figuresListing{failed: test.read}
 			service := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
 
-			_, err := service.BuildFigures(t.Context(), test.id, FiguresOptions{})
+			_, err := service.AnalyzeInventory(t.Context(), test.id, FiguresOptions{})
 			var refusal *apierr.Error
 			if !errors.As(err, &refusal) || refusal.Code() != test.code {
-				t.Fatalf("BuildFigures = %v, want %s", err, test.code)
+				t.Fatalf("AnalyzeInventory = %v, want %s", err, test.code)
 			}
 			if reason := refusal.Details()["reason"]; test.reason != "" && reason != test.reason {
 				t.Errorf("reason = %v, want %s", reason, test.reason)

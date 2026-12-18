@@ -1,8 +1,8 @@
 -- +goose Up
 
--- Stored figures: each registered path's own figures and their split by
+-- Stored totals: each registered path's own totals and their split by
 -- storage class, and the profile of its whole subtree, counted from the
--- inventory in use (storage.Service.BuildFigures). A path's own objects
+-- inventory in use (storage.Service.AnalyzeInventory). A path's own objects
 -- are those it is the nearest registered path of; the root, path '', owns
 -- those under no other. Every figure is known or null: zero is a measured
 -- zero, and null is not counted, or no longer valid.
@@ -39,7 +39,7 @@ ALTER TABLE paths ADD COLUMN own_last_modified_at TEXT;
 -- newest time stays (usage.SubtractOwn).
 ALTER TABLE paths ADD COLUMN own_newest_files INTEGER CHECK (own_newest_files >= 0);
 
--- Present exactly when the own figures are, which are present together.
+-- Present exactly when the own totals are, which are present together.
 -- A registered path without them while the figures of its storage are
 -- complete is one whose registration could not count them: its own files
 -- are counted as those of the nearest registered path above it that has
@@ -63,7 +63,7 @@ ALTER TABLE paths ADD COLUMN own_coverage TEXT CHECK (
 );
 
 -- One row per storage class of a path's own objects, '' for objects the
--- listing names no class for. A path with own figures and no row of a
+-- listing names no class for. A path with own totals and no row of a
 -- class owns no object of it. billable_bytes counts each object of known
 -- length as at least minimum_bytes, the least the provider bills for one
 -- object of the class when it was counted; a price at another minimum
@@ -110,7 +110,7 @@ CREATE TABLE path_profiles (
 
 ALTER TABLE storage_resources ADD COLUMN registration_generation INTEGER NOT NULL DEFAULT 0 CHECK (registration_generation >= 0);
 
--- The manifest and registration generation the stored figures of the
+-- The manifest and registration generation the stored totals of the
 -- storage were counted for; both or neither.
 ALTER TABLE inventory_handles ADD COLUMN figures_manifest_sha256 TEXT CHECK (
   figures_manifest_sha256 IS NULL

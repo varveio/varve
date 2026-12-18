@@ -5,7 +5,7 @@ post:
   description: >-
     Varve reads registrations and reports where search terms matched.
     Grouping by tag adds counts and sizes from existing observations, from
-    the figures an inventory count stored of a Bucket's inventory in use,
+    the totals an inventory analysis stored of a Bucket's inventory in use,
     which it does not read, or from a Filesystem's inventory in use, which
     it reads. If grouping hits the limit on files with several names in a
     Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with

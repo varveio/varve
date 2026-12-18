@@ -26,7 +26,7 @@
         help: Only the first registered path on each branch below TARGET
       - name: include-automatic
         sends: 'filter.include_automatic: true; with --nearest, include_automatic=true, which takes them as the first registered path on a branch'
-        help: Also the folders an inventory count registered automatically
+        help: Also the folders an inventory analysis registered automatically
       - name: sort
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]

@@ -80,7 +80,7 @@ type Patterns struct {
 
 // PatternsLimitPrefixListing is the reason a summary of a Bucket path above
 // ScanFileLimit gives while an imported listing of one prefix is in use,
-// of which no inventory count stores patterns (buildFigures refuses it).
+// of which no inventory analysis stores patterns (analyzeInventory refuses it).
 const PatternsLimitPrefixListing = "prefix_listing"
 
 // patternsRead is the reading of one summary's listing: Begin called at
@@ -310,12 +310,12 @@ func (s *Service) patternsReadError(ctx context.Context, id extid.StorageID, inv
 
 // patternsLimitReason is why no patterns are stored to answer a summary of
 // path, the root or a folder of a Bucket: PatternsLimitPrefixListing under
-// a listing of one prefix, of which no inventory count stores them; and in
+// a listing of one prefix, of which no inventory analysis stores them; and in
 // the names USAGE_FILE_LIMIT gives the same causes,
 // UsageLimitNotRegistered for a folder that is not registered, which
-// registering and an inventory count give them, and
+// registering and an inventory analysis give them, and
 // UsageLimitFiguresNotCounted for the root or a registered folder, which
-// an inventory count gives them.
+// an inventory analysis gives them.
 func (s *Service) patternsLimitReason(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (string, error) {
 	switch {
 	case handle.ScopePrefix != "":
@@ -342,7 +342,7 @@ func patternsFileLimit(files int64, reason string) error {
 	next := "ask with read_large to read it within the time limit"
 	switch reason {
 	case UsageLimitNotRegistered, UsageLimitFiguresNotCounted:
-		next = "run an inventory count to store its patterns, or " + next
+		next = "run an inventory analysis to store its patterns, or " + next
 	}
 	return apierr.New(apierr.CodeLayoutsRowLimit, held+"; "+next, details)
 }

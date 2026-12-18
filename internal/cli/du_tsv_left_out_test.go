@@ -9,7 +9,7 @@ import (
 )
 
 // du -o tsv asks for every child folder, and where the answer still
-// leaves some out, as an answer from stored figures of a path larger than
+// leaves some out, as an answer from stored totals of a path larger than
 // a read does, it prints the rows it has and fails, so that a script sees
 // that rows are missing, with the listing that has every folder.
 func TestDuTSVNeverLosesRowsSilently(t *testing.T) {
@@ -28,7 +28,7 @@ func TestDuTSVNeverLosesRowsSilently(t *testing.T) {
 
 	got := runAgainst(t, server, "du", "archive:", "-o", "tsv")
 	if lines := strings.Split(strings.TrimSuffix(got.stdout, "\n"), "\n"); got.exit != 1 || len(lines) != 4 ||
-		got.stderr != "error: archive: has 1 more folder that this answer does not list: its stored figures name the largest\n  to list every folder by name: varve ls --all -o tsv archive:\n" {
+		got.stderr != "error: archive: has 1 more folder that this answer does not list: its stored totals name the largest\n  to list every folder by name: varve ls --all -o tsv archive:\n" {
 		t.Errorf("du -o tsv = %+v, want the header, three rows, and the failure", got)
 	}
 	asked := false
@@ -43,7 +43,7 @@ func TestDuTSVNeverLosesRowsSilently(t *testing.T) {
 
 }
 
-// du of a path that the stored figures above it count whole notes it in
+// du of a path that the stored totals above it count whole notes it in
 // table output, with what lists its folders: from a complete inventory, a
 // count, which registers a folder that large.
 func TestDuNotesAPathCountedWhole(t *testing.T) {
@@ -60,8 +60,8 @@ func TestDuNotesAPathCountedWhole(t *testing.T) {
 	})
 
 	got := runAgainst(t, server, "du", "archive:big/")
-	want := "note: archive:big/ is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed\n" +
-		"  to list them: varve inventory count archive\n"
+	want := "note: archive:big/ is counted whole, from the stored totals of the registered path above it: its folders and the files directly in it are not listed\n" +
+		"  to list them: varve inventory analyze archive\n"
 	if got.exit != 0 || !strings.Contains(got.stderr, want) {
 		t.Errorf("du = %+v, want the note %q", got, want)
 	}

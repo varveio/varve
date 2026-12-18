@@ -154,13 +154,13 @@ it("reads a Bucket prefix's Overview and shows its totals, its folders by size w
   expect(folder.closest("tr")?.getAttribute("title")).toBe("Size: 7.7 GiB · 310 files");
 });
 
-it("says a folder counted whole from the stored figures above it lists no folders, and reads no entries for them", async () => {
+it("says a folder counted whole from the stored totals above it lists no folders, and reads no entries for them", async () => {
   const whole = { ...atlasUsage, direct: { ...directFiles(measure(0, 0)), file_count: null, size_bytes: null, allocated_bytes: null, estimated_storage_cost: null }, children: [], totals_only: true } satisfies PathUsage;
   const { fetcher } = renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
 
-  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/);
+  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored totals of the registered path above it/);
   // A count registers a folder this large, which lists them.
-  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Run an inventory count to list them.");
+  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored totals of the registered path above it. Run an inventory analysis to list them.");
   expect(screen.getByRole("region", { name: "Totals" }).textContent).toBe("7.7 GiBsize322files");
   expect(within(screen.getByRole("region", { name: "Folders" })).queryByRole("table")).toBeNull();
   expect(fetcher.mock.calls.map((call) => String(call[0])).filter((url) => url.includes("/entries?"))).toEqual([]);
@@ -170,8 +170,8 @@ it("says to register a folder counted whole from a truncated inventory, of which
   const whole = { ...atlasUsage, coverage: "truncated", direct: { ...directFiles(measure(0, 0)), file_count: null, size_bytes: null, allocated_bytes: null, estimated_storage_cost: null }, children: [], totals_only: true } satisfies PathUsage;
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
 
-  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored figures of the registered path above it/);
-  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it. Register this folder to list them.");
+  const note = await within(await screen.findByRole("region", { name: "Folders" })).findByText(/counted whole, from the stored totals of the registered path above it/);
+  expect(note.textContent).toBe("The folders and files in this folder are not listed: it is counted whole, from the stored totals of the registered path above it. Register this folder to list them.");
 });
 
 it("says on a folder counted whole that it has no ages, sizes, types or timeline, in words, and each opened panel says so", async () => {
@@ -180,11 +180,11 @@ it("says on a folder counted whole that it has no ages, sizes, types or timeline
   renderOverview({ [`/api/v1/storage/${archive.id}/usage`]: whole, [`/api/v1/storage/${archive.id}/path`]: archiveRoot }, { relativePath: "atlas/" });
 
   const note = await screen.findByText(/^Not shown: /);
-  expect(note.textContent).toBe("Not shown: the single folder below, this timeline unit, the file ages, the file sizes, the file types. This path is counted whole, from the stored figures of the registered path above it.");
+  expect(note.textContent).toBe("Not shown: the single folder below, this timeline unit, the file ages, the file sizes, the file types. This path is counted whole, from the stored totals of the registered path above it.");
   for (const title of ["File size", "Last modified"]) {
     const panel = within(await screen.findByRole("region", { name: title }));
     fireEvent.click(panel.getByRole("button", { name: title }));
-    expect((await panel.findByText(/counted whole/)).textContent).toBe("Not shown: this path is counted whole, from the stored figures of the registered path above it.");
+    expect((await panel.findByText(/counted whole/)).textContent).toBe("Not shown: this path is counted whole, from the stored totals of the registered path above it.");
     expect(panel.queryByText(/A month or coarser/)).toBeNull();
   }
 });
@@ -1381,7 +1381,7 @@ it("marks the figures of a truncated listing as lower bounds, rounded down", asy
 
 /** groupValue is one value of a grouped tag key, holding `size` bytes in one path. */
 function groupValue(value: string | null, size: number | null, more: Partial<PathGroupValue> = {}): PathGroupValue {
-  return { value, path_count: 1, file_count: 10, size_bytes: size, allocated_bytes: null, unsized_files: size === null ? 10 : 0, unmeasured_entries: 0, size_unknown_count: 0, allocation_unknown_count: 1, estimated_storage_cost: usd("1.000000"), cost_unknown_count: 0, last_modified_at: null, unobserved_count: 0, uncounted_count: 0, counted_above_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null, ...more };
+  return { value, path_count: 1, file_count: 10, size_bytes: size, allocated_bytes: null, unsized_files: size === null ? 10 : 0, unmeasured_entries: 0, size_unknown_count: 0, allocation_unknown_count: 1, estimated_storage_cost: usd("1.000000"), cost_unknown_count: 0, last_modified_at: null, unobserved_count: 0, without_totals_count: 0, totals_above_count: 0, truncated_count: 0, oldest_observed_at: null, newest_observed_at: null, ...more };
 }
 
 const tagKeys = page([{ key: "lifecycle", path_count: 3, value_count: 1 }, { key: "owner", path_count: 1, value_count: 1 }, { key: "project", path_count: 2, value_count: 3 }]);

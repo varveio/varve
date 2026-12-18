@@ -23,7 +23,7 @@ import (
 // the kinds of step it takes, how many, whether it counts again after
 // each, whether its first count registers folders automatically, and
 // whether it relinks a registered folder before the first step, which
-// leaves it with no own figures.
+// leaves it with no own totals.
 type sequenceOptions struct {
 	kinds       []string
 	steps       int
@@ -41,8 +41,8 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // them, with random folders and object keys registered, counts it, and
 // takes the steps options asks for, each the same on a second record of
 // the same objects, which a fresh count then counts (kept and fresh).
-// After each step it checks the stored figures of kept against the
-// objects and fresh's (wantKept): each path's own figures, every field
+// After each step it checks the stored totals of kept against the
+// objects and fresh's (wantKept): each path's own totals, every field
 // and class, are those of its objects or it has none, and a path the step
 // touched has fresh's profile, patterns and rules, and a path above a
 // refreshed folder no current profile. A refresh may clear the figures
@@ -239,15 +239,15 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	wantSameAnswers(t, name, kept, fresh, tally)
 }
 
-// wantKept checks got, the stored figures of the record that took a step,
+// wantKept checks got, the stored totals of the record that took a step,
 // against objects, the listing, and fresh, a fresh count of the same
 // listing with the same registered paths: complete, with fresh's
-// registered paths; the own figures of each path exact or none
-// (wantOwnRows); the profile and rules of each path with own figures that
+// registered paths; the own totals of each path exact or none
+// (wantOwnRows); the profile and rules of each path with own totals that
 // the step registered, or that lies at or under the folder it refreshed,
 // fresh's; no current profile of a path above that folder, nor any
-// profile of a path with no own figures. It adds to tally the paths
-// checked and those with no own figures.
+// profile of a path with no own totals. It adds to tally the paths
+// checked and those with no own totals.
 func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fresh map[string]string, touched []string, refreshed string, tally map[string]int) {
 	t.Helper()
 	var gotPaths, freshPaths []string
@@ -272,12 +272,12 @@ func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fr
 	for _, path := range gotPaths {
 		switch {
 		case !counted(path):
-			tally["registered paths with no own figures"]++
+			tally["registered paths with no own totals"]++
 			if value, ok := got["profile "+path]; ok {
-				t.Errorf("%s: %s has no own figures and the profile %s", step, path, value)
+				t.Errorf("%s: %s has no own totals and the profile %s", step, path, value)
 			}
 		case path != "":
-			tally["registered paths whose own figures were checked"]++
+			tally["registered paths whose own totals were checked"]++
 		}
 	}
 	compare := func(path string) {
@@ -308,7 +308,7 @@ func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fr
 	}
 }
 
-// ownerOf is the path among counted whose own figures hold the object at
+// ownerOf is the path among counted whose own totals hold the object at
 // key: its exact key, then the nearest prefix ending in "/", then the
 // root (usage.OwnFigures).
 func ownerOf(counted map[string]bool, key string) string {
@@ -326,14 +326,14 @@ func holds(path, key string) bool {
 	return key == path || (path == "" || strings.HasSuffix(path, "/")) && strings.HasPrefix(key, path)
 }
 
-// wantOwnRows checks the own figures of got, rows of storedRows, against
+// wantOwnRows checks the own totals of got, rows of storedRows, against
 // objects alone, by enumerating them: each object belongs to the nearest
-// registered path that has own figures (ownerOf), and each such path's
+// registered path that has own totals (ownerOf), and each such path's
 // own row and class rows are exactly those of its objects, every class
-// billed at the minimum stored for it. A path with no own figures, and no
+// billed at the minimum stored for it. A path with no own totals, and no
 // class rows, is no wrong number, but the objects the figures count at or
 // under a registered path never exceed those there, and are all of them
-// where the path has own figures.
+// where the path has own totals.
 func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got map[string]string) {
 	t.Helper()
 	counted := map[string]bool{}
@@ -349,7 +349,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 	}
 	for path, objects := range held {
 		if !counted[path] {
-			t.Errorf("%s: %d objects belong to %q, which has no own figures", step, len(objects), path)
+			t.Errorf("%s: %d objects belong to %q, which has no own totals", step, len(objects), path)
 		}
 	}
 
@@ -440,7 +440,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 
 // wantCleared checks that a refresh left the figures of kept no longer
 // complete, and that a query of its paths then adds no figure and counts
-// them in uncounted_count, whose note's step is an inventory count.
+// them in without_totals_count, whose note's step is an inventory analysis.
 func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]string) {
 	t.Helper()
 	if got["complete"] != "false" {
@@ -449,7 +449,7 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 	}
 	answer := kept.queryAnswer(t, `{"include": ["summary"], "filter": {"storage_ids": ["`+kept.id.String()+`"]}}`)
 	summary := at(answer, "summary").(map[string]any)
-	if uncounted, _ := summary["uncounted_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["counted_above_count"] != float64(0) {
+	if uncounted, _ := summary["without_totals_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["totals_above_count"] != float64(0) {
 		t.Errorf("%s: a query of the cleared figures = %v, want the paths uncounted and no figure", step, summary)
 	}
 }
@@ -457,10 +457,10 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 // wantSameAnswers compares the answers of queryPaths of kept, grouped by
 // team and summarized, with and without a filter, with fresh's, the
 // storage's ID and the times of reads aside. Where kept has registered
-// paths with no own figures, their files count under the path above them,
+// paths with no own totals, their files count under the path above them,
 // which can have another value: then the summary's figures of the
 // unfiltered query are compared, and each such path must count in
-// uncounted_count or counted_above_count of each answer.
+// without_totals_count or totals_above_count of each answer.
 func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally map[string]int) {
 	t.Helper()
 	rows, uncounted := kept.storedRows(t), 0
@@ -493,8 +493,8 @@ func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally 
 		}
 		tally["public answers compared with paths counted above"]++
 		summary := at(got, "summary").(map[string]any)
-		if summary["uncounted_count"].(float64)+summary["counted_above_count"].(float64) != float64(uncounted) {
-			t.Errorf("%s: queryPaths with filter %q counts %v uncounted and %v counted above; %d paths have no own figures", step, filter, summary["uncounted_count"], summary["counted_above_count"], uncounted)
+		if summary["without_totals_count"].(float64)+summary["totals_above_count"].(float64) != float64(uncounted) {
+			t.Errorf("%s: queryPaths with filter %q counts %v uncounted and %v counted above; %d paths have no own totals", step, filter, summary["without_totals_count"], summary["totals_above_count"], uncounted)
 		}
 		if filter != "" {
 			continue
@@ -518,10 +518,10 @@ func jsonEqual(left, right any) bool {
 // TestRefreshKeepsFiguresOfAFreshCount counts random Buckets with random
 // registered paths, then changes objects under a random folder,
 // registered or not, adding, rewriting and removing them, refreshes it,
-// and compares the stored figures with those a fresh count of the new
+// and compares the stored totals with those a fresh count of the new
 // version stores (runSequence). Half the sequences count again after each
 // refresh; the other half do not, and relink a registered folder first,
-// so that a refresh meets a path with no own figures, which it gives
+// so that a refresh meets a path with no own totals, which it gives
 // them. A refresh that clears the figures is followed by a count.
 func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 13))
@@ -531,8 +531,8 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)
-	if tally["registered paths whose own figures were checked"] == 0 {
-		t.Fatal("no registered path had own figures: the steps checked the root alone")
+	if tally["registered paths whose own totals were checked"] == 0 {
+		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
 }
 
@@ -542,7 +542,7 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 // and removed, in one sequence with no count between them, folder
 // markers, object keys and doubled slashes among the paths, and in some
 // sequences automatic registrations; after each step it checks the
-// stored figures against the objects and those a fresh count of the same
+// stored totals against the objects and those a fresh count of the same
 // listing with the same registered paths stores (runSequence).
 func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(17, 19))
@@ -552,8 +552,8 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
 	t.Logf("tally: %v", tally)
-	if tally["registered paths whose own figures were checked"] == 0 {
-		t.Fatal("no registered path had own figures: the steps checked the root alone")
+	if tally["registered paths whose own totals were checked"] == 0 {
+		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
 }
 
@@ -561,17 +561,17 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 // two object keys at the root of a counted Bucket: c.dat, which holds the
 // newest object of the root, and then b.dat, which holds the newest the
 // root has left. Each registration alone stores the path's figures, the
-// root's newest time being told by a read of its keys (buildFigures,
-// *When stored figures are cleared*), and so should the batch.
+// root's newest time being told by a read of its keys (analyzeInventory,
+// *When stored totals are cleared*), and so should the batch.
 //
-// It fails: b.dat is left with no own figures and the root keeps its
+// It fails: b.dat is left with no own totals and the root keeps its
 // object. The batch prepares b.dat against the root's figures stored
 // before it (Service.readHolder, HolderFigures), by which b.dat does not
 // hold the root's newest object, and reads no keys of the root; when it
 // writes, the root's figures are those c.dat left, of which b.dat holds
 // the newest, and the newest time left cannot be told.
 func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
-	t.Skip("a batch prepares a later path against the figures of the path above stored before it, not those an earlier path of the batch left; b.dat is left with no own figures")
+	t.Skip("a batch prepares a later path against the figures of the path above stored before it, not those an earlier path of the batch left; b.dat is left with no own totals")
 	store := newObjectStore(t, "example-lake")
 	for _, key := range []string{"a.dat", "b.dat", "c.dat"} {
 		store.put(key, 10, "STANDARD")
@@ -582,6 +582,6 @@ func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
 		t.Fatalf("batch = %d %v", status, answer)
 	}
 	if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {
-		t.Errorf("own figures %v, want each of the root, b.dat and c.dat with one object", own)
+		t.Errorf("own totals %v, want each of the root, b.dat and c.dat with one object", own)
 	}
 }

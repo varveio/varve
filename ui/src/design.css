@@ -399,7 +399,7 @@ a.site-top-button:hover { background: color-mix(in srgb, var(--action) 85%, tran
 .all-row-op { color: var(--secondary-text); font-size: 12px; font-weight: 400; }
 .columns-foot { display: flex; justify-content: space-between; gap: 4px; padding: 4px; border-top: 1px solid var(--row-divider); }
 .folder-row .path-identity { grid-column: 1 / -1; }
-/* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own figures. */
+/* A row where another Filesystem starts fills the Size and Files tracks with that Filesystem's own totals. */
 .folder-row.volume-row .path-identity { grid-column: auto; }
 .loading-row { --line: var(--row-divider); display: flex; flex-direction: column; justify-content: center; min-height: 36px; padding: 8px 12px; }
 .loading-line { display: flex; align-items: center; gap: 24px; height: 20px; }

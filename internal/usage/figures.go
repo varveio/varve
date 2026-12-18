@@ -46,7 +46,7 @@ const (
 )
 
 // ErrStorageClasses refuses a listing that names more storage classes than
-// a build of stored figures counts (trackedClasses).
+// a build of stored totals counts (trackedClasses).
 var ErrStorageClasses = fmt.Errorf("usage: the listing names more than %d storage classes", trackedClasses)
 
 // errKeyOrder refuses a range whose keys do not ascend, which a count in
@@ -67,7 +67,7 @@ type OrderedRange interface {
 	Scan(ctx context.Context, fn func(Batch) error) error
 }
 
-// FiguresRequest is what BuildFigures counts a Bucket listing by. Paths
+// FiguresRequest is what AnalyzeInventory counts a Bucket listing by. Paths
 // are the Bucket's registered paths; the root, "", is counted whether it
 // is among them or not. ClassMinimums are the least bytes the provider
 // bills for one object of a storage class, as Request.ClassMinimums.
@@ -79,7 +79,7 @@ type OrderedRange interface {
 // Figures.Unkept), so that a caller that can keep no more than FoundLimit
 // learns how many there are without holding their figures. Which folders
 // take the first FoundLimit places depends on which range reaches them
-// first: once Unkept is positive, the paths and own figures are not those
+// first: once Unkept is positive, the paths and own totals are not those
 // of any other read, and a caller uses only the counts, to refuse.
 //
 // Reference is the end of the listing, which a usage report counts ages
@@ -120,7 +120,7 @@ type FiguresObserver interface {
 // is given the key, which is borrowed until it returns, and the length or
 // unknownLength. An error fails the build. Kept is called once when the
 // build keeps the sample as a path's (PathFigures.Sample), on the range's
-// goroutine or after the ranges are read: until BuildFigures returns, the
+// goroutine or after the ranges are read: until AnalyzeInventory returns, the
 // build adds nothing to it and merges nothing into it.
 type FolderSample interface {
 	Add(key []byte, size int64) error
@@ -128,7 +128,7 @@ type FolderSample interface {
 	Kept()
 }
 
-// Figures is what BuildFigures counted: every object read, and the figures
+// Figures is what AnalyzeInventory counted: every object read, and the figures
 // of the root, of each registered path and of each folder it kept, by
 // path. Folders holds every folder of at least FiguresRequest.FolderMinimum
 // objects, registered or not, with its objects: those whose keys begin
@@ -144,7 +144,7 @@ type Figures struct {
 	Unkept  int64
 }
 
-// PathFigures are one path's own figures, the profile of its whole
+// PathFigures are one path's own totals, the profile of its whole
 // subtree, the object at its key, and the sample of its own objects, nil
 // without FiguresRequest.Sample.
 type PathFigures struct {
@@ -165,7 +165,7 @@ type SelfObject struct {
 // OwnFigures are the objects a path is the nearest path of the figures
 // of, by the rule of a usage report's Registered: its exact key, then each
 // prefix ending in "/", then the root. No object is any two paths' own,
-// so own figures add up without counting an object twice. Newest is nil
+// so own totals add up without counting an object twice. Newest is nil
 // when the path owns no object or one without a modification time, and
 // NewestFiles counts the own objects modified at Newest, 0 when it is nil:
 // with it, taking some of the objects away tells whether Newest stays
@@ -186,7 +186,7 @@ type OwnClass struct {
 	Minimum int64
 }
 
-// BuildFigures counts every object of a Bucket listing, in one pass over
+// AnalyzeInventory counts every object of a Bucket listing, in one pass over
 // request.Workers ranges of consecutive keys read at once, each in key
 // order. A range keeps the folders open at its key on a stack, each with
 // the counts of every object under it and of the objects it would own;
@@ -210,11 +210,11 @@ type OwnClass struct {
 // across ranges, and sizes that add up past the largest figure
 // (ErrSizeOverflow). It returns no partial result: a read failure or a
 // canceled context fails it.
-func BuildFigures(ctx context.Context, listing OrderedListing, request FiguresRequest) (Figures, error) {
+func AnalyzeInventory(ctx context.Context, listing OrderedListing, request FiguresRequest) (Figures, error) {
 	if ctx == nil || listing == nil {
 		return Figures{}, fmt.Errorf("%w: missing context or listing", ErrInvalidRequest)
 	}
-	build := newFiguresBuild(request)
+	build := newInventoryAnalysis(request)
 	ranges, err := listing.Ranges(ctx, max(request.Workers, 1))
 	if err != nil {
 		return Figures{}, err
@@ -275,7 +275,7 @@ type figuresBuild struct {
 	found      atomic.Int64
 }
 
-func newFiguresBuild(request FiguresRequest) *figuresBuild {
+func newInventoryAnalysis(request FiguresRequest) *figuresBuild {
 	build := &figuresBuild{
 		request:    request,
 		registered: map[string]bool{"": true},
@@ -387,7 +387,7 @@ func newerCount(newest, at, dated, modified, count int64) (int64, int64) {
 	return newest, at
 }
 
-// newestFiles is NewestFiles of own figures whose Newest is newest.
+// newestFiles is NewestFiles of own totals whose Newest is newest.
 func newestFiles(newest *time.Time, at int64) int64 {
 	if newest == nil {
 		return 0

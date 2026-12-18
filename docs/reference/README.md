@@ -55,7 +55,7 @@ These pages list the commands, flags and output of the CLI and the operations of
 | [`varve inventory list`](cli/inventory-list.md) | List inventories in the record |
 | [`varve inventory show`](cli/inventory-show.md) | Show an inventory by ID |
 | [`varve inventory use`](cli/inventory-use.md) | Put a saved listing in use for its storage |
-| [`varve inventory count`](cli/inventory-count.md) | Count a Bucket's inventory into stored figures |
+| [`varve inventory analyze`](cli/inventory-analyze.md) | Analyze a Bucket's inventory and store its totals |
 | [`varve inventory cancel`](cli/inventory-cancel.md) | Ask an active listing to stop |
 | [`varve inventory resume`](cli/inventory-resume.md) | Resume an interrupted listing |
 | [`varve inventory remove`](cli/inventory-remove.md) | Remove an inventory from the record |

@@ -90,7 +90,7 @@ func (record figuresRecord) publish(t *testing.T) {
 	}
 }
 
-// stored lists the paths with own figures, with class rows and with a
+// stored lists the paths with own totals, with class rows and with a
 // profile, and whether the handle's stamp names the current manifest and
 // registration generation.
 func (record figuresRecord) stored(t *testing.T) (own, classes, profiles []string, complete bool) {
@@ -116,7 +116,7 @@ func wantStored(t *testing.T, record figuresRecord, own, classes, profiles []str
 
 var figurePaths = []string{"", "a/", "a/b/", "a/b/c/", "x/"}
 
-// A publication writes every path's own figures, class rows and profile,
+// A publication writes every path's own totals, class rows and profile,
 // and stamps the handle, which makes the figures complete; it gives the
 // inventory totals only where it has none.
 func TestPublishFiguresStoresEveryPath(t *testing.T) {
@@ -126,7 +126,7 @@ func TestPublishFiguresStoresEveryPath(t *testing.T) {
 
 	got := queryLines(t, record.store.db, "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_unsized_files || ' ' || own_last_modified_at FROM paths WHERE path = 'a/'")
 	if want := "a/ 1 10 0 " + formatTime(record.listed); len(got) != 1 || got[0] != want {
-		t.Errorf("own figures of a/ = %q, want %q", got, want)
+		t.Errorf("own totals of a/ = %q, want %q", got, want)
 	}
 	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || total_bytes FROM inventories"); !slices.Equal(got, []string{"10 100"}) {
 		t.Errorf("the inventory's totals = %q, want its own, 10 100", got)
@@ -171,11 +171,11 @@ func TestPublishFiguresRefusesAChangedCount(t *testing.T) {
 	}
 }
 
-// Registering a path with no figures read for it keeps the stored figures
+// Registering a path with no figures read for it keeps the stored totals
 // complete: the path has none, its objects stay with the nearest
 // registered path above it, and every other path keeps its own.
 // Unregistering a path gives its own objects to the nearest registered
-// path above it that has own figures, and keeps them complete; one with
+// path above it that has own totals, and keeps them complete; one with
 // none changes no figure.
 func TestRegistrationKeepsTheFiguresComplete(t *testing.T) {
 	record := newFiguresRecord(t)
@@ -189,7 +189,7 @@ func TestRegistrationKeepsTheFiguresComplete(t *testing.T) {
 	wantStored(t, record, kept, kept, kept, true)
 	own := "SELECT path || ' ' || own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = ''"
 	if got := queryLines(t, record.store.db, own); !slices.Equal(got, []string{" 2 20 2"}) {
-		t.Errorf("own figures of the root = %q, want its object and that of x/", got)
+		t.Errorf("own totals of the root = %q, want its object and that of x/", got)
 	}
 	if got := queryLines(t, record.store.db, "SELECT object_count || ' ' || size_bytes FROM path_own_classes WHERE path = ''"); !slices.Equal(got, []string{"2 20"}) {
 		t.Errorf("class rows of the root = %q, want 2 objects of 20 bytes", got)
@@ -203,7 +203,7 @@ func TestRegistrationKeepsTheFiguresComplete(t *testing.T) {
 	wantStored(t, record, kept, kept, kept, true)
 }
 
-// Putting another inventory in use, or none, clears every stored figure.
+// Putting another inventory in use, or none, clears every stored total.
 func TestInventorySelectionClearsFigures(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.publish(t)
@@ -270,7 +270,7 @@ func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 }
 
 // Unregistering a path below a thousand levels finds the registered path
-// above it that has own figures in batches, the nearest first, and gives
+// above it that has own totals in batches, the nearest first, and gives
 // it its own objects.
 func TestUnregisteringADeepPathFindsTheNearestAbove(t *testing.T) {
 	record := newFiguresRecord(t)
@@ -323,7 +323,7 @@ func TestPublishFiguresFillsTotalsOnlyKnown(t *testing.T) {
 
 // A record at schema version 2 with registered paths and an inventory in
 // use upgrades to one whose paths are manual registrations with no stored
-// figures, at registration generation 0, whose handle names none, and
+// totals, at registration generation 0, whose handle names none, and
 // whose figures can be counted and published, with a folder registered
 // automatically, and are then complete, the profiles in BLOB columns read
 // back; a tag on that folder promotes it.
@@ -384,7 +384,7 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	}
 }
 
-// The record refuses own figures that are not all known or all null, and
+// The record refuses own totals that are not all known or all null, and
 // a class row or profile of a path that is not registered.
 func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 	record := newFiguresRecord(t)

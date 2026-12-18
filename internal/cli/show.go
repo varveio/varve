@@ -32,7 +32,7 @@ func (a *app) newShow() *cobra.Command {
 	operationCommand(command)
 	setSingleRecordTSV(command)
 	var includeAutomatic bool
-	command.Flags().BoolVar(&includeAutomatic, "include-automatic", false, "Also show a folder an inventory count registered automatically")
+	command.Flags().BoolVar(&includeAutomatic, "include-automatic", false, "Also show a folder an inventory analysis registered automatically")
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		typed, err := a.readTarget(args[0])
@@ -76,7 +76,7 @@ func (a *app) newShow() *cobra.Command {
 }
 
 // explainUnregisteredShow adds, for an automatic registration, that an
-// inventory count keeps its figures and how to show them; the tags that
+// inventory analysis keeps totals for it and how to show them; the tags that
 // would apply to the requested path, using the nearest registration named
 // by the refusal; and, for a
 // Bucket path typed without its final slash whose folder is a registered
@@ -91,13 +91,13 @@ func (s *session) explainUnregisteredShow(ctx context.Context, at resolved, err 
 	text := s.describeWithDetails(ctx, failure, details)
 	explainedMore := false
 
-	// An automatic registration, which an inventory count of a Bucket
+	// An automatic registration, which an inventory analysis of a Bucket
 	// makes, is a folder that is not registered, whose figures the count
 	// keeps.
 	if at.storage.Kind == apiv1.StorageKindBucket && at.storage.InventoryID != nil {
 		automatic, readErr := s.client.GetPathWithResponse(ctx, string(at.storage.ID), &apiv1.GetPathParams{Path: at.path, IncludeAutomatic: new(true)})
 		if readErr == nil && automatic.JSON200 != nil && automatic.JSON200.RegistrationMethod != "" && automatic.JSON200.RegistrationMethod != string(storage.RegisteredManually) {
-			text.steps = append([]step{{text: "an inventory count keeps figures for this folder"},
+			text.steps = append([]step{{text: "an inventory analysis keeps figures for this folder"},
 				{"to show them", commandLine(programName+" show --include-automatic", at.address())}}, text.steps...)
 			explainedMore = true
 		}
@@ -175,8 +175,8 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	if path.Description != nil {
 		lines = append(lines, field{"Description", printable(*path.Description)})
 	}
-	// An inventory count registers a folder automatically only so that it
-	// has stored figures: it is not a path anyone registered.
+	// An inventory analysis registers a folder automatically only so that it
+	// has stored totals: it is not a path anyone registered.
 	registered := lineTime(path.RegisteredAt)
 	if path.RegistrationMethod != "" && path.RegistrationMethod != "manual" {
 		registered = automaticRegistration
@@ -198,7 +198,7 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 
 // automaticRegistration is show's Registered line for an automatic
 // registration, whatever its method.
-const automaticRegistration = "no; an inventory count keeps figures for this folder"
+const automaticRegistration = "no; an inventory analysis keeps figures for this folder"
 
 // readPathCost is show's Cost line for the registered path at, path.
 func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path) pathCost {
@@ -222,10 +222,10 @@ func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path
 	}
 	if _, limited := usageLimit(err, "figures_not_counted"); limited {
 		// The path holds more than a read counts one by one, and its
-		// stored figures are not counted (getUsage, *Stored figures*).
-		line := "not known: its stored figures are not counted for the inventory in use and the paths registered now"
+		// stored totals are not counted (getUsage, *Stored totals*).
+		line := "not known: its stored totals are not counted for the inventory in use and the paths registered now"
 		if !s.serverReadOnly(ctx) {
-			count := commandLine(programName+" inventory count", at.label())
+			count := commandLine(programName+" inventory analyze", at.label())
 			line += "; run " + s.app.connected(s.command, []step{{text: count}})[0].text
 		}
 		return pathCost{line: line}

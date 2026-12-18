@@ -21,6 +21,27 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
+// Defines values for AnalyzeInventoryRequestLayoutCounts.
+const (
+	AnalyzeInventoryRequestLayoutCountsFull  AnalyzeInventoryRequestLayoutCounts = "full"
+	AnalyzeInventoryRequestLayoutCountsOff   AnalyzeInventoryRequestLayoutCounts = "off"
+	AnalyzeInventoryRequestLayoutCountsReuse AnalyzeInventoryRequestLayoutCounts = "reuse"
+)
+
+// Valid indicates whether the value is a known member of the AnalyzeInventoryRequestLayoutCounts enum.
+func (e AnalyzeInventoryRequestLayoutCounts) Valid() bool {
+	switch e {
+	case AnalyzeInventoryRequestLayoutCountsFull:
+		return true
+	case AnalyzeInventoryRequestLayoutCountsOff:
+		return true
+	case AnalyzeInventoryRequestLayoutCountsReuse:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AzureAccountKind.
 const (
 	AzureAccountKindBlobStorage AzureAccountKind = "BlobStorage"
@@ -63,27 +84,6 @@ func (e AzureRedundancy) Valid() bool {
 	case AzureRedundancyRAGZRS:
 		return true
 	case AzureRedundancyZRS:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BuildFiguresRequestLayoutCounts.
-const (
-	BuildFiguresRequestLayoutCountsFull  BuildFiguresRequestLayoutCounts = "full"
-	BuildFiguresRequestLayoutCountsOff   BuildFiguresRequestLayoutCounts = "off"
-	BuildFiguresRequestLayoutCountsReuse BuildFiguresRequestLayoutCounts = "reuse"
-)
-
-// Valid indicates whether the value is a known member of the BuildFiguresRequestLayoutCounts enum.
-func (e BuildFiguresRequestLayoutCounts) Valid() bool {
-	switch e {
-	case BuildFiguresRequestLayoutCountsFull:
-		return true
-	case BuildFiguresRequestLayoutCountsOff:
-		return true
-	case BuildFiguresRequestLayoutCountsReuse:
 		return true
 	default:
 		return false
@@ -420,27 +420,6 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
-// Defines values for FiguresLayoutsLayoutCounts.
-const (
-	FiguresLayoutsLayoutCountsFull  FiguresLayoutsLayoutCounts = "full"
-	FiguresLayoutsLayoutCountsOff   FiguresLayoutsLayoutCounts = "off"
-	FiguresLayoutsLayoutCountsReuse FiguresLayoutsLayoutCounts = "reuse"
-)
-
-// Valid indicates whether the value is a known member of the FiguresLayoutsLayoutCounts enum.
-func (e FiguresLayoutsLayoutCounts) Valid() bool {
-	switch e {
-	case FiguresLayoutsLayoutCountsFull:
-		return true
-	case FiguresLayoutsLayoutCountsOff:
-		return true
-	case FiguresLayoutsLayoutCountsReuse:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GCSLocationType.
 const (
 	GCSLocationTypeDualRegion  GCSLocationType = "dual-region"
@@ -456,6 +435,27 @@ func (e GCSLocationType) Valid() bool {
 	case GCSLocationTypeMultiRegion:
 		return true
 	case GCSLocationTypeRegion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InventoryAnalysisPatternsLayoutCounts.
+const (
+	InventoryAnalysisPatternsLayoutCountsFull  InventoryAnalysisPatternsLayoutCounts = "full"
+	InventoryAnalysisPatternsLayoutCountsOff   InventoryAnalysisPatternsLayoutCounts = "off"
+	InventoryAnalysisPatternsLayoutCountsReuse InventoryAnalysisPatternsLayoutCounts = "reuse"
+)
+
+// Valid indicates whether the value is a known member of the InventoryAnalysisPatternsLayoutCounts enum.
+func (e InventoryAnalysisPatternsLayoutCounts) Valid() bool {
+	switch e {
+	case InventoryAnalysisPatternsLayoutCountsFull:
+		return true
+	case InventoryAnalysisPatternsLayoutCountsOff:
+		return true
+	case InventoryAnalysisPatternsLayoutCountsReuse:
 		return true
 	default:
 		return false
@@ -1851,6 +1851,64 @@ type AWSAccountSettings struct {
 // Example: lab-readonly
 type AWSProfile = string
 
+// AnalyzeInventoryRequest What an analysis registers on its own, and which patterns it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default an analysis registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no pattern against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
+//
+// Example: {"register_min_objects":1000000}
+type AnalyzeInventoryRequest struct {
+	// LayoutCounts Which patterns the analysis counts exactly. Every analysis samples the
+	// names under the root and each registered path and stores a summary
+	// of their patterns, counted where the sample holds every file and
+	// estimated otherwise. With `reuse`, the analysis also counts, in its
+	// one read, the files of the root, of each registered path with no
+	// registered path below it and of each registered folder of more
+	// than 1,000,000 objects against the rules an analysis stored for it
+	// before; with `full`, against the rules it learns, in a
+	// second read.
+	//
+	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+	LayoutCounts *AnalyzeInventoryRequestLayoutCounts `json:"layout_counts,omitempty"`
+
+	// RegisterLimit With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the analysis may leave the Bucket with; past it the analysis stores nothing and answers `REGISTRATION_LIMIT`.
+	RegisterLimit *int64 `json:"register_limit,omitempty"`
+
+	// RegisterMinObjects Register every folder of the Bucket, a key prefix ending in `/`,
+	// that holds at least this many objects, so that each has stored
+	// totals, and unregister the automatic registrations that hold
+	// fewer than half as many (`Path.registration_method`). Absent, it
+	// is 1,000,000, the most files a summary reads one by one: every
+	// folder too large for it to read on request gets stored totals,
+	// which answer the patterns of it and a usage report however large it
+	// is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
+	// registrations it made as they are.
+	//
+	// The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
+	RegisterMinObjects wire.Field[int64] `json:"register_min_objects,omitzero"`
+
+	// RegisterParents Register every folder above a manual registration of the Bucket,
+	// each key prefix ending in `/` above its path, the root aside, and
+	// unregister those it registered that are no longer above one. Each
+	// folder on the way down to a registered path then has stored
+	// totals, which answer a usage report of it however many files it
+	// holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
+	// False leaves the registrations it made as they are.
+	//
+	// The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
+	RegisterParents *bool `json:"register_parents,omitempty"`
+}
+
+// AnalyzeInventoryRequestLayoutCounts Which patterns the analysis counts exactly. Every analysis samples the
+// names under the root and each registered path and stores a summary
+// of their patterns, counted where the sample holds every file and
+// estimated otherwise. With `reuse`, the analysis also counts, in its
+// one read, the files of the root, of each registered path with no
+// registered path below it and of each registered folder of more
+// than 1,000,000 objects against the rules an analysis stored for it
+// before; with `full`, against the rules it learns, in a
+// second read.
+//
+// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+type AnalyzeInventoryRequestLayoutCounts string
+
 // AttributeKeySummary One attribute key set on a matching path, and the types of its values. Tag keys are listed by `listTagKeys`.
 //
 // Example: {"key":"task.realtime-s","max":86400,"min":0.5,"number_count":1437,"path_count":1437,"string_count":0}
@@ -1891,7 +1949,7 @@ type AttributeWriteValue = any
 // Example: {"complete":true,"git.commit":"a1b2c3d","seed":7}
 type Attributes map[string]AttributeValue
 
-// AutomaticRegistrations What a build with `register_min_objects` or `register_parents` registered and unregistered on its own.
+// AutomaticRegistrations What an analysis with `register_min_objects` or `register_parents` registered and unregistered on its own.
 type AutomaticRegistrations struct {
 	// InvalidNameCount The folders of at least `register_min_objects` objects it left unregistered because no path can name their key prefix: it is not UTF-8, or holds a NUL byte.
 	InvalidNameCount int64 `json:"invalid_name_count"`
@@ -1963,64 +2021,6 @@ type BootVolumeGroup struct {
 	// Firmlinks Each folder of `/` that is a folder of the Data volume, in the order of `machine_path`.
 	Firmlinks []Firmlink `json:"firmlinks"`
 }
-
-// BuildFiguresRequest What a build registers on its own, and which patterns it counts exactly (`layout_counts`). Every member is optional, and so is the body: by default a build registers the folders above the manual registrations (`register_parents`) and every folder of at least 1,000,000 objects (`register_min_objects`), and counts no pattern against rules; with `register_parents` false and `register_min_objects` null it registers and unregisters nothing.
-//
-// Example: {"register_min_objects":1000000}
-type BuildFiguresRequest struct {
-	// LayoutCounts Which patterns the build counts exactly. Every build samples the
-	// names under the root and each registered path and stores a summary
-	// of their patterns, counted where the sample holds every file and
-	// estimated otherwise. With `reuse`, the build also counts, in its
-	// one read, the files of the root, of each registered path with no
-	// registered path below it and of each registered folder of more
-	// than 1,000,000 objects against the rules a build stored for it
-	// before; with `full`, against the rules it learns, in a
-	// second read.
-	//
-	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-	LayoutCounts *BuildFiguresRequestLayoutCounts `json:"layout_counts,omitempty"`
-
-	// RegisterLimit With a rule on: not with `register_parents` false and `register_min_objects` null. The most automatic registrations the build may leave the Bucket with; past it the build stores nothing and answers `REGISTRATION_LIMIT`.
-	RegisterLimit *int64 `json:"register_limit,omitempty"`
-
-	// RegisterMinObjects Register every folder of the Bucket, a key prefix ending in `/`,
-	// that holds at least this many objects, so that each has stored
-	// figures, and unregister the automatic registrations that hold
-	// fewer than half as many (`Path.registration_method`). Absent, it
-	// is 1,000,000, the most files a summary reads one by one: every
-	// folder too large for it to read on request gets stored figures,
-	// which answer the patterns of it and a usage report however large it
-	// is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
-	// registrations it made as they are.
-	//
-	// The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
-	RegisterMinObjects wire.Field[int64] `json:"register_min_objects,omitzero"`
-
-	// RegisterParents Register every folder above a manual registration of the Bucket,
-	// each key prefix ending in `/` above its path, the root aside, and
-	// unregister those it registered that are no longer above one. Each
-	// folder on the way down to a registered path then has stored
-	// figures, which answer a usage report of it however many files it
-	// holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
-	// False leaves the registrations it made as they are.
-	//
-	// The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
-	RegisterParents *bool `json:"register_parents,omitempty"`
-}
-
-// BuildFiguresRequestLayoutCounts Which patterns the build counts exactly. Every build samples the
-// names under the root and each registered path and stores a summary
-// of their patterns, counted where the sample holds every file and
-// estimated otherwise. With `reuse`, the build also counts, in its
-// one read, the files of the root, of each registered path with no
-// registered path below it and of each registered folder of more
-// than 1,000,000 objects against the rules a build stored for it
-// before; with `full`, against the rules it learns, in a
-// second read.
-//
-// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-type BuildFiguresRequestLayoutCounts string
 
 // CloudAccount The level a provider bills and grants access by, recorded so that
 // Buckets can say which they belong to.
@@ -2507,20 +2507,20 @@ type ErrorBody struct {
 	// | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 	// | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 	// | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+	// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 	// | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
-	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-	// | `LAYOUTS_ROW_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its patterns), `figures_not_counted` (an inventory count stores the patterns of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores patterns). A client must accept another `reason`. `read_large` reads such a path |
-	// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
+	// | `LAYOUTS_ROW_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `figures_not_counted` (an inventory analysis stores the patterns of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
+	// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `figures_not_counted`: the stored totals of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory analysis stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 	// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
-	// | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
+	// | `REGISTRATION_LIMIT` | 422 | `analyzeInventory`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the analysis would have left |
 	// | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 	// | `CANCELED` | 499 | The caller gave up | |
 	// | `INTERNAL` | 500 | A fault in the server | |
-	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `buildFigures` was asked of a Filesystem | for that `getPathPatterns`, and for `buildFigures`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+	// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
 	// | `UNAVAILABLE` | 503 | The server cannot answer now | |
 	//
 	//
@@ -2572,20 +2572,20 @@ type ErrorBody struct {
 // | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
 // | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
 // | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+// | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `analyzeInventory` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `analyzeInventory` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
 // | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
-// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `analyzeInventory` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `analyzeInventory`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
 // | `LAYOUTS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
-// | `LAYOUTS_ROW_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its patterns), `figures_not_counted` (an inventory count stores the patterns of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores patterns). A client must accept another `reason`. `read_large` reads such a path |
-// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
+// | `LAYOUTS_ROW_LIMIT` | 422 | `getPathPatterns` met, or counted before reading, more entries under the path than it reads, and answers no patterns (`getPathPatterns`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory analysis, which registers every folder of at least `register_min_objects` objects, stores its patterns), `figures_not_counted` (an inventory analysis stores the patterns of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory analysis stores patterns). A client must accept another `reason`. `read_large` reads such a path |
+// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored totals do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored totals answer (*Stored totals* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored totals leave child folders out, asked of a path whose stored totals are complete or that the figures above it count whole. `figures_not_counted`: the stored totals of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory analysis stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 // | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
-// | `REGISTRATION_LIMIT` | 422 | `buildFigures`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the build would have left |
+// | `REGISTRATION_LIMIT` | 422 | `analyzeInventory`, with a rule of automatic registration on, would leave the Bucket with more automatic registrations than `register_limit`, and stored nothing | `storage_id`, `register_min_objects` (1000000 when the request does not give it, null when it turns the rule off), `register_parents`, `register_limit`, `automatic_path_count`: the automatic registrations the analysis would have left |
 // | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
 // | `CANCELED` | 499 | The caller gave up | |
 // | `INTERNAL` | 500 | A fault in the server | |
-// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `buildFigures` was asked of a Filesystem | for that `getPathPatterns`, and for `buildFigures`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+// | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getPathPatterns` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `analyzeInventory` was asked of a Filesystem | for that `getPathPatterns`, and for `analyzeInventory`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
 // | `UNAVAILABLE` | 503 | The server cannot answer now | |
 //
 // Example: PATH_NOT_REGISTERED
@@ -2646,88 +2646,6 @@ type Exclusions struct {
 	// Symlink Symbolic links met and not followed.
 	Symlink int64 `json:"symlink"`
 }
-
-// FiguresBuild What `buildFigures` counted from a Bucket's inventory in use and stored.
-type FiguresBuild struct {
-	// Automatic What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
-	Automatic *AutomaticRegistrations `json:"automatic"`
-
-	// AutomaticPathCount Of `path_count`, the automatic registrations (`Path.registration_method`); the rest are the manual registrations and the root, as `getRecord`'s status counts registered paths.
-	AutomaticPathCount int64 `json:"automatic_path_count"`
-
-	// CappedPathCount The paths whose stored figures have a list of extensions cut at its limit. Such a list names fewer than it could, and something left in its rest may be larger than something it names. Every figure it gives beside a name is whole.
-	CappedPathCount int64 `json:"capped_path_count"`
-
-	// Coverage The inventory's coverage, which every stored figure counted from it has.
-	Coverage Coverage `json:"coverage"`
-
-	// ElapsedSeconds How long the count and the write took, in seconds.
-	ElapsedSeconds float64 `json:"elapsed_seconds"`
-
-	// InventoryID The inventory in use that was counted.
-	InventoryID string `json:"inventory_id"`
-
-	// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
-	//
-	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
-	ManifestDigest ManifestDigest `json:"manifest_digest"`
-
-	// ObjectCount Every object of the listing.
-	ObjectCount int64 `json:"object_count"`
-
-	// PathCount The registered paths given stored figures, the root included.
-	PathCount int64 `json:"path_count"`
-
-	// Patterns The stored patterns a build wrote, one set for the root and each
-	// registered folder; a registration of an object's key has none.
-	//
-	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-	//
-	//
-	// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
-	Patterns FiguresLayouts `json:"patterns"`
-
-	// ReadCount How many times the build read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
-	ReadCount int64 `json:"read_count"`
-
-	// StorageID The Bucket's ID.
-	StorageID string `json:"storage_id"`
-
-	// TotalBytes The sum of the known lengths of the objects.
-	TotalBytes int64 `json:"total_bytes"`
-
-	// UnsizedFiles The objects whose length the listing does not record, which add nothing to `total_bytes`.
-	UnsizedFiles int64 `json:"unsized_files"`
-}
-
-// FiguresLayouts The stored patterns a build wrote, one set for the root and each
-// registered folder; a registration of an object's key has none.
-//
-// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
-//
-// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
-type FiguresLayouts struct {
-	// EstimatedCount The paths whose patterns were estimated from a sample.
-	EstimatedCount int64 `json:"estimated_count"`
-
-	// LayoutCounts The `layout_counts` the build ran with.
-	LayoutCounts FiguresLayoutsLayoutCounts `json:"layout_counts"`
-
-	// MissingRulesCount Of the estimated paths, those the build would have counted against rules but had none for: with `reuse`, no build stored rules for them yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their rules are stored, and the next build with `reuse` counts them. 0 with `off` and `full`.
-	MissingRulesCount int64 `json:"missing_rules_count"`
-
-	// RuleCountedCount The paths whose patterns were counted against rules, every file under the path read.
-	RuleCountedCount int64 `json:"rule_counted_count"`
-
-	// SampleLimit The most names of the uniform sample of one path, lower where the paths are many; each sample also holds some of the path's largest files besides.
-	SampleLimit int64 `json:"sample_limit"`
-
-	// WholeSampleCount The paths whose patterns were counted from a sample that held every file under the path.
-	WholeSampleCount int64 `json:"whole_sample_count"`
-}
-
-// FiguresLayoutsLayoutCounts The `layout_counts` the build ran with.
-type FiguresLayoutsLayoutCounts string
 
 // FilesystemID A `StorageID` that is a Filesystem's (`fs_`), where a member can name no Bucket. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
 //
@@ -2966,6 +2884,88 @@ type Inventory struct {
 	UseError *ErrorBody `json:"use_error"`
 }
 
+// InventoryAnalysis What `analyzeInventory` counted from a Bucket's inventory in use and stored.
+type InventoryAnalysis struct {
+	// Automatic What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
+	Automatic *AutomaticRegistrations `json:"automatic"`
+
+	// AutomaticPathCount Of `path_count`, the automatic registrations (`Path.registration_method`); the rest are the manual registrations and the root, as `getRecord`'s status counts registered paths.
+	AutomaticPathCount int64 `json:"automatic_path_count"`
+
+	// CappedPathCount The paths whose stored totals have a list of extensions cut at its limit. Such a list names fewer than it could, and something left in its rest may be larger than something it names. Every figure it gives beside a name is whole.
+	CappedPathCount int64 `json:"capped_path_count"`
+
+	// Coverage The inventory's coverage, which every stored total counted from it has.
+	Coverage Coverage `json:"coverage"`
+
+	// ElapsedSeconds How long the analysis and the write took, in seconds.
+	ElapsedSeconds float64 `json:"elapsed_seconds"`
+
+	// InventoryID The inventory in use that was analyzed.
+	InventoryID string `json:"inventory_id"`
+
+	// ManifestDigest The SHA-256 of a listing's manifest, which tells one listing from another at the same location: `sha256:` and 64 lower-case hexadecimal digits.
+	//
+	// Example: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
+	ManifestDigest ManifestDigest `json:"manifest_digest"`
+
+	// ObjectCount Every object of the listing.
+	ObjectCount int64 `json:"object_count"`
+
+	// PathCount The registered paths given stored totals, the root included.
+	PathCount int64 `json:"path_count"`
+
+	// Patterns The stored patterns an analysis wrote, one set for the root and each
+	// registered folder; a registration of an object's key has none.
+	//
+	// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+	//
+	//
+	// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+	Patterns InventoryAnalysisPatterns `json:"patterns"`
+
+	// ReadCount How many times the analysis read the listing: once, and twice where `layout_counts` is `full` and the first read learned rules to count with, which it counts in a second read.
+	ReadCount int64 `json:"read_count"`
+
+	// StorageID The Bucket's ID.
+	StorageID string `json:"storage_id"`
+
+	// TotalBytes The sum of the known lengths of the objects.
+	TotalBytes int64 `json:"total_bytes"`
+
+	// UnsizedFiles The objects whose length the listing does not record, which add nothing to `total_bytes`.
+	UnsizedFiles int64 `json:"unsized_files"`
+}
+
+// InventoryAnalysisPatterns The stored patterns an analysis wrote, one set for the root and each
+// registered folder; a registration of an object's key has none.
+//
+// The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+//
+// Example: {"estimated_count":167,"layout_counts":"off","missing_rules_count":0,"rule_counted_count":0,"sample_limit":823,"whole_sample_count":4690}
+type InventoryAnalysisPatterns struct {
+	// EstimatedCount The paths whose patterns were estimated from a sample.
+	EstimatedCount int64 `json:"estimated_count"`
+
+	// LayoutCounts The `layout_counts` the analysis ran with.
+	LayoutCounts InventoryAnalysisPatternsLayoutCounts `json:"layout_counts"`
+
+	// MissingRulesCount Of the estimated paths, those the analysis would have counted against rules but had none for: with `reuse`, no analysis stored rules for them yet. Such a path is the root, a folder with nothing registered below it or a folder of more than 1,000,000 objects. Their rules are stored, and the next analysis with `reuse` counts them. 0 with `off` and `full`.
+	MissingRulesCount int64 `json:"missing_rules_count"`
+
+	// RuleCountedCount The paths whose patterns were counted against rules, every file under the path read.
+	RuleCountedCount int64 `json:"rule_counted_count"`
+
+	// SampleLimit The most names of the uniform sample of one path, lower where the paths are many; each sample also holds some of the path's largest files besides.
+	SampleLimit int64 `json:"sample_limit"`
+
+	// WholeSampleCount The paths whose patterns were counted from a sample that held every file under the path.
+	WholeSampleCount int64 `json:"whole_sample_count"`
+}
+
+// InventoryAnalysisPatternsLayoutCounts The `layout_counts` the analysis ran with.
+type InventoryAnalysisPatternsLayoutCounts string
+
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
 // Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440771Z","cancel_requested_at":"2026-11-26T09:21:40.730016294Z","created_at":"2026-11-26T09:14:02.660127045Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
@@ -3041,7 +3041,7 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
-// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory count sums them (`buildFigures`).
+// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
 //
 // Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
@@ -3242,7 +3242,7 @@ type MachineUsage struct {
 	// Ages The files by the time since their last modification up to the listing's end, one row for each band, newest band first.
 	Ages *[]UsageGroup `json:"ages,omitempty"`
 
-	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored figures lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
+	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored totals lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
 	Children []UsageChild `json:"children"`
 
 	// Classes The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's.
@@ -3679,7 +3679,7 @@ type ObservedKind string
 // OpaqueStorageSettings defines model for OpaqueStorageSettings.
 type OpaqueStorageSettings map[string]any
 
-// Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that a build of stored figures registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
+// Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
 // Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735911Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019334Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
 type Path struct {
@@ -3705,8 +3705,8 @@ type Path struct {
 
 	// RegistrationMethod How the path came to be registered: `manual`, by a request that
 	// registered it or wrote a description, a tag or an attribute on
-	// it; or automatically, by `buildFigures`, so that the folder has
-	// stored figures, and a later build may unregister it:
+	// it; or automatically, by `analyzeInventory`, so that the folder has
+	// stored totals, and a later analysis may unregister it:
 	// `object_count`, a folder of a Bucket of at least `register_min_objects`
 	// objects, or `parent`, a folder above a manual registration
 	// (`register_parents`). A request that registers an automatic
@@ -3864,7 +3864,7 @@ type PathFilter struct {
 //
 // The full rules are in spec/api/schemas/PathGroup.md, beside this file.
 //
-// Example: {"basis":"partition","overlaps":false,"storages":[{"basis":"partition","pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"storage_id":"bk_d6jc2u0fctc5g3p2m7hg"}],"total_values":1,"values":[{"allocated_bytes":null,"allocation_unknown_count":1,"cost_unknown_count":0,"counted_above_count":0,"estimated_storage_cost":{"billable_bytes":8246337208,"monthly_usd":"0.176640","objects_at_minimum":0,"price_basis":"provider","unpriced_bytes":0,"unpriced_objects":0},"file_count":310,"last_modified_at":"2026-10-02T11:00:00.000000000Z","newest_observed_at":"2026-11-24T03:10:00.000000000Z","oldest_observed_at":"2026-11-24T03:10:00.000000000Z","path_count":1,"size_bytes":8246337208,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"atlas"}]}
+// Example: {"basis":"partition","overlaps":false,"storages":[{"basis":"partition","pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"storage_id":"bk_d6jc2u0fctc5g3p2m7hg"}],"total_values":1,"values":[{"allocated_bytes":null,"allocation_unknown_count":1,"cost_unknown_count":0,"estimated_storage_cost":{"billable_bytes":8246337208,"monthly_usd":"0.176640","objects_at_minimum":0,"price_basis":"provider","unpriced_bytes":0,"unpriced_objects":0},"file_count":310,"last_modified_at":"2026-10-02T11:00:00.000000000Z","newest_observed_at":"2026-11-24T03:10:00.000000000Z","oldest_observed_at":"2026-11-24T03:10:00.000000000Z","path_count":1,"size_bytes":8246337208,"size_unknown_count":0,"totals_above_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"atlas","without_totals_count":0}]}
 type PathGroup struct {
 	Basis PathGroupBasis `json:"basis"`
 
@@ -3925,7 +3925,7 @@ type PathGroupStorageBasis string
 
 // PathGroupValue One value of a grouped tag key, and the paths that have it.
 //
-// Example: {"allocated_bytes":null,"allocation_unknown_count":3,"cost_unknown_count":3,"counted_above_count":0,"estimated_storage_cost":null,"file_count":null,"last_modified_at":null,"newest_observed_at":null,"oldest_observed_at":null,"path_count":3,"size_bytes":null,"size_unknown_count":3,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":3,"unsized_files":0,"value":null}
+// Example: {"allocated_bytes":null,"allocation_unknown_count":3,"cost_unknown_count":3,"estimated_storage_cost":null,"file_count":null,"last_modified_at":null,"newest_observed_at":null,"oldest_observed_at":null,"path_count":3,"size_bytes":null,"size_unknown_count":3,"totals_above_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":3,"unsized_files":0,"value":null,"without_totals_count":0}
 type PathGroupValue struct {
 	// AllocatedBytes The space on disk that is known of what the paths add (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md); null when no path adds it.
 	AllocatedBytes *int64 `json:"allocated_bytes"`
@@ -3941,9 +3941,6 @@ type PathGroupValue struct {
 
 	// CostUnknownCount Paths with this value whose cost is not known: every one that is not in a Bucket on the `partition` rule, and one there for which the inventory has no figure (`PathGroup`). The files they add are in the cost as unpriced, and never in its amount.
 	CostUnknownCount int64 `json:"cost_unknown_count"`
-
-	// CountedAboveCount Paths with this value, in a Bucket whose stored figures are counted, whose registration stored no figures of their own. The nearest registered path above each that has figures adds its files, in the value of that path. Each adds nothing itself. An inventory count gives each figures of its own (`buildFigures`), but the paths `uncounted_count` names that it does not.
-	CountedAboveCount int64 `json:"counted_above_count"`
 
 	// EstimatedStorageCost What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
@@ -3969,6 +3966,9 @@ type PathGroupValue struct {
 	// SizeUnknownCount Paths with this value that have no length to add, never refreshed or with no figure in the inventory (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md).
 	SizeUnknownCount int64 `json:"size_unknown_count"`
 
+	// TotalsAboveCount Paths with this value, in an analyzed Bucket, whose registration stored no totals of their own. Their files are in the totals of the nearest registered path above each that has some, which adds them in the value of that path. Each adds nothing itself. An inventory analysis gives each totals of its own (`analyzeInventory`), but the paths `without_totals_count` names that it does not.
+	TotalsAboveCount int64 `json:"totals_above_count"`
+
 	// TruncatedCount Paths with this value whose counts and any known sizes are
 	// lower bounds: under `subtree`, the path's observation is
 	// truncated; under `partition`, the inventory could not read
@@ -3978,9 +3978,6 @@ type PathGroupValue struct {
 	//
 	// The full rules are in spec/api/schemas/PathGroupValue.md#truncated_count, beside this file.
 	TruncatedCount int64 `json:"truncated_count"`
-
-	// UncountedCount Paths with this value in a Bucket on the `partition` rule that have no stored figures, and whose files no path of the answer adds. Such a path is any path of a Bucket whose stored figures are not counted for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory count of a listing of the whole Bucket gives each figures (`buildFigures`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No count takes a listing of one prefix (reason `outside_prefix`).
-	UncountedCount int64 `json:"uncounted_count"`
 
 	// UnmeasuredEntries The entries the paths add whose space on disk is not known (`Measure.unmeasured_entries`).
 	UnmeasuredEntries int64 `json:"unmeasured_entries"`
@@ -3993,6 +3990,9 @@ type PathGroupValue struct {
 
 	// Value The effective value; null for the paths that have none for this key.
 	Value *string `json:"value"`
+
+	// WithoutTotalsCount Paths with this value in a Bucket on the `partition` rule that have no stored totals, and whose files no path of the answer adds. Such a path is any path of a Bucket that is not analyzed for the inventory in use and the paths registered now. It is also a path whose registration stored none, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory analysis of a listing of the whole Bucket gives each its stored totals (`analyzeInventory`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No analysis reads a listing of one prefix (reason `outside_prefix`).
+	WithoutTotalsCount int64 `json:"without_totals_count"`
 }
 
 // PathListSort What `listPaths` orders paths by: a `PathSort` built-in word, ordering as it does, or one of two more; a tag or attribute reference is not taken here. `kind` follows the order of `ObservedKind`'s list, by `observation.kind`; a path never refreshed has no kind and sorts last in either direction. `tags` orders by the tags that apply to the path, its `effective_tags`, inherited ones included, by the rule `EntrySort` gives for `tags`: a path that no tag applies to has no value and sorts last in either direction, and paths with the same tags are ordered by storage ID and then by path, ascending in either direction.
@@ -4217,7 +4217,7 @@ type PathPatternFields struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathPatterns.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4249,7 +4249,7 @@ type PathPatternFields struct {
 
 	// Estimate Present when the rows were not counted but estimated from a
 	// sample, which only a stored answer of a large registered path
-	// or root is (`buildFigures`); absent when every figure is counted.
+	// or root is (`analyzeInventory`); absent when every figure is counted.
 	//
 	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *PathPatternEstimate `json:"estimate,omitempty"`
@@ -4284,7 +4284,7 @@ type PathPatternFields struct {
 	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
 	Rows []PathPatternRow `json:"rows"`
 
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the build's samples held (`buildFigures`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the analysis's samples held (`analyzeInventory`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
 	SampledFileCount int64 `json:"sampled_file_count"`
 
 	// Subtree Every file at or under the path, and on a Filesystem every entry's space on disk (*Which size*).
@@ -4376,7 +4376,7 @@ type PathPatterns struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathPatterns.estimate`). It is another name wherever a build may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-8` in this version, or `sample-estimate-1` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4408,7 +4408,7 @@ type PathPatterns struct {
 
 	// Estimate Present when the rows were not counted but estimated from a
 	// sample, which only a stored answer of a large registered path
-	// or root is (`buildFigures`); absent when every figure is counted.
+	// or root is (`analyzeInventory`); absent when every figure is counted.
 	//
 	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *PathPatternEstimate `json:"estimate,omitempty"`
@@ -4446,7 +4446,7 @@ type PathPatterns struct {
 	// Rows The patterns: the candidates of at most 15 groups, of the up to 50 that were counted (`getPathPatterns`). They are in the order in which a client shows them, and a client keeps it: as a rule a row that was counted to have more comes before one that has less, and the rows of one group need not follow one another. They are given whether or not `abstained` is true. A pattern that was found and is no row adds its files to `outside`.
 	Rows []PathPatternRow `json:"rows"`
 
-	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the build's samples held (`buildFigures`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+	// SampledFileCount How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the analysis's samples held (`analyzeInventory`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
 	SampledFileCount int64 `json:"sampled_file_count"`
 
 	// StorageID A Filesystem's (`fs_`) or Bucket's (`bk_`) ID. It is given when the storage is added, never changes, and is not used again after the storage is removed. A machine's ID is not one. Read in either letter case and answered in lowercase (*IDs and slugs* in spec/api/wire-rules.md).
@@ -4501,7 +4501,7 @@ type PathQuery struct {
 
 	// GroupFigures With `group_by` or `summary`. Where the sizes of a
 	// group and of the summary come from: `all` as `PathGroup` says,
-	// the stored figures of a Bucket's inventory in use included and a
+	// the stored totals of a Bucket's inventory in use included and a
 	// Filesystem's inventory in use read, `record` the paths' last
 	// refreshes alone, with no cost, reading no inventory.
 	//
@@ -4533,7 +4533,7 @@ type PathQuery struct {
 
 // PathQueryGroupFigures With `group_by` or `summary`. Where the sizes of a
 // group and of the summary come from: `all` as `PathGroup` says,
-// the stored figures of a Bucket's inventory in use included and a
+// the stored totals of a Bucket's inventory in use included and a
 // Filesystem's inventory in use read, `record` the paths' last
 // refreshes alone, with no cost, reading no inventory.
 //
@@ -4576,8 +4576,8 @@ type PathQueryItem struct {
 
 	// RegistrationMethod How the path came to be registered: `manual`, by a request that
 	// registered it or wrote a description, a tag or an attribute on
-	// it; or automatically, by `buildFigures`, so that the folder has
-	// stored figures, and a later build may unregister it:
+	// it; or automatically, by `analyzeInventory`, so that the folder has
+	// stored totals, and a later analysis may unregister it:
 	// `object_count`, a folder of a Bucket of at least `register_min_objects`
 	// objects, or `parent`, a folder above a manual registration
 	// (`register_parents`). A request that registers an automatic
@@ -4606,7 +4606,7 @@ type PathQueryItem struct {
 
 // PathQueryResult The answer to a `PathQuery`.
 //
-// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep"},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"counted_above_count":0,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch"}]}},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":2}
+// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"totals_above_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep","without_totals_count":0},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"totals_above_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch","without_totals_count":0}]}},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":2}
 type PathQueryResult struct {
 	// AttributeKeys With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise.
 	AttributeKeys *[]AttributeKeySummary `json:"attribute_keys,omitempty"`
@@ -4645,7 +4645,7 @@ type PathSort = string
 //
 // The full rules are in spec/api/schemas/PathQuery.md#summary.
 //
-// Example: {"allocated_bytes":266893434880,"allocation_unknown_count":0,"basis":"subtree","cost_unknown_count":2,"counted_above_count":0,"estimated_storage_cost":null,"file_count":6514,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":2,"size_bytes":266892181016,"size_unknown_count":0,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"truncated_count":0,"uncounted_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0}
+// Example: {"allocated_bytes":266893434880,"allocation_unknown_count":0,"basis":"subtree","cost_unknown_count":2,"estimated_storage_cost":null,"file_count":6514,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":2,"size_bytes":266892181016,"size_unknown_count":0,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"totals_above_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"without_totals_count":0}
 type PathSummary struct {
 	AllocatedBytes         *int64 `json:"allocated_bytes"`
 	AllocationUnknownCount int64  `json:"allocation_unknown_count"`
@@ -4654,9 +4654,8 @@ type PathSummary struct {
 	Attributes *map[string]PathGroupAttribute `json:"attributes,omitempty"`
 
 	// Basis As `PathGroup.basis`.
-	Basis             PathSummaryBasis `json:"basis"`
-	CostUnknownCount  int64            `json:"cost_unknown_count"`
-	CountedAboveCount int64            `json:"counted_above_count"`
+	Basis            PathSummaryBasis `json:"basis"`
+	CostUnknownCount int64            `json:"cost_unknown_count"`
 
 	// EstimatedStorageCost Null only when no matching path has a known cost: when no path that adds, listed or not, has one (*Automatic registrations* in spec/api/wire-rules.md); `storages` gives the prices.
 	EstimatedStorageCost *EstimatedStorageCost `json:"estimated_storage_cost"`
@@ -4671,12 +4670,13 @@ type PathSummary struct {
 	SizeUnknownCount int64  `json:"size_unknown_count"`
 
 	// Storages Each storage that has a matching path, with the rule it used and the prices its paths were priced with, in order of storage ID.
-	Storages          []PathGroupStorage `json:"storages"`
-	TruncatedCount    int64              `json:"truncated_count"`
-	UncountedCount    int64              `json:"uncounted_count"`
-	UnmeasuredEntries int64              `json:"unmeasured_entries"`
-	UnobservedCount   int64              `json:"unobserved_count"`
-	UnsizedFiles      int64              `json:"unsized_files"`
+	Storages           []PathGroupStorage `json:"storages"`
+	TotalsAboveCount   int64              `json:"totals_above_count"`
+	TruncatedCount     int64              `json:"truncated_count"`
+	UnmeasuredEntries  int64              `json:"unmeasured_entries"`
+	UnobservedCount    int64              `json:"unobserved_count"`
+	UnsizedFiles       int64              `json:"unsized_files"`
+	WithoutTotalsCount int64              `json:"without_totals_count"`
 }
 
 // PathSummaryBasis As `PathGroup.basis`.
@@ -4690,10 +4690,10 @@ type PathUsage struct {
 	// Ages The files by the time since their last modification up to the listing's end, one row for each band, newest band first.
 	Ages *[]UsageGroup `json:"ages,omitempty"`
 
-	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored figures lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
+	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored totals lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
 	Children []UsageChild `json:"children"`
 
-	// ChildrenLeftOut The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored figures lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given.
+	// ChildrenLeftOut The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored totals lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given.
 	ChildrenLeftOut *UsageChildrenLeftOut `json:"children_left_out,omitempty"`
 
 	// Classes The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's.
@@ -4832,13 +4832,13 @@ type PathUsage struct {
 	// Timeline The files by last modification, in contiguous UTC calendar bins of `resolution`, oldest first, each from `start` up to, not including, `end`. `older` is the files before the first bin, and `undated_count` those with no modification time or one after the listing's end.
 	Timeline *UsageTimeline `json:"timeline,omitempty"`
 
-	// TotalsOnly True where the answer has the path's totals alone, not split into the files directly in it and its child folders: it counts the path whole, from the figures stored for the nearest registered path above it, which name the path as one of its child folders, the path not registered and holding more files than a request reads one by one (*Stored figures* in spec/api/getUsage.md). `direct` then counts nothing it knows: its file count, sizes and cost are null; and `children` lists none, whatever `depth`. Every other figure counts every file under the path. Absent otherwise.
+	// TotalsOnly True where the answer has the path's totals alone, not split into the files directly in it and its child folders: it counts the path whole, from the figures stored for the nearest registered path above it, which name the path as one of its child folders, the path not registered and holding more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). `direct` then counts nothing it knows: its file count, sizes and cost are null; and `children` lists none, whatever `depth`. Every other figure counts every file under the path. Absent otherwise.
 	TotalsOnly bool `json:"totals_only,omitempty"`
 
 	// Types The files by extension, lower case; an empty label is no extension.
 	Types *UsageRollup `json:"types,omitempty"`
 
-	// UnavailableParts The parts `include` asked for that the answer does not have: it is counted from the figures stored for the path, which do not hold them, and the path holds more files than a request reads one by one (*Stored figures* in spec/api/getUsage.md). Absent when the answer has every part asked for.
+	// UnavailableParts The parts `include` asked for that the answer does not have: it is counted from the figures stored for the path, which do not hold them, and the path holds more files than a request reads one by one (*Stored totals* in spec/api/getUsage.md). Absent when the answer has every part asked for.
 	UnavailableParts *[]UsagePart `json:"unavailable_parts,omitempty"`
 
 	// Unfiltered Every file at or under the request's path, whatever the filters keep.
@@ -4854,7 +4854,7 @@ type PathUsage struct {
 	Unregistered Measure `json:"unregistered"`
 }
 
-// UsageChildrenLeftOut The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored figures lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given.
+// UsageChildrenLeftOut The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored totals lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given.
 type UsageChildrenLeftOut struct {
 	// FolderCount How many folders or key prefixes `children` leaves out.
 	FolderCount int64 `json:"folder_count"`
@@ -4874,7 +4874,7 @@ type PathUsageFields struct {
 	// Ages The files by the time since their last modification up to the listing's end, one row for each band, newest band first.
 	Ages *[]UsageGroup `json:"ages,omitempty"`
 
-	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored figures lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
+	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored totals lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
 	Children []UsageChild `json:"children"`
 
 	// Classes The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's.
@@ -5963,7 +5963,7 @@ type UsageClass struct {
 
 // UsageFigures The figures shared by storage and machine usage reports.
 type UsageFigures struct {
-	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored figures lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
+	// Children The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored totals lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0.
 	Children []UsageChild `json:"children"`
 
 	// Classes The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's.
@@ -7016,7 +7016,7 @@ type GetUsageParams struct {
 	// View What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
 	View *UsageViewParam `form:"view,omitempty" json:"view,omitempty"`
 
-	// AllChildren `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored figures lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored figures do not answer, within the rows a request reads (*Stored figures* in spec/api/getUsage.md). Above them, the answer from stored figures is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
+	// AllChildren `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored totals lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored totals do not answer, within the rows a request reads (*Stored totals* in spec/api/getUsage.md). Above them, the answer from stored totals is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
 	AllChildren *UsageAllChildrenParam `form:"all_children,omitempty" json:"all_children,omitempty"`
 
 	// Include The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
@@ -7106,8 +7106,8 @@ type AddStorageJSONRequestBody = CreateStorageRequest
 // UpdateStorageApplicationMergePatchPlusJSONRequestBody defines body for UpdateStorage for application/merge-patch+json ContentType.
 type UpdateStorageApplicationMergePatchPlusJSONRequestBody = StoragePatch
 
-// BuildFiguresJSONRequestBody defines body for BuildFigures for application/json ContentType.
-type BuildFiguresJSONRequestBody = BuildFiguresRequest
+// AnalyzeInventoryJSONRequestBody defines body for AnalyzeInventory for application/json ContentType.
+type AnalyzeInventoryJSONRequestBody = AnalyzeInventoryRequest
 
 // CreateInventoryJSONRequestBody defines body for CreateInventory for application/json ContentType.
 type CreateInventoryJSONRequestBody = CreateInventoryRequest
@@ -7962,7 +7962,7 @@ type ClientInterface interface {
 
 	// QueryPathsWithBody Search and group registered paths
 	//
-	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes any type of body and a specified content type.
@@ -7972,7 +7972,7 @@ type ClientInterface interface {
 
 	// QueryPaths Search and group registered paths
 	//
-	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes a body of the `application/json` content type.
@@ -8136,6 +8136,58 @@ type ClientInterface interface {
 	// Corresponds with PATCH /storage/{storage} (the `UpdateStorage` operationId).
 	UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.Context, storage StorageParam, params *UpdateStorageParams, body UpdateStorageApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and stored totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and stored totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+	AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListEntries List the immediate contents of a folder or key prefix
 	//
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -8147,58 +8199,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntries(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// BuildFiguresWithBody Count the inventory in use into stored figures
-	//
-	// Varve reads every object of a Bucket's inventory in use once and
-	// stores, for the root and each registered path, its own figures, its
-	// own figures by storage class, and stored figures of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored figures, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes any type of body and a specified content type.
-	//
-	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFiguresWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// BuildFigures Count the inventory in use into stored figures
-	//
-	// Varve reads every object of a Bucket's inventory in use once and
-	// stores, for the root and each registered path, its own figures, its
-	// own figures by storage class, and stored figures of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored figures, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes a body of the `application/json` content type.
-	//
-	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFigures(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateInventoryWithBody Start an inventory of a whole Filesystem or Bucket
 	//
@@ -8979,7 +8979,7 @@ func (c *Client) QueryPathsGet(ctx context.Context, params *QueryPathsGetParams,
 
 // QueryPathsWithBody Search and group registered paths
 //
-// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 // Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes any type of body and a specified content type.
@@ -8999,7 +8999,7 @@ func (c *Client) QueryPathsWithBody(ctx context.Context, contentType string, bod
 
 // QueryPaths Search and group registered paths
 //
-// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 // Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes a body of the `application/json` content type.
@@ -9303,6 +9303,78 @@ func (c *Client) UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.
 	return c.Client.Do(req)
 }
 
+// AnalyzeInventoryWithBody Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and stored totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+func (c *Client) AnalyzeInventoryWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnalyzeInventoryRequestWithBody(c.Server, storage, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AnalyzeInventory Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and stored totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+func (c *Client) AnalyzeInventory(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAnalyzeInventoryRequest(c.Server, storage, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListEntries List the immediate contents of a folder or key prefix
 //
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -9315,78 +9387,6 @@ func (c *Client) UpdateStorageWithApplicationMergePatchPlusJSONBody(ctx context.
 // Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 func (c *Client) ListEntries(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListEntriesRequest(c.Server, storage, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// BuildFiguresWithBody Count the inventory in use into stored figures
-//
-// Varve reads every object of a Bucket's inventory in use once and
-// stores, for the root and each registered path, its own figures, its
-// own figures by storage class, and stored figures of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored figures, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes any type of body and a specified content type.
-//
-// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *Client) BuildFiguresWithBody(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewBuildFiguresRequestWithBody(c.Server, storage, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// BuildFigures Count the inventory in use into stored figures
-//
-// Varve reads every object of a Bucket's inventory in use once and
-// stores, for the root and each registered path, its own figures, its
-// own figures by storage class, and stored figures of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored figures, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes a body of the `application/json` content type.
-//
-// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *Client) BuildFigures(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewBuildFiguresRequest(c.Server, storage, body)
 	if err != nil {
 		return nil, err
 	}
@@ -11905,6 +11905,53 @@ func NewUpdateStorageRequestWithBody(server string, storage StorageParam, params
 	return req, nil
 }
 
+// NewAnalyzeInventoryRequest calls the generic AnalyzeInventory builder with application/json body
+func NewAnalyzeInventoryRequest(server string, storage StorageParam, body AnalyzeInventoryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAnalyzeInventoryRequestWithBody(server, storage, "application/json", bodyReader)
+}
+
+// NewAnalyzeInventoryRequestWithBody constructs an http.Request for the AnalyzeInventory method, with any body, and a specified content type
+func NewAnalyzeInventoryRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/storage/" + pathParam0 + "/analysis"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListEntriesRequest constructs an http.Request for the ListEntries method
 func NewListEntriesRequest(server string, storage StorageParam, params *ListEntriesParams) (*http.Request, error) {
 	var err error
@@ -12070,53 +12117,6 @@ func NewListEntriesRequest(server string, storage StorageParam, params *ListEntr
 	if err != nil {
 		return nil, err
 	}
-
-	return req, nil
-}
-
-// NewBuildFiguresRequest calls the generic BuildFigures builder with application/json body
-func NewBuildFiguresRequest(server string, storage StorageParam, body BuildFiguresJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := runtime.JSONMarshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewBuildFiguresRequestWithBody(server, storage, "application/json", bodyReader)
-}
-
-// NewBuildFiguresRequestWithBody constructs an http.Request for the BuildFigures method, with any body, and a specified content type
-func NewBuildFiguresRequestWithBody(server string, storage StorageParam, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "storage", storage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/storage/" + pathParam0 + "/figures"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -13647,7 +13647,7 @@ type ClientWithResponsesInterface interface {
 
 	// QueryPathsWithBodyWithResponse Search and group registered paths
 	//
-	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -13657,7 +13657,7 @@ type ClientWithResponsesInterface interface {
 
 	// QueryPathsWithResponse Search and group registered paths
 	//
-	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+	// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 	// Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -13835,6 +13835,58 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /storage/{storage} (the `UpdateStorage` operationId).
 	UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, storage StorageParam, params *UpdateStorageParams, body UpdateStorageApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateStorageResponse, error)
 
+	// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and stored totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
+
+	// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
+	//
+	// Varve reads every object of a Bucket's inventory in use once and
+	// stores, for the root and each registered path, its own totals, its
+	// own totals by storage class, and stored totals of everything at or
+	// under it. A path's own objects are those it is the nearest
+	// registered path of. Nothing is stored until the whole listing is
+	// read, and nothing is stored when the inventory in use or the
+	// registered paths change while it is read.
+	//
+	// By default it also registers every folder above a registered path
+	// (`register_parents`) and every folder of at least 1,000,000 objects
+	// (`register_min_objects`), so that each has stored totals, and
+	// unregisters the automatic registrations no rule keeps, in the same
+	// write and the same one read of the listing.
+	//
+	// The read can take minutes for a large Bucket. Reading a remote
+	// listing can bill the account that hosts it.
+	//
+	// The full rules are in spec/api/analyzeInventory.md, beside this file.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+	AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error)
+
 	// ListEntriesWithResponse List the immediate contents of a folder or key prefix
 	//
 	// Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -13848,58 +13900,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /storage/{storage}/entries (the `ListEntries` operationId).
 	ListEntriesWithResponse(ctx context.Context, storage StorageParam, params *ListEntriesParams, reqEditors ...RequestEditorFn) (*ListEntriesResponse, error)
-
-	// BuildFiguresWithBodyWithResponse Count the inventory in use into stored figures
-	//
-	// Varve reads every object of a Bucket's inventory in use once and
-	// stores, for the root and each registered path, its own figures, its
-	// own figures by storage class, and stored figures of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored figures, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFiguresWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error)
-
-	// BuildFiguresWithResponse Count the inventory in use into stored figures
-	//
-	// Varve reads every object of a Bucket's inventory in use once and
-	// stores, for the root and each registered path, its own figures, its
-	// own figures by storage class, and stored figures of everything at or
-	// under it. A path's own objects are those it is the nearest
-	// registered path of. Nothing is stored until the whole listing is
-	// read, and nothing is stored when the inventory in use or the
-	// registered paths change while it is read.
-	//
-	// By default it also registers every folder above a registered path
-	// (`register_parents`) and every folder of at least 1,000,000 objects
-	// (`register_min_objects`), so that each has stored figures, and
-	// unregisters the automatic registrations no rule keeps, in the same
-	// write and the same one read of the listing.
-	//
-	// The read can take minutes for a large Bucket. Reading a remote
-	// listing can bill the account that hosts it.
-	//
-	// The full rules are in spec/api/analyzeInventory.md, beside this file.
-	//
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-	BuildFiguresWithResponse(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error)
 
 	// CreateInventoryWithBodyWithResponse Start an inventory of a whole Filesystem or Bucket
 	//
@@ -15679,6 +15679,54 @@ func (r UpdateStorageResponse) ContentType() string {
 	return ""
 }
 
+type AnalyzeInventoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *InventoryAnalysis
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AnalyzeInventoryResponse) GetJSON200() *InventoryAnalysis {
+	return r.JSON200
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r AnalyzeInventoryResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AnalyzeInventoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AnalyzeInventoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AnalyzeInventoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AnalyzeInventoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListEntriesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -15721,54 +15769,6 @@ func (r ListEntriesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListEntriesResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type BuildFiguresResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *FiguresBuild
-	// JSONDefault the response for an HTTP default `application/json` response
-	JSONDefault *Error
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r BuildFiguresResponse) GetJSON200() *FiguresBuild {
-	return r.JSON200
-}
-
-// GetJSONDefault returns the response for an HTTP default `application/json` response
-func (r BuildFiguresResponse) GetJSONDefault() *Error {
-	return r.JSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r BuildFiguresResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r BuildFiguresResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r BuildFiguresResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r BuildFiguresResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -16890,7 +16890,7 @@ func (c *ClientWithResponses) QueryPathsGetWithResponse(ctx context.Context, par
 
 // QueryPathsWithBodyWithResponse Search and group registered paths
 //
-// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 // Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
@@ -16906,7 +16906,7 @@ func (c *ClientWithResponses) QueryPathsWithBodyWithResponse(ctx context.Context
 
 // QueryPathsWithResponse Search and group registered paths
 //
-// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+// Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the totals an inventory analysis stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
 // Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. Every filter excludes the automatic registrations unless you set `filter.include_automatic` or its `query` reads `registration_method` or `automatic`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
@@ -17168,6 +17168,70 @@ func (c *ClientWithResponses) UpdateStorageWithApplicationMergePatchPlusJSONBody
 	return ParseUpdateStorageResponse(rsp)
 }
 
+// AnalyzeInventoryWithBodyWithResponse Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and stored totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+func (c *ClientWithResponses) AnalyzeInventoryWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
+	rsp, err := c.AnalyzeInventoryWithBody(ctx, storage, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnalyzeInventoryResponse(rsp)
+}
+
+// AnalyzeInventoryWithResponse Analyze the inventory in use and store its totals
+//
+// Varve reads every object of a Bucket's inventory in use once and
+// stores, for the root and each registered path, its own totals, its
+// own totals by storage class, and stored totals of everything at or
+// under it. A path's own objects are those it is the nearest
+// registered path of. Nothing is stored until the whole listing is
+// read, and nothing is stored when the inventory in use or the
+// registered paths change while it is read.
+//
+// By default it also registers every folder above a registered path
+// (`register_parents`) and every folder of at least 1,000,000 objects
+// (`register_min_objects`), so that each has stored totals, and
+// unregisters the automatic registrations no rule keeps, in the same
+// write and the same one read of the listing.
+//
+// The read can take minutes for a large Bucket. Reading a remote
+// listing can bill the account that hosts it.
+//
+// The full rules are in spec/api/analyzeInventory.md, beside this file.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /storage/{storage}/analysis (the `AnalyzeInventory` operationId).
+func (c *ClientWithResponses) AnalyzeInventoryWithResponse(ctx context.Context, storage StorageParam, body AnalyzeInventoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AnalyzeInventoryResponse, error) {
+	rsp, err := c.AnalyzeInventory(ctx, storage, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAnalyzeInventoryResponse(rsp)
+}
+
 // ListEntriesWithResponse List the immediate contents of a folder or key prefix
 //
 // Varve lists one level and marks which entries are registered. By default it reads the inventory in use, which may be incomplete. Reading a remote inventory can bill the account that hosts it.
@@ -17186,70 +17250,6 @@ func (c *ClientWithResponses) ListEntriesWithResponse(ctx context.Context, stora
 		return nil, err
 	}
 	return ParseListEntriesResponse(rsp)
-}
-
-// BuildFiguresWithBodyWithResponse Count the inventory in use into stored figures
-//
-// Varve reads every object of a Bucket's inventory in use once and
-// stores, for the root and each registered path, its own figures, its
-// own figures by storage class, and stored figures of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored figures, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *ClientWithResponses) BuildFiguresWithBodyWithResponse(ctx context.Context, storage StorageParam, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error) {
-	rsp, err := c.BuildFiguresWithBody(ctx, storage, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseBuildFiguresResponse(rsp)
-}
-
-// BuildFiguresWithResponse Count the inventory in use into stored figures
-//
-// Varve reads every object of a Bucket's inventory in use once and
-// stores, for the root and each registered path, its own figures, its
-// own figures by storage class, and stored figures of everything at or
-// under it. A path's own objects are those it is the nearest
-// registered path of. Nothing is stored until the whole listing is
-// read, and nothing is stored when the inventory in use or the
-// registered paths change while it is read.
-//
-// By default it also registers every folder above a registered path
-// (`register_parents`) and every folder of at least 1,000,000 objects
-// (`register_min_objects`), so that each has stored figures, and
-// unregisters the automatic registrations no rule keeps, in the same
-// write and the same one read of the listing.
-//
-// The read can take minutes for a large Bucket. Reading a remote
-// listing can bill the account that hosts it.
-//
-// The full rules are in spec/api/analyzeInventory.md, beside this file.
-//
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Corresponds with POST /storage/{storage}/figures (the `BuildFigures` operationId).
-func (c *ClientWithResponses) BuildFiguresWithResponse(ctx context.Context, storage StorageParam, body BuildFiguresJSONRequestBody, reqEditors ...RequestEditorFn) (*BuildFiguresResponse, error) {
-	rsp, err := c.BuildFigures(ctx, storage, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseBuildFiguresResponse(rsp)
 }
 
 // CreateInventoryWithBodyWithResponse Start an inventory of a whole Filesystem or Bucket
@@ -18732,22 +18732,22 @@ func ParseUpdateStorageResponse(rsp *http.Response) (*UpdateStorageResponse, err
 	return response, nil
 }
 
-// ParseListEntriesResponse parses an HTTP response from a ListEntriesWithResponse call
-func ParseListEntriesResponse(rsp *http.Response) (*ListEntriesResponse, error) {
+// ParseAnalyzeInventoryResponse parses an HTTP response from a AnalyzeInventoryWithResponse call
+func ParseAnalyzeInventoryResponse(rsp *http.Response) (*AnalyzeInventoryResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &ListEntriesResponse{
+	response := &AnalyzeInventoryResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest EntryPage
+		var dest InventoryAnalysis
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -18765,22 +18765,22 @@ func ParseListEntriesResponse(rsp *http.Response) (*ListEntriesResponse, error) 
 	return response, nil
 }
 
-// ParseBuildFiguresResponse parses an HTTP response from a BuildFiguresWithResponse call
-func ParseBuildFiguresResponse(rsp *http.Response) (*BuildFiguresResponse, error) {
+// ParseListEntriesResponse parses an HTTP response from a ListEntriesWithResponse call
+func ParseListEntriesResponse(rsp *http.Response) (*ListEntriesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &BuildFiguresResponse{
+	response := &ListEntriesResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest FiguresBuild
+		var dest EntryPage
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -19410,12 +19410,12 @@ type ServerInterface interface {
 	// UpdateStorage Update a storage in the record
 	// (PATCH /storage/{storage})
 	UpdateStorage(w http.ResponseWriter, r *http.Request, storage StorageParam, params UpdateStorageParams)
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	// (POST /storage/{storage}/analysis)
+	AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams)
-	// BuildFigures Count the inventory in use into stored figures
-	// (POST /storage/{storage}/figures)
-	BuildFigures(w http.ResponseWriter, r *http.Request, storage StorageParam)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(w http.ResponseWriter, r *http.Request, storage StorageParam)
@@ -20959,6 +20959,32 @@ func (siw *ServerInterfaceWrapper) UpdateStorage(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// AnalyzeInventory operation middleware
+func (siw *ServerInterfaceWrapper) AnalyzeInventory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "storage" -------------
+	var storage StorageParam
+
+	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AnalyzeInventory(w, r, storage)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListEntries operation middleware
 func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Request) {
 
@@ -21109,32 +21135,6 @@ func (siw *ServerInterfaceWrapper) ListEntries(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEntries(w, r, storage, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// BuildFigures operation middleware
-func (siw *ServerInterfaceWrapper) BuildFigures(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "storage" -------------
-	var storage StorageParam
-
-	err = runtime.BindStyledParameterWithOptions("simple", "storage", r.PathValue("storage"), &storage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "storage", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.BuildFigures(w, r, storage)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -22250,8 +22250,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/storage/{storage}", wrapper.RemoveStorage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}", wrapper.GetStorage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/storage/{storage}", wrapper.UpdateStorage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/analysis", wrapper.AnalyzeInventory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/storage/{storage}/entries", wrapper.ListEntries)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/figures", wrapper.BuildFigures)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories", wrapper.CreateInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/inventories/import", wrapper.ImportInventory)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/storage/{storage}/marker", wrapper.WriteStorageMarker)
@@ -23439,6 +23439,46 @@ func (response UpdateStoragedefaultJSONResponse) VisitUpdateStorageResponse(w ht
 	return err
 }
 
+type AnalyzeInventoryRequestObject struct {
+	Storage StorageParam `json:"storage"`
+	Body    *AnalyzeInventoryJSONRequestBody
+}
+
+type AnalyzeInventoryResponseObject interface {
+	VisitAnalyzeInventoryResponse(w http.ResponseWriter) error
+}
+
+type AnalyzeInventory200JSONResponse InventoryAnalysis
+
+func (response AnalyzeInventory200JSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AnalyzeInventorydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AnalyzeInventorydefaultJSONResponse) VisitAnalyzeInventoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListEntriesRequestObject struct {
 	Storage StorageParam `json:"storage"`
 	Params  ListEntriesParams
@@ -23468,46 +23508,6 @@ type ListEntriesdefaultJSONResponse struct {
 }
 
 func (response ListEntriesdefaultJSONResponse) VisitListEntriesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type BuildFiguresRequestObject struct {
-	Storage StorageParam `json:"storage"`
-	Body    *BuildFiguresJSONRequestBody
-}
-
-type BuildFiguresResponseObject interface {
-	VisitBuildFiguresResponse(w http.ResponseWriter) error
-}
-
-type BuildFigures200JSONResponse FiguresBuild
-
-func (response BuildFigures200JSONResponse) VisitBuildFiguresResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type BuildFiguresdefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response BuildFiguresdefaultJSONResponse) VisitBuildFiguresResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24266,12 +24266,12 @@ type StrictServerInterface interface {
 	// UpdateStorage Update a storage in the record
 	// (PATCH /storage/{storage})
 	UpdateStorage(ctx context.Context, request UpdateStorageRequestObject) (UpdateStorageResponseObject, error)
+	// AnalyzeInventory Analyze the inventory in use and store its totals
+	// (POST /storage/{storage}/analysis)
+	AnalyzeInventory(ctx context.Context, request AnalyzeInventoryRequestObject) (AnalyzeInventoryResponseObject, error)
 	// ListEntries List the immediate contents of a folder or key prefix
 	// (GET /storage/{storage}/entries)
 	ListEntries(ctx context.Context, request ListEntriesRequestObject) (ListEntriesResponseObject, error)
-	// BuildFigures Count the inventory in use into stored figures
-	// (POST /storage/{storage}/figures)
-	BuildFigures(ctx context.Context, request BuildFiguresRequestObject) (BuildFiguresResponseObject, error)
 	// CreateInventory Start an inventory of a whole Filesystem or Bucket
 	// (POST /storage/{storage}/inventories)
 	CreateInventory(ctx context.Context, request CreateInventoryRequestObject) (CreateInventoryResponseObject, error)
@@ -25160,6 +25160,42 @@ func (sh *strictHandler) UpdateStorage(w http.ResponseWriter, r *http.Request, s
 	}
 }
 
+// AnalyzeInventory operation middleware
+func (sh *strictHandler) AnalyzeInventory(w http.ResponseWriter, r *http.Request, storage StorageParam) {
+	var request AnalyzeInventoryRequestObject
+
+	request.Storage = storage
+
+	var body AnalyzeInventoryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AnalyzeInventory(ctx, request.(AnalyzeInventoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AnalyzeInventory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AnalyzeInventoryResponseObject); ok {
+		if err := validResponse.VisitAnalyzeInventoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListEntries operation middleware
 func (sh *strictHandler) ListEntries(w http.ResponseWriter, r *http.Request, storage StorageParam, params ListEntriesParams) {
 	var request ListEntriesRequestObject
@@ -25180,42 +25216,6 @@ func (sh *strictHandler) ListEntries(w http.ResponseWriter, r *http.Request, sto
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListEntriesResponseObject); ok {
 		if err := validResponse.VisitListEntriesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// BuildFigures operation middleware
-func (sh *strictHandler) BuildFigures(w http.ResponseWriter, r *http.Request, storage StorageParam) {
-	var request BuildFiguresRequestObject
-
-	request.Storage = storage
-
-	var body BuildFiguresJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		if !errors.Is(err, io.EOF) {
-			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-			return
-		}
-	} else {
-		request.Body = &body
-	}
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.BuildFigures(ctx, request.(BuildFiguresRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "BuildFigures")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(BuildFiguresResponseObject); ok {
-		if err := validResponse.VisitBuildFiguresResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

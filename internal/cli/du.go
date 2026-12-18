@@ -68,7 +68,7 @@ func (a *app) newDu() *cobra.Command {
 			params.Sort = new(apiv1.UsageSort(sort))
 		}
 		if a.format == formatTSV {
-			// A script reads every row: an answer from stored figures
+			// A script reads every row: an answer from stored totals
 			// that lists the largest folders alone is read whole instead.
 			params.AllChildren = new(true)
 		}
@@ -286,7 +286,7 @@ func (s *session) folderLimitRefusal(ctx context.Context, word string, params ap
 }
 
 // usageLimit is the limit of err when it is USAGE_FILE_LIMIT for reason
-// (getUsage, *Stored figures*), and whether it is: limit_folders for a
+// (getUsage, *Stored totals*), and whether it is: limit_folders for a
 // read that would hold more folders than that (many_folders), and
 // limit_files otherwise.
 func usageLimit(err error, reason string) (int64, bool) {
@@ -592,7 +592,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 				folders = " more folder"
 			}
 			return newFailure(apierr.CodeUsageFileLimit, nil,
-				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored figures name the largest",
+				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored totals name the largest",
 				step{"to list every folder by name", commandLine(programName+" ls --all -o tsv", path)})
 		}
 	} else {
@@ -625,7 +625,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
 	}
 	if usage.TotalsOnly {
-		// The stored figures above the path count it whole. A count
+		// The stored totals above the path count it whole. A count
 		// registers every folder that large, but not from a truncated
 		// inventory: registering the path, which always lists them, is
 		// the step there.
@@ -633,11 +633,11 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		if !s.serverReadOnly(ctx) {
 			list := commandLine(programName+" register", at.at(usage.Path))
 			if usage.Coverage == apiv1.CoverageFull {
-				list = commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))
+				list = commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
 			}
 			steps = append(steps, step{"to list them", list})
 		}
-		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
+		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored totals of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}
 	s.noteDuLeftOut(at, usage)
 	s.noteDuFolderMarkers(at, usage)

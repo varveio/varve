@@ -204,7 +204,7 @@ export function LocationPage({ location, now, search }: {
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
-  // A Bucket's path is asked at any size: the server answers from the patterns `inventory count` stored,
+  // A Bucket's path is asked at any size: the server answers from the patterns `inventory analyze` stored,
   // or reads a folder of at most a million objects, or says at once, reading nothing, why it does not.
   const asked = location?.kind === "bucket";
   const patterns = useQuery({ ...pathPatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && (asked || rootKnown && !isBigOverview(usage.data)) });

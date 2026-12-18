@@ -43,10 +43,10 @@ varve tag priced:atlas/ owner=dana --no-refresh
 varve register priced:cold/ --no-refresh --tag owner=lee
 varve register unplaced:logs/ --no-refresh --tag owner=lee
 
-# Grouped totals of a Bucket add the figures an inventory count stored.
-varve inventory count priced
-varve inventory count plain
-varve inventory count unplaced
+# Grouped totals of a Bucket add the figures an inventory analysis stored.
+varve inventory analyze priced
+varve inventory analyze plain
+varve inventory analyze unplaced
 varve find --group-by owner -o json
 stdin stdout
 exec jq -c --arg key owner -f groups.jq

@@ -22,7 +22,7 @@ var fuzzBodies = []func() json.Unmarshaler{
 	func() json.Unmarshaler { return new(RefreshRequest) },
 	func() json.Unmarshaler { return new(CreateInventoryRequest) },
 	func() json.Unmarshaler { return new(ImportInventoryRequest) },
-	func() json.Unmarshaler { return new(BuildFiguresRequest) },
+	func() json.Unmarshaler { return new(AnalyzeInventoryRequest) },
 	func() json.Unmarshaler { return new(CreateCloudAccountRequest) },
 	func() json.Unmarshaler { return new(CloudAccountPatch) },
 }

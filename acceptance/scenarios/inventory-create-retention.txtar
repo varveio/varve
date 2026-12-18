@@ -28,9 +28,9 @@ varve inventory create shared
 cmp stderr want/count.txt
 
 -- want/count.txt --
-note: grouped totals of shared need an inventory count of the inventory now in use
-  to count its figures: varve inventory count shared
+note: grouped totals of shared need an inventory analysis of the inventory now in use
+  to store its totals: varve inventory analyze shared
 -- want/retention.txt --
-note: grouped totals of shared need an inventory count of the inventory now in use
-  to count its figures: varve inventory count shared
+note: grouped totals of shared need an inventory analysis of the inventory now in use
+  to store its totals: varve inventory analyze shared
 note: shared keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit shared --inventory-retention all

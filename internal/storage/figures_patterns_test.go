@@ -322,7 +322,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 		read := newPatternRead(limit, true, nil, int64(len(objects)))
 		request := usage.FiguresRequest{FolderMinimum: minimum, Workers: workers}
 		read.request(&request)
-		figures, err := usage.BuildFigures(t.Context(), keyListing(objects), request)
+		figures, err := usage.AnalyzeInventory(t.Context(), keyListing(objects), request)
 		if err == nil {
 			err = read.finish()
 		}
@@ -380,7 +380,7 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 	read := newPatternRead(patternLimit(1), true, rules, int64(len(objects)))
 	request := usage.FiguresRequest{Workers: 2}
 	read.request(&request)
-	figures, err := usage.BuildFigures(t.Context(), keyListing(objects), request)
+	figures, err := usage.AnalyzeInventory(t.Context(), keyListing(objects), request)
 	if err == nil {
 		err = read.finish()
 	}

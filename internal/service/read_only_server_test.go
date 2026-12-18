@@ -315,7 +315,7 @@ func TestAReadOnlyServerReadsNoObjectStore(t *testing.T) {
 		{http.MethodGet, served.base + "/path-patterns?path=a/&source=live", "", "live_read"},
 		{http.MethodPost, served.base + "/paths", `{"path": "bulk/", "refresh": false}`, "operation"},
 		{http.MethodPost, served.base + "/inventories", `{}`, "operation"},
-		{http.MethodPost, served.base + "/figures", `{}`, "operation"},
+		{http.MethodPost, served.base + "/analysis", `{}`, "operation"},
 	} {
 		status, body := served.call(refusal.method, refusal.target, refusal.body)
 		if status != http.StatusForbidden || !strings.Contains(body, `"code":"READ_ONLY"`) || !strings.Contains(body, `"reason":"`+refusal.reason+`"`) {

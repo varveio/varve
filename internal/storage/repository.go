@@ -221,7 +221,7 @@ type PathRecord struct {
 }
 
 // RegistrationMethod is how a path came to be registered: manually, or
-// automatically by a build of stored figures, which a later build may
+// automatically by a build of stored totals, which a later build may
 // unregister. The record holds the three below; a client of the API
 // tolerates others.
 type RegistrationMethod string

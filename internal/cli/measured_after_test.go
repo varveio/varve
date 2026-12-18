@@ -146,11 +146,11 @@ func TestShowCostMeasuredAfterUnlisted(t *testing.T) {
 }
 
 // TestShowCostUncountedStep is show's Cost line for a path above what a
-// read counts whose stored figures are not counted: the inventory count
+// read counts whose stored totals are not counted: the inventory analysis
 // of its Bucket as the step, but on a read-only server, which gets none.
 func TestShowCostUncountedStep(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const line = "Cost:           not known: its stored figures are not counted for the inventory in use and the paths registered now"
+	const line = "Cost:           not known: its stored totals are not counted for the inventory in use and the paths registered now"
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":          {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
@@ -158,7 +158,7 @@ func TestShowCostUncountedStep(t *testing.T) {
 			"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"path": "lake/", "reason": "figures_not_counted", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)},
 			"GET /api/v1/record":                   {ok(fmt.Sprintf(`{"server": {"read_only": %t, "features": []}}`, readOnly))},
 		})
-		want := line + "; run varve inventory count archive\n"
+		want := line + "; run varve inventory analyze archive\n"
 		if readOnly {
 			want = line + "\n"
 		}
@@ -291,13 +291,13 @@ func TestFindGroupNotesGiveNoStep(t *testing.T) {
 	for _, test := range []struct {
 		name, basis, counts, want string
 	}{
-		{"never refreshed", "subtree", `"unobserved_count": 2, "uncounted_count": 0, "counted_above_count": 0`,
+		{"never refreshed", "subtree", `"unobserved_count": 2, "without_totals_count": 0, "totals_above_count": 0`,
 			"note: owner: 2 paths were never refreshed and are not in FILES or SIZE\n"},
-		{"registered after the inventory", "partition", `"unobserved_count": 1, "uncounted_count": 0, "counted_above_count": 0`,
+		{"registered after the inventory", "partition", `"unobserved_count": 1, "without_totals_count": 0, "totals_above_count": 0`,
 			"note: owner: 1 path was registered after the inventory in use, which lists nothing there, and is not in FILES or SIZE\n"},
-		{"no figures", "partition", `"unobserved_count": 0, "uncounted_count": 2, "counted_above_count": 1`,
-			"note: owner: 2 paths have no figures yet and are not in FILES or SIZE; an inventory count stores figures (varve inventory count --help)\n" +
-				"note: owner: 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it; an inventory count stores figures (varve inventory count --help)\n"},
+		{"no figures", "partition", `"unobserved_count": 0, "without_totals_count": 2, "totals_above_count": 1`,
+			"note: owner: 2 paths have no stored totals yet and are not in FILES or SIZE; an inventory analysis stores them (varve inventory analyze --help)\n" +
+				"note: owner: 1 path has no stored totals of its own yet; its files are in FILES and SIZE under the registered path above it; an inventory analysis stores them (varve inventory analyze --help)\n"},
 	} {
 		groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "` + test.basis + `", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "basis": "` + test.basis + `", "pricing": null}], "values": [{"value": "nina", "path_count": 3, "file_count": null, "size_bytes": null, ` + test.counts + `, "cost_unknown_count": 3}]}}}`
 		server, stand := serveRoutes(t, map[string][]standInAnswer{
@@ -317,7 +317,7 @@ func TestFindGroupNotesGiveNoStep(t *testing.T) {
 	}
 }
 
-// A Filesystem on the partition rule has no inventory count: its paths
+// A Filesystem on the partition rule has no inventory analysis: its paths
 // that add nothing were never refreshed, as the note has always said.
 func TestFindGroupFilesystemUnobservedNote(t *testing.T) {
 	groups := `{"items": [], "next_cursor": null, "total": 0, "groups": {"owner": {"basis": "partition", "overlaps": false, "total_values": 1, "storages": [{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "basis": "partition", "pricing": null}], "values": [{"value": "dana", "path_count": 1, "file_count": null, "size_bytes": null, "unobserved_count": 1}]}}}`
@@ -327,7 +327,7 @@ func TestFindGroupFilesystemUnobservedNote(t *testing.T) {
 		"GET /api/v1/record":                          {ok(`{"server": {"read_only": false, "features": []}}`)},
 	})
 	got := runAgainst(t, server, "find", "--group-by", "owner")
-	if !strings.Contains(got.stderr, "note: owner: 1 path was never refreshed and is not in FILES or SIZE\n") || strings.Contains(got.stderr, "inventory count") {
+	if !strings.Contains(got.stderr, "note: owner: 1 path was never refreshed and is not in FILES or SIZE\n") || strings.Contains(got.stderr, "inventory analyze") {
 		t.Errorf("stderr = %q", got.stderr)
 	}
 }

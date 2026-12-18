@@ -47,22 +47,22 @@ func PathAndAbove(id extid.StorageID, path string) []string {
 
 // GroupInventory is a Bucket's inventory in use, as grouping reads it from
 // the record in the query's snapshot: its handle, the Bucket's pricing
-// settings, and the stored own figures of every matching path, by path
-// (inventory count, BuildFigures), nil when they are not counted for the
+// settings, and the stored own totals of every matching path, by path
+// (inventory analyze, AnalyzeInventory), nil when they are not counted for the
 // inventory in use and the paths registered now. Pricing is the rate card
 // they are priced by (PriceGroupFigures). Own are those of the members of
 // every group, the summary's and each unfiltered key's, and of the paths
-// inside them: a path's own figures are the same in every group that
+// inside them: a path's own totals are the same in every group that
 // counts it (MembersOf).
 //
-// A Filesystem's inventory in use has no stored figures: grouping reads
+// A Filesystem's inventory in use has no stored totals: grouping reads
 // it (Service.ReadGroupInventories), which partitions it among Paths, the
 // paths registered in the query's snapshot, every possible owner of a
 // file, and gives Own the figures of Matches, the members and the paths
 // inside them, through Binding.
 //
 // Holders are, of a Bucket whose figures are counted, the matching paths
-// that have no own figures, each with the nearest registered path above
+// that have no own totals, each with the nearest registered path above
 // it that has them (GroupOwn.Holder).
 type GroupInventory struct {
 	Handle  InventoryHandleRecord
@@ -75,17 +75,17 @@ type GroupInventory struct {
 	Holders map[string]string
 }
 
-// GroupOwn is one registered path's stored own figures: the objects it is
+// GroupOwn is one registered path's stored own totals: the objects it is
 // the nearest registered path of. Truncated says the listing they were
 // counted from left something out, Observed is the end of that listing,
 // Classes their split by storage class with the minimum each was counted
 // at, and Listed says the listing has an object or file at or below the
 // path.
-// Uncounted is a path of a Bucket whose stored figures are not counted
+// Uncounted is a path of a Bucket whose stored totals are not counted
 // for the inventory in use and the paths registered now, or whose
 // registration could not count its own, which adds nothing. Holder is,
 // for the second, the nearest registered path above it that has own
-// figures, whose own files hold its files; nil for the first.
+// totals, whose own files hold its files; nil for the first.
 type GroupOwn struct {
 	SummaryMeasure
 	Modified  *time.Time
@@ -133,7 +133,7 @@ type groupInventoryReader interface {
 }
 
 // ReadGroupInventories reads the inventory in use of each Filesystem of
-// the result into the own figures of its members and the paths inside
+// the result into the own totals of its members and the paths inside
 // them (GroupInventory.Own), each read after admit, when not nil, lets it
 // in. A listing it cannot read fails the query (readGroupOwn). A Bucket's
 // are already read from the record.
@@ -199,7 +199,7 @@ func readGroupOwn(ctx context.Context, reader groupInventoryReader, id extid.Sto
 }
 
 // PriceGroupFigures gives each matching member of a Bucket with an
-// inventory in use its stored own figures, priced by the Bucket's rate
+// inventory in use its stored own totals, priced by the Bucket's rate
 // card, or marks it uncounted where they are not counted: as a usage
 // report does, it takes figures counted at a class minimum other than the
 // rate card's as not counted. It reads no inventory.
@@ -311,7 +311,7 @@ type GroupMember struct {
 	// (PathCounts).
 	Unlisted bool
 	// Inside is a registered path the filter does not match, inside one
-	// it does, on the partition basis: it adds its own figures, which it
+	// it does, on the partition basis: it adds its own totals, which it
 	// has from the inventory in use, under its own values of the keys, and
 	// is Unlisted, with no attributes and nothing to add otherwise.
 	// InsideOf are the sets it is inside, by key, "" the summary's: in the
@@ -327,7 +327,7 @@ type GroupMember struct {
 	// what the inventory holds there, so that the inventory is never
 	// silent on it (unlistedSinceInventory). AsFolder is one a query that
 	// leaves them out takes as a folder that is not registered: it adds
-	// the own figures it has, where they count, and counts in no count of
+	// the own totals it has, where they count, and counts in no count of
 	// paths (PathCounts).
 	Automatic bool
 	AsFolder  bool
@@ -401,17 +401,17 @@ type PathGroupValue struct {
 // add, which has no space on disk. Of the paths with no figure to add,
 // UnobservedCount counts those never refreshed: on the partition rule,
 // registered after the inventory's listing ended, of which it lists
-// nothing; UncountedCount those with no stored figures whose files no
-// path of the answer adds, and CountedAboveCount those with no stored
-// figures of their own whose files the nearest registered path above them
+// nothing; WithoutTotalsCount those with no stored totals whose files no
+// path of the answer adds, and TotalsAboveCount those with no stored
+// totals of their own whose files the nearest registered path above them
 // adds (GroupOwn.Holder).
 type PathCounts struct {
 	CostUnknownCount       int64
 	SizeUnknownCount       int64
 	AllocationUnknownCount int64
 	UnobservedCount        int64
-	UncountedCount         int64
-	CountedAboveCount      int64
+	WithoutTotalsCount     int64
+	TotalsAboveCount       int64
 	TruncatedCount         int64
 }
 
@@ -564,9 +564,9 @@ func overlapsAbove(index memberIndex, members []GroupMember, adds []bool, at, ke
 }
 
 // holderAdds reports whether the files of members[at], a path of a Bucket
-// with no own figures of its own, are added in the group by the
+// with no own totals of its own, are added in the group by the
 // registered path above it that holds them (GroupOwn.Holder): a member
-// that counts there and adds its own figures (ownFigureOf).
+// that counts there and adds its own totals (ownFigureOf).
 func holderAdds(index memberIndex, members []GroupMember, at int) bool {
 	member := members[at]
 	if member.Own == nil || !member.Own.Uncounted || member.Own.Holder == nil {
@@ -580,17 +580,17 @@ func holderAdds(index memberIndex, members []GroupMember, at int) bool {
 	return holder.counts() && !holder.Deferred && ownFigureOf(holder) == ownAdds
 }
 
-// ownFigure is what a member's stored own figures give a group: they add,
+// ownFigure is what a member's stored own totals give a group: they add,
 // or why they do not.
 type ownFigure int
 
 const (
-	// ownNone is a member with no stored own figures, which adds its
+	// ownNone is a member with no stored own totals, which adds its
 	// observation's figure.
 	ownNone ownFigure = iota
-	// ownAdds is a member that adds its stored own figures.
+	// ownAdds is a member that adds its stored own totals.
 	ownAdds
-	// ownUncounted is a member whose own figures are not counted
+	// ownUncounted is a member whose own totals are not counted
 	// (GroupOwn.Uncounted).
 	ownUncounted
 	// ownMeasuredAfter is a member measured after the inventory
@@ -604,7 +604,7 @@ const (
 	ownOutsideScope
 )
 
-// ownFigureOf is what member's stored own figures give a group. Both
+// ownFigureOf is what member's stored own totals give a group. Both
 // adding a member and telling whether the path above that holds the files
 // of a path with no figures adds them decide by it.
 func ownFigureOf(member GroupMember) ownFigure {
@@ -691,10 +691,10 @@ func figureOf(observation *ObservationRecord) *subtreeFigure {
 }
 
 // add counts the member, unless the list leaves it out, and adds its
-// stored own figures or contributing subtree. A truncated observation is counted even when its figure is
+// stored own totals or contributing subtree. A truncated observation is counted even when its figure is
 // suppressed. A path the inventory in use has no figure for adds nothing
 // from it, never a stale figure or 0, and neither its cost nor its sizes
-// are known: one with no stored figures, as uncounted, or counted above
+// are known: one with no stored totals, as uncounted, or counted above
 // where above says the path holding its files adds them; one measured
 // after the inventory, whose figures there are older than the record's,
 // as truncated; one registered after the listing ended and never
@@ -719,9 +719,9 @@ func (total *PathGroupValue) add(member GroupMember, figure *subtreeFigure, abov
 	case ownUncounted:
 		total.addUnknown()
 		if above {
-			total.CountedAboveCount++
+			total.TotalsAboveCount++
 		} else {
-			total.UncountedCount++
+			total.WithoutTotalsCount++
 		}
 		return nil
 	case ownMeasuredAfter, ownOutsideScope:
@@ -760,7 +760,7 @@ func (total *PathGroupValue) add(member GroupMember, figure *subtreeFigure, abov
 	return total.addFigure(member, *figure, &member.Observation.ObservedAt, nil)
 }
 
-// ownSubtree is the figure of a path's stored own figures.
+// ownSubtree is the figure of a path's stored own totals.
 func ownSubtree(own *GroupOwn) subtreeFigure {
 	return subtreeFigure{
 		files:          own.Files,

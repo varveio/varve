@@ -144,7 +144,7 @@ export function DescriptionByline({ attributes }: { attributes?: Record<string, 
 
 /**
  * RecordFacts are a path's figures from its last refresh, unless `figures` is false, and when it
- * was registered: a folder an inventory count registered on its own reads as not registered, as
+ * was registered: a folder an inventory analysis registered on its own reads as not registered, as
  * its location page says.
  */
 function RecordFacts({ figures, kind, row }: { figures: boolean; kind: PathStorage["kind"]; row: PathRow }) {

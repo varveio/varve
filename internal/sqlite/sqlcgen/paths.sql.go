@@ -53,7 +53,7 @@ type ChooseRegistrationParams struct {
 }
 
 // Makes an automatic registration a manual one, registered at now and with
-// no observation, as a new row is. Its stored figures stay.
+// no observation, as a new row is. Its stored totals stay.
 func (q *Queries) ChooseRegistration(ctx context.Context, arg ChooseRegistrationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, chooseRegistration, arg.Now, arg.StoragePk, arg.Path)
 	if err != nil {

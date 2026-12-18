@@ -1,4 +1,4 @@
-# Registering a path in a Bucket whose figures an inventory count stored
+# Registering a path in a Bucket whose figures an inventory analysis stored
 # keeps them: `find --group-by` totals the Bucket straight after, with the
 # new path's own files in its own value and taken from the value of the
 # path above it, and the same files in all. Unregistering it gives them
@@ -21,7 +21,7 @@ varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint
 varve register lake:reg/ --tag owner=dana
 varve inventory create lake
 stdout '\Ainv_[0-9a-v]{19}[0g] completed \(1,058 files, 45 B\), in use\n\z'
-varve inventory count lake --no-register-parents --no-register-min-objects
+varve inventory analyze lake --no-register-parents --no-register-min-objects
 
 # Each value of owner, with its files and bytes: the root's own file has
 # no owner.

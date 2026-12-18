@@ -1,6 +1,6 @@
 type: object
 description: |
-  What `buildFigures` counted from a Bucket's inventory in use and stored.
+  What `analyzeInventory` counted from a Bucket's inventory in use and stored.
 required: [storage_id, inventory_id, manifest_digest, path_count, automatic_path_count, object_count, total_bytes, unsized_files, coverage, capped_path_count, automatic, patterns, read_count, elapsed_seconds]
 properties:
   storage_id:
@@ -8,14 +8,14 @@ properties:
     description: The Bucket's ID.
   inventory_id:
     type: string
-    description: The inventory in use that was counted.
+    description: The inventory in use that was analyzed.
   manifest_digest:
     $ref: 'ManifestDigest.yaml'
   path_count:
     type: integer
     format: int64
     minimum: 1
-    description: The registered paths given stored figures, the root included.
+    description: The registered paths given stored totals, the root included.
   automatic_path_count:
     type: integer
     format: int64
@@ -43,13 +43,13 @@ properties:
   coverage:
     allOf:
       - $ref: 'Coverage.yaml'
-    description: The inventory's coverage, which every stored figure counted from it has.
+    description: The inventory's coverage, which every stored total counted from it has.
   capped_path_count:
     type: integer
     format: int64
     minimum: 0
     description: >-
-      The paths whose stored figures have a list of extensions cut at its
+      The paths whose stored totals have a list of extensions cut at its
       limit. Such a list names fewer than it could, and something
       left in its rest may be larger than something it names. Every
       figure it gives beside a name is whole.
@@ -68,11 +68,11 @@ properties:
     minimum: 1
     maximum: 2
     description: >-
-      How many times the build read the listing: once, and twice where
+      How many times the analysis read the listing: once, and twice where
       `layout_counts` is `full` and the first read learned rules to
       count with, which it counts in a second read.
   elapsed_seconds:
     type: number
     format: double
     minimum: 0
-    description: How long the count and the write took, in seconds.
+    description: How long the analysis and the write took, in seconds.

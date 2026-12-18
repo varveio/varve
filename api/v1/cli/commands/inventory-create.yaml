@@ -31,7 +31,7 @@
       - {use_flag: no_wait}
     prints:
       - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
-      - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory count, with the count as the step. [Rules](spec/cli/commands/inventory-create.md#count-note).'
+      - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the count as the step. [Rules](spec/cli/commands/inventory-create.md#count-note).'
       - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
       - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
     exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'

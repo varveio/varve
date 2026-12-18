@@ -22,7 +22,7 @@ import (
 // (storage.InventoryVersionUpdate.SettleAncestors), all as from the
 // inventory at the new manifest; carries every other figure of the
 // replaced version to the new one (carryFiguresForward); keeps the stored
-// figures complete with those update counted (keepVersionFigures), or
+// totals complete with those update counted (keepVersionFigures), or
 // clears those the new version may have changed (clearVersionFigures);
 // and sets the new manifest, coverage, with the unread entries that alone
 // truncate it, and totals on the inventory and the new manifest, with its

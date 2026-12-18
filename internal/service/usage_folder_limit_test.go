@@ -39,9 +39,9 @@ func childFolders(t *testing.T, children int) bucketRecord {
 
 // A usage report reads at most UsageFolderLimit folders at once. Of a
 // level with more child folders than that, a request for every one is
-// answered from the stored figures, the 256 largest and the rest in
+// answered from the stored totals, the 256 largest and the rest in
 // children_left_out, as where the read would take too many rows, and one
-// the stored figures do not answer is refused with USAGE_FILE_LIMIT,
+// the stored totals do not answer is refused with USAGE_FILE_LIMIT,
 // reason many_folders, which says that they name the largest alone where
 // another order is asked; but for the totals alone, which hold no
 // folder. Within the limit, the read lists every one.
@@ -64,8 +64,8 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 	status, answer = usageOf("depth=1&sort=name")
 	wantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(300)})
-	if message, _ := at(answer, "error.message").(string); !strings.Contains(message, "its stored figures name only its 256 largest, by size") {
-		t.Errorf("a level of 400 folders by name past a limit of 300 is refused with %q, which does not say its stored figures name the largest", message)
+	if message, _ := at(answer, "error.message").(string); !strings.Contains(message, "its stored totals name only its 256 largest, by size") {
+		t.Errorf("a level of 400 folders by name past a limit of 300 is refused with %q, which does not say its stored totals name the largest", message)
 	}
 	status, answer = usageOf("depth=0&query=ext%3Adat")
 	if status != http.StatusOK || at(answer, "subtree.file_count") != float64(400) || answer["children"] != nil && len(at(answer, "children").([]any)) != 0 {

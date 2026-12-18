@@ -103,7 +103,7 @@ func (record bucketRecord) filterTotals(t *testing.T, filter, key string) (float
 	return summary, groups
 }
 
-// On stored figures a filter counts every object inside the paths it
+// On stored totals a filter counts every object inside the paths it
 // matches, once: a registered path it does not match, manual or
 // automatic, adds its objects to the nearest one it does, unless one of
 // the filter's tag conditions fails on that path's tags, a value set on
@@ -200,7 +200,7 @@ func TestFilterGroupsOfPathsInsideAMatch(t *testing.T) {
 	}
 }
 
-// A path inside a match adds what its stored figures count, as a member
+// A path inside a match adds what its stored totals count, as a member
 // does: one registered after the listing ended that the listing does not
 // hold, never refreshed, has no figure, not a 0: it adds nothing and is
 // counted never refreshed.

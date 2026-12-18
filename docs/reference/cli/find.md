@@ -7,12 +7,12 @@ Find registered paths by location, tags, size and age.
 Varve searches registered paths. Omit TARGET to search the whole
 record. Use --include-varve to include Varve's own folders in that
 search, and --include-automatic to include the folders that
-inventory count registered automatically.
+an inventory analysis registered automatically.
 
 Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
 With --group-by, Varve totals the matches by tag value, each file
-once, from the inventory in use: for a Bucket, the figures an
-inventory count stored, without reading the inventory; for a
+once, from the inventory in use: for a Bucket, the totals an
+inventory analysis stored, without reading the inventory; for a
 Filesystem, its inventory, which it reads. There a match counts
 every file inside it, a registered path the query does not match
 too, unless a tag condition leaves that path out: under
@@ -61,7 +61,7 @@ varve find [TARGET]
 | `--group-by KEY` | Show totals by tag value. Repeatable. Needs a server that lists `query.groups`. |
 | `--group-limit N` | Print at most N values of each key (default 100). Needs `--group-by`. Needs a server that lists `query.groups`. |
 | `--group-sort FIELD` | Sort tag values by size, on_disk, file_size, files or paths. Needs `--group-by`. One of `size`, `on_disk`, `file_size`, `files` or `paths`. Needs a server that lists `query.groups`. |
-| `--include-automatic` | Also the folders an inventory count registered automatically. |
+| `--include-automatic` | Also the folders an inventory analysis registered automatically. |
 | `--include-varve` | Also the folders Varve registers for itself. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--max-file-size SIZE` | Only paths whose files add up to at most SIZE. |

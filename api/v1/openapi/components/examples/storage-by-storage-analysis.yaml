@@ -1,4 +1,4 @@
-FiguresBuildArchive:
+InventoryAnalysisArchive:
   summary: 'The Bucket `archive` counted: its root, `atlas/2026/`, and `atlas/` above it, registered automatically'
   value:
     storage_id: bk_d6jc2u0fctc5g3p2m7hg

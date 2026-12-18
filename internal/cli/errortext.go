@@ -144,9 +144,9 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		// paths changed as it read stored nothing: a count now reads
 		// what they are now.
 		reason := details.text("reason")
-		if s.command.CommandPath() == programName+" inventory count" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
+		if s.command.CommandPath() == programName+" inventory analyze" && (reason == "registrations" || reason == "inventory") && !s.serverReadOnly(ctx) {
 			storage := s.storageLabel(ctx, details.text("storage_id"))
-			message.steps = []step{{"to count again", commandLine(programName+" inventory count", storage)}}
+			message.steps = []step{{"to count again", commandLine(programName+" inventory analyze", storage)}}
 		}
 		return message
 	case apierr.CodeCanceled:
@@ -169,14 +169,14 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 }
 
 // describeUsageFileLimit is USAGE_FILE_LIMIT for people: why the stored
-// figures of a path above the limit do not answer, and what does
+// totals of a path above the limit do not answer, and what does
 // (api/v1/spec/cli/errors-inventories.md, *The usage file limit
 // sentence*).
 func (s *session) describeUsageFileLimit(ctx context.Context, details failureDetails) failureText {
 	target := printableTarget(s.pathTarget(ctx, details))
 	limit := FormatCount(details.count("limit_files"))
 	storage := strings.TrimSuffix(s.addressIn(ctx, details, ""), ":")
-	count := commandLine(programName+" inventory count", storage)
+	count := commandLine(programName+" inventory analyze", storage)
 	// A read-only server counts nothing, so no step counts through one.
 	writes := !s.serverReadOnly(ctx)
 	if details.text("reason") == "not_registered" {
@@ -190,22 +190,22 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 		return text
 	}
 	if details.text("reason") == "figures_not_counted" {
-		text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures are not counted for the inventory in use and the paths registered now"}
+		text := failureText{sentence: target + " holds more than " + limit + " files, and its stored totals are not counted for the inventory in use and the paths registered now"}
 		if writes {
 			text.steps = []step{{"to count them", count}}
 		}
 		return text
 	}
-	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file"}
+	text := failureText{sentence: target + " holds more than " + limit + " files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"}
 	switch {
 	case !s.duAsksForFiles():
-		// A plain du was refused: its stored figures list fewer
+		// A plain du was refused: its stored totals list fewer
 		// folders than there are, which a count replaces.
 		if writes {
 			text.steps = []step{{"to count them again", count}}
 		}
 	default:
-		text.steps = []step{{"to see what its stored figures hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
+		text.steps = []step{{"to see what its stored totals hold", commandLine(programName+" du", s.pathTarget(ctx, details))}}
 	}
 	return text
 }

@@ -18,7 +18,7 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// FiguresSource is what a build of a storage's stored figures counts from,
+// FiguresSource is what a build of a storage's stored totals counts from,
 // read from the record in one snapshot: the inventory in use, by its handle
 // and the binding its listing is read through, with its coverage and the
 // prefix it lists, nil for the whole storage; the Bucket, whose settings
@@ -30,7 +30,7 @@ import (
 //
 // Complete says the storage's figures are counted for that inventory at
 // its handle's manifest and for those paths (StoredFigures.Complete), and
-// Uncounted names the registered paths that have no own figures then:
+// Uncounted names the registered paths that have no own totals then:
 // those whose registration could not count them.
 type FiguresSource struct {
 	Handle      InventoryHandleRecord
@@ -128,12 +128,12 @@ type FiguresChangedError struct {
 }
 
 func (err *FiguresChangedError) Error() string {
-	return "the stored figures were counted for an inventory or registered paths that changed: " + string(err.Change)
+	return "the stored totals were counted for an inventory or registered paths that changed: " + string(err.Change)
 }
 
-// FiguresRecord reads what a build of stored figures counts from and
+// FiguresRecord reads what a build of stored totals counts from and
 // publishes what it counted. PublishFigures writes, in one transaction,
-// the own figures, class rows and profile of every path, replacing any
+// the own totals, class rows and profile of every path, replacing any
 // the storage has, the handle's stamp of what they were counted for, the
 // inventory's totals where it has none, and the observations of the
 // publication's read, settled as a refresh's are, and returns, from the
@@ -148,19 +148,19 @@ type FiguresRecord interface {
 }
 
 // FiguresReader counts the listing of a storage's inventory in use into
-// stored figures (usage.BuildFigures).
+// stored totals (usage.AnalyzeInventory).
 type FiguresReader interface {
 	ReadFigures(ctx context.Context, id extid.StorageID, source FiguresSource, request usage.FiguresRequest) (usage.Figures, error)
 }
 
-// FiguresBuild is what a build stored: the inventory and manifest it
-// counted, how many registered paths, the root included, it stored figures
+// InventoryAnalysis is what a build stored: the inventory and manifest it
+// counted, how many registered paths, the root included, it stored totals
 // for, AutomaticPaths of them automatic registrations, every object it
 // counted with their known bytes and those of no length, the listing's
 // coverage, how many profiles have a list capped at its limit, what it
 // registered automatically, nil when it applied no rule, and how long the
 // build took.
-type FiguresBuild struct {
+type InventoryAnalysis struct {
 	InventoryID    extid.Payload
 	ManifestSHA256 string
 	Paths          int
@@ -191,13 +191,13 @@ type PatternsBuilt struct {
 	Reads     int
 }
 
-// BuildFigures counts the listing of a Bucket's inventory in use, with no
-// transaction open, into each registered path's own figures and the
+// AnalyzeInventory counts the listing of a Bucket's inventory in use, with no
+// transaction open, into each registered path's own totals and the
 // profile of its subtree, and publishes them in one write that refuses,
 // writing nothing, when the inventory in use or the registered paths
 // changed while it counted. A Filesystem is NOT_IMPLEMENTED: a hard link
 // can make a file the own file of a path in another branch, which a count
-// by key does not follow, so its own figures and profiles stay null. A
+// by key does not follow, so its own totals and profiles stay null. A
 // storage with no inventory in use is INVENTORY_REQUIRED, and an imported
 // listing of one prefix in use, which leaves the root and the paths above
 // it uncounted, is INVENTORY_NOT_USABLE with the reason outside_prefix.
@@ -209,33 +209,33 @@ type PatternsBuilt struct {
 // registrations in the write of the figures, so that a build that fails
 // registers nothing. It reads the listing once, but for patterns counted
 // in a second read (LayoutCountsFull).
-func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options FiguresOptions) (FiguresBuild, error) {
+func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, options FiguresOptions) (InventoryAnalysis, error) {
 	start := s.now()
 	if err := requireStorageKind(id); err != nil {
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	if err := options.check(); err != nil {
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	record, recorded := s.repository.(FiguresRecord)
 	reader, reads := s.bucketSource.(FiguresReader)
 	if !recorded || !reads {
-		return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored figures cannot be built by this server", nil)
+		return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored totals cannot be built by this server", nil)
 	}
 
 	source, err := record.FiguresSource(ctx, id)
 	if err != nil {
-		return FiguresBuild{}, mapStorageNotFound(id, err)
+		return InventoryAnalysis{}, mapStorageNotFound(id, err)
 	}
 	if id.Type == extid.Filesystem {
-		return FiguresBuild{}, apierr.New(apierr.CodeNotImplemented, "stored figures are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
+		return InventoryAnalysis{}, apierr.New(apierr.CodeNotImplemented, "stored totals are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
 	}
 	inventory := source.Handle.InventoryID
 	if inventory == nil {
-		return FiguresBuild{}, InventoryRequired(id.Owner(), ReasonNoInventory, "stored figures are counted from the inventory in use, and the storage has none")
+		return InventoryAnalysis{}, InventoryRequired(id.Owner(), ReasonNoInventory, "stored totals are counted from the inventory in use, and the storage has none")
 	}
 	if source.ScopePrefix != nil {
-		return FiguresBuild{}, apierr.New(codeInventoryNotUsable, "the inventory in use lists one prefix, and stored figures count the whole Bucket", map[string]any{
+		return InventoryAnalysis{}, apierr.New(codeInventoryNotUsable, "the inventory in use lists one prefix, and stored totals count the whole Bucket", map[string]any{
 			"storage_id":   id.String(),
 			"inventory_id": extid.NewInventoryID(*inventory).String(),
 			"reason":       "outside_prefix",
@@ -244,13 +244,13 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		})
 	}
 	if source.Handle.Location == "" {
-		return FiguresBuild{}, inventoryNotUsable(id, *inventory)
+		return InventoryAnalysis{}, inventoryNotUsable(id, *inventory)
 	}
 
 	first := firstPaths(source, options)
 	request, err := figuresRequest(&source)
 	if err != nil {
-		return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
+		return InventoryAnalysis{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored totals", nil, err)
 	}
 	request.Paths = first
 	if source.Coverage == InventoryCoverageFull {
@@ -286,11 +286,11 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	if mode == LayoutCountsReuse {
 		reader, ok := s.repository.(StoredPatternsReader)
 		if !ok {
-			return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored patterns cannot be read by this server", nil)
+			return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored patterns cannot be read by this server", nil)
 		}
 		rows, err := reader.PatternRules(ctx, id)
 		if err != nil {
-			return FiguresBuild{}, err
+			return InventoryAnalysis{}, err
 		}
 		stored = storedRules(rows)
 	}
@@ -309,7 +309,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		err = read.finish()
 	}
 	if err != nil {
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	counted, countedRules, readCount := read, stored, 1
 
@@ -324,7 +324,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	var automatic *AutomaticRegistrations
 	if options.automatic() {
 		if automatic, err = s.registerAutomatic(source, options, &publication); err != nil {
-			return FiguresBuild{}, err
+			return InventoryAnalysis{}, err
 		}
 		figures = publication.Figures
 	}
@@ -333,7 +333,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		// Learn in the read, count in a second of the same listing.
 		rules, err := read.learnedRules(ctx, figures, request.Workers)
 		if err != nil {
-			return FiguresBuild{}, err
+			return InventoryAnalysis{}, err
 		}
 		if len(rules) > 0 {
 			// The second read only counts: it samples nothing and gives
@@ -342,23 +342,23 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 			second.request(&request)
 			request.FolderMinimum, request.ObserveOnly = 0, true
 			if _, err := count(request); err != nil {
-				return FiguresBuild{}, err
+				return InventoryAnalysis{}, err
 			}
 			if err := second.finish(); err != nil {
-				return FiguresBuild{}, err
+				return InventoryAnalysis{}, err
 			}
 			counted, countedRules, readCount = second, rules, 2
 		}
 	}
 	layouts, err := read.outcome(ctx, figures, counted, countedRules, mode, request.Workers)
 	if err != nil {
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	publication.Patterns, publication.Rules, publication.RulesFormat = layouts.Patterns, layouts.Rules, pathsummary.RulesFormat
 	// The read is of the paths the build leaves, the automatic
 	// registrations included, as the figures are.
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	var changed *FiguresChangedError
 	// The automatic registrations the build leaves: those it registered,
@@ -366,9 +366,9 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 	automaticPaths, err := record.PublishFigures(ctx, publication)
 	if err != nil {
 		if errors.As(err, &changed) {
-			return FiguresBuild{}, figuresConflict(id, *inventory, changed)
+			return InventoryAnalysis{}, figuresConflict(id, *inventory, changed)
 		}
-		return FiguresBuild{}, err
+		return InventoryAnalysis{}, err
 	}
 	if automatic != nil {
 		automatic.Kept = automaticPaths - automatic.Registered
@@ -381,7 +381,7 @@ func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID, options 
 		}
 	}
 	root := figures.Paths[""].Profile.Total
-	return FiguresBuild{
+	return InventoryAnalysis{
 		AutomaticPaths: automaticPaths,
 		CappedProfiles: capped,
 		InventoryID:    *inventory,

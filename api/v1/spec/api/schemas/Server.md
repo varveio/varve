@@ -100,13 +100,13 @@ since each read of it can bill the account that hosts it. A request
 that would read one answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
 inventory: `listEntries`; `getUsage` and `getPathPatterns` where the
-figures and patterns an inventory count stored do not answer them; a
+totals and patterns an inventory analysis stored do not answer them; a
 query of paths (`queryPaths`, `queryPathsGet`) whose grouped figures
 read a Filesystem's inventory in use; and a read given a Bucket path
 without its final slash that the inventory would decide (*A Bucket
 path without its final slash* in spec/api/wire-rules.md), unless
 `exact` takes it as given. What the record holds of the inventory,
-`getStorage` and `getInventory` say, and what an inventory count
+`getStorage` and `getInventory` say, and what an inventory analysis
 stored of it answers as on any server.
 
 **What it bounds.** A `getUsage` deeper than 3, or of the
@@ -136,13 +136,13 @@ anew, once. One request reads at most about a million objects of a
 Bucket's inventory for a path summary, but one with `read_large`, which reads
 the path whole within the time a path summary has (`getPathPatterns`, *A
 large path*), and entries in name order read their
-page. A level sorted otherwise and a usage report the stored figures
+page. A level sorted otherwise and a usage report the stored totals
 cannot answer read at most 5,000,000 rows under their path, not the
 100,000,000 of a server that is not read-only, and are refused where
 they would read more, counted before they read; one whose count
 neither the record nor the inventory's key index gives is read whole.
 A usage report holds the figures of at most 40,000 folders at once,
-not 300,000 (`getUsage`, *Stored figures*), and a level sorted
+not 300,000 (`getUsage`, *Stored totals*), and a level sorted
 otherwise, each of whose entries is held and sized as such a folder
 is, has at most 40,000 entries, not 1,000,000 (`listEntries`). An answer its client has not
 taken is given up 5 minutes after the request was read by

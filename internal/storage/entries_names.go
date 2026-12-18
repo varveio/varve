@@ -208,7 +208,7 @@ func (s *Service) knownPrefixes(ctx context.Context, id extid.StorageID, level s
 			prefix.subtree.SizeBytes = &child.Bytes
 		}
 		// As a sum of the prefix gives no estimate where an object has no
-		// length (prefixClasses), nor does its stored figure.
+		// length (prefixClasses), nor does its stored total.
 		if priced && child.Unsized == 0 {
 			if estimate, atMinimum := cost.sumClasses(child.Classes); !estimate.Overflow {
 				prefix.cost, prefix.atMinimum = &estimate, atMinimum

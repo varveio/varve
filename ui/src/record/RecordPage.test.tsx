@@ -1088,7 +1088,7 @@ it("offers List or Nested on a location's page, keeps the choice in nest=1, and 
   expect(screen.queryByRole("group", { name: "Show registered paths as" })).toBeNull();
 });
 
-it("follows Show and Hide when nested: a hidden automatic folder stands as a plain folder only where it holds registered paths", async () => {
+it("follows Show and Hide when nested: a hidden automatic registration stands as a plain folder only where it holds registered paths", async () => {
   const user = userEvent.setup();
   const paths = [
     registered(work, "a"),
@@ -1100,7 +1100,7 @@ it("follows Show and Hide when nested: a hidden automatic folder stands as a pla
   const { router } = renderRecord({ paths, scope, search: { nest: "1" } });
 
   const list = await recordList();
-  // lone holds no registered path: left out. The line counts both automatic folders.
+  // lone holds no registered path: left out. The line counts both automatic registrations.
   await waitFor(() => expect(rowNames()).toEqual(["a"]));
   expect(await screen.findByText("2 automatic registrations hidden")).toBeTruthy();
   expect(screen.getByTestId("all-row").textContent).toContain("All 2 registered paths");

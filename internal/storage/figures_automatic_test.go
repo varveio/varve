@@ -143,9 +143,9 @@ func automaticService(t *testing.T, failAt int) (*Service, *automaticRepository,
 // unregisters into the paths above them, and publishes them with the
 // registrations; one that fails or is canceled publishes nothing, and so
 // registers nothing.
-func TestBuildFiguresRegistersInOneRead(t *testing.T) {
+func TestAnalyzeInventoryRegistersInOneRead(t *testing.T) {
 	service, repository, listing, id := automaticService(t, 0)
-	build, err := service.BuildFigures(t.Context(), id, FiguresOptions{RegisterMinObjects: 100})
+	build, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,19 +165,19 @@ func TestBuildFiguresRegistersInOneRead(t *testing.T) {
 	}
 
 	service, repository, _, id = automaticService(t, 1)
-	if _, err := service.BuildFigures(t.Context(), id, FiguresOptions{RegisterMinObjects: 100}); err == nil || len(repository.publications) != 0 {
+	if _, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 100}); err == nil || len(repository.publications) != 0 {
 		t.Errorf("a failed read: %v, published %d", err, len(repository.publications))
 	}
 }
 
 // A build that would leave more automatic registrations than its limit
 // refuses after its first read, and publishes nothing.
-func TestBuildFiguresRefusesPastItsLimit(t *testing.T) {
+func TestAnalyzeInventoryRefusesPastItsLimit(t *testing.T) {
 	service, repository, listing, id := automaticService(t, 0)
-	_, err := service.BuildFigures(t.Context(), id, FiguresOptions{RegisterMinObjects: 5, RegisterLimit: 1})
+	_, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 5, RegisterLimit: 1})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeRegistrationLimit || refusal.Details()["automatic_path_count"] != int64(2) {
-		t.Fatalf("BuildFigures = %v, want REGISTRATION_LIMIT of 2", err)
+		t.Fatalf("AnalyzeInventory = %v, want REGISTRATION_LIMIT of 2", err)
 	}
 	if len(listing.requests) != 1 || len(repository.publications) != 0 {
 		t.Errorf("%d reads, %d publications", len(listing.requests), len(repository.publications))
@@ -187,13 +187,13 @@ func TestBuildFiguresRefusesPastItsLimit(t *testing.T) {
 // A build keeps the figures of no more folders it finds than its limit,
 // and those of none it could not name; a read that found more refuses
 // with how many it found, those it did not keep among them.
-func TestBuildFiguresRefusesFoldersItDidNotKeep(t *testing.T) {
+func TestAnalyzeInventoryRefusesFoldersItDidNotKeep(t *testing.T) {
 	service, repository, listing, id := automaticService(t, 0)
 	listing.reads[0].Unkept, listing.reads[0].Unnamed = 7, 2
-	_, err := service.BuildFigures(t.Context(), id, FiguresOptions{RegisterMinObjects: 5, RegisterLimit: 3})
+	_, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 5, RegisterLimit: 3})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeRegistrationLimit || refusal.Details()["automatic_path_count"] != int64(9) {
-		t.Fatalf("BuildFigures = %v, want REGISTRATION_LIMIT of 9", err)
+		t.Fatalf("AnalyzeInventory = %v, want REGISTRATION_LIMIT of 9", err)
 	}
 	request := listing.requests[0]
 	if request.FoundLimit != 3 || request.Nameable == nil || request.Nameable("\xff/") || !request.Nameable("new/") || len(repository.publications) != 0 {
@@ -203,11 +203,11 @@ func TestBuildFiguresRefusesFoldersItDidNotKeep(t *testing.T) {
 
 // On a truncated listing a build registers and unregisters nothing, and
 // looks for no folders: a lower bound shows no folder smaller, nor gone.
-func TestBuildFiguresRegistersNothingFromATruncatedListing(t *testing.T) {
+func TestAnalyzeInventoryRegistersNothingFromATruncatedListing(t *testing.T) {
 	_, repository, listing, id := automaticService(t, 0)
 	repository.source.Coverage = InventoryCoverageTruncated
 	service := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
-	build, err := service.BuildFigures(t.Context(), id, FiguresOptions{RegisterMinObjects: 100})
+	build, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestParentFolders(t *testing.T) {
 // no longer keeps, and leaves those by object count alone; with both
 // rules an automatic registration either keeps stays, and the build
 // still reads once.
-func TestBuildFiguresRegistersParents(t *testing.T) {
+func TestAnalyzeInventoryRegistersParents(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	inventory := extid.Payload{3}
 	source := FiguresSource{
@@ -248,11 +248,11 @@ func TestBuildFiguresRegistersParents(t *testing.T) {
 		Paths:     []string{"", "acct/", "acct/prod/a/", "acct/prod/b/", "old/", "big/"},
 		Automatic: map[string]RegistrationMethod{"acct/": RegisteredAsParent, "old/": RegisteredAsParent, "big/": RegisteredByObjectCount},
 	}
-	run := func(options FiguresOptions, reads ...usage.Figures) (FiguresBuild, *automaticRepository, *automaticListing) {
+	run := func(options FiguresOptions, reads ...usage.Figures) (InventoryAnalysis, *automaticRepository, *automaticListing) {
 		t.Helper()
 		repository := &automaticRepository{figuresRepository: figuresRepository{source: source}}
 		listing := &automaticListing{reads: reads}
-		build, err := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil).BuildFigures(t.Context(), id, options)
+		build, err := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil).AnalyzeInventory(t.Context(), id, options)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -271,13 +271,13 @@ func assertInventoryCost(t *testing.T, cost *apiv1.EstimatedStorageCost, amount 
 	}
 }
 
-// countPricedFigures counts the stored figures of the Bucket slug, as an
-// inventory count does after paths were registered.
+// countPricedFigures counts the stored totals of the Bucket slug, as an
+// inventory analyze does after paths were registered.
 func countPricedFigures(t *testing.T, client *apiv1.ClientWithResponses, slug string) {
 	t.Helper()
-	got, err := client.BuildFiguresWithResponse(t.Context(), slug, apiv1.BuildFiguresRequest{})
+	got, err := client.AnalyzeInventoryWithResponse(t.Context(), slug, apiv1.AnalyzeInventoryRequest{})
 	if err != nil || got.JSON200 == nil {
-		t.Fatalf("inventory count: %v %v", got, err)
+		t.Fatalf("inventory analyze: %v %v", got, err)
 	}
 }
 
@@ -296,7 +296,7 @@ func pricedUsageClient(t *testing.T, record *listerRecord, objects []pricedUsage
 
 // pricedBucketClient adds the S3 Bucket that request, a body of
 // addStorage, describes, with an inventory in use that lists objects, and
-// counts its stored figures.
+// counts its stored totals.
 func pricedBucketClient(t *testing.T, record *listerRecord, request string, objects []pricedUsageObject) *apiv1.ClientWithResponses {
 	t.Helper()
 	ctx := t.Context()
@@ -347,7 +347,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	if _, err := store.AttachInventoryHandle(ctx, bucket, handle, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := record.backend.Service.BuildFigures(ctx, bucket, storage.FiguresOptions{}); err != nil {
+	if _, err := record.backend.Service.AnalyzeInventory(ctx, bucket, storage.FiguresOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	client, err := apiclient.Local(NewAPIHandler(record.backend))

@@ -29,5 +29,5 @@ In order, the request is refused for:
    is registered, an automatic registration aside. Nothing is merged.
 
 The relink drops the automatic registrations under the path and at or
-under `to_path`, which the next `buildFigures` with its rules registers
+under `to_path`, which the next `analyzeInventory` with its rules registers
 again where they apply.

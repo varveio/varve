@@ -54,7 +54,7 @@ func (lake *fakeLake) ListBucketChildren(context.Context, storage.BucketRecord, 
 }
 
 func (lake *fakeLake) ReadFigures(ctx context.Context, _ extid.StorageID, _ storage.FiguresSource, request usage.FiguresRequest) (usage.Figures, error) {
-	figures, err := usage.BuildFigures(ctx, lakeListing(lake.objects), request)
+	figures, err := usage.AnalyzeInventory(ctx, lakeListing(lake.objects), request)
 	lake.mu.Lock()
 	counted := lake.counted
 	lake.mu.Unlock()
@@ -85,7 +85,7 @@ func (lake *fakeLake) ReadPathFigures(ctx context.Context, _ extid.StorageID, _ 
 		lake.read = append(lake.read, object.key)
 	}
 	lake.mu.Unlock()
-	return usage.BuildFigures(ctx, lakeListing(under), request)
+	return usage.AnalyzeInventory(ctx, lakeListing(under), request)
 }
 
 // keysRead are the keys the reads of one path have read since the last
@@ -185,10 +185,10 @@ func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	return lakeRecord{service: service, store: store, id: id, lake: lake}
 }
 
-// count runs an inventory count that registers nothing automatically.
+// count runs an inventory analysis that registers nothing automatically.
 func (record lakeRecord) count(t *testing.T) {
 	t.Helper()
-	if _, err := record.service.BuildFigures(t.Context(), record.id, storage.FiguresOptions{}); err != nil {
+	if _, err := record.service.AnalyzeInventory(t.Context(), record.id, storage.FiguresOptions{}); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 }
@@ -219,7 +219,7 @@ func (record lakeRecord) unregister(t *testing.T, path string) {
 
 // lakeFigures is what the record stores of a Bucket's figures: whether
 // they are complete, every registered path, and of each that has them,
-// its own figures, its profile, its patterns and its rules, as JSON.
+// its own totals, its profile, its patterns and its rules, as JSON.
 type lakeFigures struct {
 	complete bool
 	paths    []string
@@ -274,9 +274,9 @@ func (record lakeRecord) figures(t *testing.T) lakeFigures {
 // wantFresh checks the figures got, kept by registrations and removals
 // since a count, against objects, the listing, and fresh, a count of the
 // same listing with the same registered paths: both complete, with the
-// same registered paths; the own figures of each path that has them are
+// same registered paths; the own totals of each path that has them are
 // those of its objects (wantOwn); and such a path has fresh's profile,
-// patterns and rules. A path with no own figures has no profile.
+// patterns and rules. A path with no own totals has no profile.
 func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeFigures) {
 	t.Helper()
 	if !got.complete || !fresh.complete {
@@ -289,7 +289,7 @@ func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeF
 	for _, path := range got.paths {
 		if _, counted := got.own[path]; !counted {
 			if _, ok := got.profiles[path]; ok {
-				t.Errorf("%s: %q has no own figures and a profile", step, path)
+				t.Errorf("%s: %q has no own totals and a profile", step, path)
 			}
 			continue
 		}
@@ -305,7 +305,7 @@ func wantFresh(t *testing.T, step string, objects []lakeObject, got, fresh lakeF
 	}
 }
 
-// lakeOwner is the path among own whose own figures hold the object at
+// lakeOwner is the path among own whose own totals hold the object at
 // key: its exact key, then the nearest prefix ending in "/", then the
 // root (usage.OwnFigures).
 func lakeOwner[V any](own map[string]V, key string) string {
@@ -323,13 +323,13 @@ func lakeHolds(path, key string) bool {
 	return key == path || (path == "" || strings.HasSuffix(path, "/")) && strings.HasPrefix(key, path)
 }
 
-// wantOwn checks the own figures of got against objects alone, by
+// wantOwn checks the own totals of got against objects alone, by
 // enumerating them: each object belongs to the nearest registered path
-// that has own figures (lakeOwner), and each such path's own figures are
+// that has own totals (lakeOwner), and each such path's own totals are
 // exactly those of its objects, every class billed at the minimum stored
-// for it. A path with no own figures is no wrong number, but the objects
+// for it. A path with no own totals is no wrong number, but the objects
 // the figures count at or under a registered path never exceed those
-// there, and are all of them where the path has own figures.
+// there, and are all of them where the path has own totals.
 func wantOwn(t *testing.T, step string, objects []lakeObject, got lakeFigures) {
 	t.Helper()
 	held := map[string][]lakeObject{}
@@ -339,7 +339,7 @@ func wantOwn(t *testing.T, step string, objects []lakeObject, got lakeFigures) {
 	}
 	for _, path := range slices.Sorted(maps.Keys(held)) {
 		if _, counted := got.own[path]; !counted {
-			t.Errorf("%s: %d objects belong to %q, which has no own figures", step, len(held[path]), path)
+			t.Errorf("%s: %d objects belong to %q, which has no own totals", step, len(held[path]), path)
 		}
 	}
 
@@ -475,9 +475,9 @@ func candidates(objects []lakeObject) []string {
 
 // TestRegistrationsKeepFiguresOfAFreshCount counts random listings with
 // random registered paths, then registers, unregisters and relinks paths
-// one at a time, and after each step checks every stored figure against
+// one at a time, and after each step checks every stored total against
 // the objects and a fresh count of the same listing with the same
-// registered paths (wantFresh): a path's own figures are exact or it has
+// registered paths (wantFresh): a path's own totals are exact or it has
 // none, and its objects are held above it. Refreshes interleave with these
 // steps in the service's TestStepsKeepFiguresOfAFreshCount, which lists
 // objects for real.
@@ -544,9 +544,9 @@ func TestRegistrationsKeepFiguresOfAFreshCount(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d steps; own figures of %d registered paths checked and %d with none, summed over the steps", steps, checked, uncounted)
+	t.Logf("%d steps; own totals of %d registered paths checked and %d with none, summed over the steps", steps, checked, uncounted)
 	if checked == 0 {
-		t.Fatal("no registered path had own figures: the steps checked the root alone")
+		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
 }
 
@@ -575,7 +575,7 @@ func focusLake() *fakeLake {
 	}}
 }
 
-// counted are the paths of got that have own figures.
+// counted are the paths of got that have own totals.
 func (figures lakeFigures) counted() []string {
 	return slices.Sorted(maps.Keys(figures.own))
 }
@@ -637,7 +637,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 			}
 			slices.Sort(wantCounted)
 			if !slices.Equal(got.counted(), wantCounted) {
-				t.Errorf("paths with own figures = %q, want %q: every registered path, %s but where the read of the path above would be too large", got.counted(), wantCounted, test.path)
+				t.Errorf("paths with own totals = %q, want %q: every registered path, %s but where the read of the path above would be too large", got.counted(), wantCounted, test.path)
 			}
 			// The keys of the path, then, where read, those of the holder.
 			var want []string
@@ -676,7 +676,7 @@ func TestRegisteringOverAutomaticRegistrations(t *testing.T) {
 	lake := &fakeLake{objects: slices.DeleteFunc(focusLake().objects, func(object lakeObject) bool { return !strings.HasPrefix(object.key, "p/") })}
 	kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
 	kept.register(t, "p/")
-	if _, err := kept.service.BuildFigures(t.Context(), kept.id, storage.FiguresOptions{RegisterMinObjects: 3, RegisterLimit: 10}); err != nil {
+	if _, err := kept.service.AnalyzeInventory(t.Context(), kept.id, storage.FiguresOptions{RegisterMinObjects: 3, RegisterLimit: 10}); err != nil {
 		t.Fatal(err)
 	}
 	if got := kept.figures(t).paths; !slices.Equal(got, []string{"", "p/", "p/q/", "p/q/r/"}) {
@@ -699,7 +699,7 @@ func TestRegisteringOverAutomaticRegistrations(t *testing.T) {
 	got := kept.figures(t)
 	wantFresh(t, "register p/ over automatic registrations", lake.objects, got, fresh.figures(t))
 	if !slices.Equal(got.counted(), []string{"", "p/", "p/q/", "p/q/r/"}) {
-		t.Errorf("paths with own figures = %q, want every one", got.counted())
+		t.Errorf("paths with own totals = %q, want every one", got.counted())
 	}
 }
 
@@ -724,7 +724,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		got := kept.figures(t)
 		wantFresh(t, "register a/b/ unread", lake.objects, got, fresh.figures(t))
 		if !slices.Equal(got.counted(), []string{"", "a/"}) {
-			t.Errorf("paths with own figures = %q, want a/b/ to have none", got.counted())
+			t.Errorf("paths with own totals = %q, want a/b/ to have none", got.counted())
 		}
 		if _, ok := got.layouts["a/b/"]; ok {
 			t.Error("a/b/ has patterns")
@@ -779,8 +779,8 @@ func TestRegisteringWithoutARead(t *testing.T) {
 			t.Fatal(err)
 		}
 		record := lakeRecord{service: kept, store: store, id: id, lake: lake}
-		if _, err := kept.BuildFigures(t.Context(), id, storage.FiguresOptions{}); err == nil {
-			t.Fatal("a count of a listing of one prefix stored figures")
+		if _, err := kept.AnalyzeInventory(t.Context(), id, storage.FiguresOptions{}); err == nil {
+			t.Fatal("a count of a listing of one prefix stored totals")
 		}
 		record.register(t, "a/b/")
 		if got := record.figures(t); got.complete || len(lake.keysRead()) > 0 {
@@ -817,7 +817,7 @@ func TestRegistrationDuringACount(t *testing.T) {
 		lake.counted = nil
 		kept.register(t, "a/b/")
 	}
-	_, err := kept.service.BuildFigures(t.Context(), kept.id, storage.FiguresOptions{})
+	_, err := kept.service.AnalyzeInventory(t.Context(), kept.id, storage.FiguresOptions{})
 	assertCode(t, err, "INVENTORY_CONFLICT")
 
 	fresh.register(t, "a/b/")
@@ -825,7 +825,7 @@ func TestRegistrationDuringACount(t *testing.T) {
 	got := kept.figures(t)
 	wantFresh(t, "register a/b/ during a count", lake.objects, got, fresh.figures(t))
 	if !slices.Contains(got.counted(), "a/b/") {
-		t.Errorf("a/b/ has no own figures: %q", got.counted())
+		t.Errorf("a/b/ has no own totals: %q", got.counted())
 	}
 }
 
@@ -860,7 +860,7 @@ func TestRegistrationsAtOnce(t *testing.T) {
 			fresh.count(t)
 			got := kept.figures(t)
 			wantFresh(t, "register "+pair[0]+" and "+pair[1]+" at once", lake.objects, got, fresh.figures(t))
-			t.Logf("paths with own figures: %q", got.counted())
+			t.Logf("paths with own totals: %q", got.counted())
 		})
 	}
 }

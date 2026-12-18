@@ -5,15 +5,15 @@ The path need not be registered. Each of the few rows gives a pattern such as
 `runs/run-{1}/checkpoints/step-{2}.safetensors` and the files and bytes that match it.
 The answer gives what the rows together cover and what lies outside them.
 The operation stores nothing in the record: no row, no pattern and no figure.
-The next request works its answer out again, but where `buildFigures` stored the path's patterns.
+The next request works its answer out again, but where `analyzeInventory` stored the path's patterns.
 
 ## What is read
 
 With omitted `source` or `source=inventory`, read the inventory in use.
-The root or a registered path of a Bucket may have stored figures that
-are complete (*Stored figures* in getUsage.md), an automatic registration
+The root or a registered path of a Bucket may have stored totals that
+are complete (*Stored totals* in getUsage.md), an automatic registration
 among them (*Automatic registrations* in wire-rules.md). Answer it from the
-patterns `buildFigures` stored beside those figures, where it stored some,
+patterns `analyzeInventory` stored beside those figures, where it stored some,
 and read no listing: no limit of the read applies. A counted answer is
 given whatever the files under the path. An estimate
 (`PathPatterns.estimate`; *Stored patterns* in analyzeInventory.md) is given
@@ -198,7 +198,7 @@ Wherever there is a row of repeated folders, step 2 counts two answers in the on
 - the answer with the rows of repeated folders and the rows of file names beside them;
 - the answer of the rows of file names alone, which is the answer where no repeated folders are looked for.
 
-Each has its own rows, its own `outside` and its own figures by folder.
+Each has its own rows, its own `outside` and its own totals by folder.
 The second is finished only when it may be given. Give the second answer in two cases, and the first otherwise:
 
 - the count finds a file that a row of repeated folders and a row of file names beside it both accept;
@@ -259,9 +259,9 @@ Its `details` has `path`, the path read, `entries_read` 0, `limit_rows` 1000000,
 
 | `reason` | The path | What stores its patterns |
 |---|---|---|
-| `not_registered` | A folder that is not registered | An inventory count (`buildFigures`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
-| `figures_not_counted` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory count |
-| `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `buildFigures` stores none |
+| `not_registered` | A folder that is not registered | An inventory analysis (`analyzeInventory`), which registers it as it registers every folder of at least `register_min_objects` objects; registering it first where a count turns that rule off or sets it above the folder's count, or reads a truncated inventory, from which it registers no folder by its objects |
+| `figures_not_counted` | The root, or a registered folder, whose stored patterns are not those of the inventory in use and the paths registered now | An inventory analysis |
+| `prefix_listing` | Any path while an imported listing of one prefix is in use | Nothing: `analyzeInventory` stores none |
 
 `not_registered` and `figures_not_counted` name the causes `USAGE_FILE_LIMIT` names so; `prefix_listing` is this operation's own.
 A client must accept a `reason` it does not know.
@@ -301,6 +301,6 @@ If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUT
 
 For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `LAYOUTS_ROW_LIMIT` before opening the listing.
 For this preflight refusal, give `entries_read` of 0 and the recorded `file_count`; for a Bucket, also its `reason` ([A large path](#a-large-path)).
-The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them from the figures an inventory count stored from the listing as it is now (`buildFigures`).
-It counts them so at a registered path, and at a folder that the stored figures of the nearest registered path above it name as one of its child folders.
+The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them from the figures an inventory analysis stored from the listing as it is now (`analyzeInventory`).
+It counts them so at a registered path, and at a folder that the stored totals of the nearest registered path above it name as one of its child folders.
 A narrower folder or prefix holds fewer.

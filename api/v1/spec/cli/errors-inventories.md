@@ -88,7 +88,7 @@ prints these steps, in this order, and no other:
 | Step | When |
 |---|---|
 | `to read it anyway, within 30 seconds: varve summary TARGET --read-large`, TARGET as typed | Always. |
-| `to store its patterns: varve inventory count STORAGE`, STORAGE the storage slug | `not_registered` or `figures_not_counted`, on a server that is not read-only |
+| `to store its patterns: varve inventory analyze STORAGE`, STORAGE the storage slug | `not_registered` or `figures_not_counted`, on a server that is not read-only |
 | `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: a count of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
@@ -100,13 +100,13 @@ other summary limits do.
 ## The usage file limit sentence
 
 `du`, and `show` for its cost line, receive this refusal
-(`getUsage`, *Stored figures*). Print TARGET as a TARGET and N from
+(`getUsage`, *Stored totals*). Print TARGET as a TARGET and N from
 `details.limit_files` with commas between thousands.
 
 | Reason | Sentence |
 |---|---|
-| `figures_not_counted` | `TARGET holds more than N files, and its stored figures are not counted for the inventory in use and the paths registered now` |
-| `needs_files` | `TARGET holds more than N files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file` |
+| `figures_not_counted` | `TARGET holds more than N files, and its stored totals are not counted for the inventory in use and the paths registered now` |
+| `needs_files` | `TARGET holds more than N files, and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file` |
 | `not_registered` | `TARGET is not sized: it holds more than N objects, and it is not registered` |
 
 `du` gives `not_registered` as this refusal, exit 1, in every format: in
@@ -115,8 +115,8 @@ JSON a failed operation prints nothing on standard output
 exit code means the same in each format. `show` says it on its Cost
 line: `not known: not sized, it holds more than N objects`. For
 `figures_not_counted` the Cost line is `not known: its
-stored figures are not counted for the inventory in use and the paths
-registered now; run varve inventory count STORAGE`, with the connection
+stored totals are not counted for the inventory in use and the paths
+registered now; run varve inventory analyze STORAGE`, with the connection
 flags the command was given. The command is advice: the count stores the
 figures the answer says are not counted. On a read-only server the line
 ends before `; run`.
@@ -125,13 +125,13 @@ While an imported listing of one prefix is in use, the reason is
 server's message and no step, and `show` leaves its Cost line out with
 the warning.
 
-For example, `vaster: holds more than 100,000,000 files, and its stored figures are not counted for the inventory in use and the paths registered now`.
+For example, `vaster: holds more than 100,000,000 files, and its stored totals are not counted for the inventory in use and the paths registered now`.
 
 ## The folder limit sentence
 
 `du` receives `USAGE_FILE_LIMIT` with the reason `many_folders` where
 its read would hold more folders than a read holds (`getUsage`,
-*Stored figures*). Print TARGET as a TARGET and N from
+*Stored totals*). Print TARGET as a TARGET and N from
 `details.limit_folders` with commas between thousands.
 
 | Request | Sentence |

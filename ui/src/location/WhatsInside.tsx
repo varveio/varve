@@ -253,7 +253,7 @@ function LargeFolder({ anyway, large, onTry, resource, root, target, tried }: {
   target: string;
   tried: boolean;
 }) {
-  const count = varveCommand(["inventory", "count", resource.slug ?? resource.id]).shown;
+  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id]).shown;
   const register = varveCommand(["register", target]).shown;
   // A count stores the patterns of a folder this large, registering it where it is not: not on a
   // read-only server. A count of a truncated inventory registers no folder by its objects, so a
@@ -399,7 +399,7 @@ function PathPatternRow({ group }: { group: PatternGroup }) {
 function Estimate({ canWrite, resource, summary }: { canWrite: boolean; resource: StorageResource; summary: PathPatterns }) {
   const estimate = summary.estimate!;
   const about = (share: number) => share > 0 && share < 0.005 ? "<1%" : `~${Math.round(share * 100)}%`;
-  const count = varveCommand(["inventory", "count", resource.slug ?? resource.id, "--layout-counts", "full"]);
+  const count = varveCommand(["inventory", "analyze", resource.slug ?? resource.id, "--layout-counts", "full"]);
   return <>
     <p className="inside-lead">
       {summary.rows.length === 0 ? "A sample of the names shows no pattern here."

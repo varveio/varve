@@ -19,15 +19,15 @@ import (
 	"github.com/varveio/varve/internal/wire"
 )
 
-// newInventoryCount is inventory count over buildFigures: it counts a
-// Bucket's inventory in use into the stored figures of its registered
+// newInventoryAnalyze is inventory analyze over analyzeInventory: it analyzes a
+// Bucket's inventory in use and stores the totals of its registered
 // paths, registering the folders above them unless --no-register-parents
 // says not to, and with --register-min-objects its large folders too. The read
 // has no time limit: a large Bucket takes minutes.
-func (a *app) newInventoryCount() *cobra.Command {
+func (a *app) newInventoryAnalyze() *cobra.Command {
 	command := &cobra.Command{
-		Use:   "count STORAGE",
-		Short: "Count a Bucket's inventory into stored figures",
+		Use:   "analyze STORAGE",
+		Short: "Analyze a Bucket's inventory and store its totals",
 		Args:  operands([]string{"STORAGE"}, 0, false),
 	}
 	operationCommand(command)
@@ -61,7 +61,7 @@ func (a *app) newInventoryCount() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		var body apiv1.BuildFiguresRequest
+		var body apiv1.AnalyzeInventoryRequest
 		switch {
 		case registerMinObjects != "":
 			least, _ := parseN(registerMinObjects)
@@ -77,7 +77,7 @@ func (a *app) newInventoryCount() *cobra.Command {
 			body.RegisterLimit = &limit
 		}
 		if layoutCounts != "" {
-			body.LayoutCounts = new(apiv1.BuildFiguresRequestLayoutCounts(layoutCounts))
+			body.LayoutCounts = new(apiv1.AnalyzeInventoryRequestLayoutCounts(layoutCounts))
 		}
 
 		return a.run(command, writeRecord, 0, func(ctx context.Context, s *session) error {
@@ -85,7 +85,7 @@ func (a *app) newInventoryCount() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := s.client.BuildFiguresWithResponse(ctx, name, body)
+			response, err := s.client.AnalyzeInventoryWithResponse(ctx, name, body)
 			var failure *apierr.Error
 			if errors.As(err, &failure) && failure.Code() == apierr.CodeRegistrationLimit {
 				return explained(failure, failureText{sentence: failure.Message(), steps: registrationLimitSteps(storage, failureDetails(failure.Details()), noRegisterParents, noRegisterMinObjects, registerMinObjects, layoutCounts)})
@@ -100,23 +100,23 @@ func (a *app) newInventoryCount() *cobra.Command {
 			if a.format == formatJSON {
 				return writeJSON(command.OutOrStdout(), response.Body)
 			}
-			return writeFiguresBuild(command.OutOrStdout(), storage, *build)
+			return writeInventoryAnalysis(command.OutOrStdout(), storage, *build)
 		})
 	}
 
 	return command
 }
 
-// writeFiguresBuild writes what inventory count stored, the storage named
+// writeInventoryAnalysis writes what inventory analyze stored, the storage named
 // as it was typed.
-func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuild) error {
+func writeInventoryAnalysis(writer io.Writer, storage string, build apiv1.InventoryAnalysis) error {
 	// Registered paths are counted as status counts them, the automatic
-	// folders apart.
+	// registrations apart.
 	paths := plural(build.PathCount-build.AutomaticPathCount, "registered path")
 	if build.AutomaticPathCount > 0 {
-		paths += " and " + plural(build.AutomaticPathCount, "automatic folder")
+		paths += " and " + plural(build.AutomaticPathCount, "automatic registration")
 	}
-	_, err := fmt.Fprintf(writer, "Counted %s into %s of %s from %s in %.1f s\n",
+	_, err := fmt.Fprintf(writer, "Analyzed %s into %s of %s from %s in %.1f s\n",
 		plural(build.ObjectCount, "object"), paths, printable(storage), build.InventoryID, build.ElapsedSeconds)
 	if err != nil {
 		return err
@@ -135,7 +135,7 @@ func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuil
 		}
 	}
 	if build.CappedPathCount > 0 {
-		if _, err := fmt.Fprintf(writer, "Capped lists: %s\n", plural(build.CappedPathCount, "path")); err != nil {
+		if _, err := fmt.Fprintf(writer, "Extension lists cut short: %s\n", plural(build.CappedPathCount, "path")); err != nil {
 			return err
 		}
 	}
@@ -151,7 +151,7 @@ func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuil
 	if _, err := fmt.Fprintln(writer, line); err != nil {
 		return err
 	}
-	// A count that found, kept and left out no folder says nothing of them.
+	// An analysis that found, kept and left out no folder says nothing of them.
 	if automatic := build.Automatic; automatic != nil && (automatic.RegisteredCount+automatic.RemovedCount+automatic.KeptCount+automatic.InvalidNameCount > 0 || automatic.Truncated) {
 		var rules []string
 		if automatic.RegisterMinObjects != nil {
@@ -160,7 +160,7 @@ func writeFiguresBuild(writer io.Writer, storage string, build apiv1.FiguresBuil
 		if automatic.RegisterParents {
 			rules = append(rules, "above registered paths")
 		}
-		// A count that changed nothing says only what it kept.
+		// An analysis that changed nothing says only what it kept.
 		counts := FormatCount(automatic.KeptCount) + " kept"
 		if automatic.RegisteredCount > 0 || automatic.RemovedCount > 0 {
 			counts = fmt.Sprintf("%s registered, %s unregistered, %s", FormatCount(automatic.RegisteredCount), FormatCount(automatic.RemovedCount), counts)
@@ -194,7 +194,7 @@ func registrationLimitSteps(storage string, details failureDetails, noParents, n
 	var steps []step
 	if !details.isNull("register_min_objects") {
 		fewer := strconv.FormatInt(2*details.count("register_min_objects"), 10)
-		steps = append(steps, step{"to register fewer folders", commandLine(programName+" inventory count", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
+		steps = append(steps, step{"to register fewer folders", commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-min-objects", fewer}, counts)...)})
 	}
 	switch {
 	case minObjects != "":
@@ -203,5 +203,5 @@ func registrationLimitSteps(storage string, details failureDetails, noParents, n
 		given = append(given, "--no-register-min-objects")
 	}
 	more := strconv.FormatInt(2*details.count("register_limit"), 10)
-	return append(steps, step{"to allow more automatic registrations", commandLine(programName+" inventory count", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
+	return append(steps, step{"to allow more automatic registrations", commandLine(programName+" inventory analyze", slices.Concat([]string{storage}, given, []string{"--register-limit", more}, counts)...)})
 }

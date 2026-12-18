@@ -192,14 +192,14 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A listing of one prefix counts no stored figures (buildFigures,
+		// A listing of one prefix counts no stored totals (analyzeInventory,
 		// outside_prefix): no path of the Bucket has a figure to add.
 		rows := result.Groups["team"].Values
 		if len(rows) != 3 {
 			t.Fatalf("groups = %+v, want three tagged groups", rows)
 		}
 		for _, row := range rows {
-			if row.FileCount != nil || row.UncountedCount != row.PathCount || row.UnobservedCount != 0 || row.CostUnknownCount != row.PathCount {
+			if row.FileCount != nil || row.WithoutTotalsCount != row.PathCount || row.UnobservedCount != 0 || row.CostUnknownCount != row.PathCount {
 				t.Errorf("group = %+v, want no count and every path uncounted", row)
 			}
 		}

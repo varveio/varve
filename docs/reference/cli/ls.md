@@ -36,7 +36,7 @@ varve ls [TARGET]
 | `--all` | Print every row. |
 | `--anonymous` | Read this public Bucket live without credentials. |
 | `--fields NAMES` | Print these columns and no others, in this order. |
-| `--include-automatic` | Also mark REGISTERED the folders an inventory count registered automatically. |
+| `--include-automatic` | Also mark REGISTERED the folders an inventory analysis registered automatically. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--live` | List one level directly from storage without saving the result. |
 | `--max-duration DURATION` | Set a time limit for the listing with --live or --anonymous. |

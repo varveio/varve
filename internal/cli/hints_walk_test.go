@@ -41,7 +41,7 @@ var costStep = regexp.MustCompile(`(?m)^Cost: .*; run (varve [^\n]*)$`)
 // each step must succeed, and on a read-only server none may write. The
 // states are those of an upgraded record whose inventory the record
 // counts above the limit a count registers folders by, with and without
-// stored figures counted, of a read above the limit of a request, and of
+// stored totals counted, of a read above the limit of a request, and of
 // a read-only server, which prints no step that writes; and, on a
 // read-only server, of a folder of more folders than a read holds, not
 // registered, and registered and counted.
@@ -167,7 +167,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	}
 
 	// The record counts every path above the limit a count registers by,
-	// and has no stored figures: each read is of a few objects.
+	// and has no stored totals: each read is of a few objects.
 	storage.ScanFileLimit = 1
 	walk("uncounted, read-only", readOnly()...)
 	walk("uncounted")
@@ -178,7 +178,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	walk("uncounted, read-only, above a read", readOnly()...)
 	walk("uncounted, above a read")
 
-	// Putting the inventory out of use and back clears the stored figures:
+	// Putting the inventory out of use and back clears the stored totals:
 	// show's Cost line of a path above a read gives the count as its step,
 	// which a step of the reads above ran first.
 	var inUse apiv1.Storage
@@ -192,7 +192,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	}
 	walkReads("uncounted again, above a read", [][]string{{"show", "archive:mixed/"}})
 
-	must("inventory", "count", "archive")
+	must("inventory", "analyze", "archive")
 	storage.UsageReadLimit = read
 	walk("counted")
 	storage.UsageReadLimit = 1
@@ -222,7 +222,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	must("storage", "add", "s3://fixture-bucket", "--slug", "wide", "--s3-region", "us-east-1", "--endpoint-url", provider.URL, "--s3-path-style", "--anonymous")
 	must("inventory", "create", "wide")
 	must("register", "wide:counted/", "--no-refresh")
-	must("inventory", "count", "wide")
+	must("inventory", "analyze", "wide")
 	storage.UsageFolderLimit = 20
 
 	// advice is what a refusal may advise in its sentence, with the read
@@ -275,7 +275,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 		}
 	})
 
-	// Its stored figures name the 256 largest folders of counted/: what
+	// Its stored totals name the 256 largest folders of counted/: what
 	// they do not answer is refused for what it is.
 	readFolders("more folders than a read holds, registered and counted, read-only", false, [][]string{
 		{"du", "wide:counted/"},

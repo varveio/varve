@@ -105,7 +105,7 @@ type InventoryVersionUpdate struct {
 
 	// Counted is what the preparation counted of the range the version
 	// replaced (VersionCounter), nil for nothing; Figures are the stored
-	// figures that keep a Bucket's figures complete through the version
+	// totals that keep a Bucket's figures complete through the version
 	// (VersionFigures), nil where the version clears them.
 	Counted *VersionCount
 	Figures *VersionFigures

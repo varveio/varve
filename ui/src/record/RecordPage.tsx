@@ -514,7 +514,7 @@ export function RecordPage({ machine: machineScope, now, scope, search, views, w
   });
   const groupedMessage = view === "unreadable" ? unreadable : view === "error" ? failed : view === "empty" ? empty : undefined;
   const automaticLine = !fault && (search.auto === "1"
-    ? <p className="record-automatic">Showing the folders an inventory count registered automatically<span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, auto: undefined })} size="xs" variant="ghost">Hide them</Button></p>
+    ? <p className="record-automatic">Showing the folders an inventory analysis registered automatically<span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, auto: undefined })} size="xs" variant="ghost">Hide them</Button></p>
     : omittedAutomatic > 0 && <p className="record-automatic">{`${omittedAutomatic.toLocaleString()} automatic ${omittedAutomatic === 1 ? "registration" : "registrations"} hidden`}<span aria-hidden>·</span><Button onClick={() => void navigate({ ...search, auto: "1" })} size="xs" variant="ghost">Show</Button></p>);
   const inspected = inspector.row ? storageByID.get(inspector.row.storage_id) : undefined;
 

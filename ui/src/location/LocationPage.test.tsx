@@ -20,7 +20,7 @@ afterEach(() => {
 /** lensLabel is a lens tab's word, without its icon and its count. */
 const lensLabel = (link: HTMLElement) => [...link.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent;
 
-it("says a folder an inventory count registered is not registered, with the outline mark, what the count keeps and how it is registered", async () => {
+it("says a folder an inventory analysis registered is not registered, with the outline mark, what the count keeps and how it is registered", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();
   fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, registration_method: "parent" } });
@@ -34,10 +34,10 @@ it("says a folder an inventory count registered is not registered, with the outl
   const heading = await within(card).findByRole("heading", { level: 2, name: "Not registered" });
   expect(heading.previousElementSibling?.getAttribute("fill")).toBe("none");
   expect(card.querySelector(".registered-when")).toBeNull();
-  expect(within(card).getByText(/An inventory count keeps figures for this folder. A description, tag or attribute registers it/)).toBeTruthy();
+  expect(within(card).getByText(/An inventory analysis keeps figures for this folder. A description, tag or attribute registers it/)).toBeTruthy();
 });
 
-it("gives the command that prints a folder an inventory count registered the flag that shows it", async () => {
+it("gives the command that prints a folder an inventory analysis registered the flag that shows it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();
   fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, path: "atlas/", registration_method: "parent" } });

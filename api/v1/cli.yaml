@@ -294,7 +294,7 @@ commands:
         help: Read this public Bucket live without credentials
       - name: include-automatic
         sends: 'include_automatic: true; marks an automatic registration REGISTERED. [Rules](spec/cli/commands/ls.md#the-registered-column).'
-        help: Also mark REGISTERED the folders an inventory count registered automatically
+        help: Also mark REGISTERED the folders an inventory analysis registered automatically
       - *limit
       - *all
     excludes:
@@ -349,7 +349,7 @@ commands:
         help: Only the first registered path on each branch below TARGET
       - name: include-automatic
         sends: 'filter.include_automatic: true; with --nearest, include_automatic=true, which takes them as the first registered path on a branch'
-        help: Also the folders an inventory count registered automatically
+        help: Also the folders an inventory analysis registered automatically
       - name: sort
         value: FIELD
         one_of: [path, registered, refreshed, size, on_disk, file_size, files, modified, kind, tags]
@@ -412,12 +412,12 @@ commands:
     flags:
       - name: include-automatic
         sends: 'include_automatic: true'
-        help: Also show a folder an inventory count registered automatically
+        help: Also show a folder an inventory analysis registered automatically
     lines:
       - 'Path: the path as a TARGET'
       - 'Type as: When the displayed path needs a different form to type, show that form. [Rules](spec/cli/commands/show.md#the-type-as-line).'
       - 'Description: When set, show `description`.'
-      - 'Registered: `registered_at` for `registration_method` `manual`; for an automatic registration, of any other method, which is not a registration of a person''s (*Automatic registrations* in spec/api/wire-rules.md), `no; an inventory count keeps figures for this folder`'
+      - 'Registered: `registered_at` for `registration_method` `manual`; for an automatic registration, of any other method, which is not a registration of a person''s (*Automatic registrations* in spec/api/wire-rules.md), `no; an inventory analysis keeps figures for this folder`'
       - 'Tags: With effective tags, show each tag and where each inherited tag was set. [Rules](spec/cli/commands/show.md#the-tags-line).'
       - 'Attributes: With attributes, print one line for each, `key=value`, in key order.'
       - 'Path measured: the time of the last path measurement and whether it came from a live read or an inventory. [Rules](spec/cli/commands/show.md#the-path-measured-line).'
@@ -446,12 +446,12 @@ commands:
       Varve searches registered paths. Omit TARGET to search the whole
       record. Use --include-varve to include Varve's own folders in that
       search, and --include-automatic to include the folders that
-      inventory count registered automatically.
+      an inventory analysis registered automatically.
 
       Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
       With --group-by, Varve totals the matches by tag value, each file
-      once, from the inventory in use: for a Bucket, the figures an
-      inventory count stored, without reading the inventory; for a
+      once, from the inventory in use: for a Bucket, the totals an
+      inventory analysis stored, without reading the inventory; for a
       Filesystem, its inventory, which it reads. There a match counts
       every file inside it, a registered path the query does not match
       too, unless a tag condition leaves that path out: under
@@ -551,7 +551,7 @@ commands:
         help: Also the folders Varve registers for itself
       - name: include-automatic
         sends: 'filter.include_automatic: true'
-        help: Also the folders an inventory count registered automatically
+        help: Also the folders an inventory analysis registered automatically
       - name: query
         short: q
         value: QUERY
@@ -805,9 +805,8 @@ commands:
       gives lower bounds. On a Filesystem, the report shows space on
       disk and counts each file once.
 
-      For the root or a registered path of a Bucket that inventory count
-      counted, Varve answers from the stored patterns where they are
-      counted, whatever the files under it. Where they are an estimate,
+      For the root or a registered path of an analyzed Bucket, Varve
+      answers from the stored patterns where they are counted, whatever the files under it. Where they are an estimate,
       each pattern's share of the files with no sizes and no verdict on
       whether the patterns describe the path, Varve answers from them
       only for a path of more than 1,000,000 objects, and reads a
@@ -889,9 +888,9 @@ commands:
       listed there. Otherwise Varve can read storage for up to five
       seconds. Use --no-refresh to skip the measurement.
 
-      In a Bucket whose figures inventory count stored, Varve also reads
-      the inventory under the new path, with --no-refresh too, and stores
-      its figures, so that grouped totals stay counted. This takes as
+      In an analyzed Bucket, Varve also reads the inventory under the new
+      path, with --no-refresh too, and stores its totals, so that the
+      Bucket stays analyzed. This takes as
       long as the files under the path take to read.
 
       With -f, pass a JSON object whose only member is items. Each item
@@ -1995,7 +1994,7 @@ commands:
     group: things
     summary: Create, import and manage inventories
     usage: varve inventory COMMAND
-    commands: [create, import, list, show, use, count, cancel, resume, remove]
+    commands: [create, import, list, show, use, analyze, cancel, resume, remove]
     description: |
       An inventory saves file names or object keys and their available sizes.
       Use it to browse a Filesystem or Bucket and see sizes from the time
@@ -2034,7 +2033,7 @@ commands:
       - *no_wait
     prints:
       - 'The receipt identifies the inventory, its status, the completed listing’s file count and size, and whether it is in use. [Rules](spec/cli/commands/inventory-create.md#the-inventory-line).'
-      - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory count, with the count as the step. [Rules](spec/cli/commands/inventory-create.md#count-note).'
+      - 'After a successful wait for a Bucket, a note on standard error says its grouped totals need an inventory analysis, with the count as the step. [Rules](spec/cli/commands/inventory-create.md#count-note).'
       - 'After a successful wait, a note on standard error explains what `two` or `latest` keeps and how to keep every listing. [Rules](spec/cli/commands/inventory-create.md#retention-note).'
       - 'If the listing fails or Varve cannot put the completed listing in use, print the error after the receipt. [Rules](spec/cli/commands/inventory-create.md#listing-errors).'
     exit_1_when: 'waited for: the inventory did not end `completed` or was not put in use (*Waiting for a listing*)'
@@ -2208,23 +2207,23 @@ commands:
     examples:
       - varve inventory use inv_d6jd41gfctc5g3p2m7j0
 
-  - name: inventory count
-    summary: Count a Bucket's inventory into stored figures
-    usage: varve inventory count STORAGE
-    operation: buildFigures
+  - name: inventory analyze
+    summary: Analyze a Bucket's inventory and store its totals
+    usage: varve inventory analyze STORAGE
+    operation: analyzeInventory
     formats: [table, json]
     description: |
       Varve reads every object of the Bucket's inventory in use once and
-      stores, for the root and each registered path, its own figures, its
-      figures by storage class and figures of everything under it. The
+      stores, for the root and each registered path, its own totals, its
+      totals by storage class and totals of everything under it. The
       read can take minutes for a large Bucket. Reads of a remote listing
       can incur charges for the account that hosts it.
 
       Nothing is stored when the inventory in use or the registered paths
       change during the read: run the command again. Registering a path
-      reads its part of the inventory and stores its figures, and
+      reads its part of the inventory and stores its totals, and
       unregistering one gives its files to the path above, so the
-      figures stay counted; putting another inventory in use clears them.
+      Bucket stays analyzed; putting another inventory in use clears them.
 
       Varve also stores, for the root and each registered path, the
       patterns of its file names, as summary shows them: counted where a
@@ -2233,13 +2232,13 @@ commands:
       With --layout-counts reuse, Varve counts in the same read the files
       of the root, of each registered path with no registered path below
       it and of each registered folder of more than 1,000,000 objects
-      against the rules an earlier count stored; with --layout-counts
+      against the rules an earlier analysis stored; with --layout-counts
       full, against the rules it learns, in a second read. Counting
       costs time: about as much again as the read for each path counted.
 
       Varve also registers every folder above a registered path, so that
       du and summary answer each folder on the way down to it from stored
-      figures, however many files it holds, and unregisters those it
+      totals, however many files it holds, and unregisters those it
       registered that no longer lie above one. This takes no extra read.
       --no-register-parents leaves them as they are. These automatic
       registrations are hidden from find and the browser's lists unless
@@ -2248,7 +2247,7 @@ commands:
       Varve also registers every folder of at least 1,000,000 objects, the
       most files a summary reads one by one on request (du reads up to
       100,000,000, or 5,000,000 on a read-only server), so that every
-      folder too large for either to read on request has stored figures,
+      folder too large for either to read on request has stored totals,
       and unregisters those it registered that now hold fewer than half
       as many.
       --register-min-objects N takes another number, and
@@ -2284,17 +2283,17 @@ commands:
         help: 'Count patterns exactly: off, reuse (the rules a count stored) or full (rules learned now, in a second read)'
 
     prints:
-      - '`Counted N objects into P registered paths and A automatic folders of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic folder` for one, and nothing after P for no automatic folder; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
+      - '`Analyzed N objects into P registered paths and A automatic registrations of STORAGE from INVENTORY in S s`, A being `automatic_path_count` and P the rest of `path_count`, the manual registrations and the root, as status counts them; `object`, `registered path` and `automatic registration` for one, and nothing after P for no automatic registration; STORAGE as it was typed, N, P and A with thousands separators, S with one decimal'
       - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
       - 'then `Coverage: truncated` when `coverage` is `truncated`'
-      - 'then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one'
+      - 'then `Extension lists cut short: N paths` when `capped_path_count` is above 0, `1 path` for one'
       - 'then `Patterns: S from a whole sample, C counted, E estimated from samples of up to L names`, S `whole_sample_count`, C `rule_counted_count` and E `estimated_count`, each number with thousands separators; then `; U had no rules yet, which the next count with --layout-counts reuse counts` when `missing_rules_count` U is above 0; and `; the inventory was read twice` when `read_count` is 2'
       - 'then, with `automatic`, unless every count of it is 0 and `truncated` is false, `Folders RULES: R registered, D unregistered, K kept`, or `Folders RULES: K kept` when R and D are 0, each number with thousands separators, RULES `of at least N objects` with `register_min_objects`, `1 object` for one, `above registered paths` with `register_parents`, both joined by ` or `; then `, U with names no path can take, left unregistered` when `invalid_name_count` is above 0, and `; the inventory is truncated, so none was registered or unregistered by its objects` when `truncated`'
     examples:
-      - varve inventory count archive
-      - varve inventory count archive --register-min-objects 5000000
-      - varve inventory count archive --no-register-parents
-      - varve inventory count archive --layout-counts reuse
+      - varve inventory analyze archive
+      - varve inventory analyze archive --register-min-objects 5000000
+      - varve inventory analyze archive --no-register-parents
+      - varve inventory analyze archive --layout-counts reuse
 
   - name: inventory cancel
     summary: Ask an active listing to stop
@@ -3296,7 +3295,7 @@ errors:
   - code: INVENTORY_CONFLICT
     sentence: the message
     steps:
-      - 'For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug'
+      - 'For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory analyze STORAGE`, STORAGE the storage slug'
       - 'On a read-only server, which counts nothing, no step'
   - code: STORAGE_NOT_LISTABLE
     sentence: the message
@@ -3320,24 +3319,24 @@ errors:
       - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `LAYOUTS_TIME_LIMIT`.'
   - code: USAGE_FILE_LIMIT
-    sentence: 'Say that the target holds more files than a request reads, and why its stored figures do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-file-limit-sentence).'
+    sentence: 'Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-file-limit-sentence).'
     steps:
-      - 'For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug'
-      - 'For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead'
-      - 'For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered'
+      - 'For `figures_not_counted`: `to count them: varve inventory analyze STORAGE`, STORAGE the storage slug'
+      - 'For `needs_files`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory analyze STORAGE` instead'
+      - 'For `not_registered`: `to size it: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered'
       - 'For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](spec/cli/errors-inventories.md#the-folder-limit-sentence)'
-      - 'On a read-only server, which counts nothing, no step that runs varve inventory count'
+      - 'On a read-only server, which counts nothing, no step that runs varve inventory analyze'
       - 'For a `reason` the command does not know, the server''s message and no step'
   - code: SORT_ROW_LIMIT
     sentence: 'Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](spec/cli/commands/ls.md#sort-a-large-bucket-level).'
     steps:
       - '`to list it by name: varve ls TARGET`, TARGET as it was typed'
-      - 'For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes'
+      - 'For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to store its totals: varve inventory analyze STORAGE` where it has no stored totals and the server writes'
   - code: REGISTRATION_LIMIT
     sentence: the message
     steps:
-      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`'
-      - 'then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`'
+      - 'when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory analyze STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`'
+      - 'then always: `to allow more automatic registrations: varve inventory analyze STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`'
   - code: CANCELED
     sentence: '`canceled`, or, where the command''s own time limit ended the call, what stopped and at which limit. [Rules](spec/cli/errors-inventories.md#the-time-limit-sentence).'
   - code: INTERNAL

@@ -131,9 +131,9 @@ func TestShowLines(t *testing.T) {
 
 // The Registered line of an automatic registration, of any method, a
 // method it does not know included, says the path is not registered and
-// that an inventory count keeps its figures.
+// that an inventory analysis keeps its figures.
 func TestShowRegistrationMethod(t *testing.T) {
-	const automatic = "no; an inventory count keeps figures for this folder"
+	const automatic = "no; an inventory analysis keeps figures for this folder"
 	for method, words := range map[string]string{
 		"manual":       "2026-11-24 03:10 UTC",
 		"object_count": automatic,

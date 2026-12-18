@@ -17,7 +17,7 @@ after the order is settled.
 ## group_figures
 
 Under `record`, every storage uses the `subtree` rule of
-`PathGroup` with its paths' last refreshes, and no stored figures are
+`PathGroup` with its paths' last refreshes, and no stored totals are
 used, so `pricing` is null and no value has a known cost, and no
 inventory is read. Under `all`, a Filesystem's inventory in use is read
 and a Bucket's is not (`PathGroup`). Path counts and

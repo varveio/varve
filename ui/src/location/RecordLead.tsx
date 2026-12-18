@@ -42,7 +42,7 @@ export function RecordLead({ kind, listed, relativePath, resource, row }: {
  * ShowCommand is the strip of the command that prints a path's record, `varve show`: it stands
  * directly over or under what it prints, the Registered panel where that is docked and shows,
  * else the page's own lead. A storage's root has none: the command on its page is its listing's.
- * A folder an inventory count registered (`automatic`) is shown only with --include-automatic.
+ * A folder an inventory analysis registered (`automatic`) is shown only with --include-automatic.
  */
 export function ShowCommand({ automatic = false, className, kind, relativePath, resource }: { automatic?: boolean; className: string; kind: "filesystem" | "bucket"; relativePath: string; resource: StorageResource }) {
   if (relativePath === "") return null;

@@ -143,7 +143,7 @@ func UseRefusal(err error) (InventoryError, bool) {
 // the root and every path of the storage registered now, as one read that
 // began and ended when the listing did; of a whole Bucket's listing of
 // more than ScanFileLimit files it reads none, and each keeps the
-// observation it has until an inventory count (unmeasured). It writes nothing: the write
+// observation it has until an inventory analysis (unmeasured). It writes nothing: the write
 // transaction settles the read by refreshPath's rules
 // (api/v1/spec/api/refreshPath-publication.md#what-a-read-publishes). A listing that
 // cannot be opened or read as recorded is INVENTORY_NOT_USABLE with the
@@ -253,7 +253,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 // unmeasured reports whether putting a listing of a whole Bucket in use
 // leaves the root and every registered path unmeasured, each keeping the
 // observation it has: one holding more than ScanFileLimit files, whose
-// paths the next inventory count measures in one read (BuildFigures).
+// paths the next inventory analyze measures in one read (AnalyzeInventory).
 func unmeasured(id extid.StorageID, handle InventoryHandleRecord, result *InventoryResult) bool {
 	return id.Type == extid.Bucket && handle.ScopePrefix == "" && result.ListingStartedAt != nil &&
 		result.FileCount != nil && *result.FileCount > ScanFileLimit

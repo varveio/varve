@@ -129,7 +129,7 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 				t.Errorf("complete %t, own %q, profiles %q; want complete %t and %s counted %t", complete, ownPaths, profiles, test.complete, test.path, test.counted)
 			}
 			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{test.holder}) {
-				t.Errorf("own figures of a/b/ = %q, want %q", got, test.holder)
+				t.Errorf("own totals of a/b/ = %q, want %q", got, test.holder)
 			}
 			rules := queryLines(t, record.store.db, "SELECT path FROM path_pattern_rules WHERE path = '"+test.path+"'")
 			if (len(rules) == 1) != test.counted {

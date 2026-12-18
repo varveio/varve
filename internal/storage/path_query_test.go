@@ -377,10 +377,10 @@ func TestGroupSumsTheKnownValues(t *testing.T) {
 }
 
 // A path of a Bucket with no figures of its own counts in exactly one of
-// unobserved_count, uncounted_count and counted_above_count, and in
-// counted_above_count only where the path above that holds its files adds
+// unobserved_count, without_totals_count and totals_above_count, and in
+// totals_above_count only where the path above that holds its files adds
 // them in the answer: where one more file of that path changes the
-// answer's files. Generated paths have own figures, own figures measured
+// answer's files. Generated paths have own totals, own totals measured
 // after the inventory, none listed since a registration after it, or none
 // of their own, under a holder in any of those states.
 func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
@@ -485,14 +485,14 @@ func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
 			var unknown int64
 			for _, value := range group.Values {
 				got.UnobservedCount += value.UnobservedCount
-				got.UncountedCount += value.UncountedCount
-				got.CountedAboveCount += value.CountedAboveCount
+				got.WithoutTotalsCount += value.WithoutTotalsCount
+				got.TotalsAboveCount += value.TotalsAboveCount
 				got.TruncatedCount += value.TruncatedCount
 				unknown += value.SizeUnknownCount
 			}
-			if got.CountedAboveCount != wantAbove || got.UncountedCount != wantUncounted || got.UnobservedCount != wantUnobserved || got.TruncatedCount != wantMeasured || unknown != wantAbove+wantUncounted+wantUnobserved+wantMeasured {
+			if got.TotalsAboveCount != wantAbove || got.WithoutTotalsCount != wantUncounted || got.UnobservedCount != wantUnobserved || got.TruncatedCount != wantMeasured || unknown != wantAbove+wantUncounted+wantUnobserved+wantMeasured {
 				t.Fatalf("seed %d, %s: %d counted above, %d uncounted, %d unobserved, %d truncated, %d of unknown size; want %d, %d, %d, %d and their sum\nmembers %v", seed, name,
-					got.CountedAboveCount, got.UncountedCount, got.UnobservedCount, got.TruncatedCount, unknown, wantAbove, wantUncounted, wantUnobserved, wantMeasured, states)
+					got.TotalsAboveCount, got.WithoutTotalsCount, got.UnobservedCount, got.TruncatedCount, unknown, wantAbove, wantUncounted, wantUnobserved, wantMeasured, states)
 			}
 		}
 	}

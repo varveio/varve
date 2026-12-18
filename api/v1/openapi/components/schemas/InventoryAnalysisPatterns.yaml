@@ -1,6 +1,6 @@
 type: object
 description: |
-  The stored patterns a build wrote, one set for the root and each
+  The stored patterns an analysis wrote, one set for the root and each
   registered folder; a registration of an object's key has none.
 
   The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
@@ -26,11 +26,11 @@ properties:
     format: int64
     minimum: 0
     description: >-
-      Of the estimated paths, those the build would have counted
-      against rules but had none for: with `reuse`, no build stored
+      Of the estimated paths, those the analysis would have counted
+      against rules but had none for: with `reuse`, no analysis stored
       rules for them yet. Such a path is the root, a folder with
       nothing registered below it or a folder of more than 1,000,000
-      objects. Their rules are stored, and the next build with `reuse`
+      objects. Their rules are stored, and the next analysis with `reuse`
       counts them. 0 with `off` and `full`.
   sample_limit:
     type: integer
@@ -43,7 +43,7 @@ properties:
   layout_counts:
     type: string
     enum: [off, reuse, full]
-    description: The `layout_counts` the build ran with.
+    description: The `layout_counts` the analysis ran with.
 example:
   whole_sample_count: 4690
   rule_counted_count: 0

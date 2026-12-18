@@ -366,7 +366,7 @@ Sentence: the message
 
 Steps:
 
-- For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug
+- For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory analyze STORAGE`, STORAGE the storage slug
 - On a read-only server, which counts nothing, no step
 
 ## [STORAGE_NOT_LISTABLE](../../api/v1/cli/errors/STORAGE_NOT_LISTABLE.yaml)
@@ -419,15 +419,15 @@ Steps:
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.
 
-Sentence: Say that the target holds more files than a request reads, and why its stored figures do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-file-limit-sentence).
+Sentence: Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-usage-file-limit-sentence).
 
 Steps:
 
-- For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
-- For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
-- For `not_registered`: `to size it: varve inventory count STORAGE`, STORAGE the storage slug: a count registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered
+- For `figures_not_counted`: `to count them: varve inventory analyze STORAGE`, STORAGE the storage slug
+- For `needs_files`: `to see what its stored totals hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory analyze STORAGE` instead
+- For `not_registered`: `to size it: varve inventory analyze STORAGE`, STORAGE the storage slug: an analysis registers every folder this large. Then `if it is still not sized: varve register TARGET`, for the folder a count leaves unregistered
 - For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
-- On a read-only server, which counts nothing, no step that runs varve inventory count
+- On a read-only server, which counts nothing, no step that runs varve inventory analyze
 - For a `reason` the command does not know, the server's message and no step
 
 ## [SORT_ROW_LIMIT](../../api/v1/cli/errors/SORT_ROW_LIMIT.yaml)
@@ -439,7 +439,7 @@ Sentence: Say that TARGET has too many entries to sort by anything but name, or 
 Steps:
 
 - `to list it by name: varve ls TARGET`, TARGET as it was typed
-- For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes
+- For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to store its totals: varve inventory analyze STORAGE` where it has no stored totals and the server writes
 
 ## [REGISTRATION_LIMIT](../../api/v1/cli/errors/REGISTRATION_LIMIT.yaml)
 
@@ -449,8 +449,8 @@ Sentence: the message
 
 Steps:
 
-- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory count STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`
-- then always: `to allow more automatic registrations: varve inventory count STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`
+- when `register_min_objects` in the details is not null: `to register fewer folders: varve inventory analyze STORAGE --register-min-objects N`, with --no-register-parents before it where it was given, --layout-counts as it was given after it, STORAGE as it was typed and N twice `register_min_objects`
+- then always: `to allow more automatic registrations: varve inventory analyze STORAGE --register-limit L`, with --no-register-parents, --register-min-objects and --no-register-min-objects as they were given before it, --layout-counts as it was given after it, and L twice `register_limit`
 
 ## [CANCELED](../../api/v1/cli/errors/CANCELED.yaml)
 

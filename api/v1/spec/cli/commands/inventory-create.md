@@ -19,8 +19,8 @@ After a wait, use the inventory the command waited for. With [--no-wait](../wait
 
 ## Count note
 
-After a wait in table format that put a listing of a whole Bucket in use, print on standard error, before the retention note, `note: grouped totals of SLUG need an inventory count of the inventory now in use` and the step `to count its figures: varve inventory count SLUG`.
-Putting the listing in use cleared the Bucket's stored figures, which only a count stores again ([`buildFigures`](../../api/analyzeInventory.md#when-stored-figures-are-cleared)).
+After a wait in table format that put a listing of a whole Bucket in use, print on standard error, before the retention note, `note: grouped totals of SLUG need an inventory analysis of the inventory now in use` and the step `to store its totals: varve inventory analyze SLUG`.
+Putting the listing in use cleared the Bucket's stored totals, which only an inventory analysis stores again ([`analyzeInventory`](../../api/analyzeInventory.md#when-stored-totals-are-cleared)).
 
 ## Retention note
 

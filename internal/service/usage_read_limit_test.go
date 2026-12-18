@@ -12,9 +12,9 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// uncountedRecord is storedRecord with no inventory count, its inventory
+// uncountedRecord is storedRecord with no inventory analysis, its inventory
 // recorded as holding files files: an upgraded record whose Bucket the
-// previous release read whole, which no count has given stored figures.
+// previous release read whole, which no count has given stored totals.
 func uncountedRecord(t *testing.T, files int64) *listerRecord {
 	t.Helper()
 	record := newListerRecord(t)
@@ -36,8 +36,8 @@ func uncountedRecord(t *testing.T, files int64) *listerRecord {
 }
 
 // The usage reports of a Bucket whose inventory the record counts at more
-// files than a request reads, and of which no inventory count stored
-// figures, are read from the listing where the read of each path is
+// files than a request reads, and of which no inventory analysis stored
+// totals, are read from the listing where the read of each path is
 // small: the plain report, depth 0 as show's cost reads it, a deeper tree,
 // a filter and the largest view, of the root and of a registered folder;
 // and a path the listing does not have is no such path, not a large one.
@@ -62,8 +62,8 @@ func TestUsageOfAnUncountedLargeBucketReadsWhatEachPathHolds(t *testing.T) {
 }
 
 // A counted Bucket whose root and registered folders hold more files than
-// an inventory count registers folders by (storage.ScanFileLimit) has
-// every request its stored figures cannot answer read from the listing,
+// an inventory analysis registers folders by (storage.ScanFileLimit) has
+// every request its stored totals cannot answer read from the listing,
 // where that read is within storage.UsageReadLimit: a deeper tree, a
 // filter, a tag, the largest view and an order the stored list of folders
 // does not give.
@@ -89,7 +89,7 @@ func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
 
 // A read of more rows than storage.UsageReadLimit, as the inventory's key
 // index counts them, is refused with that count, and with what answers
-// it: an inventory count where no stored figures are counted, whatever
+// it: an inventory analysis where no stored totals are counted, whatever
 // the request; a smaller path of the same Bucket is read.
 func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
 	record := uncountedRecord(t, int64(len(storedObjects)))

@@ -32,7 +32,7 @@ type automaticCase struct {
 // with why. An operation the contract adds fails that test until it is
 // given a case or a reason here.
 var automaticElsewhere = map[string]string{
-	"buildFigures":                  "it makes and removes automatic registrations",
+	"analyzeInventory":              "it makes and removes automatic registrations",
 	"getPublicBucketUsage":          "a public Bucket has no record",
 	"getPublicBucketPathPatterns":   "a public Bucket has no record",
 	"listPublicBucketEntries":       "a public Bucket has no record",
@@ -164,7 +164,7 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 		before[index] = omittedCount.ReplaceAll(serve(request), nil)
 	}
 	if answer := record.build(t, automatic); at(answer, "automatic.registered_count") != 2.0 {
-		t.Fatalf("buildFigures registered %v, want auto/ and deep/x/", at(answer, "automatic"))
+		t.Fatalf("analyzeInventory registered %v, want auto/ and deep/x/", at(answer, "automatic"))
 	}
 	if methods, _ := record.methods(t); methods["auto/"] != "object_count" || methods["deep/x/"] != "object_count" {
 		t.Fatalf("registrations = %v", methods)

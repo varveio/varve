@@ -26,9 +26,9 @@ The registration stays if the reading fails. With `--no-refresh`, Varve
 skips the first measurement altogether. See the
 [register reference](../reference/cli/register.md).
 
-In a Bucket whose figures `varve inventory count` stored, Varve first
-reads the inventory under the new path and saves the path's figures with
-the registration, so grouped totals stay counted. Removing a registration
+In a Bucket that `varve inventory analyze` analyzed, Varve first
+reads the inventory under the new path and saves the path's totals with
+the registration, so the Bucket stays analyzed. Removing a registration
 gives its files back to the path above.
 
 ## Example

@@ -16,12 +16,12 @@ import (
 )
 
 // StoredFigures reads, in one read snapshot, what the record holds for a
-// usage report of path in a Bucket from its stored figures
+// usage report of path in a Bucket from its stored totals
 // (storage.StoredFigures): the inventory in use and the manifest of its
 // handle, whether the figures are complete, the profiles of the path and
 // the paths above it counted from that inventory at that manifest, the
 // registered paths a usage report reads (those at or under path, or every
-// one with everyRegistration), and, when complete, the own figures of
+// one with everyRegistration), and, when complete, the own totals of
 // every registered path at or under path that has them. A Filesystem has
 // none of them but the inventory's.
 func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (storage.StoredFigures, error) {
@@ -97,7 +97,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	}
 	if figures.Complete {
 		// A registered path whose registration could not count its own
-		// figures has none: a report of a scope that holds it is not
+		// totals has none: a report of a scope that holds it is not
 		// answered from them (usage.FromStored).
 		figures.Own, err = ownFigures(ctx, queries, storagePK, path, owns)
 		if err != nil {
@@ -137,7 +137,7 @@ func decodeProfile(stored []byte) (usage.Profile, error) {
 	return profile, nil
 }
 
-// ownFigures are the stored own figures of rows, the registered paths
+// ownFigures are the stored own totals of rows, the registered paths
 // whose bytes begin with prefix, with their class rows, by path; a path
 // with none stored is left out.
 func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string, rows []sqlcgen.ListOwnFiguresUnderRow) (map[string]usage.OwnFigures, error) {
@@ -169,7 +169,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 	return owns, nil
 }
 
-// storedOwn is own figures, without their classes, from the columns that
+// storedOwn is own totals, without their classes, from the columns that
 // store them.
 func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.NullString) (usage.OwnFigures, error) {
 	own := usage.OwnFigures{Measure: usage.Measure{Objects: objects.Int64, Bytes: bytes.Int64, Unsized: unsized.Int64}, NewestFiles: newestFiles.Int64}
@@ -178,7 +178,7 @@ func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.Nu
 	return own, err
 }
 
-// storedClass is one class of own figures from the row that stores it.
+// storedClass is one class of own totals from the row that stores it.
 func storedClass(label string, objects, bytes, unsized, billable, atMinimum, minimum int64) usage.OwnClass {
 	return usage.OwnClass{
 		ClassGroup: usage.ClassGroup{

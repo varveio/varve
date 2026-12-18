@@ -17,7 +17,7 @@ import (
 
 // ScanFileLimit is the most files at or under a path of a Bucket that a
 // summary reads one by one from the inventory in use: above it, its
-// patterns are answered from stored figures or refused; and a
+// patterns are answered from stored totals or refused; and a
 // registration reads the keys of the path registered above it in its
 // stead no further than this (Service.registrationFigures). A usage
 // report has its own limit, UsageReadLimit. The count of a path is the
@@ -31,14 +31,14 @@ const DefaultScanFileLimit = 1_000_000
 
 // DefaultRegisterMinObjects is FiguresOptions.RegisterMinObjects of a build
 // that names none: the server's ScanFileLimit, so that every folder too
-// large for a summary to read on request gets stored figures.
+// large for a summary to read on request gets stored totals.
 const DefaultRegisterMinObjects = DefaultScanFileLimit
 
 // UsageReadLimit is the most rows of the inventory in use under a path of a
 // Bucket that a usage report reads on a server that is not read-only (a
 // read-only server's reader states its own, UsageLimits), one by one or
 // summed by key prefix,
-// where the path's stored figures do not answer it. The rows are counted
+// where the path's stored totals do not answer it. The rows are counted
 // before the read from where their keys lie in the inventory, which reads
 // none of them (bucketFileCounter); a read of that many takes about half
 // a minute from a local disk, and a read whose rows are not placed so is
@@ -68,7 +68,7 @@ var UsageFolderLimit = DefaultUsageFolderLimit
 // DefaultUsageFolderLimit is UsageFolderLimit as a server has it.
 const DefaultUsageFolderLimit = 300_000
 
-// UsageLimits bound what a usage report reads where the stored figures
+// UsageLimits bound what a usage report reads where the stored totals
 // do not answer it: Rows, the rows of the inventory in use under the path
 // it reads (UsageReadLimit), and Folders, the folders it holds the figures
 // of at once (UsageFolderLimit).
@@ -89,36 +89,36 @@ func (s *Service) usageLimits() UsageLimits {
 
 // The reasons of USAGE_FILE_LIMIT.
 const (
-	// UsageLimitFiguresNotCounted is a path whose stored figures could
+	// UsageLimitFiguresNotCounted is a path whose stored totals could
 	// answer but are not counted for the inventory in use and the paths
-	// registered now: an inventory count would answer it.
+	// registered now: an inventory analysis would answer it.
 	UsageLimitFiguresNotCounted = "figures_not_counted"
-	// UsageLimitNeedsFiles is a question stored figures never answer: a
+	// UsageLimitNeedsFiles is a question stored totals never answer: a
 	// filter, a tree below the immediate children, or the largest view.
 	UsageLimitNeedsFiles = "needs_files"
 	// UsageLimitNotRegistered is the figures of a path that is not
 	// registered, which has none stored: registering it and an inventory
-	// count would answer them.
+	// analysis would answer them.
 	UsageLimitNotRegistered = "not_registered"
 	// UsageLimitManyFolders is a read that would hold the figures of more
 	// folders than UsageLimits.Folders at once: a smaller depth, or a
 	// listing of the folders by name, answers.
 	UsageLimitManyFolders = "many_folders"
 	// UsageLimitPrefixListing is the figures of a path while an imported
-	// listing of one prefix is in use, of which no inventory count stores
+	// listing of one prefix is in use, of which no inventory analysis stores
 	// figures: only a smaller question, or another listing, answers.
 	UsageLimitPrefixListing = PatternsLimitPrefixListing
 )
 
 // StoredFigures is what the record holds to answer a usage report of one
-// path of a Bucket from its stored figures, read in one snapshot.
+// path of a Bucket from its stored totals, read in one snapshot.
 // Complete says the storage's figures were counted for its inventory in
 // use at its manifest and for the paths registered now. Registered says
 // the path is the root or a registered path. Profiles are the profiles of
 // the path and of the registered paths above it counted from the
 // inventory in use at its manifest, by path, whatever paths were
 // registered then, of the version this server reads. Own are, when
-// Complete, the own figures of every registered path at or under the path
+// Complete, the own totals of every registered path at or under the path
 // that has them. InventoryFiles is the inventory in use's count of files,
 // nil when unknown. A Filesystem, or a storage with no inventory in use,
 // has none of these but InventoryFiles.
@@ -162,7 +162,7 @@ type StoredFiguresReader interface {
 	StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (StoredFigures, error)
 }
 
-// errInventoryMoved says that the snapshot of stored figures is of another
+// errInventoryMoved says that the snapshot of stored totals is of another
 // inventory, or another version of it, than the handle a usage report
 // pinned: the report is read again (Service.Summarize).
 var errInventoryMoved = errors.New("storage: the inventory in use changed during a usage report")
@@ -175,7 +175,7 @@ func (figures StoredFigures) of(handle InventoryHandleRecord) bool {
 	return sameID && figures.ManifestSHA256 == handle.ManifestSHA256
 }
 
-// stored is the path's stored figures, nil unless they are complete and
+// stored is the path's stored totals, nil unless they are complete and
 // the path is the root or registered and has a profile.
 func (figures StoredFigures) stored(path string) *usage.Stored {
 	profile, ok := figures.Profiles[path]
@@ -187,7 +187,7 @@ func (figures StoredFigures) stored(path string) *usage.Stored {
 
 // child is the entry that the complete profile of the nearest registered
 // path above path, a path that is not registered, gives it as one of its
-// immediate child folders, with that path's stored figures; nil where
+// immediate child folders, with that path's stored totals; nil where
 // none does.
 func (figures StoredFigures) child(id extid.StorageID, path string) (*usage.ProfileChild, *usage.Stored) {
 	if !figures.Complete || figures.Registered {
@@ -246,7 +246,7 @@ func (figures StoredFigures) files(id extid.StorageID, path string) (*int64, boo
 
 // manualRegistrations are the registrations a usage report counts by:
 // the manual ones, an automatic registration being there for its stored
-// figures alone. Its own figures go to the nearest manual registration
+// totals alone. Its own totals go to the nearest manual registration
 // above it among own, so that no share of the manual registrations (the
 // registered paths, the unregistered and described objects, the tags)
 // changes when a build registers folders; one whose nearest chosen
@@ -289,7 +289,7 @@ func manualRegistrations(id extid.StorageID, registrations []Registration, own m
 	return kept, folded
 }
 
-// storedAnswer is a usage report counted from stored figures: the result
+// storedAnswer is a usage report counted from stored totals: the result
 // a scan would give, the parts asked for that it leaves out, whether it
 // leaves out the panel path, and the entries the listing could not read.
 // unlessRead is an answer that stands only where the read of the listing,
@@ -304,7 +304,7 @@ type storedAnswer struct {
 }
 
 // storedUsage answers input, a usage report of path of a Bucket from the
-// inventory in use that handle pins, from the stored figures when they
+// inventory in use that handle pins, from the stored totals when they
 // answer all of it, or when they answer it in part and the read of the
 // listing it would take is larger than UsageLimits.Rows (usageReadRows).
 // Above the limit, a path that is not registered is answered whole from
@@ -342,8 +342,8 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket Bu
 	if !query.panels() {
 		input.Registrations = registrationsAtOrUnder(input.Registrations, input.Scope, path)
 	}
-	// Where the stored figures cannot answer, the reason says what would:
-	// an inventory count of a path that has none counted, and nothing but
+	// Where the stored totals cannot answer, the reason says what would:
+	// an inventory analysis of a path that has none counted, and nothing but
 	// a smaller request of one whose figures do not hold what is asked.
 	reason := UsageLimitFiguresNotCounted
 	if !figures.Registered {
@@ -461,13 +461,13 @@ func usageFileLimit(id extid.StorageID, path string, rows, limit int64, reason s
 	var message string
 	switch reason {
 	case UsageLimitFiguresNotCounted:
-		message = "the path " + held + ", and its stored figures are not counted for the inventory in use and the paths registered now; run an inventory count"
+		message = "the path " + held + ", and its stored totals are not counted for the inventory in use and the paths registered now; run an inventory analysis"
 	case UsageLimitNotRegistered:
-		message = "the path is not sized: it " + held + ", and it is not registered; run an inventory count, which registers every folder this large"
+		message = "the path is not sized: it " + held + ", and it is not registered; run an inventory analysis, which registers every folder this large"
 	case UsageLimitPrefixListing:
-		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory count stores figures"
+		message = "the path " + held + ", and the inventory in use is an imported listing of one prefix, of which no inventory analysis stores figures"
 	default:
-		message = "the path " + held + ", and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file"
+		message = "the path " + held + ", and its stored totals do not answer this: a filter, a deeper tree and the largest items need each file"
 	}
 	return apierr.New(apierr.CodeUsageFileLimit, message, map[string]any{
 		"storage_id":  id.String(),
@@ -482,12 +482,12 @@ func usageFileLimit(id extid.StorageID, path string, rows, limit int64, reason s
 // usageFolderLimit is USAGE_FILE_LIMIT for a usage report of path whose
 // read would hold the figures of more folders than limits.Folders at
 // once (usage.ErrFolderLimit). largestOnly, where above 0, is how many
-// child folders the path's stored figures name, the largest by size,
+// child folders the path's stored totals name, the largest by size,
 // which the order asked is not (storedUsage).
 func usageFolderLimit(id extid.StorageID, path string, limits UsageLimits, largestOnly int) error {
 	message := fmt.Sprintf("the path has more folders at the levels asked than a request holds, %d at once; a depth of 0 holds none, and a listing of the path gives its folders by name, a page at a time", limits.Folders)
 	if largestOnly > 0 {
-		message = fmt.Sprintf("the path has more child folders than a request holds, %d at once, and its stored figures name only its %d largest, by size, not the first in the order asked; they answer an order by size, and a listing of the path gives its folders by name, a page at a time", limits.Folders, largestOnly)
+		message = fmt.Sprintf("the path has more child folders than a request holds, %d at once, and its stored totals name only its %d largest, by size, not the first in the order asked; they answer an order by size, and a listing of the path gives its folders by name, a page at a time", limits.Folders, largestOnly)
 	}
 	return apierr.New(apierr.CodeUsageFileLimit, message, map[string]any{
 		"storage_id":    id.String(),

@@ -69,7 +69,7 @@ func (s *Service) usageInput(id extid.StorageID, path string) (usage.Request, er
 // report of path counts by: every one when all is set, and otherwise those
 // whose bytes begin with path, which hold every one at or under it. A
 // report counts by the manual registrations alone, whether it is answered
-// from stored figures (manualRegistrations) or by reading the listing: an
+// from stored totals (manualRegistrations) or by reading the listing: an
 // automatic registration's objects are those of the nearest chosen one
 // above it.
 func (s *Service) usageRegistrations(ctx context.Context, id extid.StorageID, path string, all bool) ([]Registration, error) {

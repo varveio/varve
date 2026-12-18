@@ -18,7 +18,7 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. `registration_method` says how the path came to be registered: `manual`, or `object_count` and `parent` for a Bucket folder a build registered automatically. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
 | `path_tags`, `path_attributes` | Direct metadata uses the composite path key plus metadata key. Attribute values are scalar JSON text. The `varve.inventory_id` attribute identifies the managed inventory folder. [Tag writer](../../internal/sqlite/tags.go) |
 | `inventories`, `inventory_handles` | The row records ownership, attempt, progress and result. The selected handle stores location, manifest digest and listing metadata. Change it together with the storage's selected inventory ID. [Selection](inventory-selection.md) |
-| `path_own_classes`, `path_profiles`, `path_pattern_rules` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree with the summary of its layouts beside it, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The rules a later build counts layouts against have a table of their own. The profile, layouts and rules are tagged, compressed JSON. [Stored figures](#stored-figures) |
+| `path_own_classes`, `path_profiles`, `path_pattern_rules` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree with the summary of its layouts beside it, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The rules a later build counts layouts against have a table of their own. The profile, layouts and rules are tagged, compressed JSON. [Stored figures](#stored-totals) |
 
 The `paths` observation writers publish in [refresh_path.go](../../internal/sqlite/refresh_path.go), [first_observation.go](../../internal/sqlite/first_observation.go) and [inventory_version.go](../../internal/sqlite/inventory_version.go), and clear observations by removing rows in [paths_relink.go](../../internal/sqlite/paths_relink.go), [paths_unregister.go](../../internal/sqlite/paths_unregister.go) and [storage_remove.go](../../internal/sqlite/storage_remove.go).
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
@@ -33,7 +33,7 @@ Deleting the selected inventory is refused by that key.
 
 ## Stored figures
 
-`varve inventory count` (`buildFigures`) reads a Bucket's inventory in use
+`varve inventory count` (`analyzeInventory`) reads a Bucket's inventory in use
 with no transaction open, once, in ranges of consecutive keys read at once,
 each in key order: each range keeps the folders open at its key on a stack
 and decides each folder when its keys are past, and the folders open where
@@ -46,7 +46,7 @@ counted for. The
 write refuses, writing nothing, when the inventory in use, its manifest on
 the inventory or the handle, or the generation differ from what the read
 began with, or when the figures are not of every path of the storage.
-[Writer](../../internal/sqlite/figures.go) · [Builder](../../internal/usage/figures.go)
+[Writer](../../internal/sqlite/analysis.go) · [Builder](../../internal/usage/analysis.go)
 
 Triggers on `paths` increment `registration_generation` on every insert and
 delete. A writer that registers or unregisters a Bucket's path while its

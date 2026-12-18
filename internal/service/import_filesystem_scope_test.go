@@ -107,7 +107,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 
 // TestImportFolderRootedReceiptLeavesOutRootFacts checks a listing rooted
 // at the folder whose manifest records the space on disk of that root
-// directory: the receipt and the folder's stored figures give what usage
+// directory: the receipt and the folder's stored totals give what usage
 // at the folder gives, the listed sum with the folder's own entry
 // unmeasured.
 func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
@@ -148,7 +148,7 @@ func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
 	}
 	registered, err := record.path(t.Context(), disk.ID, "lab")
 	if err != nil || registered.Observation == nil || registered.Observation.Subtree == nil {
-		t.Fatalf("path lab = %+v, %v, want stored figures", registered, err)
+		t.Fatalf("path lab = %+v, %v, want stored totals", registered, err)
 	}
 
 	want := report.Subtree

@@ -1,9 +1,9 @@
-# A folder an inventory count registers automatically, so that it has
-# stored figures, is not registered as far as a person can see: after
+# A folder an inventory analysis registers automatically, so that it has
+# stored totals, is not registered as far as a person can see: after
 # reg/mid/, which holds a registered path, is unregistered and a count
 # registers it again as a folder above a registered path, paths --nearest
 # lists the registered path under it, show refuses it as not registered,
-# saying that an inventory count keeps its figures, unregister and relink
+# saying that an inventory analysis keeps its figures, unregister and relink
 # refuse it as not registered and leave it, ls does not mark it and gives
 # it no registration, and find --group-by in it counts what it did before
 # it was registered. Asked for, the automatic registration is listed,
@@ -28,8 +28,8 @@ varve register lake:reg/mid/
 varve register lake:reg/mid/f/ --tag owner=eve
 varve inventory create lake
 varve unregister lake:reg/mid/ --force
-varve inventory count lake --no-register-min-objects
-stdout '1 automatic folder'
+varve inventory analyze lake --no-register-min-objects
+stdout '1 automatic registration'
 varve paths lake:reg/ --include-automatic -o json
 cp stdout registered.json
 exec jq -r '.items[] | select(.registration_method == "parent") | .path' registered.json
@@ -44,13 +44,13 @@ stdout '^lake:reg/mid/ '
 ! varve show lake:reg/mid/
 status 1
 empty stdout
-stderr '\Aerror: lake:reg/mid/ is not registered\n  an inventory count keeps figures for this folder\n  to show them: varve show --include-automatic lake:reg/mid/\n'
+stderr '\Aerror: lake:reg/mid/ is not registered\n  an inventory analysis keeps figures for this folder\n  to show them: varve show --include-automatic lake:reg/mid/\n'
 ! varve show lake:reg/mid/ -o json
 status 1
 empty stdout
 stderr 'PATH_NOT_REGISTERED'
 varve show lake:reg/mid/ --include-automatic
-stdout '^Registered: +no; an inventory count keeps figures for this folder$'
+stdout '^Registered: +no; an inventory analysis keeps figures for this folder$'
 varve show lake:reg/mid/ --include-automatic -o json
 stdout '"registration_method": "parent"'
 ! varve unregister lake:reg/mid/

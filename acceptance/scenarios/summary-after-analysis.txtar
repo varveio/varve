@@ -1,6 +1,6 @@
 # A count changes no summary of a registered prefix small enough to read
 # on request: the report of scans/, with and without --fields, is the
-# same before and after inventory count, though the count's sample of
+# same before and after inventory analyze, though the analysis's sample of
 # 4,096 names holds too few to store more than an estimate for it.
 #
 # provider.py lists example-plates: README.md and 4,500 objects
@@ -29,7 +29,7 @@ exec sed -E '1s/ · [0-9]+s ago$//'
 cmpvars stdout want/fields.txt TIME
 cp stdout fields.txt
 
-varve inventory count plates
+varve inventory analyze plates
 stdout '^Patterns: 0 from a whole sample, 0 counted, 2 estimated from samples of up to 4,096 names$'
 
 varve summary plates:scans/
