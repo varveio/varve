@@ -49,7 +49,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 		// A rule learned in a reading of tokens, or one that spells a
 		// pinned one-digit number, read here without the production
 		// readings (refRead).
-		values, ok := refRead(s, r.text)
+		values, ok := refRead(s, r.text, false)
 		return part{shape: r.text, values: values}, ok
 	}
 	switch r.kind {
@@ -58,6 +58,11 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 	case "Category":
 		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && s != "docs" && s != "metadata" && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || digits(s)))
 	default:
+		if strings.Contains(r.text, mark+string(rune(idKind))) {
+			// A folder of a group of ids.
+			values, ok := refRead(s, r.text, true)
+			return part{shape: r.text, values: values}, ok
+		}
 		if shortHex(s) && r.excluded&(1<<len(s)) != 0 {
 			return part{}, false
 		}
@@ -1021,14 +1026,16 @@ func referenceStats(values []string, f Evidence) *FieldStatistics {
 	return r
 }
 
-// refRead reads file name s against a rule's leaf shape as a pattern,
-// independently of the production readings: an id place ('k') is a whole
-// run of letters and digits, of a name that is no hidden file or
-// descriptor, that the scanner does not keep whole as a year, a compact
-// date or a hex id (refKept); a number place ('q') is ASCII digits; any other place is a
-// text that the scanner reads whole as one capture of its kind; literal
-// text is itself. It returns the values in order.
-func refRead(s, shape string) ([]string, bool) {
+// refRead reads file name s, or with dir folder name s, against a rule's
+// shape as a pattern, independently of the production readings: an id
+// place ('k') is a whole run of letters and digits, of a name that is no
+// hidden file or descriptor, that the scanner does not keep whole as a
+// year, a compact date or a hex id (refKept), which in a folder name it
+// does only where the run is the whole name; a number place ('q') is
+// ASCII digits; any other place is a text that the scanner reads whole as
+// one capture of its kind; literal text is itself. It returns the values
+// in order.
+func refRead(s, shape string, dir bool) ([]string, bool) {
 	if strings.Contains(shape, mark+string(rune(idKind))) && (strings.HasPrefix(s, ".") || isDesc(s)) {
 		return nil, false
 	}
@@ -1087,7 +1094,11 @@ func refRead(s, shape string) ([]string, bool) {
 		v := s[lo:hi]
 		switch kind {
 		case 'k':
-			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || refKept(v, hi == len(s)-len(suffix(s))) {
+			kept := refKept(v, hi == len(s)-len(suffix(s)))
+			if dir {
+				kept = lo == 0 && hi == len(s) && refKept(v, false)
+			}
+			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || kept {
 				return nil, false
 			}
 		case 'q':
