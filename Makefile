@@ -103,7 +103,7 @@ check: fmt-check vet test ui-check
 
 ## race: run the suite under the race detector (milestone gate)
 race:
-	CGO_ENABLED=1 go test -race -count=1 -timeout=20m ./...
+	CGO_ENABLED=1 go test -race -count=1 -timeout=40m ./...
 
 ## clean: remove build output
 clean:

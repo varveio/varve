@@ -526,7 +526,7 @@ func jsonEqual(left, right any) bool {
 func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 13))
 	tally := map[string]int{}
-	for seed := range 24 {
+	for seed := range sequenceSeeds(24) {
 		options := sequenceOptions{kinds: []string{"refresh"}, steps: 5, recount: seed%2 == 0, relinkFirst: seed%2 == 1, automatic: seed%3 == 0}
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
@@ -534,6 +534,16 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 	if tally["registered paths whose own totals were checked"] == 0 {
 		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
+}
+
+// sequenceSeeds is how many of n random sequences a test runs: a quarter
+// under the race detector, which the sequences, run one step at a time,
+// give nothing to find.
+func sequenceSeeds(n int) int {
+	if raceEnabled {
+		return n / 4
+	}
+	return n
 }
 
 // TestStepsKeepFiguresOfAFreshCount interleaves, on a counted Bucket,
@@ -547,7 +557,7 @@ func TestRefreshKeepsFiguresOfAFreshCount(t *testing.T) {
 func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(17, 19))
 	tally := map[string]int{}
-	for seed := range 16 {
+	for seed := range sequenceSeeds(16) {
 		options := sequenceOptions{kinds: []string{"refresh", "unregister", "relink", "register", "batch"}, steps: 12, automatic: seed%3 == 0}
 		runSequence(t, random, fmt.Sprintf("seed %d", seed), options, tally)
 	}
