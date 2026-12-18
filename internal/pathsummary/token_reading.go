@@ -447,10 +447,12 @@ type idGroup struct {
 }
 
 // scanKey is the names of one key of the scan, and whether they would
-// make a row by themselves.
+// make a row by themselves: their scans' values vary, or their names do
+// where the key's rule captures the whole name, as a hex shard's does.
 type scanKey struct {
 	n      int
 	first  []string
+	name   string
 	varies bool
 }
 
@@ -513,7 +515,8 @@ func (p *idPlace) mayHoldIDs() bool {
 // that it touches, so that the scan keeps no rule for any of them, it
 // joins two such keys or more, and no key of two names or more that would
 // make a row by itself, its names varying or the folders above holding
-// captures, holds half of it. (A key of one name makes a row by itself
+// captures, holds half of it, unless it is a category of folder names,
+// which is a field of names as a field of ids is. (A key of one name makes a row by itself
 // under a partition folder, but holds less than half of a group, which
 // holds five ids or more.) A group may leave one name of a key it touches
 // to the scan where no partition folder is above: one that the reading
@@ -558,11 +561,11 @@ func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 	for _, l := range leaves {
 		k := scans[l.key]
 		if k == nil {
-			k = &scanKey{first: l.scan.values}
+			k = &scanKey{first: l.scan.values, name: l.name}
 			scans[l.key] = k
 		}
 		k.n++
-		k.varies = k.varies || !slices.Equal(k.first, l.scan.values)
+		k.varies = k.varies || !slices.Equal(k.first, l.scan.values) || l.key.rule.Width != 0 && l.name != k.name
 	}
 	for _, shape := range order {
 		g := groups[shape]
@@ -765,7 +768,9 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int, partition 
 		if n != s.n && (partition || s.n-n != 1) {
 			return false
 		}
-		if s.n >= 2 && (s.varies || pathFields > 0) {
+		// A category of folder names is a field of names, as a field of
+		// ids is, wherever its parent: it never keeps a group apart.
+		if s.n >= 2 && k.rule.Category == "" && (s.varies || pathFields > 0) {
 			largest = max(largest, n)
 		}
 	}

@@ -280,3 +280,49 @@ func checkIDCapture(t *testing.T, s Summary, title string, at int) {
 	}
 	t.Fatalf("no row %s: %v", title, rowTitles(s))
 }
+
+// Whether a group of id folders is taken does not depend on whether the
+// folder above them is a field: ids most of which the scan leaves literal,
+// a category of folder names, join below d/ and below run-{01..03}/ alike,
+// and ids most of which are hex shards stay as the scan reads them below
+// both.
+func TestIDFoldersBelowAnyParentAlike(t *testing.T) {
+	for _, c := range []struct {
+		ids          []string
+		root, parent []string
+		shape        string
+	}{
+		{strings.Fields("x7k2 m4p9 q8z3 w2j5 h6t1 g5r6 k72x p49m"),
+			[]string{"8 d/{name · 8 values}/a.dat", "8 d/{name · 8 values}/b.dat"},
+			[]string{"24 run-{01,02,03}/{name · 8 values}/a.dat", "24 run-{01,02,03}/{name · 8 values}/b.dat"},
+			mark + "k"},
+		{strings.Fields("a3f1 b2e4 c9d0 d1a8 e5b2 x72k p49m q83z"),
+			[]string{"5 d/{a3f1,b2e4,c9d0,d1a8,e5b2}/a.dat", "5 d/{a3f1,b2e4,c9d0,d1a8,e5b2}/b.dat"},
+			[]string{"15 run-{01,02,03}/{a3f1,b2e4,c9d0,d1a8,e5b2}/a.dat", "15 run-{01,02,03}/{a3f1,b2e4,c9d0,d1a8,e5b2}/b.dat",
+				"3 run-{01,02,03}/p49m/a.dat", "3 run-{01,02,03}/p49m/b.dat", "3 run-{01,02,03}/q83z/a.dat",
+				"3 run-{01,02,03}/q83z/b.dat", "3 run-{01,02,03}/x72k/a.dat", "3 run-{01,02,03}/x72k/b.dat"},
+			mark + "s"},
+	} {
+		for _, parent := range []func(int) string{func(int) string { return "d" }, func(i int) string { return fmt.Sprintf("run-%02d", i+1) }} {
+			var keys []string
+			for i := range 3 {
+				for _, id := range c.ids {
+					keys = append(keys, parent(i)+"/"+id+"/a.dat", parent(i)+"/"+id+"/b.dat")
+				}
+			}
+			slices.Sort(keys)
+			keys = slices.Compact(keys)
+			in := keysOf(keys...)
+			s := checkedSummary(t, in)
+			want := c.root
+			if parent(0) != "d" {
+				want = c.parent
+			}
+			checkRows(t, s, want...)
+			if got := s.Top[0].Rule.Segments[1].Shape; got != c.shape {
+				t.Fatalf("the folder of ids is read %q, want %q", got, c.shape)
+			}
+			checkDiscoveryIsCount(t, in)
+		}
+	}
+}
