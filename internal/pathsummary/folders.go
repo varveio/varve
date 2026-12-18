@@ -198,7 +198,7 @@ func tailShape(inside, name string) (string, bool) {
 // literalOnes is the shape of p with each oneDigit capture spelled as its
 // value: a relative path reads those numbers literally.
 func literalOnes(p part) string {
-	if !strings.Contains(p.shape, mark+string(rune(oneDigit))) {
+	if !strings.Contains(p.shape, oneDigitMark) {
 		return p.shape
 	}
 	var b strings.Builder

@@ -509,8 +509,10 @@ func compatibleCaptures(a, b *model) bool {
 	return true
 }
 
-// Pin single digits in bare decimals, dotted versions and trailing folder
-// counters until a sibling shows a wider number at the same position.
+// numericDirectory reports whether the one-digit numbers of a folder name
+// are pinned until siblings vary them (digitEvidence.varied) or show a
+// wider number at their place: a bare decimal, a dotted version or a
+// trailing counter.
 func numericDirectory(name string) bool {
 	i := strings.LastIndexAny(name, "_-") + 1
 	if trailingDirectoryCounter(name, i, len(name), true) && digits(name[i:]) {

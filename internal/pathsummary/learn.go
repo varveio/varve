@@ -232,7 +232,7 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 func (r *Rules) frame(onDisk bool) Summary {
 	return Summary{
 		Scope:       "subtree",
-		Version:     "sample-frozen-9",
+		Version:     frozenAlgorithm,
 		Top:         []Row{},
 		OnDisk:      onDisk,
 		Inference:   Inference{Method: "sample_frozen_recount", SampleSize: ptr(r.sampled)},

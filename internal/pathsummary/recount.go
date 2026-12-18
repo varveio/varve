@@ -7,7 +7,8 @@ import "strings"
 
 type directoryRow struct {
 	leafShape string
-	tokens    bool
+	// ids reports a row learned in the id reading (hasIDCapture).
+	ids bool
 	// prefix and suffix are the literal text before the first capture of
 	// leafShape and after its last, which a name must have to match.
 	prefix, suffix string
@@ -69,7 +70,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		for _, p := range matched {
 			n += len(p.values)
 		}
-		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape, tokens: hasTokens(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
+		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
 	}
 }
 
@@ -99,7 +100,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	for i := range d.rows {
 		r := &d.rows[i]
 		rule := models[r.index].row.Rule
-		if !r.tokens && (!ones || r.leafShape == d.route) {
+		if !r.ids && (!ones || r.leafShape == d.route) {
 			if !over && rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
 				return r, leaf, false
 			}
@@ -112,7 +113,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 			continue
 		}
 		t := leaf
-		if r.tokens {
+		if r.ids {
 			if !read {
 				tokens = d.reader.read(base, leaf)
 				read = true

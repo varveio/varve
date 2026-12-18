@@ -190,9 +190,16 @@ func readable(s string) bool {
 	return !strings.HasPrefix(s, ".") && !isDesc(s)
 }
 
-// hasTokens reports whether a rule's shape is in the id reading.
-func hasTokens(shape string) bool {
-	return strings.Contains(shape, mark+string(rune(idKind)))
+// The marks of an id capture and of a oneDigit capture in a shape.
+const (
+	idMark       = mark + string(rune(idKind))
+	oneDigitMark = mark + string(rune(oneDigit))
+)
+
+// hasIDCapture reports whether a rule's shape is in the id reading: it has
+// an id capture.
+func hasIDCapture(shape string) bool {
+	return strings.Contains(shape, idMark)
 }
 
 // wordForm reports whether v is letters then digits, or letters alone: a
@@ -333,7 +340,7 @@ func projectTokens(t part, shape string) (part, bool) {
 // has a oneDigit capture the rule may spell, and p otherwise. Where it
 // reports true, the result's route is shape.
 func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
-	if hasTokens(shape) {
+	if hasIDCapture(shape) {
 		return projectTokens(r.read(s, p), shape)
 	}
 	if !hasOnes(p.shape) {
@@ -345,7 +352,7 @@ func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
 // hasOnes reports whether a scan's shape holds a oneDigit capture, which a
 // rule may spell (projectTokens).
 func hasOnes(shape string) bool {
-	return strings.Contains(shape, mark+string(rune(oneDigit)))
+	return strings.Contains(shape, oneDigitMark)
 }
 
 // tokenDistinct is the number of distinct values an id place must take in
