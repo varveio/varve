@@ -183,3 +183,18 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 		}
 	}
 }
+
+// Whether a place holds ids is decided by its distinct values, not by
+// how many names repeat them: two ids that each recur ten times beside
+// five words that occur once are no family of ids.
+func TestIDsCountDistinctValues(t *testing.T) {
+	var names []string
+	for _, w := range []string{"apple", "berry", "grape", "peach", "mango"} {
+		names = append(names, w+"_2020.dat")
+	}
+	for y := 2020; y < 2030; y++ {
+		names = append(names, fmt.Sprintf("a1b2c_%d.dat", y), fmt.Sprintf("d3e4f_%d.dat", y))
+	}
+	s := checkedSummary(t, keysOf(names...))
+	checkRows(t, s, "10 a1b2c_{2020..2029}.dat", "10 d3e4f_{2020..2029}.dat")
+}

@@ -194,53 +194,54 @@ func wordForm(v string) bool {
 	return i > 0 && digits(v[i:]) || i == len(v)
 }
 
-// idValues reports whether values, the values of one place of a group,
-// are ids: of one width in characters, at least half of them with a
-// digit, at least two and a quarter of them with a letter, and at least
-// two and a quarter of them neither digits alone nor a word and a counter.
-// One stray name among numbers or words is no id.
-func idValues(values []string) bool {
-	var c idCount
-	for _, v := range values {
-		c.add(v)
-	}
-	return c.ids()
-}
-
-// idCount counts the values of one place for idValues.
+// idCount counts the distinct values of one place of the id reading.
 type idCount struct {
-	n, width, withDigit, withLetter, other int
-	widths                                 bool
+	seen map[string]bool
+	// n is the distinct values, width the width of the first in
+	// characters; withDigit and mixed are those that have a digit, and
+	// that are neither digits alone nor a word and a counter.
+	n, width, withDigit, mixed int
+	// mixedWidths reports values of more than one width, wide a value
+	// of more than one character.
+	mixedWidths, wide bool
 }
 
+// add counts v where it is a value not yet counted.
 func (c *idCount) add(v string) {
+	if c.seen[v] {
+		return
+	}
+	if c.seen == nil {
+		c.seen = map[string]bool{}
+	}
+	c.seen[v] = true
 	w := utf8.RuneCountInString(v)
 	if c.n == 0 {
 		c.width = w
 	}
-	c.widths = c.widths || w != c.width
 	c.n++
+	c.mixedWidths = c.mixedWidths || w != c.width
+	c.wide = c.wide || w > 1
 	if strings.ContainsAny(v, "0123456789") {
 		c.withDigit++
 	}
-	if strings.ContainsFunc(v, func(r rune) bool { return !unicode.IsDigit(r) }) {
-		c.withLetter++
-	}
 	if !digits(v) && !wordForm(v) {
-		c.other++
+		c.mixed++
 	}
 }
 
-// shaped reports whether the values may be ids: of one width, at least
-// half of them with a digit. A family's places are read so; a group's
-// must be ids (ids).
+// shaped reports whether the values may be ids: tokenDistinct of them or
+// more, of one width, at least half of them with a digit. A family's
+// places are read so; a group's must be ids.
 func (c *idCount) shaped() bool {
-	return c.n > 0 && !c.widths && 2*c.withDigit >= c.n
+	return c.n >= tokenDistinct && !c.mixedWidths && 2*c.withDigit >= c.n
 }
 
+// ids reports whether the values are ids: shaped, and at least two and a
+// quarter of them neither digits alone nor a word and a counter, so that
+// one stray name among numbers or words is no id.
 func (c *idCount) ids() bool {
-	quarter := func(k int) bool { return k >= 2 && 4*k >= c.n }
-	return c.n > 0 && !c.widths && 2*c.withDigit >= c.n && quarter(c.withLetter) && quarter(c.other)
+	return c.shaped() && c.mixed >= 2 && 4*c.mixed >= c.n
 }
 
 // projectTokens reads t, the id reading of a name or its scan, against
@@ -331,29 +332,6 @@ type leafEntry struct {
 	scan   part
 }
 
-// idPlace is what a family of the id reading shows at one of its id
-// places: its distinct values, up to tokenDistinct, and their count.
-type idPlace struct {
-	distinct map[string]bool
-	count    idCount
-}
-
-func (p *idPlace) add(v string) {
-	if p.distinct == nil {
-		p.distinct = map[string]bool{}
-	}
-	if len(p.distinct) < tokenDistinct {
-		p.distinct[v] = true
-	}
-	p.count.add(v)
-}
-
-// varies reports whether the family's groups read the place as a field:
-// it takes tokenDistinct values or more, which may be ids (shaped).
-func (p *idPlace) varies() bool {
-	return len(p.distinct) >= tokenDistinct && p.count.shaped()
-}
-
 // idGroup is the names of one family that share a shape once the places
 // that do not vary are spelled: their indexes among the leaves, the values
 // of their captures, the indexes of the id places among those, and the
@@ -375,15 +353,15 @@ type scanKey struct {
 
 // idFamilies takes leaves into groups of the id reading, setting their
 // keys. A family is the names of one route in the reading. An id place in
-// it is a field where it takes tokenDistinct values or more, of one width
-// and mostly with a digit across the family; at another the name keeps
-// its token literally, and names that differ there are in different
-// groups. A group is taken only where every id place holds ids among the
-// group's own names (idValues), it holds every name of each key of the
-// scan that it touches, so that the scan keeps no rule for any of them,
-// it joins two such keys or more, and no key that would make a row by
-// itself holds half of it. pathFields is the captures of the folders
-// above; a group with more captures than a rule holds is not taken.
+// it is a field where its distinct values across the family may be ids
+// (idCount.shaped); at another place the name keeps its token literally,
+// and names that differ there are in different groups. A group is taken
+// only where every id place holds ids among the group's own names
+// (idCount.ids), it holds every name of each key of the scan that it
+// touches, so that the scan keeps no rule for any of them, it joins two
+// such keys or more, and no key that would make a row by itself holds
+// half of it. pathFields is the captures of the folders above; a
+// group with more captures than a rule holds is not taken.
 func idFamilies(leaves []leafEntry, pathFields int) {
 	readings, places := idReadings(leaves)
 	groups, order := idGroups(leaves, readings, places)
@@ -412,14 +390,14 @@ func idFamilies(leaves []leafEntry, pathFields int) {
 	}
 }
 
-// idReadings reads each leaf in the id reading, and counts the values of
-// the id places of each family. A leaf that the reading does not change,
+// idReadings reads each leaf in the id reading, and counts the distinct
+// values of the id places of each family. A leaf that the reading does not change,
 // or reads into more than twice the captures a rule holds, has no reading
 // (a zero part) and no family.
-func idReadings(leaves []leafEntry) ([]part, [][]idPlace) {
+func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 	readings := make([]part, len(leaves))
-	places := make([][]idPlace, len(leaves))
-	families := map[string][]idPlace{}
+	places := make([][]idCount, len(leaves))
+	families := map[string][]idCount{}
 	for j, l := range leaves {
 		t := idReading(l.name, l.scan)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
@@ -428,7 +406,7 @@ func idReadings(leaves []leafEntry) ([]part, [][]idPlace) {
 		route := routeShape(t.shape)
 		f := families[route]
 		if f == nil {
-			f = make([]idPlace, len(t.values))
+			f = make([]idCount, len(t.values))
 			families[route] = f
 		}
 		readings[j], places[j] = t, f
@@ -445,7 +423,7 @@ func idReadings(leaves []leafEntry) ([]part, [][]idPlace) {
 // id place that does not vary in their family spelled, leaving out those
 // with no id place that varies. It returns the groups by shape and the
 // shapes in the order of their first leaf.
-func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[string]*idGroup, []string) {
+func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[string]*idGroup, []string) {
 	groups := map[string]*idGroup{}
 	var order []string
 	for j, t := range readings {
@@ -461,11 +439,11 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[stri
 			kind := tail[at+1]
 			shape.WriteString(tail[:at])
 			tail = tail[at+2:]
-			if kind == idKind && !places[j][i].varies() {
-				shape.WriteString(v)
-				continue
-			}
 			if kind == idKind {
+				if !places[j][i].shaped() {
+					shape.WriteString(v)
+					continue
+				}
 				ids = append(ids, len(values))
 			}
 			shape.WriteByte(0)
@@ -496,13 +474,11 @@ func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
 		return false
 	}
 	for _, i := range g.ids {
-		values := make([]string, len(g.values))
-		seen := map[string]bool{}
-		for m, vals := range g.values {
-			values[m] = vals[i]
-			seen[vals[i]] = true
+		var c idCount
+		for _, vals := range g.values {
+			c.add(vals[i])
 		}
-		if len(seen) < tokenDistinct || !idValues(values) {
+		if !c.ids() {
 			return false
 		}
 	}
