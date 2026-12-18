@@ -444,7 +444,32 @@ type scanKey struct {
 // the group's names. pathFields is the captures of the folders above; a
 // group with more captures than a rule holds is not taken.
 func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
+	if !mayHoldIDs(leaves) {
+		return
+	}
 	readings, places := idReadings(leaves)
+	unread := make([]bool, len(leaves))
+	// A family with no place that may hold ids makes no group.
+	qualifies := map[*idCount]bool{}
+	some := false
+	for j, f := range places {
+		if f == nil {
+			unread[j] = true
+			continue
+		}
+		q, ok := qualifies[&f[0]]
+		if !ok {
+			q = slices.ContainsFunc(f, func(c idCount) bool { return c.shaped() && !c.number() })
+			qualifies[&f[0]] = q
+		}
+		if !q {
+			places[j] = nil
+		}
+		some = some || q
+	}
+	if !some {
+		return
+	}
 	groups, order := idGroups(leaves, readings, places)
 	if len(order) == 0 {
 		return
@@ -458,7 +483,7 @@ func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
 		}
 		k.n++
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values)
-		if places[j] == nil {
+		if unread[j] {
 			k.unread++
 		}
 	}
@@ -472,6 +497,40 @@ func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
 			leaves[j].key = key
 		}
 	}
+}
+
+// mayHoldIDs reports whether discovery may take a group of leaves: they
+// are tokenDistinct names or more, two of them readable with a digit
+// before a letter, the least that an id place needs (idCount.ids) to
+// hold two values that are neither digits alone nor a word and a
+// counter. It reads the names alone, so that most folders are not read
+// in the id reading.
+func mayHoldIDs(leaves []leafEntry) bool {
+	if len(leaves) < tokenDistinct {
+		return false
+	}
+	n := 0
+	for _, l := range leaves {
+		if readable(l.name) && digitBeforeLetter(l.name) {
+			n++
+			if n == 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// digitBeforeLetter reports whether s holds an ASCII digit followed by an
+// ASCII letter or by a byte of a character that is not ASCII, which may
+// be a letter (tokenBytes).
+func digitBeforeLetter(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if digit(s[i]) && (letter(s[i+1]) || s[i+1] >= utf8.RuneSelf) {
+			return true
+		}
+	}
+	return false
 }
 
 // idReadings reads each leaf in the id reading, and counts the distinct
