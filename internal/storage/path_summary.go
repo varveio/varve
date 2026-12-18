@@ -113,6 +113,11 @@ func (read *patternsRead) start(ctx context.Context) (context.Context, error) {
 	return readCtx, nil
 }
 
+// outOfTime reports whether the reading began and its context has ended.
+func (read *patternsRead) outOfTime() bool {
+	return read.ctx != nil && read.ctx.Err() != nil
+}
+
 // close ends the reading, where it began.
 func (read *patternsRead) close() {
 	if read.end != nil {
@@ -154,16 +159,16 @@ func (s *Service) PathPatterns(ctx context.Context, id extid.StorageID, path str
 	defer read.close()
 
 	answer, err := s.pathPatterns(ctx, id, path, request, read)
-	if errors.Is(err, ErrInventoryMoved) {
-		// A reading that has run out of its time ends the summary: the
-		// second attempt could only answer past the limit.
-		if read.ctx != nil && read.ctx.Err() != nil {
-			return Patterns{}, read.ctx.Err()
-		}
+	if errors.Is(err, ErrInventoryMoved) && !read.outOfTime() {
 		answer, err = s.pathPatterns(ctx, id, path, request, read)
 	}
 	if errors.Is(err, ErrInventoryMoved) {
-		return answer, apierr.Wrap(apierr.CodeUnavailable, "the inventory in use moved to another version during the summary; try again", nil, err)
+		// A reading that has run out of its time ends the summary with
+		// its limit: another attempt could only answer past it.
+		if read.outOfTime() {
+			return Patterns{}, read.ctx.Err()
+		}
+		return Patterns{}, apierr.Wrap(apierr.CodeUnavailable, "the inventory in use moved to another version during the summary; try again", nil, err)
 	}
 	return answer, err
 }

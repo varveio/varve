@@ -416,3 +416,27 @@ func TestPathPatternsMovedPastItsTime(t *testing.T) {
 		t.Fatalf("reads %v, error %v", reads, err)
 	}
 }
+
+// A second move found once the reading has run out of its time ends the
+// summary with the time limit, not as a move.
+func TestPathPatternsMovedTwicePastItsTime(t *testing.T) {
+	test := newPatternsTest(t)
+	reads, moves := []string{}, 0
+	source := countedPatterns{files: new(int64(3)), reads: &reads, read: func(ctx context.Context) error {
+		if moves++; moves == 2 {
+			<-ctx.Done()
+		}
+		return storage.ErrInventoryMoved
+	}}
+	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	begin := func(ctx context.Context) (context.Context, func(), error) {
+		reads = append(reads, "begin")
+		limited, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		return limited, func() { cancel(); reads = append(reads, "end") }, nil
+	}
+	_, err := service.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{Begin: begin})
+	if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(reads, []string{"begin", "count", "read", "count", "read", "end"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
+	}
+}
