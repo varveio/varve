@@ -170,3 +170,21 @@ func TestFolderOverlapOfSymlinkBlocks(t *testing.T) {
 		t.Errorf("uncapped report:\n%s", hidden)
 	}
 }
+
+// With no folder row printed there is no count for the overlap note to
+// qualify, and the smaller folders give no total that counts a file twice.
+func TestFolderOverlapWithoutFolderRows(t *testing.T) {
+	s := Summary{Total: Measure{Count: 300, Size: 300}, Direct: Measure{Count: 101, Size: 101}}
+	s.Inference.Reasons = []string{folderOverlap}
+	for i := range 200 {
+		s.Folders = append(s.Folders, NamedMeasure{Name: fmt.Sprintf("d%03d", i), Measure: Measure{Count: 1, Size: 1}})
+	}
+	var out strings.Builder
+	if err := WriteTable(&out, s, "home:", "now", TableOptions{View: ViewFolders}); err != nil {
+		t.Fatal(err)
+	}
+	report := out.String()
+	if strings.Contains(report, "overlap") || !strings.Contains(report, "  + 200 smaller folders\n") {
+		t.Errorf("report:\n%s", report)
+	}
+}
