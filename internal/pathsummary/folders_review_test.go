@@ -1207,7 +1207,9 @@ func TestDisplacingAdmissionIsBounded(t *testing.T) {
 // outside in S4.
 func TestDisplacingKeepsRowsWithoutSharedNames(t *testing.T) {
 	var keys []Example
-	add := func(format string, args ...any) { keys = append(keys, Example{Key: fmt.Sprintf(format, args...), Size: 100}) }
+	add := func(format string, args ...any) {
+		keys = append(keys, Example{Key: fmt.Sprintf(format, args...), Size: 100})
+	}
 	for s := range 4 {
 		for i := range 30 {
 			for r := 1; r <= 3; r++ {
