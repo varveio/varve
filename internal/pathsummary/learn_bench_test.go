@@ -11,10 +11,12 @@ import (
 	"testing"
 )
 
-// mixedListing is a listing of about 21,500 files in key order that holds
-// each kind of name discovery reads: opaque ids, short hex ids, tiles,
-// counters beside words, one-digit numbers in names and folders, dates
-// and UUIDs, and a family of repeated folders.
+// mixedListing is a listing of about 26,000 files in key order that holds
+// each kind of name discovery reads: opaque ids and short hex ids in file
+// names, counters beside words, a one-digit number in file names
+// (res1km) and in folder names, three one-digit folders of unrelated
+// names, dates, UUIDs, hex shards, a category of folders and a family of
+// repeated folders.
 func mixedListing() []Example {
 	r := rand.New(rand.NewPCG(1, 2))
 	token := func(alphabet string, n int) string {
@@ -66,6 +68,24 @@ func mixedListing() []Example {
 			add("scripts/%s_%03d.sh", w, i)
 		}
 	}
+	for res := 1; res <= 4; res++ {
+		for n := 1; n <= 50; n++ {
+			add("bands/res%dkm_%03d.tif", res, n)
+		}
+	}
+	for level := range 6 {
+		for n := range 100 {
+			add("levels/%d/tile_%03d.png", level, n)
+		}
+	}
+	// Three one-digit folders of names that share no relative shape: the
+	// most shapes their evidence compares.
+	for i := range 1365 {
+		w := string([]byte{byte('a' + i/676), byte('a' + i/26%26), byte('a' + i%26)})
+		for d, c := range "abc" {
+			add("forms/%d/%c%s.dat", d+1, c, w)
+		}
+	}
 	for _, sample := range []string{"amber", "basil", "cedar", "delta", "ember", "fjord", "grove", "heath"} {
 		for _, report := range []string{"align", "bases", "cover", "depth", "flags", "gains", "inset", "reads", "trims", "yield"} {
 			for n := range 25 {
@@ -105,9 +125,18 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 		}
 		return rules, sum
 	}
-	rules, sum := run()
-	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) || sum.Abstain || len(sum.Top) < 10 {
-		b.Fatalf("the listing makes no repeated-folder row, or too few rows: %d files, %v", len(listing), rowTitles(sum))
+	_, sum := run()
+	titles := rowTitles(sum)
+	for _, want := range []string{
+		"6000 objects/{name · >256 values}.bin",
+		"2116 cells/{name · >256 values}_fp.fgb",
+		"200 bands/res{1,2,3,4}km_{001..050}.tif",
+		"600 levels/{0..5}/tile_{000..099}.png",
+		"2000 samples/{name · 8 values}/qc/{250 paths}",
+	} {
+		if !slices.Contains(titles, want) {
+			b.Fatalf("the listing of %d files makes no row %q: %v", len(listing), want, titles)
+		}
 	}
 	b.ReportAllocs()
 	for b.Loop() {

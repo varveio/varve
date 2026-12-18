@@ -77,10 +77,13 @@ type digitEvidence struct {
 	values    map[position]map[string]bool
 	forms     map[position]map[string]map[string]bool
 	formsLeft int
+	// formed holds the places where numberDistinct folders hold one
+	// relative shape.
+	formed map[position]bool
 }
 
 func newDigitEvidence() *digitEvidence {
-	return &digitEvidence{values: map[position]map[string]bool{}, forms: map[position]map[string]map[string]bool{}, formsLeft: formLimit}
+	return &digitEvidence{values: map[position]map[string]bool{}, forms: map[position]map[string]map[string]bool{}, formsLeft: formLimit, formed: map[position]bool{}}
 }
 
 // see records a one-digit value at pos.
@@ -110,6 +113,7 @@ func (e *digitEvidence) seeForm(pos position, v, tail string) {
 	}
 	if len(f[tail]) < numberDistinct {
 		f[tail][v] = true
+		e.formed[pos] = e.formed[pos] || len(f[tail]) == numberDistinct
 	}
 }
 
@@ -121,15 +125,7 @@ func (e *digitEvidence) varied(pos position) bool {
 	if len(e.values[pos]) < numberDistinct {
 		return false
 	}
-	if pos.kind != 'd' {
-		return true
-	}
-	for _, held := range e.forms[pos] {
-		if len(held) >= numberDistinct {
-			return true
-		}
-	}
-	return false
+	return pos.kind != 'd' || e.formed[pos]
 }
 
 // componentShapes reads the relative shapes below the one-digit folders

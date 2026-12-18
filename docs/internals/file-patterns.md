@@ -290,7 +290,7 @@ ranges and as a read of the inventory does.
 ## Measuring a change
 
 `BenchmarkLearnAndRecount` measures the cost of learning rules from a
-sample of 4,096 names of a mixed listing of about 21,500 files, a family
+sample of 4,096 names of a mixed listing of about 26,000 files, a family
 of repeated folders among them, and counting the listing against them,
 in time and allocations per run.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
