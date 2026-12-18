@@ -12,7 +12,7 @@ import type { PathFigures } from "./model";
  */
 
 /** NoteCounts are the counters the notes read: of the summary, the table's All row. */
-type NoteCounts = Pick<PathFigures, "unobserved_count" | "uncounted_count" | "counted_above_count">;
+type NoteCounts = Pick<PathFigures, "unobserved_count" | "without_stored_totals_count" | "totals_in_ancestor_count">;
 
 /**
  * listedNothing says, as find says it, whether every storage of `rows` is a Bucket on the partition
@@ -29,28 +29,28 @@ function paths(count: number) {
 }
 
 /** FIGURES_SOURCE ends the notes of paths with no figures of their own, as find ends them: where figures come from. */
-const FIGURES_SOURCE = "; an inventory count stores figures (varve inventory count --help)";
+const FIGURES_SOURCE = "; an inventory analysis stores them (varve inventory analyze --help)";
 
 /**
  * figureNotes are the sentences of the paths that add no figure of their own, in find's order,
  * each naming the column `label` where find names FILES and SIZE: never refreshed, or registered
- * after an inventory that lists nothing there (`listedNothing`); with no figures yet; and with no
+ * after an inventory that lists nothing there (`listedNothing`); with no stored totals yet; and with no
  * figures of their own, whose files are counted under the path above them.
  */
 export function figureNotes(counts: NoteCounts, label: string, listedNothing: boolean) {
   const notes: Array<{ kind: "unobserved" | "uncounted" | "above"; text: string }> = [];
-  const { unobserved_count: unobserved, uncounted_count: uncounted, counted_above_count: above } = counts;
+  const { unobserved_count: unobserved, without_stored_totals_count: uncounted, totals_in_ancestor_count: above } = counts;
   const one = (count: number, single: string, plural: string) => count === 1 ? single : plural;
   if (unobserved > 0) {
     notes.push({ kind: "unobserved", text: listedNothing
       ? `${paths(unobserved)} ${one(unobserved, "was", "were")} registered after the inventory in use, which lists nothing there, and ${one(unobserved, "is", "are")} not in ${label}.`
       : `${paths(unobserved)} ${one(unobserved, "was", "were")} never refreshed and ${one(unobserved, "is", "are")} not in ${label}.` });
   }
-  if (uncounted > 0) notes.push({ kind: "uncounted", text: `${paths(uncounted)} ${one(uncounted, "has", "have")} no figures yet and ${one(uncounted, "is", "are")} not in ${label}${FIGURES_SOURCE}.` });
+  if (uncounted > 0) notes.push({ kind: "uncounted", text: `${paths(uncounted)} ${one(uncounted, "has", "have")} no stored totals yet and ${one(uncounted, "is", "are")} not in ${label}${FIGURES_SOURCE}.` });
   if (above > 0) {
     notes.push({ kind: "above", text: above === 1
-      ? `1 path has no figures of its own yet; its files are in ${label} under the registered path above it${FIGURES_SOURCE}.`
-      : `${paths(above)} have no figures of their own yet; their files are in ${label} under the registered paths above them${FIGURES_SOURCE}.` });
+      ? `1 path has no stored totals of its own yet; its files are in ${label} under the registered path above it${FIGURES_SOURCE}.`
+      : `${paths(above)} have no stored totals of their own yet; their files are in ${label} under the registered paths above them${FIGURES_SOURCE}.` });
   }
   return notes;
 }

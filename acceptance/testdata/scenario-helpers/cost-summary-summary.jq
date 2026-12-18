@@ -6,7 +6,7 @@
 # Bucket has in use ($list, what `inventory list` printed) and the time
 # that inventory's listing ended: each has to be the record's value, and
 # of the right form. `made` says whether the answer names the way its rows
-# were made, a name that is the build's, and how many layouts were found
+# were made, a name that is the build's, and how many patterns were found
 # in the names the rows were learned from, which the scenario's keys
 # decide. `uncovered_branches` is each folder the rows say little of: its
 # name, what it holds, the bytes of it that the rows hold, and the bytes
@@ -52,15 +52,15 @@ need(["storage_id", "path", "inventory_id", "observed_at", "coverage", "subtree"
    path, coverage, sampled_file_count, caps, abstained,
    subtree: (.subtree | measure), covered: (.covered | measure), outside: (.outside | measure),
    outside_unnamed_count,
-   rows: [.rows[] | need(["template", "group", "matched", "fields", "examples"])
-          | {template, group: (.group | group), matched: (.matched | measure), examples,
+   rows: [.rows[] | need(["pattern", "group", "matched", "fields", "examples"])
+          | {pattern, group: (.group | group), matched: (.matched | measure), examples,
              fields: [.fields[] | field]}],
    outside_examples: [.outside_examples[] | file],
    descriptors: (.descriptors | measure),
    descriptor_files: [.descriptor_files[] | need(["name", "nearest", "matched"])
                       | [.name, .nearest, (.matched | measure)]],
-   immediate_folders: [.immediate_folders[] | need(["name", "subtree", "layout_confirmed"])
-                       | [.name, (.subtree | measure), .layout_confirmed]],
+   immediate_folders: [.immediate_folders[] | need(["name", "subtree", "pattern_confirmed"])
+                       | [.name, (.subtree | measure), .pattern_confirmed]],
    uncovered_branches: [.uncovered_branches[]
                         | need(["name", "subtree", "covered", "unexplained_bytes"])
                         | [.name, (.subtree | measure), (.covered | measure), .unexplained_bytes]],

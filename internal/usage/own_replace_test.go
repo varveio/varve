@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestReplaceOwnTellsTheNewestTime replaces the part of own figures that
+// TestReplaceOwnTellsTheNewestTime replaces the part of own totals that
 // holds every object modified last: the sum's newest time is told where
 // what replaces it is as new or has an object with no time, and not where
 // it is older.

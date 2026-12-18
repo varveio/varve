@@ -61,7 +61,7 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 		return nil, err
 	}
 	body.Path = path
-	body.OmittedAutomaticCount = page.OmittedAutomatic()
+	body.HiddenAutomaticCount = page.OmittedAutomatic()
 
 	if body.Listing.Source == apiv1.SourceLive {
 		return liveEntriesResponse{body, ops.liveInventorySuggestion(ctx, id, true)}, nil

@@ -206,10 +206,10 @@ export function measureText(value: PathFigures | undefined, measure: Measure, ba
 
 /**
  * withoutFigures counts a value's paths that add no figure of their own: never refreshed, or with
- * no stored figures yet, whose files are left out or counted under the path above them.
+ * no stored totals yet, whose files are left out or counted under the path above them.
  */
-export function withoutFigures(value: Pick<PathFigures, "unobserved_count" | "uncounted_count" | "counted_above_count">) {
-  return value.unobserved_count + value.uncounted_count + value.counted_above_count;
+export function withoutFigures(value: Pick<PathFigures, "unobserved_count" | "without_stored_totals_count" | "totals_in_ancestor_count">) {
+  return value.unobserved_count + value.without_stored_totals_count + value.totals_in_ancestor_count;
 }
 
 /** measureTitle is a cell's hover: its paths, and for an attribute how many carry a number. */
@@ -222,7 +222,7 @@ export function measureTitle(value: PathFigures | undefined, measure: Measure) {
   }
   return [
     paths,
-    withoutFigures(value) > 0 ? `${withoutFigures(value).toLocaleString()} not counted yet` : undefined,
+    withoutFigures(value) > 0 ? `${withoutFigures(value).toLocaleString()} without stored totals of their own` : undefined,
     value.truncated_count > 0 ? `${value.truncated_count.toLocaleString()} partly counted` : undefined,
   ].filter(Boolean).join(" · ");
 }

@@ -377,10 +377,10 @@ func TestGroupSumsTheKnownValues(t *testing.T) {
 }
 
 // A path of a Bucket with no figures of its own counts in exactly one of
-// unobserved_count, uncounted_count and counted_above_count, and in
-// counted_above_count only where the path above that holds its files adds
+// unobserved_count, without_stored_totals_count and totals_in_ancestor_count, and in
+// totals_in_ancestor_count only where the path above that holds its files adds
 // them in the answer: where one more file of that path changes the
-// answer's files. Generated paths have own figures, own figures measured
+// answer's files. Generated paths have own totals, own totals measured
 // after the inventory, none listed since a registration after it, or none
 // of their own, under a holder in any of those states.
 func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
@@ -485,14 +485,14 @@ func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
 			var unknown int64
 			for _, value := range group.Values {
 				got.UnobservedCount += value.UnobservedCount
-				got.UncountedCount += value.UncountedCount
-				got.CountedAboveCount += value.CountedAboveCount
+				got.WithoutStoredTotalsCount += value.WithoutStoredTotalsCount
+				got.TotalsInAncestorCount += value.TotalsInAncestorCount
 				got.TruncatedCount += value.TruncatedCount
 				unknown += value.SizeUnknownCount
 			}
-			if got.CountedAboveCount != wantAbove || got.UncountedCount != wantUncounted || got.UnobservedCount != wantUnobserved || got.TruncatedCount != wantMeasured || unknown != wantAbove+wantUncounted+wantUnobserved+wantMeasured {
+			if got.TotalsInAncestorCount != wantAbove || got.WithoutStoredTotalsCount != wantUncounted || got.UnobservedCount != wantUnobserved || got.TruncatedCount != wantMeasured || unknown != wantAbove+wantUncounted+wantUnobserved+wantMeasured {
 				t.Fatalf("seed %d, %s: %d counted above, %d uncounted, %d unobserved, %d truncated, %d of unknown size; want %d, %d, %d, %d and their sum\nmembers %v", seed, name,
-					got.CountedAboveCount, got.UncountedCount, got.UnobservedCount, got.TruncatedCount, unknown, wantAbove, wantUncounted, wantUnobserved, wantMeasured, states)
+					got.TotalsInAncestorCount, got.WithoutStoredTotalsCount, got.UnobservedCount, got.TruncatedCount, unknown, wantAbove, wantUncounted, wantUnobserved, wantMeasured, states)
 			}
 		}
 	}
@@ -516,7 +516,7 @@ func (reader groupReader) ReadGroupOwn(ctx context.Context, _ extid.StorageID, _
 // Filesystem for a grouped query: a read that the admitted context ends,
 // at a server's limit of a read, answers that context's cause; a listing
 // too large for the memory a read keeps is INVENTORY_NOT_USABLE with the
-// reason index_limit; any other failure to read it, with unreadable.
+// reason index_too_large; any other failure to read it, with unreadable.
 func TestReadGroupInventoriesRefusals(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	inventory := extid.Payload{}

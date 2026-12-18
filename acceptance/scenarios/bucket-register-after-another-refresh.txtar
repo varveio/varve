@@ -1,4 +1,4 @@
-# A path registered in a counted Bucket after a refresh of another folder
+# A path registered in an analyzed Bucket after a refresh of another folder
 # gets its figures in the write that registers it, exact, as without the
 # refresh: `find --group-by` gives its files to its own value straight
 # after, and no path is left without figures.
@@ -20,7 +20,7 @@ waitfor tcp 127.0.0.1:$S3
 varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint-url http://127.0.0.1:$S3 --s3-path-style --anonymous --live-listing
 varve register lake:reg/ --tag owner=dana
 varve inventory create lake
-varve inventory count lake --no-register-parents --no-register-min-objects
+varve inventory analyze lake --no-register-parents --no-register-min-objects
 varve register lake:reg/mid/ --tag owner=dee
 varve refresh lake:reg/
 
@@ -36,4 +36,4 @@ varve find lake: --group-by owner
 ! stderr 'no figures'
 
 -- totals.jq --
-[.groups.owner.values[] | [.value, .file_count, .size_bytes, .uncounted_count + .counted_above_count + .unobserved_count]] | sort_by(.[0] // "")
+[.groups.owner.values[] | [.value, .file_count, .size_bytes, .without_stored_totals_count + .totals_in_ancestor_count + .unobserved_count]] | sort_by(.[0] // "")

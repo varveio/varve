@@ -21,35 +21,35 @@ import (
 
 // Keep the route and its allowed query together.
 func init() {
-	queryParameters["GET /api/v1/storage/{storage}/layouts"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous", "read_large"}
+	queryParameters["GET /api/v1/storage/{storage}/path-patterns"] = []string{"path", "exact", "source", "max_duration_seconds", "anonymous", "read_large"}
 }
 
-// layoutsLimit bounds the read of one summary, as UsageTimeout bounds a
-// usage report's; past it the operation answers LAYOUTS_TIME_LIMIT. A test
+// patternsLimit bounds the read of one summary, as UsageTimeout bounds a
+// usage report's; past it the operation answers PATH_PATTERNS_TIME_LIMIT. A test
 // lowers it.
-var layoutsLimit = 30 * time.Second
+var patternsLimit = 30 * time.Second
 
-// errLayoutsLimit is the cause of the summary's own deadline, which tells it
+// errPatternsLimit is the cause of the summary's own deadline, which tells it
 // from any other that ends the read.
-var errLayoutsLimit = errors.New("summary time limit")
+var errPatternsLimit = errors.New("summary time limit")
 
-func (ops *operations) featuresWithLayouts() []string {
+func (ops *operations) featuresWithPathPatterns() []string {
 	features := recordFeatures()
-	if ops.backend.Service.SupportsPathLayouts() {
-		features = append(features, "layouts")
+	if ops.backend.Service.SupportsPathPatterns() {
+		features = append(features, "path-patterns")
 	}
 	return features
 }
 
-// GetLayouts describes repeating layouts under a Bucket prefix in its
+// GetPathPatterns describes repeating patterns under a Bucket prefix in its
 // current inventory. The time limit covers the reading of the inventory's
-// listing, from when it may begin (storage.LayoutsRequest.Begin): on a
+// listing, from when it may begin (storage.PatternsRequest.Begin): on a
 // read-only server, once the request has its turn among the reads of
 // inventories, which a wait that fails answers UNAVAILABLE. A caller that
 // gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
-// LAYOUTS_TIME_LIMIT, unless the read failed of itself.
-func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject) (apiv1.GetLayoutsResponseObject, error) {
+// PATH_PATTERNS_TIME_LIMIT, unless the read failed of itself.
+func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject) (apiv1.GetPathPatternsResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
 	}
@@ -64,7 +64,7 @@ func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsR
 		return nil, invalidParameter("read_large", "read_large reads the inventory in use, not storage live")
 	}
 	if live {
-		return ops.getLiveLayouts(ctx, request, budget)
+		return ops.getLivePathPatterns(ctx, request, budget)
 	}
 
 	// The limit runs from the first time the listing may be read: a read
@@ -81,35 +81,35 @@ func (ops *operations) GetLayouts(ctx context.Context, request apiv1.GetLayoutsR
 			}
 		}
 		if deadline.IsZero() {
-			deadline = time.Now().Add(layoutsLimit)
+			deadline = time.Now().Add(patternsLimit)
 		}
-		limited, cancel := context.WithDeadlineCause(ctx, deadline, errLayoutsLimit)
+		limited, cancel := context.WithDeadlineCause(ctx, deadline, errPatternsLimit)
 		readCtx = limited
 		return limited, func() {
 			cancel()
 			leave()
 		}, nil
 	}
-	report, path, entriesRead, err := ops.getLayouts(ctx, request, begin)
+	report, path, entriesRead, err := ops.getPathPatterns(ctx, request, begin)
 
 	ended := err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 	switch {
 	case ctx.Err() != nil:
 		return nil, domainError(ctx.Err(), request.Storage)
-	case ended && readCtx != nil && errors.Is(context.Cause(readCtx), errLayoutsLimit):
+	case ended && readCtx != nil && errors.Is(context.Cause(readCtx), errPatternsLimit):
 		entries := entriesRead
 		var stopped *pathsummary.Stopped
 		if errors.As(err, &stopped) {
 			entries = stopped.Entries
 		}
-		return nil, layoutsTimedOut(path, entries, err)
+		return nil, patternsTimedOut(path, entries, err)
 	case err != nil:
-		return nil, domainError(layoutsRowLimitAt(err, path), request.Storage)
+		return nil, domainError(patternsReadLimitAt(err, path), request.Storage)
 	}
-	return apiv1.GetLayouts200JSONResponse(report), nil
+	return apiv1.GetPathPatterns200JSONResponse(report), nil
 }
 
-func (ops *operations) getLiveLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject, budget time.Duration) (apiv1.GetLayoutsResponseObject, error) {
+func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject, budget time.Duration) (apiv1.GetPathPatternsResponseObject, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
 		return nil, err
@@ -121,18 +121,18 @@ func (ops *operations) getLiveLayouts(ctx context.Context, request apiv1.GetLayo
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, facts, err := ops.backend.Service.LivePathLayouts(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
+	summary, facts, err := ops.backend.Service.LivePathPatterns(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
-		return nil, domainErrorWithContext(ctx, layoutsRowLimitAt(err, path), request.Storage)
+		return nil, domainErrorWithContext(ctx, patternsReadLimitAt(err, path), request.Storage)
 	}
 
-	report := liveLayoutReport(summary, facts, path)
+	report := livePatternReport(summary, facts, path)
 	report.StorageID = id.String()
-	return liveLayoutsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
+	return livePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
 }
 
-func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.PathLayouts {
-	report := layoutReport(summary)
+func livePatternReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.PathPatterns {
+	report := patternReport(summary)
 	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
 	report.Coverage = apiv1.CoverageFull
@@ -146,24 +146,24 @@ func liveLayoutReport(summary pathsummary.Summary, facts storage.LiveRead, path 
 	return report
 }
 
-type liveLayoutsResponse struct {
-	apiv1.PathLayouts
+type livePatternsResponse struct {
+	apiv1.PathPatterns
 	suggestedInventory string
 }
 
-// VisitGetLayoutsResponse writes the live summary and its optional inventory step.
-func (response liveLayoutsResponse) VisitGetLayoutsResponse(w http.ResponseWriter) error {
+// VisitGetPathPatternsResponse writes the live summary and its optional inventory step.
+func (response livePatternsResponse) VisitGetPathPatternsResponse(w http.ResponseWriter) error {
 	setLiveInventorySuggestion(w, response.suggestedInventory)
-	return apiv1.GetLayouts200JSONResponse(response.PathLayouts).VisitGetLayoutsResponse(w)
+	return apiv1.GetPathPatterns200JSONResponse(response.PathPatterns).VisitGetPathPatternsResponse(w)
 }
 
-// getLayouts resolves the storage and reads its summary under ctx,
+// getPathPatterns resolves the storage and reads its summary under ctx,
 // whose listing it reads from begin on. It returns the path it read, the
 // path as given until a read decides it.
-func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsRequestObject, begin func(context.Context) (context.Context, func(), error)) (apiv1.PathLayouts, string, int64, error) {
+func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject, begin func(context.Context) (context.Context, func(), error)) (apiv1.PathPatterns, string, int64, error) {
 	id, err := ops.resolveStorage(ctx, request.Storage)
 	if err != nil {
-		return apiv1.PathLayouts{}, "", 0, err
+		return apiv1.PathPatterns{}, "", 0, err
 	}
 	path := ""
 	if request.Params.Path != nil {
@@ -172,11 +172,11 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 	// A path without its final slash is decided first, taking its own turn
 	// where it reads the inventory to decide (admitOf); the summary then
 	// takes its turn only where it reads the listing (Begin).
-	var layouts storage.Layouts
+	var layouts storage.Patterns
 	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
-		layouts, err = ops.backend.Service.PathLayouts(ctx, id, path, storage.LayoutsRequest{
+		layouts, err = ops.backend.Service.PathPatterns(ctx, id, path, storage.PatternsRequest{
 			ReadLarge: request.Params.ReadLarge != nil && *request.Params.ReadLarge,
 			Begin:     begin,
 		})
@@ -186,14 +186,14 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 		return &layouts.Inventory.ID, nil
 	})
 	if err != nil {
-		return apiv1.PathLayouts{}, path, 0, err
+		return apiv1.PathPatterns{}, path, 0, err
 	}
 	summary, record := layouts.Summary, layouts.Inventory
 	if record.Result == nil || record.Result.ListingFinishedAt.IsZero() {
-		return apiv1.PathLayouts{}, path, summary.EntriesRead, unanswerable("observed_at")
+		return apiv1.PathPatterns{}, path, summary.EntriesRead, unanswerable("observed_at")
 	}
 
-	report := layoutReport(summary)
+	report := patternReport(summary)
 	report.StorageID = id.String()
 	report.Path = path
 	report.InventoryID = new(extid.NewInventoryID(record.ID).String())
@@ -204,30 +204,30 @@ func (ops *operations) getLayouts(ctx context.Context, request apiv1.GetLayoutsR
 		// Where the read stops depends on how fast it read, not on the
 		// request and the record alone.
 		keepNoAnswer(ctx)
-		report.ReadStopped = &apiv1.LayoutReadStopped{LimitSeconds: int(layoutsLimit / time.Second), FileCount: layouts.Files}
+		report.ReadStopped = &apiv1.PathPatternReadStopped{LimitSeconds: int(patternsLimit / time.Second), FileCount: layouts.Files}
 	}
 	return report, path, summary.EntriesRead, nil
 }
 
-// layoutsTimedOut is the refusal of a summary of path whose read ran out
-// of layoutsLimit, with the distinct entries it had read.
-func layoutsTimedOut(path string, entries int64, cause error) error {
-	seconds := int64(layoutsLimit / time.Second)
+// patternsTimedOut is the refusal of a summary of path whose read ran out
+// of patternsLimit, with the distinct entries it had read.
+func patternsTimedOut(path string, entries int64, cause error) error {
+	seconds := int64(patternsLimit / time.Second)
 	message := fmt.Sprintf("the summary did not finish in %d seconds; it had read %d entries", seconds, entries)
 
-	return apierr.Wrap(apierr.CodeLayoutsTimeLimit, message, map[string]any{
+	return apierr.Wrap(apierr.CodePathPatternsTimeLimit, message, map[string]any{
 		"path":          path,
 		"entries_read":  entries,
 		"limit_seconds": seconds,
 	}, cause)
 }
 
-// layoutsRowLimitAt is err, naming path in its details where it is
-// LAYOUTS_ROW_LIMIT: a client sees which path was read, as a Bucket path
+// patternsReadLimitAt is err, naming path in its details where it is
+// PATH_PATTERNS_READ_LIMIT: a client sees which path was read, as a Bucket path
 // given without its final slash may be read with it.
-func layoutsRowLimitAt(err error, path string) error {
+func patternsReadLimitAt(err error, path string) error {
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit {
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit {
 		return err
 	}
 	details := refusal.Details()
@@ -236,9 +236,9 @@ func layoutsRowLimitAt(err error, path string) error {
 	return apierr.Wrap(refusal.Code(), refusal.Message(), details, refusal.Unwrap())
 }
 
-// layoutReport keeps the engine's row order, which is the order a client shows.
-func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
-	report := apiv1.PathLayouts{
+// patternReport keeps the engine's row order, which is the order a client shows.
+func patternReport(s pathsummary.Summary) apiv1.PathPatterns {
+	report := apiv1.PathPatterns{
 		Abstained:           &s.Abstain,
 		AlgorithmVersion:    s.Version,
 		CandidateCount:      s.Distinct,
@@ -249,13 +249,13 @@ func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 		OutsideUnnamedCount: s.Loose.Unnamed,
 		SampledFileCount:    *s.Inference.SampleSize,
 		Caps:                append([]string{}, s.Inference.Reasons...),
-		OutsideExamples:     layoutFiles(s.Loose.Sample, s.OnDisk),
+		OutsideExamples:     patternFiles(s.Loose.Sample, s.OnDisk),
 		Descriptors:         filePatternMeasure(s.Descriptors, s.OnDisk),
-		DescriptorFiles:     make([]apiv1.LayoutDescriptor, 0, len(s.DescriptorFiles)),
-		LargestFiles:        layoutFiles(s.Largest, s.OnDisk),
-		Rows:                make([]apiv1.LayoutRow, 0, len(s.Top)),
-		ImmediateFolders:    layoutFolders(s),
-		UncoveredBranches:   make([]apiv1.LayoutBranch, 0, len(s.UncoveredBranches)),
+		DescriptorFiles:     make([]apiv1.PathPatternDescriptor, 0, len(s.DescriptorFiles)),
+		LargestFiles:        patternFiles(s.Largest, s.OnDisk),
+		Rows:                make([]apiv1.PathPatternRow, 0, len(s.Top)),
+		ImmediateFolders:    patternFolders(s),
+		UncoveredBranches:   make([]apiv1.PathPatternBranch, 0, len(s.UncoveredBranches)),
 	}
 	if s.OnDisk {
 		report.OtherEntries = new(filePatternMeasure(s.Others, true))
@@ -270,39 +270,39 @@ func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 		// An estimate counts neither the rows nor what lies outside them,
 		// and does not decide whether they describe the path.
 		report.Abstained = nil
-		report.Estimate = &apiv1.LayoutEstimate{
+		report.Estimate = &apiv1.PathPatternEstimate{
 			EligibleFileCount: estimate.Eligible,
-			HeavyFileCount:    estimate.Heavy,
+			LargestFileCount:  estimate.Heavy,
 			UniformSampleSize: estimate.Uniform,
 			CoveredFileShare:  estimate.Covered,
 		}
 		report.Covered, report.Outside, report.Descriptors = uncountedMeasure(), uncountedMeasure(), uncountedMeasure()
 	}
 	for _, r := range s.Top {
-		row := apiv1.LayoutRow{
-			Template: r.Template,
+		row := apiv1.PathPatternRow{
+			Pattern:  r.Template,
 			Group:    r.Group,
 			Matched:  filePatternMeasure(r.Measure, s.OnDisk),
 			Examples: r.Examples,
-			Fields:   make([]apiv1.LayoutField, 0, len(r.Fields)),
+			Fields:   make([]apiv1.PathPatternField, 0, len(r.Fields)),
 		}
 		if estimate != nil {
 			row.Matched, row.EstimatedFileShare = uncountedMeasure(), r.Share
 		}
 		for _, e := range r.Fields {
-			row.Fields = append(row.Fields, layoutField(e))
+			row.Fields = append(row.Fields, patternField(e))
 		}
 		report.Rows = append(report.Rows, row)
 	}
 	for _, d := range s.DescriptorFiles {
-		descriptor := apiv1.LayoutDescriptor{Name: d.Name, Matched: filePatternMeasure(d.Measure, s.OnDisk)}
+		descriptor := apiv1.PathPatternDescriptor{Name: d.Name, Matched: filePatternMeasure(d.Measure, s.OnDisk)}
 		if d.Nearest != "" {
 			descriptor.Nearest = &d.Nearest
 		}
 		report.DescriptorFiles = append(report.DescriptorFiles, descriptor)
 	}
 	for _, b := range s.UncoveredBranches {
-		report.UncoveredBranches = append(report.UncoveredBranches, apiv1.LayoutBranch{
+		report.UncoveredBranches = append(report.UncoveredBranches, apiv1.PathPatternBranch{
 			Name:             b.Name,
 			Subtree:          filePatternMeasure(b.Total, s.OnDisk),
 			Covered:          filePatternMeasure(b.Covered, s.OnDisk),
@@ -312,14 +312,14 @@ func layoutReport(s pathsummary.Summary) apiv1.PathLayouts {
 	return report
 }
 
-// layoutField gives the engine's profile of a field. An endpoint longer than
+// patternField gives the engine's profile of a field. An endpoint longer than
 // the contract keeps is null, and so is the range status that depends on it.
-func layoutField(e pathsummary.Evidence) apiv1.LayoutField {
-	field := apiv1.LayoutField{
+func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
+	field := apiv1.PathPatternField{
 		Placeholder: e.Position + 1,
 		Name:        e.Name,
-		Type:        apiv1.LayoutFieldType(strings.ToLower(e.Type)),
-		TopValues:   []apiv1.LayoutFieldValue{},
+		Type:        apiv1.PathPatternFieldType(strings.ToLower(e.Type)),
+		TopValues:   []apiv1.PathPatternFieldValue{},
 	}
 	if e.SameAsField > 0 {
 		field.SameAsField = &e.SameAsField
@@ -345,22 +345,22 @@ func layoutField(e pathsummary.Evidence) apiv1.LayoutField {
 	}
 	field.CalendarTimestamp = st.Timestamp
 	if st.Range != "" && field.Min != nil {
-		field.RangeStatus = new(apiv1.LayoutFieldRangeStatus(st.Range))
+		field.RangeStatus = new(apiv1.PathPatternFieldRangeStatus(st.Range))
 		field.MissingCount = st.Missing
 	}
 	for _, v := range st.Top {
-		field.TopValues = append(field.TopValues, apiv1.LayoutFieldValue{Value: v.Value, FileCount: v.Paths})
+		field.TopValues = append(field.TopValues, apiv1.PathPatternFieldValue{Value: v.Value, FileCount: v.Paths})
 	}
 	return field
 }
 
-// layoutFolders preserves the engine’s file count, size and name ordering.
-func layoutFolders(s pathsummary.Summary) []apiv1.LayoutFolder {
-	folders := make([]apiv1.LayoutFolder, 0, len(s.Folders))
+// patternFolders preserves the engine’s file count, size and name ordering.
+func patternFolders(s pathsummary.Summary) []apiv1.PathPatternFolder {
+	folders := make([]apiv1.PathPatternFolder, 0, len(s.Folders))
 	for _, f := range s.Folders {
-		folder := apiv1.LayoutFolder{Name: f.Name, Subtree: filePatternMeasure(f.Measure, s.OnDisk)}
+		folder := apiv1.PathPatternFolder{Name: f.Name, Subtree: filePatternMeasure(f.Measure, s.OnDisk)}
 		if s.Abstain {
-			folder.LayoutConfirmed = new(s.FolderLayouts[f.Name])
+			folder.PatternConfirmed = new(s.FolderLayouts[f.Name])
 		}
 		folders = append(folders, folder)
 	}
@@ -373,7 +373,7 @@ func uncountedMeasure() apiv1.Measure {
 	return apiv1.Measure{}
 }
 
-func layoutMeasure(m pathsummary.Measure) apiv1.Measure {
+func patternMeasure(m pathsummary.Measure) apiv1.Measure {
 	measure := apiv1.Measure{FileCount: new(m.Count), UnsizedFiles: m.Unsized}
 	if !m.Sizeless() {
 		measure.SizeBytes = &m.Size
@@ -381,15 +381,15 @@ func layoutMeasure(m pathsummary.Measure) apiv1.Measure {
 	return measure
 }
 
-// filePatternMeasure gives a measure of the engine's as layoutMeasure does on a
+// filePatternMeasure gives a measure of the engine's as patternMeasure does on a
 // Bucket. On a Filesystem, whose engine decides by space on disk and carries
 // the lengths, it gives the lengths as size_bytes and that space as
 // allocated_bytes.
 func filePatternMeasure(m pathsummary.Measure, onDisk bool) apiv1.Measure {
 	if !onDisk {
-		return layoutMeasure(m)
+		return patternMeasure(m)
 	}
-	measure := layoutMeasure(pathsummary.Measure{Count: m.Count, Size: m.Length, Unsized: m.Unlengthed})
+	measure := patternMeasure(pathsummary.Measure{Count: m.Count, Size: m.Length, Unsized: m.Unlengthed})
 	measure.UnmeasuredEntries = m.Unsized
 	if !m.Sizeless() {
 		measure.AllocatedBytes = &m.Size
@@ -397,10 +397,10 @@ func filePatternMeasure(m pathsummary.Measure, onDisk bool) apiv1.Measure {
 	return measure
 }
 
-func layoutFiles(entries []pathsummary.Example, onDisk bool) []apiv1.LayoutFile {
-	files := make([]apiv1.LayoutFile, 0, len(entries))
+func patternFiles(entries []pathsummary.Example, onDisk bool) []apiv1.PathPatternFile {
+	files := make([]apiv1.PathPatternFile, 0, len(entries))
 	for _, e := range entries {
-		file := apiv1.LayoutFile{}
+		file := apiv1.PathPatternFile{}
 		if e.Key != "" {
 			file.Path = &e.Key
 		}

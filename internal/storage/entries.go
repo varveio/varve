@@ -136,9 +136,9 @@ type Entry struct {
 	Registration *PathRecord
 	Tags         []TagRecord
 
-	// omittedAutomatic marks an entry whose path is an automatic
+	// hiddenAutomatic marks an entry whose path is an automatic
 	// registration the request leaves out: Registration is nil.
-	omittedAutomatic bool
+	hiddenAutomatic bool
 }
 
 // EntryExact is the file or object at one address. A figure the listing
@@ -200,7 +200,7 @@ type EntryPage struct {
 func (p EntryPage) OmittedAutomatic() int64 {
 	var count int64
 	for _, item := range p.Items {
-		if item.omittedAutomatic {
+		if item.hiddenAutomatic {
 			count++
 		}
 	}
@@ -242,7 +242,7 @@ type level struct {
 // returns a truncated page with no entries; a read from an inventory has no
 // such bound. A Bucket level from its inventory in ascending name order is
 // the exception: only its page is read (bucketNamePage), and any other
-// order of a level too large to sum whole is SORT_ROW_LIMIT
+// order of a level too large to sum whole is SORT_READ_LIMIT
 // (BucketLevelSortChecker). It never follows a symbolic link
 // and writes nothing.
 func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {
@@ -1041,7 +1041,7 @@ func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, ite
 		}
 		item.Registration = registered[*item.Path]
 		if item.Registration != nil && item.Registration.RegistrationMethod.Automatic() && !includeAutomatic {
-			item.Registration, item.omittedAutomatic = nil, true
+			item.Registration, item.hiddenAutomatic = nil, true
 		}
 		for _, path := range PathAndAbove(id, *item.Path) {
 			item.Tags = append(item.Tags, direct[path]...)

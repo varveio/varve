@@ -64,10 +64,10 @@ async function readLevelFolders(storageID: string, inventoryID: string, path: st
       answer = await listEntries(storageID, { path: path || undefined, source: "inventory", sort: "kind", direction: "desc", limit: FOLDER_PAGE, cursor }, signal);
     } catch (error) {
       // A Bucket level of more than 1,000,000 objects refuses an order by kind before it reads
-      // anything (SORT_ROW_LIMIT), so its Overview reads no level: its folders are not known here
+      // anything (SORT_READ_LIMIT), so its Overview reads no level: its folders are not known here
       // and the Overview shows none. Showing them wants each folder's figures stored, which this
       // branch does not have; Files lists such a level by name a page at a time.
-      if (error instanceof APIFailure && error.code === "SORT_ROW_LIMIT") return { entries, complete: false };
+      if (error instanceof APIFailure && error.code === "SORT_READ_LIMIT") return { entries, complete: false };
       throw error;
     }
     if (answer.listing.inventory_id !== inventoryID) throw new Error("the inventory in use changed");

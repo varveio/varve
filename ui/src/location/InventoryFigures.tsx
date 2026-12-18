@@ -1,4 +1,4 @@
-import { notSized, notSizedText, type PathUsage } from "../api/v1/usage";
+import { withoutStoredTotals, withoutStoredTotalsText, type PathUsage } from "../api/v1/usage";
 import { useCanWrite } from "../app/access";
 import { FilesystemSizeText } from "../components/PathList";
 import { SizeText } from "../components/PathRowParts";
@@ -19,8 +19,8 @@ export function InventoryFigures({ kind, usage, error }: {
   error?: unknown;
 }) {
   const canWrite = useCanWrite();
-  const unsized = notSized(error);
-  if (unsized) return <p aria-label="Path facts" className="header-line">{notSizedText(unsized, canWrite)}</p>;
+  const unsized = withoutStoredTotals(error);
+  if (unsized) return <p aria-label="Path facts" className="header-line">{withoutStoredTotalsText(unsized, canWrite)}</p>;
   if (!usage?.subtree) return null;
 
   // A file is counted in no figure of its usage: its own entry says its size and its time.

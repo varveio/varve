@@ -129,7 +129,7 @@ commands:
 
   - {$ref: commands/inventory-use.yaml}
 
-  - {$ref: commands/inventory-count.yaml}
+  - {$ref: commands/inventory-analyze.yaml}
 
   - {$ref: commands/inventory-cancel.yaml}
 
@@ -282,10 +282,10 @@ errors:
   - {$ref: errors/INVENTORY_CONFLICT.yaml}
   - {$ref: errors/STORAGE_NOT_LISTABLE.yaml}
   - {$ref: errors/INCOMPLETE_COVERAGE.yaml}
-  - {$ref: errors/LAYOUTS_TIME_LIMIT.yaml}
-  - {$ref: errors/LAYOUTS_ROW_LIMIT.yaml}
-  - {$ref: errors/USAGE_FILE_LIMIT.yaml}
-  - {$ref: errors/SORT_ROW_LIMIT.yaml}
+  - {$ref: errors/PATH_PATTERNS_TIME_LIMIT.yaml}
+  - {$ref: errors/PATH_PATTERNS_READ_LIMIT.yaml}
+  - {$ref: errors/USAGE_READ_LIMIT.yaml}
+  - {$ref: errors/SORT_READ_LIMIT.yaml}
   - {$ref: errors/REGISTRATION_LIMIT.yaml}
   - {$ref: errors/CANCELED.yaml}
   - {$ref: errors/INTERNAL.yaml}

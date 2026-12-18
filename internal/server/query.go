@@ -237,32 +237,32 @@ func (query pathQuery) summary(result storage.PathQueryResult) (apiv1.PathSummar
 	value := wire.Values[0]
 
 	return apiv1.PathSummary{
-		Basis:                  apiv1.PathSummaryBasis(wire.Basis),
-		Storages:               wire.Storages,
-		PathCount:              value.PathCount,
-		FileCount:              value.FileCount,
-		SizeBytes:              value.SizeBytes,
-		AllocatedBytes:         value.AllocatedBytes,
-		UnsizedFiles:           value.UnsizedFiles,
-		UnmeasuredEntries:      value.UnmeasuredEntries,
-		SizeUnknownCount:       value.SizeUnknownCount,
-		AllocationUnknownCount: value.AllocationUnknownCount,
-		EstimatedStorageCost:   value.EstimatedStorageCost,
-		CostUnknownCount:       value.CostUnknownCount,
-		LastModifiedAt:         value.LastModifiedAt,
-		UnobservedCount:        value.UnobservedCount,
-		UncountedCount:         value.UncountedCount,
-		CountedAboveCount:      value.CountedAboveCount,
-		TruncatedCount:         value.TruncatedCount,
-		OldestObservedAt:       value.OldestObservedAt,
-		NewestObservedAt:       value.NewestObservedAt,
-		Attributes:             value.Attributes,
+		Basis:                    apiv1.PathSummaryBasis(wire.Basis),
+		Storages:                 wire.Storages,
+		PathCount:                value.PathCount,
+		FileCount:                value.FileCount,
+		SizeBytes:                value.SizeBytes,
+		AllocatedBytes:           value.AllocatedBytes,
+		UnsizedFiles:             value.UnsizedFiles,
+		UnmeasuredEntries:        value.UnmeasuredEntries,
+		SizeUnknownCount:         value.SizeUnknownCount,
+		AllocationUnknownCount:   value.AllocationUnknownCount,
+		EstimatedStorageCost:     value.EstimatedStorageCost,
+		CostUnknownCount:         value.CostUnknownCount,
+		LastModifiedAt:           value.LastModifiedAt,
+		UnobservedCount:          value.UnobservedCount,
+		WithoutStoredTotalsCount: value.WithoutStoredTotalsCount,
+		TotalsInAncestorCount:    value.TotalsInAncestorCount,
+		TruncatedCount:           value.TruncatedCount,
+		OldestObservedAt:         value.OldestObservedAt,
+		NewestObservedAt:         value.NewestObservedAt,
+		Attributes:               value.Attributes,
 	}, nil
 }
 
 // groupMembers is the members in the group of key, "" for the summary: a
 // member that counts only in the group of an unfiltered key is left out
-// of every other, and each member has the own figures of its group's set
+// of every other, and each member has the own totals of its group's set
 // (storage.MembersOf).
 func groupMembers(result storage.PathQueryResult, key string) []storage.GroupMember {
 	if len(result.GroupUnfilteredKeys) == 0 {

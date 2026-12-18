@@ -74,7 +74,7 @@ function valueTitle(value: PathGroupValue, kind: "filesystem" | "bucket") {
     sizeLabel(groupBytes(value, kind), value.truncated_count > 0),
     value.file_count === null ? undefined : filesLabel(value.file_count, value.truncated_count > 0),
     costFact(value.estimated_storage_cost, costBounded(value)),
-    value.unobserved_count > 0 ? `${count(value.unobserved_count, "path")} not counted yet` : undefined,
+    value.unobserved_count > 0 ? `${count(value.unobserved_count, "path")} without stored totals of their own` : undefined,
     value.truncated_count > 0 ? `${count(value.truncated_count, "path")} partly counted` : undefined,
     value.cost_unknown_count > 0 ? `${count(value.cost_unknown_count, "path")} with no known cost` : undefined,
   ].filter((fact) => fact !== undefined).join(" · ");

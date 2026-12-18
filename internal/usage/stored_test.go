@@ -25,7 +25,7 @@ func storedRegistrations() []Registration {
 	}
 }
 
-// storedFor is the stored figures of path from a build of the test Bucket.
+// storedFor is the stored totals of path from a build of the test Bucket.
 func storedFor(figures Figures, path string) Stored {
 	stored := Stored{Profile: figures.Paths[path].Profile, Own: map[string]OwnFigures{}}
 	for registered, own := range figures.Paths {
@@ -65,7 +65,7 @@ func bucketView(result Result) Result {
 	return result
 }
 
-// The answer from stored figures equals a scan's, for the root and every
+// The answer from stored totals equals a scan's, for the root and every
 // registered folder of a Bucket with nested registered paths, one an
 // object's exact key and one holding nothing, objects under no registered
 // path, mixed classes, objects without a length or a time, folder markers,
@@ -79,7 +79,7 @@ func TestStoredMatchesTheScan(t *testing.T) {
 	for _, registration := range registrations {
 		paths = append(paths, registration.Path)
 	}
-	figures, err := BuildFigures(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: paths, ClassMinimums: figureMinimums, Workers: 3, Reference: published})
+	figures, err := AnalyzeInventory(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: paths, ClassMinimums: figureMinimums, Workers: 3, Reference: published})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,12 +128,12 @@ func isEmpty(value any) bool {
 	return reflected.Kind() == reflect.Slice && reflected.Len() == 0
 }
 
-// A request stored figures cannot answer is refused, and parts they do
+// A request stored totals cannot answer is refused, and parts they do
 // not hold are named as missing: those that need each file, and a
 // timeline finer than a month.
 func TestStoredLeavesOutWhatItDoesNotHold(t *testing.T) {
 	run := writeRun(t, figureRows())
-	figures, err := BuildFigures(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published})
+	figures, err := AnalyzeInventory(t.Context(), run.Objects.(memoryRun), FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestStoredLeavesOutWhatItDoesNotHold(t *testing.T) {
 	largest := base
 	largest.Largest = true
 	if _, _, err := FromStored(largest, stored); err == nil {
-		t.Error("the largest view was answered from stored figures")
+		t.Error("the largest view was answered from stored totals")
 	}
 
 	auto := base

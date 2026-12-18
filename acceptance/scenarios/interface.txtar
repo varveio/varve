@@ -52,7 +52,7 @@ Paths:
   find          Find registered paths by location, tags, size and age
   search        Search registered paths and their metadata for text
   du            Show folder or prefix sizes and estimated Bucket costs
-  summary       Summarize repeating file name layouts under a folder or Bucket prefix
+  summary       Summarize the repeating path patterns under a folder or Bucket prefix
   register      Register a path and save its metadata
   edit          Edit a path's description, tags and attributes
   tag           Set tags on a path or list tags in the record

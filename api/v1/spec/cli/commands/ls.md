@@ -163,24 +163,26 @@ Follow the [sort rules](#sort-the-contents) and send the word as `sort`: [`Entry
 ## Sort a large Bucket level
 
 A Bucket's level read from the inventory in use is ordered by anything but name, or by name with `--reverse`, only when it holds at most 100,000,000 objects, 5,000,000 on a read-only server, and has at most 1,000,000 entries, 40,000 on a read-only server ([`listEntries`](../../api/listEntries.md#how-a-page-of-a-buckets-inventory-is-sized)).
-For a larger level the operation answers `SORT_ROW_LIMIT`: print nothing on standard output and exit 1.
-In text output print, TARGET as it was typed and N the count from `limit_rows`:
+For a larger level the operation answers `SORT_READ_LIMIT`: print nothing on standard output and exit 1.
+In text output print, TARGET as it was typed and N the count from `limit_entries` for entries and from `limit_files` for files:
 
 | `reason` | Sentence |
 |---|---|
 | `entries` | `error: TARGET has more than N entries, too many to sort by anything but name` |
-| `objects` | `error: TARGET holds more than N objects, too many to size its entries for a sort` |
-| Any other, or none | `error: TARGET holds more than N objects, too many to sort by anything but name` |
+| `files` | `error: TARGET holds more than N files, too many to sum its entries for a sort` |
+| Any other, or none, with `limit_files` | `error: TARGET holds more than N files, too many to sort by anything but name` |
+| Any other, or none, with `limit_entries` alone | `error: TARGET has more than N entries, too many to sort by anything but name` |
+| Any other, or none, with neither | `error: TARGET is too large to sort by anything but name` |
 
 Give the step `to list it by name: varve ls TARGET`.
-For `objects` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.
-Where it answers with the level's folders, not `totals_only`, as the level's stored figures do where they are counted, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
-Where it is refused with `USAGE_FILE_LIMIT` and the reason `figures_not_counted`, give `to count its stored figures: varve inventory count STORAGE` instead, and for `not_registered` the steps of that refusal, `to size it: varve inventory count STORAGE` and `if it is still not sized: varve register slug:path`, slug:path the level, as a count of a truncated inventory registers no folder by its objects; none of them on a read-only server.
+For `files` with `--sort` `size`, `file_size` or `files`, FIELD the word given, ask `getUsage` of TARGET at depth 1 in that order.
+Where it answers with the level's folders, not `totals_only`, as the level's stored totals do where it is analyzed, give the step `to see its folders in that order: varve du --sort FIELD TARGET` after it.
+Where it is refused with `USAGE_READ_LIMIT` and the reason `not_analyzed`, give `to store its totals: varve inventory analyze STORAGE` instead, and for `not_registered` the steps of that refusal, `to store its totals: varve inventory analyze STORAGE` and `if it still has none: varve register slug:path`, slug:path the level, as an analysis of a truncated inventory registers no folder by its objects; none of them on a read-only server.
 
-## Report key prefixes not sized
+## Report key prefixes not summed
 
 A key prefix whose `subtree` is null on a page of a Bucket's inventory shows `—` in FILES, SIZE and MODIFIED.
-For the page's warning `not_sized`, print in `table` and `wide` `note: N key prefixes here are not sized: too large to sum for a listing`, for one `1 key prefix here is not sized`, with the step `to size one: varve du TARGET`, TARGET the first such key prefix of the rows.
+For the page's warning `not_summed`, print in `table` and `wide` `note: N key prefixes here are not summed: too large to sum for a listing`, for one `1 key prefix here is not summed`, with the step `to sum one: varve du TARGET`, TARGET the first such key prefix of the rows.
 Print it in place of the warning; `tsv` and JSON print no such note.
 
 ## The KIND column
@@ -225,7 +227,7 @@ Read entry.last_modified_at or subtree.last_modified_at using the [SIZE selectio
 ## The REGISTERED column
 
 Read registration.registered_at from the record for a registered entry. Leave the cell empty for any other entry. This time is independent of storage measurements.
-An automatic registration (`registration.registration_method` other than `manual`) is taken as a folder that is not registered ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
+An automatic registration (`registration.registration_method` other than `manual`) is hidden ([*Automatic registrations*](../../api/wire-rules.md#automatic-registrations)): `listEntries` gives it a null `registration`, and its cell is empty, `\N` in `tsv`, unless `--include-automatic` is given, which sends `include_automatic`. JSON prints the answer as it is.
 
 ## The ON DISK column
 

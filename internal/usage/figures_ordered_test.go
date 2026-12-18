@@ -106,14 +106,14 @@ func figuresDoNotDependOnRanges(t *testing.T) {
 		request := FiguresRequest{Paths: paths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: minimum}
 		lightest := lightObjects
 		lightObjects = 1 << 20
-		want, err := BuildFigures(t.Context(), cutRun{rows: rows}, request)
+		want, err := AnalyzeInventory(t.Context(), cutRun{rows: rows}, request)
 		lightObjects = lightest
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantJSON := figuresJSON(t, want)
 		for name, at := range cuts {
-			got, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: at}, request)
+			got, err := AnalyzeInventory(t.Context(), cutRun{rows: rows, cuts: at}, request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +147,7 @@ func TestFiguresFindEveryFolderOfAMinimum(t *testing.T) {
 	rows := deepRows()
 	counts := bruteFolders(rows)
 	for _, minimum := range []int64{40, 39, 20, 19, 2} {
-		figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{50, 51, 300, 600}}, FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: minimum})
+		figures, err := AnalyzeInventory(t.Context(), cutRun{rows: rows, cuts: []int{50, 51, 300, 600}}, FiguresRequest{Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: minimum})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,7 +200,7 @@ func ownFiguresMismatches(t *testing.T, rows []testRow, figures Figures) []strin
 	}
 	// The report lists the largest registeredRows paths: one it leaves out
 	// owns nothing, unless the list is full. Each object is owned once, so
-	// the paths' own figures sum to the listing's, those left out included.
+	// the paths' own totals sum to the listing's, those left out included.
 	full := len(result.Registered) == registeredRows
 	var sum Measure
 	for path, figure := range figures.Paths {
@@ -225,11 +225,11 @@ func ownFiguresMismatches(t *testing.T, rows []testRow, figures Figures) []strin
 	return mismatches
 }
 
-// The check of own figures refuses a path that owns no object given one,
+// The check of own totals refuses a path that owns no object given one,
 // as the root is when a/ below it owns a/x.
 func TestCheckOwnFiguresRefusesAnObjectOwnedTwice(t *testing.T) {
 	rows := []testRow{row("a/x", 1, time.Hour, "")}
-	figures, err := BuildFigures(t.Context(), cutRun{rows: rows}, FiguresRequest{Paths: []string{"a/"}, ClassMinimums: figureMinimums, Reference: published})
+	figures, err := AnalyzeInventory(t.Context(), cutRun{rows: rows}, FiguresRequest{Paths: []string{"a/"}, ClassMinimums: figureMinimums, Reference: published})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestFiguresFoldPathsAfterTheBuild(t *testing.T) {
 		Paths: figurePaths, ClassMinimums: figureMinimums, Reference: published, FolderMinimum: 20,
 		Sample: func() FolderSample { return &keySample{} },
 	}
-	built, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{100, 400}}, request)
+	built, err := AnalyzeInventory(t.Context(), cutRun{rows: rows, cuts: []int{100, 400}}, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestFiguresFoldPathsAfterTheBuild(t *testing.T) {
 		stay = append(stay, path)
 	}
 	request.Paths, request.FolderMinimum = stay, 0
-	want, err := BuildFigures(t.Context(), cutRun{rows: rows}, request)
+	want, err := AnalyzeInventory(t.Context(), cutRun{rows: rows}, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestFiguresFailWithARange(t *testing.T) {
 	rows := deepRows()
 	broken := errors.New("a range could not be read")
 	listing := failingListing{failingRange{rows: rows[:10], block: true}, failingRange{rows: rows[10:20], fail: broken}}
-	if _, err := BuildFigures(t.Context(), listing, FiguresRequest{}); !errors.Is(err, broken) {
+	if _, err := AnalyzeInventory(t.Context(), listing, FiguresRequest{}); !errors.Is(err, broken) {
 		t.Errorf("a failing range: %v, want %v", err, broken)
 	}
 
@@ -348,13 +348,13 @@ func TestFiguresFailWithARange(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 		cancel()
 	}()
-	if _, err := BuildFigures(ctx, failingListing{failingRange{rows: rows[:10], block: true}}, FiguresRequest{}); !errors.Is(err, context.Canceled) {
+	if _, err := AnalyzeInventory(ctx, failingListing{failingRange{rows: rows[:10], block: true}}, FiguresRequest{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("a canceled build: %v, want %v", err, context.Canceled)
 	}
 
 	reversed := slices.Clone(rows[:5])
 	slices.Reverse(reversed)
-	if _, err := BuildFigures(t.Context(), cutRun{rows: reversed}, FiguresRequest{}); !errors.Is(err, ErrInvalidObject) {
+	if _, err := AnalyzeInventory(t.Context(), cutRun{rows: reversed}, FiguresRequest{}); !errors.Is(err, ErrInvalidObject) {
 		t.Errorf("keys out of order: %v, want %v", err, ErrInvalidObject)
 	}
 }
@@ -390,12 +390,12 @@ func TestFiguresRefuseRangesOutOfOrder(t *testing.T) {
 			{Paths: []string{"a/1"}, FolderMinimum: 2},
 			{ObserveOnly: true, Observe: func() FiguresObserver { return countingObserver{} }},
 		} {
-			if _, err := BuildFigures(t.Context(), listing, request); !errors.Is(err, ErrInvalidObject) {
+			if _, err := AnalyzeInventory(t.Context(), listing, request); !errors.Is(err, ErrInvalidObject) {
 				t.Errorf("%s (observe only %t): %v, want %v", name, request.ObserveOnly, err, ErrInvalidObject)
 			}
 		}
 	}
-	if _, err := BuildFigures(t.Context(), rangesListing{keyRows("a/0", "a/1"), keyRows(), keyRows("a/2")}, FiguresRequest{}); err != nil {
+	if _, err := AnalyzeInventory(t.Context(), rangesListing{keyRows("a/0", "a/1"), keyRows(), keyRows("a/2")}, FiguresRequest{}); err != nil {
 		t.Errorf("ascending ranges with an empty one between: %v", err)
 	}
 }
@@ -423,7 +423,7 @@ func TestFiguresKeepFoundFoldersToTheLimit(t *testing.T) {
 		Nameable:      utf8.ValidString,
 		Sample:        func() FolderSample { return &keySample{} },
 	}
-	figures, err := BuildFigures(t.Context(), cutRun{rows: rows, cuts: []int{1001, 3001, 4501}}, request)
+	figures, err := AnalyzeInventory(t.Context(), cutRun{rows: rows, cuts: []int{1001, 3001, 4501}}, request)
 	if err != nil {
 		t.Fatal(err)
 	}

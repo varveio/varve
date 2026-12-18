@@ -20,7 +20,7 @@ afterEach(() => {
 /** lensLabel is a lens tab's word, without its icon and its count. */
 const lensLabel = (link: HTMLElement) => [...link.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent;
 
-it("says a folder an inventory count registered is not registered, with the outline mark, what the count keeps and how it is registered", async () => {
+it("says a folder an inventory analysis registered is registered automatically, with the outline mark, why and how a person registers it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();
   fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, registration_method: "parent" } });
@@ -30,14 +30,14 @@ it("says a folder an inventory count registered is not registered, with the outl
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive"] }) });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
-  const card = await screen.findByRole("complementary", { name: "Not registered: archive" });
-  const heading = await within(card).findByRole("heading", { level: 2, name: "Not registered" });
+  const card = await screen.findByRole("complementary", { name: "Registered automatically: archive" });
+  const heading = await within(card).findByRole("heading", { level: 2, name: "Registered automatically" });
   expect(heading.previousElementSibling?.getAttribute("fill")).toBe("none");
   expect(card.querySelector(".registered-when")).toBeNull();
-  expect(within(card).getByText(/An inventory count keeps figures for this folder. A description, tag or attribute registers it/)).toBeTruthy();
+  expect(within(card).getByText(/Varve registered this folder to keep its totals. A description, tag or attribute makes the registration yours/)).toBeTruthy();
 });
 
-it("gives the command that prints a folder an inventory count registered the flag that shows it", async () => {
+it("gives the command that prints a folder an inventory analysis registered the flag that shows it", async () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   window.localStorage.clear();
   fakeAPI({ ...storyAnswers(), [`/api/v1/storage/${archive.id}`]: archive, [`/api/v1/storage/${archive.id}/path`]: { ...archiveRoot, path: "atlas/", registration_method: "parent" } });
@@ -47,7 +47,7 @@ it("gives the command that prints a folder an inventory count registered the fla
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/s/archive/atlas/"] }), trailingSlash: "preserve" });
   render(<QueryClientProvider client={client}><TooltipProvider><RouterProvider router={router} /></TooltipProvider></QueryClientProvider>);
 
-  const card = await screen.findByRole("complementary", { name: "Not registered: atlas/" });
+  const card = await screen.findByRole("complementary", { name: "Registered automatically: atlas/" });
   expect(card.querySelector(".record-show-panel code")?.textContent).toBe("$ varve show --include-automatic archive:atlas/");
 });
 
@@ -651,7 +651,7 @@ it("shows and hides the Registered panel with one button, by the browser's store
   window.localStorage.setItem("varve.registered.open", "false");
   openAtlas("");
 
-  // The layout is collapsed from the page's first render: nothing moves once it has loaded.
+  // The pattern is collapsed from the page's first render: nothing moves once it has loaded.
   await waitFor(() => expect(document.querySelector(".location-grid")).toBeTruthy());
   expect(document.querySelector(".location-grid")?.getAttribute("data-panel")).toBe("hidden");
   const toggle = await screen.findByRole("button", { name: "Not registered" });
@@ -760,7 +760,7 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await waitFor(() => expect(asked()).toContain("/usage"));
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts" || path === "/paths")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns" || path === "/paths")).toEqual([]);
   expect(router.state.location.href).toBe("/s/archive/atlas/report.html");
 });
 
@@ -773,15 +773,15 @@ it("opens a folder addressed without its closing slash as the folder the server 
   // The address is replaced: Back leaves the storage, and does not return to the slashless one.
   expect(history.length).toBe(2);
   // Nothing claimed figures, a registration or a listing for the slashless key meanwhile.
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns")).toEqual([]);
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 it("opens a folder addressed without its closing slash as the folder a refusal names, so that no write is offered for the bare key", async () => {
   // The folder is not registered and too large to size: the usage read refuses, naming the folder it was asked of.
-  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { storage_id: archive.id, path: "atlas/", reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
-  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? notSized : nothingAt);
+  const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { storage_id: archive.id, path: "atlas/", reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
+  const { router } = openKey("atlas", (path) => path === "atlas" || path === "atlas/" ? withoutStoredTotals : nothingAt);
 
   await waitFor(() => expect(router.state.location.href).toBe("/s/archive/atlas/"));
   expect(screen.queryByRole("button", { name: "Register this path" })).toBeNull();
@@ -819,16 +819,16 @@ it("shows a slashless key that is neither a file nor a folder as nothing at this
   expect(within(gone).getByRole("heading", { level: 2 }).textContent).toBe("Nothing is recorded or listed at this path");
   expect(router.state.location.href).toBe("/s/archive/atl");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
-  expect(asked().filter((path) => path === "/entries" || path === "/layouts")).toEqual([]);
+  expect(asked().filter((path) => path === "/entries" || path === "/path-patterns")).toEqual([]);
 });
 
-it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Try anyway is pressed", async () => {
-  const notSized = new Failure(422, "USAGE_FILE_LIMIT", "not sized", { reason: "not_registered", file_count: 2345678, exact: true, limit_files: 1000000 });
-  const large = new Failure(422, "LAYOUTS_ROW_LIMIT", "too many objects", { entries_read: 0, limit_rows: 1000000, file_count: 2345678, reason: "not_registered" });
+it("asks a large folder of a Bucket for its summary once, which the server refuses without reading, and reads it only once Read anyway is pressed", async () => {
+  const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
+  const large = new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many objects", { entries_read: 0, limit_entries: 1000000, file_count: 2345678, reason: "not_registered" });
   const readLarge: string[] = [];
-  const { asked } = openKey("atlas/", () => notSized, 0, { answers: {
-    "/api/v1/record": { ...record, server: { features: ["layouts"], read_only: false } },
-    [`/api/v1/storage/${archive.id}/layouts`]: (url: URL) => {
+  const { asked } = openKey("atlas/", () => withoutStoredTotals, 0, { answers: {
+    "/api/v1/record": { ...record, server: { features: ["path-patterns"], read_only: false } },
+    [`/api/v1/storage/${archive.id}/path-patterns`]: (url: URL) => {
       readLarge.push(url.searchParams.get("read_large") ?? "");
       return large;
     },
@@ -837,10 +837,10 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
 
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
-  expect(asked().filter((path) => path === "/layouts")).toEqual(["/layouts"]);
+  expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);
   expect(readLarge).toEqual([""]);
 
-  fireEvent.click(inside.getByRole("button", { name: "Try anyway" }));
+  fireEvent.click(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   await waitFor(() => expect(readLarge).toEqual(["", "true"]));
 });
 

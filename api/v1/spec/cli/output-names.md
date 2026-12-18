@@ -19,7 +19,7 @@ A backslash is printed as it is.
 
 Slashes divide a path into components.
 A part printed alone, as `NAME` of `ls` is, keeps the components it has in the path.
-A template has the components of the paths it describes.
+A pattern has the components of the paths it describes.
 
 In the same output, a space (U+0020) is replaced in one place only, where it cannot be seen: as the first or last character of a path component.
 A table fills a cell with spaces, and the end of a line shows none.

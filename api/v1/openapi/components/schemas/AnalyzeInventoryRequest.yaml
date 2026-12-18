@@ -1,0 +1,76 @@
+type: object
+description: >-
+  What an analysis registers on its own, and which patterns it counts
+  exactly (`pattern_counts`). Every member is optional, and so is the
+  body: by default an analysis registers the folders above the manual
+  registrations (`register_parents`) and every folder of at least
+  1,000,000 objects (`register_min_objects`), and counts patterns from
+  samples of names (`sampled`); with `register_parents` false and
+  `register_min_objects` null it registers and unregisters nothing.
+additionalProperties: false
+properties:
+  register_min_objects:
+    type: integer
+    format: int64
+    minimum: 1
+    nullable: true
+    default: 1000000
+    description: |
+      Register every folder of the Bucket, a key prefix ending in `/`,
+      that holds at least this many objects, so that each has stored
+      totals, and unregister the automatic registrations that hold
+      fewer than half as many (`Path.registration_method`). Absent, it
+      is 1,000,000, the most files a summary reads one by one: every
+      folder too large for it to read on request gets stored totals,
+      which answer the patterns of it and a usage report however large it
+      is (`PATH_PATTERNS_READ_LIMIT`, `USAGE_READ_LIMIT`). Null turns the rule off, and leaves the
+      registrations it made as they are.
+
+      The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
+    x-go-type: wire.Field[int64]
+    x-go-type-import:
+      path: github.com/varveio/varve/internal/wire
+    x-go-type-skip-optional-pointer: true
+    x-omitzero: true
+  register_parents:
+    type: boolean
+    default: true
+    description: |
+      Register every folder above a manual registration of the Bucket,
+      each key prefix ending in `/` above its path, the root aside, and
+      unregister those it registered that are no longer above one. Each
+      folder on the way down to a registered path then has stored
+      totals, which answer a usage report of it however many files it
+      holds (`USAGE_READ_LIMIT`). The rule needs no read of its own.
+      False leaves the registrations it made as they are.
+
+      The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
+  register_limit:
+    type: integer
+    format: int64
+    minimum: 1
+    default: 10000
+    description: >-
+      With a rule on: not with `register_parents` false and
+      `register_min_objects` null. The most automatic
+      registrations the analysis may leave the Bucket with; past it the
+      analysis stores nothing and answers `REGISTRATION_LIMIT`.
+  pattern_counts:
+    type: string
+    enum: [sampled, known, fresh]
+    default: sampled
+    description: |
+      How the analysis counts patterns. Every analysis samples the names
+      under the root and each registered path and stores a summary of
+      their patterns, counted where the sample holds every file and
+      estimated otherwise, which is all that `sampled` does. With `known`,
+      the analysis also counts, in its one read, every file of the root,
+      of each registered path with no registered path below it and of
+      each registered folder of more than 1,000,000 objects against the
+      patterns an earlier analysis stored for it; with `fresh`, it learns
+      the patterns in the first read and counts those files against them
+      in a second read.
+
+      The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+example:
+  register_min_objects: 1000000

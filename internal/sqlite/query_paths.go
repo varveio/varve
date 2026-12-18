@@ -424,9 +424,9 @@ func (filter groupTagFilter) admits(condition storage.PathCondition, row storage
 
 // inventoryInUse reads, for each Bucket with a matching member and an
 // inventory in use, its handle read in listingHome, its pricing settings,
-// and the stored own figures of its matching members when they are
+// and the stored own totals of its matching members when they are
 // counted for that inventory and the paths registered now
-// (storedGroupOwn). A Filesystem has no stored own figures: for one with
+// (storedGroupOwn). A Filesystem has no stored own totals: for one with
 // an inventory in use it reads what grouping needs to read that inventory
 // (filesystemInUse), and the paths inside its matches.
 func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage, result *storage.PathQueryResult, rules map[extid.StorageID]*insideRule, listingHome string) (map[extid.StorageID]storage.GroupInventory, error) {
@@ -575,20 +575,20 @@ func readPaths(sets map[string][]string, inside map[string][]string) []string {
 	return slices.Compact(paths)
 }
 
-// storedGroupOwn is the stored own figures, by path, of the members of
+// storedGroupOwn is the stored own totals, by path, of the members of
 // every set of sets, by its key ("" the summary's), and of every
 // registered path the filter does not match that is inside a member
 // (insideRule), when the Bucket's figures are counted for its inventory
 // in use and the paths registered now, and nil otherwise; and those
 // inside paths, with the sets they are inside (insidePaths). A registered
-// path whose registration could not count its own figures has none, and
+// path whose registration could not count its own totals has none, and
 // adds nothing (storage.GroupOwn.Uncounted): the nearest registered path
 // above it that has them holds its objects, and holders gives it, by
 // path. A path's own
-// figures are the same in every set: a set counts each object inside its
-// members once, and no other. A path with no object has own figures of
+// totals are the same in every set: a set counts each object inside its
+// members once, and no other. A path with no object has own totals of
 // 0, listed where a registered path below it has an object
-// (storage.GroupOwn.Listed). An automatic registration's own figures
+// (storage.GroupOwn.Listed). An automatic registration's own totals
 // are thus those of the member it is inside, as before it was made.
 func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord, sets map[string][]string, rule *insideRule) (owned map[string]*storage.GroupOwn, inside map[string][]string, holders map[string]string, err error) {
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
@@ -634,7 +634,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 }
 
 // nearestOwn is the nearest registered path above path of a Bucket that
-// has own figures in owns.
+// has own totals in owns.
 func nearestOwn(owns map[string]usage.OwnFigures, path string) (string, bool) {
 	above := storage.AncestorsFor(extid.Bucket, path)
 	above.Next() // the path itself
@@ -666,7 +666,7 @@ func objectBelow(paths []string, owns map[string]usage.OwnFigures, path string) 
 }
 
 // addInside adds to result, for one storage, a member for each path
-// inside a match (insidePaths): it adds its own figures in the group of
+// inside a match (insidePaths): it adds its own totals in the group of
 // its own values of the keys, in the groups of the sets it is inside, is
 // counted as no path, and carries no value of an attribute key. It has
 // its registration time and its last refresh, so that it adds no figure

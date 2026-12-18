@@ -40,18 +40,18 @@ var (
 // file that answers it. internal/server's run leaves them out and
 // internal/service's run requires them.
 var AnsweredInService = map[string]string{
-	"buildFigures 200":            "inventory_figures_test.go: a Bucket's inventory counted",
-	"getPublicBucketUsage 200":    "public_bucket_test.go: live public Bucket read",
-	"getPublicBucketLayouts 200":  "public_bucket_test.go: live public Bucket read",
-	"listPublicBucketEntries 200": "public_bucket_test.go: live public Bucket read",
-	"createInventory 200":         "inventory_lister_test.go: a listing joined on its way",
-	"deleteInventory 200":         "inventory_delete_test.go: a listing deleted",
-	"getMachineUsageAnalysis 200": "machine_usage_test.go: a machine read over imported listings",
-	"importInventory 200":         "backend_inventories_test.go: a listing imported again",
-	"importInventory 201":         "backend_inventories_test.go: a listing imported",
-	"listInventories 200":         "backend_inventories_test.go: listings paged",
-	"refreshPath 200":             "refresh_named_test.go: a path refreshed from a listing",
-	"resumeInventory 200":         "inventory_attempt_files_test.go: a listing resumed",
+	"analyzeInventory 200":            "inventory_figures_test.go: a Bucket's inventory counted",
+	"getPublicBucketUsage 200":        "public_bucket_test.go: live public Bucket read",
+	"getPublicBucketPathPatterns 200": "public_bucket_test.go: live public Bucket read",
+	"listPublicBucketEntries 200":     "public_bucket_test.go: live public Bucket read",
+	"createInventory 200":             "inventory_lister_test.go: a listing joined on its way",
+	"deleteInventory 200":             "inventory_delete_test.go: a listing deleted",
+	"getMachineUsageAnalysis 200":     "machine_usage_test.go: a machine read over imported listings",
+	"importInventory 200":             "backend_inventories_test.go: a listing imported again",
+	"importInventory 201":             "backend_inventories_test.go: a listing imported",
+	"listInventories 200":             "backend_inventories_test.go: listings paged",
+	"refreshPath 200":                 "refresh_named_test.go: a path refreshed from a listing",
+	"resumeInventory 200":             "inventory_attempt_files_test.go: a listing resumed",
 }
 
 // Handler serves next and fails t on each answer whose status, media type
@@ -203,7 +203,7 @@ func operation(doc *openapi3.T, r *http.Request) *openapi3.Operation {
 	return nil
 }
 
-// matches says whether every segment of a path fits its template's: the
+// matches says whether every segment of a path fits its pattern's: the
 // same text, or any non-empty text for a {parameter}.
 func matches(template, segments []string) bool {
 	if len(template) != len(segments) {

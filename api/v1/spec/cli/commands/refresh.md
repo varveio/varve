@@ -156,4 +156,4 @@ Print `N registered path(s) under it kept what they had`. Use `unchanged_count` 
 ## The root receipt
 
 For a 202 answer, print the inventory line as [`inventory create`](inventory-create.md) does.
-If the inventory was put in use, print `Refreshed slug:` after it, and for a Bucket the [count note](inventory-create.md#count-note).
+If the inventory was put in use, print `Refreshed slug:` after it, and for a Bucket the [count note](inventory-create.md#analysis-note).

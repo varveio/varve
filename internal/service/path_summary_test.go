@@ -57,12 +57,12 @@ func (file holdingFile) Close() error {
 	return file.SourceFile.Close()
 }
 
-// TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses opens the
+// TestBucketPatternsRefusesWhileTheInventoryBeforeItCloses opens the
 // listing of an inventory replaced since it was attached while the
 // inventory open before it is slow to close: the summary answers the
 // refusal of the inventory, without waiting for that close, and a context
 // ended after it changes nothing.
-func TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
+func TestBucketPatternsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
 	replaced := copySwathTestDataset(t, swathFixture(t, s3Fixture))
 	handle := fixtureHandle(t, replaced)
 	setSwathPublishedAt(t, replaced, handle.PublishedAt.Add(time.Hour))
@@ -91,7 +91,7 @@ func TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
 	defer close(hold.release)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	_, err = source.BucketLayouts(ctx, bucket, testBucketStorageID(), handle, "", 0)
+	_, err = source.BucketPatterns(ctx, bucket, testBucketStorageID(), handle, "", 0)
 	cancel()
 	<-hold.held
 	assertRefusedHandle(t, err)
@@ -100,11 +100,11 @@ func TestBucketLayoutsRefusesWhileTheInventoryBeforeItCloses(t *testing.T) {
 	}
 }
 
-// TestBucketLayoutsStopsAtTheRowLimit summarizes a small prefix of a larger
+// TestBucketPatternsStopsAtTheRowLimit summarizes a small prefix of a larger
 // listing with the row limit at the number of keys under it, which it reads
 // in full, and at one less, which stops at the key past the limit with
-// LAYOUTS_ROW_LIMIT.
-func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
+// PATH_PATTERNS_READ_LIMIT.
+func TestBucketPatternsStopsAtTheRowLimit(t *testing.T) {
 	dataset := swathFixture(t, s3Fixture)
 	handle := fixtureHandle(t, dataset)
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
@@ -124,15 +124,15 @@ func TestBucketLayoutsStopsAtTheRowLimit(t *testing.T) {
 	}
 
 	source.summaryRows = under
-	if _, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err != nil {
+	if _, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err != nil {
 		t.Fatalf("summary at the limit = %v", err)
 	}
 	source.summaryRows = under - 1
-	_, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0)
+	_, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0)
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeLayoutsRowLimit ||
-		refusal.Details()["entries_read"] != under || refusal.Details()["limit_rows"] != under-1 {
-		t.Fatalf("summary past the limit = %v, want LAYOUTS_ROW_LIMIT with entries_read %d and limit_rows %d", err, under, under-1)
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
+		refusal.Details()["entries_read"] != under || refusal.Details()["limit_entries"] != under-1 {
+		t.Fatalf("summary past the limit = %v, want PATH_PATTERNS_READ_LIMIT with entries_read %d and limit_entries %d", err, under, under-1)
 	}
 }
 
@@ -147,13 +147,13 @@ func (pastDeadline) Deadline() (time.Time, bool) {
 	return time.Now(), true
 }
 
-// TestLargeBucketLayouts reads a prefix with the row limit below the keys
-// under it: BucketLayouts refuses, and LargeBucketLayouts, which has no
+// TestLargeBucketPatterns reads a prefix with the row limit below the keys
+// under it: BucketPatterns refuses, and LargeBucketPatterns, which has no
 // limit on entries, reads every key with no deadline, and with its share
 // of the time spent stops its first pass after the first batch, and counts
 // the keys read by then in its recount, the first under the prefix.
 // BucketFiles counts the keys under the prefix from where they lie.
-func TestLargeBucketLayouts(t *testing.T) {
+func TestLargeBucketPatterns(t *testing.T) {
 	dataset := swathFixture(t, s3Fixture)
 	handle := fixtureHandle(t, dataset)
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
@@ -175,17 +175,17 @@ func TestLargeBucketLayouts(t *testing.T) {
 	}
 
 	source.summaryRows = 1
-	if _, err := source.BucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err == nil {
-		t.Fatal("BucketLayouts read past its row limit")
+	if _, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err == nil {
+		t.Fatal("BucketPatterns read past its row limit")
 	}
-	whole, stopped, err := source.LargeBucketLayouts(t.Context(), bucket, testBucketStorageID(), handle, prefix)
+	whole, stopped, err := source.LargeBucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix)
 	if err != nil || stopped || whole.Total.Count != under {
-		t.Fatalf("LargeBucketLayouts = %d files, stopped %v, %v; want all %d", whole.Total.Count, stopped, err, under)
+		t.Fatalf("LargeBucketPatterns = %d files, stopped %v, %v; want all %d", whole.Total.Count, stopped, err, under)
 	}
 
-	part, stopped, err := source.LargeBucketLayouts(pastDeadline{t.Context()}, bucket, testBucketStorageID(), handle, prefix)
+	part, stopped, err := source.LargeBucketPatterns(pastDeadline{t.Context()}, bucket, testBucketStorageID(), handle, prefix)
 	if err != nil || !stopped || part.Total.Count <= 0 || part.Total.Count >= under {
-		t.Fatalf("LargeBucketLayouts past its share = %d files, stopped %v, %v; want some of %d", part.Total.Count, stopped, err, under)
+		t.Fatalf("LargeBucketPatterns past its share = %d files, stopped %v, %v; want some of %d", part.Total.Count, stopped, err, under)
 	}
 	first := map[string]bool{}
 	for _, key := range keys[:part.Total.Count] {
@@ -234,13 +234,13 @@ func runs(from, to int) keyBatch {
 	return keys
 }
 
-// TestLayoutScanStops stops the first pass of a scan once it is past its
+// TestPatternScanStops stops the first pass of a scan once it is past its
 // share of the time, before an entry that remains: at a batch's start, or
 // within a batch every stopCheckRows entries. The recount reads the same
 // entries and asks for no batch past them. A first pass past its share
 // after its last entry, before an empty batch, has read every entry and
 // did not stop. A scan whose context ends stops at the next batch.
-func TestLayoutScanStops(t *testing.T) {
+func TestPatternScanStops(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		list    []keyBatch
@@ -257,7 +257,7 @@ func TestLayoutScanStops(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			objects := &batches{list: tc.list}
 			var emitted int
-			scan := layoutScan{objects: objects, limit: math.MaxInt64}
+			scan := patternScan{objects: objects, limit: math.MaxInt64}
 			scan.past = func() bool { return tc.pastAt >= 0 && emitted >= tc.pastAt && scan.pass == 1 }
 			reader := scan.reader(t.Context())
 			summary, err := pathsummary.Compute(t.Context(), func(emit func(string, int64) error) error {
@@ -275,7 +275,7 @@ func TestLayoutScanStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	objects := &batches{list: []keyBatch{runs(0, 10)}}
-	scan := layoutScan{objects: objects, limit: math.MaxInt64}
+	scan := patternScan{objects: objects, limit: math.MaxInt64}
 	if err := scan.reader(ctx)(func(string, int64) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a scan whose context ended = %v", err)
 	}

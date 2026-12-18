@@ -33,7 +33,7 @@ var readOnlyAnswers = map[string]bool{
 	"queryPathsGet":   true,
 	"listEntries":     true,
 	"getUsage":        true,
-	"getLayouts":      true,
+	"getPathPatterns": true,
 	"listTagKeys":     true,
 	"listTagValues":   true,
 	"listInventories": true,
@@ -42,9 +42,9 @@ var readOnlyAnswers = map[string]bool{
 	"getMachine":      true,
 
 	// They read a Bucket the record does not hold.
-	"listPublicBucketEntries": false,
-	"getPublicBucketUsage":    false,
-	"getPublicBucketLayouts":  false,
+	"listPublicBucketEntries":     false,
+	"getPublicBucketUsage":        false,
+	"getPublicBucketPathPatterns": false,
 
 	// They show the AWS accounts and profiles of the server's machine,
 	// and a machine's folders by their absolute paths.
@@ -78,7 +78,7 @@ var readOnlyAnswers = map[string]bool{
 	"deleteInventory":     false,
 	"cancelInventory":     false,
 	"resumeInventory":     false,
-	"buildFigures":        false,
+	"analyzeInventory":    false,
 }
 
 // readOnlyPosts are the routes of the queries that read with a POST, by
@@ -151,7 +151,7 @@ var errReadLimit = errors.New("the read reached the server's time limit")
 // most readOnlyScans requests that read inventories are answered at once
 // (scanGate), each for at most InventoryReadLimit once admitted: that
 // limit, or a kept read's (flightDeadline), ends a read with UNAVAILABLE.
-// A request for layouts takes its own turn only where it reads one
+// A request for patterns takes its own turn only where it reads one
 // (scanGateKey), and getPath where it reads one to decide a path
 // (scanAdmitKey). The answer to a read is shown as readOnlyAnswer shows
 // it. The generated layer names an operation by its operationId with the
@@ -348,11 +348,11 @@ func readsInventories(request any) bool {
 
 // admitsInventoryReads reports whether request is of an operation that
 // takes its turn among the reads of inventories itself, only once it
-// reads the listing of one, its key index included: a layouts
-// summary (storage.Service.PathLayouts, LayoutsRequest.Begin), whose
+// reads the listing of one, its key index included: a patterns
+// summary (storage.Service.PathPatterns, PatternsRequest.Begin), whose
 // stored answer and refusal by the record's own count read none.
 func admitsInventoryReads(request any) bool {
-	_, ok := request.(apiv1.GetLayoutsRequestObject)
+	_, ok := request.(apiv1.GetPathPatternsRequestObject)
 	return ok
 }
 
@@ -467,7 +467,7 @@ func readsLive(request any) bool {
 		source = request.Params.Source
 	case apiv1.GetUsageRequestObject:
 		source = request.Params.Source
-	case apiv1.GetLayoutsRequestObject:
+	case apiv1.GetPathPatternsRequestObject:
 		source = request.Params.Source
 	}
 

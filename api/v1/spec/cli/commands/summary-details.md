@@ -1,6 +1,6 @@
 # Summary steps and field details
 
-The summary report can print a command for a folder and show the fields of a layout.
+The summary report can print a command for a folder and show the fields of a pattern.
 
 ## Build the command for a folder
 
@@ -11,7 +11,7 @@ Then append the folder's name and a `/`.
 
 | TARGET in the folder command | Separator before the folder's name | Example |
 |---|---|---|
-| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve summary s3://example-layouts/raw/` for `s3://example-layouts` |
+| URI of a Bucket with no `/` after the Bucket's name | Put a slash there. | `varve summary s3://example-patterns/raw/` for `s3://example-patterns` |
 | Filesystem folder where TARGET does not end in `/`, except the bare slug root below | Put a slash there. | `varve summary work:runs/raw/` for `work:runs` |
 | Root of a Filesystem typed as its slug, with nothing after the colon | Add no separator. | `varve summary work:raw/` for `work:` |
 
@@ -25,9 +25,9 @@ Use the same connection flags and print the word as a step prints a word it was 
 The line `Next:` is never cut, so that what it prints can be pasted.
 Where it is wider than the terminal it is left out, and `--all`, which cuts no line, prints it.
 
-## Show fields under a layout
+## Show fields under a pattern
 
-With `--fields` alone, print field lines under each layout for each row of its group.
+With `--fields` alone, print field lines under each pattern for each row of its group.
 Give one line for each field of that row that prints in braces, in their order, and none for a field that has a `same_as_field`.
 The flag adds these lines and changes no other. Folders have none.
 
@@ -63,7 +63,7 @@ Print each as `VALUE (N files)`, joined by `, `.
 For example, a field line reads `                {01..12}          number  12 values, 01..12, none missing · 2,016 files each`.
 A line wider than the terminal leaves out its commonest values from the last, and is then fitted as any line is.
 
-## Show every field under a layout
+## Show every field under a pattern
 
 With `--all --fields`, each row shows every field, including a literal field or a field linked to another.
 Under each row, or each ending of its suffix group, the line is `Field N · TYPE · D distinct · range MIN..MAX (STATUS) · top values VALUES`.

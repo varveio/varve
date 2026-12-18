@@ -127,10 +127,10 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
     stableHref,
   };
 
-  // An inventory count's own registration is no registration a person made: the card says the
-  // folder is not registered, with the outline of the mark, and what the count keeps for it.
+  // An inventory analysis's own registration is no registration a person made: the card says the
+  // folder is registered automatically, with the outline of the mark, and why.
   const automatic = registeredAutomatically(row);
-  const heading = automatic ? "Not registered" : "Registered";
+  const heading = automatic ? "Registered automatically" : "Registered";
   return <aside aria-label={`${heading}: ${name}`} className="registered-card panel" id={id} data-alone={alone || undefined} data-expanded={shown || undefined} data-automatic={automatic || undefined}>
     <div className="registered-head">
       <Bookmark aria-hidden fill={automatic ? "none" : "currentColor"} />
@@ -141,7 +141,7 @@ export function RegisteredCard({ alone = false, contentsID, detailsID, id, inven
     {/* varve show prints what this panel holds, so its strip is the panel's own, over the tags. */}
     <ShowCommand automatic={automatic} className="record-show-panel" kind={kind} relativePath={relativePath} resource={resource} />
     <div className="registered-body" id={bodyID}>
-      {automatic && <p className="registered-plain">An inventory count keeps figures for this folder. A description, tag or attribute registers it.</p>}
+      {automatic && <p className="registered-plain">Varve registered this folder to keep its totals. A description, tag or attribute makes the registration yours.</p>}
       <PathRecord canEdit={canEdit} detailsID={detailsID} extras={extras} filesystems={resource.filesystems} key={JSON.stringify([resource.id, relativePath])} layout="page" offersAdd path={relativePath} row={row} storage={storage} />
     </div>
     {!alone && <button aria-controls={bodyID} aria-expanded={shown} className="registered-more" onClick={() => setShown(!shown)} type="button">{shown ? "Show less of the record" : "Show record"}</button>}
@@ -160,13 +160,13 @@ function bootPlacement(resource: StorageResource) {
 /**
  * PanelToggle is the one control of a docked Registered panel: it stands at the right end of the
  * page's top, over the panel's column, in the same place whether the panel shows or not, pressed
- * while it shows. It reads "Registered", or "Not registered" for a path that is not and for a folder
- * an inventory count registered for its figures alone, which the panel itself says. It shows only
+ * while it shows. It reads "Registered", "Registered automatically" for a folder an inventory analysis
+ * registered to keep its totals, or "Not registered" for a path that is not. It shows only
  * where the panel is docked.
  */
 export function PanelToggle({ automatic = false, controls, onToggle, open, registered }: { automatic?: boolean; controls: string; onToggle(): void; open: boolean; registered: boolean }) {
   return <Button aria-controls={controls} aria-expanded={open} aria-pressed={open} className="registered-toggle" onClick={onToggle} title={`${open ? "Hide" : "Show"} what the record says of this path`} variant="outline">
     {/* The word stays short so the docked panel's head keeps its room; the panel says how. */}
-    <Bookmark aria-hidden fill={registered && !automatic ? "currentColor" : "none"} />{registered && !automatic ? "Registered" : "Not registered"}
+    <Bookmark aria-hidden fill={registered && !automatic ? "currentColor" : "none"} />{registered ? automatic ? "Registered automatically" : "Registered" : "Not registered"}
   </Button>;
 }

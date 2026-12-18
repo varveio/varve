@@ -199,9 +199,9 @@ func liveReadError(ctx context.Context, err error) error {
 	}
 }
 
-// LiveLayouts lists one held directory into a disposable Swath inventory,
-// then reads the same filesystem layout engine used for saved inventories.
-func (source *listingSource) LiveLayouts(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+// LivePatterns lists one held directory into a disposable Swath inventory,
+// then reads the same filesystem pattern engine used for saved inventories.
+func (source *listingSource) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
 	var facts storage.LiveRead
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {
@@ -223,7 +223,7 @@ func (source *listingSource) LiveLayouts(ctx context.Context, root *os.File, dis
 		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
 	}
 	folder := filepath.Join(binding.root, filepath.FromSlash(path))
-	summary, facts, err := source.temporaryLayouts(ctx, id, target, folder, budget)
+	summary, facts, err := source.temporaryPatterns(ctx, id, target, folder, budget)
 	return summary, facts, err
 }
 

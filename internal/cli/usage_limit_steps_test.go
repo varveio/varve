@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// A request the stored figures of a large path do not answer is told to
+// A request the stored totals of a large path do not answer is told to
 // read what they hold, `varve du TARGET`, which answers it, and never to
 // register a folder and count, which answers no filter or deeper tree.
 // Where the refused request was that plain du already, the step is the
@@ -18,8 +18,8 @@ import (
 func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "needs_files", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)
-	sentence := "error: archive:big/ holds more than 100,000,000 files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file\n"
+	needsFiles := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "detail_not_stored", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
+	sentence := "error: archive:big/ holds more than 100,000,000 files, and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file\n"
 	for _, readOnly := range []bool{false, true} {
 		server, _ := serveRoutes(t, map[string][]standInAnswer{
 			"GET /api/v1/storage/archive":          {ok(bucket)},
@@ -29,13 +29,13 @@ func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 		})
 		for _, args := range [][]string{{"-d", "2"}, {"-q", "ext:bam"}, {"-t", "area=work"}, {"--sort", "name"}} {
 			runAgainst(t, server, append([]string{"du", "archive:big/"}, args...)...).check(t, commandRun{
-				stderr: sentence + "  to see what its stored figures hold: varve du archive:big/\n",
+				stderr: sentence + "  to see what its stored totals hold: varve du archive:big/\n",
 				exit:   1,
 			})
 		}
 		want := sentence
 		if !readOnly {
-			want += "  to count them again: varve inventory count archive\n"
+			want += "  to store them again: varve inventory analyze archive\n"
 		}
 		runAgainst(t, server, "du", "archive:big/", "-o", "tsv").check(t, commandRun{stderr: want, exit: 1})
 	}
@@ -47,7 +47,7 @@ func TestNeedsFilesStepsLeadToAnAnswer(t *testing.T) {
 func TestPrefixListingRefusalAdvisesNoCount(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	limited := refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "prefix_listing", "file_count": 200000000, "exact": true, "limit_files": 100000000}`)
+	limited := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "`+id+`", "path": "big/", "reason": "prefix_listing", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":          {ok(bucket)},
 		"GET /api/v1/storage/" + id:            {ok(bucket)},
@@ -57,7 +57,7 @@ func TestPrefixListingRefusalAdvisesNoCount(t *testing.T) {
 	})
 	runAgainst(t, server, "du", "archive:big/").check(t, commandRun{stderr: "error: the server's own words\n", exit: 1})
 	shown := runAgainst(t, server, "show", "archive:big/")
-	if strings.Contains(shown.stdout, "Cost") || !strings.Contains(shown.stderr, "the cost of archive:big/ could not be read: the server's own words") || strings.Contains(shown.stderr, "inventory count") {
+	if strings.Contains(shown.stdout, "Cost") || !strings.Contains(shown.stderr, "the cost of archive:big/ could not be read: the server's own words") || strings.Contains(shown.stderr, "inventory analyze") {
 		t.Errorf("show = %+v", shown)
 	}
 }

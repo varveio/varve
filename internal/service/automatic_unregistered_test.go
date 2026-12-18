@@ -32,9 +32,9 @@ type automaticCase struct {
 // with why. An operation the contract adds fails that test until it is
 // given a case or a reason here.
 var automaticElsewhere = map[string]string{
-	"buildFigures":                  "it makes and removes automatic registrations",
+	"analyzeInventory":              "it makes and removes automatic registrations",
 	"getPublicBucketUsage":          "a public Bucket has no record",
-	"getPublicBucketLayouts":        "a public Bucket has no record",
+	"getPublicBucketPathPatterns":   "a public Bucket has no record",
 	"listPublicBucketEntries":       "a public Bucket has no record",
 	"listStorage":                   "it answers no path",
 	"addStorage":                    "a new storage has no registration",
@@ -93,13 +93,13 @@ func automaticReads(lake string) []automaticCase {
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory&depth=2&include=registered_paths&include=tags", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?source=inventory&path=auto/sub/", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts?path=auto/sub/", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/sub/", ""},
 		{"listPaths", http.MethodGet, "/api/v1/storage/lake/paths?under_path=deep/", ""},
 		{"listEntries", http.MethodGet, "/api/v1/storage/lake/entries?source=inventory&path=deep/&sort=registered", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?path=deep/&depth=2&include=registered_paths&include=tags", ""},
 		{"getUsage", http.MethodGet, "/api/v1/storage/lake/usage?path=deep/&view=largest", ""},
-		{"getLayouts", http.MethodGet, "/api/v1/storage/lake/layouts?path=deep/", ""},
+		{"getPathPatterns", http.MethodGet, "/api/v1/storage/lake/path-patterns?path=deep/", ""},
 		{"getPath", http.MethodGet, "/api/v1/storage/lake/path?path=deep/x/", ""},
 		{"getStorage", http.MethodGet, "/api/v1/storage/lake", ""},
 		{"getRecord", http.MethodGet, "/api/v1/record?view=status", ""},
@@ -126,10 +126,10 @@ func automaticWrites() []automaticCase {
 }
 
 // omittedCount is the one trace an answer gives of the automatic
-// registrations it leaves out: how many it left out (omitted_automatic_count
-// of queryPaths and listEntries), which tells a client that it may ask for
-// them.
-var omittedCount = regexp.MustCompile(`"omitted_automatic_count":[0-9]+`)
+// registrations it hides: how many (omitted_automatic_count of queryPaths,
+// hidden_automatic_count of listEntries), which tells a client that it may
+// ask for them.
+var omittedCount = regexp.MustCompile(`"(omitted|hidden)_automatic_count":[0-9]+`)
 
 // stamped are the members of a write's answer that differ between two
 // records alike: the times the record stamps, and its inventory's ID.
@@ -140,7 +140,7 @@ var stamped = regexp.MustCompile(`"(observed_at|registered_at|updated_at|invento
 // include_automatic, on the Bucket lake with auto/ an automatic
 // registration, and again with auto/ not registered at all: each answer
 // is the same, to the byte, but for how many automatic registrations it
-// left out (omittedCount). The stored usage and layouts of auto/ itself
+// left out (omittedCount). The stored usage and patterns of auto/ itself
 // are what an automatic registration is for, and are left out. A write is
 // made on two records alike, and its answers differ only by what each
 // record stamps (stamped).
@@ -164,7 +164,7 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 		before[index] = omittedCount.ReplaceAll(serve(request), nil)
 	}
 	if answer := record.build(t, automatic); at(answer, "automatic.registered_count") != 2.0 {
-		t.Fatalf("buildFigures registered %v, want auto/ and deep/x/", at(answer, "automatic"))
+		t.Fatalf("analyzeInventory registered %v, want auto/ and deep/x/", at(answer, "automatic"))
 	}
 	if methods, _ := record.methods(t); methods["auto/"] != "object_count" || methods["deep/x/"] != "object_count" {
 		t.Fatalf("registrations = %v", methods)

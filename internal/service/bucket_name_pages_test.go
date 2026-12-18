@@ -355,7 +355,7 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 // holds more objects than a page in name order sums under one prefix, and
 // refuses every order but name ascending of a level that holds more
 // objects than a request reads to size its entries, or that has more
-// entries than a sort orders, with SORT_ROW_LIMIT and the reason; a
+// entries than a sort orders, with SORT_READ_LIMIT and the reason; a
 // smaller level is ordered as before.
 func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	harness := newBrowseHarness(t)
@@ -374,7 +374,7 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 		reason string
 		set    func(int64)
 	}{
-		{"objects", func(limit int64) { storage.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
+		{"files", func(limit int64) { storage.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
 		{"entries", func(limit int64) { storage.UsageReadLimit, harness.source.sortEntries = read, limit }},
 	} {
 		limit.set(3)
@@ -385,9 +385,9 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 		} {
 			_, err := harness.inventories.ListEntries(t.Context(), id, "", request)
 			var refusal *apierr.Error
-			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeSortRowLimit || refusal.HTTPStatus() != 422 ||
-				refusal.Details()["field"] != "sort" || refusal.Details()["limit_rows"] != int64(3) || refusal.Details()["reason"] != limit.reason {
-				t.Errorf("%s: sort %s (descending %t) of the root = %v, want SORT_ROW_LIMIT", limit.reason, request.Sort, request.Descending, err)
+			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeSortReadLimit || refusal.HTTPStatus() != 422 ||
+				refusal.Details()["field"] != "sort" || refusal.Details()[map[string]string{"files": "limit_files", "entries": "limit_entries"}[limit.reason]] != int64(3) || refusal.Details()["reason"] != limit.reason {
+				t.Errorf("%s: sort %s (descending %t) of the root = %v, want SORT_READ_LIMIT", limit.reason, request.Sort, request.Descending, err)
 			}
 		}
 
@@ -448,7 +448,7 @@ func TestReadOnlyKeepsNoPageItsTimeCutShort(t *testing.T) {
 		if response.Code != http.StatusOK {
 			t.Fatalf("entries = %d %s", response.Code, response.Body)
 		}
-		return !strings.Contains(response.Body.String(), `"code":"not_sized"`)
+		return !strings.Contains(response.Body.String(), `"code":"not_summed"`)
 	}
 
 	if sized() {

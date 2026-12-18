@@ -59,31 +59,31 @@ export const usageQuery = (storageID: string, path: string) => queryOptions({
   staleTime: 0,
 });
 
-/** NotSized is a path a request does not size: the most objects it sizes one by one. */
-export type NotSized = { limit: number };
+/** WithoutStoredTotals is a path with no stored totals that a request does not read: the most objects it reads one by one. */
+export type WithoutStoredTotals = { limit: number };
 
 /**
- * notSized says when `error` is the refusal of a path that is not sized: it holds more objects than
- * a request sizes one by one and is not registered (`USAGE_FILE_LIMIT`, reason `not_registered`).
- * An inventory count sizes it. It is undefined for any other answer.
+ * withoutStoredTotals says when `error` is the refusal of a path that has no stored totals: it holds
+ * more objects than a request reads one by one and is not registered (`USAGE_READ_LIMIT`, reason
+ * `not_registered`). An inventory analysis stores its totals. It is undefined for any other answer.
  */
-export function notSized(error: unknown): NotSized | undefined {
-  if (!(error instanceof APIFailure) || error.code !== "USAGE_FILE_LIMIT" || error.body.details?.reason !== "not_registered") return undefined;
+export function withoutStoredTotals(error: unknown): WithoutStoredTotals | undefined {
+  if (!(error instanceof APIFailure) || error.code !== "USAGE_READ_LIMIT" || error.body.details?.reason !== "not_registered") return undefined;
   const limit = error.body.details?.limit_files;
   return typeof limit === "number" ? { limit } : undefined;
 }
 
-/** notSizedText says a path is not sized and, where the server writes, how to size it: a count registers a folder this large. */
-export function notSizedText({ limit }: NotSized, writes: boolean) {
+/** withoutStoredTotalsText says a path has no stored totals and, where the server writes, how to store them: an analysis registers a folder this large. */
+export function withoutStoredTotalsText({ limit }: WithoutStoredTotals, writes: boolean) {
   const why = `more than ${limit.toLocaleString()} objects`;
-  return writes ? `Not sized: ${why}. Run an inventory count to size it. If it is still not sized, register it.` : `Not sized: ${why}.`;
+  return writes ? `No stored totals: ${why}. Run an inventory analysis to store its totals. If it still has none, register it.` : `No stored totals: ${why}.`;
 }
 
 /**
  * usageLimited is `error` when it is a refusal of a usage read of a path that holds more objects
- * than a request reads one by one (`USAGE_FILE_LIMIT`), for any reason: its message says why and
+ * than a request reads one by one (`USAGE_READ_LIMIT`), for any reason: its message says why and
  * what answers it. Another read of the same path is refused the same way until the record changes.
  */
 export function usageLimited(error: unknown): APIFailure | undefined {
-  return error instanceof APIFailure && error.code === "USAGE_FILE_LIMIT" ? error : undefined;
+  return error instanceof APIFailure && error.code === "USAGE_READ_LIMIT" ? error : undefined;
 }

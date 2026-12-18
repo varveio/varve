@@ -20,7 +20,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func TestInventoryPathLayouts(t *testing.T) {
+func TestInventoryPathPatterns(t *testing.T) {
 	ctx := t.Context()
 	backend := openTestBackend(t)
 	client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
@@ -34,12 +34,12 @@ func TestInventoryPathLayouts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = client.GetLayoutsWithResponse(ctx, "work", nil)
+		_, err = client.GetPathPatternsWithResponse(ctx, "work", nil)
 		var failure *apierr.Error
 		if !errors.As(err, &failure) || failure.HTTPStatus() != http.StatusConflict || failure.Code() != apierr.CodeInventoryRequired || failure.Details()["reason"] != "no_inventory" || failure.Details()["storage_id"] != created.Resource.ID().String() {
 			t.Fatalf("filesystem refusal = %v", err)
 		}
-		_, err = client.GetLayoutsWithResponse(ctx, "work", &apiv1.GetLayoutsParams{ReadLarge: new(true)})
+		_, err = client.GetPathPatternsWithResponse(ctx, "work", &apiv1.GetPathPatternsParams{ReadLarge: new(true)})
 		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != "read_large" {
 			t.Fatalf("read_large of a Filesystem = %v, want INVALID_REQUEST", err)
 		}
@@ -59,7 +59,7 @@ func TestInventoryPathLayouts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		response, err := client.GetLayoutsWithResponse(ctx, slug, &apiv1.GetLayoutsParams{Path: new("bulk/")})
+		response, err := client.GetPathPatternsWithResponse(ctx, slug, &apiv1.GetPathPatternsParams{Path: new("bulk/")})
 		if err != nil {
 			t.Fatalf("bucket report: %v", err)
 		}
@@ -78,7 +78,7 @@ func TestInventoryPathLayouts(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			response, err := timestampClient.GetLayoutsWithResponse(ctx, slug, nil)
+			response, err := timestampClient.GetPathPatternsWithResponse(ctx, slug, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestInventoryPathLayouts(t *testing.T) {
 			}
 
 			row := response.JSON200.Rows[0]
-			if row.Template != "ts/{1}.json" || row.Group != 1 || len(row.Fields) != 1 {
+			if row.Pattern != "ts/{1}.json" || row.Group != 1 || len(row.Fields) != 1 {
 				t.Fatalf("timestamp row = %+v", row)
 			}
 			field := row.Fields[0]
@@ -109,7 +109,7 @@ type timestampInventory struct {
 	storage.StorageUsageSource
 }
 
-func (timestampInventory) BucketLayouts(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (timestampInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
 	return pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
 		for _, day := range []string{"01", "02", "03"} {
 			if err := visit("ts/2026-01-"+day+"T00:00:00Z.json", 1); err != nil {

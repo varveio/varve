@@ -70,7 +70,7 @@ function noValueText(share: string, measure: OverviewMeasure, kind: Kind) {
  * TagBlock is one key's values in the measure: a strip of the whole, then the leading values, each
  * with its share and amount and a link that filters the Overview by it; the other measures are a
  * value's hover. The analysis lists a key's leading values by size, so under Files or Cost they are
- * ordered by their own figures among those listed, and with more values the note says so.
+ * ordered by their own totals among those listed, and with more values the note says so.
  */
 function TagBlock({ groupHref, kind, links, measure, overview, tag }: { groupHref?(key: string): string; kind: Kind; links: FilterLinks; measure: OverviewMeasure; overview: PathUsage; tag: FileTag }) {
   const values = [...tag.values].sort((left, right) => descending(amount(left, measure, kind) ?? undefined, amount(right, measure, kind) ?? undefined));

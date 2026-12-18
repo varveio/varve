@@ -66,13 +66,13 @@ A path travels in the query string or in a body, never as part of the URL path.
 In a Bucket, `runs/42` is the object with that key and `runs/42/` is the key prefix, and both may exist.
 A client often names a key prefix without its final slash.
 
-**Reads decide which is meant.** `listEntries`, `getUsage`, `getLayouts` and `getPath`, given a path of a recorded Bucket other than the root without a final `/`:
+**Reads decide which is meant.** `listEntries`, `getUsage`, `getPathPatterns` and `getPath`, given a path of a recorded Bucket other than the root without a final `/`:
 
 1. Answer for that key when something is at it: a registration of exactly that path, or an object with exactly that key in the inventory in use.
 2. Otherwise answer for `PATH/` as if it had been given, when the inventory in use proves that it has no object with the key and `PATH/` is registered or a key in that inventory begins with it. With no inventory in use, nothing is known to be at the key, and a registered `PATH/` is answered for.
 3. Otherwise answer for the key as given: a refusal such as `PATH_NOT_REGISTERED`, or a usage of a key with no object.
 
-The answer names the path it answered for: `path` in `Path`, `PathUsage`, `EntryPage` and `PathLayouts`, and `details.path` in a refusal.
+The answer names the path it answered for: `path` in `Path`, `PathUsage`, `EntryPage` and `PathPatterns`, and `details.path` in a refusal.
 So a client always sees that `runs/42` was read as `runs/42/`, and a read is never answered for the key prefix where the object is known to exist.
 `exact: true` takes the path as given, and reads no inventory to decide it.
 
@@ -130,43 +130,43 @@ Every operation that names a storage shows them as it shows any path.
 
 ## Automatic registrations
 
-`buildFigures`, by its rules of automatic registration (`register_min_objects`, `register_parents`), registers folders of a Bucket so that each has stored figures (`Path.registration_method` `object_count` or `parent`).
-An automatic registration exists for those figures alone: no one registered the folder.
+`analyzeInventory`, by its rules of automatic registration (`register_min_objects`, `register_parents`), registers folders of a Bucket so that each has stored totals (`Path.registration_method` `object_count` or `parent`).
+An automatic registration exists for those totals: no person registered the folder.
 
-Every operation takes an automatic registration as a folder that is not registered, and answers as it would if the folder had no row at all.
-It takes one as the registered path it is only where the request asks for automatic registrations: with `include_automatic`, or a `query` that reads `registration_method` or `automatic`.
-Then it answers it with its `registration_method`, so that a client tells it apart and shows it as a folder that is not registered.
+An automatic registration is a registered path, but an operation hides it unless the request asks for automatic registrations: with `include_automatic`, or a `query` that reads `registration_method` or `automatic`.
+Asked for, it is answered as the registered path it is, with its `registration_method`, so that a client tells it apart from a registration a person made.
+Hidden, it is answered as the folder would be with no row at all.
 
 So, by default:
 
-- the lists of registered paths leave them out: `queryPaths`, `queryPathsGet`, `listPaths` (also where `nearest_descendants` chooses the first registered path on a branch, which is then the first manual one), `listTagValues` with the effective basis, and the counts, examples and nearest registration of `getRecord`'s status;
+- the lists of registered paths hide them: `queryPaths`, `queryPathsGet`, `listPaths` (also where `nearest_descendants` chooses the first registered path on a branch, which is then the first manual one), `listTagValues` with the effective basis, and the counts, examples and nearest registration of `getRecord`'s status;
 - `PATH_NOT_REGISTERED` names the nearest manual registration in `nearest_registered_path`;
-- `getPath`, `unregisterPath` and `relinkPath` refuse one with `PATH_NOT_REGISTERED`, as for a folder that is not registered, and change nothing;
-- `listEntries` gives its entry a null `registration`, and orders and continues a page sorted by `registered` as for a folder that is not registered;
-- `refreshPath` reads it as a folder that is not registered, and leaves it out of `updated_count`, `unchanged_count` and `unchanged` where it lies under the path refreshed;
+- `getPath`, `unregisterPath` and `relinkPath` refuse one with `PATH_NOT_REGISTERED`, as they refuse a folder that is not registered, and change nothing: no request unregisters it;
+- `listEntries` gives its entry a null `registration`, and orders and continues a page sorted by `registered` as for a folder with no row;
+- `refreshPath` reads it as a folder with no row, and leaves it out of `updated_count`, `unchanged_count` and `unchanged` where it lies under the path refreshed;
 - `updatePath` with a patch that only removes writes nothing to it and answers a null `registration`;
-- `registerPath`, `applyPathBatch`, and `updatePath` with a patch that sets something register it as a new path: the answer is a registration created, at the time of the request, with its first observation, and the stored figures stay (`buildFigures`).
+- `registerPath`, `applyPathBatch`, and `updatePath` with a patch that sets something make it a manual registration: the answer is a registration created, at the time of the request, with its first observation, and the stored totals stay (`analyzeInventory`).
 
-An answer gives one trace of the automatic registrations it leaves out: how many it left out, in `omitted_automatic_count` of `queryPaths`, `queryPathsGet` and `listEntries`, so that a client can ask for them.
+An answer gives one trace of the automatic registrations it hides: how many, in `omitted_automatic_count` of `queryPaths` and `queryPathsGet` and `hidden_automatic_count` of `listEntries`, so that a client can ask for them.
 
-Two answers serve an automatic registration's stored figures, which are what it is for: a usage report of the folder itself (`getUsage`) and its layouts (`getLayouts`) are answered from them, as for any registered path.
+Two answers serve an automatic registration's stored totals, which are what it is for: a usage report of the folder itself (`getUsage`) and its patterns (`getPathPatterns`) are answered from them, as for any registered path.
 A usage report still counts its registered paths, its unregistered and described objects and its tags by the manual registrations alone: an automatic registration's objects are those of the nearest manual registration above it.
 
 `removeStorage` removes every registration of the storage, automatic or not.
-A relink of a manual registration drops the automatic registrations under it and at or under its target, and a later `buildFigures` registers again those its rules keep.
-No request removes an automatic registration on its own: `buildFigures` removes those its rules no longer keep, and leaves the others while a rule is off (`register_min_objects` null, `register_parents` false).
+A relink of a manual registration drops the automatic registrations under it and at or under its target, and a later `analyzeInventory` registers again those its rules keep.
+No request removes an automatic registration on its own: `analyzeInventory` removes those its rules no longer keep, and leaves the others while a rule is off (`register_min_objects` null, `register_parents` false).
 
 The summary and the groups of `queryPaths` count the registrations the filter matches.
 A registered path the filter does not match, manual or automatic, adds its own objects to the nearest path above it that the filter matches, unless one of the filter's tag conditions fails on it, and nothing when no path above it matches ([*Count everything inside a match once*](schemas/PathGroup.md#count-everything-inside-a-match-once)).
 An automatic registration carries no tag of its own and no attribute, and adds its objects under the tags it inherits.
-A filter that leaves automatic registrations out takes each as a folder that is not registered: its objects count as they did before it was registered, where the nearest manual registration above it in the scope counts them, and nowhere when none above it is in the scope.
+A filter that hides automatic registrations counts each one's objects as they counted before it was registered: where the nearest manual registration above it in the scope counts them, and nowhere when none above it is in the scope.
 So registering a folder automatically changes no figure of such a filter.
 A filter that lists them takes each as a registered path: it adds its own objects, unless a manual registration above it is in the scope, where it adds them as that one does, and the filter matches it as a path that is not matched, but for how it was registered.
 Each group counts by its own members: with `group_unfiltered_keys`, a group that holds an automatic registration the summary does not gives it its objects, and the summary gives them to the path above it.
 `total`, and the `path_count` of the summary and of each group value, count the listed paths alone.
-The counts of paths whose figures are unknown, truncated or not priced count a path that adds and is not listed only where its own figures are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it is not listed in.
-An automatic registration that a filter leaves out counts in none of these counts, nor in `unobserved_count`, `uncounted_count` or `counted_above_count`: it adds the own objects the stored figures give it, and nothing where they give none.
-No automatic registration counts in `unobserved_count`: the count that made it read what the inventory holds there.
+The counts of paths whose figures are unknown, truncated or not priced count a path that adds and is not listed only where its own totals are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it is not listed in.
+An automatic registration that a filter hides counts in none of these counts, nor in `unobserved_count`, `without_stored_totals_count` or `totals_in_ancestor_count`: it adds the own objects the stored totals give it, and nothing where they give none.
+No automatic registration counts in `unobserved_count`: the analysis that made it read what the inventory holds there.
 
 ## Sizes
 

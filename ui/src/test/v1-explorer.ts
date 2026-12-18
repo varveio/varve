@@ -97,7 +97,7 @@ export const pricedLivePage: EntryPage = {
   ],
   total: 2,
   next_cursor: null,
-  omitted_automatic_count: 0,
+  hidden_automatic_count: 0,
   warnings: [],
 };
 
@@ -220,7 +220,7 @@ export function v1Wire(handler: Handler): Handler {
       items: items.map((row) => v1Entry(row, path)),
       total: typeof page.total === "number" ? page.total : null,
       next_cursor: str(page.next_cursor),
-      omitted_automatic_count: 0,
+      hidden_automatic_count: 0,
       listing: { source: (listing.source ?? url.searchParams.get("source")) === "inventory" ? "inventory" : "live", inventory_id: str(listing.inventory_id), observed_at: str(listing.observed_at) ?? TIME, coverage: listing.coverage === "truncated" ? "truncated" : "full", nested_mount_count: typeof listing.nested_mount_count === "number" ? listing.nested_mount_count : undefined },
       warnings: (page.warnings ?? []) as EntryPage["warnings"],
       ...(page.pricing ? { pricing: page.pricing as EntryPage["pricing"] } : {}),

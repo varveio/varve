@@ -120,7 +120,7 @@ const unusableReasons: Record<string, string> = {
   scoped: "Its listing is of one prefix or folder, not of the whole storage.",
   outside_prefix: "The path is outside the prefix or folder its listing covers.",
   volume_changed: vocabulary["inventory-not-usable-volume-changed"].sentence,
-  index_limit: vocabulary["inventory-not-usable-index-limit"].sentence,
+  index_too_large: vocabulary["inventory-not-usable-index-too-large"].sentence,
 };
 
 /**

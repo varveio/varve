@@ -252,7 +252,7 @@ func folderUnread(inventory swathsource.Lister, metadata reader.Metadata, key []
 	}
 	// The listing proves nothing at or under a key it left out by design,
 	// its own output folder among them: a folder there is not full, whatever
-	// its count. A folder that holds one is, as the listing's own figures
+	// its count. A folder that holds one is, as the listing's own totals
 	// leave it out.
 	if slices.ContainsFunc(found.Excluded, func(excluded []byte) bool { return bytes.HasPrefix(key, excluded) }) {
 		return nil

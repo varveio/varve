@@ -19,11 +19,11 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// FilesystemLayouts reads file names, space on disk and lengths from the
+// FilesystemPatterns reads file names, space on disk and lengths from the
 // pinned inventory.
 // The coverage facts report the unread count and whether anything else was omitted.
-// recorded is as BucketLayouts has it.
-func (source *listingSource) FilesystemLayouts(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathsummary.Summary, int64, bool, error) {
+// recorded is as BucketPatterns has it.
+func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathsummary.Summary, int64, bool, error) {
 	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
 	if err != nil {
 		return pathsummary.Summary{}, 0, false, usageCause(err)
@@ -73,8 +73,8 @@ func (source *listingSource) FilesystemLayouts(ctx context.Context, filesystem s
 	if path != "" {
 		scope = append(scope, '/')
 	}
-	discovery := layoutDiscovery{Lister: rows, scope: scope, rows: source.summaryRows}
-	read := filesystemLayoutRead{limit: maxLinkedFiles}
+	discovery := patternDiscovery{Lister: rows, scope: scope, rows: source.summaryRows}
+	read := filesystemPatternRead{limit: maxLinkedFiles}
 	if handle.ScopePrefix == "" {
 		read.rootBlocks = manifestRootAllocatedBytes(metadata)
 	}
@@ -114,13 +114,13 @@ func (source *listingSource) FilesystemLayouts(ctx context.Context, filesystem s
 	return result, read.unread, read.omitted, nil
 }
 
-// layoutDiscovery records progress before the walks. On a root cache miss,
+// patternDiscovery records progress before the walks. On a root cache miss,
 // it counts the in-scope rows from ordered root pages and the first probe
 // with a child. The last root key, probe key and scope lookup let the walks
 // count each of those rows only once. Discovery refuses with
-// LAYOUTS_ROW_LIMIT as soon as it has counted more than rows, before it asks
+// PATH_PATTERNS_READ_LIMIT as soon as it has counted more than rows, before it asks
 // for another page.
-type layoutDiscovery struct {
+type patternDiscovery struct {
 	swathsource.Lister
 	scope     []byte
 	rows      int64
@@ -131,7 +131,7 @@ type layoutDiscovery struct {
 }
 
 // count counts one distinct in-scope row and checks the row limit.
-func (discovery *layoutDiscovery) count() error {
+func (discovery *patternDiscovery) count() error {
 	discovery.entries++
 	if discovery.entries > discovery.rows {
 		return summaryRowsExceeded(discovery.entries, discovery.rows)
@@ -139,7 +139,7 @@ func (discovery *layoutDiscovery) count() error {
 	return nil
 }
 
-func (discovery *layoutDiscovery) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
+func (discovery *patternDiscovery) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
 	page, err := discovery.Lister.Page(ctx, request)
 	if err != nil {
 		return page, err
@@ -192,7 +192,7 @@ func directoryMayBeImplied(entry listing.Entry) bool {
 		entry.Links == nil && entry.Size == nil && entry.AllocatedBytes == nil && entry.LastModified == nil
 }
 
-func (discovery *layoutDiscovery) Lookup(ctx context.Context, key []byte) (listing.LookupResult, error) {
+func (discovery *patternDiscovery) Lookup(ctx context.Context, key []byte) (listing.LookupResult, error) {
 	found, err := discovery.Lister.Lookup(ctx, key)
 	if err == nil && found.State == listing.LookupPresent && bytes.Equal(found.Entry.Key, discovery.scope) && !discovery.saw(found.Entry.Key) {
 		discovery.foundSelf = true
@@ -203,16 +203,16 @@ func (discovery *layoutDiscovery) Lookup(ctx context.Context, key []byte) (listi
 	return found, err
 }
 
-func (discovery *layoutDiscovery) saw(key []byte) bool {
+func (discovery *patternDiscovery) saw(key []byte) bool {
 	return (discovery.foundSelf && bytes.Equal(key, discovery.scope)) ||
 		(len(discovery.probe) > 0 && bytes.Equal(key, discovery.probe)) ||
 		(len(discovery.lastRoot) > 0 && bytes.Compare(key, discovery.lastRoot) <= 0 &&
 			bytes.IndexByte(bytes.TrimSuffix(key, []byte("/")), '/') < 0)
 }
 
-// filesystemLayoutRead is one summary's read. rootBlocks is the listing
+// filesystemPatternRead is one summary's read. rootBlocks is the listing
 // root's blocks, as a usage report takes them (manifestRootAllocatedBytes).
-type filesystemLayoutRead struct {
+type filesystemPatternRead struct {
 	root          *uint64
 	rootBlocks    *int64
 	oneFilesystem bool
@@ -222,7 +222,7 @@ type filesystemLayoutRead struct {
 	omitted       bool
 }
 
-func (read *filesystemLayoutRead) compute(ctx context.Context, discovery *layoutDiscovery, rows usage.Walker, id extid.StorageID, inventory *extid.Payload) (pathsummary.Summary, error) {
+func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patternDiscovery, rows usage.Walker, id extid.StorageID, inventory *extid.Payload) (pathsummary.Summary, error) {
 	scope := discovery.scope
 
 	// An ordered walk sees a directory before all of its descendants, so
@@ -337,7 +337,7 @@ func (read *filesystemLayoutRead) compute(ctx context.Context, discovery *layout
 // claim reports whether entry is a file this pass has yet to hand on: once
 // for each file, under its first name. The caller has checked that entry is
 // usage.Identified.
-func (read *filesystemLayoutRead) claim(entry listing.Entry, id extid.StorageID, inventory *extid.Payload) (bool, error) {
+func (read *filesystemPatternRead) claim(entry listing.Entry, id extid.StorageID, inventory *extid.Payload) (bool, error) {
 	if entry.Kind != listing.KindFile {
 		return false, nil
 	}

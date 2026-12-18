@@ -85,7 +85,7 @@ export const v1Routes = [
     queryValue: usageQueryValueAdmitted,
     emptyBody: true,
   },
-  { method: "GET", pattern: "/storage/{storage}/layouts", optional: ["path", "read_large"], queryValue: layoutsQueryValueAdmitted },
+  { method: "GET", pattern: "/storage/{storage}/path-patterns", optional: ["path", "read_large"], queryValue: patternsQueryValueAdmitted },
   { method: "GET", pattern: "/record" },
   { method: "GET", pattern: "/machines", optional: ["limit", "cursor"] },
   { method: "GET", pattern: "/machines/{machine}" },
@@ -305,8 +305,8 @@ const usageParts = [
   "largest_one_percent_size_bytes", "median_bytes", "described", "inspection", "tags", "hints", "kinds", "space",
 ];
 
-/** layoutsQueryValueAdmitted admits read_large as the boolean it is. */
-function layoutsQueryValueAdmitted(key, escaped) {
+/** patternsQueryValueAdmitted admits read_large as the boolean it is. */
+function patternsQueryValueAdmitted(key, escaped) {
   const value = queryBytes(escaped).toString("utf8");
   return key !== "read_large" || value === "true" || value === "false";
 }

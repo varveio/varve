@@ -22,24 +22,24 @@ import (
 
 const summaryCommand = "summary"
 
-// summaryWait bounds the call of summary a little past getLayouts's own
+// summaryWait bounds the call of summary a little past getPathPatterns's own
 // 30-second limit, so that the operation's refusal arrives before the call
 // is given up.
 const summaryWait = 35 * time.Second
 
 func (a *app) newSummary() *cobra.Command {
 	var live liveReadFlags
-	command := &cobra.Command{Use: summaryCommand + " TARGET", Short: "Show the repeating layouts of the keys under a prefix of a Bucket", Args: operands([]string{"TARGET"}, 0, false)}
-	command.Flags().Bool("fields", false, "Show the observed fields under each layout")
-	command.Flags().Bool("all", false, "Show every layout, and cut no line to fit the terminal")
-	command.Flags().Bool("layouts", false, "Show the layouts even where they sum up little")
-	command.Flags().Bool("folders", false, "Show the folders in place of the layouts")
+	command := &cobra.Command{Use: summaryCommand + " TARGET", Short: "Summarize the repeating path patterns under a folder or Bucket prefix", Args: operands([]string{"TARGET"}, 0, false)}
+	command.Flags().Bool("fields", false, "Show the observed fields under each pattern")
+	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
+	command.Flags().Bool("patterns", false, "Show the patterns even where they sum up little")
+	command.Flags().Bool("folders", false, "Show the folders in place of the patterns")
 	command.Flags().Bool("read-large", false, "Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds")
 	operationCommand(command)
 	live.add(command)
 	setFormats(command, []outputFormat{formatTable, formatTSV, formatJSON})
 	command.RunE = func(command *cobra.Command, args []string) error {
-		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"layouts", "folders"}, {"read-large", "live"}, {"read-large", "anonymous"}}}).check(command); err != nil {
+		if err := (rules{needs: [][2]string{{"s3-region", "anonymous"}}, excludes: [][2]string{{"anonymous", "refresh"}, {"patterns", "folders"}, {"read-large", "live"}, {"read-large", "anonymous"}}}).check(command); err != nil {
 			return err
 		}
 		target, err := a.refreshReadTarget(args[0], live.refresh)
@@ -75,14 +75,14 @@ func (a *app) newSummary() *cobra.Command {
 				return mistakef("--read-large reads the inventory in use")
 			}
 			readCtx, done := s.liveReadContext(ctx, at, source != nil, summaryWait)
-			params := apiv1.GetLayoutsParams{Path: &at.path, Source: source, MaxDurationSeconds: budget}
+			params := apiv1.GetPathPatternsParams{Path: &at.path, Source: source, MaxDurationSeconds: budget}
 			if live.anonymous {
 				params.Anonymous = new(true)
 			}
 			if readLarge {
 				params.ReadLarge = new(true)
 			}
-			response, err := s.readLayouts(readCtx, at, params)
+			response, err := s.readPatterns(readCtx, at, params)
 			typedPath := at.path
 			if err != nil {
 				at, word = s.refusedFor(at, word, err)
@@ -101,19 +101,19 @@ func (a *app) newSummary() *cobra.Command {
 			}
 			if err != nil {
 				var failure *apierr.Error
-				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodeLayoutsRowLimit {
+				if source != nil && at.storage.Kind == apiv1.StorageKindFilesystem && errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit {
 					details := failureDetails(failure.Details())
 					bytes := details.count("allocated_bytes")
 					sentence := fmt.Sprintf("summary reached its %s-entry limit after counting %s files and %s on disk",
-						FormatCount(details.count("limit_rows")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
+						FormatCount(details.count("limit_entries")), FormatCount(details.count("file_count")), sizeCell(&bytes, false))
 					return explained(failure, failureText{sentence: sentence, steps: []step{
 						{"to take an inventory", commandLine(programName+" inventory create", at.label())},
 					}})
 				}
-				if errors.As(err, &failure) && failure.Code() == apierr.CodeLayoutsRowLimit && failure.Details()["reason"] != nil {
+				if errors.As(err, &failure) && failure.Code() == apierr.CodePathPatternsReadLimit && failure.Details()["reason"] != nil {
 					return explained(failure, summaryLargeText(failureDetails(failure.Details()), at.address(), target.word, at.label(), s.serverReadOnly(ctx)))
 				}
-				if errors.As(err, &failure) && (failure.Code() == apierr.CodeLayoutsTimeLimit || failure.Code() == apierr.CodeLayoutsRowLimit) {
+				if errors.As(err, &failure) && (failure.Code() == apierr.CodePathPatternsTimeLimit || failure.Code() == apierr.CodePathPatternsReadLimit) {
 					return explained(failure, summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem))
 				}
 				return s.liveReadRefusal(at, target.word, err)
@@ -139,7 +139,7 @@ func (a *app) newSummary() *cobra.Command {
 				// public Bucket, which the record does not hold.
 				count := ""
 				if response.JSON200.Estimate != nil && at.public == nil && !s.serverReadOnly(ctx) {
-					count = a.connected(command, []step{{text: commandLine(programName+" inventory count", at.label(), "--layout-counts", "full")}})[0].text
+					count = a.connected(command, []step{{text: commandLine(programName+" inventory analyze", at.label(), "--pattern-counts", "fresh")}})[0].text
 				}
 				if err := a.writeSummary(command, now, printableTarget(at.shown(response.JSON200.Path)), word, count, response, source != nil); err != nil {
 					return err
@@ -157,40 +157,40 @@ func (a *app) newSummary() *cobra.Command {
 	return command
 }
 
-// summaryLargeText is LAYOUTS_ROW_LIMIT for people where it has a
+// summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a
 // reason: a path of a Bucket that a summary does not read on request,
-// how to read it anyway and, by the reason, what stores its layouts, which
+// how to read it anyway and, by the reason, what stores its patterns, which
 // a read-only server does not, or how to list it. address is the target as
 // it is printed, typed as it was typed, and storage the storage's slug.
 func summaryLargeText(details failureDetails, address, typed, storage string, readOnly bool) failureText {
-	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_rows")))
+	sentence := fmt.Sprintf("summary does not read %s on request: it holds %s objects, more than %s", printableTarget(address), FormatCount(details.count("file_count")), FormatCount(details.count("limit_entries")))
 	if _, kept := redacted(typed); kept < len(typed) {
 		return failureText{sentence: sentence}
 	}
 
 	steps := []step{{"to read it anyway, within 30 seconds", targetLine(programName+" summary", typed, "--read-large")}}
-	count := commandLine(programName+" inventory count", storage)
+	count := commandLine(programName+" inventory analyze", storage)
 	switch reason := details.text("reason"); {
 	case reason == "not_registered" && !readOnly:
-		// A count registers every folder this large, but not from a
+		// An analysis registers every folder this large, but not from a
 		// truncated inventory: registering the path is the step there.
-		steps = append(steps, step{"to store its layouts", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
-	case reason == "figures_not_counted" && !readOnly:
-		steps = append(steps, step{"to store its layouts", count})
+		steps = append(steps, step{"to store its patterns", count}, step{"if they are still not stored", targetLine(programName+" register", typed)})
+	case reason == "not_analyzed" && !readOnly:
+		steps = append(steps, step{"to store its patterns", count})
 	case reason == "prefix_listing":
 		steps = append(steps, step{"to list what it holds, a page at a time", targetLine(programName+" ls", typed)})
 	}
 	return failureText{sentence: sentence, steps: steps}
 }
 
-// summaryLimitText is LAYOUTS_TIME_LIMIT or LAYOUTS_ROW_LIMIT for people:
+// summaryLimitText is PATH_PATTERNS_TIME_LIMIT or PATH_PATTERNS_READ_LIMIT for people:
 // the limit, what the prefix holds at least, and two ways on. address is
 // the target as it is printed, typed as it was typed, and word its Bucket
 // address, under which the folder step names FOLDER/.
 func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool) failureText {
 	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
-	if code == apierr.CodeLayoutsRowLimit {
-		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_rows")), printableTarget(address))
+	if code == apierr.CodePathPatternsReadLimit {
+		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
 	}
 
 	if _, kept := redacted(typed); kept < len(typed) {
@@ -203,9 +203,9 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}}
 }
 
-func writeSummaryTSV(w io.Writer, r *apiv1.PathLayouts, noHeader bool) error {
+func writeSummaryTSV(w io.Writer, r *apiv1.PathPatterns, noHeader bool) error {
 	if !noHeader {
-		if _, err := fmt.Fprintln(w, "template\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes"); err != nil {
+		if _, err := fmt.Fprintln(w, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes"); err != nil {
 			return err
 		}
 	}
@@ -220,7 +220,7 @@ func writeSummaryTSV(w io.Writer, r *apiv1.PathLayouts, noHeader bool) error {
 			if len(row.Examples) > 0 {
 				example = &row.Examples[0]
 			}
-			if _, err := fmt.Fprintf(w, "%s\t\\N\t\\N\t%s\t\\N\t\\N\n", tsvValue(row.Template), tsvValue(example)); err != nil {
+			if _, err := fmt.Fprintf(w, "%s\t\\N\t\\N\t%s\t\\N\t\\N\n", tsvValue(row.Pattern), tsvValue(example)); err != nil {
 				return err
 			}
 			continue
@@ -229,14 +229,14 @@ func writeSummaryTSV(w io.Writer, r *apiv1.PathLayouts, noHeader bool) error {
 		if len(row.Examples) > 0 {
 			example = &row.Examples[0]
 		}
-		if _, err := fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%d\t%s\n", tsvValue(row.Template), *row.Matched.FileCount, tsvValue(row.Matched.SizeBytes), tsvValue(example), row.Matched.UnsizedFiles, tsvValue(row.Matched.AllocatedBytes)); err != nil {
+		if _, err := fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%d\t%s\n", tsvValue(row.Pattern), *row.Matched.FileCount, tsvValue(row.Matched.SizeBytes), tsvValue(example), row.Matched.UnsizedFiles, tsvValue(row.Matched.AllocatedBytes)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target, count string, response *apiv1.GetLayoutsResponse, live bool) error {
+func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target, count string, response *apiv1.GetPathPatternsResponse, live bool) error {
 	r := response.JSON200
 	flags := command.Flags()
 	fields, _ := flags.GetBool("fields")
@@ -248,7 +248,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		Fields: fields, Truncated: lowerBound, Incomplete: r.Coverage == apiv1.CoverageTruncated,
 		Width: a.screen.width, All: all,
 	}
-	if layouts, _ := flags.GetBool("layouts"); layouts {
+	if forced, _ := flags.GetBool("patterns"); forced {
 		options.View = pathsummary.ViewLayouts
 	}
 	if folders, _ := flags.GetBool("folders"); folders {
@@ -295,7 +295,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 
 // readStoppedWarning says that a read asked for with --read-large stopped
 // early, and which objects it summarized.
-func readStoppedWarning(r *apiv1.PathLayouts) string {
+func readStoppedWarning(r *apiv1.PathPatterns) string {
 	read := int64(0)
 	if r.Subtree.FileCount != nil {
 		read = *r.Subtree.FileCount
@@ -342,16 +342,16 @@ func summaryFolderCommand(target, prefix, child string, filesystem bool) string 
 
 // summaryHasCounts validates the counts consumed by the table and TSV
 // renderers; an estimate counts the path alone.
-func summaryHasCounts(r *apiv1.PathLayouts) bool {
+func summaryHasCounts(r *apiv1.PathPatterns) bool {
 	if r.Estimate != nil {
 		return r.Subtree.FileCount != nil && r.Abstained == nil
 	}
 	return r.Subtree.FileCount != nil && r.Direct.FileCount != nil && r.Covered.FileCount != nil &&
 		r.Outside.FileCount != nil && r.Descriptors.FileCount != nil &&
-		!slices.ContainsFunc(r.Rows, func(row apiv1.LayoutRow) bool { return row.Matched.FileCount == nil }) &&
-		!slices.ContainsFunc(r.DescriptorFiles, func(file apiv1.LayoutDescriptor) bool { return file.Matched.FileCount == nil }) &&
-		!slices.ContainsFunc(r.ImmediateFolders, func(folder apiv1.LayoutFolder) bool { return folder.Subtree.FileCount == nil }) &&
-		!slices.ContainsFunc(r.UncoveredBranches, func(branch apiv1.LayoutBranch) bool { return branch.Subtree.FileCount == nil })
+		!slices.ContainsFunc(r.Rows, func(row apiv1.PathPatternRow) bool { return row.Matched.FileCount == nil }) &&
+		!slices.ContainsFunc(r.DescriptorFiles, func(file apiv1.PathPatternDescriptor) bool { return file.Matched.FileCount == nil }) &&
+		!slices.ContainsFunc(r.ImmediateFolders, func(folder apiv1.PathPatternFolder) bool { return folder.Subtree.FileCount == nil }) &&
+		!slices.ContainsFunc(r.UncoveredBranches, func(branch apiv1.PathPatternBranch) bool { return branch.Subtree.FileCount == nil })
 }
 
 // tableMeasure gives the renderer the size it prints: the space on disk
@@ -373,7 +373,7 @@ func tableMeasure(m apiv1.Measure, onDisk bool) pathsummary.Measure {
 	return answer
 }
 
-func tableExamples(files []apiv1.LayoutFile, onDisk bool) []pathsummary.Example {
+func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathsummary.Example {
 	var result []pathsummary.Example
 	for _, f := range files {
 		e := pathsummary.Example{Size: -1}
@@ -394,7 +394,7 @@ func tableExamples(files []apiv1.LayoutFile, onDisk bool) []pathsummary.Example 
 
 // tableSummary gives the renderer the answer as the engine would have made
 // it, with the sizes of a Filesystem's answer the space on disk.
-func tableSummary(r *apiv1.PathLayouts, onDisk bool) pathsummary.Summary {
+func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
 	s := pathsummary.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),
 		Direct:  tableMeasure(r.Direct, onDisk),
@@ -428,8 +428,8 @@ func tableSummary(r *apiv1.PathLayouts, onDisk bool) pathsummary.Summary {
 	}
 	for _, folder := range r.ImmediateFolders {
 		s.Folders = append(s.Folders, pathsummary.NamedMeasure{Name: folder.Name, Measure: tableMeasure(folder.Subtree, onDisk)})
-		if folder.LayoutConfirmed != nil {
-			s.FolderLayouts[folder.Name] = *folder.LayoutConfirmed
+		if folder.PatternConfirmed != nil {
+			s.FolderLayouts[folder.Name] = *folder.PatternConfirmed
 		}
 	}
 	for _, b := range r.UncoveredBranches {
@@ -441,7 +441,7 @@ func tableSummary(r *apiv1.PathLayouts, onDisk bool) pathsummary.Summary {
 		})
 	}
 	for _, row := range r.Rows {
-		item := pathsummary.Row{Template: row.Template, Group: row.Group, Measure: tableMeasure(row.Matched, onDisk), Examples: row.Examples}
+		item := pathsummary.Row{Template: row.Pattern, Group: row.Group, Measure: tableMeasure(row.Matched, onDisk), Examples: row.Examples}
 		for _, f := range row.Fields {
 			item.Fields = append(item.Fields, tableField(f))
 		}
@@ -452,7 +452,7 @@ func tableSummary(r *apiv1.PathLayouts, onDisk bool) pathsummary.Summary {
 
 // tableField reads a field's profile back into the engine's evidence.
 // Exactly one of distinct and distinct_more_than is set when it has one.
-func tableField(f apiv1.LayoutField) pathsummary.Evidence {
+func tableField(f apiv1.PathPatternField) pathsummary.Evidence {
 	e := pathsummary.Evidence{
 		Position: f.Placeholder - 1,
 		Name:     f.Name,

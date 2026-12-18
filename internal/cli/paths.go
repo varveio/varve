@@ -35,7 +35,7 @@ func (a *app) newPaths() *cobra.Command {
 	operationCommand(command)
 	setFormats(command, listFormats)
 	command.Flags().BoolVar(&flags.nearest, "nearest", false, "Only the first registered path on each branch below TARGET")
-	command.Flags().BoolVar(&flags.includeAutomatic, "include-automatic", false, "Also the folders an inventory count registered automatically")
+	command.Flags().BoolVar(&flags.includeAutomatic, "include-automatic", false, "Also the folders an inventory analysis registered automatically")
 	wordFlag(command, &flags.sort, "sort", "FIELD", []string{"path", "registered", "refreshed", "size", "on_disk", "file_size", "files", "modified", "kind", "tags"}, "Order by: path, registered, refreshed, size, on_disk, file_size, files, modified, kind or tags; kind and tags with --nearest")
 	command.Flags().BoolVar(&flags.reverse, "reverse", false, "The other way round")
 	flags.fields.add(command)

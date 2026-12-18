@@ -1,6 +1,6 @@
 # A path relinked after the inventory in use was listed, of which that
 # inventory lists nothing, has no figure in `find --group-by` once an
-# inventory count stored the Bucket's figures, never a zero: its value
+# inventory analysis stored the Bucket's totals, never a zero: its value
 # shows a dash, and the note says it was registered after the inventory,
 # which lists nothing there, with no command. show says the same. A
 # refresh, of a Bucket read live, gives it its figures. A path registered
@@ -23,12 +23,12 @@ varve storage add s3://example-lake --slug lake --s3-region us-east-1 --endpoint
 varve register lake:reg/mid/f-1/ --tag owner=nina
 varve register lake:empty/ --tag owner=zed
 varve inventory create lake
-varve inventory count lake --no-register-parents --no-register-min-objects
+varve inventory analyze lake --no-register-parents --no-register-min-objects
 
 exec python3 lake.py delete reg/mid/f-1/c.txt
 exec python3 lake.py put moved/c.txt 5 STANDARD
 varve relink lake:reg/mid/f-1/ lake:moved/
-varve inventory count lake --no-register-parents --no-register-min-objects
+varve inventory analyze lake --no-register-parents --no-register-min-objects
 
 varve find lake: --group-by owner -o json
 cp stdout relinked.json

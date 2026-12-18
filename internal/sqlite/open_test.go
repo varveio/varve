@@ -58,7 +58,7 @@ func TestOpenPolicySchemaAndModes(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	want := []string{"bucket_bindings", "cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_layout_rules", "path_own_classes", "path_profiles", "path_tags", "paths", "record_machine", "storage_resources"}
+	want := []string{"bucket_bindings", "cloud_accounts", "goose_db_version", "inventories", "inventory_handles", "machines", "path_attributes", "path_own_classes", "path_pattern_rules", "path_profiles", "path_tags", "paths", "record_machine", "storage_resources"}
 	if !reflect.DeepEqual(tables, want) {
 		t.Fatalf("tables = %v, want %v", tables, want)
 	}

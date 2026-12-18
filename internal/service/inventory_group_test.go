@@ -85,7 +85,7 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 }
 
 // seedGroupInventory imports the listing at location for selected and
-// puts it in use, and for a Bucket counts its stored figures.
+// puts it in use, and for a Bucket counts its stored totals.
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
@@ -107,7 +107,7 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {
-		if _, err := backend.Service.BuildFigures(ctx, selected, storage.FiguresOptions{}); err != nil {
+		if _, err := backend.Service.AnalyzeInventory(ctx, selected, storage.FiguresOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}

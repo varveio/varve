@@ -72,7 +72,7 @@ func entryPageFromDomain(page storage.EntryPage, priced bool) (apiv1.EntryPage, 
 		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeMultiNameLimit, Count: multiNameLimit})
 	}
 	if notSized > 0 {
-		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeNotSized, Count: notSized})
+		body.Warnings = append(body.Warnings, apiv1.EntryWarning{Code: apiv1.EntryWarningCodeNotSummed, Count: notSized})
 	}
 
 	return body, nil

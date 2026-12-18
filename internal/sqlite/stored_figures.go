@@ -16,12 +16,12 @@ import (
 )
 
 // StoredFigures reads, in one read snapshot, what the record holds for a
-// usage report of path in a Bucket from its stored figures
+// usage report of path in a Bucket from its stored totals
 // (storage.StoredFigures): the inventory in use and the manifest of its
 // handle, whether the figures are complete, the profiles of the path and
 // the paths above it counted from that inventory at that manifest, the
 // registered paths a usage report reads (those at or under path, or every
-// one with everyRegistration), and, when complete, the own figures of
+// one with everyRegistration), and, when complete, the own totals of
 // every registered path at or under path that has them. A Filesystem has
 // none of them but the inventory's.
 func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (storage.StoredFigures, error) {
@@ -97,7 +97,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	}
 	if figures.Complete {
 		// A registered path whose registration could not count its own
-		// figures has none: a report of a scope that holds it is not
+		// totals has none: a report of a scope that holds it is not
 		// answered from them (usage.FromStored).
 		figures.Own, err = ownFigures(ctx, queries, storagePK, path, owns)
 		if err != nil {
@@ -137,7 +137,7 @@ func decodeProfile(stored []byte) (usage.Profile, error) {
 	return profile, nil
 }
 
-// ownFigures are the stored own figures of rows, the registered paths
+// ownFigures are the stored own totals of rows, the registered paths
 // whose bytes begin with prefix, with their class rows, by path; a path
 // with none stored is left out.
 func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, prefix string, rows []sqlcgen.ListOwnFiguresUnderRow) (map[string]usage.OwnFigures, error) {
@@ -169,7 +169,7 @@ func ownFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, 
 	return owns, nil
 }
 
-// storedOwn is own figures, without their classes, from the columns that
+// storedOwn is own totals, without their classes, from the columns that
 // store them.
 func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.NullString) (usage.OwnFigures, error) {
 	own := usage.OwnFigures{Measure: usage.Measure{Objects: objects.Int64, Bytes: bytes.Int64, Unsized: unsized.Int64}, NewestFiles: newestFiles.Int64}
@@ -178,7 +178,7 @@ func storedOwn(objects, bytes, unsized, newestFiles sql.NullInt64, newest sql.Nu
 	return own, err
 }
 
-// storedClass is one class of own figures from the row that stores it.
+// storedClass is one class of own totals from the row that stores it.
 func storedClass(label string, objects, bytes, unsized, billable, atMinimum, minimum int64) usage.OwnClass {
 	return usage.OwnClass{
 		ClassGroup: usage.ClassGroup{
@@ -251,24 +251,24 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	return level, nil
 }
 
-// StoredLayouts reads, in one read snapshot, the stored layouts of path in
-// a Bucket and what tells them current (storage.StoredLayouts): the
+// StoredPatterns reads, in one read snapshot, the stored patterns of path in
+// a Bucket and what tells them current (storage.StoredPatterns): the
 // inventory in use, the manifest of its handle, whether the storage's
 // figures are complete, and the summary beside the path's profile counted
 // from that inventory at that manifest.
-func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path string) (storage.StoredLayouts, error) {
+func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path string) (storage.StoredPatterns, error) {
 	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
-		return storage.StoredLayouts{}, err
+		return storage.StoredPatterns{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
-		return storage.StoredLayouts{}, classify(err)
+		return storage.StoredPatterns{}, classify(err)
 	}
-	var layouts storage.StoredLayouts
+	var layouts storage.StoredPatterns
 	if layouts.InventoryID, err = optionalInventoryID(stamp.InventoryID); err != nil {
-		return storage.StoredLayouts{}, err
+		return storage.StoredPatterns{}, err
 	}
 	if id.Type != extid.Bucket || layouts.InventoryID == nil || !stamp.HandleManifestSha256.Valid {
 		return layouts, nil
@@ -276,7 +276,7 @@ func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path 
 	manifest := stamp.HandleManifestSha256.String
 	layouts.ManifestSHA256 = manifest
 	layouts.Complete = figuresComplete(stamp)
-	summary, err := queries.GetPathLayouts(ctx, sqlcgen.GetPathLayoutsParams{
+	summary, err := queries.GetPathPatterns(ctx, sqlcgen.GetPathPatternsParams{
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    stamp.InventoryID,
@@ -286,32 +286,32 @@ func (store *Store) StoredLayouts(ctx context.Context, id extid.StorageID, path 
 		return layouts, nil
 	}
 	if err != nil {
-		return storage.StoredLayouts{}, classify(err)
+		return storage.StoredPatterns{}, classify(err)
 	}
-	if layouts.Summary, err = decodeStoredJSON("layouts summary", summary); err != nil {
-		return storage.StoredLayouts{}, err
+	if layouts.Summary, err = decodeStoredJSON("patterns summary", summary); err != nil {
+		return storage.StoredPatterns{}, err
 	}
 	return layouts, nil
 }
 
-// LayoutRules reads every rule set stored for a storage's paths, by path.
-func (store *Store) LayoutRules(ctx context.Context, id extid.StorageID) (map[string]storage.LayoutRules, error) {
+// PatternRules reads every rule set stored for a storage's paths, by path.
+func (store *Store) PatternRules(ctx context.Context, id extid.StorageID) (map[string]storage.PatternRules, error) {
 	queries := sqlcgen.New(store.db)
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queries.ListLayoutRules(ctx, storagePK)
+	rows, err := queries.ListPatternRules(ctx, storagePK)
 	if err != nil {
 		return nil, classify(err)
 	}
-	rules := make(map[string]storage.LayoutRules, len(rows))
+	rules := make(map[string]storage.PatternRules, len(rows))
 	for _, row := range rows {
 		text, err := decodeStoredJSON("rule set", row.Rules)
 		if err != nil {
 			return nil, err
 		}
-		rules[row.Path] = storage.LayoutRules{Format: int(row.RulesFormat), Rules: text}
+		rules[row.Path] = storage.PatternRules{Format: int(row.RulesFormat), Rules: text}
 	}
 	return rules, nil
 }

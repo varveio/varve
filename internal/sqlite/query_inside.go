@@ -17,7 +17,7 @@ import (
 // insideRule says which registered paths that a query's filter does not
 // match are inside a path it does, on the partition basis: a path counts
 // once, in the summary and its group, whatever paths it lies under, and a
-// path it does not match adds its own figures as the matching path it is
+// path it does not match adds its own totals as the matching path it is
 // inside would, unless one of the filter's tag conditions fails on its
 // tags (inside). One rule reads one storage.
 type insideRule struct {

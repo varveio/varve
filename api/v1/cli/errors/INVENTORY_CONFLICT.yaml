@@ -1,5 +1,5 @@
   - code: INVENTORY_CONFLICT
     sentence: the message
     steps:
-      - 'For `inventory count` refused with the reason `registrations` or `inventory`, which stored nothing: `to count again: varve inventory count STORAGE`, STORAGE the storage slug'
-      - 'On a read-only server, which counts nothing, no step'
+      - 'For `inventory analyze` refused with the reason `registrations` or `inventory`, which stored nothing: `to analyze again: varve inventory analyze STORAGE`, STORAGE the storage slug'
+      - 'On a read-only server, which analyzes nothing, no step'

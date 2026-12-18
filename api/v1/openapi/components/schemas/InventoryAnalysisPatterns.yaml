@@ -1,0 +1,53 @@
+type: object
+description: |
+  The stored patterns an analysis wrote, one set for the root and each
+  registered folder; a registration of an object's key has none.
+
+  The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
+required: [whole_sample_path_count, full_read_path_count, estimated_path_count, no_known_patterns_path_count, sample_limit, pattern_counts]
+properties:
+  whole_sample_path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths whose patterns were counted from a sample that held every file under the path.
+  full_read_path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths whose patterns were counted in a full read, every file under the path read against them. A count from a whole sample is as exact.
+  estimated_path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: The paths whose patterns were estimated from a sample.
+  no_known_patterns_path_count:
+    type: integer
+    format: int64
+    minimum: 0
+    description: >-
+      Of the estimated paths, those the analysis would have counted
+      exactly but had no known patterns for: with `known`, no analysis
+      stored patterns to count them by yet. Such a path is the root, a
+      folder with nothing registered below it or a folder of more than
+      1,000,000 objects. Their patterns are stored now, and the next
+      analysis with `known` counts them. 0 with `sampled` and `fresh`.
+  sample_limit:
+    type: integer
+    format: int64
+    minimum: 1
+    description: >-
+      The most names of the uniform sample of one path, lower where
+      the paths are many; each sample also holds some of the path's
+      largest files besides.
+  pattern_counts:
+    type: string
+    enum: [sampled, known, fresh]
+    description: The `pattern_counts` the analysis ran with.
+example:
+  whole_sample_path_count: 4690
+  full_read_path_count: 0
+  estimated_path_count: 167
+  no_known_patterns_path_count: 0
+  sample_limit: 823
+  pattern_counts: sampled

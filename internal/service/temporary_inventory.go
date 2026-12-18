@@ -25,7 +25,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func (source *listingSource) temporaryLayouts(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathsummary.Summary, facts storage.LiveRead, err error) {
+func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathsummary.Summary, facts storage.LiveRead, err error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, target)
 	if err != nil {
 		return summary, facts, liveReadError(ctx, err)
@@ -110,16 +110,16 @@ func (source *listingSource) temporaryLayouts(ctx context.Context, id extid.Stor
 
 	progress.Phase = "summarizing"
 	storage.ReportLiveProgress(ctx, progress)
-	discovery := layoutDiscovery{rows: source.summaryRows}
-	read := filesystemLayoutRead{oneFilesystem: true, root: rootFacts.Device, rootBlocks: rootFacts.AllocatedBytes, limit: maxLinkedFiles}
+	discovery := patternDiscovery{rows: source.summaryRows}
+	read := filesystemPatternRead{oneFilesystem: true, root: rootFacts.Device, rootBlocks: rootFacts.AllocatedBytes, limit: maxLinkedFiles}
 	summary, err = read.compute(ctx, &discovery, rows, id, nil)
 	if err != nil {
 		return summary, facts, err
 	}
 	facts.Unread, facts.Omitted = max(facts.Unread, read.unread), read.omitted
 	if rows.limited {
-		return summary, facts, apierr.New(apierr.CodeLayoutsRowLimit, "the live listing exceeded the summary entry limit", map[string]any{
-			"entries_read": source.summaryRows + 1, "limit_rows": source.summaryRows,
+		return summary, facts, apierr.New(apierr.CodePathPatternsReadLimit, "the live listing exceeded the summary entry limit", map[string]any{
+			"entries_read": source.summaryRows + 1, "limit_entries": source.summaryRows,
 			"file_count": summary.Total.Count, "allocated_bytes": summary.Total.Size,
 		})
 	}
@@ -180,7 +180,7 @@ func temporaryInventoryUnread(report string) (int64, error) {
 
 // temporaryInventory holds Swath's ordered JSONL inventory while one summary
 // is in progress. A stopped writer leaves whole rows for the normal
-// filesystem layout passes, including names that require byte preservation.
+// filesystem pattern passes, including names that require byte preservation.
 type temporaryInventory struct {
 	file      *os.File
 	partial   []byte
@@ -236,7 +236,7 @@ var temporaryKinds = map[string]listing.Kind{
 	"fifo": listing.KindOther, "socket": listing.KindOther, "char_device": listing.KindOther, "block_device": listing.KindOther,
 }
 
-// Walk replays the private inventory from the beginning for each layout pass.
+// Walk replays the private inventory from the beginning for each pattern pass.
 func (inventory *temporaryInventory) Walk(ctx context.Context, _ listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
 	if _, err := inventory.file.Seek(0, io.SeekStart); err != nil {
 		return listing.WalkSummary{}, err

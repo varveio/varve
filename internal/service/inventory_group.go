@@ -22,7 +22,7 @@ import (
 // paths registered when the query read the record (GroupInventory.Paths):
 // each file once, to its nearest registered path, and its figures to that
 // path when it is among selection.Matches. A Bucket's grouped figures are
-// the ones an inventory count stored, and no grouped query reads its
+// the ones an inventory analysis stored, and no grouped query reads its
 // listing. Every matching figure is truncated when the inventory left
 // something out, as a usage report of a path from it is
 // (storage.Service.Summarize). A local listing is opened afresh, which

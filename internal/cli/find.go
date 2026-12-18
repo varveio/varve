@@ -69,7 +69,7 @@ func (f *findFlags) add(command *cobra.Command, groups bool) {
 	stringFlag(command, &f.modifiedSince, "modified-since", "", formTime, "Only paths with a file modified at or after TIME")
 	stringFlag(command, &f.modifiedUntil, "modified-before", "", formTime, "Only paths with no file modified at or after TIME")
 	command.Flags().BoolVar(&f.includeVarve, "include-varve", false, "Also the folders Varve registers for itself")
-	command.Flags().BoolVar(&f.includeAutomatic, "include-automatic", false, "Also the folders an inventory count registered automatically")
+	command.Flags().BoolVar(&f.includeAutomatic, "include-automatic", false, "Also the folders an inventory analysis registered automatically")
 	stringFlag(command, &f.queryText, "query", "q", "QUERY", "Only paths that meet a query: env:prod @exit-code:137,143 size:>1GiB")
 	stringFlag(command, &f.sort, "sort", "", "FIELD", "Order by: path, size, file_size, on_disk, files, modified, registered, refreshed, a tag KEY or @KEY")
 	command.Flags().BoolVar(&f.reverse, "reverse", false, "The other way round")
@@ -802,17 +802,17 @@ func (s *session) noteGroupCut(key string, group apiv1.PathGroup) {
 // noteGroupUnobserved writes the notes of the paths of a key's printed
 // values that add no figure of their own, counted in PATHS: those never
 // refreshed (unobserved_count), not in FILES or SIZE; those of a Bucket
-// with no stored figures whose files no path adds (uncounted_count); and
+// with no stored totals whose files no path adds (without_stored_totals_count); and
 // those whose files the registered path above them adds
-// (counted_above_count). The last two say an inventory count stores
+// (totals_in_ancestor_count). The last two say an inventory analysis stores
 // figures (figuresSource). The notes give no step: the answer alone does
 // not say which command would give such a path figures.
 func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
 	var unobserved, uncounted, above int64
 	for _, value := range group.Values {
 		unobserved += value.UnobservedCount
-		uncounted += value.UncountedCount
-		above += value.CountedAboveCount
+		uncounted += value.WithoutStoredTotalsCount
+		above += value.TotalsInAncestorCount
 	}
 	if s.app.format == formatTSV || s.app.format == formatJSON {
 		return
@@ -832,16 +832,16 @@ func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
 		s.app.note(s.command, sentence)
 	}
 	if uncounted > 0 {
-		sentence := key + ": 1 path has no figures yet and is not in FILES or SIZE"
+		sentence := key + ": 1 path has no stored totals yet and is not in FILES or SIZE"
 		if uncounted > 1 {
-			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no figures yet and are not in FILES or SIZE"
+			sentence = key + ": " + costGroupedDigits(uncounted) + " paths have no stored totals yet and are not in FILES or SIZE"
 		}
 		s.app.note(s.command, sentence+figuresSource)
 	}
 	if above > 0 {
-		sentence := key + ": 1 path has no figures of its own yet; its files are in FILES and SIZE under the registered path above it"
+		sentence := key + ": 1 path has no stored totals of its own yet; its files are in FILES and SIZE under the registered path above it"
 		if above > 1 {
-			sentence = key + ": " + costGroupedDigits(above) + " paths have no figures of their own yet; their files are in FILES and SIZE under the registered paths above them"
+			sentence = key + ": " + costGroupedDigits(above) + " paths have no stored totals of their own yet; their files are in FILES and SIZE under the registered paths above them"
 		}
 		s.app.note(s.command, sentence+figuresSource)
 	}
@@ -850,7 +850,7 @@ func (s *session) noteGroupUnobserved(key string, group apiv1.PathGroup) {
 // figuresSource ends the notes of paths with no figures of their own: it
 // says where figures come from and names no storage, as the answer alone
 // does not say which Bucket a count would take.
-const figuresSource = "; an inventory count stores figures (varve inventory count --help)"
+const figuresSource = "; an inventory analysis stores them (varve inventory analyze --help)"
 
 // listedNothing reports whether every storage of group is a Bucket on the
 // partition rule. A path of such a Bucket counted in unobserved_count was

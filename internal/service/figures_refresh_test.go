@@ -19,7 +19,7 @@ import (
 	"github.com/varveio/varve/internal/sqlite"
 )
 
-// storedRows are the stored figures of lake, one line a row: "own PATH",
+// storedRows are the stored totals of lake, one line a row: "own PATH",
 // "class PATH CLASS", "profile PATH" and "rules PATH", each with its
 // values, a profile's without the end of the listing it was counted
 // against, which is the record's own, "path PATH" with the registration method of each registered
@@ -70,7 +70,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.layouts, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.patterns, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
 		var profile, layouts []byte
@@ -92,7 +92,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "profile " + path, fmt.Sprintf("%t %x %x", current, sha256.Sum256(profile), sha256.Sum256(layouts))
 	})
-	read(`SELECT path, rules FROM path_layout_rules`, func(r *sql.Rows) (string, string) {
+	read(`SELECT path, rules FROM path_pattern_rules`, func(r *sql.Rows) (string, string) {
 		var path string
 		var rules []byte
 		if err := r.Scan(&path, &rules); err != nil {
@@ -119,9 +119,9 @@ func (record bucketRecord) count(t *testing.T) {
 
 // wantRefreshKept checks got, the figures a refresh of prefix kept,
 // against fresh, a count of the same version: complete; every path's own
-// figures and class rows; the profile, layouts and rules of each path at
+// totals and class rows; the profile, patterns and rules of each path at
 // or under prefix; none of the profile of a path above it, whose subtree
-// changed; and the profile and layouts of every other path. It reports
+// changed; and the profile and patterns of every other path. It reports
 // whether the refresh kept the figures complete: one that could not tell a
 // figure clears them, which a count then restores.
 func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]string) bool {
@@ -139,7 +139,7 @@ func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]st
 				t.Errorf("%s: %s is still current: its subtree changed", step, key)
 			}
 		case kind == "rules" && !strings.HasPrefix(path, prefix):
-			// Rules belong to the path and stay until a count learns others.
+			// Rules belong to the path and stay until an analysis learns others.
 		case got[key] != fresh[key]:
 			t.Errorf("%s: %s = %q, a fresh count stores %q", step, key, got[key], fresh[key])
 		}
@@ -153,7 +153,7 @@ func wantRefreshKept(t *testing.T, step, prefix string, got, fresh map[string]st
 	return true
 }
 
-// ownCounts are the objects and bytes of the own figures of rows, by path.
+// ownCounts are the objects and bytes of the own totals of rows, by path.
 func ownCounts(rows map[string]string) map[string][2]int64 {
 	counts := map[string][2]int64{}
 	for key, value := range rows {
@@ -183,7 +183,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 	withScanLimit(t, 0)
 	record.register(t, "b/")
 	if _, ok := ownCounts(record.storedRows(t))["b/"]; ok {
-		t.Fatal("b/ has own figures; want a registration that could not count them")
+		t.Fatal("b/ has own totals; want a registration that could not count them")
 	}
 	defaultScanLimits()
 
@@ -202,7 +202,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 			values[fmt.Sprint(row["value"])] = row
 		}
 		keep, untagged := values["keep"], values["<nil>"]
-		if keep["path_count"] != float64(1) || keep["file_count"] != nil || keep["counted_above_count"] != test.above || keep["uncounted_count"] != test.unscoped || keep["unobserved_count"] != float64(0) {
+		if keep["path_count"] != float64(1) || keep["file_count"] != nil || keep["totals_in_ancestor_count"] != test.above || keep["without_stored_totals_count"] != test.unscoped || keep["unobserved_count"] != float64(0) {
 			t.Errorf("scope %q: keep = %v, want b/ with no figures, counted above %v, uncounted %v", test.scope, keep, test.above, test.unscoped)
 		}
 		if test.files != nil && untagged["file_count"] != test.files {
@@ -261,7 +261,7 @@ func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
 		default:
 			root := [2]int64{freshOwn[""][0] + freshOwn["p/b/"][0], freshOwn[""][1] + freshOwn["p/b/"][1]}
 			if _, ok := gotOwn["p/b/"]; ok || gotOwn[""] != root {
-				t.Errorf("%s: own figures %v, want p/b/ with none and the root with its objects, %v", step, gotOwn, root)
+				t.Errorf("%s: own totals %v, want p/b/ with none and the root with its objects, %v", step, gotOwn, root)
 			}
 		}
 	}

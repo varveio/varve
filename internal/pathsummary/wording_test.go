@@ -25,7 +25,7 @@ func TestLetterSpellingsAreOutside(t *testing.T) {
 	if !slices.Contains(lines, "         22       220 B  sample.chrom{1..22}.bam") {
 		t.Fatalf("missing chrom{1..22} row in:\n%s", strings.Join(lines, "\n"))
 	}
-	if !slices.Contains(lines, "  Outside the layout: 3 files · 30 B") {
+	if !slices.Contains(lines, "  Outside the pattern: 3 files · 30 B") {
 		t.Errorf("chromX, chromY and chromMT are not the files outside:\n%s", strings.Join(lines, "\n"))
 	}
 }

@@ -98,9 +98,9 @@ func TestReadOnlyReadsAtMostItsScansAtOnce(t *testing.T) {
 	first := read(held, "GetUsage", apiv1.GetUsageRequestObject{})
 	<-entered
 	second := read(held, "GetUsage", apiv1.GetUsageRequestObject{})
-	summary := read(admittedRead(held), "GetLayouts", apiv1.GetLayoutsRequestObject{})
+	summary := read(admittedRead(held), "GetPathPatterns", apiv1.GetPathPatternsRequestObject{})
 	other := read(held, "GetRecord", apiv1.GetRecordRequestObject{})
-	stored := read(held, "GetLayouts", apiv1.GetLayoutsRequestObject{})
+	stored := read(held, "GetPathPatterns", apiv1.GetPathPatternsRequestObject{})
 	<-entered // the read that is no scan
 	<-entered // the summary that reads no file
 	select {
@@ -164,14 +164,14 @@ func TestReadOnlyWaitsBrieflyForItsTurnToReadInventories(t *testing.T) {
 		operation string
 		request   any
 	}{
-		{"GetLayouts", apiv1.GetLayoutsRequestObject{}},
+		{"GetPathPatterns", apiv1.GetPathPatternsRequestObject{}},
 		{"ListEntries", apiv1.ListEntriesRequestObject{}},
 	} {
 		// The first may not hold its turn yet: ask until one is refused.
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			next := answered
-			if test.operation == "GetLayouts" {
+			if test.operation == "GetPathPatterns" {
 				next = admittedRead(answered)
 			}
 			err := call(next, test.operation, test.request)

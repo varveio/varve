@@ -19,9 +19,9 @@ import (
 )
 
 // FiguresSource reads, in one read snapshot, what a build of the stored
-// figures of storage id counts from (storage.FiguresSource). A storage
+// totals of storage id counts from (storage.FiguresSource). A storage
 // with no inventory in use has a handle with no inventory ID. Of a
-// Filesystem, which has no stored figures, it reads only that it exists.
+// Filesystem, which has no stored totals, it reads only that it exists.
 func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (storage.FiguresSource, error) {
 	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
@@ -104,7 +104,7 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 // the publication's, at its manifest on the inventory's row and on its
 // handle, and its registration generation is still the publication's, it
 // unregisters the automatic registrations the publication removes and
-// registers the folders it adds, replaces every path's own figures, class
+// registers the folders it adds, replaces every path's own totals, class
 // rows and profile, stamps the handle with the manifest and the
 // generation those registrations leave, gives the inventory the root's
 // totals when it has no sum of lengths and no other count of objects, and
@@ -117,7 +117,7 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 // of it, the root included.
 func (store *Store) PublishFigures(ctx context.Context, publication storage.FiguresPublication) (int, error) {
 	if publication.StorageID.Type != extid.Bucket {
-		return 0, errors.New("sqlite: stored figures are a Bucket's")
+		return 0, errors.New("sqlite: stored totals are a Bucket's")
 	}
 	// Encoding and compressing happen before the write transaction
 	// opens, which then only checks, binds and inserts.
@@ -153,7 +153,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	}
 	for _, path := range paths {
 		if _, ok := publication.Figures.Paths[path]; !ok || len(paths) != len(publication.Figures.Paths) {
-			return 0, fmt.Errorf("sqlite: stored figures of %d paths, and the storage has %d", len(publication.Figures.Paths), len(paths))
+			return 0, fmt.Errorf("sqlite: stored totals of %d paths, and the storage has %d", len(publication.Figures.Paths), len(paths))
 		}
 	}
 	automatic, err := queries.ListAutomaticPaths(ctx, storagePK)
@@ -169,7 +169,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 			return 0, err
 		}
 	}
-	if err := writeLayoutRules(ctx, queries, storagePK, publication, encoded.rules); err != nil {
+	if err := writePatternRules(ctx, queries, storagePK, publication, encoded.rules); err != nil {
 		return 0, err
 	}
 	stamped, err := queries.SetHandleFigures(ctx, sqlcgen.SetHandleFiguresParams{
@@ -181,7 +181,7 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		return 0, classify(err)
 	}
 	if stamped != 1 {
-		return 0, fmt.Errorf("sqlite: stamping stored figures changed %d handles", stamped)
+		return 0, fmt.Errorf("sqlite: stamping stored totals changed %d handles", stamped)
 	}
 
 	root := publication.Figures.Paths[""].Profile.Total
@@ -289,7 +289,7 @@ func applyAutomatic(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 }
 
 // encodedFigures is the stored form of a publication's JSON, by path
-// (encodeStoredJSON): each path's profile and layouts, nil for a path
+// (encodeStoredJSON): each path's profile and patterns, nil for a path
 // with none, and its rules.
 type encodedFigures struct {
 	profiles map[string][]byte
@@ -297,17 +297,17 @@ type encodedFigures struct {
 	rules    map[string][]byte
 }
 
-// encodeFigures encodes a publication's profiles, layouts and rules. It
-// refuses layouts or rules that are not each one JSON object.
+// encodeFigures encodes a publication's profiles, patterns and rules. It
+// refuses patterns or rules that are not each one JSON object.
 func encodeFigures(publication storage.FiguresPublication) (encodedFigures, error) {
 	encoded := encodedFigures{
 		profiles: make(map[string][]byte, len(publication.Figures.Paths)),
-		layouts:  make(map[string][]byte, len(publication.Layouts)),
+		layouts:  make(map[string][]byte, len(publication.Patterns)),
 		rules:    make(map[string][]byte, len(publication.Rules)),
 	}
 	for path, figures := range publication.Figures.Paths {
 		var err error
-		if encoded.profiles[path], encoded.layouts[path], err = encodeProfile(figures.Profile, publication.Layouts[path]); err != nil {
+		if encoded.profiles[path], encoded.layouts[path], err = encodeProfile(figures.Profile, publication.Patterns[path]); err != nil {
 			return encodedFigures{}, err
 		}
 	}
@@ -321,8 +321,8 @@ func encodeFigures(publication storage.FiguresPublication) (encodedFigures, erro
 }
 
 // encodeProfile is the stored form of a path's profile and of its
-// layouts, nil for none (encodeStoredJSON).
-func encodeProfile(profile usage.Profile, layouts []byte) (encodedProfile, encodedLayouts []byte, err error) {
+// patterns, nil for none (encodeStoredJSON).
+func encodeProfile(profile usage.Profile, layouts []byte) (encodedProfile, encodedPatterns []byte, err error) {
 	if encodedProfile, err = json.Marshal(profile); err != nil {
 		return nil, nil, err
 	}
@@ -330,15 +330,15 @@ func encodeProfile(profile usage.Profile, layouts []byte) (encodedProfile, encod
 		return nil, nil, err
 	}
 	if layouts != nil {
-		if encodedLayouts, err = encodeStoredJSON("layouts summary", layouts); err != nil {
+		if encodedPatterns, err = encodeStoredJSON("patterns summary", layouts); err != nil {
 			return nil, nil, err
 		}
 	}
-	return encodedProfile, encodedLayouts, nil
+	return encodedProfile, encodedPatterns, nil
 }
 
-// writePathFigures writes one path's own figures, its class rows and its
-// profile with its layouts, encoded.
+// writePathFigures writes one path's own totals, its class rows and its
+// profile with its patterns, encoded.
 func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, publication storage.FiguresPublication, encoded encodedFigures) error {
 	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own, publication.Coverage); err != nil {
 		return err
@@ -346,7 +346,7 @@ func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, encoded.profiles[path], encoded.layouts[path])
 }
 
-// insertEncodedProfile stores a path's profile and its layouts, nil for
+// insertEncodedProfile stores a path's profile and its patterns, nil for
 // none, both encoded, of the inventory at manifest.
 func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile, layouts []byte) error {
 	err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
@@ -357,12 +357,12 @@ func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storage
 		ProfileVersion: usage.ProfileVersion,
 		Producer:       usage.ProfileProducer,
 		Profile:        profile,
-		Layouts:        layouts,
+		Patterns:       layouts,
 	})
 	return classify(err)
 }
 
-// writeOwnFigures stores a registered path's own figures, of coverage, and
+// writeOwnFigures stores a registered path's own totals, of coverage, and
 // inserts its class rows; the caller has deleted any it had.
 func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, coverage storage.InventoryCoverage) error {
 	params := sqlcgen.SetPathOwnFiguresParams{
@@ -382,7 +382,7 @@ func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 		return classify(err)
 	}
 	if written != 1 {
-		return fmt.Errorf("sqlite: storing own figures changed %d rows", written)
+		return fmt.Errorf("sqlite: storing own totals changed %d rows", written)
 	}
 
 	for _, class := range own.Classes {
@@ -404,10 +404,10 @@ func writeOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 	return nil
 }
 
-// writeLayoutRules replaces every rule set of a storage's paths with the
+// writePatternRules replaces every rule set of a storage's paths with the
 // publication's, encoded, each of a path it publishes figures of.
-func writeLayoutRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, publication storage.FiguresPublication, rules map[string][]byte) error {
-	if err := queries.DeleteStorageLayoutRules(ctx, storagePK); err != nil {
+func writePatternRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, publication storage.FiguresPublication, rules map[string][]byte) error {
+	if err := queries.DeleteStoragePatternRules(ctx, storagePK); err != nil {
 		return classify(err)
 	}
 	for _, path := range slices.Sorted(maps.Keys(rules)) {
@@ -423,7 +423,7 @@ func writeLayoutRules(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 
 // insertEncodedRules stores a path's rules, encoded, in format.
 func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, format int, rules []byte) error {
-	err := queries.InsertLayoutRules(ctx, sqlcgen.InsertLayoutRulesParams{
+	err := queries.InsertPatternRules(ctx, sqlcgen.InsertPatternRulesParams{
 		StoragePk:   storagePK,
 		Path:        path,
 		RulesFormat: int64(format),
@@ -432,8 +432,8 @@ func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	return classify(err)
 }
 
-// clearStorageFigures clears every stored figure of a storage: its paths'
-// own figures, class rows and profiles, and its handle's stamp. Putting
+// clearStorageFigures clears every stored total of a storage: its paths'
+// own totals, class rows and profiles, and its handle's stamp. Putting
 // another inventory in use, or none, does it in the same transaction.
 func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) error {
 	if err := queries.ClearStorageOwnFigures(ctx, storagePK); err != nil {
@@ -450,10 +450,10 @@ func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 
 // clearVersionFigures clears what a new version of the inventory in use
 // may have changed, in the transaction that publishes it: with update's
-// other figures carried to it, the own figures, class rows and profiles of
+// other figures carried to it, the own totals, class rows and profiles of
 // the registered paths at, under and above the path whose keys it
 // replaced, and the profiles left name the new manifest, as their keys are
-// unchanged; without them, every stored figure of the storage. Either way
+// unchanged; without them, every stored total of the storage. Either way
 // the handle's stamp goes, the figures being no longer all there.
 func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
 	if !update.KeepsOthers {

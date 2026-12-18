@@ -58,7 +58,7 @@ func TestABucketOfAnUnknownProviderIsNotReadFromItsInventory(t *testing.T) {
 			return err
 		}},
 		{"usage", apierr.CodeInvalidRequest, func() error {
-			// A depth of 2 is read from the listing: stored figures hold
+			// A depth of 2 is read from the listing: stored totals hold
 			// the immediate children alone.
 			_, err := client.GetUsageWithResponse(ctx, "priced", &apiv1.GetUsageParams{Depth: new(apiv1.UsageDepthParam(2))})
 			return err

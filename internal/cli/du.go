@@ -68,7 +68,7 @@ func (a *app) newDu() *cobra.Command {
 			params.Sort = new(apiv1.UsageSort(sort))
 		}
 		if a.format == formatTSV {
-			// A script reads every row: an answer from stored figures
+			// A script reads every row: an answer from stored totals
 			// that lists the largest folders alone is read whole instead.
 			params.AllChildren = new(true)
 		}
@@ -199,14 +199,14 @@ func duQuery(now time.Time, tags []string, text string) (string, error) {
 
 // duRead asks getUsage for at with params; where the largest view needs
 // each file of a path that holds more than a read counts one by one
-// (USAGE_FILE_LIMIT, needs_files), or more folders than a read holds
+// (USAGE_READ_LIMIT, detail_not_stored), or more folders than a read holds
 // (many_folders), or the server answers no largest view, as a read-only
 // server does (INVALID_REQUEST on view), it asks for the folders instead,
 // depth 1 with no view, which params then says, and gives the note that
 // says why, for after the rows.
 func (s *session) duRead(ctx context.Context, at resolved, params *apiv1.GetUsageParams) (*apiv1.GetUsageResponse, string, error) {
 	response, err := s.duUsage(ctx, at, *params)
-	limit, files := usageLimit(err, "needs_files")
+	limit, files := usageLimit(err, "detail_not_stored")
 	folders, many := usageLimit(err, "many_folders")
 	unanswered := viewRefused(err)
 	if !files && !many && !unanswered || params.View == nil {
@@ -235,7 +235,7 @@ func viewRefused(err error) bool {
 	return errors.As(err, &failure) && failure.Code() == apierr.CodeInvalidRequest && failureDetails(failure.Details()).text("field") == "view"
 }
 
-// folderLimitRefusal is USAGE_FILE_LIMIT for a read that would hold more
+// folderLimitRefusal is USAGE_READ_LIMIT for a read that would hold more
 // folders than a read holds (many_folders), for people, in text output:
 // the sentence, and the steps that answer whatever the folders hold
 // (api/v1/spec/cli/errors-inventories.md, *The folder limit sentence*):
@@ -285,13 +285,13 @@ func (s *session) folderLimitRefusal(ctx context.Context, word string, params ap
 	return explained(failure, text)
 }
 
-// usageLimit is the limit of err when it is USAGE_FILE_LIMIT for reason
-// (getUsage, *Stored figures*), and whether it is: limit_folders for a
+// usageLimit is the limit of err when it is USAGE_READ_LIMIT for reason
+// (getUsage, *Stored totals*), and whether it is: limit_folders for a
 // read that would hold more folders than that (many_folders), and
 // limit_files otherwise.
 func usageLimit(err error, reason string) (int64, bool) {
 	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageFileLimit {
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUsageReadLimit {
 		return 0, false
 	}
 	details := failureDetails(failure.Details())
@@ -591,8 +591,8 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 			if left.FolderCount == 1 {
 				folders = " more folder"
 			}
-			return newFailure(apierr.CodeUsageFileLimit, nil,
-				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored figures name the largest",
+			return newFailure(apierr.CodeUsageReadLimit, nil,
+				printableTarget(path)+" has "+FormatCount(left.FolderCount)+folders+" that this answer does not list: its stored totals name the largest",
 				step{"to list every folder by name", commandLine(programName+" ls --all -o tsv", path)})
 		}
 	} else {
@@ -625,7 +625,7 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		s.app.note(s.command, FormatCount(left.FolderCount)+folders+atLeast+FormatCount(files)+unit+sizeOrUnknown(left.Subtree.SizeBytes))
 	}
 	if usage.TotalsOnly {
-		// The stored figures above the path count it whole. A count
+		// The stored totals above the path count it whole. A count
 		// registers every folder that large, but not from a truncated
 		// inventory: registering the path, which always lists them, is
 		// the step there.
@@ -633,11 +633,11 @@ func (s *session) writeDu(ctx context.Context, now time.Time, at resolved, usage
 		if !s.serverReadOnly(ctx) {
 			list := commandLine(programName+" register", at.at(usage.Path))
 			if usage.Coverage == apiv1.CoverageFull {
-				list = commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))
+				list = commandLine(programName+" inventory analyze", strings.TrimSuffix(at.at(""), ":"))
 			}
 			steps = append(steps, step{"to list them", list})
 		}
-		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored figures of the registered path above it: its folders and the files directly in it are not listed", steps...)
+		s.app.note(s.command, printableTarget(at.at(usage.Path))+" is counted whole, from the stored totals of the registered path above it: its folders and the files directly in it are not listed", steps...)
 	}
 	s.noteDuLeftOut(at, usage)
 	s.noteDuFolderMarkers(at, usage)

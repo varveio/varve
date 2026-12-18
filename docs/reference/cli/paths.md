@@ -31,7 +31,7 @@ varve paths [TARGET]
 | `--add-field NAMES` | Print these columns as well, after the others. Repeatable. |
 | `--all` | Print every row. |
 | `--fields NAMES` | Print these columns and no others, in this order. |
-| `--include-automatic` | Also the folders an inventory count registered automatically. |
+| `--include-automatic` | Also the folders an inventory analysis registered automatically. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--nearest` | Only the first registered path on each branch below TARGET. |
 | `--reverse` | Reverse the sort order. |

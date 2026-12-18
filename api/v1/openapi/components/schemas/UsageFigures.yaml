@@ -157,7 +157,7 @@ properties:
     description: >-
       The folders or key prefixes directly inside the path, in the
       order `sort` gives: largest first unless it says otherwise.
-      An answer of `getUsage` from stored figures lists the first 256
+      An answer of `getUsage` from stored totals lists the first 256
       of them, its `children_left_out` counting the rest; every other
       usage report lists every one. `direct`, the children's subtrees and
       `children_left_out` add up to `subtree` on a Bucket, but

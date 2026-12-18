@@ -143,7 +143,7 @@ Flags:
       --all                    Print every row
       --anonymous              Read this public Bucket live without credentials
       --fields NAMES           Print these columns and no others, in this order
-      --include-automatic      Also mark REGISTERED the folders an inventory count registered automatically
+      --include-automatic      Also mark REGISTERED the folders an inventory analysis registered automatically
   -L, --limit N                Print at most N rows, up to 1000 (default 100)
       --live                   List one level directly from storage without saving the result
       --max-duration DURATION  Set a time limit for the listing with --live or --anonymous
@@ -180,7 +180,7 @@ Examples:
   varve show work:atlas/runs/42 -o json
 
 Flags:
-      --include-automatic     Also show a folder an inventory count registered automatically
+      --include-automatic     Also show a folder an inventory analysis registered automatically
 
 Global flags:
       --allow-http-host HOST  Let a plain http:// endpoint name HOST, which is not loopback (repeatable)
@@ -199,12 +199,12 @@ Find registered paths by location, tags, size and age.
 Varve searches registered paths. Omit TARGET to search the whole
 record. Use --include-varve to include Varve's own folders in that
 search, and --include-automatic to include the folders that
-inventory count registered automatically.
+an inventory analysis registered automatically.
 
 Use a size like 10GiB or a time like 30d or an RFC 3339 timestamp.
 With --group-by, Varve totals the matches by tag value, each file
-once, from the inventory in use: for a Bucket, the figures an
-inventory count stored, without reading the inventory; for a
+once, from the inventory in use: for a Bucket, the totals an
+inventory analysis stored, without reading the inventory; for a
 Filesystem, its inventory, which it reads. There a match counts
 every file inside it, a registered path the query does not match
 too, unless a tag condition leaves that path out: under
@@ -247,7 +247,7 @@ Flags:
       --group-by KEY            Show totals by tag value (repeatable)
       --group-limit N           Print at most N values of each key (default 100)
       --group-sort FIELD        Sort tag values by size, on_disk, file_size, files or paths
-      --include-automatic       Also the folders an inventory count registered automatically
+      --include-automatic       Also the folders an inventory analysis registered automatically
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
       --max-file-size SIZE      Only paths whose files add up to at most SIZE
@@ -298,7 +298,7 @@ Flags:
       --all                     Print every row
       --direct-tag KEY=VALUE    Only paths the tag is set on directly (repeatable)
       --in TARGET               Only paths at or under TARGET
-      --include-automatic       Also the folders an inventory count registered automatically
+      --include-automatic       Also the folders an inventory analysis registered automatically
       --include-varve           Also the folders Varve registers for itself
   -L, --limit N                 Print at most N rows, up to 1000 (default 100)
       --max-file-size SIZE      Only paths whose files add up to at most SIZE
@@ -406,9 +406,9 @@ A new path gets its first measurement from the inventory in use if
 listed there. Otherwise Varve can read storage for up to five
 seconds. Use --no-refresh to skip the measurement.
 
-In a Bucket whose figures inventory count stored, Varve also reads
-the inventory under the new path, with --no-refresh too, and stores
-its figures, so that grouped totals stay counted. This takes as
+In an analyzed Bucket, Varve also reads the inventory under the new
+path, with --no-refresh too, and stores its totals, so that the
+Bucket stays analyzed. This takes as
 long as the files under the path take to read.
 
 With -f, pass a JSON object whose only member is items. Each item

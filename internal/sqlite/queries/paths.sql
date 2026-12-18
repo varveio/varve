@@ -174,7 +174,7 @@ ON CONFLICT(storage_pk, path) DO NOTHING;
 
 -- name: ChooseRegistration :execrows
 -- Makes an automatic registration a manual one, registered at now and with
--- no observation, as a new row is. Its stored figures stay.
+-- no observation, as a new row is. Its stored totals stay.
 UPDATE paths
 SET
   registration_method = 'manual',

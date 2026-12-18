@@ -136,8 +136,8 @@ func TestIndexLimitOfARecordedListing(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	err := inventoryListingRefusal(id, storage.InventoryHandleRecord{InventoryID: &inventory}, limit)
 	var refusal *apierr.Error
-	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "index_limit" {
-		t.Errorf("listing refusal = %v, want INVENTORY_NOT_USABLE with reason index_limit", err)
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "index_too_large" {
+		t.Errorf("listing refusal = %v, want INVENTORY_NOT_USABLE with reason index_too_large", err)
 	}
 
 	other := &seekparquet.LimitError{Limit: seekparquet.LimitPageBytes, Value: 2, Max: 1}

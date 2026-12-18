@@ -43,7 +43,7 @@ import { AbsentPath } from "./AbsentPath";
 import { useReplaceAddress } from "./replaceAddress";
 import { InventoryFigures } from "./InventoryFigures";
 import { unlistedCost, UnlistedCostNote } from "./PathCost";
-import { filePatternsQuery, WhatsInside } from "./WhatsInside";
+import { pathPatternsQuery, WhatsInside } from "./WhatsInside";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
 export type LocationTarget = {
@@ -200,19 +200,19 @@ export function LocationPage({ location, now, search }: {
   const answeredFolder = slashless && [usage.data?.path, current.data?.path, refusedFor(usage.error)].includes(`${location.relativePath}/`) ? `${location.relativePath}/` : undefined;
   const deciding = slashless && (current.isLoading || usage.isLoading);
   useReplaceAddress(location && answeredFolder !== undefined ? resourceHref("bucket", linkAddress(location.resource, answeredFolder), answeredFolder) : undefined);
-  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("layouts");
+  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("path-patterns");
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
-  // A Bucket's path is asked at any size: the server answers from the layouts `inventory count` stored,
+  // A Bucket's path is asked at any size: the server answers from the patterns `inventory analyze` stored,
   // or reads a folder of at most a million objects, or says at once, reading nothing, why it does not.
   const asked = location?.kind === "bucket";
-  const patterns = useQuery({ ...filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && (asked || rootKnown && !isBigOverview(usage.data)) });
+  const patterns = useQuery({ ...pathPatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID), enabled: summarized && (asked || rootKnown && !isBigOverview(usage.data)) });
   // A folder of a Filesystem of more files than a summary reads says so from its usage; its summary is not waited for.
   const queryClient = useQueryClient();
   const tooBig = summarized && !asked && isBigOverview(usage.data);
   useEffect(() => {
-    if (tooBig) void queryClient.cancelQueries({ queryKey: filePatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID).queryKey });
+    if (tooBig) void queryClient.cancelQueries({ queryKey: pathPatternsQuery(location?.resource.id ?? "", location?.relativePath ?? "", inventoryID).queryKey });
   }, [inventoryID, location?.relativePath, location?.resource.id, queryClient, tooBig]);
 
   // Home has no trail: its one segment would only repeat the Record title beneath it.
@@ -290,7 +290,7 @@ export function LocationPage({ location, now, search }: {
               inventoryID={inventoryID}
               key={JSON.stringify([location.resource.id, location.relativePath])}
               kind={location.kind}
-              offered={features.includes("layouts")}
+              offered={features.includes("path-patterns")}
               patterns={patterns}
               relativePath={location.relativePath}
               resource={location.resource}

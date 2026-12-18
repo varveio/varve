@@ -24,7 +24,7 @@ names does not match, and the paths under it do:
 `{"filter":{"under_path":"atlas","strictly_under":true}}` matches
 `atlas/runs` and never `atlas`. A summary of a registered location's
 contents then adds up the paths inside it, each object under the
-outermost of them, and never the location's own figures. Without
+outermost of them, and never the location's own totals. Without
 `under_path` it is `INVALID_REQUEST` with the field
 `filter.strictly_under`.
 
@@ -55,8 +55,8 @@ or `FIELD:MATCH`:
 | `registered` | when it was registered | time | `registered_at` |
 | `refreshed` | when it was last refreshed | time | `observation.observed_at` |
 | `refresh` | the state of its last refresh: `never`, `absent`, `truncated` or `full` | one or more of those words | none of its own: `observation` null, else its `kind` and `coverage` |
-| `registration_method` | how it came to be registered: `manual`, or automatically by a build of stored figures, `object_count` or `parent` | one or more methods, a word of lower-case letters, digits and `_` each, known or not | `registration_method` |
-| `automatic` | whether a build of stored figures registered it: shorthand for any `registration_method` but `manual` | `true`, `false` or both | none of its own: `registration_method` |
+| `registration_method` | how it came to be registered: `manual`, or automatically by an inventory analysis, `object_count` or `parent` | one or more methods, a word of lower-case letters, digits and `_` each, known or not | `registration_method` |
+| `automatic` | whether an inventory analysis registered it: shorthand for any `registration_method` but `manual` | `true`, `false` or both | none of its own: `registration_method` |
 | `"key"`, `direct:"key"` | a tag whose key is a reserved word | text | as `key` and `direct:key` |
 
 A key is in the `Key` grammar. Keys are lower-case: an item that starts

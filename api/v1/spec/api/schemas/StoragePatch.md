@@ -26,7 +26,7 @@ spec/api/createInventory.md);
 its listing can be opened where it is, as the listing that
 was recorded, and its figures read (`unreadable`;
 `Storage.inventory_id` says what is checked), within the memory a
-read keeps for the key indexes of its files (`index_limit`); and, last,
+read keeps for the key indexes of its files (`index_too_large`); and, last,
 for a Filesystem that expects its marker, its root is still
 the volume the listing was taken of: the root, checked as a
 read of its disk checks it, is reachable, and, among the
@@ -85,7 +85,7 @@ record has in use then.
    spec/api/refreshPath-publication.md). So a path keeps
    an observation that a later read gave it, and no path is
    called `absent` that was registered after the listing
-   began. This and an inventory count (`buildFigures`) are
+   began. This and an inventory analysis (`analyzeInventory`) are
    the only ways a root gets an observation.
    For an imported listing of one prefix they are the
    registered paths at and under its `scope_prefix`: every
@@ -93,8 +93,8 @@ record has in use then.
    observation it has, still naming the read that gave it.
    For a listing of a whole Bucket of more than 1,000,000
    files (`file_count`) there are none: every path keeps
-   the observation it has, and an inventory count reads
-   them all in one read (*Stored figures* in
+   the observation it has, and an inventory analysis reads
+   them all in one read (*Stored totals* in
    spec/api/getUsage.md).
 
 The paths of step 3 are the ones that rule serves for any

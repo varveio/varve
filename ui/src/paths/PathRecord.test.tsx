@@ -260,11 +260,11 @@ it("opens a card with the storage's chosen attributes, as a page's header does",
   expect([...facts.querySelectorAll(".fact dt")].map((term) => term.textContent)).toEqual(["latest-status", "cpu-hours", "duration-s", "error.process", "error.message"]);
 });
 
-it("says in a card that a folder an inventory count registered is not registered, with no time it was registered", async () => {
+it("says in a card that a folder an inventory analysis registered is registered automatically, with no time it was registered", async () => {
   renderRecord({ row: { ...busy, registration_method: "parent" } });
   const facts = await screen.findByLabelText("Facts");
   const registered = within(facts).getByText("Registered").nextElementSibling!;
-  expect(registered.textContent).toBe("Not registered");
+  expect(registered.textContent).toBe("Automatically");
   expect(registered.querySelector("time")).toBeNull();
 });
 

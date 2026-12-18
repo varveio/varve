@@ -1,5 +1,5 @@
 -- name: GetFiguresStamp :one
--- What stored figures of a storage are counted for and checked against:
+-- What stored totals of a storage are counted for and checked against:
 -- its registration generation, its inventory in use with that inventory's
 -- current manifest on its row and on its handle, and the manifest and
 -- generation its figures were counted for.
@@ -49,7 +49,7 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk);
 
 -- name: GetNearestCountedPath :one
--- The longest of paths that is registered and has own figures.
+-- The longest of paths that is registered and has own totals.
 SELECT path
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
@@ -59,7 +59,7 @@ ORDER BY length(path) DESC
 LIMIT 1;
 
 -- name: GetPathOwnFigures :one
--- One registered path's own figures, null where none are stored.
+-- One registered path's own totals, null where none are stored.
 SELECT
   own_file_count,
   own_size_bytes,
@@ -91,8 +91,8 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
 -- name: ClearOwnFiguresAround :exec
--- The own figures of every registered path at, under or above
--- replaced_path, by a Bucket's rule: only a Bucket has stored figures
+-- The own totals of every registered path at, under or above
+-- replaced_path, by a Bucket's rule: only a Bucket has stored totals
 -- (PublishFigures), so this and the two statements below leave a
 -- Filesystem's paths as they are.
 UPDATE paths
@@ -195,7 +195,7 @@ INSERT INTO path_profiles (
   profile_version,
   producer,
   profile,
-  layouts
+  patterns
 ) VALUES (
   ?,
   ?,
@@ -207,36 +207,36 @@ INSERT INTO path_profiles (
   ?
 );
 
--- name: GetPathLayouts :one
--- The stored layouts beside the profile of a path counted from an
+-- name: GetPathPatterns :one
+-- The stored patterns beside the profile of a path counted from an
 -- inventory at a manifest, null where the build stored none.
-SELECT layouts
+SELECT patterns
 FROM path_profiles
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path)
   AND inventory_id = sqlc.arg(inventory_id)
   AND manifest_sha256 = sqlc.arg(manifest_sha256);
 
--- name: ListLayoutRules :many
+-- name: ListPatternRules :many
 -- Every stored rule set of a storage's paths.
 SELECT
   path,
   rules_format,
   rules
-FROM path_layout_rules
+FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk);
 
--- name: DeleteStorageLayoutRules :exec
-DELETE FROM path_layout_rules
+-- name: DeleteStoragePatternRules :exec
+DELETE FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk);
 
--- name: DeletePathLayoutRules :exec
-DELETE FROM path_layout_rules
+-- name: DeletePathPatternRules :exec
+DELETE FROM path_pattern_rules
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: InsertLayoutRules :exec
-INSERT INTO path_layout_rules (
+-- name: InsertPatternRules :exec
+INSERT INTO path_pattern_rules (
   storage_pk,
   path,
   rules_format,
@@ -288,7 +288,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path IN (sqlc.slice(paths));
 
 -- name: ListOwnFiguresUnder :many
--- The own figures of every registered path from lower_path up to before
+-- The own totals of every registered path from lower_path up to before
 -- upper_path, null where none are stored.
 SELECT
   path,
@@ -304,7 +304,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND path < sqlc.arg(upper_path);
 
 -- name: SumOwnFilesUnder :one
--- The objects that the own figures of the registered paths from
+-- The objects that the own totals of the registered paths from
 -- lower_path up to before upper_path count.
 SELECT
   CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files

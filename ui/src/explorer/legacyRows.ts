@@ -81,8 +81,8 @@ export type Child = PathRow & {
   key_base64?: string;
   /** What keeping a listed object, or the objects under a listed row, stored costs a month; absent where the listing does not price it. */
   estimated_storage_cost?: Cost | null;
-  /** Set on a key prefix whose totals the listing left out, as summing it would read too much for one page (`not_sized`). */
-  not_sized?: boolean;
+  /** Set on a key prefix whose totals the listing left out, as summing it would read too much for one page (`not_summed`). */
+  not_summed?: boolean;
 };
 
 /**
@@ -97,8 +97,8 @@ export const rowKeys = {
 };
 
 /**
- * registeredAutomatically says whether an inventory count registered the row on its own, for its
- * stored figures: any method but manual, one this release does not know included.
+ * registeredAutomatically says whether an inventory analysis registered the row on its own, for its
+ * stored totals: any method but manual, one this release does not know included.
  */
 export function registeredAutomatically(row: Pick<PathRow, "registered" | "registration_method">) {
   return row.registered && row.registration_method !== undefined && row.registration_method !== "manual";
@@ -242,11 +242,11 @@ export type ContentsOrder = Pick<EntryRequest, "sort" | "direction">;
 export async function readContentsPage(storageID: string, path: string, order: ContentsOrder, source: "inventory" | "live", cursor?: string, signal?: AbortSignal): Promise<ContentsPage> {
   const page = await listEntries(storageID, { path: path || undefined, source, ...order, limit: CONTENTS_PAGE, cursor, include_automatic: true }, signal);
   // The page's warning counts its key prefixes with no subtree: on a page that has it, those are the ones left unsized.
-  const unsized = page.listing.source === "inventory" && page.warnings.some((warning) => warning.code === "not_sized");
+  const unsized = page.listing.source === "inventory" && page.warnings.some((warning) => warning.code === "not_summed");
   return { ...page, items: page.items.map((entry) => {
     const child = legacyChild(storageID, entry);
     if (page.listing.source === "live") return { ...child, listing_stats: null };
-    return unsized && folderKinds.has(entry.kind) && entry.subtree === null ? { ...child, not_sized: true } : child;
+    return unsized && folderKinds.has(entry.kind) && entry.subtree === null ? { ...child, not_summed: true } : child;
   }) };
 }
 

@@ -81,7 +81,7 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	if page := record.inventories(t, ""); page["total"] != float64(0) {
 		t.Errorf("listInventories total = %v, want 0", page["total"])
 	}
-	wantError(t, "importInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_limit", "storage_id": id, "location": location})
+	wantError(t, "importInventory", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "index_too_large", "storage_id": id, "location": location})
 }
 
 func TestImportIndexAllowanceIsPrivate(t *testing.T) {

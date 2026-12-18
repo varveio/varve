@@ -192,16 +192,16 @@ func (source *listingSource) boundedSummaries(ctx, limited context.Context, inve
 // whole level is held to be ordered.
 const sortEntryLimit = 1_000_000
 
-// The reasons of SORT_ROW_LIMIT.
+// The reasons of SORT_READ_LIMIT.
 const (
 	// sortLimitEntries is a level with more entries than a sort orders.
 	sortLimitEntries = "entries"
-	// sortLimitObjects is a level that holds more objects than a request
+	// sortLimitFiles is a level that holds more objects than a request
 	// reads to size its entries (listingSource.UsageLimits).
-	sortLimitObjects = "objects"
+	sortLimitFiles = "files"
 )
 
-// CheckLevelSortable refuses with SORT_ROW_LIMIT a level under prefix
+// CheckLevelSortable refuses with SORT_READ_LIMIT a level under prefix
 // that a sort by anything but name cannot order: one that holds more than
 // UsageLimits().Rows rows of the inventory, counted from where its
 // keys lie (prefixRows), every one of which the sums of its child prefixes
@@ -245,10 +245,10 @@ func (source *listingSource) CheckLevelSortable(ctx context.Context, bucket stor
 	switch {
 	case count > rowLimit:
 		message := fmt.Sprintf("the level holds %d objects, more than the %d a request reads to size its entries for a sort; sort by name", count, rowLimit)
-		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_rows": rowLimit, "reason": sortLimitObjects})
+		return apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_files": rowLimit, "reason": sortLimitFiles})
 	case entries > source.sortEntries:
 		message := fmt.Sprintf("the level has more than %d entries, more than a sort by anything but name orders; sort by name", source.sortEntries)
-		return apierr.New(apierr.CodeSortRowLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_rows": source.sortEntries, "reason": sortLimitEntries})
+		return apierr.New(apierr.CodeSortReadLimit, message, map[string]any{"field": "sort", "path": prefix, "limit_entries": source.sortEntries, "reason": sortLimitEntries})
 	}
 	return nil
 }

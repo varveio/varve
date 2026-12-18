@@ -74,12 +74,12 @@ func largeLake(t *testing.T, objects map[string]storeObject, registered ...strin
 	return record
 }
 
-// build runs buildFigures of lake with body and answers its answer.
+// build runs analyzeInventory of lake with body and answers its answer.
 func (record bucketRecord) build(t *testing.T, body string) map[string]any {
 	t.Helper()
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", body)
+	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", body)
 	if status != http.StatusOK {
-		t.Fatalf("buildFigures %s = %d %v", body, status, answer)
+		t.Fatalf("analyzeInventory %s = %d %v", body, status, answer)
 	}
 	return answer
 }
@@ -125,7 +125,7 @@ func (record bucketRecord) methods(t *testing.T) (map[string]string, map[string]
 			t.Fatal(err)
 		}
 		if !files.Valid {
-			t.Fatalf("%q has no own figures", path)
+			t.Fatalf("%q has no own totals", path)
 		}
 		methods[path], own[path] = method, files.Int64
 	}
@@ -155,7 +155,7 @@ func wantAutomatic(t *testing.T, answer map[string]any, registered, removed, kep
 // and one promoted
 // by a tag, and removes the others; the figures it stores are of the
 // paths it leaves, and a build that changes nothing reads once.
-func TestBuildFiguresRegistersByObjectCount(t *testing.T) {
+func TestAnalyzeInventoryRegistersByObjectCount(t *testing.T) {
 	record := automaticLake(t)
 
 	answer := record.build(t, `{"register_min_objects": 2500, "register_parents": false}`)
@@ -314,7 +314,7 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 // registration, shared ones once, in one read; it removes one when the
 // last manual registration under it goes, keeps one promoted, and keeps
 // one the rule by object count keeps when both apply.
-func TestBuildFiguresRegistersParentFolders(t *testing.T) {
+func TestAnalyzeInventoryRegistersParentFolders(t *testing.T) {
 	record := automaticLake(t)
 	record.register(t, "acct/one/x/")
 	record.register(t, "acct/two/")
@@ -447,22 +447,22 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 			}
 		}
 		_, big := methods["big/"]
-		if big != include || include && methods["big/"] != "object_count" || page["omitted_automatic_count"] != float64(map[bool]int{false: 1, true: 0}[include]) {
-			t.Errorf("entries of the root with include_automatic %t: registrations %v, %v left out", include, methods, page["omitted_automatic_count"])
+		if big != include || include && methods["big/"] != "object_count" || page["hidden_automatic_count"] != float64(map[bool]int{false: 1, true: 0}[include]) {
+			t.Errorf("entries of the root with include_automatic %t: registrations %v, %v left out", include, methods, page["hidden_automatic_count"])
 		}
 	}
 }
 
 // A build that would leave more automatic registrations than its limit
 // stores nothing, and registers nothing.
-func TestBuildFiguresRefusesPastTheRegistrationLimit(t *testing.T) {
+func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	record := automaticLake(t)
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", `{"register_min_objects": 2500, "register_limit": 2}`)
-	wantError(t, "buildFigures past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 2}`)
+	wantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
-	status, answer = record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
-	wantError(t, "buildFigures with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
+	status, answer = record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
+	wantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 
 	status, listed := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
 	if status != http.StatusOK || len(listed["items"].([]any)) != 0 {
@@ -472,19 +472,19 @@ func TestBuildFiguresRefusesPastTheRegistrationLimit(t *testing.T) {
 
 // A build that finds many more folders than its limit keeps the figures of
 // no more of them than the limit, and still refuses with how many there are.
-func TestBuildFiguresCountsEveryFolderPastTheLimit(t *testing.T) {
+func TestAnalyzeInventoryCountsEveryFolderPastTheLimit(t *testing.T) {
 	objects := map[string]storeObject{}
 	for folder := range 1500 {
 		objects[fmt.Sprintf("f%04d/x", folder)] = storeObject{size: 1}
 	}
 	record := largeLake(t, objects, "f0003/")
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", `{"register_min_objects": 1, "register_limit": 5}`)
-	wantError(t, "buildFigures past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 1, "register_limit": 5}`)
+	wantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
 }
 
 // shares are the members of a usage report of path that count the manual
-// registrations: the registered paths with their own figures, the
+// registrations: the registered paths with their own totals, the
 // unregistered objects, the described ones and the tags.
 func (record bucketRecord) shares(t *testing.T, path string, include ...string) map[string]any {
 	t.Helper()
@@ -505,12 +505,12 @@ func (record bucketRecord) shares(t *testing.T, path string, include ...string) 
 
 // Registering folders automatically changes none of the shares a usage
 // report counts of the manual registrations, at the root and at a manual
-// path; a usage report of an automatic folder answers from its stored
-// figures, and a page of the root shows the automatic folders it lists as
-// registered, sized from their stored figures.
+// path; a usage report of an automatic registration answers from its stored
+// totals, and a page of the root shows the automatic registrations it lists as
+// registered, sized from their stored totals.
 func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 	record := automaticLake(t)
-	// Every path above 100 files is answered from its stored figures.
+	// Every path above 100 files is answered from its stored totals.
 	withScanLimit(t, 100)
 	if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path=tagged/", `{"description": "kept for good"}`); status != http.StatusOK {
 		t.Fatalf("describe tagged/ = %d %v", status, patched)
@@ -558,7 +558,7 @@ func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 
 // A usage report gives the same shares of the manual registrations from
 // the record and by reading the listing, with automatic registrations
-// present: at the root, at a manual path, at an automatic folder and at a
+// present: at the root, at a manual path, at an automatic registration and at a
 // folder between them.
 func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 	record := automaticLake(t)
@@ -582,7 +582,7 @@ func TestUsageSharesAgreeFromTheRecordAndTheListing(t *testing.T) {
 			t.Errorf("shares of %q:\n scanned %v\n  stored %v", path, scanned, stored[path])
 		}
 	}
-	// A depth the stored figures do not hold is read from the listing, and
+	// A depth the stored totals do not hold is read from the listing, and
 	// gives the same registered paths.
 	status, deep := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=2&path=", "")
 	if status != http.StatusOK || !reflect.DeepEqual(deep["registered"], stored[""]["registered"]) {
@@ -721,7 +721,7 @@ func TestEachRuleKeepsItsOwnRegistrations(t *testing.T) {
 
 // pathCounters are the counts of paths of a group's value and of a
 // summary, none of which can be more than its paths.
-var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "cost_unknown_count", "unobserved_count", "uncounted_count", "counted_above_count", "truncated_count"}
+var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "cost_unknown_count", "unobserved_count", "without_stored_totals_count", "totals_in_ancestor_count", "truncated_count"}
 
 // Registering a folder automatically changes no figure of a query that
 // leaves automatic registrations out: it counts as before the folder was
@@ -890,7 +890,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 
 // Any register_min_objects of at least 1 is taken, one below the listing's pages
 // of keys too: the build counts every folder as it reads, once.
-func TestBuildFiguresTakesASmallRegisterMinObjects(t *testing.T) {
+func TestAnalyzeInventoryTakesASmallRegisterMinObjects(t *testing.T) {
 	record := automaticLake(t)
 	answer := record.build(t, `{"register_min_objects": 1000}`)
 	if answer["read_count"] != float64(1) || at(answer, "automatic.registered_count").(float64) < 3 {
@@ -910,7 +910,7 @@ func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 	}
 	record.build(t, `{"register_min_objects": 2500, "register_parents": false}`)
 	if automatic, _ := record.registrations(t); !automatic["big/"] || !automatic["tagged/in/"] {
-		t.Fatalf("registered %v, want automatic folders", automatic)
+		t.Fatalf("registered %v, want automatic registrations", automatic)
 	}
 	// Its inventory still holds it back: the refusal counts no path.
 	status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake", "")
@@ -922,7 +922,7 @@ func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 // A build applies the rule by object count by default, at the most files
 // a request reads one by one, and null turns it off; null and a number
 // below 1 are told apart.
-func TestBuildFiguresRegistersByObjectCountByDefault(t *testing.T) {
+func TestAnalyzeInventoryRegistersByObjectCountByDefault(t *testing.T) {
 	record := automaticLake(t)
 	answer := record.build(t, `{}`)
 	if at(answer, "automatic.register_min_objects") != float64(storage.DefaultRegisterMinObjects) || at(answer, "automatic.register_parents") != true {
@@ -935,7 +935,7 @@ func TestBuildFiguresRegistersByObjectCountByDefault(t *testing.T) {
 	if answer = record.build(t, `{"register_min_objects": null, "register_parents": false}`); answer["automatic"] != nil {
 		t.Errorf("a build with neither rule = %v", answer["automatic"])
 	}
-	status, refused := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/figures", `{"register_min_objects": 0}`)
+	status, refused := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 0}`)
 	if status != http.StatusBadRequest || at(refused, "error.details.field") != "register_min_objects" {
 		t.Errorf("register_min_objects 0 = %d %v", status, refused)
 	}

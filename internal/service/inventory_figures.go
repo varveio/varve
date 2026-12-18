@@ -12,7 +12,7 @@ import (
 )
 
 // ReadFigures counts the pinned listing of a Bucket's inventory in use,
-// as source names it, into stored figures (usage.BuildFigures), in one
+// as source names it, into stored totals (usage.AnalyzeInventory), in one
 // read of every object in request.Workers ranges of consecutive keys, each
 // in key order (orderedListing). It reads the listing as grouping does
 // (ReadGroupOwn): a remote one through the lease, whose pins refuse a part
@@ -67,5 +67,5 @@ func (source *listingSource) readFigures(ctx context.Context, id extid.StorageID
 	}
 	listing.span = keySpan(path)
 	request.UnreadEntries = unreadEntries(opened.dataset.Metadata())
-	return usage.BuildFigures(ctx, listing, request)
+	return usage.AnalyzeInventory(ctx, listing, request)
 }

@@ -39,9 +39,9 @@ func childFolders(t *testing.T, children int) bucketRecord {
 
 // A usage report reads at most UsageFolderLimit folders at once. Of a
 // level with more child folders than that, a request for every one is
-// answered from the stored figures, the 256 largest and the rest in
+// answered from the stored totals, the 256 largest and the rest in
 // children_left_out, as where the read would take too many rows, and one
-// the stored figures do not answer is refused with USAGE_FILE_LIMIT,
+// the stored totals do not answer is refused with USAGE_READ_LIMIT,
 // reason many_folders, which says that they name the largest alone where
 // another order is asked; but for the totals alone, which hold no
 // folder. Within the limit, the read lists every one.
@@ -58,14 +58,14 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 		t.Fatalf("every child of 400 past a limit of 300 = %d %v; want the stored 256 and 144 left out", status, answer["children_left_out"])
 	}
 	status, answer = usageOf("depth=1&query=ext%3Adat")
-	wantError(t, "a filtered level of 400 folders past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT",
+	wantError(t, "a filtered level of 400 folders past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(300), "limit_files": float64(storage.UsageReadLimit), "path": ""})
 
 	status, answer = usageOf("depth=1&sort=name")
-	wantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT",
+	wantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(300)})
-	if message, _ := at(answer, "error.message").(string); !strings.Contains(message, "its stored figures name only its 256 largest, by size") {
-		t.Errorf("a level of 400 folders by name past a limit of 300 is refused with %q, which does not say its stored figures name the largest", message)
+	if message, _ := at(answer, "error.message").(string); !strings.Contains(message, "its stored totals name only its 256 largest, by size") {
+		t.Errorf("a level of 400 folders by name past a limit of 300 is refused with %q, which does not say its stored totals name the largest", message)
 	}
 	status, answer = usageOf("depth=0&query=ext%3Adat")
 	if status != http.StatusOK || at(answer, "subtree.file_count") != float64(400) || answer["children"] != nil && len(at(answer, "children").([]any)) != 0 {
@@ -102,8 +102,8 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 		t.Fatalf("a filtered level of 40 objects on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := serve(http.MethodGet, filtered, "")
-	wantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT",
-		map[string]any{"reason": "needs_files", "limit_files": float64(30), "file_count": float64(40)})
+	wantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
+		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
 	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
 	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
@@ -112,7 +112,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
 	status, answer = wiredServer(t, readOnly.backend)(http.MethodGet, filtered, "")
-	wantError(t, "a filtered level of 40 folders past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT",
+	wantError(t, "a filtered level of 40 folders past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(20), "limit_files": float64(100)})
 
 	// The totals alone hold no folder.
@@ -142,8 +142,8 @@ func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 		t.Fatalf("a level of 40 entries by size on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, sorted, "")
-	wantError(t, "a level of 40 entries by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_ROW_LIMIT",
-		map[string]any{"field": "sort", "reason": "entries", "limit_rows": float64(20)})
+	wantError(t, "a level of 40 entries by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
+		map[string]any{"field": "sort", "reason": "entries", "limit_entries": float64(20)})
 }
 
 // A sort refused of a key prefix named without its final slash names in
@@ -164,6 +164,6 @@ func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
 	t.Cleanup(func() { _ = readOnly.Close() })
 
 	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, "/api/v1/storage/lake/entries?path=wide&sort=size", "")
-	wantError(t, "a level of 40 entries under wide/ by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_ROW_LIMIT",
-		map[string]any{"field": "sort", "reason": "entries", "limit_rows": float64(20), "path": "wide/"})
+	wantError(t, "a level of 40 entries under wide/ by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
+		map[string]any{"field": "sort", "reason": "entries", "limit_entries": float64(20), "path": "wide/"})
 }

@@ -12,14 +12,14 @@ For `inventory use`, begin with `INVENTORY_ID cannot be put in use: `. For `refr
 | Incomplete inventory | `it is not completed` | `it is not completed` |
 | Unreadable listing | `its listing cannot be used as it is` | `its listing cannot be used as it is` |
 | `not_one_filesystem` | `its listing was not kept to one filesystem` | |
-| `index_limit` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
+| `index_too_large` | `its listing's key indexes need more memory than a read keeps` | `its listing's key indexes need more memory than a read keeps` |
 | `outside_prefix` | | `it lists SLUG:PREFIX, and PATH is not in that folder`. Print `details.scope_prefix` and `details.path` as TARGETs. |
 
 | Read and reason | Sentence |
 |---|---|
 | Inventory in use: `refresh` without `--inventory`, `ls` or `du`; `unreadable` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing is gone, was replaced or cannot be opened` |
 | Imported one-prefix inventory in use: `ls`, `du`, `summary` or `refresh` without `--inventory`; `outside_prefix` | `TARGET is not covered by the inventory in use (scope: SLUG:PREFIX)`. Print `details.path` and `details.scope_prefix` as TARGETs. Example: `error: work:lab-old is not covered by the inventory in use (scope: work:lab)`. Leave standard output empty and exit with code 1. Do not call the path missing. |
-| Inventory in use: any read; `index_limit` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
+| Inventory in use: any read; `index_too_large` | `the inventory in use for SLUG cannot be read (INVENTORY_ID): its listing's key indexes need more memory than a read keeps`. Print one step: `to use none: varve storage edit SLUG --no-inventory`. |
 | `du` or `summary`; `multi_name_limit` | `the listing is readable, but this read reached its limit on files with several names` |
 
 ## Steps outside the inventory prefix
@@ -73,8 +73,8 @@ Only `summary` receives this refusal. Use the [summary read limits](commands/sum
 
 | Source | Sentence |
 |---|---|
-| Inventory | `summary reads at most N entries: TARGET holds more`. Print N from `details.limit_rows` with commas between thousands. Print TARGET as a TARGET. |
-| Inventory, with `details.reason` | `summary does not read TARGET on request: it holds COUNT objects, more than N`. COUNT is `details.file_count` and N `details.limit_rows`, each with commas between thousands. |
+| Inventory | `summary reads at most N entries: TARGET holds more`. Print N from `details.limit_entries` with commas between thousands. Print TARGET as a TARGET. |
+| Inventory, with `details.reason` | `summary does not read TARGET on request: it holds COUNT objects, more than N`. COUNT is `details.file_count` and N `details.limit_entries`, each with commas between thousands. |
 | Live read | `summary reached its N-entry limit after counting FILES files and SIZE on disk`. Take FILES from `details.file_count` and SIZE from `details.allocated_bytes`. |
 
 For example, `summary reads at most 1,000,000 entries: vaster: holds more`, and
@@ -82,14 +82,14 @@ For example, `summary reads at most 1,000,000 entries: vaster: holds more`, and
 
 ## The large path steps
 
-A summary refused with `details.reason` (`getLayouts`, *A large path*)
+A summary refused with `details.reason` (`getPathPatterns`, *A large path*)
 prints these steps, in this order, and no other:
 
 | Step | When |
 |---|---|
 | `to read it anyway, within 30 seconds: varve summary TARGET --read-large`, TARGET as typed | Always. |
-| `to store its layouts: varve inventory count STORAGE`, STORAGE the storage slug | `not_registered` or `figures_not_counted`, on a server that is not read-only |
-| `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: a count of a truncated inventory registers no folder by its objects |
+| `to store its patterns: varve inventory analyze STORAGE`, STORAGE the storage slug | `not_registered` or `not_analyzed`, on a server that is not read-only |
+| `if they are still not stored: varve register TARGET`, TARGET as typed | `not_registered`, on a server that is not read-only: an analysis of a truncated inventory registers no folder by its objects |
 | `to list what it holds, a page at a time: varve ls TARGET` | `prefix_listing` |
 
 A `reason` the command does not know gives the first step alone.
@@ -97,41 +97,41 @@ A `reason` the command does not know gives the first step alone.
 A typed target that names a secret prints the sentence alone, as the
 other summary limits do.
 
-## The usage file limit sentence
+## The usage read limit sentence
 
 `du`, and `show` for its cost line, receive this refusal
-(`getUsage`, *Stored figures*). Print TARGET as a TARGET and N from
+(`getUsage`, *Stored totals*). Print TARGET as a TARGET and N from
 `details.limit_files` with commas between thousands.
 
 | Reason | Sentence |
 |---|---|
-| `figures_not_counted` | `TARGET holds more than N files, and its stored figures are not counted for the inventory in use and the paths registered now` |
-| `needs_files` | `TARGET holds more than N files, and its stored figures do not answer this: a filter, a deeper tree and the largest items need each file` |
-| `not_registered` | `TARGET is not sized: it holds more than N objects, and it is not registered` |
+| `not_analyzed` | `TARGET holds more than N files, and it has no stored totals for the inventory in use and the paths registered now` |
+| `detail_not_stored` | `TARGET holds more than N files, and its stored totals do not answer this: a filter, a deeper tree, the largest items and some orders need each file` |
+| `not_registered` | `TARGET has no stored totals: it holds more than N objects, and it is not registered` |
 
 `du` gives `not_registered` as this refusal, exit 1, in every format: in
 JSON a failed operation prints nothing on standard output
 ([*A failure in JSON*](output-formats.md#a-failure-in-json)), and the
 exit code means the same in each format. `show` says it on its Cost
-line: `not known: not sized, it holds more than N objects`. For
-`figures_not_counted` the Cost line is `not known: its
-stored figures are not counted for the inventory in use and the paths
-registered now; run varve inventory count STORAGE`, with the connection
-flags the command was given. The command is advice: the count stores the
-figures the answer says are not counted. On a read-only server the line
+line: `not known: no stored totals, it holds more than N objects`. For
+`not_analyzed` the Cost line is `not known: it has no
+stored totals for the inventory in use and the paths registered now; run
+varve inventory analyze STORAGE`, with the connection flags the command
+was given. The command is advice: the analysis stores the totals the
+answer says are missing. On a read-only server the line
 ends before `; run`.
 While an imported listing of one prefix is in use, the reason is
 `prefix_listing`, of which the command knows no sentence: it prints the
 server's message and no step, and `show` leaves its Cost line out with
 the warning.
 
-For example, `vaster: holds more than 100,000,000 files, and its stored figures are not counted for the inventory in use and the paths registered now`.
+For example, `vaster: holds more than 100,000,000 files, and it has no stored totals for the inventory in use and the paths registered now`.
 
 ## The folder limit sentence
 
-`du` receives `USAGE_FILE_LIMIT` with the reason `many_folders` where
+`du` receives `USAGE_READ_LIMIT` with the reason `many_folders` where
 its read would hold more folders than a read holds (`getUsage`,
-*Stored figures*). Print TARGET as a TARGET and N from
+*Stored totals*). Print TARGET as a TARGET and N from
 `details.limit_folders` with commas between thousands.
 
 | Request | Sentence |

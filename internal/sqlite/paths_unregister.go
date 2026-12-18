@@ -17,11 +17,11 @@ import (
 // UnregisterPath deletes the row of one registered path in one write
 // transaction: the storage is resolved, the path read and the refusals
 // checked on the snapshot the delete then applies to. The path's tags,
-// attributes and stored figures go with its row by the schema's cascade;
-// where the stored figures of a Bucket are complete, its own objects join
-// those of the nearest registered path above it that has own figures,
+// attributes and stored totals go with its row by the schema's cascade;
+// where the stored totals of a Bucket are complete, its own objects join
+// those of the nearest registered path above it that has own totals,
 // and they stay complete (unregisterFigures). No other row is touched but
-// for that path's own figures. A storage that is not recorded, or whose
+// for that path's own totals. A storage that is not recorded, or whose
 // slug no longer is the one named, is storage.ErrStorageNotFound; the
 // root is storage.ErrPathIsRoot; a path with no row, or an automatic
 // registration, which is taken as a folder that is not registered, is

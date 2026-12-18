@@ -186,7 +186,7 @@ func TestDuFolderLimitStepsOfADashTarget(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                       {ok(standInArchive)},
-		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage": {refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
 	})
 	working, err := os.Getwd()
 	if err != nil {
@@ -209,7 +209,7 @@ func TestDuFolderLimitStepsOfADeeperRequest(t *testing.T) {
 	usage := "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/usage"
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive": {ok(standInArchive)},
-		usage:                         {refusal(http.StatusUnprocessableEntity, "USAGE_FILE_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
+		usage:                         {refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "path": "data/", "limit_folders": 300000, "reason": "many_folders"}`)},
 	})
 	runAgainst(t, server, "du", "--depth", "2", "archive:data/").check(t, commandRun{
 		stderr: "error: archive:data/ has more folders within 2 levels than a read holds, 300,000 at once\n" +

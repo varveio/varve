@@ -190,7 +190,7 @@ export function useReadThrough(storageID: string, inventoryID: string | undefine
  * of inventories, which says which one is in use; the storage's own read and the storage list,
  * which name it; the storage's registered paths and Files levels, which carry its observations;
  * every Overview, since a machine's counts its Filesystems'; the record's lists; and the
- * storage's layouts. A read still in flight may list through the inventory used before,
+ * storage's patterns. A read still in flight may list through the inventory used before,
  * and invalidating alone would reuse it, so it is canceled first. Reads of anything else, such
  * as the record's machines, are left alone.
  */
@@ -204,7 +204,7 @@ export function invalidateAfterUse(queryClient: QueryClient, storageID: string) 
     rowKeys.levelsForStorage(storageID),
     usageKeys.all,
     recordKeys.all,
-    ["layouts", storageID],
+    ["patterns", storageID],
   ];
 
   return Promise.all(reads.map(async (queryKey) => {

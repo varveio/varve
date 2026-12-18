@@ -16,28 +16,28 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// RegistrationFigures are the stored figures that registering Path in a
+// RegistrationFigures are the stored totals that registering Path in a
 // Bucket publishes, in the transaction of the registration, so that the
 // storage's figures stay complete and exact: read, with no transaction
 // open, from the keys at or under Path in the inventory in use at
 // ManifestSHA256, whose figures were complete then. Own are the own
-// figures, as a count stores them, of Path and of every registered path
-// under it that had own figures, which the read counted as registered:
+// totals, as a count stores them, of Path and of every registered path
+// under it that had own totals, which the read counted as registered:
 // the objects of one under it with none go to the nearest of those above
-// it. Profile, Layouts and Rules, in RulesFormat, are Path's as a count
+// it. Profile, Patterns and Rules, in RulesFormat, are Path's as a count
 // stores them, sampled with the limit the paths registered then set,
-// Layouts and Rules nil where it stores none.
+// Patterns and Rules nil where it stores none.
 //
 // Where Holder is not nil, the read was of the keys at or under it, the
-// nearest registered path above Path that has own figures, and Own holds
-// its own figures, and those of every registered path under it that had
+// nearest registered path above Path that has own totals, and Own holds
+// its own totals, and those of every registered path under it that had
 // them, as a count with Path registered gives them.
 //
 // The writer checks them against the record (FiguresRecord): the inventory
 // and manifest of complete figures, and the registered paths under what
-// was read that have own figures, each with the own figures Own gives it,
+// was read that have own totals, each with the own totals Own gives it,
 // the holder with those Path takes. It takes Path's own objects from the
-// nearest registered path above it that has own figures, which keeps those
+// nearest registered path above it that has own totals, which keeps those
 // Own gives it where it was read and what is left otherwise
 // (usage.SubtractOwn), and stamps the figures complete for the
 // registration. Where the registered paths under Path differ, or what is
@@ -52,13 +52,13 @@ type RegistrationFigures struct {
 	Coverage       InventoryCoverage
 	Own            map[string]usage.OwnFigures
 	Profile        usage.Profile
-	Layouts        []byte
+	Patterns       []byte
 	Rules          []byte
 	RulesFormat    int
 }
 
 // PathFiguresReader counts the keys at or under one path of a Bucket's
-// listing of its inventory in use (usage.BuildFigures), as FiguresReader
+// listing of its inventory in use (usage.AnalyzeInventory), as FiguresReader
 // counts every key: of the root every key, of a path ending in "/" the
 // keys that begin with it, and of any other path its exact key.
 type PathFiguresReader interface {
@@ -93,7 +93,7 @@ func (s *Service) registrationSource(ctx context.Context, id extid.StorageID) (*
 // too. It reads only the keys at or under path, in key order, and its cost
 // follows the objects there; it honors ctx and returns its error, so that
 // a registration canceled while it reads writes nothing. Where the newest
-// time that the nearest registered path above path with own figures keeps
+// time that the nearest registered path above path with own totals keeps
 // cannot be told from its figures and path's (usage.SubtractOwn), and that
 // path holds at most ScanFileLimit objects, it reads the keys at or under
 // that path instead (RegistrationFigures.Holder). It is nil, and the
@@ -113,21 +113,21 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		return nil, nil
 	}
 	// A count samples each path's names with the limit its paths set
-	// (layoutRead.adopt): those registered now, the root among them, and
+	// (patternRead.adopt): those registered now, the root among them, and
 	// this one and earlier, none of them registered or repeated.
 	scopes := len(source.Paths) + len(earlier) + 1
 	if _, rooted := slices.BinarySearch(source.Paths, ""); !rooted {
 		scopes++
 	}
-	limit := layoutLimit(scopes)
-	read := newLayoutRead(limit, true, nil, math.MaxInt64)
+	limit := patternLimit(scopes)
+	read := newPatternRead(limit, true, nil, math.MaxInt64)
 	read.request(&request)
 	figures, err := s.readRegistration(ctx, id, source, path, path, earlier, request)
 	if err != nil || figures == nil {
 		return nil, err
 	}
 	read.adopt(*figures)
-	layouts, rules, err := read.pathLayouts(ctx, *figures, path)
+	layouts, rules, err := read.pathPatterns(ctx, *figures, path)
 	if err != nil {
 		// What a count would refuse leaves the path with no figures.
 		return nil, ctx.Err()
@@ -140,7 +140,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		Coverage:       source.Coverage,
 		Own:            map[string]usage.OwnFigures{},
 		Profile:        figures.Paths[path].Profile,
-		Layouts:        layouts,
+		Patterns:       layouts,
 		Rules:          rules,
 		RulesFormat:    pathsummary.RulesFormat,
 	}
@@ -154,7 +154,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 }
 
 // readHolder reads, for prepared, the keys at or under the nearest
-// registered path above its path that has own figures, where what that
+// registered path above its path that has own totals, where what that
 // path keeps of them cannot be told otherwise and it holds at most
 // ScanFileLimit objects, each of its classes counted at the minimum the
 // read counts it at; and leaves prepared as it is otherwise.
@@ -197,7 +197,7 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 
 // readRegistration counts the keys at or under scope, path or a
 // registered path above it, with path, the registered paths under scope
-// that have own figures, and those of earlier under it as registered. It
+// that have own totals, and those of earlier under it as registered. It
 // is nil where the listing cannot be read here, and the context's error
 // where it ended.
 func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, source *FiguresSource, scope, path string, earlier []string, request usage.FiguresRequest) (*usage.Figures, error) {
@@ -220,17 +220,17 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 	return &figures, nil
 }
 
-// pathLayouts is what a count with no layout counts stores of the layouts
+// pathPatterns is what a count with no pattern counts stores of the patterns
 // of path from the read's samples of figures, adopted: its summary and its
 // rules, each nil where it stores none, as for a path that is no folder.
-func (read *layoutRead) pathLayouts(ctx context.Context, figures usage.Figures, path string) (layouts, rules []byte, err error) {
+func (read *patternRead) pathPatterns(ctx context.Context, figures usage.Figures, path string) (layouts, rules []byte, err error) {
 	if path != "" && !strings.HasSuffix(path, "/") {
 		return nil, nil, nil
 	}
 	if err := read.fold(slices.Collect(maps.Keys(figures.Paths))); err != nil {
 		return nil, nil, err
 	}
-	result, err := read.settle(ctx, path, figures.Paths[path], nil, nil, LayoutCountsOff)
+	result, err := read.settle(ctx, path, figures.Paths[path], nil, nil, PatternCountsSampled)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -257,8 +257,8 @@ func pathsUnder(sorted []string, prefix string) []string {
 }
 
 // HolderFiguresReader reads the nearest registered path above path of a
-// Bucket that has own figures: its path, its own figures, and the objects
-// the stored figures count at or under it; found false where none has.
+// Bucket that has own totals: its path, its own totals, and the objects
+// the stored totals count at or under it; found false where none has.
 type HolderFiguresReader interface {
 	HolderFigures(ctx context.Context, id extid.StorageID, path string) (holder string, own usage.OwnFigures, files int64, found bool, err error)
 }

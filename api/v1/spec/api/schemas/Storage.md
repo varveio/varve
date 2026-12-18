@@ -34,7 +34,7 @@ A read-only server reports the stored setting, as any server does, and reads not
 one of two sources (`Source`): `live`, the storage itself,
 or `inventory`, the inventory in use (`inventory_id`). Each
 operation says which source it takes when the request names none:
-`listEntries`, `getUsage`, `getLayouts`, `refreshPath`,
+`listEntries`, `getUsage`, `getPathPatterns`, `refreshPath`,
 and `registerPath` for the first observation of a path.
 However a supported source was chosen, it is checked by this one
 rule, in this order, and a source that fails is never replaced by the other.
@@ -72,7 +72,7 @@ first of these rows that holds:
 | What holds | `outcome` | `source` | `error` |
 |---|---|---|---|
 | The request said `refresh: false`, or the path was registered already and the request did not itself say `refresh: true` | `skipped` | null | null |
-| The path is the storage's root, the empty path, which always exists: it takes no observation, with `refresh: true` as without, because putting an inventory in use and an inventory count are the only ways a root gets an observation (`StoragePatch.inventory_id`, `buildFigures`), and what the request sets on the root is written all the same | `skipped` | null | null |
+| The path is the storage's root, the empty path, which always exists: it takes no observation, with `refresh: true` as without, because putting an inventory in use and an inventory analysis are the only ways a root gets an observation (`StoragePatch.inventory_id`, `analyzeInventory`), and what the request sets on the root is written all the same | `skipped` | null | null |
 | An inventory is in use, its listing has something at the path, and the path, being registered already, has an observation whose `observed_at` is later than that listing's end: the path keeps it, because an observation is never replaced by an older read (`refreshPath`, *What a read publishes* in spec/api/refreshPath-publication.md, rule 1), and no live read is made | `skipped` | null | null |
 | An inventory is in use, and its listing has something at the path | `succeeded` | `inventory` | null |
 | A live read is not allowed: check 2 or 3 above would refuse it, or the operation is `applyPathBatch` and the item does not say `refresh: true` | `skipped` | null | null |
@@ -133,8 +133,8 @@ read: the operation is refused with `INVENTORY_NOT_USABLE`
 and the reason `unreadable`, and nothing is published. The
 one exception is the first observation of a path being
 registered, which passes such an inventory over
-(`live_listing`). An answer from the figures and layouts
-`buildFigures` stored for the inventory at its recorded
+(`live_listing`). An answer from the totals and patterns
+`analyzeInventory` stored for the inventory at its recorded
 manifest, and an answer a read-only server kept, read no
 listing and make no check (`importInventory`, *Reading it
 afterwards* in spec/api/importInventory-record.md). The refusal changes nothing in the
@@ -165,11 +165,11 @@ takes the ID, never a slug.
 ## anonymous
 
 A Bucket with `anonymous: true` sends no provider credentials on live reads,
-including retries. This applies to entries, usage, layouts, first observations,
+including retries. This applies to entries, usage, patterns, first observations,
 refreshes and new inventory listings. A resumed inventory keeps the credential
 mode it was started with.
 
-For one live read, `listEntries`, `getUsage`, `getLayouts`, `refreshPath`
+For one live read, `listEntries`, `getUsage`, `getPathPatterns`, `refreshPath`
 and `createInventory` accept `anonymous: true`. So do `registerPath`,
 `updatePath` and `applyPathBatch` for first readings. These three registration operations refuse
 `anonymous` for a Filesystem with `INVALID_REQUEST` before writing. Registration still uses

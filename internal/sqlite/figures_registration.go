@@ -16,7 +16,7 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// figuresComplete reports whether the stored figures of a storage are
+// figuresComplete reports whether the stored totals of a storage are
 // complete by its stamp: counted for its inventory in use at the manifest
 // of its handle, and at its registration generation (record.md).
 func figuresComplete(stamp sqlcgen.GetFiguresStampRow) bool {
@@ -29,7 +29,7 @@ func figuresComplete(stamp sqlcgen.GetFiguresStampRow) bool {
 
 // keepFiguresComplete stamps the handle's figures with the registration
 // generation the storage is at now, in the transaction that registered or
-// unregistered a path and kept every stored figure exact.
+// unregistered a path and kept every stored total exact.
 func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, manifest string) error {
 	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
@@ -44,7 +44,7 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return classify(err)
 	}
 	if stamped != 1 {
-		return errors.New("sqlite: stamping stored figures changed no handle")
+		return errors.New("sqlite: stamping stored totals changed no handle")
 	}
 	return nil
 }
@@ -53,9 +53,9 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 // before, exact once path has a row, in the transaction that inserted it:
 // with prepared, read for path from the inventory and manifest they are
 // counted for, and the registered paths under what it read that have own
-// figures, each with the own figures prepared gives it, path gets
-// prepared's own figures, profile, layouts and rules, and the nearest
-// registered path above it that has own figures gives up those own
+// totals, each with the own totals prepared gives it, path gets
+// prepared's own totals, profile, patterns and rules, and the nearest
+// registered path above it that has own totals gives up those own
 // objects: it keeps what prepared read of it, where prepared read it
 // (storage.RegistrationFigures.Holder), and otherwise what is left
 // (usage.SubtractOwn). Otherwise, or where what that path keeps cannot be
@@ -107,7 +107,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return usage.OwnUnknown, nil
 	}
 
-	// The registered paths under what was read that have own figures are
+	// The registered paths under what was read that have own totals are
 	// those the read counted by, and hold what it counted: the holder,
 	// where read, what it keeps and what path takes.
 	read := path
@@ -156,7 +156,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Layouts); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Patterns); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -168,7 +168,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 // unregisterFigures keeps the complete figures of a Bucket, stamped as
 // before, exact once path, which had own (nil for none), is unregistered,
 // in that transaction: its own objects join those of the nearest
-// registered path above it that has own figures (usage.AddOwn). Where that
+// registered path above it that has own totals (usage.AddOwn). Where that
 // path has none, or a class of the two was counted at another minimum, it
 // leaves the figures no longer complete.
 func unregisterFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, before sqlcgen.GetFiguresStampRow, own *usage.OwnFigures) error {
@@ -181,8 +181,8 @@ func unregisterFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 	return keepFiguresComplete(ctx, queries, storagePK, before.FiguresManifestSha256.String)
 }
 
-// foldOwn gives own, the own figures of path, unregistered, to the
-// nearest registered path above it that has own figures (usage.AddOwn),
+// foldOwn gives own, the own totals of path, unregistered, to the
+// nearest registered path above it that has own totals (usage.AddOwn),
 // and reports whether it could: not where no path above has them, or a
 // class of the two was counted at another minimum.
 func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, before sqlcgen.GetFiguresStampRow) (bool, error) {
@@ -204,7 +204,7 @@ func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, pat
 
 // relinkFigures keeps the complete figures of a Bucket exact through a
 // relink, in its transaction: each path it unregisters gives its own
-// objects to the nearest registered path above it that has own figures
+// objects to the nearest registered path above it that has own totals
 // (foldOwn), from owns, read before it is; each it registers has none;
 // and the figures stay complete where every one could be given.
 type relinkFigures struct {
@@ -214,7 +214,7 @@ type relinkFigures struct {
 }
 
 // readRelinkFigures reads, before a relink of from to to, what keeping the
-// figures complete takes: the stamp, and the own figures of every path at
+// figures complete takes: the stamp, and the own totals of every path at
 // or under the two.
 func readRelinkFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, from, to string) (*relinkFigures, error) {
 	before, err := queries.GetFiguresStamp(ctx, storagePK)
@@ -240,7 +240,7 @@ func readRelinkFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 	return figures, nil
 }
 
-// unregistering reads the own figures of path, about to be unregistered,
+// unregistering reads the own totals of path, about to be unregistered,
 // as they are now: a path unregistered before it may have given it its
 // own.
 func (figures *relinkFigures) unregistering(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string) error {
@@ -276,7 +276,7 @@ func (figures *relinkFigures) finish(ctx context.Context, queries *sqlcgen.Queri
 }
 
 // nearestCounted is the nearest registered path above path of a Bucket
-// that has own figures, with them; nil for none. The paths above are
+// that has own totals, with them; nil for none. The paths above are
 // looked up nearest first, a batch at a time, so that a path of any depth
 // stays within SQLite's limit on variables.
 func nearestCounted(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string) (*string, usage.OwnFigures, error) {
@@ -303,7 +303,7 @@ func nearestCounted(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	return nil, usage.OwnFigures{}, nil
 }
 
-// readOwnFigures is one registered path's stored own figures with its
+// readOwnFigures is one registered path's stored own totals with its
 // class rows, and whether it has any.
 func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string) (usage.OwnFigures, bool, error) {
 	row, err := queries.GetPathOwnFigures(ctx, sqlcgen.GetPathOwnFiguresParams{StoragePk: storagePK, Path: path})
@@ -330,7 +330,7 @@ func readOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	return own, true, nil
 }
 
-// replaceOwnFigures stores a registered path's own figures and class rows
+// replaceOwnFigures stores a registered path's own totals and class rows
 // in place of those it has.
 func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, coverage storage.InventoryCoverage) error {
 	if err := queries.DeletePathOwnClasses(ctx, sqlcgen.DeletePathOwnClassesParams{StoragePk: storagePK, Path: path}); err != nil {
@@ -340,13 +340,13 @@ func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 }
 
 // HolderFigures reads, in one snapshot, the nearest registered path above
-// path of a Bucket that has own figures, with them and the objects the
+// path of a Bucket that has own totals, with them and the objects the
 // complete figures count at or under it: its own and those of every
 // registered path under it, which hold each object there once
 // (storage.HolderFiguresReader). It needs no stored profile, which a
 // refresh of a folder under the path deletes. found is false where the
 // figures of the storage are not complete, or no path above has own
-// figures.
+// totals.
 func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path string) (string, usage.OwnFigures, int64, bool, error) {
 	tx, queries, storagePK, err := store.readStorage(ctx, id)
 	if err != nil {
@@ -377,13 +377,13 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 // that replaced the keys of one range, in the transaction that publishes
 // it (storage.VersionFigures), and reports whether it could: the figures
 // were counted for the version replaced and update counted that range,
-// the registered paths of the range with own figures are those counted,
-// each with its own figures in the version replaced, and the holder of the
-// range, where the range is not a registered path's with own figures,
+// the registered paths of the range with own totals are those counted,
+// each with its own totals in the version replaced, and the holder of the
+// range, where the range is not a registered path's with own totals,
 // keeps an own newest time it can tell (usage.ReplaceOwn); the other
 // registered paths of the range, which have none, are those counted
-// without. It then gives each path of the range its own figures, class
-// rows, profile, layouts and rules in the new version, the holder its own
+// without. It then gives each path of the range its own totals, class
+// rows, profile, patterns and rules in the new version, the holder its own
 // with the range's part replaced, deletes the
 // profiles of the registered paths above the range, whose subtrees
 // changed, carries every other profile to the new version, and stamps the
@@ -456,13 +456,13 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Layouts[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Patterns[path]); err != nil {
 			return false, err
 		}
-		if _, folder := figures.Layouts[path]; !folder {
+		if _, folder := figures.Patterns[path]; !folder {
 			continue
 		}
-		if err := queries.DeletePathLayoutRules(ctx, sqlcgen.DeletePathLayoutRulesParams{StoragePk: storagePK, Path: path}); err != nil {
+		if err := queries.DeletePathPatternRules(ctx, sqlcgen.DeletePathPatternRulesParams{StoragePk: storagePK, Path: path}); err != nil {
 			return false, classify(err)
 		}
 		if err := insertRules(ctx, queries, storagePK, path, figures.RulesFormat, figures.Rules[path]); err != nil {
@@ -482,12 +482,12 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 }
 
 // withheldGains is figures.Rest with the own objects of each path of the
-// range that has no own figures before the version and no path of the
+// range that has no own totals before the version and no path of the
 // range with them above it, whose objects the holder of the range held,
 // each of which it deletes from gains: those paths stay without figures,
 // and the holder keeps their objects, as before the version. The holder
 // then gives up only what it held of the range that a path of the range
-// with own figures holds now, and its newest time may be told where it
+// with own totals holds now, and its newest time may be told where it
 // could not be had it given up those paths' objects too.
 func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFigures) usage.OwnFigures {
 	rest := figures.Rest
@@ -510,14 +510,14 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 	return rest
 }
 
-// insertProfile encodes a path's profile with its layouts, nil for none,
+// insertProfile encodes a path's profile with its patterns, nil for none,
 // and stores them (insertEncodedProfile).
 func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile, layouts []byte) error {
-	encodedProfile, encodedLayouts, err := encodeProfile(profile, layouts)
+	encodedProfile, encodedPatterns, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedLayouts)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedPatterns)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them

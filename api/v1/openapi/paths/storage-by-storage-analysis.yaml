@@ -1,0 +1,44 @@
+parameters:
+  - $ref: '../components/parameters.yaml#/StorageParam'
+post:
+  operationId: analyzeInventory
+  tags: [inventories]
+  summary: Analyze the inventory in use and store its totals
+  description: |
+    Varve reads every object of a Bucket's inventory in use once, or
+    twice with `pattern_counts` `fresh`, and
+    stores, for the root and each registered path, its own totals, its
+    own totals by storage class, and the totals of everything at or
+    under it. A path's own objects are those it is the nearest
+    registered path of. Nothing is stored until the whole listing is
+    read, and nothing is stored when the inventory in use or the
+    registered paths change while it is read.
+
+    By default it also registers every folder above a registered path
+    (`register_parents`) and every folder of at least 1,000,000 objects
+    (`register_min_objects`), so that each has stored totals, and
+    unregisters the automatic registrations no rule keeps, in the same
+    write and the same one read of the listing.
+
+    The read can take minutes for a large Bucket. Reading a remote
+    listing can bill the account that hosts it.
+
+    The full rules are in spec/api/analyzeInventory.md, beside this file.
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: '../components/schemas/AnalyzeInventoryRequest.yaml'
+  responses:
+    '200':
+      description: What was counted and stored.
+      content:
+        application/json:
+          schema:
+            $ref: '../components/schemas/InventoryAnalysis.yaml'
+          examples:
+            archive:
+              $ref: '../components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive'
+    default:
+      $ref: '../components/responses.yaml#/Error'

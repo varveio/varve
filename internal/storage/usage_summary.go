@@ -67,13 +67,13 @@ type Summary struct {
 
 	// Missing are the panels UsageQuery asked for that the answer leaves
 	// out, and MissingPanelPath says it leaves out the panel path: an
-	// answer from stored figures of a path above ScanFileLimit
+	// answer from stored totals of a path above ScanFileLimit
 	// (storedUsage).
 	Missing          usage.Parts
 	MissingPanelPath bool
 
 	// ChildrenLeftOut is the child folders Children does not list, nil
-	// when it lists every one: an answer from stored figures lists the
+	// when it lists every one: an answer from stored totals lists the
 	// largest of them (usage.FromStored).
 	ChildrenLeftOut *SummaryLeftOut
 
@@ -153,7 +153,7 @@ type usageInventoryRecordReader interface {
 // The inventory ID and the end of its listing come from the selected handle.
 // Coverage comes from the inventory record identified by that handle.
 //
-// A Bucket's report reads its stored figures in a snapshot of their own;
+// A Bucket's report reads its stored totals in a snapshot of their own;
 // where that snapshot is of another inventory or version than the one the
 // report pinned, the report is read again, up to summarizeAttempts times.
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
@@ -263,7 +263,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 			return Summary{}, err
 		}
 		// A Bucket's report from its inventory reads the registered paths
-		// with its stored figures (storedUsage), and these only where it
+		// with its stored totals (storedUsage), and these only where it
 		// reads the listing in their place.
 		if live || filesystem {
 			input.Registrations, err = s.usageRegistrations(ctx, id, path, query.panels())

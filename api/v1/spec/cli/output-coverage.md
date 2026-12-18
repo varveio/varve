@@ -97,7 +97,7 @@ When both printed figures leave something out, print `note: N rows have files wi
 A value of `find --group-by` can have an ALLOCATED figure to which a path in a Bucket adds nothing.
 It has that figure when its `allocation_unknown_count` is above its `size_unknown_count`; count it then among the rows for ALLOCATED.
 The note then has `entries or paths` for `entries`.
-A path counted in `unobserved_count`, `uncounted_count` or `counted_above_count` adds no row to the count: the note `find` has for it says so already.
+A path counted in `unobserved_count`, `without_stored_totals_count` or `totals_in_ancestor_count` adds no row to the count: the note `find` has for it says so already.
 No other path is left out of the count so.
 A never-refreshed path that adds what the inventory in use lists for it (`partition`) is not in `unobserved_count`.
 It has no such note and counts as any other path does.

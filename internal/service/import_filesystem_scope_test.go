@@ -39,7 +39,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 	}{
 		{name: "folder root", folderRelative: true, wholeDevice: true},
 		{name: "root with prefix", wholeDevice: true},
-		{name: "both layouts", folderRelative: true, wholeDevice: true, refusal: "scoped"},
+		{name: "both patterns", folderRelative: true, wholeDevice: true, refusal: "scoped"},
 		{name: "no device filter", folderRelative: true, refusal: "scoped"},
 		{name: "empty folder root", folderRelative: true, wholeDevice: true, refusal: "other_storage"},
 	} {
@@ -57,7 +57,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 			}
 			disk := record.addFilesystem(t, root)
 			listed := root
-			if test.folderRelative && test.name != "both layouts" {
+			if test.folderRelative && test.name != "both patterns" {
 				listed = folder
 			}
 			dataset := filepath.Join(t.TempDir(), "listing")
@@ -66,10 +66,10 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if !test.folderRelative || test.name == "both layouts" {
+			if !test.folderRelative || test.name == "both patterns" {
 				editManifest(t, dataset, func(manifest map[string]any) {
 					swath := swathExtension(manifest)
-					if test.name == "both layouts" {
+					if test.name == "both patterns" {
 						swath["source"].(map[string]any)["uri"] = folder
 					}
 					swath["scope"] = map[string]any{"kind": "prefix", "prefix": "lab/"}
@@ -107,7 +107,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 
 // TestImportFolderRootedReceiptLeavesOutRootFacts checks a listing rooted
 // at the folder whose manifest records the space on disk of that root
-// directory: the receipt and the folder's stored figures give what usage
+// directory: the receipt and the folder's stored totals give what usage
 // at the folder gives, the listed sum with the folder's own entry
 // unmeasured.
 func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
@@ -148,7 +148,7 @@ func TestImportFolderRootedReceiptLeavesOutRootFacts(t *testing.T) {
 	}
 	registered, err := record.path(t.Context(), disk.ID, "lab")
 	if err != nil || registered.Observation == nil || registered.Observation.Subtree == nil {
-		t.Fatalf("path lab = %+v, %v, want stored figures", registered, err)
+		t.Fatalf("path lab = %+v, %v, want stored totals", registered, err)
 	}
 
 	want := report.Subtree

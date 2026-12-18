@@ -11,10 +11,10 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// BuildFigures counts the inventory in use of the Bucket the route names
-// into stored figures and answers what it counted
-// (api/v1/spec/api/buildFigures.md).
-func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFiguresRequestObject) (apiv1.BuildFiguresResponseObject, error) {
+// AnalyzeInventory counts the inventory in use of the Bucket the route names
+// into stored totals and answers what it counted
+// (api/v1/spec/api/analyzeInventory.md).
+func (ops *operations) AnalyzeInventory(ctx context.Context, request apiv1.AnalyzeInventoryRequestObject) (apiv1.AnalyzeInventoryResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented
 	}
@@ -45,11 +45,11 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 			}
 			options.RegisterLimit = *body.RegisterLimit
 		}
-		if body.LayoutCounts != nil {
-			if !body.LayoutCounts.Valid() {
-				return nil, invalidMember("layout_counts", "must be off, reuse or full")
+		if body.PatternCounts != nil {
+			if !body.PatternCounts.Valid() {
+				return nil, invalidMember("pattern_counts", "must be sampled, known or fresh")
 			}
-			options.LayoutCounts = storage.LayoutCounts(*body.LayoutCounts)
+			options.PatternCounts = storage.PatternCounts(*body.PatternCounts)
 		}
 	}
 
@@ -58,7 +58,7 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		return nil, err
 	}
 
-	build, err := ops.backend.Service.BuildFigures(ctx, id, options)
+	build, err := ops.backend.Service.AnalyzeInventory(ctx, id, options)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, err, request.Storage)
 	}
@@ -76,7 +76,7 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 			automatic.RegisterMinObjects = &registered.MinObjects
 		}
 	}
-	return apiv1.BuildFigures200JSONResponse{
+	return apiv1.AnalyzeInventory200JSONResponse{
 		StorageID:          id.String(),
 		InventoryID:        extid.NewInventoryID(build.InventoryID).String(),
 		ManifestDigest:     apiv1.ManifestDigest(storage.ManifestDigest(build.ManifestSHA256)),
@@ -88,15 +88,15 @@ func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFigu
 		Coverage:           apiv1.Coverage(build.Coverage),
 		CappedPathCount:    int64(build.CappedProfiles),
 		Automatic:          automatic,
-		Layouts: apiv1.FiguresLayouts{
-			WholeSampleCount:  int64(build.Layouts.Sampled),
-			RuleCountedCount:  int64(build.Layouts.Counted),
-			EstimatedCount:    int64(build.Layouts.Estimated),
-			MissingRulesCount: int64(build.Layouts.Uncounted),
-			SampleLimit:       int64(build.Layouts.Limit),
-			LayoutCounts:      apiv1.FiguresLayoutsLayoutCounts(build.Layouts.Counts),
+		Patterns: apiv1.InventoryAnalysisPatterns{
+			WholeSamplePathCount:     int64(build.Patterns.Sampled),
+			FullReadPathCount:        int64(build.Patterns.Counted),
+			EstimatedPathCount:       int64(build.Patterns.Estimated),
+			NoKnownPatternsPathCount: int64(build.Patterns.Uncounted),
+			SampleLimit:              int64(build.Patterns.Limit),
+			PatternCounts:            apiv1.InventoryAnalysisPatternsPatternCounts(build.Patterns.Counts),
 		},
-		ReadCount:      int64(build.Layouts.Reads),
+		ReadCount:      int64(build.Patterns.Reads),
 		ElapsedSeconds: build.Elapsed.Seconds(),
 	}, nil
 }

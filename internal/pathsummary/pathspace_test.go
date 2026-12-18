@@ -104,7 +104,7 @@ func TestCappedFolderKeepsItsLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, line := range []string{"         60       300 B  aaa/  · has a layout\n", "\n  Next: varve summary plain:aaa/\n"} {
+	for _, line := range []string{"         60       300 B  aaa/  · has a pattern\n", "\n  Next: varve summary plain:aaa/\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("missing %q:\n%s", line, out.String())
 		}

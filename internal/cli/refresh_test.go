@@ -253,7 +253,7 @@ func TestRefresh(t *testing.T) {
 		{
 			name:   "the inventory in use has more key indexes than a read keeps",
 			args:   []string{"work:atlas"},
-			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_limit"}`),
+			answer: refused(409, "INVENTORY_NOT_USABLE", `{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "reason": "index_too_large"}`),
 			sent:   `{}`,
 			stderr: "error: the inventory in use for work cannot be read (inv_d6jf8q0fctc5g3p2m7k0): its listing's key indexes need more memory than a read keeps\n" +
 				"  to use none: varve storage edit work --no-inventory\n",

@@ -63,7 +63,7 @@ paths:
 
   /public-bucket/usage: {$ref: paths/public-bucket-usage.yaml}
 
-  /public-bucket/layouts: {$ref: paths/public-bucket-layouts.yaml}
+  /public-bucket/path-patterns: {$ref: paths/public-bucket-path-patterns.yaml}
 
   /public-bucket/entries: {$ref: paths/public-bucket-entries.yaml}
 
@@ -71,7 +71,7 @@ paths:
 
   /storage/{storage}/usage: {$ref: paths/storage-by-storage-usage.yaml}
 
-  /storage/{storage}/layouts: {$ref: paths/storage-by-storage-layouts.yaml}
+  /storage/{storage}/path-patterns: {$ref: paths/storage-by-storage-path-patterns.yaml}
 
   # ── Storage ──────────────────────────────────────────────────────────────
   /storage: {$ref: paths/storage.yaml}
@@ -105,7 +105,7 @@ paths:
 
   /storage/{storage}/inventories/import: {$ref: paths/storage-by-storage-inventories-import.yaml}
 
-  /storage/{storage}/figures: {$ref: paths/storage-by-storage-figures.yaml}
+  /storage/{storage}/analysis: {$ref: paths/storage-by-storage-analysis.yaml}
 
   /inventories: {$ref: paths/inventories.yaml}
 
@@ -257,7 +257,7 @@ components:
     EntryIssue: {$ref: components/schemas/EntryIssue.yaml}
     EntrySort: {$ref: components/schemas/EntrySort.yaml}
     PublicBucketUsage: {$ref: components/schemas/PublicBucketUsage.yaml}
-    PublicBucketLayouts: {$ref: components/schemas/PublicBucketLayouts.yaml}
+    PublicBucketPathPatterns: {$ref: components/schemas/PublicBucketPathPatterns.yaml}
     PublicBucketEntries: {$ref: components/schemas/PublicBucketEntries.yaml}
     EntryPage: {$ref: components/schemas/EntryPage.yaml}
     EntryListing: {$ref: components/schemas/EntryListing.yaml}
@@ -296,17 +296,17 @@ components:
     MachineUsageInput: {$ref: components/schemas/MachineUsageInput.yaml}
     UncountedFilesystems: {$ref: components/schemas/UncountedFilesystems.yaml}
     UncountedFilesystem: {$ref: components/schemas/UncountedFilesystem.yaml}
-    LayoutFields: {$ref: components/schemas/LayoutFields.yaml}
-    PathLayouts: {$ref: components/schemas/PathLayouts.yaml}
-    LayoutRow: {$ref: components/schemas/LayoutRow.yaml}
-    LayoutEstimate: {$ref: components/schemas/LayoutEstimate.yaml}
-    LayoutReadStopped: {$ref: components/schemas/LayoutReadStopped.yaml}
-    LayoutField: {$ref: components/schemas/LayoutField.yaml}
-    LayoutFieldValue: {$ref: components/schemas/LayoutFieldValue.yaml}
-    LayoutDescriptor: {$ref: components/schemas/LayoutDescriptor.yaml}
-    LayoutFile: {$ref: components/schemas/LayoutFile.yaml}
-    LayoutFolder: {$ref: components/schemas/LayoutFolder.yaml}
-    LayoutBranch: {$ref: components/schemas/LayoutBranch.yaml}
+    PathPatternFields: {$ref: components/schemas/PathPatternFields.yaml}
+    PathPatterns: {$ref: components/schemas/PathPatterns.yaml}
+    PathPatternRow: {$ref: components/schemas/PathPatternRow.yaml}
+    PathPatternEstimate: {$ref: components/schemas/PathPatternEstimate.yaml}
+    PathPatternReadStopped: {$ref: components/schemas/PathPatternReadStopped.yaml}
+    PathPatternField: {$ref: components/schemas/PathPatternField.yaml}
+    PathPatternFieldValue: {$ref: components/schemas/PathPatternFieldValue.yaml}
+    PathPatternDescriptor: {$ref: components/schemas/PathPatternDescriptor.yaml}
+    PathPatternFile: {$ref: components/schemas/PathPatternFile.yaml}
+    PathPatternFolder: {$ref: components/schemas/PathPatternFolder.yaml}
+    PathPatternBranch: {$ref: components/schemas/PathPatternBranch.yaml}
 
     # ── Storage ────────────────────────────────────────────────────────────
     StorageKind: {$ref: components/schemas/StorageKind.yaml}
@@ -400,10 +400,10 @@ components:
     CreateInventoryResult: {$ref: components/schemas/CreateInventoryResult.yaml}
     InventoryChangeResult: {$ref: components/schemas/InventoryChangeResult.yaml}
     ImportInventoryRequest: {$ref: components/schemas/ImportInventoryRequest.yaml}
-    BuildFiguresRequest: {$ref: components/schemas/BuildFiguresRequest.yaml}
-    FiguresBuild: {$ref: components/schemas/FiguresBuild.yaml}
+    AnalyzeInventoryRequest: {$ref: components/schemas/AnalyzeInventoryRequest.yaml}
+    InventoryAnalysis: {$ref: components/schemas/InventoryAnalysis.yaml}
     AutomaticRegistrations: {$ref: components/schemas/AutomaticRegistrations.yaml}
-    FiguresLayouts: {$ref: components/schemas/FiguresLayouts.yaml}
+    InventoryAnalysisPatterns: {$ref: components/schemas/InventoryAnalysisPatterns.yaml}
     RefreshRequest: {$ref: components/schemas/RefreshRequest.yaml}
     RelinkRequest: {$ref: components/schemas/RelinkRequest.yaml}
     RelinkResult: {$ref: components/schemas/RelinkResult.yaml}
@@ -489,7 +489,7 @@ components:
     InventoryChangeResultResumed: {$ref: components/examples/inventories.yaml#/InventoryChangeResultResumed}
     InventoryArchiveExternal: {$ref: components/examples/inventories.yaml#/InventoryArchiveExternal}
     InventoryPageArchive: {$ref: components/examples/inventories.yaml#/InventoryPageArchive}
-    FiguresBuildArchive: {$ref: components/examples/storage-by-storage-figures.yaml#/FiguresBuildArchive}
+    InventoryAnalysisArchive: {$ref: components/examples/storage-by-storage-analysis.yaml#/InventoryAnalysisArchive}
     MachineRefreshDevbox: {$ref: components/examples/machines-by-machine-refresh.yaml#/MachineRefreshDevbox}
     StoragePatchUseInventory: {$ref: components/examples/storage.yaml#/StoragePatchUseInventory}
     ErrorInventoryRequired: {$ref: components/examples/Error.yaml#/ErrorInventoryRequired}

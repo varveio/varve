@@ -52,9 +52,9 @@ Start with [docs/README.md](docs/README.md).
   and Cobra parsing thin. The CLI never accesses SQLite directly.
 - Users register paths manually. The HTTP contract covers Varve's own
   registrations, and the automatic registration of a Bucket's folders
-  by object count and above manual registrations (`buildFigures` with
+  by object count and above manual registrations (`analyzeInventory` with
   `register_min_objects` and `register_parents`), which exists so that those
-  folders have stored figures and carries no meaning.
+  folders have stored totals and carries no meaning.
   Keep other discovery and templates out of scope.
 - The record owns the inventory lifecycle. V1 excludes derived trees,
   event logs, observation history and Task or Execution entities. Keep

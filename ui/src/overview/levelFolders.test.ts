@@ -52,7 +52,7 @@ it.each([
 });
 
 it("reads no folders of a level too large to order by kind, which the server refuses before reading it", async () => {
-  const fetcher = vi.fn(async () => Response.json({ error: { code: "SORT_ROW_LIMIT", message: "too many objects", details: { field: "sort", limit_rows: 1000000 }, request_id: null } }, { status: 422 }));
+  const fetcher = vi.fn(async () => Response.json({ error: { code: "SORT_READ_LIMIT", message: "too many objects", details: { field: "sort", limit_files: 1000000 }, request_id: null } }, { status: 422 }));
   vi.stubGlobal("fetch", fetcher);
 
   const level = await new QueryClient().fetchQuery(levelFoldersQuery(archive.id, atlasUsage.inventory_id, "atlas/"));

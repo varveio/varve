@@ -7,7 +7,7 @@ import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { vocabulary } from "../api/vocabulary.gen";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type Measure, type MeasuredSpace, notSized, notSizedText, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
+import { type Measure, type MeasuredSpace, withoutStoredTotals, withoutStoredTotalsText, type PathUsage, usageLimited, usageQuery } from "../api/v1/usage";
 import { getPath, nearestPathQuery, pathAbove, pathKeys } from "../api/v1/paths";
 import { APIFailure } from "../api/v1/request";
 import { AppError } from "../app/App";
@@ -330,10 +330,10 @@ function folderVolumes(kind: Kind, resource: StorageResource, path: string): Fol
 }
 
 /**
- * FolderRows lists the folders here by this storage's own figures, in one value column: the
+ * FolderRows lists the folders here by this storage's own totals, in one value column: the
  * measure's, with its bar and share of the subtree, the largest first and one with no figure last;
  * the other measures are the row's hover and, on a phone, its quiet line. A folder where another Filesystem starts directly here is a pinned row of
- * that volume's own figures, first in name order and the one row for its place; a folder that
+ * that volume's own totals, first in name order and the one row for its place; a folder that
  * holds one deeper adds a quiet line, and one the Overview does not list is a row with no figures.
  * No volume enters the bars, shares or sizes. The files directly here end the table. A folder's
  * last write is of all its files, from the inventory's entries, so under a filter (`filtered`) it
@@ -442,7 +442,7 @@ function HintChip({ value }: { value: string }) {
 
 /**
  * UnlistedFolderRow is a folder holding another Filesystem that the Overview does not list: its
- * own figures are not given, so it has none and no bar.
+ * own totals are not given, so it has none and no bar.
  */
 function UnlistedFolderRow({ kind, links, overview, path, volumes }: { kind: Kind; links: Links; overview: PathUsage; path: string; volumes: Volumes }) {
   const unknown = <span className="overview-dim">—</span>;
@@ -537,10 +537,10 @@ function WherePanel({ asked, control, note, ...props }: { asked: string; control
   return <Panel control={control} id="overview-where" span={8} title="Folders">
     {note}
     {props.overview.path !== asked && <p className="overview-note">Showing <code>{relativePath(props.kind, props.overview.path, asked)}</code>, the only folder at this level.</p>}
-    {/* The stored figures above an unregistered folder count it whole, without its folders. A count
+    {/* The stored totals above an unregistered folder count it whole, without its folders. A count
         registers a folder this large, but none of a truncated inventory by its objects: registering it does. */}
     {props.overview.totals_only
-      ? <p className="overview-note">The folders and files in this folder are not listed: it is counted whole, from the stored figures of the registered path above it.{canWrite && (props.overview.coverage === "full" ? " Run an inventory count to list them." : " Register this folder to list them.")}</p>
+      ? <p className="overview-note">The folders and files in this folder are not listed: it is counted whole, from the stored totals of the registered path above it.{canWrite && (props.overview.coverage === "full" ? " Run an inventory analysis to list them." : " Register this folder to list them.")}</p>
       : <FolderRows {...props} />}
   </Panel>;
 }
@@ -887,13 +887,13 @@ function unreadInventoryText(unread: number) {
  * whole has its totals alone, and a timeline of a large path is counted by the month or coarser.
  */
 function unavailablePartText(part: UsagePart, answer: PathUsage) {
-  if (answer.totals_only) return "Not shown: this path is counted whole, from the stored figures of the registered path above it.";
+  if (answer.totals_only) return "Not shown: this path is counted whole, from the stored totals of the registered path above it.";
   if (part === "timeline") return "This timeline unit is not shown: this path holds too many files to count them by it. A month or coarser is.";
   return "Not shown: this path holds too many files to read them one by one.";
 }
 
 /**
- * StoredFiguresNote says what an answer from a path's stored figures leaves out: the parts it
+ * StoredFiguresNote says what an answer from a path's stored totals leaves out: the parts it
  * does not hold (`unavailable_parts`) and the folders past those it lists (`children_left_out`).
  */
 function StoredFiguresNote({ overview, panels }: { overview: PathUsage; panels: PathUsage | undefined }) {
@@ -906,10 +906,10 @@ function StoredFiguresNote({ overview, panels }: { overview: PathUsage; panels: 
     ages: "the file ages", size_bands: "the file sizes", types: "the file types",
   };
   const missing = parts.map((part) => names[part] ?? part.replaceAll("_", " "));
-  // A path counted whole has its totals alone, from the stored figures of the registered path above it.
+  // A path counted whole has its totals alone, from the stored totals of the registered path above it.
   const why = overview.totals_only
-    ? "This path is counted whole, from the stored figures of the registered path above it."
-    : "This path holds too many files to read them one by one; the rest is from its stored figures.";
+    ? "This path is counted whole, from the stored totals of the registered path above it."
+    : "This path holds too many files to read them one by one; the rest is from its stored totals.";
   // Under a listing that left something out, what the folders hold is a lower bound.
   const atLeast = overview.coverage === "truncated" && overview.unread_entries_only == null ? "at least " : "";
   return <>
@@ -1122,9 +1122,9 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
         This {kind === "filesystem" ? "filesystem" : resource.provider === "azblob" ? "container" : "bucket"} has no inventory in use, so there is nothing to summarize. <LocationLink href={inventoriesHref(storageRef(resource))}>Its inventories page</LocationLink> {listsFromHere(kind, resource) ? "starts a listing or imports one" : "imports one"}.
       </Notice>, false);
     }
-    const unsized = notSized(overview.error);
-    if (unsized) return frame(<Notice kind="info">{notSizedText(unsized, canWrite)}</Notice>, false);
-    // A filter, a deeper read or figures not counted yet, of a path too large to read one by one:
+    const unsized = withoutStoredTotals(overview.error);
+    if (unsized) return frame(<Notice kind="info">{withoutStoredTotalsText(unsized, canWrite)}</Notice>, false);
+    // A filter, a deeper read or stored totals not there yet, of a path too large to read one by one:
     // the refusal says which, and what answers it.
     const limited = usageLimited(overview.error);
     if (limited) return frame(<Notice kind="info">{limited.message}</Notice>);
@@ -1181,7 +1181,7 @@ export function StorageOverview({ asks = false, kind, machine, noInventory, rela
   const deferredKey = JSON.stringify([resource.id, relativePath, result.inventory_id, overviewParameters([], filters).toString()]);
   const deferred = (part: UsagePart, children: DeferredPartProps["children"]) => {
     const query = overviewPartsQuery(resource.id, relativePath, [part], part === "timeline" ? filters : withoutResolution);
-    // A part the stored figures do not hold says so in its panel, which would otherwise open empty.
+    // A part the stored totals do not hold says so in its panel, which would otherwise open empty.
     return <DeferredPart current={result} filtered={filtered} key={`${deferredKey}:${part}`} onlyWhileOpen={part === "timeline"}
       onInventoryChange={refreshPlain} onMeasureChange={selected.refetch} query={query}>
       {(data, toggle, status) => children(data, toggle, data?.unavailable_parts?.includes(part) ? <p className="overview-note">{unavailablePartText(part, data)}</p> : status)}

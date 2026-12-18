@@ -32,7 +32,7 @@ func (listing *pausedListing) ReadFigures(context.Context, extid.StorageID, stor
 // A person who registers an automatic registration while a build reads
 // makes it manual, which the publication accepts: the build's answer
 // counts it as no automatic registration it kept.
-func TestBuildFiguresCountsARegistrationMadeManualDuringTheRead(t *testing.T) {
+func TestAnalyzeInventoryCountsARegistrationMadeManualDuringTheRead(t *testing.T) {
 	listing := &pausedListing{figures: usage.Figures{
 		Objects: 1,
 		Folders: map[string]int64{"a/": 1},
@@ -62,7 +62,7 @@ func TestBuildFiguresCountsARegistrationMadeManualDuringTheRead(t *testing.T) {
 	}
 
 	options := storage.FiguresOptions{RegisterMinObjects: 1}
-	if build, err := service.BuildFigures(t.Context(), id, options); err != nil || build.AutomaticPaths != 1 {
+	if build, err := service.AnalyzeInventory(t.Context(), id, options); err != nil || build.AutomaticPaths != 1 {
 		t.Fatalf("first build = (%+v, %v), want a/ registered automatically", build, err)
 	}
 
@@ -71,7 +71,7 @@ func TestBuildFiguresCountsARegistrationMadeManualDuringTheRead(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	build, err := service.BuildFigures(t.Context(), id, options)
+	build, err := service.AnalyzeInventory(t.Context(), id, options)
 	if err != nil {
 		t.Fatal(err)
 	}

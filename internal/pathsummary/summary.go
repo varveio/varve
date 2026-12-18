@@ -3,9 +3,9 @@
 
 // Package pathsummary discovers repeating path layouts in a pinned inventory and recounts their files and logical bytes.
 //
-// It serves the getLayouts operation: the inventory reader
+// It serves the getPathPatterns operation: the inventory reader
 // feeds it a listing (internal/service), the storage service checks the
-// storage and its inventory (internal/storage), and the getLayouts route
+// storage and its inventory (internal/storage), and the getPathPatterns route
 // and the summary command present its result (internal/server,
 // internal/cli).
 package pathsummary

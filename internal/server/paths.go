@@ -287,7 +287,7 @@ func (ops *operations) pathNotRegistered(ctx context.Context, storageParam strin
 }
 
 // automaticRegistration reports whether path was registered by an
-// inventory count's rules, not by a request (Path.registration_method).
+// inventory analysis's rules, not by a request (Path.registration_method).
 func automaticRegistration(path *apiv1.Path) bool {
 	return path.RegistrationMethod != "" && path.RegistrationMethod != string(storage.RegisteredManually)
 }

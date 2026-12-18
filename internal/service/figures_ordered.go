@@ -18,7 +18,7 @@ import (
 )
 
 // orderedListing reads a Bucket's listing in ranges of consecutive keys,
-// each in key order, for a build of stored figures (usage.BuildFigures):
+// each in key order, for a build of stored totals (usage.AnalyzeInventory):
 // SeekParquet plans the whole dataset and splits the plan into shards at
 // row group boundaries, balanced by the bytes they read, and each shard is
 // scanned serially. It reads the columns a Bucket's entry takes from the
@@ -47,7 +47,7 @@ func newOrderedListing(dataset *reader.Dataset) (orderedListing, error) {
 	metadata := dataset.Metadata()
 	spec, ok := reader.Schema(metadata.SchemaID)
 	if !ok || spec.ID == reader.LocalV1 || !spec.UniqueKeys {
-		return orderedListing{}, fmt.Errorf("a build of stored figures reads a Bucket's listing of objects, and this one is %s", metadata.SchemaID)
+		return orderedListing{}, fmt.Errorf("a build of stored totals reads a Bucket's listing of objects, and this one is %s", metadata.SchemaID)
 	}
 	size, ok := spec.Column("size")
 	if !ok {

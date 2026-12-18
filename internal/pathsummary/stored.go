@@ -112,7 +112,7 @@ func loadNames(names []storedNamed, kind string) []NamedMeasure {
 }
 
 // EncodeStored encodes a Bucket's summary in StoredFormat, as the record
-// keeps it: what an answer of getLayouts gives of it, and no rule.
+// keeps it: what an answer of getPathPatterns gives of it, and no rule.
 // A Filesystem's summary is refused: its sizes are space on disk, which
 // the format does not hold.
 func EncodeStored(s Summary) ([]byte, error) {

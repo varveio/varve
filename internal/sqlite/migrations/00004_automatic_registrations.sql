@@ -9,7 +9,7 @@
 
 -- How the path came to be registered: 'manual', by a request, or by a
 -- description, tag or attribute a request wrote on it; or automatically,
--- by a build of stored figures (storage.Service.BuildFigures), which a
+-- by a build of stored totals (storage.Service.AnalyzeInventory), which a
 -- later build may unregister: 'object_count', a folder of a Bucket of at
 -- least a number of objects, and 'parent', a folder above a manual
 -- registration. Writing a description, a tag or an attribute on an

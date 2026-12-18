@@ -15,13 +15,13 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// inventory count over the API stores own figures, class rows and a
+// inventory analyze over the API stores own totals, class rows and a
 // profile for the root and every registered path of a Bucket, from its
 // inventory in use, and stamps the handle with what it counted; the own
-// figures add up to the inventory's totals, each registered path's
+// totals add up to the inventory's totals, each registered path's
 // profile holds its whole subtree, and a path holding nothing has a
 // measured zero.
-func TestBuildFiguresStoresEveryPath(t *testing.T) {
+func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 	record := newWiredRecord(t)
 	bucket := record.addGCSBucket(t, "fixture-gcs")
 	for _, path := range []string{"a/", "a/c/", "a/b", "bulk/", "deep/one/", "missing/"} {
@@ -36,14 +36,14 @@ func TestBuildFiguresStoresEveryPath(t *testing.T) {
 	}
 
 	// deep/, above deep/one/, stays unregistered: the paths are those registered.
-	status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", `{"register_parents": false}`)
+	status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", `{"register_parents": false}`)
 	if status != http.StatusOK {
-		t.Fatalf("buildFigures = %d %v", status, build)
+		t.Fatalf("analyzeInventory = %d %v", status, build)
 	}
 	expected := loadFixtureExpectation(t, gcsFixture)
 	if build["path_count"] != float64(7) || build["object_count"] != float64(expected.Rows) || build["total_bytes"] != float64(expected.Bytes) ||
 		build["coverage"] != "full" || build["capped_path_count"] != float64(0) || build["manifest_digest"] != manifestDigest(t, location) {
-		t.Fatalf("buildFigures = %v", build)
+		t.Fatalf("analyzeInventory = %v", build)
 	}
 
 	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?mode=ro")
@@ -71,11 +71,11 @@ func TestBuildFiguresStoresEveryPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(own) != 7 || files != expected.Rows || bytes != expected.Bytes {
-		t.Errorf("own figures %v add up to %d files, %d bytes; want 7 paths, %d files, %d bytes", own, files, bytes, expected.Rows, expected.Bytes)
+		t.Errorf("own totals %v add up to %d files, %d bytes; want 7 paths, %d files, %d bytes", own, files, bytes, expected.Rows, expected.Bytes)
 	}
 	bulkFiles, bulkBytes := expected.prefixTotals(t, "bulk/")
 	if own["bulk/"] != [2]int64{bulkFiles, bulkBytes} || own["missing/"] != [2]int64{} || own["a/b"][0] != 1 {
-		t.Errorf("own figures = %v", own)
+		t.Errorf("own totals = %v", own)
 	}
 
 	profiles := map[string]usage.Profile{}
@@ -120,32 +120,32 @@ func TestBuildFiguresStoresEveryPath(t *testing.T) {
 	}
 }
 
-// A Filesystem has no stored figures, a Bucket with no inventory in use
+// A Filesystem has no stored totals, a Bucket with no inventory in use
 // has none to count, a storage that is not recorded is not found, and a
 // read-only server counts nothing. The refusals of a listing of one
 // prefix and of a count that lost a race are checked in order in package
-// storage (TestBuildFiguresChecksInOrder) and in the record
+// storage (TestAnalyzeInventoryChecksInOrder) and in the record
 // (TestPublishFiguresRefusesAChangedCount).
-func TestBuildFiguresRefusals(t *testing.T) {
+func TestAnalyzeInventoryRefusals(t *testing.T) {
 	record := newWiredRecord(t)
 	bucket := record.addGCSBucket(t, "fixture-gcs")
-	status, answer := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/figures", "")
-	wantError(t, "buildFigures with no inventory", status, answer, http.StatusConflict, "INVENTORY_REQUIRED", map[string]any{"storage_id": bucket, "reason": "no_inventory"})
+	status, answer := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", "")
+	wantError(t, "analyzeInventory with no inventory", status, answer, http.StatusConflict, "INVENTORY_REQUIRED", map[string]any{"storage_id": bucket, "reason": "no_inventory"})
 
-	status, answer = record.call(t, http.MethodPost, "/api/v1/storage/no-such-storage/figures", "")
-	wantError(t, "buildFigures of nothing", status, answer, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
+	status, answer = record.call(t, http.MethodPost, "/api/v1/storage/no-such-storage/analysis", "")
+	wantError(t, "analyzeInventory of nothing", status, answer, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
 
 	opened := openV1Record(t)
 	filesystem, _ := opened.inventoryFilesystemID(t)
 	serve := wiredServer(t, opened.backend)
-	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/figures", "")
-	wantError(t, "buildFigures of a Filesystem", status, answer, http.StatusNotImplemented, "NOT_IMPLEMENTED", map[string]any{"storage_id": filesystem.String(), "kind": "filesystem"})
+	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/analysis", "")
+	wantError(t, "analyzeInventory of a Filesystem", status, answer, http.StatusNotImplemented, "NOT_IMPLEMENTED", map[string]any{"storage_id": filesystem.String(), "kind": "filesystem"})
 
 	readOnly, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
-	status, answer = wiredServer(t, readOnly.backend)(http.MethodPost, "/api/v1/storage/"+bucket+"/figures", "")
-	wantError(t, "buildFigures on a read-only server", status, answer, http.StatusForbidden, "READ_ONLY", map[string]any{"reason": "operation"})
+	status, answer = wiredServer(t, readOnly.backend)(http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", "")
+	wantError(t, "analyzeInventory on a read-only server", status, answer, http.StatusForbidden, "READ_ONLY", map[string]any{"reason": "operation"})
 }

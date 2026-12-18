@@ -89,7 +89,7 @@ func (store *Store) AttachInventoryHandle(ctx context.Context, id extid.StorageI
 }
 
 // writeInventoryHandle replaces the handle of resource id inside the
-// caller's transaction, clearing the stored figures counted from the one
+// caller's transaction, clearing the stored totals counted from the one
 // it replaces, and returns it with its stored refresh preference,
 // which storage.PublishedRefreshFrom decides from refreshFrom and the
 // resource. It refuses a managed listing's handle whose location is not

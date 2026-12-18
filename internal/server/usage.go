@@ -152,7 +152,7 @@ func usageReport(summary storage.Summary) (apiv1.PathUsage, error) {
 	body.Direct.UnmeasuredEntries = direct.UnmeasuredEntries
 	body.Direct.EstimatedStorageCost = usageCost(summary.DirectCost, summary.DirectObjectsAtMinimum)
 	if summary.Undivided {
-		// The stored figures do not tell the files directly in the path
+		// The stored totals do not tell the files directly in the path
 		// from those in its folders: none of them is known.
 		body.Direct.FileCount, body.Direct.SizeBytes, body.Direct.AllocatedBytes, body.Direct.EstimatedStorageCost = nil, nil, nil, nil
 	}

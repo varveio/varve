@@ -8,12 +8,12 @@ import (
 	"unicode/utf8"
 )
 
-// ProfileVersion is the version of Profile that BuildFigures writes. A
+// ProfileVersion is the version of Profile that AnalyzeInventory writes. A
 // change to what a field means, or a field taken away, takes a new version;
 // a reader takes a profile of another version as absent.
 const ProfileVersion = 3
 
-// ProfileProducer names Varve's own builder of profiles (BuildFigures)
+// ProfileProducer names Varve's own builder of profiles (AnalyzeInventory)
 // beside the profile, so that one another producer stores can be told
 // apart from it.
 const ProfileProducer = "varve"
@@ -23,7 +23,7 @@ const ProfileProducer = "varve"
 // counts by size, extension, month, storage class and immediate child
 // folder, and never the name of an object. Tags, and the share of the
 // objects a description covers, are left out: they follow from the own
-// figures of the registered paths and their tags when read.
+// totals of the registered paths and their tags when read.
 //
 // Every figure given beside a name is whole: all the objects of that size
 // band, extension, month, class or folder under the path. Every list is in
@@ -79,7 +79,7 @@ type Profile struct {
 	// something out, and how many objects lack a length or a time.
 	Coverage ProfileCoverage `json:"coverage"`
 
-	// Name layouts of the subtree's keys go here, as "layouts", in a later
+	// Name patterns of the subtree's keys go here, as "patterns", in a later
 	// version of the profile. This version has none.
 }
 

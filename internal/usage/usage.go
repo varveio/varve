@@ -474,7 +474,7 @@ type Registration struct {
 	Description string
 	Tags        map[string]string
 	MountedRoot bool
-	// Automatic is a folder a build of stored figures registered for its
+	// Automatic is a folder a build of stored totals registered for its
 	// figures alone (storage.PathRecord.Automatic). A usage report counts
 	// by the registered paths it is given; the caller leaves these out
 	// where a share of the manual registrations is asked for.
