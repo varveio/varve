@@ -78,22 +78,26 @@ func TestIDFoldersAreOneField(t *testing.T) {
 		name string
 		keys []Example
 		rows []string
+		at   int
 	}{
 		{"a word, a delimiter and ten hex digits", idFolders(1500, func(i int) string { return "lab/users/usr_" + sha(i) }, photos()...),
-			[]string{"13500 lab/users/usr_{name · >256 values}/photo-{01..09}.jpg"}},
+			[]string{"13500 lab/users/usr_{hex}/photo-{01..09}.jpg"}, 2},
 		{"ids that begin with a digit", idFolders(300, func(i int) string { return "d/" + digitLed[i] }, photos()...),
-			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}, 1},
 		{"mixed-case ids", idFolders(300, func(i int) string { return "d/" + mixedCase[i] }, photos()...),
-			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+			[]string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}, 1},
 		{"ids two folders up", keysOf(twoUp...),
-			[]string{"900 runs/{name · >256 values}/logs/part-{001,002,003}.txt"}},
+			[]string{"900 runs/{name · >256 values}/logs/part-{001,002,003}.txt"}, 1},
+		// Ids each of which the scan reads into a route of its own.
 		{"a hex id among ids", idFolders(6, func(i int) string {
-			return "d/" + []string{"1A2B3C4D5E", "x7k2m4p9q8", "z3w2j5h6t1", "q8z3w2j5x7", "m4p9q8z3w2", "h6t1x7k2m4"}[i]
+			return "d/" + []string{"1A2B3C4D5E", "x72km49pq8", "z37wj56ht1", "q83zw25jx7", "m49pq83zw2", "h61tx72km4"}[i]
 		}, photos()...),
-			[]string{"45 d/{name · 5 values}/photo-{01..09}.jpg", "9 d/1A2B3C4D5E/photo-{01..09}.jpg"}},
+			[]string{"45 d/{name · 5 values}/photo-{01..09}.jpg", "9 d/1A2B3C4D5E/photo-{01..09}.jpg"}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			checkRows(t, checkedSummary(t, c.keys), c.rows...)
+			s := checkedSummary(t, c.keys)
+			checkRows(t, s, c.rows...)
+			checkIDCapture(t, s, c.rows[0], c.at)
 			checkDiscoveryIsCount(t, c.keys)
 		})
 	}
