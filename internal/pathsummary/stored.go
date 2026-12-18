@@ -10,10 +10,9 @@ import (
 )
 
 // StoredFormat is the version of the encoding of a Bucket's Summary kept
-// in the record (EncodeStored). Format 1 predates overlap and field
-// evidence and can contain counts learned from ineligible whole keys.
-// Treat it as a cache miss, leaving the inventory and its totals intact.
-const StoredFormat = 2
+// in the record (EncodeStored). A field added to it is one a summary
+// stored before may lack, and its absence claims nothing.
+const StoredFormat = 1
 
 // storedSummary is a Bucket's Summary as the record keeps it: every
 // figure an answer gives, whole, unknown sizes included, and no rule; the

@@ -6,7 +6,6 @@ package storage_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -370,29 +369,29 @@ func TestPathPatternsReadsASmallPathOverItsEstimate(t *testing.T) {
 	}
 }
 
-// Summaries written before relative discovery and overlap reporting can
-// be wrong even when the inventory has not changed. Ignore those results
-// without allowing an upgrade to bypass the usual read limit.
-func TestPathPatternsAfterUpgrade(t *testing.T) {
+// An analysis of an earlier release stored these summaries, encoded as
+// it encoded them. They answer as stored, with their own algorithm
+// version and no read, until another analysis replaces them.
+func TestPathPatternsServesEarlierStoredSummaries(t *testing.T) {
 	test := newPatternsTest(t)
-	for _, n := range []int64{4097, storage.ScanFileLimit + 1} {
-		var reads []string
-		saved := storedInventoryInUse{
-			countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}, rootFiles: &n},
-			summary:               fmt.Appendf(nil, `{"format":1,"algorithm_version":"sample-frozen-8","abstain":true,"total":{"file_count":%d}}`, n),
+	for _, tc := range []struct {
+		version, summary string
+		files            int64
+	}{
+		{"sample-frozen-8", `{"format":1,"algorithm_version":"sample-frozen-8","inference":{"sample_size":6,"method":"sample_frozen_recount","capped":false,"cap_reasons":[]},"total":{"file_count":6,"size_bytes":75,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"matched":{"file_count":6,"size_bytes":75,"unsized_files":0},"distinct":2,"abstain":false,"rows":[{"template":"run-{1}/part-1.csv","group":1,"measure":{"file_count":3,"size_bytes":39,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"01","paths":1},{"value":"03","paths":1},{"value":"05","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"01","max":"05","multiple":true,"complete":true}],"examples":["run-01/part-1.csv","run-03/part-1.csv","run-05/part-1.csv"]},{"template":"run-{1}/part-0.csv","group":2,"measure":{"file_count":3,"size_bytes":36,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"00","paths":1},{"value":"02","paths":1},{"value":"04","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"00","max":"04","multiple":true,"complete":true}],"examples":["run-00/part-0.csv","run-02/part-0.csv","run-04/part-0.csv"]}],"largest_files":[{"key":"run-05/part-1.csv","size_bytes":15},{"key":"run-04/part-0.csv","size_bytes":14},{"key":"run-03/part-1.csv","size_bytes":13},{"key":"run-02/part-0.csv","size_bytes":12}],"immediate_folders":[{"name":"run-05","nearest":"run-05","measure":{"file_count":1,"size_bytes":15,"unsized_files":0}},{"name":"run-04","nearest":"run-04","measure":{"file_count":1,"size_bytes":14,"unsized_files":0}},{"name":"run-03","nearest":"run-03","measure":{"file_count":1,"size_bytes":13,"unsized_files":0}},{"name":"run-02","nearest":"run-02","measure":{"file_count":1,"size_bytes":12,"unsized_files":0}},{"name":"run-01","nearest":"run-01","measure":{"file_count":1,"size_bytes":11,"unsized_files":0}},{"name":"run-00","nearest":"run-00","measure":{"file_count":1,"size_bytes":10,"unsized_files":0}}]}`, 3},
+		{"sample-frozen-8", `{"format":1,"algorithm_version":"sample-frozen-8","inference":{"sample_size":6,"method":"sample_frozen_recount","capped":false,"cap_reasons":[]},"total":{"file_count":6,"size_bytes":75,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"matched":{"file_count":6,"size_bytes":75,"unsized_files":0},"distinct":2,"abstain":false,"rows":[{"template":"run-{1}/part-1.csv","group":1,"measure":{"file_count":3,"size_bytes":39,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"01","paths":1},{"value":"03","paths":1},{"value":"05","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"01","max":"05","multiple":true,"complete":true}],"examples":["run-01/part-1.csv","run-03/part-1.csv","run-05/part-1.csv"]},{"template":"run-{1}/part-0.csv","group":2,"measure":{"file_count":3,"size_bytes":36,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"00","paths":1},{"value":"02","paths":1},{"value":"04","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"00","max":"04","multiple":true,"complete":true}],"examples":["run-00/part-0.csv","run-02/part-0.csv","run-04/part-0.csv"]}],"largest_files":[{"key":"run-05/part-1.csv","size_bytes":15},{"key":"run-04/part-0.csv","size_bytes":14},{"key":"run-03/part-1.csv","size_bytes":13},{"key":"run-02/part-0.csv","size_bytes":12}],"immediate_folders":[{"name":"run-05","nearest":"run-05","measure":{"file_count":1,"size_bytes":15,"unsized_files":0}},{"name":"run-04","nearest":"run-04","measure":{"file_count":1,"size_bytes":14,"unsized_files":0}},{"name":"run-03","nearest":"run-03","measure":{"file_count":1,"size_bytes":13,"unsized_files":0}},{"name":"run-02","nearest":"run-02","measure":{"file_count":1,"size_bytes":12,"unsized_files":0}},{"name":"run-01","nearest":"run-01","measure":{"file_count":1,"size_bytes":11,"unsized_files":0}},{"name":"run-00","nearest":"run-00","measure":{"file_count":1,"size_bytes":10,"unsized_files":0}}]}`, storage.ScanFileLimit + 1},
+		{"sample-estimate-1", `{"format":1,"algorithm_version":"sample-estimate-1","inference":{"sample_size":4,"method":"sample_estimate","capped":true,"cap_reasons":["sample_limit"],"estimate":{"eligible_file_count":1000001,"largest_file_count":2,"uniform_sample_size":3,"covered_file_share":1}},"total":{"file_count":1000001,"size_bytes":2999998,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"distinct":1,"abstain":false,"rows":[{"template":"log-{1}.txt","group":1,"measure":{"file_count":0,"size_bytes":0,"unsized_files":0},"estimated_file_share":1,"fields":[{"position":0,"name":null,"type":"COUNTER","min":"","max":"","multiple":true,"complete":false}],"examples":["log-0141733.txt","log-0284661.txt","log-0491270.txt"]}],"largest_files":[{"key":"log-0000006.txt","size_bytes":6},{"key":"log-0000013.txt","size_bytes":6},{"key":"log-0000020.txt","size_bytes":6},{"key":"log-0000027.txt","size_bytes":6}]}`, storage.ScanFileLimit + 1},
+	} {
+		reads := []string{}
+		source := countedPatterns{files: &tc.files, reads: &reads}
+		repository := storedInventoryInUse{countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}, summary: []byte(tc.summary)}
+		svc := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+		answer, err := svc.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{})
+		if err != nil || len(reads) != 0 {
+			t.Fatalf("%s of %d files: reads %v, error %v", tc.version, tc.files, reads, err)
 		}
-		source := countedPatterns{reads: &reads}
-		svc := storage.New(saved, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
-		_, err := svc.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
-		if n <= storage.ScanFileLimit {
-			if err != nil || !slices.Equal(reads, []string{"read"}) {
-				t.Errorf("small path: reads %v, error %v", reads, err)
-			}
-			continue
-		}
-		var refusal *apierr.Error
-		if len(reads) != 0 || !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["reason"] != "not_analyzed" {
-			t.Errorf("large path: reads %v, error %v", reads, err)
+		if got := answer.Summary; got.Version != tc.version || len(got.Top) == 0 || got.Top[0].Examples == nil {
+			t.Errorf("%s of %d files: answered %+v", tc.version, tc.files, got)
 		}
 	}
 }

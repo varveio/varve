@@ -141,17 +141,6 @@ func TestCalendarRangeSpelling(t *testing.T) {
 			if got := r.Top[0].Display(); got != want+"}.log" {
 				t.Fatal(got)
 			}
-			data, err := EncodeStored(r)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stored, err := DecodeStored(data)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := stored.Top[0].Display(); got != want+"}.log" {
-				t.Fatalf("stored date range: %s", got)
-			}
 		}
 	}
 }

@@ -13,10 +13,8 @@ With omitted `source` or `source=inventory`, read the inventory in use.
 The root or a registered path of a Bucket may have stored totals that
 are complete (*Stored totals* in getUsage.md), an automatic registration
 among them (*Automatic registrations* in wire-rules.md). Answer it from the
-patterns `analyzeInventory` stored beside those figures in a compatible
-format, and read no listing. A summary stored in an older, incompatible
-format is treated as absent. The usual read limits apply until another
-analysis stores the path's patterns. A counted answer is
+patterns `analyzeInventory` stored beside those figures, where it stored some,
+and read no listing: no limit of the read applies. A counted answer is
 given whatever the files under the path. An estimate
 (`PathPatterns.estimate`; *Stored patterns* in analyzeInventory.md) is given
 only for a path of more than 1,000,000 objects. A path of fewer whose

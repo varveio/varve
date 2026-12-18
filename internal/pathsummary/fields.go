@@ -40,7 +40,7 @@ type ValueFrequency struct {
 // FieldStatistics describes observations across all names matching the row.
 type FieldStatistics struct {
 	Width        int              `json:"fixed_width,omitempty"`
-	CompleteDays bool             `json:"complete_days,omitempty"`
+	CompleteDays bool             `json:"-"`
 	Overlong     bool             `json:"overlong,omitempty"`
 	Timestamp    bool             `json:"calendar_timestamp,omitempty"`
 	Distinct     int              `json:"distinct,omitempty"`
