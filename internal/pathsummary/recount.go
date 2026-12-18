@@ -50,12 +50,9 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 	clear(d.segs)
 	d.segs = d.segs[:0]
 	for i, s := range raw {
-		parts[i] = scanSegment(s, true)
-		if shortHex(s) {
-			parts[i] = part{shape: s}
-		}
+		d.segs = append(d.segs, folderSegment(s))
+		parts[i] = d.segs[i].scan
 		d.fields += len(parts[i].values)
-		d.segs = append(d.segs, segment{name: s, scan: parts[i], dir: true})
 	}
 	if d.claims == nil && len(models) > 0 {
 		predicates := make([]*Predicate, len(models))

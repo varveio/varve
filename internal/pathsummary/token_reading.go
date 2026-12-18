@@ -414,6 +414,12 @@ type segment struct {
 	dir     bool
 	reading part
 	read    bool
+
+	// fit is a folder's part as the rule of shape fitShape takes it, or
+	// fitOK false where it does not (tokenReader.folderPart).
+	fit           part
+	fitShape      string
+	fitted, fitOK bool
 }
 
 // fit is the reading of seg that a rule of shape asks for: the id reading

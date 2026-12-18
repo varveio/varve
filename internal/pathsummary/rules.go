@@ -253,10 +253,10 @@ func categoryName(s string, hexMask int) bool {
 }
 
 // matchSegments reads the folder segments segs, whose scans are parts,
-// against the rules of a path's folders, and the values they capture
-// against fixedValues: the parts of the folders as the rules read them,
-// which own their values and are parts itself where no rule reads a
-// folder otherwise, or false.
+// against the rules of a path's folders (tokenReader.folderPart), and the
+// values they capture against fixedValues: the parts of the folders as
+// the rules read them, which own their values and are parts itself where
+// no rule reads a folder otherwise, or false.
 func matchSegments(segments []rule, fixedValues []string, parts []part, segs []segment, reader *tokenReader) ([]part, bool) {
 	if len(segs) != len(segments) {
 		return nil, false
@@ -264,38 +264,9 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, segs []s
 	var matched []part
 	idx := 0
 	for i, r := range segments {
-		p := segs[i].scan
-		s := segs[i].name
-		switch {
-		case r.Width != 0:
-			if len(s) != r.Width || !shortHex(s) {
-				return nil, false
-			}
-			p = part{r.Shape, []string{s}}
-		case r.Category != "":
-			if len(p.values) != 0 || classify(s) != r.Category || !categoryName(s, r.HexMask) {
-				return nil, false
-			}
-			p = part{r.Shape, []string{s}}
-		case hasIDCapture(r.Shape):
-			// A folder of a group of ids takes the name's id reading
-			// projected on it, which the reader's next projection
-			// overwrites.
-			t, ok := reader.fit(&segs[i], r.Shape)
-			if !ok {
-				return nil, false
-			}
-			p = part{t.shape, slices.Clone(t.values)}
-		default:
-			if !matchesRoute(p.shape, r.Shape) {
-				if r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
-					return nil, false
-				}
-				p = scanSegment(s, true)
-				if !matchesRoute(p.shape, r.Shape) {
-					return nil, false
-				}
-			}
+		p, ok := reader.folderPart(&segs[i], r)
+		if !ok {
+			return nil, false
 		}
 		for _, v := range p.values {
 			if idx >= len(fixedValues) {
@@ -318,6 +289,53 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, segs []s
 		return parts, true
 	}
 	return matched, true
+}
+
+// folderSegment is folder name s as every rule and every reading reads
+// it: its scan, but a short hex name with a letter whole, as siblings keys
+// it (dirRule). A short hex name of digits alone, such as a year, keeps
+// its scan.
+func folderSegment(s string) segment {
+	p := scanSegment(s, true)
+	if shortHex(s) && !digits(s) {
+		p = part{shape: s}
+	}
+	return segment{name: s, scan: p, dir: true}
+}
+
+// folderPart reads folder segment seg, made by folderSegment, against r,
+// the rule of its place in a path: a hex shard, a category of folder
+// names, a folder of ids, whose reading fit makes, or a route of the
+// scan. It returns the part the rule takes, which owns its values, or
+// false where the rule does not take the folder. Discovery and a count
+// read every folder so.
+func (t *tokenReader) folderPart(seg *segment, r rule) (part, bool) {
+	s, p := seg.name, seg.scan
+	switch {
+	case r.Width != 0:
+		if len(s) != r.Width || !shortHex(s) {
+			return part{}, false
+		}
+		return part{r.Shape, []string{s}}, true
+	case r.Category != "":
+		if len(p.values) != 0 || classify(s) != r.Category || !categoryName(s, r.HexMask) {
+			return part{}, false
+		}
+		return part{r.Shape, []string{s}}, true
+	case hasIDCapture(r.Shape):
+		// Rows of one folder of ids share its rule: the projection on
+		// the last rule asked for is kept.
+		if !seg.fitted || seg.fitShape != r.Shape {
+			f, ok := t.fit(seg, r.Shape)
+			seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
+			seg.fitShape, seg.fitted = r.Shape, true
+		}
+		return seg.fit, seg.fitOK
+	}
+	if shortHex(s) && r.HexMask&(1<<len(s)) != 0 || !matchesRoute(p.shape, r.Shape) {
+		return part{}, false
+	}
+	return p, true
 }
 
 // Recount genomic sidecars and other siblings against the same stem.

@@ -326,7 +326,7 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			if d, seen = folders[s]; !seen {
 				d = len(sb.dirs)
 				folders[s] = d
-				p := scanSegment(s, true)
+				p := folderSegment(s).scan
 				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: p, route: routeShape(p.shape)})
 			}
 			lastDir, dir, numeric = s, sb.dirs[d].scan, numericDirectory(s)
@@ -497,27 +497,16 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 				ps[i] = folderParts[i]
 				continue
 			}
-			r := rules[i]
-			switch {
-			case r.Width != 0:
-				ps[i] = part{mark + "s", []string{s}}
-			case r.Category != "":
-				ps[i] = part{mark + "w", []string{s}}
-			default:
-				seg := segment{name: s, scan: scanSegment(s, i < last), dir: i < last}
-				if i < last && shortHex(s) && !digits(s) {
-					seg.scan = part{shape: s}
-				}
-				// The rule is the one discovery made of this scan, or of
-				// this name's id reading, spelling only values that every
-				// name of its key shares; so the name fits it, and ok is
-				// always true.
-				p, _ := reader.fit(&seg, r.Shape)
-				if i < last {
-					// It outlives the reader's next projection.
-					p.values = slices.Clone(p.values)
-				}
-				ps[i] = p
+			// Each segment's rule is the one discovery made of its scan, or
+			// of its id reading, spelling only values that every name of
+			// its key shares; so the segment fits it, and ok is always
+			// true.
+			if i < last {
+				seg := folderSegment(s)
+				ps[i], _ = reader.folderPart(&seg, rules[i])
+			} else {
+				seg := segment{name: s, scan: scanSegment(s, false)}
+				ps[i], _ = reader.fit(&seg, rules[i].Shape)
 			}
 			if i < last {
 				folders = append(folders[:i], s)

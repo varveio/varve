@@ -436,3 +436,24 @@ func TestDatesAndCodesAreNoIDs(t *testing.T) {
 		}
 	}
 }
+
+// Years beside folders of ids keep their own row in a count as in
+// discovery, on lanes, from loaded rules and in Predicate.Matches: a year
+// folder is read as the scan reads it everywhere, and no rule of ids
+// takes it.
+func TestYearFoldersBesideIDFolders(t *testing.T) {
+	keys := keysOf("d/2023/part-001.dat", "d/2023/part-002.dat", "d/2024/part-001.dat", "d/2024/part-002.dat",
+		"d/h61t/part-001.dat", "d/m49p/part-001.dat", "d/q83z/part-001.dat", "d/w25j/part-001.dat", "d/x72k/part-001.dat")
+	s := checkedSummary(t, keys)
+	checkRows(t, s, "5 d/{h61t,m49p,q83z,w25j,x72k}/part-001.dat", "4 d/{2023,2024}/part-{001,002}.dat")
+	checkDiscoveryIsCount(t, keys)
+	for _, row := range s.Top {
+		if hasIDCapture(row.Rule.Segments[1].Shape) {
+			for _, year := range []string{"d/2024/part-001.dat", "d/2025/part-001.dat"} {
+				if row.Rule.Matches(year, 100) {
+					t.Fatalf("the row of ids %s takes %s", row.Display(), year)
+				}
+			}
+		}
+	}
+}

@@ -172,11 +172,11 @@ func splitPath(k string) []part {
 	var p []part
 	for {
 		s, tail, ok := strings.Cut(k, "/")
-		d := scanSegment(s, ok)
-		if ok && shortHex(s) {
-			d = part{shape: s}
+		if ok {
+			p = append(p, folderSegment(s).scan)
+		} else {
+			p = append(p, scanSegment(s, false))
 		}
-		p = append(p, d)
 		if !ok {
 			return p
 		}
