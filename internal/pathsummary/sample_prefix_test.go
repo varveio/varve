@@ -217,7 +217,7 @@ func TestSamplerAboveRelativeNames(t *testing.T) {
 		}
 	}
 	s.Reduce(32)
-	if n := cap(s.uniform) + cap(s.relative.uniform); n > s.Limit() {
+	if n := cap(s.uniform) + cap(s.prefixed.uniform); n > s.Limit() {
 		t.Fatalf("kept room for %d names at limit %d", n, s.Limit())
 	}
 	root, err := Learn(t.Context(), s, "")
@@ -366,7 +366,7 @@ func TestSamplerLendsSlots(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, s := range []*Sampler{first, second, merged} {
-			r := s.relative
+			r := s.prefixed
 			if len(s.uniform) != tc.wantWhole || len(r.uniform) != tc.wantRelative ||
 				len(s.heavy) != tc.heavyWhole || len(r.heavy) != tc.heavyRelative {
 				t.Errorf("%d whole and %d relative names: kept %d and %d, heavy %d and %d",
@@ -433,7 +433,7 @@ func TestSamplerLongestRelativeName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s.relative == nil || s.relative.eligible.Count != 10 || s.minCut != len(prefix) {
+	if s.prefixed == nil || s.prefixed.eligible.Count != 10 || s.minPrefix != len(prefix) {
 		t.Fatal("the names are not sampled relative to their folder")
 	}
 }
@@ -484,7 +484,7 @@ func TestSamplerNULInFolderName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s.relative != nil {
+	if s.prefixed != nil {
 		t.Fatal("sampled keys that no prefix makes eligible")
 	}
 }

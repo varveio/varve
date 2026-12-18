@@ -68,8 +68,8 @@ type samplerState struct {
 	Unnamed              int64
 	Reasons              map[string]bool
 	Largest              []Example
-	Relative             *samplerState
-	MinCut, MaxCut       int
+	Prefixed             *samplerState
+	MinPrefix, MaxPrefix int
 }
 
 func stateOf(s *Sampler) samplerState {
@@ -90,9 +90,9 @@ func stateOf(s *Sampler) samplerState {
 	if s.rejected != nil {
 		state.Rejected = s.rejected.x.Key
 	}
-	if s.relative != nil {
-		relative := stateOf(s.relative)
-		state.Relative, state.MinCut, state.MaxCut = &relative, s.minCut, s.maxCut
+	if s.prefixed != nil {
+		prefixed := stateOf(&Sampler{sampleGroup: *s.prefixed})
+		state.Prefixed, state.MinPrefix, state.MaxPrefix = &prefixed, s.minPrefix, s.maxPrefix
 	}
 	state.Partial = s.partial
 	return state
@@ -224,8 +224,8 @@ func TestSmallLimitKeepsHeavyFiles(t *testing.T) {
 		// These files include recoverable names. Together the two
 		// groups must still use exactly the allotted heavy slots.
 		h := min(heavySlots, limit/2)
-		if len(s.heavy) < (h+1)/2 || len(s.heavy)+len(s.relative.heavy) != h {
-			t.Fatalf("limit %d: %d whole and %d relative heavy files", limit, len(s.heavy), len(s.relative.heavy))
+		if len(s.heavy) < (h+1)/2 || len(s.heavy)+len(s.prefixed.heavy) != h {
+			t.Fatalf("limit %d: %d whole and %d relative heavy files", limit, len(s.heavy), len(s.prefixed.heavy))
 		}
 		for i, it := range s.heavy {
 			if it.x.Size != sizes[i] {

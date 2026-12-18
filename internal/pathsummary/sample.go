@@ -58,7 +58,7 @@ var samplers atomic.Uint64
 // for. A partial one keeps whole keys, so that it merges into any scope
 // above, in two groups that share the limit and the heavy slots: names
 // eligible whole, and names that removing a folder prefix makes eligible
-// (relative). Each group lends the other the slots it leaves unused
+// (prefixed). Each group lends the other the slots it leaves unused
 // (balance), and holds at least half where both have more names.
 //
 // A Sampler holds at most limit + 32 names. Each costs about 92 bytes of
@@ -73,11 +73,39 @@ var samplers atomic.Uint64
 // A Sampler is not safe for concurrent use. After an error it is as it
 // was before the call.
 type Sampler struct {
-	limit, uniformLimit, heavyLimit int
+	limit int
 
 	// id names the Sampler, and version counts the changes made to it.
 	id, version uint64
 
+	// The group of names eligible as fed.
+	sampleGroup
+
+	// rest holds the ineligible files until partial, from when the
+	// Sampler no longer holds every file.
+	rest    []sampleItem
+	partial bool
+
+	// While partial, prefixed samples the keys that need a folder prefix
+	// removed to be eligible. minPrefix and maxPrefix are the fewest and
+	// the most bytes of prefix that any such key, evicted ones included,
+	// needs removed.
+	prefixed             *sampleGroup
+	minPrefix, maxPrefix int
+
+	files   Measure
+	unnamed int64
+
+	// reasons are the limits that kept names out of the uniform sample,
+	// and persistent those of names that no folder prefix makes eligible.
+	reasons, persistent map[string]bool
+	largest             []Example
+}
+
+// sampleGroup is a group of eligible names a Sampler keeps: a uniform
+// sample and the heavy files, within limits that the groups of one
+// Sampler share (Sampler.balance), and the count of its eligible files.
+type sampleGroup struct {
 	// uniform is a heap whose top is the highest priority it holds, the
 	// first to leave; rejected is the lowest priority left out of it, nil
 	// while none was.
@@ -87,32 +115,20 @@ type Sampler struct {
 	// heavy is in order of size, the largest first.
 	heavy []sampleItem
 
-	// rest holds the ineligible files until partial, from when the
-	// Sampler no longer holds every file.
-	rest    []sampleItem
-	partial bool
-
-	// While partial, relative samples the keys that need a prefix
-	// removed to qualify: their uniform sample, heavy files and eligible
-	// count alone. Track the shortest prefix lengths that admit any and
-	// all of these names, including the evicted ones.
-	relative       *Sampler
-	minCut, maxCut int
-
-	files, eligible Measure
-	unnamed         int64
-
-	// reasons are the limits that kept names out of the uniform sample,
-	// and persistent those of names that no folder prefix makes eligible.
-	reasons, persistent map[string]bool
-	largest             []Example
+	uniformLimit, heavyLimit int
+	eligible                 Measure
 }
 
 // NewSampler returns an empty Sampler whose uniform sample holds at most
 // limit names, limit taken between 1 and InferenceSampleK.
 func NewSampler(limit int) *Sampler {
 	limit = min(max(limit, 1), InferenceSampleK)
-	return &Sampler{limit: limit, uniformLimit: limit, heavyLimit: min(heavySlots, limit/2), id: samplers.Add(1)}
+	return &Sampler{limit: limit, sampleGroup: newGroup(limit), id: samplers.Add(1)}
+}
+
+// newGroup is an empty group with all of limit's slots.
+func newGroup(limit int) sampleGroup {
+	return sampleGroup{uniformLimit: limit, heavyLimit: min(heavySlots, limit/2)}
 }
 
 // Add feeds the Sampler one file of a Bucket: its whole key and its size,
@@ -149,8 +165,7 @@ func (s *Sampler) Reduce(limit int) {
 	if s.files.Count > int64(limit) {
 		s.drop()
 	}
-	if r := s.relative; r != nil {
-		r.limit = limit
+	if r := s.prefixed; r != nil {
 		s.balance()
 		r.compact()
 	} else {
@@ -161,7 +176,7 @@ func (s *Sampler) Reduce(limit int) {
 
 // compact releases the old backing arrays after both groups have been
 // cut to their final sizes.
-func (s *Sampler) compact() {
+func (s *sampleGroup) compact() {
 	if cap(s.uniform) > s.uniformLimit {
 		s.uniform = append(make(sampleHeap, 0, len(s.uniform)), s.uniform...)
 	}
@@ -174,7 +189,7 @@ func (s *Sampler) compact() {
 // group. Adding files, merging or reducing can only lower either group's
 // allowance, so a key once evicted can never be needed again.
 func (s *Sampler) balance() {
-	r := s.relative
+	r := s.prefixed
 	if r == nil {
 		return
 	}
@@ -183,7 +198,7 @@ func (s *Sampler) balance() {
 	r.trim(k-min((k+1)/2, len(s.uniform)), h-min((h+1)/2, len(s.heavy)))
 }
 
-func (s *Sampler) trim(limit, heavy int) {
+func (s *sampleGroup) trim(limit, heavy int) {
 	for len(s.uniform) > limit {
 		s.reject(heap.Pop(&s.uniform).(sampleItem))
 	}
@@ -197,8 +212,8 @@ func (s *Sampler) trim(limit, heavy int) {
 // Retained reports how many names s holds, at most its limit and 32.
 func (s *Sampler) Retained() int {
 	n := len(s.uniform) + len(s.heavy) + len(s.rest)
-	if s.relative != nil {
-		n += s.relative.Retained()
+	if r := s.prefixed; r != nil {
+		n += len(r.uniform) + len(r.heavy)
 	}
 	return n
 }
@@ -238,7 +253,7 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 	// which prefix would admit them.
 	cut := -1
 	if wholeKey {
-		cut = prefixCut(key)
+		cut = prefixNeeded(key)
 	}
 	switch why {
 	case "unnamed":
@@ -251,7 +266,7 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 		if cut > 0 {
 			// A name that a prefix admits but that is too long to keep
 			// leaves every such prefix's eligible files uncounted.
-			s.includeCuts(cut, math.MaxInt)
+			s.notePrefixes(cut, math.MaxInt)
 		}
 		s.drop()
 		return nil
@@ -260,19 +275,19 @@ func (s *Sampler) add(key string, m Measure, wholeKey bool) error {
 		x.Key = strings.Clone(key)
 		s.rest = append(s.rest, sampleItem{x: x})
 	} else {
-		s.keepRelative(x, cut, true)
+		s.keepPrefixed(x, cut, true)
 	}
 	return nil
 }
 
 // reason records why a name took no part, and whether some folder prefix
 // would make it eligible.
-func (s *Sampler) reason(why string, relative bool) {
+func (s *Sampler) reason(why string, prefixed bool) {
 	if s.reasons == nil {
 		s.reasons = map[string]bool{}
 	}
 	s.reasons[why] = true
-	if !relative {
+	if !prefixed {
 		if s.persistent == nil {
 			s.persistent = map[string]bool{}
 		}
@@ -283,35 +298,35 @@ func (s *Sampler) reason(why string, relative bool) {
 // drop makes the Sampler partial: it no longer holds every file.
 func (s *Sampler) drop() {
 	for _, it := range s.rest {
-		s.keepRelative(it.x, prefixCut(it.x.Key), false)
+		s.keepPrefixed(it.x, prefixNeeded(it.x.Key), false)
 	}
 	s.partial, s.rest = true, nil
 }
 
-// keepRelative samples an ineligible key that removing its first cut
+// keepPrefixed samples an ineligible key that removing its first prefix
 // bytes makes eligible, cloning the key where it is kept if clone is set,
-// and leaves out one that no prefix admits, whose cut is not positive.
-// Record the required cut even for an evicted key: a sample of a larger
-// population cannot establish a smaller one's size.
-func (s *Sampler) keepRelative(x Example, cut int, clone bool) {
-	if cut <= 0 {
+// and leaves out one that no folder prefix makes eligible, whose prefix
+// is not positive. It records the prefix even for a key it evicts: a
+// sample of a larger population cannot establish a smaller one's size.
+func (s *Sampler) keepPrefixed(x Example, prefix int, clone bool) {
+	if prefix <= 0 {
 		return
 	}
-	s.includeCuts(cut, cut)
+	s.notePrefixes(prefix, prefix)
 	d := digest(x.Key)
 	v := sampleItem{x: x, hash: [16]byte(d[:16])}
-	addM(&s.relative.eligible, v.measure())
-	if s.relative.keep(v, clone) {
+	addM(&s.prefixed.eligible, v.measure())
+	if s.prefixed.keep(v, clone) {
 		s.balance()
 	}
 }
 
-// prefixCut is the length of the shortest prefix of key whose removal
-// leaves a name short, shallow and free of braces enough to take
-// part. It is not positive where key needs no prefix removed or no
-// folder prefix suffices. It reads key from the end, no further back
-// than the eligible length, once its encoding is checked.
-func prefixCut(key string) int {
+// prefixNeeded is the length of the shortest prefix of key whose removal
+// leaves a name short and shallow enough to take part, with no brace. It
+// is not positive where key needs no prefix removed or no folder prefix
+// suffices. It reads key from the end, no further back than the eligible
+// length, once its encoding is checked.
+func prefixNeeded(key string) int {
 	// No registered path has a NUL in its name, so no prefix removes one.
 	if !utf8.ValidString(key) || strings.HasSuffix(key, "/") || strings.IndexByte(key, 0) >= 0 {
 		return -1
@@ -326,38 +341,40 @@ func prefixCut(key string) int {
 				name = i + 1
 			}
 			if slashes++; slashes == TemplateDepthLimit {
-				return within(max(cut, i+1), name)
+				return beforeName(max(cut, i+1), name)
 			}
 		case '{', '}':
-			return within(max(cut, i+1), name)
+			return beforeName(max(cut, i+1), name)
 		}
 	}
-	return within(cut, name)
+	return beforeName(cut, name)
 }
 
-// within is cut where it ends in the folders before the file name, which
-// starts at name, and -1 otherwise.
-func within(cut, name int) int {
+// beforeName is cut where it ends in the folders before the file name,
+// which starts at name, and -1 otherwise.
+func beforeName(cut, name int) int {
 	if name < 0 || cut > name {
 		return -1
 	}
 	return cut
 }
 
-func (s *Sampler) includeCuts(low, high int) {
-	if s.relative == nil {
-		s.relative = NewSampler(s.limit)
-		s.minCut = low
+// notePrefixes widens the range of prefix lengths that the keys needing
+// one removed need, and starts their group with the first.
+func (s *Sampler) notePrefixes(least, most int) {
+	if s.prefixed == nil {
+		group := newGroup(s.limit)
+		s.prefixed, s.minPrefix = &group, least
 	}
-	s.minCut = min(s.minCut, low)
-	s.maxCut = max(s.maxCut, high)
+	s.minPrefix = min(s.minPrefix, least)
+	s.maxPrefix = max(s.maxPrefix, most)
 }
 
 // CanEstimate reports whether s knows the size of the eligible population
 // for prefix. A partial sample can recognize every eligible whole key, but
 // cannot count keys that qualify only under some of the possible prefixes.
 func (s *Sampler) CanEstimate(prefix string) bool {
-	return len(prefix) < s.minCut || len(prefix) >= s.maxCut
+	return len(prefix) < s.minPrefix || len(prefix) >= s.maxPrefix
 }
 
 // commonSample selects the lowest priorities guaranteed to be present
@@ -380,14 +397,16 @@ func commonSample(a, b []sampleItem, na, nb int64, less func(sampleItem, sampleI
 	return all[:n]
 }
 
-// forPrefix uses the relative sample only if the scope removes the
-// obstacle for its entire population. Keep the totals of all files.
+// forPrefix is s as an estimate of the scope prefix sees it: with the
+// prefixed group where the prefix makes every name of it eligible, and
+// with sample_limit where it makes only some eligible. The totals of all
+// files stay.
 func (s *Sampler) forPrefix(prefix string) *Sampler {
-	if s.relative == nil || len(prefix) < s.minCut {
+	if s.prefixed == nil || len(prefix) < s.minPrefix {
 		return s
 	}
 	view := *s
-	view.relative = nil
+	view.prefixed = nil
 	if !s.CanEstimate(prefix) {
 		// Filtering a sample cannot recover the population size needed
 		// to estimate a share. Report the limit instead.
@@ -395,7 +414,7 @@ func (s *Sampler) forPrefix(prefix string) *Sampler {
 		maps.Copy(view.reasons, s.reasons)
 		return &view
 	}
-	r := s.relative
+	r := s.prefixed
 	view.uniform = commonSample(s.uniform, r.uniform, s.eligible.Count, r.eligible.Count, sampleLess)
 	view.heavy = commonSample(s.heavy, r.heavy, s.eligible.Count, r.eligible.Count, heavyLess)
 	addM(&view.eligible, r.eligible)
@@ -427,7 +446,7 @@ func (s *Sampler) addItem(v sampleItem) {
 // keep keeps an eligible file of priority v among the heavy files or in
 // the uniform sample where it belongs there, cloning its key if clone is
 // set, and reports whether it kept it.
-func (s *Sampler) keep(v sampleItem, clone bool) bool {
+func (s *sampleGroup) keep(v sampleItem, clone bool) bool {
 	heavy, uniform := s.heavier(v), s.admits(v)
 	if !heavy && !uniform {
 		return false
@@ -446,7 +465,7 @@ func (s *Sampler) keep(v sampleItem, clone bool) bool {
 
 // keepHeavy keeps an eligible file of priority v among the heavy files
 // where it is one of them.
-func (s *Sampler) keepHeavy(v sampleItem) {
+func (s *sampleGroup) keepHeavy(v sampleItem) {
 	if !s.heavier(v) {
 		return
 	}
@@ -461,13 +480,13 @@ func (s *Sampler) keepHeavy(v sampleItem) {
 // admits reports whether v's priority is below every priority left out
 // of the uniform sample. The retained set is a prefix of priority order:
 // once a name is left out, no name of a later priority enters.
-func (s *Sampler) admits(v sampleItem) bool {
+func (s *sampleGroup) admits(v sampleItem) bool {
 	return s.rejected == nil || sampleLess(v, *s.rejected)
 }
 
 // keepUniform keeps an eligible file of priority v in the uniform sample
 // where its priority is among the limit lowest.
-func (s *Sampler) keepUniform(v sampleItem) {
+func (s *sampleGroup) keepUniform(v sampleItem) {
 	if !s.admits(v) {
 		return
 	}
@@ -487,7 +506,7 @@ func (s *Sampler) keepUniform(v sampleItem) {
 	heap.Push(&s.uniform, v)
 }
 
-func (s *Sampler) reject(v sampleItem) {
+func (s *sampleGroup) reject(v sampleItem) {
 	if s.rejected == nil {
 		s.rejected = new(sampleItem)
 	}
@@ -496,7 +515,7 @@ func (s *Sampler) reject(v sampleItem) {
 
 // heavier reports whether v enters the heavy files: while they are fewer
 // than their slots every file does.
-func (s *Sampler) heavier(v sampleItem) bool {
+func (s *sampleGroup) heavier(v sampleItem) bool {
 	return len(s.heavy) < s.heavyLimit || s.heavyLimit > 0 && heavyLess(v, s.heavy[len(s.heavy)-1])
 }
 
@@ -546,7 +565,6 @@ func (s *Sampler) Merge(other *Sampler) error {
 	s.Reduce(other.limit)
 	s.version++
 	addM(&s.files, other.files)
-	addM(&s.eligible, other.eligible)
 	s.unnamed += other.unnamed
 	for why := range other.reasons {
 		s.reason(why, !other.persistent[why])
@@ -559,20 +577,25 @@ func (s *Sampler) Merge(other *Sampler) error {
 	}
 	if s.complete() {
 		s.rest = append(s.rest, other.rest...)
-	} else if other.relative != nil {
-		s.includeCuts(other.minCut, other.maxCut)
-		if err := s.relative.Merge(other.relative); err != nil {
-			return err
-		}
+	} else if other.prefixed != nil {
+		s.notePrefixes(other.minPrefix, other.maxPrefix)
+		s.prefixed.merge(other.prefixed)
 	} else {
 		for _, it := range other.rest {
-			s.keepRelative(it.x, prefixCut(it.x.Key), false)
+			s.keepPrefixed(it.x, prefixNeeded(it.x.Key), false)
 		}
 	}
 
-	// The union keeps its limit lowest priorities, and none at or past a
-	// priority that either part left out. Keys are shared, not cloned:
-	// they do not change.
+	s.merge(&other.sampleGroup)
+	s.balance()
+	return nil
+}
+
+// merge adds to s the names of other, a group of other files. The union
+// keeps its limit lowest priorities, and none at or past a priority that
+// either part left out. Keys are shared, not cloned: they do not change.
+func (s *sampleGroup) merge(other *sampleGroup) {
+	addM(&s.eligible, other.eligible)
 	if other.rejected != nil && (s.rejected == nil || sampleLess(*other.rejected, *s.rejected)) {
 		r := *other.rejected
 		s.reject(r)
@@ -586,8 +609,6 @@ func (s *Sampler) Merge(other *Sampler) error {
 	for _, v := range other.heavy {
 		s.keepHeavy(v)
 	}
-	s.balance()
-	return nil
 }
 
 func cmpBy(less func(a, b sampleItem) bool, a, b sampleItem) int {
@@ -610,12 +631,12 @@ func cmpBy(less func(a, b sampleItem) bool, a, b sampleItem) int {
 func (s *Sampler) training(prefix string, reasons map[string]bool) (sampleHeap, int64, int, error) {
 	// An exact recount needs no population estimate. Unlike forPrefix
 	// it can filter even a mixed sample after removing the prefix.
-	filter := s.relative != nil && len(prefix) >= s.minCut
+	filter := s.prefixed != nil && len(prefix) >= s.minPrefix
 	if filter {
 		view := *s
-		view.uniform = slices.Concat(s.uniform, s.relative.uniform)
-		view.heavy = slices.Concat(s.heavy, s.relative.heavy)
-		addM(&view.eligible, s.relative.eligible)
+		view.uniform = slices.Concat(s.uniform, s.prefixed.uniform)
+		view.heavy = slices.Concat(s.heavy, s.prefixed.heavy)
+		addM(&view.eligible, s.prefixed.eligible)
 		s = &view
 	}
 	relative := func(it sampleItem) (sampleItem, error) {
