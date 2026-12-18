@@ -366,13 +366,15 @@ type leafEntry struct {
 
 // idGroup is the names of one family that share a shape once the places
 // that do not vary are spelled: their indexes among the leaves, the values
-// of their captures, the indexes of the id places among those, and the
-// names of each key of the scan among them.
+// of their captures, the token of the reading that each capture is, the
+// indexes of the id places and of the number places among the captures,
+// and the names of each key of the scan among them.
 type idGroup struct {
-	members []int
-	values  [][]string
-	ids     []int
-	keys    map[branchKey]int
+	members      []int
+	values       [][]string
+	tokens       []int
+	ids, numbers []int
+	keys         map[branchKey]int
 }
 
 // scanKey is the names of one key of the scan, and whether they would
@@ -387,14 +389,18 @@ type scanKey struct {
 // keys. A family is the names of one route in the reading. An id place in
 // it is a field where its distinct values across the family may be ids
 // (idCount.shaped); a place of digits alone is a number, a field where it
-// is a counter (idCount.counter); at another place the name keeps its
-// token literally, and names that differ there are in different groups.
+// is a counter (idCount.counter) across the family and among the group's
+// own names; at another place the name keeps its token literally, and
+// names that differ there are in different groups.
 // A group is taken only where every id place holds ids among the group's
 // own names (idCount.ids), it holds every name of each key of the scan
 // that it touches, so that the scan keeps no rule for any of them, it
-// joins two such keys or more, and no key that would make a row by itself
-// holds half of it. pathFields is the captures of the folders above; a
-// group with more captures than a rule holds is not taken.
+// joins two such keys or more, and no key of two names or more that would
+// make a row by itself, its names varying or the folders above holding
+// captures, holds half of it. (A key of one name makes a row by itself
+// under a partition folder, but holds less than half of a group, which
+// holds five ids or more.) pathFields is the captures of the folders
+// above; a group with more captures than a rule holds is not taken.
 func idFamilies(leaves []leafEntry, pathFields int) {
 	readings, places := idReadings(leaves)
 	groups, order := idGroups(leaves, readings, places)
@@ -462,9 +468,43 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 // idGroups groups the leaves that have a reading by their shape with each
 // id place that does not vary in their family spelled, leaving out those
 // with no id place that varies. A place of digits alone is a number: a
-// field where it is a counter, spelled where it is not. It returns the
-// groups by shape and the shapes in the order of their first leaf.
+// field where it is a counter across the family and among the names of
+// its group, spelled where it is not, which splits the group by it. It
+// returns the groups by shape and the shapes in the order of their first
+// leaf.
 func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[string]*idGroup, []string) {
+	spelled := make([][]bool, len(readings))
+	for {
+		groups, order := groupReadings(leaves, readings, places, spelled)
+		split := false
+		for _, key := range order {
+			g := groups[key]
+			for _, n := range g.numbers {
+				var c idCount
+				for _, vals := range g.values {
+					c.add(vals[n])
+				}
+				if c.counter() {
+					continue
+				}
+				for _, j := range g.members {
+					if spelled[j] == nil {
+						spelled[j] = make([]bool, len(readings[j].values))
+					}
+					spelled[j][g.tokens[n]] = true
+				}
+				split = true
+			}
+		}
+		if !split {
+			return groups, order
+		}
+	}
+}
+
+// groupReadings groups the leaves that have a reading as idGroups says,
+// spelling too the number places that spelled marks for each leaf.
+func groupReadings(leaves []leafEntry, readings []part, places [][]idCount, spelled [][]bool) (map[string]*idGroup, []string) {
 	groups := map[string]*idGroup{}
 	var order []string
 	for j, t := range readings {
@@ -473,7 +513,7 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 		}
 		var shape strings.Builder
 		var values []string
-		var ids []int
+		var tokens, ids, numbers []int
 		tail := t.shape
 		for i, v := range t.values {
 			at := strings.IndexByte(tail, 0)
@@ -483,8 +523,9 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 			if kind == idKind {
 				c := &places[j][i]
 				switch {
-				case c.counter():
+				case c.counter() && (spelled[j] == nil || !spelled[j][i]):
 					kind = 'n'
+					numbers = append(numbers, len(values))
 				case c.number() || !c.shaped():
 					shape.WriteString(v)
 					continue
@@ -495,6 +536,7 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 			shape.WriteByte(0)
 			shape.WriteByte(routeKind(kind))
 			values = append(values, v)
+			tokens = append(tokens, i)
 		}
 		if len(ids) == 0 {
 			continue
@@ -503,7 +545,7 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idCount) (map[stri
 		key := shape.String()
 		g := groups[key]
 		if g == nil {
-			g = &idGroup{ids: ids, keys: map[branchKey]int{}}
+			g = &idGroup{tokens: tokens, ids: ids, numbers: numbers, keys: map[branchKey]int{}}
 			groups[key] = g
 			order = append(order, key)
 		}

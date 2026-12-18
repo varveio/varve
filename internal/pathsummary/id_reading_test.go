@@ -317,3 +317,40 @@ func TestNumbersBesideIDs(t *testing.T) {
 		checkDiscoveryIsCount(t, keysOf(c.names...))
 	}
 }
+
+// A one-digit number beside ids is a field only where three values appear
+// among its group's own names: a third value under another word does not
+// join west_1 and west_2.
+func TestNumbersBesideIDsCountTheirGroup(t *testing.T) {
+	var names []string
+	for s := 1; s <= 2; s++ {
+		for _, id := range opaqueIDs(5, uint32(s)) {
+			names = append(names, fmt.Sprintf("west_%d_%s.bin", s, id))
+		}
+	}
+	names = append(names, "east_3_"+opaqueIDs(1, 7)[0]+".bin")
+	s := checkedSummary(t, keysOf(names...))
+	checkRows(t, s, "5 west_1_{name · 5 values}.bin", "5 west_2_{name · 5 values}.bin")
+	checkDiscoveryIsCount(t, keysOf(names...))
+}
+
+// Ids under one captured folder, and under partition folders where each
+// key of the scan holds one name, are one row: the keys that make a row
+// by themselves hold too few of the group to keep it apart.
+func TestIDsUnderCapturedFolders(t *testing.T) {
+	var year []string
+	for _, id := range opaqueIDs(6, 9) {
+		year = append(year, "2024/"+id+".bin")
+	}
+	year = append(year, "2024/notes_a.txt", "2024/notes_b.txt")
+	checkRows(t, checkedSummary(t, keysOf(year...)), "6 2024/{name · 6 values}.bin")
+	checkDiscoveryIsCount(t, keysOf(year...))
+	var days []string
+	for d := 1; d <= 3; d++ {
+		for _, id := range opaqueIDs(2, uint32(d)) {
+			days = append(days, fmt.Sprintf("day=%d/%s.bin", d, id))
+		}
+	}
+	checkRows(t, checkedSummary(t, keysOf(days...)), "6 day={1,2,3}/{name · 6 values}.bin")
+	checkDiscoveryIsCount(t, keysOf(days...))
+}
