@@ -46,7 +46,7 @@ carry omitted-file or omitted-entry counts through to the response.
 | Exclusive registered shares plus unregistered | Assign each file to one slot in the [registration index](../../internal/usage/registered.go). Count registrations within the report's scope. Include the unregistered slot when checking the partition. |
 | Inclusive registered subtrees | Roll each slot into its registered ancestors and remove duplicate linked-file claims within each ancestor. Nested rows overlap. The report ranks at most ten registered rows, so even the displayed exclusive shares can fall short. |
 | Classes or tag values | Bucket class measures partition the listed objects, including objects with no class. For grouped paths, use the [group's ownership and overlap rules](grouped-figures.md). |
-| File-pattern rows | Give each file to one chosen row or to `outside`. Move files from dropped candidates to `outside`. File count and known length reconcile with `subtree`. On disk include `other_entries` when reconciling allocation. [File-pattern rules](../../api/v1/spec/api/getLayouts.md#how-the-rows-are-made) |
+| File-pattern rows | Give each file to one chosen row or to `outside`. Move files from dropped candidates to `outside`. File count and known length reconcile with `subtree`. On disk include `other_entries` when reconciling allocation. [File-pattern rules](../../api/v1/spec/api/getPathPatterns.md#how-the-rows-are-made) |
 
 For example, a Bucket prefix contains 10 direct bytes, 50 under an unregistered child,
 and 40 under a registered child. Its subtree is 100. If the prefix is registered, its

@@ -1,6 +1,6 @@
 # Plain summary reads a Bucket or local Filesystem without an inventory.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

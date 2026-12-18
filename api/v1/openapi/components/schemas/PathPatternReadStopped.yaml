@@ -3,7 +3,7 @@ description: |
   A read asked for with `read_large` that stopped before it read every
   object under the path, so that it could answer within its time limit.
 
-  The full rules are in spec/api/schemas/PathLayouts.md#read_stopped, beside this file.
+  The full rules are in spec/api/schemas/PathPatterns.md#read_stopped, beside this file.
 required: [limit_seconds, file_count]
 properties:
   limit_seconds:

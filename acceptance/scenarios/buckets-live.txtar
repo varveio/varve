@@ -1,6 +1,6 @@
 # A new Bucket answers a summary live and leaves the record without an inventory.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

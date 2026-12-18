@@ -72,7 +72,7 @@ Such a path is never answered with counts of 0, nor with the files of the prefix
 
 Count regular files at or under the Filesystem folder in the selected listing, including the temporary listing for a live request.
 A directory, a symbolic link or any other nonregular entry is no file and appears in no row and no `file_count`.
-The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`PathLayouts`, [Which size](schemas/PathLayouts.md)).
+The operation follows no link. It counts a nonregular entry's own blocks where `getUsage` counts them (`PathLayouts`, [Which size](schemas/PathPatterns.md)).
 
 For a file with several names (hard links), count it in `subtree` and in each folder as `getUsage` does: once in each that holds one of its names.
 In the rows and `outside`, count it once under the first of its names at or under the requested folder, comparing the bytes of the listing's keys.
@@ -96,7 +96,7 @@ The read remembers at most 1,000,000 distinct files with several names, the limi
 
 A file's size is its space on disk, which the listing records as it does for `getUsage`.
 Every figure gives `allocated_bytes` beside the lengths in `size_bytes`.
-Every step that compares, ranks or shares bytes uses space on disk and never length (`PathLayouts`, [Which size](schemas/PathLayouts.md)).
+Every step that compares, ranks or shares bytes uses space on disk and never length (`PathLayouts`, [Which size](schemas/PathPatterns.md)).
 A file with several names takes its space once, under the name that counts it.
 
 A listing of names alone records no length and does not identify which names are one file.
@@ -271,7 +271,7 @@ Where the inventory in use moves to another version between them, the request is
 
 With `read_large=true` the path is read whatever its count, with no limit on entries, within the 30 seconds of [How long it reads](#how-long-it-reads).
 Where its first read of the objects would leave too little of that time to finish the summary, it stops before an object that remains, having read at least one.
-The answer then summarizes the objects read by then, with `read_stopped` (`PathLayouts`, [read_stopped](schemas/PathLayouts.md#read_stopped)).
+The answer then summarizes the objects read by then, with `read_stopped` (`PathLayouts`, [read_stopped](schemas/PathPatterns.md#read_stopped)).
 A stored answer, and a refusal by the record's own count, read no part of the listing.
 A read-only server counts a request among its reads of inventories from when it first reads the listing, its key index included (`Server`, [A read-only server](schemas/Server.md#a-read-only-server)).
 

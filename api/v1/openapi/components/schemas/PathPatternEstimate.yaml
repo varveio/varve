@@ -3,7 +3,7 @@ description: |
   What an estimated summary rests on: the rows' share of the files,
   estimated from a sample of the names, and no count or size of a row.
 
-  The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+  The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 required: [eligible_file_count, heavy_file_count, uniform_sample_size, covered_file_share]
 properties:
   eligible_file_count:

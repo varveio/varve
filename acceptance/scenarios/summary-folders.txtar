@@ -11,7 +11,7 @@
 # are its one layout, too few of its files to be shown, and top.txt,
 # docs/ and img/ hold the other five.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

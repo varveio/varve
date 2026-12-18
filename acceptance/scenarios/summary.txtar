@@ -23,7 +23,7 @@
 #
 # The models' label is the build's words: it is held to its count.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

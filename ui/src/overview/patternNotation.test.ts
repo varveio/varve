@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { components } from "../api/v1.gen";
-import { fieldDisplay, fieldLines, filesText, layoutGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./layoutNotation";
+import { fieldDisplay, fieldLines, filesText, layoutGroups, plainWords, rowDisplay, share, sizeText, summaryView, titleParts } from "./patternNotation";
 
 type Summary = components["schemas"]["PathLayouts"];
 type Row = components["schemas"]["LayoutRow"];

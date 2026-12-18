@@ -8,7 +8,7 @@
 # 4,828,455 bytes in all. The reports are compared without their age,
 # which can tick over between two runs.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

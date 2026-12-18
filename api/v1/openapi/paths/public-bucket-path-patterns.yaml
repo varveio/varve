@@ -16,6 +16,6 @@ get:
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/PublicBucketLayouts.yaml'
+            $ref: '../components/schemas/PublicBucketPathPatterns.yaml'
     default:
       $ref: '../components/responses.yaml#/Error'

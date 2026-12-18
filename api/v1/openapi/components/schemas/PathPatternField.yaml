@@ -166,7 +166,7 @@ properties:
       `distinct` is null: a list that could not be counted to
       its end is not given in part.
     items:
-      $ref: 'LayoutFieldValue.yaml'
+      $ref: 'PathPatternFieldValue.yaml'
 example:
   placeholder: 1
   name: null

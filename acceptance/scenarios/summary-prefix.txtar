@@ -7,7 +7,7 @@
 #
 # provider.py lists example-layouts: see the scenario summary.
 
-cp $SCENARIO_HELPERS/cost-summary-layouts.py provider.py
+cp $SCENARIO_HELPERS/cost-summary-patterns.py provider.py
 
 freeport S3
 exec python3 provider.py $S3 &

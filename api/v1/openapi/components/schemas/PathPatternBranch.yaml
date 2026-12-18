@@ -1,4 +1,4 @@
-# PathLayouts rules: spec/api/schemas/PathLayouts.md
+# PathLayouts rules: spec/api/schemas/PathPatterns.md
 type: object
 description: >-
   One folder directly under the path of a summary

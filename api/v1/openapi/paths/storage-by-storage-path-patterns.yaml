@@ -24,7 +24,7 @@ get:
     nothing is at the key and the prefix exists (*A Bucket path without
     its final slash* in spec/api/wire-rules.md).
 
-    The full rules are in spec/api/getLayouts.md, beside this file.
+    The full rules are in spec/api/getPathPatterns.md, beside this file.
   parameters:
     - $ref: '../components/parameters.yaml#/OptionalPathParam'
     - $ref: '../components/parameters.yaml#/ExactParam'
@@ -38,6 +38,6 @@ get:
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/PathLayouts.yaml'
+            $ref: '../components/schemas/PathPatterns.yaml'
     default:
       $ref: '../components/responses.yaml#/Error'

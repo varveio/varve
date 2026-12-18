@@ -48,7 +48,7 @@ properties:
       is; and for a folder of a Filesystem `truncated` also where
       the inventory records `full` and the summary left out a file
       or a folder the listing could not give (`getLayouts`, *A
-      folder of a Filesystem* in spec/api/getLayouts.md).
+      folder of a Filesystem* in spec/api/getPathPatterns.md).
   unread_entries_only:
     allOf:
       - $ref: 'UnreadEntriesOnly.yaml'
@@ -119,7 +119,7 @@ properties:
       Each limit that shaped this answer, in the order of their
       names; empty when none did.
 
-      The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
+      The full rules are in spec/api/schemas/PathPatterns.md#caps, beside this file.
     items:
       type: string
     example: []
@@ -140,13 +140,13 @@ properties:
       is not decided.
   estimate:
     allOf:
-      - $ref: 'LayoutEstimate.yaml'
+      - $ref: 'PathPatternEstimate.yaml'
     description: |
       Present when the rows were not counted but estimated from a
       sample, which only a stored answer of a large registered path
       or root is (`buildFigures`); absent when every figure is counted.
 
-      The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+      The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
   rows:
     type: array
     maxItems: 50
@@ -160,7 +160,7 @@ properties:
       `abstained` is true. A layout that was found and is no row
       adds its files to `outside`.
     items:
-      $ref: 'LayoutRow.yaml'
+      $ref: 'PathPatternRow.yaml'
   covered:
     allOf:
       - $ref: 'Measure.yaml'
@@ -200,7 +200,7 @@ properties:
       sorts first, less each that is already among the first
       four.
     items:
-      $ref: 'LayoutFile.yaml'
+      $ref: 'PathPatternFile.yaml'
   descriptors:
     allOf:
       - $ref: 'Measure.yaml'
@@ -216,7 +216,7 @@ properties:
       order of the names. A client that shows one shows the
       first.
     items:
-      $ref: 'LayoutDescriptor.yaml'
+      $ref: 'PathPatternDescriptor.yaml'
   immediate_folders:
     type: array
     maxItems: 32
@@ -234,7 +234,7 @@ properties:
       in every answer; a
       client shows them when `abstained` is true.
     items:
-      $ref: 'LayoutFolder.yaml'
+      $ref: 'PathPatternFolder.yaml'
   uncovered_branches:
     type: array
     maxItems: 5
@@ -244,9 +244,9 @@ properties:
       row holds (`unexplained_bytes`) are a twentieth or more
       of `subtree.size_bytes`.
 
-      The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
+      The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
     items:
-      $ref: 'LayoutBranch.yaml'
+      $ref: 'PathPatternBranch.yaml'
   largest_files:
     type: array
     maxItems: 4
@@ -256,4 +256,4 @@ properties:
       path sorts first. They are given in every answer; a client
       shows them when `abstained` is true.
     items:
-      $ref: 'LayoutFile.yaml'
+      $ref: 'PathPatternFile.yaml'

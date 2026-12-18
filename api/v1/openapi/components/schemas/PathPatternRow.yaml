@@ -16,7 +16,7 @@ properties:
       In a repeated-folder row, the last placeholder is a `relative_path`
       field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with
       `css/jquery.js` for `{3}`). See *Repeated folders* in
-      spec/api/getLayouts.md.
+      spec/api/getPathPatterns.md.
       A name that itself has a `{` or a `}` takes no
       part in the rows, so a brace in a template is always a
       placeholder's.
@@ -53,7 +53,7 @@ properties:
     maxItems: 16
     description: One item for each placeholder of the template, in the order of the placeholders.
     items:
-      $ref: 'LayoutField.yaml'
+      $ref: 'PathPatternField.yaml'
   examples:
     type: array
     minItems: 1

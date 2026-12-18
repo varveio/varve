@@ -2,7 +2,7 @@ type: object
 x-go-type: URILayouts
 description: An unsigned live result identified by its requested URI.
 allOf:
-  - $ref: 'LayoutFields.yaml'
+  - $ref: 'PathPatternFields.yaml'
 required: [uri]
 properties:
   uri:

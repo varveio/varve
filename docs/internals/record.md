@@ -161,10 +161,10 @@ whatever listing they came from; only unregistering the path removes them.
 Keeping them apart keeps the profile rows, which every stored usage read
 loads, to what is displayed. A count against rules runs on the build's
 ranges and merges them, the same whatever the ranges.
-[Layouts in a build](../../internal/storage/figures_layouts.go) ·
+[Layouts in a build](../../internal/storage/figures_patterns.go) ·
 [Count on lanes](../../internal/pathsummary/count.go) ·
-[TestStoredLayoutsAnswerFilePatterns](../../internal/service/figures_layouts_test.go) ·
-[TestPublishFiguresStoresLayoutsAndRules](../../internal/sqlite/figures_layouts_test.go)
+[TestStoredLayoutsAnswerFilePatterns](../../internal/service/figures_patterns_test.go) ·
+[TestPublishFiguresStoresLayoutsAndRules](../../internal/sqlite/figures_patterns_test.go)
 
 The `profile` and `layouts` columns of `path_profiles` and the `rules`
 column of `path_layout_rules` are BLOBs of tagged JSON. The first byte

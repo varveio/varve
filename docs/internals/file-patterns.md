@@ -29,8 +29,8 @@ and `lab/data/runs/raw`.
 
 Both passes read one listing. A live Filesystem request first writes a
 [temporary listing](../../internal/service/temporary_inventory.go) of the held folder.
-[Summary operation](../../api/v1/spec/api/getLayouts.md) ·
-[PathLayouts](../../api/v1/spec/api/schemas/PathLayouts.md) ·
+[Summary operation](../../api/v1/spec/api/getPathPatterns.md) ·
+[PathLayouts](../../api/v1/spec/api/schemas/PathPatterns.md) ·
 [FilesystemLayouts](../../internal/service/filesystem_path_summary.go) ·
 [TestFilesystemPathLayouts](../../internal/service/filesystem_path_summary_test.go)
 
@@ -153,7 +153,7 @@ in `allocated_bytes` for measures and file examples.
   [PathLayouts and layoutsFileLimit](../../internal/storage/path_summary.go) ·
   [LargeBucketLayouts and BucketFiles](../../internal/service/path_summary.go) ·
   [TestPathLayoutsOfALargePath](../../internal/storage/path_summary_test.go) ·
-  [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_layouts_test.go) ·
+  [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_patterns_test.go) ·
   [TestSummaryOfALargeFolder](../../internal/server/summary_large_test.go)
 - The inventory read's 30-second deadline (`layoutsLimit`) gives `LAYOUTS_TIME_LIMIT`
   instead of a summary. Its `entries_read` is a lower bound on the number
@@ -199,8 +199,8 @@ an inventory in an object store, or for a listing that cannot be read.
 Counting against rules covers the root, each folder with nothing
 registered below it and each folder above that limit.
 [PathLayouts and listingRefused](../../internal/storage/path_summary.go) ·
-[layoutCountable](../../internal/storage/figures_layouts.go) ·
-[TestCountLeavesSmallPathsExact](../../internal/service/figures_layouts_test.go) ·
+[layoutCountable](../../internal/storage/figures_patterns.go) ·
+[TestCountLeavesSmallPathsExact](../../internal/service/figures_patterns_test.go) ·
 [TestPathLayoutsReadsASmallPathOverItsEstimate](../../internal/storage/path_summary_test.go)
 
 A build sizes each path's sample so that the samples of every path hold
@@ -213,8 +213,8 @@ budget gives way: 20,000 paths hold 5,120,000 names. Each sample also
 keeps up to 32 of its largest files (`heavySlots`), up to 640,000 more
 names for 20,000 paths. A registration and a refresh of a folder sample
 with the limit the registered paths set then, as a count would.
-[layoutBudget and layoutLimit](../../internal/storage/figures_layouts.go) ·
-[TestLayoutSamplesStayWithinTheBudget](../../internal/storage/figures_layouts_test.go)
+[layoutBudget and layoutLimit](../../internal/storage/figures_patterns.go) ·
+[TestLayoutSamplesStayWithinTheBudget](../../internal/storage/figures_patterns_test.go)
 
 With `layout_counts` `reuse`, `layoutRead.settle` chooses between the
 count against stored rules and the rules learned from the sample now. It
@@ -226,8 +226,8 @@ stored ones only when they hold more of the sampled files by more than
 `layoutCoverageGain`, 0.02. That is 0.094 with 256 names and 0.023 with
 4,096. The count is still shown, unless the new rules also hold more
 than the count matched by the same margin: the estimate is then shown.
-[settle and coverageMargin](../../internal/storage/figures_layouts.go) ·
-[TestStoredRulesAtSmallSamples](../../internal/storage/figures_layouts_test.go)
+[settle and coverageMargin](../../internal/storage/figures_patterns.go) ·
+[TestStoredRulesAtSmallSamples](../../internal/storage/figures_patterns_test.go)
 
 A count against rules bounds the evidence of a numeric field by the
 objects of the listing it reads, not by those the rules were learned

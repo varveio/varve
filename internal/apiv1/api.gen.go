@@ -2512,7 +2512,7 @@ type ErrorBody struct {
 	// | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/buildFigures.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 	// | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 	// | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+	// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 	// | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
 	// | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 	// | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
@@ -2577,7 +2577,7 @@ type ErrorBody struct {
 // | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/buildFigures.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
 // | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
 // | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
-// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
+// | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
 // | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met, or counted before reading, more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*, *A large path*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit. For a path of a Bucket refused before any object is read (*A large path*): `file_count`, the objects the record or the inventory's key index counts under it, more than `limit_rows`; and `reason`. The reason is `not_registered` (an inventory count, which registers every folder of at least `register_min_objects` objects, stores its layouts), `figures_not_counted` (an inventory count stores the layouts of the root or the registered folder), both as for `USAGE_FILE_LIMIT`, or `prefix_listing` (an imported listing of one prefix is in use, of which no inventory count stores layouts). A client must accept another `reason`. `read_large` reads such a path |
 // | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
 // | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
@@ -3162,7 +3162,7 @@ type LayoutDescriptor struct {
 // LayoutEstimate What an estimated summary rests on: the rows' share of the files,
 // estimated from a sample of the names, and no count or size of a row.
 //
-// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 //
 // Example: {"covered_file_share":0.0913,"eligible_file_count":17171126,"heavy_file_count":32,"uniform_sample_size":4096}
 type LayoutEstimate struct {
@@ -3315,13 +3315,13 @@ type LayoutFields struct {
 	// Caps Each limit that shaped this answer, in the order of their
 	// names; empty when none did.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#caps, beside this file.
 	//
 	//
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getLayouts.md).
+	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -3340,7 +3340,7 @@ type LayoutFields struct {
 	// sample, which only a stored answer of a large registered path
 	// or root is (`buildFigures`); absent when every figure is counted.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *LayoutEstimate `json:"estimate,omitempty"`
 
 	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
@@ -3384,14 +3384,14 @@ type LayoutFields struct {
 	// row holds (`unexplained_bytes`) are a twentieth or more
 	// of `subtree.size_bytes`.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []LayoutBranch `json:"uncovered_branches"`
 
 	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 }
 
-// LayoutFile One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `PathLayouts`, *Which size* in spec/api/schemas/PathLayouts.md.
+// LayoutFile One file of a summary, by its path and its two sizes (*Sizes* in spec/api/wire-rules.md); its size is that of `PathLayouts`, *Which size* in spec/api/schemas/PathPatterns.md.
 //
 // Example: {"allocated_bytes":null,"path":"README.md","size_bytes":1208}
 type LayoutFile struct {
@@ -3422,7 +3422,7 @@ type LayoutFolder struct {
 // LayoutReadStopped A read asked for with `read_large` that stopped before it read every
 // object under the path, so that it could answer within its time limit.
 //
-// The full rules are in spec/api/schemas/PathLayouts.md#read_stopped, beside this file.
+// The full rules are in spec/api/schemas/PathPatterns.md#read_stopped, beside this file.
 //
 // Example: {"file_count":2345678,"limit_seconds":30}
 type LayoutReadStopped struct {
@@ -3452,7 +3452,7 @@ type LayoutRow struct {
 	// Matched The files that match the template. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given.
 	Matched Measure `json:"matched"`
 
-	// Template The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getLayouts.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's.
+	// Template The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a template is always a placeholder's.
 	Template string `json:"template"`
 }
 
@@ -4327,7 +4327,7 @@ type PathGroupValue struct {
 // folder of a Filesystem or one path of a Bucket, read from the
 // inventory in use or a temporary live inventory (`getLayouts`).
 //
-// The full rules are in spec/api/schemas/PathLayouts.md, beside this file.
+// The full rules are in spec/api/schemas/PathPatterns.md, beside this file.
 type PathLayouts struct {
 	// Abstained True when the rows cover too little of the path to be shown as its layout: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
@@ -4341,13 +4341,13 @@ type PathLayouts struct {
 	// Caps Each limit that shaped this answer, in the order of their
 	// names; empty when none did.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#caps, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#caps, beside this file.
 	//
 	//
 	// Example: []
 	Caps []string `json:"caps"`
 
-	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getLayouts.md).
+	// Coverage The coverage of the inventory read, as `PathUsage.coverage` is; and for a folder of a Filesystem `truncated` also where the inventory records `full` and the summary left out a file or a folder the listing could not give (`getLayouts`, *A folder of a Filesystem* in spec/api/getPathPatterns.md).
 	Coverage Coverage `json:"coverage"`
 
 	// Covered The files in `rows`, added up. The two shares of the coverage are its `file_count` of `subtree.file_count` and its `size_bytes` of `subtree.size_bytes`; they are given as the figures themselves, so that neither is rounded on the wire.
@@ -4366,7 +4366,7 @@ type PathLayouts struct {
 	// sample, which only a stored answer of a large registered path
 	// or root is (`buildFigures`); absent when every figure is counted.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#estimate, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#estimate, beside this file.
 	Estimate *LayoutEstimate `json:"estimate,omitempty"`
 
 	// ImmediateFolders The folders directly under the path, which are the first components of the names that have a `/`: the one with the most files first; of two with the same count, one whose size (`subtree.size_bytes`) is known before one whose size is null, and of two known sizes the larger first; and of two that are the same in all of this, the one whose name sorts first, comparing bytes. At most 32: the first 32 by name in a read and in a stored answer counted from a sample that holds every file, 32 of the 256 largest in a stored answer counted against rules (`caps`, `folder_limit`). They are given in every answer; a client shows them when `abstained` is true.
@@ -4418,7 +4418,7 @@ type PathLayouts struct {
 	// row holds (`unexplained_bytes`) are a twentieth or more
 	// of `subtree.size_bytes`.
 	//
-	// The full rules are in spec/api/schemas/PathLayouts.md#uncovered_branches, beside this file.
+	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []LayoutBranch `json:"uncovered_branches"`
 
 	// UnreadEntriesOnly The inventory's count of entries it could not read, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`), as `PathUsage.unread_entries_only` is; absent otherwise.
@@ -8291,7 +8291,7 @@ type ClientInterface interface {
 	// nothing is at the key and the prefix exists (*A Bucket path without
 	// its final slash* in spec/api/wire-rules.md).
 	//
-	// The full rules are in spec/api/getLayouts.md, beside this file.
+	// The full rules are in spec/api/getPathPatterns.md, beside this file.
 	//
 	// Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
 	GetLayouts(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -9528,7 +9528,7 @@ func (c *Client) ImportInventory(ctx context.Context, storage StorageParam, body
 // nothing is at the key and the prefix exists (*A Bucket path without
 // its final slash* in spec/api/wire-rules.md).
 //
-// The full rules are in spec/api/getLayouts.md, beside this file.
+// The full rules are in spec/api/getPathPatterns.md, beside this file.
 //
 // Corresponds with GET /storage/{storage}/layouts (the `GetLayouts` operationId).
 func (c *Client) GetLayouts(ctx context.Context, storage StorageParam, params *GetLayoutsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -13992,7 +13992,7 @@ type ClientWithResponsesInterface interface {
 	// nothing is at the key and the prefix exists (*A Bucket path without
 	// its final slash* in spec/api/wire-rules.md).
 	//
-	// The full rules are in spec/api/getLayouts.md, beside this file.
+	// The full rules are in spec/api/getPathPatterns.md, beside this file.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -17367,7 +17367,7 @@ func (c *ClientWithResponses) ImportInventoryWithResponse(ctx context.Context, s
 // nothing is at the key and the prefix exists (*A Bucket path without
 // its final slash* in spec/api/wire-rules.md).
 //
-// The full rules are in spec/api/getLayouts.md, beside this file.
+// The full rules are in spec/api/getPathPatterns.md, beside this file.
 //
 // Returns a wrapper object for the known response body format(s).
 //

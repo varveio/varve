@@ -77,7 +77,7 @@ inventory as it is.
 The build also samples the names under the root and under each
 registered path ending in `/` as it reads. Beside each path's stored
 figures it stores the path's layouts, as `getLayouts` answers them
-(*How the rows are made* in getLayouts.md). `getLayouts` then answers
+(*How the rows are made* in getPathPatterns.md). `getLayouts` then answers
 from them with no read of the listing:
 
 - Where the sample holds every file under the path, the summary is
@@ -86,7 +86,7 @@ from them with no read of the listing:
   rows of file names learned from the sample, unless a count against
   rules replaces it. `getLayouts` answers an estimate only for a path
   of more than 1,000,000 objects, the most it reads on request, and
-  reads a path of fewer (*What is read* in getLayouts.md).
+  reads a path of fewer (*What is read* in getPathPatterns.md).
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
 the answer reports and which is lower where the paths are many, and some

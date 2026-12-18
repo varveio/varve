@@ -17,7 +17,7 @@ import { outsideInventoryScope, scopeAddress } from "../inventories/scope";
 import { varveCommand } from "../lib/command";
 import { resourceHref } from "../navigation";
 import { isBigOverview } from "../overview/analysis";
-import { amount, type Amount, fieldLines, filesText, type FoldersView, type LayoutGroup, type LayoutsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/layoutNotation";
+import { amount, type Amount, fieldLines, filesText, type FoldersView, type LayoutGroup, type LayoutsView, plainWords, share, sizeText, summaryView, titleParts } from "../overview/patternNotation";
 import { RelativeTime } from "../paths/RelativeTime";
 import { linkAddress, rowAddress } from "../storage/addresses";
 

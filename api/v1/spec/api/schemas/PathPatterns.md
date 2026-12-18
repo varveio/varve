@@ -12,7 +12,7 @@ add up to `subtree`, `unsized_files` included; on a Filesystem
 `other_entries` with them adds up to it in `allocated_bytes`
 and `unmeasured_entries` too. A file with several names is
 counted as `getLayouts` says (*A folder of a
-Filesystem* in spec/api/getLayouts.md). Where the
+Filesystem* in spec/api/getPathPatterns.md). Where the
 inventory records no length for a file, each `Measure` that
 counts the file leaves it out of `size_bytes` and counts it in
 `unsized_files`, as every `Measure` does, and likewise for its
@@ -127,4 +127,4 @@ the path. A read that has not answered when the time ends is
 
 ## Related rules
 
-- [A folder of a Filesystem](../getLayouts.md#a-folder-of-a-filesystem)
+- [A folder of a Filesystem](../getPathPatterns.md#a-folder-of-a-filesystem)
