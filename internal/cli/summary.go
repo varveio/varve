@@ -62,7 +62,7 @@ func (a *app) newSummary() *cobra.Command {
 				// Reject a Bucket-only read before the refresh can publish a new listing.
 				if readLarge && at.storage.Kind != apiv1.StorageKindBucket {
 					return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "read_large"},
-						"read_large reads the inventory of a Bucket alone")
+						"--read-large reads the inventory of a Bucket alone")
 				}
 				typedPath := at.path
 				if at, target.word, err = s.refreshTargetBeforeRead(ctx, at, target.word); err != nil {

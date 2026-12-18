@@ -73,7 +73,7 @@ func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 			case "read-large on disk":
 				record.success("inventory", "create", "work")
 				args = []string{"summary", "work:data/sub", "--refresh", "--read-large"}
-				want = "reads the inventory of a Bucket alone"
+				want = "error: --read-large reads the inventory of a Bucket alone"
 			case "r2 prefix refresh", "r2 read-large":
 				record.success("storage", "add", "s3://lake", "--slug", "lake", "--s3-region", "auto",
 					"--endpoint-url", "https://fixture.r2.cloudflarestorage.com", "--live-listing")

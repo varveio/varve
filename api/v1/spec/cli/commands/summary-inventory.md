@@ -87,8 +87,9 @@ usage mistake, exit 2: `--read-large reads the inventory in use`. It
 waits as an inventory summary does. A read that the time limit ends is
 `PATH_PATTERNS_TIME_LIMIT`, reported as above.
 
-On a Filesystem, reject `--refresh --read-large` with `INVALID_REQUEST`
-(`field` is `read_large`, exit 1) before refreshing the inventory.
+On a Filesystem, `--refresh --read-large` is `INVALID_REQUEST` (`field`
+is `read_large`, exit 1), refused before the refresh: `--read-large reads
+the inventory of a Bucket alone`.
 
 A read that stopped early has `read_stopped`, and exit 0. Its figures are
 lower bounds, printed as for a [truncated listing](#print-figures-for-a-truncated-listing),
