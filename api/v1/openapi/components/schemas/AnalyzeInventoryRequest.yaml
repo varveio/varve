@@ -26,7 +26,7 @@ properties:
       is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
       registrations it made as they are.
 
-      The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+      The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
     x-go-type: wire.Field[int64]
     x-go-type-import:
       path: github.com/varveio/varve/internal/wire
@@ -44,7 +44,7 @@ properties:
       holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
       False leaves the registrations it made as they are.
 
-      The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+      The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
   register_limit:
     type: integer
     format: int64
@@ -70,6 +70,6 @@ properties:
       before; with `full`, against the rules it learns, in a
       second read.
 
-      The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
+      The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
 example:
   register_min_objects: 1000000

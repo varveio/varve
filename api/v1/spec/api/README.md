@@ -44,7 +44,7 @@ See [what the rule covers and what a client tolerates](stability.md).
 - [`importInventory`](importInventory.md)
 - [`deleteInventory`](deleteInventory.md)
 - [`resumeInventory`](resumeInventory.md)
-- [`buildFigures`](buildFigures.md)
+- [`buildFigures`](analyzeInventory.md)
 
 ## Rules of one schema
 

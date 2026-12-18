@@ -23,7 +23,7 @@ The observation time is the end of its listing.
 Count a path as truncated when the inventory could not read everything it holds.
 A Bucket's stored figures may not be counted for the inventory in use and the paths registered now, or may have been counted at a class minimum other than the one the Bucket's price line has now.
 Then no path of the storage adds: each adds nothing and is counted in `uncounted_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
-Registering and unregistering a path, and a refresh of the keys under a folder, keep them counted, but in the cases [`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared) names.
+Registering and unregistering a path, and a refresh of the keys under a folder, keep them counted, but in the cases [`buildFigures`](../analyzeInventory.md#when-stored-figures-are-cleared) names.
 A path whose registration could not store its figures has none, and adds nothing.
 It is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
 Its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.

@@ -13,7 +13,7 @@ import (
 
 // BuildFigures counts the inventory in use of the Bucket the route names
 // into stored figures and answers what it counted
-// (api/v1/spec/api/buildFigures.md).
+// (api/v1/spec/api/analyzeInventory.md).
 func (ops *operations) BuildFigures(ctx context.Context, request apiv1.BuildFiguresRequestObject) (apiv1.BuildFiguresResponseObject, error) {
 	if !ops.servesPaths() {
 		return nil, errNotImplemented

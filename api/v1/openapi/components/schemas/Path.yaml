@@ -71,7 +71,7 @@ properties:
       client must accept one it does not know, as an automatic
       registration.
 
-      The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+      The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
   observation:
     oneOf:
       - $ref: 'Observation.yaml'

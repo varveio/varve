@@ -936,7 +936,7 @@ export interface paths {
          *     The read can take minutes for a large Bucket. Reading a remote
          *     listing can bill the account that hosts it.
          *
-         *     The full rules are in spec/api/buildFigures.md, beside this file.
+         *     The full rules are in spec/api/analyzeInventory.md, beside this file.
          */
         post: operations["buildFigures"];
         delete?: never;
@@ -1175,7 +1175,7 @@ export interface components {
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
          *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getPathPatterns`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getPathPatterns` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getPathPatterns` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
-         *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/buildFigures.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
+         *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/analyzeInventory.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `LAYOUTS_TIME_LIMIT` | 422 | The `getPathPatterns` inventory read ran out of its 30 seconds before its answer was made, and answers no patterns (`getPathPatterns`, *How long it reads* in spec/api/getPathPatterns.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
@@ -1505,7 +1505,7 @@ export interface components {
              *     client must accept one it does not know, as an automatic
              *     registration.
              *
-             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             *     The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
              */
             readonly registration_method: string;
             /** @description What the last refresh found; null when the path was never refreshed. */
@@ -6148,7 +6148,7 @@ export interface components {
              *     is (`LAYOUTS_ROW_LIMIT`, `USAGE_FILE_LIMIT`). Null turns the rule off, and leaves the
              *     registrations it made as they are.
              *
-             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             *     The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
              * @default 1000000
              */
             register_min_objects?: number | null;
@@ -6161,7 +6161,7 @@ export interface components {
              *     holds (`USAGE_FILE_LIMIT`). The rule needs no read of its own.
              *     False leaves the registrations it made as they are.
              *
-             *     The full rules are in spec/api/buildFigures.md#registering-by-object-count, beside this file.
+             *     The full rules are in spec/api/analyzeInventory.md#registering-by-object-count, beside this file.
              * @default true
              */
             register_parents?: boolean;
@@ -6182,7 +6182,7 @@ export interface components {
              *     before; with `full`, against the rules it learns, in a
              *     second read.
              *
-             *     The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
+             *     The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
              * @default off
              * @enum {string}
              */
@@ -6277,7 +6277,7 @@ export interface components {
          * @description The stored patterns a build wrote, one set for the root and each
          *     registered folder; a registration of an object's key has none.
          *
-         *     The full rules are in spec/api/buildFigures.md#stored-patterns, beside this file.
+         *     The full rules are in spec/api/analyzeInventory.md#stored-patterns, beside this file.
          * @example {
          *       "whole_sample_count": 4690,
          *       "rule_counted_count": 0,

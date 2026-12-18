@@ -16,7 +16,7 @@ among them (*Automatic registrations* in wire-rules.md). Answer it from the
 patterns `buildFigures` stored beside those figures, where it stored some,
 and read no listing: no limit of the read applies. A counted answer is
 given whatever the files under the path. An estimate
-(`PathPatterns.estimate`; *Stored patterns* in buildFigures.md) is given
+(`PathPatterns.estimate`; *Stored patterns* in analyzeInventory.md) is given
 only for a path of more than 1,000,000 objects. A path of fewer whose
 stored patterns are an estimate is read as a path with none is, and
 its answer counted. Where that read is refused, the estimate is the

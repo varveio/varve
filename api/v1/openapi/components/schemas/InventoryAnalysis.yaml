@@ -61,7 +61,7 @@ properties:
     x-go-type: AutomaticRegistrations
     description: What it registered and unregistered on its own; null with `register_parents` false and `register_min_objects` null.
   patterns:
-    $ref: 'FiguresLayouts.yaml'
+    $ref: 'InventoryAnalysisPatterns.yaml'
   read_count:
     type: integer
     format: int64

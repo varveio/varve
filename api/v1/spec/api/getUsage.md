@@ -67,7 +67,7 @@ that:
   `sort` other than `size` or `file_size` is not answered from them,
   those 256 not being the first of that order;
 - past 8,192 extensions under a path, `types` keeps those first by the
-  fixed order of *What it stores* in buildFigures.md and says so in
+  fixed order of *What it stores* in analyzeInventory.md and says so in
   `capped`, where a read of the listing keeps more. An extension it
   names has its whole figures;
 - `timeline` at `auto` takes the finest of a month, a quarter and a

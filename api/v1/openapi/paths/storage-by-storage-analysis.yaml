@@ -22,22 +22,22 @@ post:
     The read can take minutes for a large Bucket. Reading a remote
     listing can bill the account that hosts it.
 
-    The full rules are in spec/api/buildFigures.md, beside this file.
+    The full rules are in spec/api/analyzeInventory.md, beside this file.
   requestBody:
     required: false
     content:
       application/json:
         schema:
-          $ref: '../components/schemas/BuildFiguresRequest.yaml'
+          $ref: '../components/schemas/AnalyzeInventoryRequest.yaml'
   responses:
     '200':
       description: What was counted and stored.
       content:
         application/json:
           schema:
-            $ref: '../components/schemas/FiguresBuild.yaml'
+            $ref: '../components/schemas/InventoryAnalysis.yaml'
           examples:
             archive:
-              $ref: '../components/examples/storage-by-storage-figures.yaml#/FiguresBuildArchive'
+              $ref: '../components/examples/storage-by-storage-analysis.yaml#/FiguresBuildArchive'
     default:
       $ref: '../components/responses.yaml#/Error'

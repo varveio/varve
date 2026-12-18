@@ -129,7 +129,7 @@ commands:
 
   - {$ref: commands/inventory-use.yaml}
 
-  - {$ref: commands/inventory-count.yaml}
+  - {$ref: commands/inventory-analyze.yaml}
 
   - {$ref: commands/inventory-cancel.yaml}
 
