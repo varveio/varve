@@ -219,6 +219,9 @@ func TestEarlierStoredFoldersGiveNoRemainder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !s.Inference.Capped || !slices.Contains(s.Inference.Reasons, folderOverlap) {
+		t.Fatalf("inference %+v", s.Inference)
+	}
 	for _, all := range []bool{false, true} {
 		var out strings.Builder
 		if err := WriteTable(&out, s, "archive:", "now", TableOptions{View: ViewFolders, All: all}); err != nil {

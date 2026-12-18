@@ -196,6 +196,7 @@ func DecodeStored(data []byte) (Summary, error) {
 	if s.FoldersCapped && s.Inference.Estimate == nil && s.Version != countVersion && !slices.Contains(s.Inference.Reasons, folderOverlap) {
 		s.Inference.Reasons = append(s.Inference.Reasons, folderOverlap)
 		slices.Sort(s.Inference.Reasons)
+		s.Inference.Capped = true
 	}
 	return s, nil
 }
