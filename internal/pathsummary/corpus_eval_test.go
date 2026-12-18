@@ -8,6 +8,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path"
@@ -49,10 +52,19 @@ func TestCorpusEvaluate(t *testing.T) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
-	limit := 4096
-	if s := os.Getenv("VARVE_LAYOUT_LIMIT"); s != "" {
-		limit, _ = strconv.Atoi(s)
+	number := func(name string, least, unset int) int {
+		s := os.Getenv(name)
+		if s == "" {
+			return unset
+		}
+		n, err := strconv.Atoi(s)
+		if err != nil || n < least {
+			t.Fatalf("%s=%q is not a number of at least %d", name, s, least)
+		}
+		return n
 	}
+	limit := number("VARVE_LAYOUT_LIMIT", 0, 4096)
+	workers := number("VARVE_LAYOUT_WORKERS", 1, runtime.GOMAXPROCS(0))
 	only := map[string]bool{}
 	for id := range strings.SplitSeq(os.Getenv("VARVE_LAYOUT_ONLY"), ",") {
 		if id != "" {
@@ -67,11 +79,11 @@ func TestCorpusEvaluate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
-	workers := runtime.GOMAXPROCS(0)
-	if s := os.Getenv("VARVE_LAYOUT_WORKERS"); s != "" {
-		workers, _ = strconv.Atoi(s)
-	}
+	defer func() {
+		if err := out.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	var mu sync.Mutex
 	work := make(chan string)
@@ -80,9 +92,13 @@ func TestCorpusEvaluate(t *testing.T) {
 		group.Go(func() {
 			for id := range work {
 				rows, err := readCorpusFolder(filepath.Join(cache, id+".tsv.gz"))
-				if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
 					// A folder whose listing was not cached is left out.
 					t.Log(id, err)
+					continue
+				}
+				if err != nil {
+					t.Error(id, err)
 					continue
 				}
 				line, err := evaluateFolder(id, rows, limit)
@@ -91,8 +107,11 @@ func TestCorpusEvaluate(t *testing.T) {
 					continue
 				}
 				mu.Lock()
-				out.Write(append(line, '\n'))
+				_, err = out.Write(append(line, '\n'))
 				mu.Unlock()
+				if err != nil {
+					t.Error(id, err)
+				}
 			}
 		})
 	}
@@ -105,6 +124,8 @@ func TestCorpusEvaluate(t *testing.T) {
 	group.Wait()
 }
 
+// readCorpusFolder reads a folder's cached listing: a gzip TSV of a size
+// and a key a line, keys of up to a mebibyte.
 func readCorpusFolder(name string) ([]Example, error) {
 	f, err := os.Open(name)
 	if err != nil {
@@ -119,14 +140,20 @@ func readCorpusFolder(name string) ([]Example, error) {
 	lines.Buffer(make([]byte, 1<<20), 1<<20)
 	var rows []Example
 	for lines.Scan() {
-		raw, key, _ := strings.Cut(lines.Text(), "\t")
+		raw, key, ok := strings.Cut(lines.Text(), "\t")
+		if !ok {
+			return nil, fmt.Errorf("%s: a line with no tab", name)
+		}
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, Example{Key: key, Size: n})
 	}
-	return rows, lines.Err()
+	if err := lines.Err(); err != nil {
+		return nil, err
+	}
+	return rows, z.Close()
 }
 
 type corpusField struct {
