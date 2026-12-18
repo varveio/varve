@@ -177,3 +177,24 @@ func TestFoldersThatAreNoIDs(t *testing.T) {
 		})
 	}
 }
+
+// A folder of ids whose scan holds more captures than a rule does is
+// counted by the row discovery learned it in: five folders of seventeen
+// runs of digits each, and ids two folders deep of nine runs each.
+func TestLongIDFoldersAreCounted(t *testing.T) {
+	long := idFolders(5, func(i int) string { return "d/" + strings.Repeat("z12", 17) + string(rune('A'+i)) }, photos()...)
+	checkRows(t, checkedSummary(t, long), "45 d/{name · 5 values}/photo-{01..09}.jpg")
+	checkDiscoveryIsCount(t, long)
+	var nested []string
+	for i := range 5 {
+		for j := range 5 {
+			for _, p := range photos() {
+				nested = append(nested, fmt.Sprintf("d/%s%c/%s%c/%s", strings.Repeat("z12", 9), 'A'+i, strings.Repeat("y34", 9), 'A'+j, p))
+			}
+		}
+	}
+	slices.Sort(nested)
+	in := keysOf(nested...)
+	checkRows(t, checkedSummary(t, in), "225 d/{name · 5 values}/{name · 5 values}/photo-{01..09}.jpg")
+	checkDiscoveryIsCount(t, in)
+}

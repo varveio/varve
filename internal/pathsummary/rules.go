@@ -225,8 +225,13 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	if len(parts) == 0 || len(parts) != len(path) {
 		return nil, false
 	}
+	segs := make([]segment, len(parts))
+	for i := range parts {
+		segs[i] = segment{name: raw[i], scan: parts[i], dir: i+1 < len(parts)}
+	}
+	var reader tokenReader
 	last := len(parts) - 1
-	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], raw[:last])
+	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], segs[:last], &reader)
 	if !ok {
 		return nil, false
 	}
@@ -234,8 +239,7 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	for _, d := range dirs {
 		offset += len(d.values)
 	}
-	var reader tokenReader
-	leaf, ok := readTokens(&reader, raw[last], parts[last], path[last].Shape, false)
+	leaf, ok := reader.fit(&segs[last], path[last].Shape)
 	if !ok || !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
 		return nil, false
 	}
@@ -248,15 +252,20 @@ func categoryName(s string, hexMask int) bool {
 		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
 }
 
-func matchSegments(segments []rule, fixedValues []string, parts []part, raw []string) ([]part, bool) {
-	if len(parts) != len(segments) {
+// matchSegments reads the folder segments segs, whose scans are parts,
+// against the rules of a path's folders, and the values they capture
+// against fixedValues: the parts of the folders as the rules read them,
+// which own their values and are parts itself where no rule reads a
+// folder otherwise, or false.
+func matchSegments(segments []rule, fixedValues []string, parts []part, segs []segment, reader *tokenReader) ([]part, bool) {
+	if len(segs) != len(segments) {
 		return nil, false
 	}
 	var matched []part
 	idx := 0
 	for i, r := range segments {
-		p := parts[i]
-		s := raw[i]
+		p := segs[i].scan
+		s := segs[i].name
 		switch {
 		case r.Width != 0:
 			if len(s) != r.Width || !shortHex(s) {
@@ -270,13 +279,13 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, raw []st
 			p = part{r.Shape, []string{s}}
 		case hasIDCapture(r.Shape):
 			// A folder of a group of ids takes the name's id reading
-			// projected on it, read from its scan as discovery read it.
-			var reader tokenReader
-			t, ok := readTokens(&reader, s, scanSegment(s, true), r.Shape, true)
+			// projected on it, which the reader's next projection
+			// overwrites.
+			t, ok := reader.fit(&segs[i], r.Shape)
 			if !ok {
 				return nil, false
 			}
-			p = t
+			p = part{t.shape, slices.Clone(t.values)}
 		default:
 			if !matchesRoute(p.shape, r.Shape) {
 				if r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {

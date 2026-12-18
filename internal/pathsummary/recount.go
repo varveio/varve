@@ -28,6 +28,8 @@ type dirCache struct {
 	ready     bool
 	fields    int
 	rows      []directoryRow
+	// segs are the folders of prefix, read once for every rule.
+	segs []segment
 
 	// claims holds the rules' paths in claimOrder, so that a file two
 	// rules match is counted by the first.
@@ -45,12 +47,15 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		raw = strings.Split(d.prefix[:len(d.prefix)-1], "/")
 	}
 	parts := make([]part, len(raw))
+	clear(d.segs)
+	d.segs = d.segs[:0]
 	for i, s := range raw {
 		parts[i] = scanSegment(s, true)
 		if shortHex(s) {
 			parts[i] = part{shape: s}
 		}
 		d.fields += len(parts[i].values)
+		d.segs = append(d.segs, segment{name: s, scan: parts[i], dir: true})
 	}
 	if d.claims == nil && len(models) > 0 {
 		predicates := make([]*Predicate, len(models))
@@ -64,7 +69,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 			continue
 		}
 		last := len(c.path) - 1
-		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, raw)
+		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader)
 		if !ok {
 			continue
 		}
@@ -77,8 +82,10 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 }
 
 // lookup is the directory row of the first row of file names that
-// accepts k, with the scanned file name, or nil; over reports a name with
-// more fields than a template holds.
+// accepts k, with the file name as the row reads it, or nil; over reports
+// a name that no row accepts with more fields in its scan than a template
+// holds. Each row reads the name with the captures of its own folders,
+// which may be fewer than their scans hold.
 func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *directoryRow, leaf part, over bool) {
 	i := strings.LastIndexByte(k, '/') + 1
 	if !d.ready || k[:i] != d.prefix {
@@ -91,44 +98,29 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		d.route = routeShape(d.lastShape)
 		d.oneDigits = strings.Count(d.lastShape, oneDigitMark)
 	}
-	// A name with more captures than a rule holds matches no row of the
-	// scan; a row that reads it otherwise may still take it with fewer,
-	// as discovery did.
-	// A oneDigit capture, which a rule may spell, need take no place.
-	over = d.fields+len(leaf.values)-d.oneDigits > TemplateMaxFields
 	oneDigits := d.oneDigits > 0
-	base := k[i:]
-	// The id reading of the name, read once where a row asks for it.
-	var tokens part
-	read := false
+	base := segment{name: k[i:], scan: leaf}
 	for i := range d.rows {
 		r := &d.rows[i]
 		rule := models[r.index].row.Rule
 		if !r.ids && (!oneDigits || r.leafShape == d.route) {
-			if !over && rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
+			if rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
 				return r, leaf, false
 			}
 			continue
 		}
 		// A row learned in the id reading, or one that may spell a pinned
-		// oneDigit capture of the scan, takes the name projected on it
-		// (tokenReader.project), where the name has the row's literal ends.
-		if !strings.HasPrefix(base, r.prefix) || !strings.HasSuffix(base, r.suffix) {
+		// oneDigit capture of the scan, takes the name projected on it,
+		// where the name has the row's literal ends.
+		if !strings.HasPrefix(base.name, r.prefix) || !strings.HasSuffix(base.name, r.suffix) {
 			continue
 		}
-		t := leaf
-		if r.ids {
-			if !read {
-				tokens = d.reader.read(base, leaf, false)
-				read = true
-			}
-			t = tokens
-		}
-		if p, ok := d.reader.project(t, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
+		if p, ok := d.reader.fit(&base, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
 			return r, p, false
 		}
 	}
-	return nil, leaf, over
+	// A oneDigit capture, which a rule may spell, need take no place.
+	return nil, leaf, d.fields+len(leaf.values)-d.oneDigits > TemplateMaxFields
 }
 
 func (d *dirCache) record(k string, x Example, m Measure, models []*model, tallies []tally, reasons map[string]bool, routes func() *routeMeasures) bool {

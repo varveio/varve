@@ -10,16 +10,16 @@ import (
 	"unicode/utf8"
 )
 
-// A token is a run of letters and digits in a file name's stem, bounded by
-// any other character. The scanner reads numbers, dates, hex ids and codes
+// A token is a run of letters, marks and ASCII digits in a file name's
+// stem or a folder name, bounded by any other character. The scanner reads numbers, dates, hex ids and codes
 // inside tokens; what it leaves literal, or reads in pieces, can still be
 // one id that varies along a family of names: an id in an alphabet that is
 // not hexadecimal (9VXXA7HFT3RT5S69), a tile (01GDM), a short hex id (39f,
 // bef, 391). The id reading, kind 'k', reads each token whole as one
 // capture, so that such siblings share a shape. Discovery takes a family
 // in it only where the values are ids (idFamilies); a row learned in it
-// matches a name read the same way and projected on it (readTokens in
-// discovery, tokenReader.project in a count).
+// matches a name read the same way and projected on it, in discovery and
+// in a count alike (tokenReader.fit).
 const idKind = 'k'
 
 // tokenBytes appends to dst, for each byte of s, whether it is in a
@@ -358,20 +358,41 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 	return part{shape: shape, values: values}, true
 }
 
-// readTokens is the reading of a file name s, or with dir a folder name,
-// scanned as p, that a rule of shape asks for: the id reading projected
-// on it where the shape is one learned in that reading, the scan
-// projected on it where the scan has a oneDigit capture the rule may
-// spell, and p otherwise. A projection reports false where the name does
-// not fit the rule, and otherwise has the rule's route; p need not.
-func readTokens(r *tokenReader, s string, p part, shape string, dir bool) (part, bool) {
+// segment is a component of a key as rules read it: its text, its scan,
+// whether it is a folder name, and its id reading, read once, when the
+// first rule learned in that reading asks for it.
+type segment struct {
+	name    string
+	scan    part
+	dir     bool
+	reading part
+	read    bool
+}
+
+// fit is the reading of seg that a rule of shape asks for: the id reading
+// projected on it where the shape is one learned in that reading, the
+// scan projected on it where the scan has a oneDigit capture the rule may
+// spell, and the scan otherwise. A projection reports false where the
+// segment does not fit the rule, and otherwise has the rule's route; the
+// scan need not. Every reading of a segment against a rule, in discovery
+// and in a count, is made here. A projection holds the reader's buffers
+// until its next projection. A folder's id reading is kept for every rule
+// of its folder, so it owns its values; a file name's holds the reader's
+// buffers until it reads another name.
+func (r *tokenReader) fit(seg *segment, shape string) (part, bool) {
 	if hasIDCapture(shape) {
-		return r.project(r.read(s, p, dir), shape)
+		if !seg.read {
+			seg.reading, seg.read = r.read(seg.name, seg.scan, seg.dir), true
+			if seg.dir {
+				seg.reading.values = slices.Clone(seg.reading.values)
+			}
+		}
+		return r.project(seg.reading, shape)
 	}
-	if !hasOneDigit(p.shape) {
-		return p, true
+	if !hasOneDigit(seg.scan.shape) {
+		return seg.scan, true
 	}
-	return r.project(p, shape)
+	return r.project(seg.scan, shape)
 }
 
 // hasOneDigit reports whether a scan's shape holds a oneDigit capture, which a

@@ -478,11 +478,20 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 		return
 	}
 	var g tally
+	// The folders of the last name and their parts, which the next name
+	// mostly shares, as the names are in key order.
+	var folders []string
+	var folderParts []part
 	for _, c := range rows {
 		it := items[c.index]
 		raw := strings.Split(it.x.Key, "/")
 		ps := make([]part, len(raw))
+		last := len(raw) - 1
 		for i, s := range raw {
+			if i < last && i < len(folders) && folders[i] == s {
+				ps[i] = folderParts[i]
+				continue
+			}
 			r := rules[i]
 			switch {
 			case r.Width != 0:
@@ -490,24 +499,24 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 			case r.Category != "":
 				ps[i] = part{mark + "w", []string{s}}
 			default:
-				ps[i] = scanSegment(s, i+1 < len(raw))
-				switch {
-				case i+1 < len(raw) && hasIDCapture(r.Shape):
-					// A folder of a group of ids, which projects on its
-					// rule as a leaf does; its values outlive the
-					// reader's next reading.
-					p, _ := readTokens(reader, s, ps[i], r.Shape, true)
-					ps[i] = part{p.shape, slices.Clone(p.values)}
-				case shortHex(s) && !digits(s) && i+1 < len(raw):
-					ps[i] = part{shape: s}
-				case i+1 == len(raw):
-					// The leaf's rule is its key's, which discovery made
-					// of this scan, or of this name's id reading,
-					// spelling only values that every name of the key
-					// shares; so the name projects on it, and ok is
-					// always true.
-					ps[i], _ = readTokens(reader, s, ps[i], r.Shape, false)
+				seg := segment{name: s, scan: scanSegment(s, i < last), dir: i < last}
+				if i < last && shortHex(s) && !digits(s) {
+					seg.scan = part{shape: s}
 				}
+				// The rule is the one discovery made of this scan, or of
+				// this name's id reading, spelling only values that every
+				// name of its key shares; so the name fits it, and ok is
+				// always true.
+				p, _ := reader.fit(&seg, r.Shape)
+				if i < last {
+					// It outlives the reader's next projection.
+					p.values = slices.Clone(p.values)
+				}
+				ps[i] = p
+			}
+			if i < last {
+				folders = append(folders[:i], s)
+				folderParts = append(folderParts[:i], ps[i])
 			}
 		}
 		addM(&g.m, it.measure())
