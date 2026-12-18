@@ -199,7 +199,7 @@ func tailShape(inside, name string) (string, bool) {
 	var b strings.Builder
 	for {
 		c, rest, dir := strings.Cut(masked, "/")
-		b.WriteString(routeShape(literalOnes(scanSegment(c, dir))))
+		b.WriteString(routeShape(spellOneDigits(scanSegment(c, dir))))
 		if !dir {
 			return b.String(), true
 		}
@@ -208,9 +208,9 @@ func tailShape(inside, name string) (string, bool) {
 	}
 }
 
-// literalOnes is the shape of p with each oneDigit capture spelled as its
+// spellOneDigits is the shape of p with each oneDigit capture spelled as its
 // value: a relative path reads those numbers literally.
-func literalOnes(p part) string {
+func spellOneDigits(p part) string {
 	if !strings.Contains(p.shape, oneDigitMark) {
 		return p.shape
 	}

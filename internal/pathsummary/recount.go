@@ -93,7 +93,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	// as discovery did.
 	// A oneDigit capture, which a rule may spell, need take no place.
 	over = d.fields+len(leaf.values)-strings.Count(leaf.shape, oneDigitMark) > TemplateMaxFields
-	ones := hasOnes(leaf.shape)
+	oneDigits := hasOneDigit(leaf.shape)
 	base := k[i:]
 	// The id reading of the name, read once where a row asks for it.
 	var tokens part
@@ -101,7 +101,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	for i := range d.rows {
 		r := &d.rows[i]
 		rule := models[r.index].row.Rule
-		if !r.ids && (!ones || r.leafShape == d.route) {
+		if !r.ids && (!oneDigits || r.leafShape == d.route) {
 			if !over && rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
 				return r, leaf, false
 			}

@@ -329,15 +329,15 @@ func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
 	if hasIDCapture(shape) {
 		return r.project(r.read(s, p), shape)
 	}
-	if !hasOnes(p.shape) {
+	if !hasOneDigit(p.shape) {
 		return p, true
 	}
 	return r.project(p, shape)
 }
 
-// hasOnes reports whether a scan's shape holds a oneDigit capture, which a
+// hasOneDigit reports whether a scan's shape holds a oneDigit capture, which a
 // rule may spell (tokenReader.project).
-func hasOnes(shape string) bool {
+func hasOneDigit(shape string) bool {
 	return strings.Contains(shape, oneDigitMark)
 }
 

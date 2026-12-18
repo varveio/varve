@@ -155,7 +155,7 @@ func (c *componentShapes) shape(index, at int) (string, bool) {
 		parts := strings.Split(key, "/")
 		shapes = make([]string, len(parts))
 		for j, p := range parts {
-			shapes[j] = routeShape(literalOnes(scanSegment(p, j+1 < len(parts))))
+			shapes[j] = routeShape(spellOneDigits(scanSegment(p, j+1 < len(parts))))
 		}
 		c.shapes[index] = shapes
 	}
@@ -198,7 +198,7 @@ type siblings struct {
 	leaves           []leafEntry
 	wide, leafWide   map[place]bool
 	openEnum         map[position]bool
-	ones             *digitEvidence
+	oneDigits        *digitEvidence
 	mask             int
 	literal          map[string]int
 	counts, repeated map[string]int
@@ -252,7 +252,7 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 // siblings reads the names at set.
 func (w *sampleWalk) siblings(set []cursor) *siblings {
 	items, reasons := w.items, w.reasons
-	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, ones: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
+	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, oneDigits: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
 	var hexCount, letters [5]int
 	enums := map[position]siblingCodes{}
 	for _, c := range set {
@@ -269,9 +269,9 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 					// The ordinary numeric route already admits this position.
 					sb.leafWide[place{shape, i}] = true
 				case oneDigit:
-					sb.ones.see(position{shape, i, 'i'}, v)
+					sb.oneDigits.see(position{shape, i, 'i'}, v)
 				case 'i':
-					sb.ones.see(position{shape, i, 'i'}, v)
+					sb.oneDigits.see(position{shape, i, 'i'}, v)
 					// Only open a one-digit counter at the end of the basename.
 					if tail[at+2:] != suffix(s) {
 						break
@@ -305,12 +305,12 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 					sb.wide[place{shape, i}] = true
 					continue
 				}
-				sb.ones.see(position{shape, i, 'd'}, v)
+				sb.oneDigits.see(position{shape, i, 'd'}, v)
 				if tail == "" {
 					tail, formed = w.below.shape(c.index, next)
 				}
 				if formed {
-					sb.ones.seeForm(position{shape, i, 'd'}, v, tail)
+					sb.oneDigits.seeForm(position{shape, i, 'd'}, v, tail)
 				}
 			}
 		}
@@ -385,7 +385,7 @@ func (sb *siblings) dirKey(name string, fanout int) branchKey {
 	if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
 		p := scanSegment(name, true)
 		for i, v := range p.values {
-			if len(v) == 1 && digit(v[0]) && !sb.wide[place{key.rule.Shape, i}] && !sb.ones.varied(position{key.rule.Shape, i, 'd'}) {
+			if len(v) == 1 && digit(v[0]) && !sb.wide[place{key.rule.Shape, i}] && !sb.oneDigits.varied(position{key.rule.Shape, i, 'd'}) {
 				key.mask |= 1 << i
 				key.singles += v
 			}
@@ -411,7 +411,7 @@ func (sb *siblings) leafKey(l *leafEntry) {
 		shape.WriteString(tail[:at])
 		tail = tail[at+2:]
 		open := sb.openEnum[position{route, i, kind}]
-		pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !sb.leafWide[place{route, i}] && !sb.ones.varied(position{route, i, 'i'}))
+		pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'}))
 		if pin && kind == oneDigit {
 			shape.WriteString(v)
 			continue
