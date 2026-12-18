@@ -7,6 +7,7 @@ import { useOverflowsX } from "../lib/sticky";
 import type { RecordSearch } from "../navigation";
 import { Bar } from "../overview/charts";
 import { keyLeaf } from "./fields";
+import { GroupNotes } from "./groupNotes";
 import { additive, type Basis, COLUMN_VALUES_MAX, drilled, GROUP_COLUMNS, type GroupAnswer, type Grouping, measureLabel, measureText, measureTitle, measureValue, OTHER, otherText, storageMeasure, valueKey } from "./group";
 import type { PathGroupValue } from "./model";
 
@@ -74,7 +75,7 @@ function footnote(group: Grouping, { columns, rows }: GroupAnswer, shownColumns:
 /**
  * GroupTable is the list's paths grouped by one tag key's values, and with a second key split
  * across the columns: the All row first, a bar per row for the measure, the header ordering the
- * rows. A value, or a cell, opens the list of its paths.
+ * rows. A value, or a cell, opens the list of its paths. Notes under it say what its figures leave out.
  */
 export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
   /** The page's read of the table, which waits for what the page's filters wait for. */
@@ -161,6 +162,7 @@ export function GroupTable({ answer, basis, group, hrefFor, loading, search }: {
         </tbody>
       </table>
     </div>
-    <p className="group-note">{loading && storageMeasure(measure) ? "Counting the objects under these paths; the first count of a storage can take several seconds." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
+    <p className="group-note">{loading && storageMeasure(measure) ? "Adding up the figures of these paths from the record." : data ? footnote(group, data, columnValues.length, other) : ""}</p>
+    {!loading && data && <GroupNotes answer={data} group={group} />}
   </section>;
 }

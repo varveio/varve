@@ -99,21 +99,23 @@ storage reports its stored settings all the same, its
 since each read of it can bill the account that hosts it. A request
 that would read one answers `READ_ONLY`, with `reason`
 `remote_inventory` and the `storage_id` and `inventory_id` of the
-inventory: `listEntries`, `getUsage`, `getLayouts`, `queryPaths` or
-`queryPathsGet` with groups, and a read given a Bucket path without
-its final slash that the inventory would decide (*A Bucket path
-without its final slash* in spec/api/wire-rules.md), unless `exact`
-takes it as given. What the record holds of the inventory,
-`getStorage` and `getInventory` say.
+inventory: `listEntries`; `getUsage` where the figures an inventory
+count stored do not answer it; `getLayouts`; a query of paths (`queryPaths`, `queryPathsGet`) whose grouped figures
+read a Filesystem's inventory in use; and a read given a Bucket path
+without its final slash that the inventory would decide (*A Bucket
+path without its final slash* in spec/api/wire-rules.md), unless
+`exact` takes it as given. What the record holds of the inventory,
+`getStorage` and `getInventory` say, and what an inventory count
+stored of it answers as on any server.
 
 **What it bounds.** A `getUsage` deeper than 3, or of the
 `largest` view, which reads every folder under its path, and a
 `getRecord` status view with more than 16 `tag` conditions answer
 `INVALID_REQUEST` naming the parameter. It reads inventories for
 at most two requests at once: usage reports, layouts, entries,
-queries of paths with groups or a summary whose `group_figures` is
-not `record`, and the lookups that decide a Bucket path given without
-its final slash (`getPath`). Another such request waits
+the lookups that decide a Bucket path given without its final slash
+(`getPath`), and queries of paths whose grouped figures
+read a Filesystem's inventory in use. Another such request waits
 at most 15 seconds for its turn, among at most 16 that wait, and
 otherwise answers `UNAVAILABLE`. Once it has its turn, a request
 reads for at most 2 minutes, whatever its `max_duration_seconds`,
@@ -125,12 +127,13 @@ it is a success or a refusal that depends only on the request and
 the record (any 4xx but 408, 409, 429 and 499), and otherwise reads
 anew, once. One request reads at most about a million objects of a
 Bucket's inventory for layouts, and entries in name order read their
-page. A level sorted otherwise reads at most 5,000,000 rows under its
-path, not the 100,000,000 of a server that is not read-only, and is
-refused where it would read more, counted before it reads; one whose
-rows the inventory's key index does not place has its entries counted
-alone. A usage report holds the figures of at most 40,000 folders at
-once, not 300,000 (`getUsage`, *How much a read holds*), and a level sorted
+page. A level sorted otherwise and a usage report the stored figures
+cannot answer read at most 5,000,000 rows under their path, not the
+100,000,000 of a server that is not read-only, and are refused where
+they would read more, counted before they read; one whose count
+neither the record nor the inventory's key index gives is read whole.
+A usage report holds the figures of at most 40,000 folders at once,
+not 300,000 (`getUsage`, *Stored figures*), and a level sorted
 otherwise, each of whose entries is held and sized as such a folder
 is, has at most 40,000 entries, not 1,000,000 (`listEntries`). An answer its client has not
 taken is given up 5 minutes after the request was read by

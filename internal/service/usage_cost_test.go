@@ -121,6 +121,7 @@ func TestUsageAndGroupStorageCost(t *testing.T) {
 				t.Fatalf("register %s: %v %v", name, got, err)
 			}
 		}
+		countPricedFigures(t, client, "priced")
 		query := func() apiv1.PathGroup {
 			t.Helper()
 			got, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{
@@ -138,33 +139,6 @@ func TestUsageAndGroupStorageCost(t *testing.T) {
 		}
 		mixed := query().Values[0]
 		assertInventoryCost(t, mixed.EstimatedStorageCost, "1196.230000", 52010*gib, 1, 9)
-
-		got, err := client.GetStorageWithResponse(ctx, "work")
-		if err != nil || got.JSON200 == nil {
-			t.Fatalf("work storage: %v %v", got, err)
-		}
-		id, err := extid.Parse(got.JSON200.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		seedGroupInventory(t, record.backend, extid.StorageID{ID: id}, localDatasetAt(t, localNamesFixture, record.work))
-		// a.txt was measured after that listing ended, so the listing's
-		// figure would not be added for it (PathGroup); registered again
-		// with no measurement of its own, it adds the listing's.
-		force := true
-		if got, err := client.UnregisterPathWithResponse(ctx, "work", &apiv1.UnregisterPathParams{Path: "a.txt", Force: &force}); err != nil || got.StatusCode() != 200 {
-			t.Fatalf("unregister a.txt: %v %v", got, err)
-		}
-		request := apiv1.CreatePathRequest{Path: "a.txt", Tags: wire.Of(map[string]*string{"owner": new("dana")}), Refresh: new(false)}
-		if got, err := client.RegisterPathWithResponse(ctx, "work", request); err != nil || got.StatusCode() != 201 {
-			t.Fatalf("register a.txt: %v %v", got, err)
-		}
-		mixed = query().Values[0]
-		cost := mixed.EstimatedStorageCost
-		if mixed.SizeBytes == nil || mixed.UnsizedFiles != 1 || mixed.FileCount == nil || *mixed.FileCount != 3 || cost == nil || cost.UnpricedObjects != 1 ||
-			cost.UnpricedBytes != nil || cost.MonthlyUsd == nil || *cost.MonthlyUsd != "1196.230000" {
-			t.Fatalf("mixed group with an unknown length: %+v, cost %+v", mixed, cost)
-		}
 	})
 }
 
@@ -214,6 +188,7 @@ func TestCostAtAnS3CompatibleEndpointIsAssumed(t *testing.T) {
 	if err != nil || registered.StatusCode() != 201 {
 		t.Fatalf("register: %v %v", registered, err)
 	}
+	countPricedFigures(t, client, "compatible")
 	grouped, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{
 		Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"}),
 		Filter: &apiv1.PathFilter{Query: new("owner:kai")},
@@ -252,6 +227,7 @@ func TestGroupCostCountsObjectsAtMinimum(t *testing.T) {
 			t.Fatalf("register %s: %v %v", path, got, err)
 		}
 	}
+	countPricedFigures(t, client, "priced")
 
 	grouped, err := client.QueryPathsWithResponse(ctx, apiv1.PathQuery{
 		Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}), GroupBy: new([]string{"owner"}),
@@ -295,6 +271,16 @@ func assertInventoryCost(t *testing.T, cost *apiv1.EstimatedStorageCost, amount 
 	}
 }
 
+// countPricedFigures counts the stored figures of the Bucket slug, as an
+// inventory count does after paths were registered.
+func countPricedFigures(t *testing.T, client *apiv1.ClientWithResponses, slug string) {
+	t.Helper()
+	got, err := client.BuildFiguresWithResponse(t.Context(), slug)
+	if err != nil || got.JSON200 == nil {
+		t.Fatalf("inventory count: %v %v", got, err)
+	}
+}
+
 type pricedUsageObject struct {
 	key   string
 	size  int64
@@ -309,7 +295,8 @@ func pricedUsageClient(t *testing.T, record *listerRecord, objects []pricedUsage
 }
 
 // pricedBucketClient adds the S3 Bucket that request, a body of
-// addStorage, describes, with an inventory in use that lists objects.
+// addStorage, describes, with an inventory in use that lists objects, and
+// counts its stored figures.
 func pricedBucketClient(t *testing.T, record *listerRecord, request string, objects []pricedUsageObject) *apiv1.ClientWithResponses {
 	t.Helper()
 	ctx := t.Context()
@@ -358,6 +345,9 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	handle.InventoryID = &inventory
 	handle.AttachedAt = now
 	if _, err := store.AttachInventoryHandle(ctx, bucket, handle, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := record.backend.Service.BuildFigures(ctx, bucket); err != nil {
 		t.Fatal(err)
 	}
 	client, err := apiclient.Local(NewAPIHandler(record.backend))

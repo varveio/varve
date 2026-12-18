@@ -141,3 +141,101 @@ func (split *classSplit) grow(length int) {
 		*split = append(*split, make(classSplit, length-len(*split))...)
 	}
 }
+
+// childClasses is one child folder's objects by storage class, sparse: an
+// entry for each class it holds, in the order met, each about 48 bytes,
+// where a classSplit holds one for every class its lane numbered below
+// the highest it holds. A builder keeps one for every child folder it
+// names, so its memory follows the classes each folder holds rather than
+// those of the whole listing.
+type childClasses []childClass
+
+// childClass is one class's entry of a childClasses: the lane's index of
+// the class and its objects, as a classMeasure without a Filesystem's
+// space on disk.
+type childClass struct {
+	index     int
+	objects   int64
+	bytes     int64
+	unsized   int64
+	billable  int64
+	atMinimum int64
+}
+
+// at returns the entry of the class at index, added when absent.
+func (classes *childClasses) at(index int) *childClass {
+	for i := range *classes {
+		if (*classes)[i].index == index {
+			return &(*classes)[i]
+		}
+	}
+	*classes = append(*classes, childClass{index: index})
+	return &(*classes)[len(*classes)-1]
+}
+
+func (classes *childClasses) add(class classSlot, size int64) {
+	entry := classes.at(class.index)
+	entry.objects++
+	if size == unknownLength {
+		entry.unsized++
+		return
+	}
+	entry.bytes += size
+	if size < class.minimum {
+		entry.billable += class.minimum
+		entry.atMinimum++
+		return
+	}
+	entry.billable += size
+}
+
+// merge adds other, whose indexes remap maps onto these (nil for the same
+// indexes).
+func (classes *childClasses) merge(other childClasses, remap []int) {
+	for _, from := range other {
+		index := from.index
+		if remap != nil {
+			index = remap[index]
+		}
+		entry := classes.at(index)
+		entry.objects += from.objects
+		entry.bytes += from.bytes
+		entry.unsized += from.unsized
+		entry.billable += from.billable
+		entry.atMinimum += from.atMinimum
+	}
+}
+
+// split is classes as a classSplit of the same indexes.
+func (classes childClasses) split() classSplit {
+	var split classSplit
+	split.addChild(classes)
+	return split
+}
+
+// sparse is split as a childClasses of the same indexes.
+func (split classSplit) sparse() childClasses {
+	var classes childClasses
+	for index, measure := range split {
+		if measure.Objects == 0 {
+			continue
+		}
+		classes = append(classes, childClass{
+			index: index, objects: measure.Objects, bytes: measure.Bytes, unsized: measure.Unsized,
+			billable: measure.billable, atMinimum: measure.atMinimum,
+		})
+	}
+	return classes
+}
+
+// addChild adds a child's classes, of the same indexes.
+func (split *classSplit) addChild(classes childClasses) {
+	for _, from := range classes {
+		split.grow(from.index + 1)
+		(*split)[from.index].merge(classMeasure{
+			Measure:   Measure{Objects: from.objects, Bytes: from.bytes, Unsized: from.unsized},
+			billable:  from.billable,
+			atMinimum: from.atMinimum,
+		})
+	}
+}

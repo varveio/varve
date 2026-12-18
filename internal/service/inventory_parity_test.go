@@ -145,7 +145,7 @@ func TestInventoryStoredBytesMeasuresNamedPart(t *testing.T) {
 	item := record.completedInventory(t)
 	id := item["id"].(string)
 	want := inventoryManifestBytes(t, item)
-	part := groupedPart(t, item["location"].(string))
+	part := listingPart(t, item["location"].(string))
 
 	file, err := os.OpenFile(part, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
@@ -172,7 +172,7 @@ func TestInventoryStoredBytesRefusesLinkedPart(t *testing.T) {
 	record := newListerRecord(t)
 	item := record.completedInventory(t)
 	inventoryManifestBytes(t, item)
-	part := groupedPart(t, item["location"].(string))
+	part := listingPart(t, item["location"].(string))
 	parked := filepath.Join(t.TempDir(), filepath.Base(part))
 	if err := os.Rename(part, parked); err != nil {
 		t.Fatal(err)
@@ -300,4 +300,19 @@ func importInventoryBody(t *testing.T, location string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// listingPart is the path of the one part of the listing at location.
+func listingPart(t *testing.T, location string) string {
+	t.Helper()
+	opened, err := openDataset(t.Context(), location, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	parts := opened.dataset.Metadata().Manifest.Parts
+	if len(parts) != 1 {
+		t.Fatalf("listing has %d parts, want one", len(parts))
+	}
+	return filepath.Join(location, parts[0].File.Path)
 }

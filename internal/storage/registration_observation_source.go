@@ -26,16 +26,27 @@ type RegistrationRead struct {
 	Live, Replace, Anonymous bool
 }
 
-// ObserveFirst takes and publishes the first observation of a registration.
+// ErrLeftUnmeasured says that ObserveRegistration read nothing for a new
+// path of a Bucket the record counts more than ScanFileLimit files under:
+// the next inventory count measures it.
+var ErrLeftUnmeasured = errors.New("storage: the path holds more files than a registration reads; an inventory count measures it")
+
+// ObserveFirst takes and publishes the first observation of a registration,
+// none for a path left unmeasured (ErrLeftUnmeasured).
 func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, live bool) (*ObservationRecord, error) {
-	return service.ObserveRegistration(ctx, id, path, registeredAt, RegistrationRead{Live: live})
+	record, err := service.ObserveRegistration(ctx, id, path, registeredAt, RegistrationRead{Live: live})
+	if errors.Is(err, ErrLeftUnmeasured) {
+		return nil, nil
+	}
+	return record, err
 }
 
 // ObserveRegistration reads one registered path from the inventory in use,
 // falling back to a bounded live read when live is allowed. It publishes only
 // to the same registration at the claimed refresh generation. With replace,
 // it can overwrite an existing observation. It retries source selection if
-// the attached inventory changes, and returns nil if nothing is published.
+// the attached inventory changes, and returns nil if nothing is published:
+// with ErrLeftUnmeasured where a new path holds more files than it reads.
 func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, options RegistrationRead) (*ObservationRecord, error) {
 	if err := validatePath(id, path); err != nil {
 		return nil, err
@@ -63,6 +74,9 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 		record, found, err := reader.read(ctx, claim, replace)
 		if errors.Is(err, ErrInventoryHandleChanged) {
 			continue
+		}
+		if reader.unmeasured && err == nil && !found {
+			return nil, ErrLeftUnmeasured
 		}
 		if errors.Is(err, ErrAlreadyObserved) {
 			return nil, nil
@@ -94,6 +108,11 @@ type firstReader struct {
 	live      bool
 	anonymous bool
 	deadline  time.Time
+
+	// unmeasured is set for a path of a Bucket that the record counts
+	// more than ScanFileLimit files under: no read measures it, and the
+	// next inventory count does.
+	unmeasured bool
 }
 
 // read is the path's first observation from the inventory in use, else,
@@ -102,8 +121,8 @@ type firstReader struct {
 // the claim is taken again: ErrInventoryHandleChanged reports that the
 // inventory attached is no longer the one claim found.
 func (reader *firstReader) read(ctx context.Context, claim FirstObservationClaim, replace bool) (ObservationRecord, bool, error) {
-	record, found, err := reader.fromInventory(ctx, claim)
-	if err != nil || found {
+	record, found, err := reader.fromInventory(ctx, claim, replace)
+	if err != nil || found || reader.unmeasured {
 		return record, found, err
 	}
 	if err := reader.recheck(ctx, claim, replace); err != nil {
@@ -140,8 +159,10 @@ func (reader *firstReader) recheck(ctx context.Context, claim FirstObservationCl
 // be the one claim found attached. An inventory whose listing cannot be
 // opened, or that has nothing at the path, gives nothing; so does a
 // listing attached with no inventory in use, since an observation from an
-// inventory always names it.
-func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObservationClaim) (ObservationRecord, bool, error) {
+// inventory always names it. A new path over the scan limit is left
+// unmeasured (overScanLimit); with replace, the read a request asked for
+// by name for a path registered already, it is read whatever its count.
+func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObservationClaim, replace bool) (ObservationRecord, bool, error) {
 	if !claim.Attached {
 		return ObservationRecord{}, false, nil
 	}
@@ -159,6 +180,11 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 	if err := CheckInventoryScope(reader.id, *inUse.Handle, reader.path); err != nil {
 		return ObservationRecord{}, false, nil
 	}
+	if !replace {
+		if reader.unmeasured, err = reader.service.overScanLimit(ctx, reader.id, *inUse.Handle, reader.path); reader.unmeasured || err != nil {
+			return ObservationRecord{}, false, err
+		}
+	}
 
 	read, err := reader.service.readInventory(ctx, reader.id, reader.path, inUse, *inUse.Handle, readAlone)
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -173,6 +199,26 @@ func (reader *firstReader) fromInventory(ctx context.Context, claim FirstObserva
 		return ObservationRecord{}, false, nil
 	}
 	return read.stamped(record), true, nil
+}
+
+// overScanLimit reports whether the record counts more than ScanFileLimit
+// files at or under path of a Bucket, from the stored figures of the path
+// or of the registered path above it (StoredFigures.files), while handle,
+// the listing in use, is of the whole Bucket: an inventory count, which
+// measures such a path, counts only that listing. A Filesystem's path, one
+// under a listing of one prefix, and one of a Bucket the record has no
+// count for, whatever the inventory's own count of files, are not over it.
+func (service *Refresher) overScanLimit(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (bool, error) {
+	reader, ok := service.repository.(StoredFiguresReader)
+	if id.Type != extid.Bucket || handle.ScopePrefix != "" || !ok {
+		return false, nil
+	}
+	figures, err := reader.StoredFigures(ctx, id, path, false)
+	if err != nil || len(figures.Profiles) == 0 {
+		return false, err
+	}
+	files, _ := figures.files(id, path)
+	return files != nil && *files > ScanFileLimit, nil
 }
 
 // sameHandle reports whether two handles name one listing of one

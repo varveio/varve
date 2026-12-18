@@ -102,6 +102,8 @@ func deleteInventoryFolder(ctx context.Context, queries *sqlcgen.Queries, holder
 		return nil
 	}
 
-	_, err = queries.DeleteRegisteredPath(ctx, sqlcgen.DeleteRegisteredPathParams{StoragePk: holderPK, Path: folder})
-	return classify(err)
+	if _, err := queries.DeleteRegisteredPath(ctx, sqlcgen.DeleteRegisteredPathParams{StoragePk: holderPK, Path: folder}); err != nil {
+		return classify(err)
+	}
+	return clearNearestOwnFigures(ctx, queries, holderPK, folder)
 }

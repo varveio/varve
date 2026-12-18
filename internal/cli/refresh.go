@@ -317,6 +317,7 @@ func (s *session) waitRefreshedRoot(ctx context.Context, writer io.Writer, at re
 	if putInUse(ended) {
 		root := at.at("")
 		_, err := fmt.Fprintln(writer, "Refreshed "+printable(root))
+		s.noteFiguresToCount(ended, label)
 		return err
 	}
 

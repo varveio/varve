@@ -173,6 +173,8 @@ PathQueryResultByTag:
             cost_unknown_count: 1
             last_modified_at: '2026-11-24T22:15:03.000000000Z'
             unobserved_count: 0
+            uncounted_count: 0
+            counted_above_count: 0
             truncated_count: 0
             oldest_observed_at: '2026-11-25T16:48:41.192735911Z'
             newest_observed_at: '2026-11-25T16:48:41.192735911Z'
@@ -189,6 +191,8 @@ PathQueryResultByTag:
             cost_unknown_count: 1
             last_modified_at: '2026-11-20T09:12:44.000000000Z'
             unobserved_count: 0
+            uncounted_count: 0
+            counted_above_count: 0
             truncated_count: 0
             oldest_observed_at: '2026-11-25T16:48:43.007311250Z'
             newest_observed_at: '2026-11-25T16:48:43.007311250Z'
@@ -211,6 +215,8 @@ PathQueryResultByTag:
             cost_unknown_count: 0
             last_modified_at: '2026-10-02T11:00:00.000000000Z'
             unobserved_count: 0
+            uncounted_count: 0
+            counted_above_count: 0
             truncated_count: 0
             oldest_observed_at: '2026-11-24T03:10:00.000000000Z'
             newest_observed_at: '2026-11-24T03:10:00.000000000Z'

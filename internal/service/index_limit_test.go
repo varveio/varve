@@ -4,7 +4,6 @@
 package service
 
 import (
-	"fmt"
 	"net/http"
 	"testing"
 )
@@ -48,9 +47,9 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 
 // TestReadsInUseMeetTheIndexLimit reads an inventory in use, kept in an
 // object store, whose key indexes need more than a read keeps: reopened
-// through its pins, it reads no part until a grouped query or the file
-// patterns of the Bucket scan it, and each is refused with the reason
-// index_limit.
+// through its pins, it reads no part until the file patterns of the
+// Bucket scan it, which are refused with the reason index_limit. A grouped
+// query of a Bucket reads its stored figures, and no listing.
 func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	serveSwathFixture(t, gcsListing(t))
 	record := newWiredRecord(t)
@@ -73,9 +72,6 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	fresh := wiredRecord{handler: NewAPIHandler(backend), backend: backend, home: record.home}
 
 	for name, call := range map[string]func() (int, map[string]any){
-		"grouped query": func() (int, map[string]any) {
-			return fresh.call(t, http.MethodPost, "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"filter":{"storage_ids":[%q]}}`, bucket))
-		},
 		"file patterns": func() (int, map[string]any) {
 			return fresh.call(t, http.MethodGet, "/api/v1/storage/fixture-gcs/layouts?path=", "")
 		},

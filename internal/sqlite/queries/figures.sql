@@ -1,0 +1,266 @@
+-- name: GetFiguresStamp :one
+-- What stored figures of a storage are counted for and checked against:
+-- its registration generation, its inventory in use with that inventory's
+-- current manifest on its row and on its handle, and the manifest and
+-- generation its figures were counted for.
+SELECT
+  s.registration_generation,
+  s.inventory_id,
+  i.manifest_sha256 AS inventory_manifest_sha256,
+  i.coverage,
+  i.scope_prefix,
+  i.object_count,
+  h.manifest_sha256 AS handle_manifest_sha256,
+  h.figures_manifest_sha256,
+  h.figures_registration_generation
+FROM storage_resources AS s
+LEFT JOIN inventories AS i
+  ON i.storage_pk = s.storage_pk
+  AND i.id = s.inventory_id
+LEFT JOIN inventory_handles AS h
+  ON h.storage_pk = s.storage_pk
+WHERE s.storage_pk = sqlc.arg(storage_pk);
+
+-- name: ClearStorageOwnFigures :exec
+UPDATE paths
+SET
+  own_file_count = NULL,
+  own_size_bytes = NULL,
+  own_unsized_files = NULL,
+  own_last_modified_at = NULL,
+  own_newest_files = NULL,
+  own_coverage = NULL
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND own_coverage IS NOT NULL;
+
+-- name: DeleteStorageOwnClasses :exec
+DELETE FROM path_own_classes
+WHERE storage_pk = sqlc.arg(storage_pk);
+
+-- name: DeleteStorageProfiles :exec
+DELETE FROM path_profiles
+WHERE storage_pk = sqlc.arg(storage_pk);
+
+-- name: ClearHandleFigures :exec
+UPDATE inventory_handles
+SET
+  figures_manifest_sha256 = NULL,
+  figures_registration_generation = NULL
+WHERE storage_pk = sqlc.arg(storage_pk);
+
+-- name: GetNearestBucketPath :one
+-- The longest of paths that is registered in a Bucket. A Filesystem stores
+-- no own figures.
+SELECT nearest.path
+FROM paths AS nearest
+JOIN storage_resources AS s
+  ON s.storage_pk = nearest.storage_pk
+WHERE nearest.storage_pk = sqlc.arg(storage_pk)
+  AND s.resource_kind = 'bucket'
+  AND nearest.path IN (sqlc.slice(paths))
+ORDER BY length(nearest.path) DESC
+LIMIT 1;
+
+-- name: ClearPathOwnFigures :exec
+UPDATE paths
+SET
+  own_file_count = NULL,
+  own_size_bytes = NULL,
+  own_unsized_files = NULL,
+  own_last_modified_at = NULL,
+  own_newest_files = NULL,
+  own_coverage = NULL
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: DeletePathOwnClasses :exec
+DELETE FROM path_own_classes
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: ClearOwnFiguresAround :exec
+-- The own figures of every registered path at, under or above
+-- replaced_path, by a Bucket's rule: only a Bucket has stored figures
+-- (PublishFigures), so this and the two statements below leave a
+-- Filesystem's paths as they are.
+UPDATE paths
+SET
+  own_file_count = NULL,
+  own_size_bytes = NULL,
+  own_unsized_files = NULL,
+  own_last_modified_at = NULL,
+  own_newest_files = NULL,
+  own_coverage = NULL
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND own_coverage IS NOT NULL
+  AND (
+    path = sqlc.arg(replaced_path)
+    OR path = ''
+    OR sqlc.arg(replaced_path) = ''
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
+  );
+
+-- name: DeleteOwnClassesAround :exec
+DELETE FROM path_own_classes
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND (
+    path = sqlc.arg(replaced_path)
+    OR path = ''
+    OR sqlc.arg(replaced_path) = ''
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
+  );
+
+-- name: DeleteProfilesAround :exec
+DELETE FROM path_profiles
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND (
+    path = sqlc.arg(replaced_path)
+    OR path = ''
+    OR sqlc.arg(replaced_path) = ''
+    OR substr(sqlc.arg(replaced_path), -1) = '/'
+      AND substr(path, 1, length(sqlc.arg(replaced_path))) = sqlc.arg(replaced_path)
+    OR substr(path, -1) = '/'
+      AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
+  );
+
+-- name: CarryProfilesToVersion :exec
+-- The profiles of the inventory at expected_manifest_sha256 that a new
+-- version left, which hold none of the keys it replaced, now name it.
+UPDATE path_profiles
+SET
+  manifest_sha256 = sqlc.arg(manifest_sha256)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND inventory_id = sqlc.arg(inventory_id)
+  AND manifest_sha256 = sqlc.arg(expected_manifest_sha256);
+
+-- name: SetPathOwnFigures :execrows
+UPDATE paths
+SET
+  own_file_count = sqlc.arg(own_file_count),
+  own_size_bytes = sqlc.arg(own_size_bytes),
+  own_unsized_files = sqlc.arg(own_unsized_files),
+  own_last_modified_at = sqlc.narg(own_last_modified_at),
+  own_newest_files = sqlc.arg(own_newest_files),
+  own_coverage = sqlc.arg(own_coverage)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: InsertPathOwnClass :exec
+INSERT INTO path_own_classes (
+  storage_pk,
+  path,
+  storage_class,
+  object_count,
+  size_bytes,
+  unsized_objects,
+  billable_bytes,
+  objects_at_minimum,
+  minimum_bytes
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?
+);
+
+-- name: InsertPathProfile :exec
+INSERT INTO path_profiles (
+  storage_pk,
+  path,
+  inventory_id,
+  manifest_sha256,
+  profile_version,
+  producer,
+  profile
+) VALUES (
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?
+);
+
+-- name: SetHandleFigures :execrows
+UPDATE inventory_handles
+SET
+  figures_manifest_sha256 = sqlc.arg(figures_manifest_sha256),
+  figures_registration_generation = sqlc.arg(figures_registration_generation)
+WHERE storage_pk = sqlc.arg(storage_pk);
+
+-- name: FillInventoryTotals :exec
+-- The totals of an inventory that has no sum of lengths, from a count of
+-- every object of its listing at the manifest it holds: an import that
+-- counted the objects without summing them, or counted neither. A count
+-- of objects it holds already is kept where it is another.
+UPDATE inventories
+SET
+  object_count = sqlc.arg(object_count),
+  total_bytes = sqlc.arg(total_bytes),
+  unsized_files = sqlc.arg(unsized_files)
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND id = sqlc.arg(id)
+  AND manifest_sha256 = sqlc.arg(manifest_sha256)
+  AND (
+    object_count IS NULL
+    OR object_count = sqlc.arg(object_count)
+  )
+  AND total_bytes IS NULL;
+
+-- name: ListPathProfilesAt :many
+-- The profiles of paths counted from an inventory at a manifest.
+SELECT
+  path,
+  profile_version,
+  producer,
+  profile
+FROM path_profiles
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND inventory_id = sqlc.arg(inventory_id)
+  AND manifest_sha256 = sqlc.arg(manifest_sha256)
+  AND path IN (sqlc.slice(paths));
+
+-- name: ListOwnFiguresUnder :many
+-- The own figures of every registered path from lower_path up to before
+-- upper_path, null where none are stored.
+SELECT
+  path,
+  own_file_count,
+  own_size_bytes,
+  own_unsized_files,
+  own_last_modified_at,
+  own_newest_files,
+  own_coverage
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);
+
+-- name: ListOwnClassesUnder :many
+-- The class rows of every registered path from lower_path up to before
+-- upper_path.
+SELECT
+  path,
+  storage_class,
+  object_count,
+  size_bytes,
+  unsized_objects,
+  billable_bytes,
+  objects_at_minimum,
+  minimum_bytes
+FROM path_own_classes
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);

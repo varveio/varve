@@ -29,11 +29,13 @@ import (
 // what to do, each step in a process of its own:
 //
 //	build:N/D:HOME  a record in HOME of a Bucket of N folders of one
-//	                object under many/, and D under deep/ of one
+//	                object under many/, 1,000 under counted/,
+//	                registered and counted, and D under deep/ of one
 //	                folder each, 2D folders two levels down
 //	read:SHAPE:HOME one read of that record by a read-only server, of
-//	                SHAPE: all (every child of many/), deep (every
-//	                child of deep/), depth2 (deep/ two levels down) or
+//	                SHAPE: all (every child of many/, read), deep (every
+//	                child of deep/, read), stored (the 256 largest of
+//	                counted/), depth2 (deep/ two levels down, read) or
 //	                sort (a level of many/ by size, the entries
 //	                ls --sort size asks for)
 //
@@ -71,6 +73,9 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 	for folder := range folders {
 		store.put(fmt.Sprintf("many/f%07d/x.dat", folder), size(folder), "STANDARD")
 	}
+	for folder := range 1000 {
+		store.put(fmt.Sprintf("counted/f%07d/x.dat", folder), size(folder), "STANDARD")
+	}
 	for folder := range deeper {
 		store.put(fmt.Sprintf("deep/f%07d/g/x.dat", folder), size(folder), "STANDARD")
 	}
@@ -82,6 +87,7 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 	if status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
+	record.register(t, "counted/")
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/inventories", "{}")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
@@ -89,6 +95,7 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 	for id := at(answer, "inventory.id").(string); ; time.Sleep(time.Second) {
 		switch status := record.lister.inventory(t, id)["status"]; status {
 		case "completed":
+			record.count(t)
 			return
 		case "failed", "interrupted", "canceled":
 			t.Fatalf("listing %s", status)
@@ -100,6 +107,7 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 func readManyFolders(t *testing.T, home, shape string) {
 	targets := map[string]string{
 		"all":    "/api/v1/storage/lake/usage?path=many/&depth=1",
+		"stored": "/api/v1/storage/lake/usage?path=counted/&depth=1",
 		"depth2": "/api/v1/storage/lake/usage?path=deep/&depth=2",
 		"deep":   "/api/v1/storage/lake/usage?path=deep/&depth=1",
 		"sort":   "/api/v1/storage/lake/entries?path=many/&sort=size&limit=1000",

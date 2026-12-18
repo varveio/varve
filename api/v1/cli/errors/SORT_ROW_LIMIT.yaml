@@ -2,3 +2,4 @@
     sentence: 'Say that TARGET has too many entries to sort by anything but name, or holds too many objects to size them for a sort. [Rules](spec/cli/commands/ls.md#sort-a-large-bucket-level).'
     steps:
       - '`to list it by name: varve ls TARGET`, TARGET as it was typed'
+      - 'For `objects` with `--sort` `size`, `file_size` or `files`: `to see its folders in that order: varve du --sort FIELD TARGET` where `getUsage` answers it, or `to count its stored figures: varve inventory count STORAGE` where its stored figures are not counted and the server writes'

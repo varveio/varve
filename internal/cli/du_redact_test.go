@@ -52,7 +52,7 @@ func TestDuViewSlashlessPrefixChildren(t *testing.T) {
 	runOn.Registered = true
 	below := largestItem(at.path+"/", apiv1.EntryKindPrefix, 1024, 1, 1, "", 0)
 	usage := apiv1.PathUsage{Path: at.path, Coverage: apiv1.CoverageFull, Largest: &[]apiv1.UsageLargestEntry{total, runOn, below}}
-	if err := s.writeDu(time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
+	if err := s.writeDu(t.Context(), time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,7 +109,7 @@ func TestDuFilesystemFigures(t *testing.T) {
 					a.screen.width, a.screen.height, a.screen.outTerminal = 100, 40, true
 				}
 				s := &session{app: a, command: command}
-				if err := s.writeDu(a.now(), at, usage, false, nil, func() error { return nil }); err != nil {
+				if err := s.writeDu(t.Context(), a.now(), at, usage, false, nil, func() error { return nil }); err != nil {
 					t.Fatal(err)
 				}
 
@@ -168,7 +168,7 @@ func TestDuNotesFolderMarkers(t *testing.T) {
 			if tc.largest {
 				usage.Largest = &[]apiv1.UsageLargestEntry{total, part}
 			}
-			if err := s.writeDu(time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
+			if err := s.writeDu(t.Context(), time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 

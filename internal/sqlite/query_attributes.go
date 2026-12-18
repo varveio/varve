@@ -56,8 +56,9 @@ func countAttributeKeys(ctx context.Context, tx *sql.Tx, matched []pathPair, res
 	return nil
 }
 
-// groupMatches is the group members that match the whole query: those no
-// GroupOnly entry keeps to one group alone.
+// groupMatches is the group members that match the whole query and that
+// the list shows: those no GroupOnly entry keeps to one group alone, and
+// not left out of the list (GroupMember.Unlisted).
 func groupMatches(resources []selectedStorage, result storage.PathQueryResult) []pathPair {
 	storagePKs := make(map[extid.StorageID]int64, len(resources))
 	for _, resource := range resources {
@@ -65,7 +66,7 @@ func groupMatches(resources []selectedStorage, result storage.PathQueryResult) [
 	}
 	matched := make([]pathPair, 0, len(result.GroupMembers)-len(result.GroupOnly))
 	for index, member := range result.GroupMembers {
-		if _, only := result.GroupOnly[index]; !only {
+		if _, only := result.GroupOnly[index]; !only && !member.Unlisted {
 			matched = append(matched, pathPair{StoragePK: storagePKs[member.StorageID], Path: member.Path})
 		}
 	}

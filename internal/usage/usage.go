@@ -774,6 +774,7 @@ func BucketDirect(direct Measure, children []Folder) Measure {
 		if folder.SoleObject() {
 			direct.Objects += folder.Objects
 			direct.Bytes += folder.Bytes
+			direct.Unsized += folder.Unsized
 		}
 	}
 	return direct
@@ -904,6 +905,11 @@ type Result struct {
 	Total         Measure
 	Direct        Measure
 	DirectClasses []ClassGroup
+
+	// Undivided says the figures are of the whole scope alone, from those
+	// of a child folder in the profile above it (FromStoredChild): Direct
+	// and Children are empty, as they are not known.
+	Undivided bool
 
 	// ScopedMarkers and TotalMarkers count the folder markers
 	// (FolderMarker) among the objects of Scoped and of Total.

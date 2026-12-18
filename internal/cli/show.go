@@ -60,7 +60,7 @@ func (a *app) newShow() *cobra.Command {
 				return s.writePathTSV(ctx, command.OutOrStdout(), response.JSON200)
 			}
 
-			cost := s.readPathCost(ctx, at, response.JSON200.Observation)
+			cost := s.readPathCost(ctx, at, *response.JSON200)
 			return s.writePath(command.OutOrStdout(), at, *response.JSON200, cost)
 		})
 	}
@@ -169,9 +169,8 @@ func (s *session) pathFields(at resolved, path apiv1.Path, cost string) []field 
 	return lines
 }
 
-// readPathCost is show's Cost line for the path at, whose stored
-// observation is observation.
-func (s *session) readPathCost(ctx context.Context, at resolved, observation *apiv1.Observation) pathCost {
+// readPathCost is show's Cost line for the registered path at, path.
+func (s *session) readPathCost(ctx context.Context, at resolved, path apiv1.Path) pathCost {
 	if at.storage.Kind != apiv1.StorageKindBucket || at.storage.InventoryID == nil {
 		return pathCost{}
 	}
@@ -187,14 +186,30 @@ func (s *session) readPathCost(ctx context.Context, at resolved, observation *ap
 		// cover the path, so it has no cost for it.
 		return pathCost{}
 	}
+	if limit, notSized := usageLimit(err, "not_registered"); notSized {
+		return pathCost{line: "not known: not sized, it holds more than " + FormatCount(limit) + " objects"}
+	}
+	if _, limited := usageLimit(err, "figures_not_counted"); limited {
+		// The path holds more than a read counts one by one, and its
+		// stored figures are not counted (getUsage, *Stored figures*).
+		line := "not known: its stored figures are not counted for the inventory in use and the paths registered now"
+		if !s.serverReadOnly(ctx) {
+			count := commandLine(programName+" inventory count", at.label())
+			line += "; run " + s.app.connected(s.command, []step{{text: count}})[0].text
+		}
+		return pathCost{line: line}
+	}
 	if err != nil {
 		s.app.warn(s.command, "the cost of "+printableTarget(at.address())+" could not be read: "+err.Error())
 		return pathCost{}
 	}
 
 	usage := response.JSON200
-	if measuredAfterUnlisted(usage, observation) {
+	if measuredAfterUnlisted(usage, path.Observation) {
 		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was measured after it"}
+	}
+	if registeredAfterUnlisted(usage, path) {
+		return pathCost{line: "not known: the inventory as of " + lineTime(usage.ObservedAt) + " lists nothing here, and the path was registered after it"}
 	}
 	cost := usage.EstimatedStorageCost
 	if !hasAmount(cost) {
@@ -237,6 +252,15 @@ func costQualifiers(usage *apiv1.PathUsage) string {
 	}
 
 	return strings.Join(lines, "\n")
+}
+
+// registeredAfterUnlisted reports that the inventory usage was read from
+// has nothing at the path or below it, and the path, never refreshed, was
+// registered, or relinked, after that inventory's listing ended: nothing
+// says what it holds, as for find --group-by (PathGroup). A refresh reads
+// it.
+func registeredAfterUnlisted(usage *apiv1.PathUsage, path apiv1.Path) bool {
+	return usage.Kind == nil && path.Observation == nil && path.RegisteredAt.After(usage.ObservedAt.Time)
 }
 
 // measuredAfterUnlisted reports that the inventory usage report was read from

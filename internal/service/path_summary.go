@@ -23,8 +23,9 @@ import (
 // listings of ten times as many keys the engine's first pass took 3.2 to 3.5
 // seconds and both passes 17 to 20, growing linearly; at this limit a summary
 // reads for a few seconds at most, well inside getLayouts's 30, which
-// still decides below it.
-const summaryRowLimit = 1_000_000
+// still decides below it. It is a variable so that a test of a whole
+// backend can lower it before opening one.
+var summaryRowLimit int64 = 1_000_000
 
 // summaryRowsExceeded is LAYOUTS_ROW_LIMIT for a read that had read
 // entries, more than limit; entries is a lower bound of those under the
@@ -48,6 +49,35 @@ func recordedRowsExceeded(files, limit int64) error {
 func rowLimited(err error) (*apierr.Error, bool) {
 	var refusal *apierr.Error
 	return refusal, errors.As(err, &refusal) && refusal.Code() == apierr.CodeLayoutsRowLimit
+}
+
+// BucketFiles counts the objects at or under path in the listing handle
+// names from where their keys lie (datasetPrefixRows), reading no object:
+// one plan of the prefix's key span, which decodes at most the key pages
+// at its two ends. It is nil where the listing does not place them. It
+// counts the version handle names alone: where that version is gone, it
+// refuses with storage.ErrInventoryMoved.
+func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error) {
+	lease, err := source.inventories.acquire(ctx, recordInventorySource(bucket), id, handle)
+	if err != nil {
+		return nil, usageCause(inventoryListingRefusal(id, handle, err))
+	}
+	defer lease.release()
+	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
+		return nil, storage.ErrInventoryMoved
+	}
+
+	counts, err := datasetPrefixRows(lease.listing.dataset)(ctx, [][]byte{[]byte(path)})
+	switch {
+	case errors.Is(err, errRowsNotPlaced):
+		return nil, nil
+	case err != nil:
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, usageCause(inventoryListingRefusal(id, handle, err))
+	}
+	return &counts[0], nil
 }
 
 // BucketLayouts replays the same leased listing for discovery and exact

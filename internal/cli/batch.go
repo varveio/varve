@@ -265,6 +265,35 @@ func (s *session) writeBatch(ctx context.Context, writer io.Writer, at resolved,
 			break
 		}
 	}
+	unmeasured := 0
+	for _, item := range result.Items {
+		if item.Result != nil && unmeasuredRegistration(*item.Result) {
+			unmeasured++
+		}
+	}
+	s.noteUnmeasured(at, unmeasured)
 
 	return nil
+}
+
+// unmeasuredRegistration reports whether a write registered a path and
+// read nothing of it because the path holds more files than a registration
+// reads, which an inventory count measures (RegistrationRefresh.reason).
+func unmeasuredRegistration(result apiv1.PathWriteResult) bool {
+	return result.Created && result.Refresh.Reason != nil && *result.Refresh.Reason == apiv1.RegistrationRefreshReasonFileLimit
+}
+
+// noteUnmeasured notes the paths of a Bucket a write registered unmeasured
+// for that reason (unmeasuredRegistration), and how to measure them in one
+// read.
+func (s *session) noteUnmeasured(at resolved, count int) {
+	if count == 0 {
+		return
+	}
+	paths := "1 path was"
+	if count > 1 {
+		paths = FormatCount(int64(count)) + " paths were"
+	}
+	s.app.note(s.command, paths+" registered without a first size: more files than a registration reads",
+		step{"to measure every registered path in one read", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))})
 }

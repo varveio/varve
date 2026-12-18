@@ -52,11 +52,14 @@ func TestUsageAnswerIsWrittenAsTheEncoderWroteIt(t *testing.T) {
 			{DisplayName: escaped, Path: &escaped, Kind: kind, EstimatedStorageCost: cost, ObservedAt: &observed},
 			{DisplayName: "�", RawKey: &raw, Children: []apiv1.UsageChild{}},
 		},
-		Entry:         &apiv1.EntryFacts{LastModifiedAt: &observed, SizeBytes: &most},
-		Hints:         &hints,
-		LargestFiles:  &[]apiv1.UsageFile{},
-		Pricing:       &apiv1.StoragePricing{Currency: apiv1.StoragePricingCurrencyUSD, Dimensions: map[string]string{}, PriceBasis: basis, RatesAsOf: openapi_types.Date{Time: time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)}, Region: "<us>", Service: "s3"},
-		UnreadEntries: large,
+		ChildrenLeftOut:  &apiv1.UsageChildrenLeftOut{FolderCount: large},
+		Entry:            &apiv1.EntryFacts{LastModifiedAt: &observed, SizeBytes: &most},
+		Hints:            &hints,
+		LargestFiles:     &[]apiv1.UsageFile{},
+		UnavailableParts: &[]apiv1.UsagePart{apiv1.UsagePartHints},
+		Pricing:          &apiv1.StoragePricing{Currency: apiv1.StoragePricingCurrencyUSD, Dimensions: map[string]string{}, PriceBasis: basis, RatesAsOf: openapi_types.Date{Time: time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)}, Region: "<us>", Service: "s3"},
+		TotalsOnly:       true,
+		UnreadEntries:    large,
 	}
 	full.Direct.FileCount = nullCount
 	full.Direct.SizeBytes = &large

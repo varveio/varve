@@ -241,8 +241,8 @@ export interface paths {
         put?: never;
         /**
          * Search and group registered paths
-         * @description Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations or inventories in use. Reading a remote inventory can bill the account that hosts it.
-         *     Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`. If grouping hits the limit on files with several names, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+         * @description Varve reads registrations and reports where search terms matched. Grouping by tag adds counts and sizes from existing observations, from the figures an inventory count stored of a Bucket's inventory in use, which it does not read, or from a Filesystem's inventory in use, which it reads. If grouping hits the limit on files with several names in a Filesystem's inventory, Varve returns `INVENTORY_NOT_USABLE` with reason `multi_name_limit` and no partial result.
+         *     Without a storage or machine path filter, Varve excludes its own paths from results, totals and groups unless you set `filter.include_varve`.
          */
         post: operations["queryPaths"];
         delete?: never;
@@ -898,6 +898,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/{storage}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count the inventory in use into stored figures
+         * @description Varve reads every object of a Bucket's inventory in use once and
+         *     stores, for the root and each registered path, its own figures, its
+         *     own figures by storage class, and stored figures of everything at or
+         *     under it. A path's own objects are those it is the nearest
+         *     registered path of. Nothing is stored until the whole listing is
+         *     read, and nothing is stored when the inventory in use or the
+         *     registered paths change while it is read.
+         *
+         *     The read can take minutes for a large Bucket. Reading a remote
+         *     listing can bill the account that hosts it.
+         *
+         *     The full rules are in spec/api/buildFigures.md, beside this file.
+         */
+        post: operations["buildFigures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inventories": {
         parameters: {
             query?: never;
@@ -1126,19 +1163,19 @@ export interface components {
          *     | `CLOUD_ACCOUNT_IN_USE` | 409 | Removing a cloud account that Buckets belong to | `cloud_account_id`, `bucket_count` |
          *     | `INVENTORY_ACTIVE` | 409 | The operation needs a storage that is not being listed, and one of its inventories is `pending`, `running` or `canceling`: removing the storage, deleting that inventory, or resuming another | `storage_id`, `inventory_id` (the one that is active) |
          *     | `INVENTORY_IN_USE` | 409 | Deleting the inventory in use | `storage_id`, `inventory_id` |
-         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage` and `queryPaths` can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
+         *     | `INVENTORY_NOT_USABLE` | 409 | Putting in use an inventory that cannot be (`StoragePatch.inventory_id`); or refreshing a path from an inventory the request names that cannot serve it (`refreshPath`, *A listing named* in spec/api/refreshPath-named-listing.md); or reading the inventory in use, or the one named, when its listing is gone, cannot be read, or is no longer the listing that was recorded (`Storage.inventory_id`), which `refreshPath`, `listEntries`, `getUsage`, `getLayouts`, `buildFigures` and `queryPaths` grouping the paths of a Filesystem can return; or reading, from an imported listing of one prefix that is in use, a path it does not list (`importInventory`, *What is read while it is in use* in spec/api/importInventory-reads.md), which `refreshPath`, `listEntries`, `getUsage` and `getLayouts` can return, and `buildFigures` for the root; or when `queryPaths` with grouping, `getUsage`, `getMachineUsage` or `getLayouts` of a Filesystem exceeds the limit on files with several names | `storage_id`, `inventory_id`, `reason`: `other_storage`, `not_completed`, `outside_prefix` (the path named is not at or under the prefix of the listing read, which is the listing named or an imported listing of one prefix in use; for `listEntries` and `getUsage`, nor above that prefix), `unreadable`, `multi_name_limit` (the read encountered more distinct files with several names than it keeps in memory), `index_limit` (the key indexes of the listing's files need more memory than a read keeps), `not_one_filesystem` (an external Filesystem listing was not kept to one filesystem), `settled_by_list` (in `use_error` alone: `listInventories` settled the listing and puts none in use; `createInventory`, *What a read settles* in spec/api/createInventory.md) or `volume_changed` (the root of a Filesystem that expects its marker is not reachable, or is on another device than the listing records for it, or at activation both the inventory and Filesystem have known volume IDs and they differ, regardless of marker requirements); for `outside_prefix` also `scope_prefix` and `path` |
          *     | `INVENTORY_NOT_RESUMABLE` | 409 | Resuming an inventory that is not `interrupted`, or whose folder is gone | `inventory_id`, `status`, `reason`: `status` or `workspace_missing` |
-         *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version |
+         *     | `INVENTORY_CONFLICT` | 409 | A refresh named the inventory it expected to read (`expected_inventory_id`), and that one is not in use; or a refresh of a folder that is not registered would publish when the inventory in use is not the one the read was made for, or has taken another version since the read began (`refreshPath`, *A folder that is not registered*); or `buildFigures` found, when it stored, that the inventory in use or its version, or the registered paths, changed since its read began (spec/api/buildFigures.md) | `storage_id`, `expected_inventory_id`, `inventory_id` (the one in use, or null); for a folder that is not registered, `expected_inventory_id` is the inventory the read was made for, and is the same as `inventory_id` when that inventory has taken another version; for `buildFigures`, `expected_inventory_id` is the inventory read, and `reason` is `inventory` or `registrations` |
          *     | `STORAGE_NOT_LISTABLE` | 409 | The operation would read a storage live, and the server's lister cannot read what was asked in a way it can vouch for; nothing is published and no part of an answer is given. A live `refreshPath` returns it for a key prefix that is not the root (a path that ends in `/`) of an Azure container whose storage account has a hierarchical namespace, or whose namespace the lister cannot tell (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md); a refresh of the root is no live read and follows `createInventory`. A live `listEntries` returns it for a level of an Azure container that takes more than one answer of Azure and that the lister cannot enumerate in the order of the keys' bytes, or a level that contains a blob marked as a directory when the lister cannot determine the account's namespace (`listEntries`, *A level of an Azure container, live* in spec/api/listEntries.md). A live `refreshPath` of any path but the root, and a live `listEntries` of any level, return it for an S3 directory bucket (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md). It is also the answer of a server that has no lister at all for the storage (`Server.features`); this release's server has one for every protocol it knows, and none for a Bucket whose protocol, or one of whose stored settings, it does not know: a live `refreshPath`, a live `listEntries` and `createInventory` return it for such a Bucket before the provider is asked anything (`refreshPath`, *What the lister does not read* in spec/api/refreshPath-buckets.md) | `storage_id`, `protocol`: the Bucket's `Storage.protocol`, as it is stored for a protocol this server does not know |
          *     | `INCOMPLETE_COVERAGE` | 422 | A refresh with `require_full` could not read everything, or a refresh of a folder that is not registered left out something the inventory cannot record (`refreshPath`, *Refuse a read that cannot publish*); it published nothing. It is also the `error`, never the answer, of the first observation of a path being registered when that read gave the path no observation because the read kept the path as `not_reached`, as when its five seconds ended before it had found anything there (`Storage.live_listing`) | `storage_id`, `path`, `truncated_count`, `not_reached_count`, and `reason`: `require_full` when a refresh with `require_full` could not read everything, `not_registered` when the refreshed folder is not registered, with `require_full` or for an omission the inventory cannot record, or `not_reached` when the first observation's read kept the path as `not_reached`. The `reason` is always present. |
          *     | `LAYOUTS_TIME_LIMIT` | 422 | The `getLayouts` inventory read ran out of its 30 seconds before its answer was made, and answers no layouts (`getLayouts`, *How long it reads* in spec/api/getLayouts.md) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_seconds`: 30 |
          *     | `LAYOUTS_ROW_LIMIT` | 422 | `getLayouts` met more entries under the path than it reads, and answers no layouts (`getLayouts`, *How much it reads*) | `path`, the path read; `entries_read`: the distinct entries of the inventory under the path that it had read, a lower bound of those there; `limit_rows`: 1000000; `file_count` before opening a saved listing: the files the record counts under the path; for a live read, `file_count` and `allocated_bytes` counted before the limit |
-         *     | `USAGE_FILE_LIMIT` | 422 | A `getUsage` read of the listing, from the inventory or live, would hold more folders at once than a request holds (*How much a read holds* in spec/api/getUsage.md) | `storage_id`, `path`; `limit_folders`: 300000, 40000 on a read-only server; `reason`: `many_folders`; a client must accept another `reason` |
+         *     | `USAGE_FILE_LIMIT` | 422 | `getUsage` was asked, from the inventory in use, of a path under which the read would take more rows of the inventory than a request reads, for what the path's stored figures do not answer. Or a read, live or from the inventory, would hold more folders than a request holds, for what no stored figures answer (*Stored figures* in spec/api/getUsage.md) | `storage_id`, `path`; `file_count`: the files at or under the path, by the record's count or the inventory's key index; `exact`: true, `file_count` being the path's own count; `limit_files`: 100000000, 5000000 on a read-only server; `reason`, one of these. `not_registered`: the path is not registered, and so not sized, whatever is asked. `needs_files`: a `query`, a `depth` above 1, `view=largest`, or a `sort` other than by size where the stored figures leave child folders out, asked of a path whose stored figures are complete or that the figures above it count whole. `figures_not_counted`: the stored figures of the root or a registered path are not counted for the inventory in use and the paths registered now, whatever is asked. `prefix_listing`: in place of `not_registered` and `figures_not_counted` while an imported listing of one prefix is in use, of which no inventory count stores figures. `many_folders`: the read would hold more folders than `limit_folders`, 300000, 40000 on a read-only server; it gives no `file_count` or `exact` |
          *     | `SORT_ROW_LIMIT` | 422 | `listEntries` was asked to order a level of a Bucket, read from its inventory, by anything but `name` ascending. The level holds more than 100,000,000 objects, or has more than 1,000,000 entries directly in it. Such an order sums every key prefix of the level, which reads every object under it, and holds every entry, so the operation answers no page (`listEntries`, *How a page of a Bucket's inventory is sized* in spec/api/listEntries.md). Ordered by `name` ascending, the level is listed in pages | `field`: `sort`; `path`, the level's; `limit_rows`: 100000000 for `reason` `objects`, 5000000 on a read-only server, 1000000 for `reason` `entries`, 40000 on a read-only server; a client must accept another `reason`, or none |
          *     | `LISTING_FAILED` | none | Never the answer to a request: it is the `error` of an inventory that is `failed` | `reason`: `access_denied` (the provider refused, or no credentials were found on the server's machine), `not_found`, `network`, `region_redirect` (with `region` when known), `configuration`, `timeout`, `disk`, `memory`, `incomplete` (the listing ended without covering the storage), `not_listable` (the lister does not list this storage: `createInventory`), `host_not_found` (as for `STORAGE_UNREACHABLE`, found before the listing is started; with it also `host`) or `unknown` |
          *     | `CANCELED` | 499 | The caller gave up | |
          *     | `INTERNAL` | 500 | A fault in the server | |
-         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing | for that `getLayouts`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
+         *     | `NOT_IMPLEMENTED` | 501 | The operation is not built yet; or the request sets a member, parameter or value whose description says it is not built yet; or `getLayouts` was asked of a Filesystem whose inventory in use is a listing of names alone, which cannot serve it; or `addStorage` was asked for a Filesystem by a server that cannot look up the mounts of its machine, which adds nothing; or `buildFigures` was asked of a Filesystem | for that `getLayouts`, and for `buildFigures`: `storage_id`, `kind`; for that `addStorage`, `mount_check_skipped`: `true` |
          *     | `UNAVAILABLE` | 503 | The server cannot answer now | |
          * @example PATH_NOT_REGISTERED
          * @enum {string}
@@ -1349,7 +1386,7 @@ export interface components {
         Measure: {
             /**
              * Format: int64
-             * @description How many files are in the set; 0 is a count that was measured. Null in one case alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md). Nothing then says that the set is empty, which 0 would say.
+             * @description How many files are in the set; 0 is a count that was measured. Null in two cases alone, where both sizes are null with it: in an answer of `getUsage` for a path above the prefix of an imported listing of one prefix in use, for a set of which that listing counts no file (`importInventory`, *Read usage above the prefix* in spec/api/importInventory-reads.md); and in `direct` of a usage report with `totals_only`, whose figures do not tell the files directly in the path from those in its folders. Nothing then says that the set is empty, which 0 would say.
              */
             file_count: number | null;
             /**
@@ -1690,10 +1727,15 @@ export interface components {
          */
         RegistrationRefresh: {
             /**
-             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
+             * @description `succeeded`: the path has an observation from this call, which `registration.observation` holds. `skipped`: no observation was taken because the request said `refresh: false`, the path was already registered and the request did not explicitly say `refresh: true`, the path is the storage's root, the inventory in use has something at the already registered path and its stored `observed_at` is later than that listing's end, the path is new, in a Bucket that the record counts more than 1,000,000 files under (`registerPath`), or the inventory supplied no observation and a live read was not allowed. `failed`: a read was tried and gave no observation, so `registration.observation` is null: the storage could not be reached, the provider refused, the lister does not read the storage (`STORAGE_NOT_LISTABLE`), or the read kept the path as `not_reached`, as when its five seconds ended before it had found anything at the path. `Storage.live_listing` has the row for each case (*The first observation of a path being registered*).
              * @enum {string}
              */
             outcome: "succeeded" | "skipped" | "failed";
+            /**
+             * @description Given only with `skipped`, and only for this case: `file_limit`, the path is new, in a Bucket whose listing in use is of the whole Bucket, and the stored figures of the path or of a registered path above it count more than 1,000,000 files under it, so no read measured it; an inventory count (`buildFigures`) does.
+             * @enum {string}
+             */
+            reason?: "file_limit";
             /** @description What the observation was read from; null when nothing was read for one. */
             source: (components["schemas"]["Source"] | components["schemas"]["NullValue"]) | null;
             /** @description Why the read failed; null unless `outcome` is `failed`. */
@@ -1867,7 +1909,9 @@ export interface components {
             /**
              * @description With `group_by` or `summary`. Where the sizes of a
              *     group and of the summary come from: `all` as `PathGroup` says,
-             *     `record` from the record alone, reading no inventory.
+             *     the stored figures of a Bucket's inventory in use included and a
+             *     Filesystem's inventory in use read, `record` the paths' last
+             *     refreshes alone, with no cost, reading no inventory.
              *
              *     The full rules are in spec/api/schemas/PathQuery.md#group_figures, beside this file.
              * @default all
@@ -2029,6 +2073,8 @@ export interface components {
          *               "cost_unknown_count": 1,
          *               "last_modified_at": "2026-11-24T22:15:03.000000000Z",
          *               "unobserved_count": 0,
+         *               "uncounted_count": 0,
+         *               "counted_above_count": 0,
          *               "truncated_count": 0,
          *               "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
          *               "newest_observed_at": "2026-11-25T16:48:41.192735911Z"
@@ -2047,6 +2093,8 @@ export interface components {
          *               "cost_unknown_count": 1,
          *               "last_modified_at": "2026-11-20T09:12:44.000000000Z",
          *               "unobserved_count": 0,
+         *               "uncounted_count": 0,
+         *               "counted_above_count": 0,
          *               "truncated_count": 0,
          *               "oldest_observed_at": "2026-11-25T16:48:43.007311250Z",
          *               "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
@@ -2193,6 +2241,8 @@ export interface components {
          *           "cost_unknown_count": 0,
          *           "last_modified_at": "2026-10-02T11:00:00.000000000Z",
          *           "unobserved_count": 0,
+         *           "uncounted_count": 0,
+         *           "counted_above_count": 0,
          *           "truncated_count": 0,
          *           "oldest_observed_at": "2026-11-24T03:10:00.000000000Z",
          *           "newest_observed_at": "2026-11-24T03:10:00.000000000Z"
@@ -2249,6 +2299,8 @@ export interface components {
          *       "cost_unknown_count": 3,
          *       "last_modified_at": null,
          *       "unobserved_count": 3,
+         *       "uncounted_count": 0,
+         *       "counted_above_count": 0,
          *       "truncated_count": 0,
          *       "oldest_observed_at": null,
          *       "newest_observed_at": null
@@ -2259,7 +2311,7 @@ export interface components {
             value: string | null;
             /**
              * Format: int64
-             * @description The matching paths with this value.
+             * @description The matching paths with this value. On `partition`, its figures also count the registered paths with it inside a matching path that the filter does not match.
              */
             path_count: number;
             /**
@@ -2297,7 +2349,7 @@ export interface components {
              * @description Paths with this value that have no space on disk to add, those of `size_unknown_count` and each path in a Bucket that adds its lengths (`PathGroup`, *Sizes* in spec/api/schemas/PathGroup.md).
              */
             allocation_unknown_count: number;
-            /** @description What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value has a known cost, which is when `cost_unknown_count` equals `path_count`. Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0. */
+            /** @description What keeping the value's files stored costs a month: the sum of what could be priced, with what could not counted in it as unpriced (`PathGroup`, *Cost* in spec/api/schemas/PathGroup.md). Null only when no path with this value that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md). Its amount is a lower bound when `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0. */
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: int64
@@ -2308,9 +2360,19 @@ export interface components {
             last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /**
              * Format: int64
-             * @description Paths with this value that were never refreshed and so add nothing to the sizes: in a storage on the `subtree` rule, each such path; on `partition`, one registered after the end of the inventory's listing of which the inventory lists nothing (`PathGroup`). Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
+             * @description Paths with this value that were never refreshed and so add nothing to the sizes, and of which nothing says what they hold. In a storage on the `subtree` rule, that is each such path. On `partition`, it is one registered after the end of the inventory's listing of which the inventory lists nothing, at the path or below it (`PathGroup`). A relink registers the path anew. Such a path does not itself keep the paths below it from adding: each adds unless a path with a measurement is above it in the same value (`PathGroup`). So a value can have a size and a count here. No other path in a storage on the `partition` rule is counted here.
              */
             unobserved_count: number;
+            /**
+             * Format: int64
+             * @description Paths with this value in a Bucket on the `partition` rule that have no stored figures, and whose files no path of the answer adds. Such a path is any path of a Bucket whose stored figures are not counted for the inventory in use and the paths registered now. It is also a path with no stored figures of its own, where the registered path above it that holds its files adds nothing here. Each adds nothing. An inventory count of a listing of the whole Bucket gives each figures (`buildFigures`), with two exceptions. It counts one registered after the end of the listing, never refreshed, of which the listing holds nothing, in `unobserved_count`. It keeps the newer observation of one whose refresh after the end of the listing was not written into that listing, and counts it in `truncated_count`. No count takes a listing of one prefix (reason `outside_prefix`).
+             */
+            uncounted_count: number;
+            /**
+             * Format: int64
+             * @description Paths with this value, in a Bucket whose stored figures are counted, that have no stored figures of their own. The nearest registered path above each that has figures adds its files, in the value of that path. Each adds nothing itself. An inventory count gives each figures of its own (`buildFigures`), but the paths `uncounted_count` names that it does not.
+             */
+            counted_above_count: number;
             /**
              * Format: int64
              * @description Paths with this value whose counts and any known sizes are
@@ -2399,6 +2461,8 @@ export interface components {
          *       "cost_unknown_count": 2,
          *       "last_modified_at": "2026-11-24T22:15:03.000000000Z",
          *       "unobserved_count": 0,
+         *       "uncounted_count": 0,
+         *       "counted_above_count": 0,
          *       "truncated_count": 0,
          *       "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
          *       "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
@@ -2431,13 +2495,17 @@ export interface components {
             size_unknown_count: number;
             /** Format: int64 */
             allocation_unknown_count: number;
-            /** @description Null only when no matching path has a known cost, which is when `cost_unknown_count` equals `path_count`; `storages` gives the prices. */
+            /** @description Null only when no path that adds, matched or not, has a known cost (`PathGroup`, *Count everything inside a match once* in spec/api/schemas/PathGroup.md); `storages` gives the prices. */
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /** Format: int64 */
             cost_unknown_count: number;
             last_modified_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
             /** Format: int64 */
             unobserved_count: number;
+            /** Format: int64 */
+            uncounted_count: number;
+            /** Format: int64 */
+            counted_above_count: number;
             /** Format: int64 */
             truncated_count: number;
             oldest_observed_at: (components["schemas"]["Timestamp"] | components["schemas"]["NullValue"]) | null;
@@ -2920,6 +2988,19 @@ export interface components {
          */
         PathUsage: {
             storage_id: components["schemas"]["StorageID"];
+            /** @description The parts `include` asked for that the answer does not have: it is counted from the figures stored for the path, which do not hold them, and the path holds more files than a request reads one by one (*Stored figures* in spec/api/getUsage.md). Absent when the answer has every part asked for. */
+            unavailable_parts?: components["schemas"]["UsagePart"][];
+            /** @description The folders or key prefixes directly inside the path that `children` does not list, and every file under them: an answer from stored figures lists 256 at most (*Select the result* in spec/api/getUsage.md). Absent when `children` lists every one, as an answer read from the listing does, when `depth` is 0, and where `totals_only` is given. */
+            children_left_out?: {
+                /**
+                 * Format: int64
+                 * @description How many folders or key prefixes `children` leaves out.
+                 */
+                folder_count: number;
+                subtree: components["schemas"]["Measure"];
+            };
+            /** @description True where the answer has the path's totals alone, not split into the files directly in it and its child folders: it counts the path whole, from the figures stored for the nearest registered path above it, which name the path as one of its child folders, the path not registered and holding more files than a request reads one by one (*Stored figures* in spec/api/getUsage.md). `direct` then counts nothing it knows: its file count, sizes and cost are null; and `children` lists none, whatever `depth`. Every other figure counts every file under the path. Absent otherwise. */
+            totals_only?: boolean;
         } & components["schemas"]["PathUsageFields"];
         /** @description The figures shared by storage and machine usage reports. */
         UsageFigures: {
@@ -2969,10 +3050,10 @@ export interface components {
             estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             /** @description The files whose parent folder is the path itself: a `Measure`, with its count and its two sizes as its own members, and here with what keeping them costs as well. */
             direct: components["schemas"]["Measure"] & {
-                /** @description What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem and never null for a Bucket, as the cost beside `subtree` is. That cost still prices the whole subtree, these objects included. */
+                /** @description What keeping the objects that `direct` counts stored costs a month, with those of them that have no price counted in it as in every cost (`unpriced_objects`). Null for a Filesystem, and for a Bucket only in an answer with `totals_only` (`PathUsage`), as the cost beside `subtree` otherwise never is. That cost still prices the whole subtree, these objects included. */
                 estimated_storage_cost: (components["schemas"]["EstimatedStorageCost"] | components["schemas"]["NullValue"]) | null;
             };
-            /** @description The folders or key prefixes directly inside the path, every one of them, in the order `sort` gives: largest first unless it says otherwise. `direct` and the children's subtrees add up to `subtree` on a Bucket. Empty when `depth` is 0. */
+            /** @description The folders or key prefixes directly inside the path, in the order `sort` gives: largest first unless it says otherwise. An answer of `getUsage` from stored figures lists the first 256 of them, its `children_left_out` counting the rest; every other usage report lists every one. `direct`, the children's subtrees and `children_left_out` add up to `subtree` on a Bucket, but where `totals_only` is given. Empty when `depth` is 0. */
             children: components["schemas"]["UsageChild"][];
             /** @description The objects at or under the path by storage class: one item for each class that at least one of them has, in the order `sort` gives, and for a key prefix or the Bucket root their `subtree`s add up to `subtree`. Empty for a Filesystem, whose files have no storage class, and where the path holds nothing. Where `kind` is `object` it has one item, for the object's class, from the same exact lookup: its `subtree` counts the object itself, a `file_count` of 1 and the object's `size_bytes`, which the `subtree` of the usage does not, and its `estimated_storage_cost` is the usage's. */
             classes: components["schemas"]["UsageClass"][];
@@ -5757,7 +5838,7 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
-         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md).
+         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory count sums them (`buildFigures`).
          * @example {
          *       "coverage": "full",
          *       "file_count": 48210,
@@ -5922,6 +6003,46 @@ export interface components {
             use?: boolean;
             /** @description The digest the listing's manifest must have. Without it any manifest at the location is taken. */
             expected_manifest_digest?: components["schemas"]["ManifestDigest"];
+        };
+        /** @description What `buildFigures` counted from a Bucket's inventory in use and stored. */
+        FiguresBuild: {
+            /** @description The Bucket's ID. */
+            storage_id: string;
+            /** @description The inventory in use that was counted. */
+            inventory_id: string;
+            manifest_digest: components["schemas"]["ManifestDigest"];
+            /**
+             * Format: int64
+             * @description The registered paths given stored figures, the root included.
+             */
+            path_count: number;
+            /**
+             * Format: int64
+             * @description Every object of the listing.
+             */
+            object_count: number;
+            /**
+             * Format: int64
+             * @description The sum of the known lengths of the objects.
+             */
+            total_bytes: number;
+            /**
+             * Format: int64
+             * @description The objects whose length the listing does not record, which add nothing to `total_bytes`.
+             */
+            unsized_files: number;
+            /** @description The inventory's coverage, which every stored figure counted from it has. */
+            coverage: components["schemas"]["Coverage"];
+            /**
+             * Format: int64
+             * @description The paths whose stored figures have a list of extensions cut at its limit. Such a list names fewer than it could, and something left in its rest may be larger than something it names. Every figure it gives beside a name is whole.
+             */
+            capped_path_count: number;
+            /**
+             * Format: double
+             * @description How long the count and the write took, in seconds.
+             */
+            elapsed_seconds: number;
         };
         /**
          * @description How to refresh a path. Every member is optional, and so is the body; `refreshPath` says what each does, and which of them a refresh of a root takes.
@@ -6180,6 +6301,11 @@ export interface components {
          * @example size
          */
         UsageSortParam: components["schemas"]["UsageSort"];
+        /**
+         * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored figures lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored figures do not answer, within the rows a request reads (*Stored figures* in spec/api/getUsage.md). Above them, the answer from stored figures is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
+         * @example true
+         */
+        UsageAllChildrenParam: boolean;
         /**
          * @description What the usage answers besides the members it always has. `largest` adds `PathUsage.largest`. Absent: the answer has no such member. It is apart from `depth` and `sort`, which neither bound nor order that list. A value that `UsageView` does not list is `INVALID_REQUEST` with `details.field` `view`.
          * @example largest
@@ -7262,6 +7388,11 @@ export interface operations {
                  */
                 view?: components["parameters"]["UsageViewParam"];
                 /**
+                 * @description `true` asks `children` to list every folder or key prefix directly inside the path. An answer from stored figures lists 256 at most (`children_left_out`); where it would leave some out, the listing is read instead, as where the stored figures do not answer, within the rows a request reads (*Stored figures* in spec/api/getUsage.md). Above them, the answer from stored figures is given, with `children_left_out`. An answer read from the listing lists every one whatever this says.
+                 * @example true
+                 */
+                all_children?: components["parameters"]["UsageAllChildrenParam"];
+                /**
                  * @description The parts to add to the usage, each named by the member it adds (`UsageParts`), the parameter once per element (*Lists in the query string* in spec/api/wire-rules.md): `include=tags&include=timeline`. Absent or the empty list, `include=`: none. An element that `UsagePart` does not list, an empty one or one holding a comma included, is `INVALID_REQUEST` with `details.field` `include`.
                  * @example [
                  *       "tags",
@@ -8095,6 +8226,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateInventoryResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    buildFigures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A Filesystem's or Bucket's ID (`fs_…`, `bk_…`) or its slug.
+                 * @example work
+                 */
+                storage: components["parameters"]["StorageParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was counted and stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiguresBuild"];
                 };
             };
             default: components["responses"]["Error"];

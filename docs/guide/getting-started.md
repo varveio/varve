@@ -48,6 +48,8 @@ own bucket.
 ```console
 $ varve inventory create 1000genomes
 inv_dc8q3mm722vl93r9r9ig completed (477,714 files, 696.8 TiB), in use
+stderr> note: grouped totals of 1000genomes need an inventory count of the inventory now in use
+stderr>   to count its figures: varve inventory count 1000genomes
 stderr> note: 1000genomes keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit 1000genomes --inventory-retention all
 ```
 
@@ -139,6 +141,20 @@ Tags:           owner=dana
 ```
 
 ## 7. See owned and unowned space
+
+Grouped totals come from the figures an inventory count stores for the
+registered paths. Count the inventory in use, which reads it once and
+writes nothing to the bucket.
+
+<!-- example: continue -->
+```console
+$ varve inventory count 1000genomes
+Counted 477,714 objects into 2 registered paths of 1000genomes from inv_dc8q3mm722vl93r9r9ig in …
+…
+```
+
+Run the count again after you register or unregister a path, or put
+another inventory in use.
 
 Total the bucket by owner.
 

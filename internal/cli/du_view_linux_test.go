@@ -680,11 +680,16 @@ func TestDuLiveBucketClasses(t *testing.T) {
 
 // TestDuNamesTheFolderItRead: du of archive:ia, a Bucket key that names
 // its key prefix ia/, on a terminal, where the view of the largest items is
-// refused as needing more folders than a read holds, reads ia/'s folders
-// instead, and its note names archive:ia/, the path the usage report
-// answered for, and why.
+// refused as needing every file, or more folders than a read holds, reads
+// ia/'s folders instead, and its note names archive:ia/, the path the
+// usage report answered for, and why.
 func TestDuNamesTheFolderItRead(t *testing.T) {
-	duNamesTheFolderItRead(t, `{"reason":"many_folders","limit_folders":1000000}`, "note: the largest items under archive:ia/ need more folders than a read holds, 1,000,000; these are its folders")
+	for _, refusal := range []struct{ details, note string }{
+		{`{"reason":"needs_files","limit_files":1000000}`, "note: the largest items under archive:ia/ need each file, and it holds more than 1,000,000; these are its folders"},
+		{`{"reason":"many_folders","limit_files":100000000,"limit_folders":1000000}`, "note: the largest items under archive:ia/ need more folders than a read holds, 1,000,000; these are its folders"},
+	} {
+		duNamesTheFolderItRead(t, refusal.details, refusal.note)
+	}
 }
 
 func duNamesTheFolderItRead(t *testing.T, details, want string) {

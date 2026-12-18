@@ -322,6 +322,9 @@ type session struct {
 	client   *apiv1.ClientWithResponses
 	endpoint string
 
+	// limit is the command's own time limit, 0 for none (app.run).
+	limit time.Duration
+
 	storages        map[string]apiv1.Storage
 	machines        map[string]apiv1.Machine
 	record          *apiv1.Record
@@ -377,6 +380,7 @@ func (a *app) run(command *cobra.Command, mode access, limit time.Duration, do f
 	s := &session{
 		app:      a,
 		command:  command,
+		limit:    limit,
 		endpoint: a.endpointValue(command),
 		storages: map[string]apiv1.Storage{},
 		machines: map[string]apiv1.Machine{},

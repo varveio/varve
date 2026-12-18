@@ -9,7 +9,9 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // bucketNamePage is one page of a Bucket level from the inventory handle,
@@ -21,12 +23,11 @@ import (
 // a first page: one that ends the level, or that counted the names of a
 // level of a few entries past it (BucketChildrenResult.Total).
 //
-// A registered child prefix's totals come from the record when it holds
-// them for the inventory version the page reads (knownPrefixes), and
-// nothing under the prefix is read, unless a sum would give it the
-// estimate its stored totals do not hold (wantsSum): the inventory then
-// sums it where that is cheap, and it keeps the stored totals where it is
-// not.
+// A child prefix's totals come from the record when it holds them for the
+// inventory version the page reads (knownPrefixes), and nothing under the
+// prefix is read, unless the record holds no estimate of a prefix that a
+// sum would give one (knownPrefix.wantsSum): the inventory then sums it
+// where that is cheap, and it keeps the record's totals where it is not.
 // Otherwise the inventory sums them only where that is cheap
 // (BucketChildrenRequest.BoundedSums), and the rest are NotSized, with no
 // totals: never a partial or estimated figure. unread counts the
@@ -46,14 +47,14 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 	// One read of the record gives both the prefixes the reader leaves
 	// unsummed and the totals they are shown with, so a registration that
 	// changes during the page cannot leave a prefix with neither.
-	var known map[string]EntrySubtree
+	var known map[string]knownPrefix
 	stored := func(ctx context.Context, paths []string) (map[string]int64, error) {
 		var err error
-		known, err = s.knownPrefixes(ctx, id, handle, paths)
+		known, err = s.knownPrefixes(ctx, id, path, handle, paths, cost)
 		files := make(map[string]int64, len(known))
-		for path, subtree := range known {
-			if !wantsSum(subtree, cost) {
-				files[path] = subtree.Files
+		for path, prefix := range known {
+			if !prefix.wantsSum(cost) {
+				files[path] = prefix.subtree.Files
 			}
 		}
 		return files, err
@@ -83,8 +84,9 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 	for index := range items {
 		item := &items[index]
 		folder := item.Kind == EntryKindPrefix || item.Kind == EntryKindObjectAndPrefix
-		if subtree, ok := known[string(item.Key)]; folder && item.Subtree == nil && ok {
-			item.Subtree, item.NotSized = &subtree, false
+		if prefix, ok := known[string(item.Key)]; folder && item.Subtree == nil && ok {
+			item.Subtree, item.NotSized = &prefix.subtree, false
+			item.Cost, item.ObjectsAtMinimum = prefix.cost, prefix.atMinimum
 		}
 	}
 
@@ -113,39 +115,112 @@ func (s *Service) bucketNamePage(ctx context.Context, id extid.StorageID, bucket
 	return items, &next, total, listed.UnreadEntries, listed.Incomplete, nil
 }
 
-// wantsSum reports whether the inventory is to sum a registered prefix
-// where that is cheap, for the estimate its stored totals, which split
-// nothing by storage class, do not hold: the Bucket has a price line, and
-// every object of the prefix has a length, as a sum needs to give one.
-// Where the sum is not made, the stored totals stand.
-func wantsSum(stored EntrySubtree, cost *storageCost) bool {
-	return cost != nil && stored.UnsizedFiles == 0
+// knownPrefix is a child prefix's totals as the record holds them, with
+// their estimate where the record splits them by storage class at the
+// page's class minimums.
+type knownPrefix struct {
+	subtree   EntrySubtree
+	cost      *objprice.Estimate
+	atMinimum int64
+}
+
+// wantsSum reports whether the inventory is to sum the prefix where that
+// is cheap, for the estimate the record does not hold of it: the Bucket
+// has a price line, and every object of the prefix has a length, as a sum
+// needs to give one. Where the sum is not made, the record's totals stand.
+func (prefix knownPrefix) wantsSum(cost *storageCost) bool {
+	return cost != nil && prefix.cost == nil && prefix.subtree.UnsizedFiles == 0
 }
 
 // knownPrefixes are the totals the record holds, in one read of it, for
-// those of paths, the child prefixes of a level on one page, that are
-// registered with totals of the inventory version handle names
-// (storedTotals), by path.
-func (s *Service) knownPrefixes(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, paths []string) (map[string]EntrySubtree, error) {
+// those of paths, the child prefixes of level on one page, that it holds
+// totals of for the inventory version handle names. A registered prefix
+// has its own stored totals (storedTotals). Any other prefix has the
+// figures its level's stored profile gives it among the folders it names
+// (usage.StoredChildren), when the level is the root or a registered path
+// whose figures are counted for that version and the paths registered now
+// (LevelFigures): each named folder is whole, and a prefix the profile
+// does not name, as in a list capped at its limit, or one holding only
+// the object at its own key, is left to the inventory. A prefix's
+// estimate is the profile's when its own classes were counted at the
+// page's class minimums and every object of it has a length, as a sum
+// gives one; a registered prefix's own totals have none, and take that of
+// its level's profile where it names the prefix.
+func (s *Service) knownPrefixes(ctx context.Context, id extid.StorageID, level string, handle InventoryHandleRecord, paths []string, cost *storageCost) (map[string]knownPrefix, error) {
 	valid := make([]string, 0, len(paths))
 	for _, path := range paths {
 		if utf8.ValidString(path) && storagepath.Valid(id, path) {
 			valid = append(valid, path)
 		}
 	}
-	if len(valid) == 0 {
-		return nil, nil
+
+	var figures LevelFigures
+	if reader, ok := s.repository.(LevelFiguresReader); ok {
+		var err error
+		if figures, err = reader.LevelFigures(ctx, id, level, valid); err != nil {
+			return nil, mapStorageNotFound(id, err)
+		}
+	} else if len(valid) > 0 {
+		var err error
+		if figures.Registrations, err = s.repository.ListRegistrationsForPaths(ctx, id, valid); err != nil {
+			return nil, mapStorageNotFound(id, err)
+		}
 	}
 
-	records, err := s.repository.ListRegistrationsForPaths(ctx, id, valid)
-	if err != nil {
-		return nil, mapStorageNotFound(id, err)
-	}
-	known := make(map[string]EntrySubtree)
-	for index := range records {
-		if stats := storedTotals(&records[index], handle); stats != nil {
-			known[records[index].Path] = EntrySubtree{Files: stats.Count, SizeBytes: stats.SizeBytes, ModifiedAt: listingTime(stats.ModifiedAt), LeftOut: stats.LeftOut}
+	known := make(map[string]knownPrefix)
+	for index := range figures.Registrations {
+		if stats := storedTotals(&figures.Registrations[index], handle); stats != nil {
+			known[figures.Registrations[index].Path] = knownPrefix{subtree: EntrySubtree{Files: stats.Count, SizeBytes: stats.SizeBytes, ModifiedAt: listingTime(stats.ModifiedAt), LeftOut: stats.LeftOut}}
 		}
+	}
+	if figures.Profile == nil || handle.InventoryID == nil || figures.Version != (InventoryVersion{InventoryID: *handle.InventoryID, ManifestSHA256: handle.ManifestSHA256}) {
+		return known, nil
+	}
+
+	var minimums map[string]int64
+	if cost != nil {
+		minimums = cost.prices.ClassMinimums()
+	}
+	asked := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		asked[path] = true
+	}
+	for _, named := range figures.Profile.Children.Top {
+		path := level + named.Key()
+		registered, isRegistered := known[path]
+		if !asked[path] || isRegistered && registered.cost != nil {
+			continue
+		}
+		// Each child is priced on its own: classes counted at other
+		// minimums than the page's give that child no estimate, and its
+		// counts stand.
+		children, err := usage.StoredChildren(usage.Profile{Children: usage.ProfileChildren{Top: []usage.ProfileChild{named}}}, minimums)
+		priced := cost != nil && err == nil
+		if err != nil {
+			named.Classes = nil
+			if children, err = usage.StoredChildren(usage.Profile{Children: usage.ProfileChildren{Top: []usage.ProfileChild{named}}}, nil); err != nil {
+				return nil, err
+			}
+		}
+		child := children[0]
+		prefix := knownPrefix{subtree: EntrySubtree{Files: child.Objects, ModifiedAt: listingTime(child.Newest), LeftOut: LeftOut{UnsizedFiles: child.Unsized}}}
+		if child.SizeKnown() {
+			prefix.subtree.SizeBytes = &child.Bytes
+		}
+		// As a sum of the prefix gives no estimate where an object has no
+		// length (prefixClasses), nor does its stored figure.
+		if priced && child.Unsized == 0 {
+			if estimate, atMinimum := cost.sumClasses(child.Classes); !estimate.Overflow {
+				prefix.cost, prefix.atMinimum = &estimate, atMinimum
+			}
+		}
+		if isRegistered {
+			// A registered prefix keeps its own totals, of the same
+			// version, and takes the estimate its level's profile gives.
+			registered.cost, registered.atMinimum = prefix.cost, prefix.atMinimum
+			prefix = registered
+		}
+		known[path] = prefix
 	}
 	return known, nil
 }

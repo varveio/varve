@@ -47,7 +47,7 @@ type listingSource struct {
 	// anything but name orders (sortEntryLimit; a read-only server's is
 	// its usage folder limit, composeReadOnly); a test lowers it.
 	sortEntries int64
-	// usage bounds the folders of usage reports and the sums of a level
+	// usage bounds the reads of usage reports and of the sums of a level
 	// sorted by size, nil for storage.UsageReadLimit and
 	// storage.UsageFolderLimit (UsageLimits).
 	usage *storage.UsageLimits

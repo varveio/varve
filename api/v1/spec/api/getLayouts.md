@@ -258,5 +258,6 @@ If a live listing exceeds 1,000,000 distinct entries under the path, its `LAYOUT
 
 For an inventory read where the record already counts more than 1,000,000 files under the path, each of them an entry, return `LAYOUTS_ROW_LIMIT` before opening the listing.
 For this preflight refusal, give `entries_read` of 0 and the recorded `file_count`.
-The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh.
+The record counts them at the root of the listing, the storage's root or the prefix of a listing of one prefix (`InventoryResult.file_count`), and at a registered path whose observation was read from the listing as it is now, or written into it by a refresh. In a Bucket it also counts them from the figures an inventory count stored from the listing as it is now (`buildFigures`).
+It counts them so at a registered path, and at a folder that the stored figures of the nearest registered path above it name as one of its child folders.
 A narrower folder or prefix holds fewer.

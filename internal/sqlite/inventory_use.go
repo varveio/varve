@@ -219,9 +219,10 @@ func keepWholeInventory(ctx context.Context, queries *sqlcgen.Queries, selected 
 
 // ClearInventory takes the storage's inventory in use out of use inside
 // the caller's transaction: no inventory in use, no handle, and
-// varve.in_use false on that inventory's folder. Every observation stays
-// as it is. A storage with none in use changes nothing. It returns the
-// inventory taken out of use, nil for none.
+// varve.in_use false on that inventory's folder, and none of the stored
+// figures counted from it. Every observation stays as it is. A storage
+// with none in use changes nothing. It returns the inventory taken out of
+// use, nil for none.
 func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID) (*extid.Payload, error) {
 	storagePK, err := getStoragePK(ctx, queries, id)
 	if err != nil {
@@ -234,6 +235,9 @@ func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 
 	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK}); err != nil {
 		return nil, classify(err)
+	}
+	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
+		return nil, err
 	}
 	if err := queries.DeleteInventoryHandle(ctx, storagePK); err != nil {
 		return nil, classify(err)

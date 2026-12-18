@@ -192,8 +192,8 @@ export function LocationPage({ location, now, search }: {
   // Until its usage says which, the page asks for neither, so a file's page makes no request a file refuses.
   const bareKey = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/") && hasRun;
   // A Bucket key with no closing slash whose folder is what exists is answered for the folder, by
-  // the usage read or the record's read, which name it, in an answer or in a refusal (a folder of
-  // more folders than a read holds): every lens of the page is the folder's, so the page moves to the folder's
+  // the usage read or the record's read, which name it, in an answer or in a refusal (a folder too
+  // large to size): every lens of the page is the folder's, so the page moves to the folder's
   // address before it shows a lens or a write. Until both reads have answered, the lenses wait and
   // the Registered card offers no write.
   const slashless = location?.kind === "bucket" && location.relativePath !== "" && !location.relativePath.endsWith("/");
@@ -352,7 +352,7 @@ export function LocationPage({ location, now, search }: {
           below={showsInventory ? <>
             {inventoryDetails && <InventoryChipDetails kind={location.kind} resource={location.resource} />}
             <InventoryStrip kind={location.kind} resource={location.resource} />
-          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures kind={location.kind} usage={usage.data} /></div>}
+          </> : current.data === null && hasRun && !absent && <div className="header-line-room"><InventoryFigures error={usage.error} kind={location.kind} usage={usage.data} /></div>}
           absent={absent}
           kind={location.kind}
           inventoriesHref={showsInventory ? inventoriesHref(storageRef(location.resource)) : undefined}

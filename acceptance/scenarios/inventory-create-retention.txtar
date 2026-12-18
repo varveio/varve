@@ -1,5 +1,6 @@
 # The third managed listing replaces the oldest under default retention.
 # The note on standard error names the policy until the storage keeps every listing.
+# The note before it says the Bucket's grouped totals need a count of the new listing.
 
 cp $SCENARIO_HELPERS/s3-provider-standin.py provider.py
 
@@ -24,7 +25,12 @@ cmp stderr want/retention.txt
 
 varve storage edit shared --inventory-retention all
 varve inventory create shared
-empty stderr
+cmp stderr want/count.txt
 
+-- want/count.txt --
+note: grouped totals of shared need an inventory count of the inventory now in use
+  to count its figures: varve inventory count shared
 -- want/retention.txt --
+note: grouped totals of shared need an inventory count of the inventory now in use
+  to count its figures: varve inventory count shared
 note: shared keeps this listing and the one it replaced, and deletes the other whole-storage listings Varve made that have ended. To keep every listing: varve storage edit shared --inventory-retention all

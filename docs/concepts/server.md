@@ -67,8 +67,9 @@ what the record says about a path or a machine?
   keeps its files. The browser never shows these on such a server.
 
 It reads no inventory kept in an object store, so a visitor costs a
-Bucket's owner nothing. Varve reads the other inventories for two
-requests at a time, each for at most 2 minutes and a bounded number of objects
+Bucket's owner nothing; what `varve inventory count` stored of one is
+still shown. Varve reads the other inventories for two requests at a
+time, each for at most 2 minutes and a bounded number of objects
 ([the bounds](../../api/v1/spec/api/schemas/Server.md#a-read-only-server)).
 
 It keeps at most 64 MiB of answers. Each of four open inventories, and

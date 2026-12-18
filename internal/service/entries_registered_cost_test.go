@@ -4,43 +4,36 @@
 package service
 
 import (
+	"net/http"
 	"testing"
-
-	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
 )
 
 // A page of a Bucket level in name order gives a registered child folder
-// its estimated cost, as a sum of it does: the totals its registration was
-// measured with split nothing by storage class, so it is summed, which is
-// cheap here, for the estimate, beside those totals.
+// its estimated cost, as a sum of it does: from the profile of a counted
+// level, which names it, and otherwise from a sum of it, which is cheap
+// here, beside the totals its registration was measured with.
 func TestARegisteredFolderOnAPageHasItsCost(t *testing.T) {
-	harness := newBrowseHarness(t)
-	id := harness.offlineBucket(t, "fixture-bucket")
-	sizes := map[string]int64{"a/1": 1, "a/2": 2, "b": 3}
-	if err := harness.record.importInUse(t.Context(), id.String(), keyListing(t, sizes)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := harness.record.register(t.Context(), id.String(), apiv1.CreatePathRequest{Path: "a/"}); err != nil {
-		t.Fatal(err)
-	}
-	registered, err := harness.record.path(t.Context(), id.String(), "a/")
-	if err != nil || registered.Observation == nil || registered.Observation.InventoryID == nil {
-		t.Fatalf("registered a/ = %+v, %v, want an observation from the inventory", registered, err)
-	}
-
-	page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range page.Items {
-		if string(entry.Key) != "a/" {
-			continue
+	counted, _ := storedRecord(t)
+	for name, record := range map[string]*listerRecord{"counted": counted, "uncounted": uncountedRecord(t, int64(len(storedObjects)))} {
+		status, page := record.serve("GET", "/api/v1/storage/priced/entries?path=", "")
+		if status != http.StatusOK {
+			t.Fatalf("%s: listEntries = %d %v", name, status, page)
 		}
-		if entry.Registration == nil || entry.Subtree == nil || entry.Subtree.Files != 2 || entry.Cost == nil {
-			t.Errorf("a/ = %+v, want its 2 files and their estimated cost", entry)
+		found := false
+		for _, item := range page["items"].([]any) {
+			entry := item.(map[string]any)
+			if entry["path"] != "a/" {
+				continue
+			}
+			found = true
+			cost, _ := entry["estimated_storage_cost"].(map[string]any)
+			subtree, _ := entry["subtree"].(map[string]any)
+			if cost == nil || cost["monthly_usd"] == nil || subtree["file_count"] != float64(8) {
+				t.Errorf("%s: a/ = %v, want its 8 files and their estimated cost", name, entry)
+			}
 		}
-		return
+		if !found {
+			t.Fatalf("%s: no a/ on %v", name, page)
+		}
 	}
-	t.Fatalf("no a/ on %+v", page.Items)
 }

@@ -177,7 +177,7 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 	}
 	if err != nil {
 		at, word = s.refusedFor(at, word, err)
-		if refused := s.sortRefusal(word, err); refused != nil {
+		if refused := s.sortRefusal(ctx, at, word, err); refused != nil {
 			return refused
 		}
 		return s.explainNotInInventory(ctx, at, s.liveReadRefusal(at, word, err), word)
@@ -274,8 +274,10 @@ func (s *session) listEntries(ctx context.Context, at resolved, word string, fla
 
 // sortRefusal is SORT_ROW_LIMIT for people, in text output: the target
 // has too many entries to sort, or holds too many objects to size them,
-// and the listing by name; nil for any other failure.
-func (s *session) sortRefusal(word string, err error) error {
+// the listing by name, and for a level too large to size by an order du
+// has, what gives its folders in that order (sortedFoldersStep); nil for
+// any other failure.
+func (s *session) sortRefusal(ctx context.Context, at resolved, word string, err error) error {
 	var failure *apierr.Error
 	if s.app.format == formatJSON || !errors.As(err, &failure) || failure.Code() != apierr.CodeSortRowLimit {
 		return nil
@@ -297,8 +299,29 @@ func (s *session) sortRefusal(word string, err error) error {
 			dash = " --"
 		}
 		text.steps = []step{{"to list it by name", commandLine(programName+" ls"+dash, word)}}
+		if field, _ := s.command.Flags().GetString("sort"); details.text("reason") == "objects" && (field == "size" || field == "file_size" || field == "files") {
+			if folders, ok := s.sortedFoldersStep(ctx, at, word, dash, field); ok {
+				text.steps = append(text.steps, folders)
+			}
+		}
 	}
 	return explained(failure, text)
+}
+
+// sortedFoldersStep is the step that gives the folders of a level too
+// large to size for a sort, in the order field names: du's, where
+// getUsage answers it with the level's folders, as the level's stored
+// figures do; an inventory count, where they are not counted and the
+// server writes; none otherwise.
+func (s *session) sortedFoldersStep(ctx context.Context, at resolved, word, dash, field string) (step, bool) {
+	response, err := s.client.GetUsageWithResponse(ctx, string(at.storage.ID), &apiv1.GetUsageParams{Path: &at.path, Depth: new(1), Sort: new(apiv1.UsageSort(field))})
+	if err == nil && response.JSON200 != nil && !response.JSON200.TotalsOnly {
+		return step{"to see its folders in that order", commandLine(programName+" du --sort "+field+dash, word)}, true
+	}
+	if _, uncounted := usageLimit(err, "figures_not_counted"); uncounted && !s.serverReadOnly(ctx) {
+		return step{"to count its stored figures", commandLine(programName+" inventory count", strings.TrimSuffix(at.at(""), ":"))}, true
+	}
+	return step{}, false
 }
 
 // notePrefixesNotSized says how many key prefixes of the listing have no totals,

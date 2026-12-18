@@ -49,7 +49,6 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-
 	var summary storage.Summary
 	if live {
 		summary, err = ops.backend.Service.SummarizeLive(ctx, id, path, asked.query, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
@@ -71,8 +70,16 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 		return nil, err
 	}
 
+	body.TotalsOnly = summary.Undivided
 	sortUsage(&body, asked.sort, id.Type == extid.Filesystem)
-	parts, estimates := asked.parts.fromDomain(summary, id.Type == extid.Filesystem, nil)
+	answered, unavailable := asked.parts.available(summary)
+	if len(unavailable) > 0 {
+		body.UnavailableParts = &unavailable
+	}
+	if left := summary.ChildrenLeftOut; left != nil {
+		body.ChildrenLeftOut = &apiv1.UsageChildrenLeftOut{FolderCount: left.Folders, Subtree: measureFromDomain(left.Subtree)}
+	}
+	parts, estimates := answered.fromDomain(summary, id.Type == extid.Filesystem, nil)
 	body.PanelPath, body.Unfiltered, body.Timeline, body.Ages = parts.PanelPath, parts.Unfiltered, parts.Timeline, parts.Ages
 	body.SizeBands, body.Types, body.LargestFiles = parts.SizeBands, parts.Types, parts.LargestFiles
 	body.Described, body.Inspection, body.Tags, body.Hints = parts.Described, parts.Inspection, parts.Tags, parts.Hints
@@ -144,6 +151,11 @@ func usageReport(summary storage.Summary) (apiv1.PathUsage, error) {
 	body.Direct.UnsizedFiles = direct.UnsizedFiles
 	body.Direct.UnmeasuredEntries = direct.UnmeasuredEntries
 	body.Direct.EstimatedStorageCost = usageCost(summary.DirectCost, summary.DirectObjectsAtMinimum)
+	if summary.Undivided {
+		// The stored figures do not tell the files directly in the path
+		// from those in its folders: none of them is known.
+		body.Direct.FileCount, body.Direct.SizeBytes, body.Direct.AllocatedBytes, body.Direct.EstimatedStorageCost = nil, nil, nil, nil
+	}
 
 	if summary.Truncated {
 		body.Coverage = apiv1.CoverageTruncated
@@ -282,16 +294,22 @@ func lowerBoundMeasure(value apiv1.Measure) apiv1.Measure {
 	return value
 }
 
-// sortUsage orders a usage report's children and classes. size is the
-// figure a row is shown by: space on disk in a Filesystem, length in a
-// Bucket.
-func sortUsage(body *apiv1.PathUsage, order apiv1.UsageSort, filesystem bool) {
-	if order == apiv1.UsageSortSize {
-		order = apiv1.UsageSortFileSize
-		if filesystem {
-			order = apiv1.UsageSortOnDisk
-		}
+// usageOrder is the order sort names: size is the figure a row is shown
+// by, space on disk in a Filesystem and length in a Bucket.
+func usageOrder(sort apiv1.UsageSort, filesystem bool) apiv1.UsageSort {
+	if sort != apiv1.UsageSortSize {
+		return sort
 	}
+	if filesystem {
+		return apiv1.UsageSortOnDisk
+	}
+	return apiv1.UsageSortFileSize
+}
+
+// sortUsage orders a usage report's children and classes by sort
+// (usageOrder).
+func sortUsage(body *apiv1.PathUsage, sort apiv1.UsageSort, filesystem bool) {
+	order := usageOrder(sort, filesystem)
 	sortUsageChildren(body.Children, order)
 	slices.SortFunc(body.Classes, func(left, right apiv1.UsageClass) int {
 		return cmp.Or(compareUsageMeasures(order, left.Subtree, right.Subtree, &left.EstimatedStorageCost, &right.EstimatedStorageCost),
@@ -301,12 +319,16 @@ func sortUsage(body *apiv1.PathUsage, order apiv1.UsageSort, filesystem bool) {
 
 func sortUsageChildren(children []apiv1.UsageChild, order apiv1.UsageSort) {
 	slices.SortFunc(children, func(left, right apiv1.UsageChild) int {
-		return cmp.Or(compareUsageMeasures(order, left.Subtree, right.Subtree, left.EstimatedStorageCost, right.EstimatedStorageCost),
-			cmp.Compare(usageChildKey(left), usageChildKey(right)))
+		return compareUsageChildren(order, left, right)
 	})
 	for _, child := range children {
 		sortUsageChildren(child.Children, order)
 	}
+}
+
+func compareUsageChildren(order apiv1.UsageSort, left, right apiv1.UsageChild) int {
+	return cmp.Or(compareUsageMeasures(order, left.Subtree, right.Subtree, left.EstimatedStorageCost, right.EstimatedStorageCost),
+		cmp.Compare(usageChildKey(left), usageChildKey(right)))
 }
 
 func compareUsageMeasures(order apiv1.UsageSort, left, right apiv1.Measure, leftCost, rightCost *apiv1.EstimatedStorageCost) int {

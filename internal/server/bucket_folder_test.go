@@ -50,6 +50,16 @@ func (record *switchingInventory) GetInventoryHandle(ctx context.Context, id ext
 	return record.handle, true, nil
 }
 
+func (record *switchingInventory) StoredFigures(ctx context.Context, id extid.StorageID, path string, every bool) (storage.StoredFigures, error) {
+	figures, err := record.Store.StoredFigures(ctx, id, path, every)
+	if err == nil && id == record.id {
+		record.mu.Lock()
+		figures.InventoryID, figures.ManifestSHA256 = record.handle.InventoryID, record.handle.ManifestSHA256
+		record.mu.Unlock()
+	}
+	return figures, err
+}
+
 // use puts inventory in use at the version manifest, as putting it in use
 // does: at a later time than any before.
 func (record *switchingInventory) use(inventory extid.Payload, manifest string) {

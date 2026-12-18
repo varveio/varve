@@ -36,6 +36,16 @@ func (record inventoryInUse) GetInventoryHandle(ctx context.Context, id extid.St
 	return record.Store.GetInventoryHandle(ctx, id)
 }
 
+// StoredFigures is the record's, read in the snapshot of record.handle,
+// which no stored figures are counted for.
+func (record inventoryInUse) StoredFigures(ctx context.Context, id extid.StorageID, path string, every bool) (storage.StoredFigures, error) {
+	figures, err := record.Store.StoredFigures(ctx, id, path, every)
+	if err == nil && id == record.id {
+		figures.InventoryID, figures.ManifestSHA256 = record.handle.InventoryID, record.handle.ManifestSHA256
+	}
+	return figures, err
+}
+
 // memoryPrefixes is a Bucket inventory's listing of one level, held in
 // memory, served in pages of two. Like the inventory's reader it says it
 // observed the level at the inventory's publication. It refuses a read

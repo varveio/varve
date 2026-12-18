@@ -765,3 +765,16 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupedQueryMeetsTheIndexLimit groups the paths of a Filesystem
+// whose inventory in use, opened again, needs more memory for its key
+// indexes than a read keeps: the query is refused with
+// INVENTORY_NOT_USABLE and the reason index_limit, not as unreadable.
+func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
+	record := newVersionedRecord(t)
+	lowerRecordedIndexLimit(t)
+	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
+	if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" || at(answer, "error.details.reason") != "index_limit" {
+		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_limit", status, answer)
+	}
+}

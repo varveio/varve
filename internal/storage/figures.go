@@ -1,0 +1,347 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"time"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// FiguresSource is what a build of a storage's stored figures counts from,
+// read from the record in one snapshot: the inventory in use, by its handle
+// and the binding its listing is read through, with its coverage and the
+// prefix it lists, nil for the whole storage; the Bucket, whose settings
+// give the class minimums; every registered path, the root included; and
+// the registration generation those paths are at.
+type FiguresSource struct {
+	Handle      InventoryHandleRecord
+	Binding     RefreshBinding
+	Bucket      *BucketRecord
+	Coverage    InventoryCoverage
+	ScopePrefix *string
+	Paths       []string
+	Generation  int64
+}
+
+// FiguresPublication is a build's figures as one write publishes them, for
+// the inventory, manifest and registration generation they were counted
+// for (FiguresRecord.PublishFigures), with Read, the observation of every
+// registered path they give, as putting the inventory in use reads them.
+type FiguresPublication struct {
+	StorageID      extid.StorageID
+	InventoryID    extid.Payload
+	ManifestSHA256 string
+	Generation     int64
+	Coverage       InventoryCoverage
+	Figures        usage.Figures
+	Read           PathRead
+}
+
+// FiguresChange is why a publication of figures was refused: what it was
+// counted for is no longer current.
+type FiguresChange string
+
+const (
+	// FiguresInventoryChanged is another inventory in use, or none, or
+	// the one in use at another manifest.
+	FiguresInventoryChanged FiguresChange = "inventory"
+	// FiguresRegistrationsChanged is a path registered or unregistered.
+	FiguresRegistrationsChanged FiguresChange = "registrations"
+)
+
+// FiguresChangedError refuses a publication of figures counted for a
+// version of the inventory or of the registered paths that is no longer
+// current. Current is the inventory in use when it refused, nil for none.
+type FiguresChangedError struct {
+	Change  FiguresChange
+	Current *extid.Payload
+}
+
+func (err *FiguresChangedError) Error() string {
+	return "the stored figures were counted for an inventory or registered paths that changed: " + string(err.Change)
+}
+
+// FiguresRecord reads what a build of stored figures counts from and
+// publishes what it counted. PublishFigures writes, in one transaction,
+// the own figures, class rows and profile of every path, replacing any
+// the storage has, the handle's stamp of what they were counted for, the
+// inventory's totals where it has none, and the observations of the
+// publication's read, settled as a refresh's are; or, with a
+// FiguresChangedError when the inventory in use, its manifest or the
+// registration generation is not the publication's, nothing.
+type FiguresRecord interface {
+	FiguresSource(ctx context.Context, id extid.StorageID) (FiguresSource, error)
+	PublishFigures(ctx context.Context, publication FiguresPublication) error
+}
+
+// FiguresReader counts the listing of a storage's inventory in use into
+// stored figures (usage.BuildFigures).
+type FiguresReader interface {
+	ReadFigures(ctx context.Context, id extid.StorageID, source FiguresSource, request usage.FiguresRequest) (usage.Figures, error)
+}
+
+// FiguresBuild is what a build stored: the inventory and manifest it
+// counted, how many registered paths, the root included, it stored figures
+// for, every object it counted with their known bytes and those of no
+// length, the listing's coverage, how many profiles have a list capped at
+// its limit, and how long the build took.
+type FiguresBuild struct {
+	InventoryID    extid.Payload
+	ManifestSHA256 string
+	Paths          int
+	Objects        int64
+	Bytes          int64
+	UnsizedObjects int64
+	Coverage       InventoryCoverage
+	CappedProfiles int
+	Elapsed        time.Duration
+}
+
+// BuildFigures counts the listing of a Bucket's inventory in use, with no
+// transaction open, into each registered path's own figures and the
+// profile of its subtree, and publishes them in one write that refuses,
+// writing nothing, when the inventory in use or the registered paths
+// changed while it counted. A Filesystem is NOT_IMPLEMENTED: a hard link
+// can make a file the own file of a path in another branch, which a count
+// by key does not follow, so its own figures and profiles stay null. A
+// storage with no inventory in use is INVENTORY_REQUIRED, and an imported
+// listing of one prefix in use, which leaves the root and the paths above
+// it uncounted, is INVENTORY_NOT_USABLE with the reason outside_prefix.
+// It reads the listing once.
+func (s *Service) BuildFigures(ctx context.Context, id extid.StorageID) (FiguresBuild, error) {
+	start := s.now()
+	if err := requireStorageKind(id); err != nil {
+		return FiguresBuild{}, err
+	}
+	record, recorded := s.repository.(FiguresRecord)
+	reader, reads := s.bucketSource.(FiguresReader)
+	if !recorded || !reads {
+		return FiguresBuild{}, apierr.New(apierr.CodeUnavailable, "stored figures cannot be built by this server", nil)
+	}
+
+	source, err := record.FiguresSource(ctx, id)
+	if err != nil {
+		return FiguresBuild{}, mapStorageNotFound(id, err)
+	}
+	if id.Type == extid.Filesystem {
+		return FiguresBuild{}, apierr.New(apierr.CodeNotImplemented, "stored figures are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
+	}
+	inventory := source.Handle.InventoryID
+	if inventory == nil {
+		return FiguresBuild{}, InventoryRequired(id.Owner(), ReasonNoInventory, "stored figures are counted from the inventory in use, and the storage has none")
+	}
+	if source.ScopePrefix != nil {
+		return FiguresBuild{}, apierr.New(codeInventoryNotUsable, "the inventory in use lists one prefix, and stored figures count the whole Bucket", map[string]any{
+			"storage_id":   id.String(),
+			"inventory_id": extid.NewInventoryID(*inventory).String(),
+			"reason":       "outside_prefix",
+			"scope_prefix": *source.ScopePrefix,
+			"path":         "",
+		})
+	}
+	if source.Handle.Location == "" {
+		return FiguresBuild{}, inventoryNotUsable(id, *inventory)
+	}
+
+	request, err := figuresRequest(&source)
+	if err != nil {
+		return FiguresBuild{}, apierr.Wrap(apierr.CodeUnavailable, "could not read the rate card for stored figures", nil, err)
+	}
+	request.Paths = source.Paths
+
+	count := func(request usage.FiguresRequest) (usage.Figures, error) {
+		figures, err := reader.ReadFigures(ctx, id, source, request)
+		var changed *FiguresChangedError
+		if errors.As(err, &changed) {
+			return usage.Figures{}, figuresConflict(id, *inventory, changed)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return usage.Figures{}, ctx.Err()
+			}
+			var reported *apierr.Error
+			if errors.As(err, &reported) && (reported.Code() == apierr.CodeInternal || reported.Code() == apierr.CodeReadOnly || reported.Code() == codeInventoryNotUsable) {
+				return usage.Figures{}, err
+			}
+			return usage.Figures{}, inventoryReadRefusal(id, *inventory, err)
+		}
+		return figures, nil
+	}
+	figures, err := count(request)
+	if err != nil {
+		return FiguresBuild{}, err
+	}
+
+	publication := FiguresPublication{
+		StorageID:      id,
+		InventoryID:    *inventory,
+		ManifestSHA256: source.Handle.ManifestSHA256,
+		Generation:     source.Generation,
+		Coverage:       source.Coverage,
+		Figures:        figures,
+	}
+	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {
+		return FiguresBuild{}, err
+	}
+	var changed *FiguresChangedError
+	if err := record.PublishFigures(ctx, publication); err != nil {
+		if errors.As(err, &changed) {
+			return FiguresBuild{}, figuresConflict(id, *inventory, changed)
+		}
+		return FiguresBuild{}, err
+	}
+
+	capped := 0
+	for _, path := range figures.Paths {
+		if path.Profile.Extensions.Capped {
+			capped++
+		}
+	}
+	root := figures.Paths[""].Profile.Total
+	return FiguresBuild{
+		CappedProfiles: capped,
+		InventoryID:    *inventory,
+		ManifestSHA256: source.Handle.ManifestSHA256,
+		Paths:          len(figures.Paths),
+		Objects:        figures.Objects,
+		Bytes:          root.Bytes,
+		UnsizedObjects: root.UnsizedFiles,
+		Coverage:       source.Coverage,
+		Elapsed:        s.now().Sub(start),
+	}, nil
+}
+
+// figuresRequest is what every count of source asks, on every processor:
+// truncated where its listing is, against the listing's end, and at the
+// class minimums of the Bucket's rate card where it has one. Its error is
+// the rate card's.
+func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
+	request := usage.FiguresRequest{
+		Workers:   runtime.GOMAXPROCS(0),
+		Reference: listingFinishedAt(&source.Handle),
+	}
+	if source.Bucket != nil {
+		cost, err := bucketStorageCost(*source.Bucket)
+		if err != nil {
+			return usage.FiguresRequest{}, err
+		}
+		if cost != nil {
+			request.ClassMinimums = cost.prices.ClassMinimums()
+		}
+	}
+	return request, nil
+}
+
+// figuresRead is the read of the root and every registered path that a
+// build's figures give, as putting the inventory in use reads them
+// (PrepareInventoryUse): one read of the listing, from its start to its
+// end, each path observed when the listing ended with the whole subtree's
+// files, known bytes, files of no length and newest time; a path ending
+// in "/" absent when it holds nothing, an object when it holds only the
+// object at its key, and an object and a prefix when it holds more; any
+// other path an object or absent. A path whose own object has no length
+// is kept as it is, where putting the inventory in use refuses the whole
+// read: the count publishes the other paths. A listing that left
+// something out truncates every path, a managed one's too, whose read
+// truncates only the paths where an omission lies: a count does not know
+// where.
+func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source FiguresSource, figures usage.Figures) (PathRead, error) {
+	reader, ok := s.repository.(usageInventoryRecordReader)
+	if !ok {
+		return PathRead{}, apierr.New(apierr.CodeUnavailable, "inventory record reader unavailable", nil)
+	}
+	record, err := reader.GetInventoryRecord(ctx, *source.Handle.InventoryID)
+	if err != nil {
+		return PathRead{}, err
+	}
+	if record.Result == nil || record.Result.ListingStartedAt == nil {
+		return PathRead{}, inventoryNotUsable(id, *source.Handle.InventoryID)
+	}
+
+	read := PathRead{
+		StorageID:   id,
+		Source:      ObservationSourceInventory,
+		InventoryID: source.Handle.InventoryID,
+		Run:         source.Handle.ManifestSHA256,
+		BeganAt:     record.Result.ListingStartedAt.UTC(),
+		EndedAt:     record.Result.ListingFinishedAt.UTC(),
+		LeftOut:     source.Coverage != InventoryCoverageFull,
+		Captured:    make(map[string]bool, len(figures.Paths)),
+	}
+	results := make([]observation.TargetResult, 0, len(figures.Paths))
+	for path, figure := range figures.Paths {
+		read.Captured[path] = true
+		result, ok := figureObservation(path, figure, source.Handle.PublishedAt, read.LeftOut)
+		if !ok {
+			if read.Blocked == nil {
+				read.Blocked = map[string]bool{}
+			}
+			read.Blocked[path] = true
+			continue
+		}
+		if result.Coverage == observation.CoverageTruncated {
+			result.UnreadEntriesOnly = source.Handle.UnreadEntriesOnly
+		}
+		results = append(results, observation.TargetResult{Path: path, Meaningful: true, Result: result})
+	}
+	read.captureResults(results)
+	return read, nil
+}
+
+// figureObservation is what a read of the listing observes at path, from
+// its figures, as inventoryResult in internal/service gives it from the
+// listing's summary; false when the object at its key has no length.
+func figureObservation(path string, figure usage.PathFigures, observedAt time.Time, truncated bool) (observation.Result, bool) {
+	self, total := figure.Self, figure.Profile.Total
+	if self != nil && self.Size == nil {
+		return observation.Result{}, false
+	}
+	kind := observation.BucketKind(path, total.Files, self != nil)
+	result := observation.Result{
+		Kind:        kind,
+		Coverage:    observation.CoverageFull,
+		Consistency: observation.ConsistencyBestEffort,
+		StartedAt:   observedAt,
+		ObservedAt:  observedAt,
+		Producer:    "varve",
+	}
+	if truncated {
+		result.Coverage = observation.CoverageTruncated
+	}
+	if kind == observation.KindObject || kind == observation.KindObjectAndPrefix {
+		result.Exact = &observation.Exact{Bytes: *self.Size, ModifiedAt: self.Modified}
+	}
+	if kind == observation.KindPrefix || kind == observation.KindObjectAndPrefix {
+		result.Stats = &observation.Stats{Count: total.Files, Bytes: total.Bytes, ModifiedAt: total.LastModifiedAt, UnsizedFiles: total.UnsizedFiles}
+	}
+	return result, true
+}
+
+// figuresConflict is INVENTORY_CONFLICT for figures counted from expected
+// that the record refused, with the reason it gives: inventory when the
+// inventory in use or its manifest changed, registrations when a path was
+// registered or unregistered.
+func figuresConflict(id extid.StorageID, expected extid.Payload, changed *FiguresChangedError) error {
+	details := map[string]any{
+		"storage_id":            id.String(),
+		"expected_inventory_id": extid.NewInventoryID(expected).String(),
+		"inventory_id":          nil,
+		"reason":                string(changed.Change),
+	}
+	if changed.Current != nil {
+		details["inventory_id"] = extid.NewInventoryID(*changed.Current).String()
+	}
+	message := "the inventory in use changed while its figures were counted; nothing was stored"
+	if changed.Change == FiguresRegistrationsChanged {
+		message = "a path was registered or unregistered while the figures were counted; nothing was stored"
+	}
+	return apierr.New(apierr.CodeInventoryConflict, message, details)
+}

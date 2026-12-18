@@ -31,6 +31,10 @@ varve register plain:mix/ --no-refresh
 varve register unplaced:atlas/ --no-refresh
 
 # The numbers are right-aligned: a cell ends where its header does.
+# Grouped totals of a Bucket add the figures an inventory count stored.
+varve inventory count priced
+varve inventory count plain
+varve inventory count unplaced
 varve find priced: --group-by project
 stdout '(?-m)\AInventory as of [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC · [0-9]+[smhd] ago\nKEY +VALUE +PATHS +FILES +SIZE +COST/MO\n'
 stdout '^project +atlas {6,}1 {6,}2 {3,}50\.8 TiB {3,}\$1,196$'
@@ -59,6 +63,9 @@ cmp stdout want/priced-project.json
 # so the group names four storages.
 varve storage add gs://example-other --slug other --gcs-location us-east4 --gcs-location-type region
 varve register other:atlas/ --no-refresh --tag project=atlas
+varve inventory count priced
+varve inventory count plain
+varve inventory count unplaced
 varve find --group-by project -o json
 stdin stdout
 exec jq -c --arg key project -f groups.jq

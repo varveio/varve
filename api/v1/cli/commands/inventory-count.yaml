@@ -1,0 +1,26 @@
+  - name: inventory count
+    summary: Count a Bucket's inventory into stored figures
+    usage: varve inventory count STORAGE
+    operation: buildFigures
+    formats: [table, json]
+    description: |
+      Varve reads every object of the Bucket's inventory in use once and
+      stores, for the root and each registered path, its own figures, its
+      figures by storage class and figures of everything under it. The
+      read can take minutes for a large Bucket. Reads of a remote listing
+      can incur charges for the account that hosts it.
+
+      Nothing is stored when the inventory in use or the registered paths
+      change during the read: run the command again. Registering or
+      unregistering a path, or putting another inventory in use, clears
+      what it changes.
+    arguments:
+      - name: STORAGE
+        help: A Bucket's slug or ID
+    prints:
+      - '`Counted N objects into P registered paths of STORAGE from INVENTORY in S s`, P being `path_count`, the root included; `object` and `registered path` for one; STORAGE as it was typed, N and P with thousands separators, S with one decimal'
+      - 'then `Bytes: ` and `total_bytes` as a size, with `, U without a length` when `unsized_files` is above 0'
+      - 'then `Coverage: truncated` when `coverage` is `truncated`'
+      - 'then `Capped lists: N paths` when `capped_path_count` is above 0, `1 path` for one'
+    examples:
+      - varve inventory count archive

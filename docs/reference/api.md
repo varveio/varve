@@ -304,6 +304,7 @@ Body: `PathQuery`
 | `depth` | query | no |
 | `sort` | query | no |
 | `view` | query | no |
+| `all_children` | query | no |
 | `include` | query | no |
 | `query` | query | no |
 | `resolution` | query | no |
@@ -630,6 +631,19 @@ Body: `ImportInventoryRequest`
 |---|---|
 | 200 | `CreateInventoryResult` |
 | 201 | `CreateInventoryResult` |
+| default | `Error` |
+
+### buildFigures
+
+[`POST /storage/{storage}/figures`](../../api/v1/openapi/paths/storage-by-storage-figures.yaml): Count the inventory in use into stored figures
+
+| Parameter | In | Required |
+|---|---|---|
+| `storage` | path | yes |
+
+| Status | Answer |
+|---|---|
+| 200 | `FiguresBuild` |
 | default | `Error` |
 
 ### listInventories

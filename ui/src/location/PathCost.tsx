@@ -4,12 +4,12 @@ import { utcTime } from "../paths/RelativeTime";
 
 /**
  * A registered path of a Bucket has a cost line in `varve show` read from the inventory in use
- * (`getUsage`). Where that inventory lists nothing at the path and the path's own measurement is
- * newer, the inventory's zero is no figure for it: the cost is not known, and show says why.
+ * (`getUsage`). Where that inventory lists nothing at the path and the path's own record is newer,
+ * the inventory's zero is no figure for it: the cost is not known, and show says why.
  */
 
-/** UnlistedCost is why a path's cost is not known: measured after an inventory that lists nothing there. */
-export type UnlistedCost = "measured";
+/** UnlistedCost is why a path's cost is not known: registered, or measured, after an inventory that lists nothing there. */
+export type UnlistedCost = "registered" | "measured";
 
 /** nanos reads an RFC 3339 instant as nanoseconds since the epoch, keeping the digits Date drops. */
 function nanos(value: string) {
@@ -25,12 +25,13 @@ function after(left: string, right: string) {
 
 /**
  * unlistedCost says why show knows no cost for `row`, a registered path, from `usage`, the
- * inventory's answer at it: the inventory lists nothing there (no `kind`) and the path's stored
- * observation, which found something, is newer than the inventory. It is undefined where the cost
- * is known.
+ * inventory's answer at it: the inventory lists nothing there (no `kind`) and the path was
+ * registered, or relinked, after the inventory and never refreshed, or its stored observation,
+ * which found something, is newer than the inventory. It is undefined where the cost is known.
  */
-export function unlistedCost(usage: Pick<PathUsage, "kind" | "observed_at">, row: Pick<PathRow, "kind" | "observed_at">): UnlistedCost | undefined {
-  if (usage.kind !== null || row.kind === null) return undefined;
+export function unlistedCost(usage: Pick<PathUsage, "kind" | "observed_at">, row: Pick<PathRow, "kind" | "observed_at" | "registered_at">): UnlistedCost | undefined {
+  if (usage.kind !== null) return undefined;
+  if (row.kind === null) return row.observed_at === null && row.registered_at !== null && after(row.registered_at, usage.observed_at) ? "registered" : undefined;
   return row.kind !== "absent" && row.observed_at !== null && after(row.observed_at, usage.observed_at) ? "measured" : undefined;
 }
 

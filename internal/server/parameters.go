@@ -22,7 +22,7 @@ var queryParameters = map[string][]string{
 	"GET /api/v1/public-bucket/layouts":    {"uri", "s3_region", "max_duration_seconds"},
 	"GET /api/v1/public-bucket/entries":    {"uri", "s3_region", "max_duration_seconds", "sort", "direction", "limit", "cursor"},
 	"GET /api/v1/record":                   {"view", "location", "include", "under", "tag"},
-	"GET /api/v1/storage/{storage}/usage":  append(slices.Clone(usageQueryParameters), "exact", "source", "max_duration_seconds", "anonymous"),
+	"GET /api/v1/storage/{storage}/usage":  append(slices.Clone(usageQueryParameters), "exact", "source", "max_duration_seconds", "anonymous", "all_children"),
 	"GET /api/v1/machines/{machine}/usage": usageQueryParameters,
 
 	"DELETE /api/v1/storage/{storage}/path":       {"force", "path"},

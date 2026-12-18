@@ -15,10 +15,21 @@ A path adds what it holds less what the registered paths below it hold (its `own
 For a file with several names (hard links), choose the most deeply nested registered path that holds one of its names.
 If equally deep registered paths tie for that file, choose the one holding the first name in listing key order.
 
-Take every figure from the inventory in use and none from the paths' stored observations.
+Take every figure from the inventory in use and none from the paths' observations.
+For a Bucket, take the own figures an inventory count stored from it (`buildFigures`); no request reads a Bucket's inventory.
+For a Filesystem, read its inventory in use for the request.
 Counts, sizes and modification times describe the files the inventory lists.
 The observation time is the end of its listing.
 Count a path as truncated when the inventory could not read everything it holds.
+A Bucket's stored figures may not be counted for the inventory in use and the paths registered now, or may have been counted at a class minimum other than the one the Bucket's price line has now.
+Then no path of the storage adds: each adds nothing and is counted in `uncounted_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+Registering, unregistering or relinking a path, and a refresh of the keys under a folder, leave them not counted until an inventory count ([`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared)).
+A path that has no stored figures of its own while the storage's are counted adds nothing.
+It is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+Its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.
+Such a path is counted in `counted_above_count` where the path holding its files adds in the answer, its files in the value of that path.
+It is counted in `uncounted_count` where the path holding its files does not add, as when the scope leaves it out: no figure of the answer then has its files.
+An inventory count gives either its figures, unless it leaves the path one that the next paragraph counts in `unobserved_count` or `truncated_count`.
 
 A path adds its own
 files whether or not it was ever refreshed, and zero when the
@@ -27,10 +38,33 @@ figure for it: a path whose stored observation is newer than the
 end of the inventory's listing and does not name that inventory
 (`Observation.inventory_id`) adds nothing and is counted in
 `truncated_count`, and a path registered after that end, never
-refreshed, of which the inventory lists nothing, adds nothing
-and is counted in `unobserved_count`.
+refreshed, of which the inventory lists nothing, at the path or below
+it, adds nothing and is counted in `unobserved_count`. Nothing says
+what such a path holds, and a zero is shown only where it is known. A relink
+registers the path anew. On a Bucket, a refresh of such a folder reads
+its keys into the inventory in use, and an inventory count after it
+gives it its figures; a count alone does not, as it counts the same
+listing. A path
+registered before that end, of which the inventory lists nothing,
+adds a real zero.
 
 Count each of these two cases in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
+
+## Count everything inside a match once
+
+Under `partition`, a registered path the filter does not match adds its own files to the nearest path above it that the filter matches.
+It stays out when one of the filter's tag conditions fails on it.
+Read each tag condition with that path's tags, its effective value of a key, and for a `direct:` condition the value set nearest it, from it up to the matching path.
+Read every other condition as the matching path meets it, so no condition on attributes, the path, text, sizes, files or dates, negated or not, leaves a path out.
+A path under no matching path adds nothing, and the storages and scope of the filter bound every path.
+Each file still counts once: a path adds its own files to itself when it matches, and otherwise to the nearest matching path alone.
+In a group, a path that adds this way adds under its own effective value of the key.
+`path_count` counts the matching paths alone.
+The counts of paths whose figures are unknown, truncated or not priced count a path that adds this way only where its own figures are such: a path of a Bucket that adds whole figures counts in no count of the paths of a value it does not match in.
+
+The path `atlas/` has the attribute `kind: product` and holds 100 bytes, 95 of them under the registered path `atlas/zarr/`, which has `kind: asset`.
+The filter `@kind:product` totals 100 on either rule.
+With `owner: dana` set on `atlas/` and `owner: lee` on `atlas/zarr/`, the filter `@kind:product owner:dana` totals 5, as `owner:dana` alone does.
 
 ## Use the last refresh of a subtree
 
@@ -96,7 +130,7 @@ A path that adds nothing to the sizes, as one that was never refreshed, adds not
 
 `unpriced_bytes` sums the known parts: a path's `unpriced_bytes` in the known-cost case and its `size_bytes` in the unknown-cost case. It is null when none is known.
 `monthly_usd` is null when no path of the value added an amount. The cost then counts what is unpriced and states no amount.
-The cost itself is null only when no path of the value has a known cost, which is when `cost_unknown_count` equals `path_count`.
+The cost itself is null only when no path of the value that adds, matched or not, has a known cost ([*Count everything inside a match once*](#count-everything-inside-a-match-once)).
 
 The amount is a lower bound whenever `unpriced_objects`, `cost_unknown_count` or `truncated_count` is above 0, and no client shows it as the whole.
 A path with no known cost is not in the amount, also when it was never refreshed and so counts no file as unpriced.

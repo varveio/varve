@@ -219,9 +219,10 @@ const interruptedRegistrationRead = 2 * time.Second
 // so the interrupt may come after it. It reads at's path exactly as
 // written, so a Bucket key is never read as its folder. The failure then
 // says the path is registered, and how to see it. The command's own time
-// limit is not an interrupt.
+// limit is not an interrupt: its failure says what it wrote
+// (timeLimitText).
 func (s *session) interruptedRegistration(ctx context.Context, at resolved, err error) error {
-	if ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if ctx.Err() == nil || s.limit > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return err
 	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), interruptedRegistrationRead)
@@ -317,6 +318,9 @@ func (s *session) writeReceipt(writer io.Writer, at resolved, result apiv1.PathW
 	}
 	if firstReadingLive(result.Refresh) {
 		s.noteCredentialedUse(at.storage)
+	}
+	if unmeasuredRegistration(result) {
+		s.noteUnmeasured(at, 1)
 	}
 
 	return nil

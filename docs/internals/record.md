@@ -18,6 +18,7 @@ inspect actual rows, use the [scratch-record procedure](inspect-record.md).
 | `paths` | One registration per `(storage_pk, path)`, including the empty root. Varve's own folder registrations use the same table. `varve_home` identifies a home row created by Varve. [Path writer](../../internal/sqlite/paths.go) · [Own folders](../../internal/sqlite/own_folders.go) |
 | `path_tags`, `path_attributes` | Direct metadata uses the composite path key plus metadata key. Attribute values are scalar JSON text. The `varve.inventory_id` attribute identifies the managed inventory folder. [Tag writer](../../internal/sqlite/tags.go) |
 | `inventories`, `inventory_handles` | The row records ownership, attempt, progress and result. The selected handle stores location, manifest digest and listing metadata. Change it together with the storage's selected inventory ID. [Selection](inventory-selection.md) |
+| `path_own_classes`, `path_profiles` | Stored figures of a Bucket's paths, counted from the inventory in use: own figures by storage class, and one JSON profile of the whole subtree, keyed like direct metadata. A path's own figures are `own_*` columns on its `paths` row. The profile is tagged, compressed JSON. [Stored figures](#stored-figures) |
 
 The `paths` observation writers publish in [refresh_path.go](../../internal/sqlite/refresh_path.go), [first_observation.go](../../internal/sqlite/first_observation.go) and [inventory_version.go](../../internal/sqlite/inventory_version.go), and clear observations by removing rows in [paths_relink.go](../../internal/sqlite/paths_relink.go), [paths_unregister.go](../../internal/sqlite/paths_unregister.go) and [storage_remove.go](../../internal/sqlite/storage_remove.go).
 The `varve.` tag writers are [own_folders.go](../../internal/sqlite/own_folders.go), [inventory_attempt.go](../../internal/sqlite/inventory_attempt.go), [inventory_use.go](../../internal/sqlite/inventory_use.go), [resources.go](../../internal/sqlite/resources.go) and [machines.go](../../internal/sqlite/machines.go).
@@ -29,6 +30,86 @@ A machine referenced by a Filesystem or the singleton cannot be deleted. A bound
 account cannot be deleted. The selected inventory has a composite foreign key that also
 requires it to belong to that storage.
 Deleting the selected inventory is refused by that key.
+
+## Stored figures
+
+`varve inventory count` (`buildFigures`) reads a Bucket's inventory in use
+with no transaction open, once, in ranges of consecutive keys read at once,
+each in key order: each range keeps the folders open at its key on a stack
+and decides each folder when its keys are past, and the folders open where
+ranges meet are added up and decided after
+([ordered ranges](../../internal/service/figures_ordered.go)). It then
+writes in one transaction every path's own
+figures, its class rows, its profile and its observation, and stamps the
+handle with the manifest and the storage's `registration_generation` it
+counted for. The
+write refuses, writing nothing, when the inventory in use, its manifest on
+the inventory or the handle, or the generation differ from what the read
+began with, or when the figures are not of every path of the storage.
+[Writer](../../internal/sqlite/figures.go) · [Builder](../../internal/usage/figures.go)
+
+Triggers on `paths` increment `registration_generation` on every insert and
+delete. Each writer that registers or unregisters a path also clears the own
+figures and class rows of the nearest registered path above it
+(`clearNearestOwnFigures`). Replacing the handle, or clearing it, clears every
+stored figure of the storage. A new version of the inventory in use clears the
+figures of the paths at, under and above the path it replaced, moves the
+profiles it leaves to its manifest, and clears the stamp
+(`clearVersionFigures`). A version that does not keep the other paths' figures
+(`KeepsOthers`), as when it judges the inventory's coverage otherwise than the
+record, clears every stored figure of the storage.
+
+A stored row is valid while it exists. To know that the figures of a Bucket
+are complete, read in one snapshot that:
+
+- the storage has an inventory in use, and its handle's `manifest_sha256`
+  equals the inventory's;
+- the handle's `figures_manifest_sha256` equals its `manifest_sha256`;
+- the handle's `figures_registration_generation` equals the storage's
+  `registration_generation`.
+
+A profile's `inventory_id` and `manifest_sha256` then name the inventory in
+use and its manifest. Billable bytes, in `path_own_classes` and in a
+profile's classes, hold at the `minimum_bytes` beside them: price them only
+when it equals the class minimum of the Bucket's current price list, which
+a change of its settings can move without clearing anything.
+
+The `profile` column of `path_profiles` is a BLOB of tagged JSON. The
+first byte is the format: `0x00` for the JSON as it is, `0x01` for the
+JSON as one zstd frame. Varve compresses a value unless it is under 128 bytes or
+compression does not shrink it. A `CHECK` constraint lets SQLite refuse
+a value of another format, but only Varve checks the JSON: before
+compressing, it refuses a value that is not one JSON object. A read
+refuses an unknown format byte, a damaged frame or JSON over 16 MiB.
+The writer compresses before it opens its transaction.
+[Encoding](../../internal/sqlite/stored_json.go) ·
+[TestStoredJSONRefusesAnUnknownOrCorruptValue](../../internal/sqlite/stored_json_test.go) ·
+[Read one row](inspect-record.md#read-a-stored-profile)
+
+A Filesystem has no stored figures: a hard link can make a file the own file
+of a path in another branch, which a count by key does not follow.
+
+Readers take stored figures as absent unless the stamp matches. A usage
+report of the root or a registered path reads them, and where they do not
+answer it reads the listing only where that read takes at most
+`storage.UsageReadLimit` rows, by the record's count (`StoredFigures.files`)
+or the inventory's key index (`usageReadRows`). Above it, a path that is
+not registered is answered whole from the entry for it among the child
+folders of the profile above (`StoredFigures.child`,
+`usage.FromStoredChild`). Grouped totals read the own figures and class
+rows; a profile of another `profile_version` counts as absent. A usage
+report from stored figures reads them, the paths and the inventory in use
+in one snapshot; where the inventory or its version moved since the
+request began, it reads again, up to `summarizeAttempts`, three reads in
+all, and then answers `UNAVAILABLE`. A read of the listing takes each folder
+it holds from one budget (`Request.FolderLimit`), and each worker's tally
+of a folder takes one, so one folder read by several workers counts more
+than once.
+[Summarize](../../internal/storage/usage_summary.go) ·
+[folderBudget](../../internal/usage/folders.go)
+[Usage from stored figures](../../internal/storage/stored_usage.go) ·
+[Answer](../../internal/usage/stored.go) ·
+[Reader](../../internal/sqlite/stored_figures.go)
 
 ## Identities that must survive a rewrite
 
@@ -56,7 +137,7 @@ updates Varve's corresponding folder tags in the same transaction.
 
 ## Constraints across fields
 
-- The ten domain tables are `STRICT`. A lossless conversion is allowed. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
+- The twelve domain tables are `STRICT`. A lossless conversion is allowed. Counts and byte figures are nonnegative, and a recorded Filesystem total capacity must be positive. The handle's three capacity figures and their timestamp are present together.
 - A path with an observation has a kind, source, time, coverage and five exclusion counts. Entry and subtree fields depend on the kind. Disk entry allocation belongs to files and subtree allocation to directories. Live files and directories require length. A directory or prefix requires a count. An object that is also a prefix has both entry and subtree facts.
 - A path with no observation has no figures. An absent path has full coverage and no sizes. Preserve the omission counts beside a known sum. A positive `unread_entries_only` requires truncated coverage.
 - Inventory observations record the inventory ID and run digest. A live observation written into an inventory version uses a separate ID and digest pair. Neither provenance ID has a foreign key, so deleting the source inventory leaves the observation intelligible. [Provenance tests](../../internal/sqlite/schema_amend_test.go)

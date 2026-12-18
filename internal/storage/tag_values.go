@@ -16,7 +16,7 @@ import (
 func EffectiveTagValuePage(members []GroupMember, keyIndex int, query TagListQuery) TagValuePage {
 	counts := map[string]int64{}
 	for _, member := range members {
-		if value := member.Values[keyIndex]; value != nil {
+		if value := member.Values[keyIndex]; value != nil && !member.Unlisted {
 			counts[*value]++
 		}
 	}
