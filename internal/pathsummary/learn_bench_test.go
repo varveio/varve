@@ -102,11 +102,96 @@ func mixedListing() []Example {
 	return listing
 }
 
+// ordinaryListing is a listing of about 21,000 files in key order of
+// names in which discovery reads no id and no one-digit number: dates,
+// counters, hex ids, UUIDs, partitions, words before counters and a
+// family of repeated folders. It measures what the id reading and the
+// one-digit evidence cost where they find nothing.
+func ordinaryListing() []Example {
+	r := rand.New(rand.NewPCG(3, 4))
+	token := func(alphabet string, n int) string {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = alphabet[r.IntN(len(alphabet))]
+		}
+		return string(b)
+	}
+	const hex = "0123456789abcdef"
+	var keys []string
+	add := func(format string, args ...any) { keys = append(keys, fmt.Sprintf(format, args...)) }
+	for d := 1; d <= 28; d++ {
+		for i := 1; i <= 120; i++ {
+			add("logs/2024-01-%02d/report_%03d.csv", d, i)
+		}
+	}
+	for range 4000 {
+		add("shards/%s/%s.json", token(hex, 2), token(hex, 12))
+	}
+	for range 3000 {
+		add("events/%08x-%04x-4%03x-a%03x-%012x.json", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
+	}
+	for _, w := range []string{"align", "build", "clean", "serve", "train"} {
+		for i := 10; i <= 99; i++ {
+			add("scripts/%s_%03d.sh", w, i)
+		}
+	}
+	for m := 10; m <= 12; m++ {
+		for i := range 800 {
+			add("warehouse/year=2024/month=%02d/part-%05d.parquet", m, i)
+		}
+	}
+	for i := range 3000 {
+		add("photos/IMG_%04d.jpg", 1000+i)
+	}
+	for range 3000 {
+		add("objects/%s.bin", token(hex, 40))
+	}
+	for _, sample := range []string{"amber", "basil", "cedar", "delta", "ember", "fjord", "grove", "heath"} {
+		for _, report := range []string{"align", "bases", "cover", "depth", "flags", "gains", "inset", "reads", "trims", "yield"} {
+			for n := 10; n < 35; n++ {
+				add("samples/%s/qc/%s_%02d.txt", sample, report, n)
+			}
+		}
+	}
+	keys = append(keys, "README.md", "LICENSE", "notes.txt", "setup.cfg")
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	listing := make([]Example, len(keys))
+	for i, k := range keys {
+		listing[i] = Example{Key: k, Size: int64(100 + r.IntN(10000))}
+	}
+	return listing
+}
+
 // BenchmarkLearnAndRecount learns rules from a sample of 4,096 names of a
-// mixed listing, the most a stored path keeps, and counts the whole
-// listing against them, as a stored path's count does.
+// listing, the most a stored path keeps, and counts the whole listing
+// against them, as a stored path's count does: the mixed listing, and
+// the ordinary one, where the id reading and one-digit evidence find
+// nothing.
 func BenchmarkLearnAndRecount(b *testing.B) {
-	listing := mixedListing()
+	b.Run("mixed", func(b *testing.B) {
+		learnAndRecount(b, mixedListing(), []string{
+			"6000 objects/{name · >256 values}.bin",
+			"2116 cells/{name · >256 values}_fp.fgb",
+			"200 bands/res{1,2,3,4}km_{001..050}.tif",
+			"600 levels/{0..5}/tile_{000..099}.png",
+			"2000 samples/{name · 8 values}/qc/{250 paths}",
+		})
+	})
+	b.Run("ordinary", func(b *testing.B) {
+		learnAndRecount(b, ordinaryListing(), []string{
+			"3360 logs/{2024-01-01..2024-01-28}/report_{001..120}.csv",
+			"4000 shards/{hex}/{hex}.json",
+			"3000 photos/IMG_{1000..3999}.jpg",
+			"2000 samples/{name · 8 values}/qc/{250 paths}",
+		})
+	})
+}
+
+// learnAndRecount measures learning rules from a sample of 4,096 names of
+// listing and counting the whole listing against them, once it has
+// checked that the count makes the rows want.
+func learnAndRecount(b *testing.B, listing []Example, want []string) {
 	ctx := context.Background()
 	run := func() (*Rules, Summary) {
 		s := NewSampler(4096)
@@ -127,15 +212,9 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 	}
 	_, sum := run()
 	titles := rowTitles(sum)
-	for _, want := range []string{
-		"6000 objects/{name · >256 values}.bin",
-		"2116 cells/{name · >256 values}_fp.fgb",
-		"200 bands/res{1,2,3,4}km_{001..050}.tif",
-		"600 levels/{0..5}/tile_{000..099}.png",
-		"2000 samples/{name · 8 values}/qc/{250 paths}",
-	} {
-		if !slices.Contains(titles, want) {
-			b.Fatalf("the listing of %d files makes no row %q: %v", len(listing), want, titles)
+	for _, w := range want {
+		if !slices.Contains(titles, w) {
+			b.Fatalf("the listing of %d files makes no row %q: %v", len(listing), w, titles)
 		}
 	}
 	b.ReportAllocs()
