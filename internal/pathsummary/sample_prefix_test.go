@@ -39,7 +39,7 @@ func TestSamplerRelativeNames(t *testing.T) {
 			if s.Retained() > limit+heavySlots {
 				t.Fatalf("retained %d names", s.Retained())
 			}
-			fresh, err := LearnForCount(t.Context(), s, prefix)
+			fresh, err := Learn(t.Context(), s, prefix)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +83,7 @@ func TestSamplerMixedRelativeNames(t *testing.T) {
 	files = append(files, file{prefix + "{nested}/other.bin", 1234})
 	s := NewSampler(32)
 	feed(t, s, files)
-	fresh, err := LearnForCount(t.Context(), s, prefix)
+	fresh, err := Learn(t.Context(), s, prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestSamplerMixedWholeKeys(t *testing.T) {
 		if s.Retained() > limit+limit/2 {
 			t.Fatalf("retained %d names", s.Retained())
 		}
-		fresh, err := LearnForCount(t.Context(), s, prefix)
+		fresh, err := Learn(t.Context(), s, prefix)
 		if err != nil {
 			t.Fatal(err)
 		}

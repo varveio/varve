@@ -50,31 +50,7 @@ type Rules struct {
 // the Samplers of the registered paths below it are merged into it. The
 // prefix is a folder, ending in a slash, or empty for the root. An error
 // is the context's, a prefix that is no folder or a key outside the scope.
-// For an estimate, some uniform names are reserved for measurement.
 func Learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
-	s = s.forPrefix(prefix)
-	if !s.complete() && s.eligible.Count > int64(len(s.uniform)) {
-		training, test := s.split()
-		if len(test) != 0 {
-			view := *s
-			view.uniform = training
-			s = &view
-		}
-	}
-	return learnScope(ctx, s, prefix)
-}
-
-// LearnForCount uses the full discovery budget for a subsequent exact
-// count. Its rules cannot estimate shares from the same sample.
-func LearnForCount(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
-	r, err := learnScope(ctx, s, prefix)
-	if err == nil {
-		r.sampler = 0
-	}
-	return r, err
-}
-
-func learnScope(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		return nil, fmt.Errorf("scope %q is not a folder", prefix)
 	}

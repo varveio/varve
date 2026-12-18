@@ -85,24 +85,15 @@ than 1,000,000 objects, or for a path of fewer whose listing cannot be
 read: a path of fewer is otherwise read and counted (`getPathPatterns`,
 *What is read*). Its rows were learned from the
 sample, are rows of file names alone and never a repeated folder,
-and each gives `estimated_file_share`.
-
-The largest eligible files (`largest_file_count`) take part in discovery
-and count once each. Break ties in size independently of the uniform
-sample order so ties cannot take the first names from that sample.
-Remove those largest files from the uniform sample.
-Split the remaining `uniform_sample_size` names in hash order. Use the first
-half, rounded down, for discovery and ranking. Reserve the rest for measurement.
-When the uniform sample already holds every eligible name, use all of them
-and count them directly.
-
-Credit a row with each of its discovery files once, including the largest
-files. For the remaining eligible files, multiply their number by the
-fraction of the measurement sample that matches the row. Divide the sum
-by `subtree.file_count`. The measurement names have no say in which rows
-win. The displayed shares add up to `covered_file_share`, at most 1.
-A rare pattern may be missed or may have no hits among the measurement
-names. Its discovery files alone then contribute to its estimated share.
+and each gives `estimated_file_share`: its largest files, the
+`largest_file_count` largest eligible ones, counted, and its other files
+estimated from the `uniform_sample_size` names sampled evenly from
+the other eligible files, as their share of that sample times the
+eligible files that are not among the largest, over `subtree.file_count`.
+Among files of one size, which are the largest does not depend on
+which names were sampled. The shares add up to `covered_file_share`,
+which is at most 1. The rows are those the sample showed most often, so
+a row's share can be too high; an exact count gives its files.
 No share of bytes is estimated: on files of very different sizes a sample
 cannot tell bytes apart.
 

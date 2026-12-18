@@ -17,8 +17,8 @@ import (
 
 // Estimate says what a summary estimated from a sample rests on
 // (Rules.Summarize). A row's share of the scope's files is its heavy
-// files and discovery hits, counted, plus the share of the remaining
-// eligible files measured on held-out names. The scope's totals and largest
+// files, counted, and its other eligible files, expanded from a uniform
+// sample of them to their exact number. The scope's totals and largest
 // files are counted; no byte share is estimated.
 type Estimate struct {
 	// Eligible counts the scope's files whose names, as fed, take part.
@@ -27,7 +27,7 @@ type Estimate struct {
 	// Heavy counts the largest of them, each counted in its row.
 	Heavy int64 `json:"largest_file_count"`
 
-	// Uniform counts nonheavy sampled names, including the held-out names.
+	// Uniform counts the names sampled from the other eligible files.
 	Uniform int64 `json:"uniform_sample_size"`
 
 	// Covered is the estimated share of the scope's files in the rows
@@ -107,71 +107,30 @@ func replay(items []sampleItem, tallied bool) FilesystemScan {
 	}
 }
 
-// split partitions the uniform sample by hash priority, so lane order and
-// merges cannot change either set. Heavy files already count in full.
-// When every eligible name is present there is no population to estimate.
-func (s *Sampler) split() (training, test []sampleItem) {
-	heavy := make(map[string]bool, len(s.heavy))
+// strata splits s's sample into its heavy files and the uniform sample's
+// other names, each with keys relative to the rules' scope and in key
+// order, and gives the files each name of the second stands for.
+func (r *Rules) strata(s *Sampler) (heavy, all []sampleItem, others int, expansion float64, err error) {
+	heavyKeys := map[string]bool{}
 	for _, it := range s.heavy {
-		heavy[it.x.Key] = true
+		heavyKeys[it.x.Key] = true
 	}
-	names := make([]sampleItem, 0, len(s.uniform))
+	var rest []sampleItem
 	for _, it := range s.uniform {
-		if !heavy[it.x.Key] {
-			names = append(names, it)
+		if !heavyKeys[it.x.Key] {
+			rest = append(rest, it)
 		}
 	}
-	if s.eligible.Count <= int64(len(s.uniform)) {
-		return names, nil
+	if heavy, err = r.relative(s.heavy); err != nil {
+		return nil, nil, 0, 0, err
 	}
-	slices.SortFunc(names, func(a, b sampleItem) int { return cmpBy(sampleLess, a, b) })
-	n := len(names) / 2
-	return names[:n:n], names[n:]
-}
-
-// strata counts discovery names (including the largest files) once.
-// Conditional on those names the held-out set is a uniform sample of
-// the remaining population. Only its hits can stand for unseen files.
-type strata struct {
-	training, test []sampleItem
-	weight         float64
-}
-
-func (r *Rules) strata(s *Sampler) (strata, error) {
-	training, test := s.split()
-	var group strata
-	var err error
-	group.training, err = r.relative(slices.Concat(s.heavy, training))
-	if err != nil {
-		return strata{}, err
+	if all, err = r.relative(slices.Concat(s.heavy, rest)); err != nil {
+		return nil, nil, 0, 0, err
 	}
-	if len(test) > 0 {
-		group.test, err = r.relative(test)
-		group.weight = float64(s.eligible.Count-int64(len(group.training))) / float64(len(test))
+	if len(rest) > 0 {
+		expansion = float64(s.eligible.Count-int64(len(s.heavy))) / float64(len(rest))
 	}
-	return group, err
-}
-
-func (r *Rules) measure(ctx context.Context, group strata, models []*model, bound uint64) (*laneState, error) {
-	state, err := r.count(ctx, replay(group.training, false), nil, models, nil, nil, bound)
-	if err != nil {
-		return nil, err
-	}
-	scores, err := r.count(ctx, replay(group.test, false), nil, models, nil, nil, bound)
-	if err != nil {
-		return nil, err
-	}
-	for i := range state.models {
-		t, score := &state.models[i], &scores.models[i]
-		t.files = float64(t.m.Count) + float64(score.m.Count)*group.weight
-		if score.m.Count > 0 {
-			for j, f := range t.fields {
-				kind := widen(f.Type, score.fields[j].Type)
-				t.fields[j].typeConflict = score.stats[j].fieldType(kind) != f.Type
-			}
-		}
-	}
-	return state, nil
+	return heavy, all, len(rest), expansion, nil
 }
 
 // Coverage estimates, from a sample s of the rules' scope that s does not
@@ -181,39 +140,44 @@ func (r *Rules) measure(ctx context.Context, group strata, models []*model, boun
 // sample, such as those an earlier build stored, are measured on the same
 // basis as those learned from s, so that the two compare.
 func (r *Rules) Coverage(ctx context.Context, s *Sampler) (share float64, uniform int, err error) {
-	group, err := r.strata(s.forPrefix(r.prefix))
+	heavy, all, others, expansion, err := r.strata(s.forPrefix(r.prefix))
 	if err != nil {
 		return 0, 0, err
 	}
 	models, _ := r.fresh()
-	state, err := r.measure(ctx, group, models, uint64(s.files.Count))
+	state, err := r.count(ctx, replay(all, false), nil, models, nil, nil, uint64(s.files.Count))
+	if err != nil {
+		return 0, 0, err
+	}
+	heavyState, err := r.count(ctx, replay(heavy, false), nil, models, nil, nil, uint64(s.files.Count))
 	if err != nil {
 		return 0, 0, err
 	}
 	var files float64
 	for i := range state.models {
-		files += state.models[i].files
+		h := heavyState.models[i].m.Count
+		files += float64(h) + float64(state.models[i].m.Count-h)*expansion
 	}
 	if s.files.Count == 0 {
-		return 0, len(group.test), nil
+		return 0, others, nil
 	}
-	return min(files/float64(s.files.Count), 1), len(group.test), nil
+	return min(files/float64(s.files.Count), 1), others, nil
 }
 
-// estimate selects rows from the discovery names alone. Their estimated
-// shares travel with the rows through merges but never decide which win.
+// estimate summarizes a scope that s holds a sample of. The heavy files
+// are a stratum counted whole, and the uniform sample's other names a
+// uniform sample of the remaining eligible files: each name there stands
+// for the stratum's files divided by the names sampled from it.
 func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	s = s.forPrefix(r.prefix)
-	group, err := r.strata(s)
+	heavy, all, others, expansion, err := r.strata(s)
 	if err != nil {
 		return Summary{}, err
 	}
+
+	// Both counts read the same rows, which counting leaves as they are.
 	models, reasons, distinct := r.leaves()
-	state, err := r.measure(ctx, group, models, uint64(r.eligible))
-	if err != nil {
-		return Summary{}, err
-	}
-	heavy, err := r.relative(s.heavy)
+	state, err := r.count(ctx, replay(all, false), nil, models, nil, nil, uint64(r.eligible))
 	if err != nil {
 		return Summary{}, err
 	}
@@ -221,7 +185,6 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	expansion := float64(s.eligible.Count-int64(len(heavy))) / float64(max(1, len(group.training)-len(heavy)))
 	for why := range s.reasons {
 		state.reasons[why] = true
 	}
@@ -232,21 +195,16 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 		}
 		// A row holds at least the files sampled in it. Its measure has
 		// whole files and no bytes, so that no choice weighs bytes.
-		// Keep a lone discovery hit at one: expanding it could fold a
-		// singleton into a suffix group, admitting too many groups.
-		n := t.m.Count
-		if n > 1 {
-			h := heavyState.models[i].m.Count
-			rank := float64(h) + float64(n-h)*expansion
-			n = max(int64(math.Round(rank)), n)
-		}
+		h := heavyState.models[i].m.Count
+		t.files = min(float64(h)+float64(t.m.Count-h)*expansion, float64(s.eligible.Count))
+		n := max(int64(math.Round(t.files)), t.m.Count)
 		t.m = Measure{Count: n, Unsized: n}
 		// A sample cannot show that a capture the rule leaves free is the
 		// same in every file, nor its values.
 		fixed := models[i].row.Rule.Fixed
 		for j, f := range t.fields {
 			if j >= len(fixed) || fixed[j] == "" {
-				t.fields[j] = Evidence{Type: t.stats[j].fieldType(f.Type), Name: f.Name, Multiple: true, typeConflict: f.typeConflict}
+				t.fields[j] = Evidence{Type: t.stats[j].fieldType(f.Type), Name: f.Name, Multiple: true}
 			}
 		}
 		t.members, t.stats, t.equal = nil, nil, nil
@@ -267,7 +225,7 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 		}
 		return min(files/float64(summary.Total.Count), 1)
 	}
-	regroupEstimate(summary.Top)
+	var covered float64
 	for _, rows := range [][]Row{summary.Top, summary.Omitted} {
 		for i := range rows {
 			row := &rows[i]
@@ -275,14 +233,13 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 			row.Measure, row.instance = Measure{}, 0
 		}
 	}
-	var covered float64
 	for _, row := range summary.Top {
 		covered += row.estimated
 	}
 	summary.Inference.Estimate = &Estimate{
 		Eligible: s.eligible.Count,
 		Heavy:    int64(len(s.heavy)),
-		Uniform:  int64(len(group.training) - len(heavy) + len(group.test)),
+		Uniform:  int64(others),
 		Covered:  share(covered),
 	}
 	if summary.Largest, err = r.largest(s); err != nil {
@@ -296,40 +253,6 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	summary.SharedIdentities = false
 	summary.Abstain = false
 	return summary, nil
-}
-
-// regroupEstimate lets measurement correct what the winning rows show
-// without choosing any rows. A lone discovery hit can turn out to repeat,
-// which costs at most its own singleton slot. Widen a disputed field for
-// the whole suffix group so the correction cannot split it.
-func regroupEstimate(rows []Row) {
-	var mixed [TemplateMaxRows + 1][TemplateMaxFields]bool
-	changed := false
-	for i := range rows {
-		row := &rows[i]
-		if row.Measure.Count == 1 && row.estimated > 1 {
-			row.Measure.Count = int64(math.Round(row.estimated))
-			changed = true
-		}
-		for j, f := range row.Fields {
-			if f.typeConflict {
-				mixed[row.Group][j] = true
-				changed = true
-			}
-		}
-	}
-	if !changed {
-		return
-	}
-	for _, row := range rows {
-		for j := range row.Fields {
-			if mixed[row.Group][j] {
-				row.Fields[j].Type = "VAR"
-				row.Fields[j].typeConflict = false
-			}
-		}
-	}
-	numberGroups(rows)
 }
 
 // largest returns the Sampler's largest files with keys relative to the

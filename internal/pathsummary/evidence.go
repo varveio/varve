@@ -21,8 +21,8 @@ type tally struct {
 	// members counts a repeated-folder row's files by member folder.
 	members map[string]int64
 
-	// files is the unrounded estimate. Only m, derived from the discovery
-	// names alone, determines the row's rank (Rules.Summarize).
+	// files is an estimate's files in the row, unrounded; m counts them
+	// rounded (Rules.Summarize).
 	files float64
 }
 
@@ -68,7 +68,6 @@ func join(a, b Evidence) Evidence {
 		a.Codes = joinCodes(a.Codes, b.Codes)
 	}
 	a.Type = widen(a.Type, b.Type)
-	a.typeConflict = a.typeConflict || b.typeConflict
 	if a.Type != "SHORT_CODE" {
 		a.Codes = ""
 	}

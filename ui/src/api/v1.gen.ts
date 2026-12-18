@@ -3671,7 +3671,7 @@ export interface components {
             algorithm_version: string;
             /**
              * Format: int64
-             * @description How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer the names used for discovery (`analyzeInventory`). An estimate reserves other sampled names to measure the rows. A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
+             * @description How many names the rows were learned from. It is every name that can take part when `caps` has no `sample_limit`, and a sample of them when it has: 65,536 in a read, and in a stored answer as many as the analysis's samples held (`analyzeInventory`). A name that cannot take part (`caps`) is not among them, so the count may be below `subtree.file_count` without a sample. It says how the rows were found and nothing of the figures, which are of every file.
              */
             sampled_file_count: number;
             /** @description How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures. */

@@ -64,11 +64,7 @@ const (
 // be estimated to hold than another, from a sample of uniform names, for
 // the difference to be more than the sample's own error.
 func coverageMargin(uniform int) float64 {
-	if uniform == 0 {
-		// Every eligible name was counted, so there is no sampling error.
-		return patternCoverageGain
-	}
-	return max(patternCoverageGain, 3*0.5/math.Sqrt(float64(uniform)))
+	return max(patternCoverageGain, 3*0.5/math.Sqrt(float64(max(uniform, 1))))
 }
 
 // patternLimit is the names each path's sample holds in a build of scopes
@@ -558,7 +554,7 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		// prevents measuring new rules, keep the count and retrain
 		// only when the stored rules matched nothing.
 		if mode != PatternCountsFresh && count.Matched.Count == 0 {
-			rules, err := pathsummary.LearnForCount(ctx, sampler, path)
+			rules, err := pathsummary.Learn(ctx, sampler, path)
 			if err != nil {
 				return patternScope{}, err
 			}
@@ -576,14 +572,6 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 	}
 	if summary.Inference.Estimate == nil {
 		return patternScope{path: path, summary: summary, kind: patternSampled}, nil
-	}
-	if !canEstimate {
-		// A later count can test each name after stripping the prefix.
-		// Save its rules even when the estimate had to omit those names.
-		rules, err = pathsummary.LearnForCount(ctx, sampler, path)
-		if err != nil {
-			return patternScope{}, err
-		}
 	}
 	if counted {
 		if rules.Equal(old) {
@@ -635,7 +623,7 @@ func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures
 	learned := make([]*pathsummary.Rules, len(learn))
 	err := forEach(ctx, len(learn), workers, func(ctx context.Context, i int) error {
 		var err error
-		learned[i], err = pathsummary.LearnForCount(ctx, read.owners[learn[i]], learn[i])
+		learned[i], err = pathsummary.Learn(ctx, read.owners[learn[i]], learn[i])
 		return err
 	})
 	if err != nil {

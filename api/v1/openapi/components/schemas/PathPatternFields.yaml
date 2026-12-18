@@ -96,8 +96,7 @@ properties:
       How many names the rows were learned from. It is every name
       that can take part when `caps` has no `sample_limit`, and a
       sample of them when it has: 65,536 in a read, and in a stored
-      answer the names used for discovery (`analyzeInventory`).
-      An estimate reserves other sampled names to measure the rows.
+      answer as many as the analysis's samples held (`analyzeInventory`).
       A name that cannot take part
       (`caps`) is not among them, so the count may be below
       `subtree.file_count` without a sample. It says how the

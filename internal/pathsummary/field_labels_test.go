@@ -89,7 +89,7 @@ func TestMixedFieldAfterDistinctCap(t *testing.T) {
 	files = sortedFiles(files)
 	s := NewSampler(InferenceSampleK)
 	feed(t, s, files)
-	rules, err := LearnForCount(t.Context(), s, "")
+	rules, err := Learn(t.Context(), s, "")
 	if err != nil {
 		t.Fatal(err)
 	}
