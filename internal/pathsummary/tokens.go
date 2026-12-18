@@ -152,6 +152,8 @@ func numericTuple(tail string) bool {
 }
 
 // Crawl shards, dotted Maven versions and spaced track numbers can vary in width.
+// So can one number of a pair joined by an underscore or a hyphen, such as
+// the rank and the shard in a checkpoint file named __7_15.distcp.
 func shortDecimal(s string, start, end int, dir bool) bool {
 	if start > 0 && (s[start-1] == '.' && start >= 2 && digit(s[start-2]) || s[start-1] == ' ') || end < len(s) && s[end] == '.' && (dir || end+1 < len(s) && digit(s[end+1])) {
 		return true
@@ -162,7 +164,10 @@ func shortDecimal(s string, start, end int, dir bool) bool {
 	if start == 0 {
 		return numericTuple(s[end:])
 	}
-	return start >= 2 && (s[start-1] == '_' || s[start-1] == '-') && digit(s[start-2])
+	if start >= 2 && (s[start-1] == '_' || s[start-1] == '-') && digit(s[start-2]) {
+		return true
+	}
+	return end+1 < len(s) && (s[end] == '_' || s[end] == '-') && digit(s[end+1])
 }
 
 func trailingDirectoryCounter(s string, start, end int, dir bool) bool {

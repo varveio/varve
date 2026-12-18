@@ -351,6 +351,8 @@ func TestFrozenNumberedSuffix(t *testing.T) {
 		{"report_1.csv", "report_@i.csv"},
 		{"X001_1a.csv", "X@n_1a.csv"},
 		{"X001_1.d1", "X@n_@n.d1"},
+		{"__7_15.distcp", "__@n_@n.distcp"},
+		{"x-3-2.bin", "x-@n-@n.bin"},
 	} {
 		if got := strings.ReplaceAll(scanSegment(tc.name, false).shape, mark, "@"); got != tc.shape {
 			t.Errorf("%s: got %s, want %s", tc.name, got, tc.shape)

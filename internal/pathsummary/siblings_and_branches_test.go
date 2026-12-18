@@ -179,3 +179,41 @@ func TestComputeShowsRowForNotableBranch(t *testing.T) {
 		t.Fatal("big/ has no displayed row")
 	}
 }
+
+// Checkpoint folders with a rank and a shard number, __{rank}_{shard}.distcp,
+// fold into one row whether there are 8 ranks, all of one digit, or 16.
+func TestOneDigitRanksBesideShardsFold(t *testing.T) {
+	var input []Example
+	for _, run := range []struct {
+		name  string
+		ranks int
+	}{{"small", 8}, {"large", 16}} {
+		for step := range 3 {
+			for rank := range run.ranks {
+				for shard := range 16 {
+					input = append(input, Example{Key: fmt.Sprintf("%s/step%04d/model/__%d_%d.distcp", run.name, step*500, rank, shard), Size: 100})
+				}
+			}
+		}
+	}
+	slices.SortFunc(input, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
+	r, err := Compute(context.Background(), fromRows(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AuditBucket(fromRows(input)); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, row := range r.Top {
+		got = append(got, fmt.Sprintf("%d %s", row.Measure.Count, row.Display()))
+	}
+	want := []string{
+		"768 large/step{0000,0500,1000}/model/__{0..15}_{0..15}.distcp",
+		"384 small/step{0000,0500,1000}/model/__{0..7}_{0..15}.distcp",
+	}
+	if !slices.Equal(got, want) || r.Loose.Measure.Count != 0 {
+		t.Fatalf("rows:\n%s\nwant:\n%s\noutside %d", strings.Join(got, "\n"), strings.Join(want, "\n"), r.Loose.Measure.Count)
+	}
+}
