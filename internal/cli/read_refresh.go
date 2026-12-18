@@ -263,6 +263,10 @@ func (s *session) readAgain(word, source string) string {
 		switch flag.Name {
 		case "live", "refresh", "endpoint", "token-file", "allow-http-host":
 			return
+		case "read-large":
+			if source == "--live" {
+				return
+			}
 		case "max-duration", "anonymous":
 			if source == "--refresh" {
 				return

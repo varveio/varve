@@ -195,6 +195,9 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	if err != nil {
 		return answer, err
 	}
+	if result := answer.Inventory.Result; result != nil && result.ManifestSHA256 != handle.ManifestSHA256 {
+		return answer, ErrInventoryMoved
+	}
 	stored, found, err := s.storedPathPatterns(ctx, id, *handle, path)
 	if err != nil {
 		return answer, err

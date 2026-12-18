@@ -30,7 +30,8 @@ import (
 func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 	for _, name := range []string{
 		"imported", "no inventory", "live listing off", "other machine", "root",
-		"live flag", "duration flag", "r2 prefix refresh", "selection already changed", "file", "endpoint file", "symlink", "ancestor file", "endpoint ancestor file",
+		"live flag", "duration flag", "read-large on disk", "r2 prefix refresh", "r2 read-large",
+		"selection already changed", "file", "endpoint file", "symlink", "ancestor file", "endpoint ancestor file",
 		"endpoint redacted ancestor file", "endpoint older ancestor file",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -69,13 +70,21 @@ func TestReadRefreshPreflightKeepsRecord(t *testing.T) {
 			case "duration flag":
 				args = append(args, "--max-duration", "1s")
 				want = "without --live or --max-duration"
-			case "r2 prefix refresh":
+			case "read-large on disk":
+				record.success("inventory", "create", "work")
+				args = []string{"summary", "work:data/sub", "--refresh", "--read-large"}
+				want = "reads the inventory of a Bucket alone"
+			case "r2 prefix refresh", "r2 read-large":
 				record.success("storage", "add", "s3://lake", "--slug", "lake", "--s3-region", "auto",
 					"--endpoint-url", "https://fixture.r2.cloudflarestorage.com", "--live-listing")
 				record.selectedBucket = true
 				args[1] = "lake:data/"
 				want = "cannot write a refreshed prefix"
 				offer = "  to read it live: varve du --live lake:data/\n"
+				if name == "r2 read-large" {
+					args = []string{"summary", "lake:data/", "--refresh", "--read-large"}
+					offer = "  to read it live: varve summary --live lake:data/\n"
+				}
 			case "selection already changed":
 				record.success("inventory", "create", "work")
 				record.staleStorage = record.success("storage", "show", "work", "-o", "json")

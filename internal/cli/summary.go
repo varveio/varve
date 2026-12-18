@@ -57,7 +57,13 @@ func (a *app) newSummary() *cobra.Command {
 			if target.form == formHeadRest && word != target.head+":"+target.tail {
 				word = target.head + ":" + target.tail
 			}
+			readLarge, _ := command.Flags().GetBool("read-large")
 			if live.refresh {
+				// Reject a Bucket-only read before the refresh can publish a new listing.
+				if readLarge && at.storage.Kind != apiv1.StorageKindBucket {
+					return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "read_large"},
+						"read_large reads the inventory of a Bucket alone")
+				}
 				typedPath := at.path
 				if at, target.word, err = s.refreshTargetBeforeRead(ctx, at, target.word); err != nil {
 					return err
@@ -70,7 +76,6 @@ func (a *app) newSummary() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			readLarge, _ := command.Flags().GetBool("read-large")
 			if readLarge && source != nil {
 				return mistakef("--read-large reads the inventory in use")
 			}
@@ -255,11 +260,13 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		options.View = pathsummary.ViewFolders
 	}
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
+	source := summaryReadFlags(command, live)
 	options.FolderCommand = func(name string) string {
-		folder := step{text: summaryFolderCommand(target, r.Path, name, filesystem)}
+		folder := step{text: summaryFolderCommand(target, r.Path, name, filesystem, source...)}
 		return a.connected(command, []step{folder})[0].text
 	}
-	options.FolderSizes = a.connected(command, []step{{text: commandLine(programName+" du", target)}})[0].text
+	sizes := step{text: targetLine(commandLine(programName+" du", source...), target)}
+	options.FolderSizes = a.connected(command, []step{sizes})[0].text
 	switch {
 	case r.ReadStopped != nil:
 		a.warn(command, readStoppedWarning(r))
@@ -307,6 +314,26 @@ func readStoppedWarning(r *apiv1.PathPatterns) string {
 	return stopped + " objects by name"
 }
 
+// summaryReadFlags keeps both folder commands on the same live source,
+// even if an inventory is selected later. Never repeat a refresh.
+func summaryReadFlags(command *cobra.Command, live bool) []string {
+	if !live {
+		return nil
+	}
+	flags := command.Flags()
+	source := []string{"--live"}
+	if anonymous, _ := flags.GetBool("anonymous"); anonymous {
+		source[0] = "--anonymous"
+		if region, _ := flags.GetString("s3-region"); region != "" {
+			source = append(source, "--s3-region", region)
+		}
+	}
+	if duration, _ := flags.GetString("max-duration"); duration != "" {
+		source = append(source, "--max-duration", duration)
+	}
+	return source
+}
+
 // summaryFolderWord is the target of the folder child under target. A Bucket
 // scan removes its literal prefix from every key. A disk uses a component
 // separator, except after the colon of a bare storage address.
@@ -321,23 +348,27 @@ func summaryFolderWord(target, prefix, child string, filesystem bool) string {
 
 // summaryFolderCommand is the step that summarizes the folder child under
 // target, printed as POSIX shell source.
-func summaryFolderCommand(target, prefix, child string, filesystem bool) string {
+func summaryFolderCommand(target, prefix, child string, filesystem bool, flags ...string) string {
 	word := summaryFolderWord(target, prefix, child, filesystem)
 	if strings.IndexByte(word, 0) >= 0 {
 		return "This folder contains NUL and cannot be passed as a command-line argument."
+	}
+	line := commandLine(programName+" summary", flags...)
+	if strings.HasPrefix(word, "-") {
+		line += " --"
 	}
 	if strings.ContainsFunc(word, hostile) {
 		// Use printable shell source. The final slash also preserves internal newlines
 		// when the shell removes trailing newlines from the command substitution.
 		var quoted strings.Builder
-		quoted.WriteString(programName + ` summary "$(printf '`)
+		quoted.WriteString(line + ` "$(printf '`)
 		for i := 0; i < len(word); i++ {
 			fmt.Fprintf(&quoted, "\\%03o", word[i])
 		}
 		quoted.WriteString(`')"`)
 		return quoted.String()
 	}
-	return programName + " summary " + shellWord(word, false)
+	return line + " " + shellWord(word, false)
 }
 
 // summaryHasCounts validates the counts consumed by the table and TSV

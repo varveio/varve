@@ -144,6 +144,7 @@ func TestSummaryFolderCommand(t *testing.T) {
 		{"archive:pre//", "pre//", "it's", `varve summary 'archive:pre//it'\''s/'`, false},
 		{"work:runs", "runs", "raw", "varve summary work:runs/raw/", true},
 		{"work:", "", "raw", "varve summary work:raw/", true},
+		{"-data", "data", "raw", "varve summary -- -data/raw/", true},
 		{"lab/data", "data", "raw", "varve summary lab/data/raw/", true},
 	} {
 		if got := summaryFolderCommand(tc.target, tc.prefix, tc.child, tc.filesystem); got != tc.want {
@@ -211,6 +212,28 @@ func TestSummaryNextCommandKeepsEndpoint(t *testing.T) {
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestSummaryLiveFolderCommands(t *testing.T) {
+	const report = `{"path":"public/","direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":10},"descriptors":{"file_count":0},
+		"coverage":"full","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
+		"immediate_folders":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100}}]}`
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage":                                       {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/public-bucket/path-patterns":                   {ok(report)},
+		"GET /api/v1/storage/archive":                               {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `","live_listing":true}`)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(report)},
+	})
+	for _, tc := range []struct{ target, flags string }{
+		{"archive:public/", "--live"},
+		{"s3://example-public/public/", "--anonymous --s3-region eu-west-1 --max-duration 3s"},
+	} {
+		got := runAgainst(t, server, append([]string{"summary", tc.target, "--all", "--folders"}, strings.Fields(tc.flags)...)...)
+		if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve summary "+tc.flags+" "+tc.target+"raw/\n") ||
+			!strings.Contains(got.stdout, "To list them by size: varve du "+tc.flags+" "+tc.target+"\n") {
+			t.Errorf("%s: expected both commands to keep %q, got %+v", tc.target, tc.flags, got)
 		}
 	}
 }
