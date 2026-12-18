@@ -349,3 +349,29 @@ func TestPartitionKeysAreNotIDs(t *testing.T) {
 	}
 	checkDiscoveryIsCount(t, in)
 }
+
+// A UUID inside a folder name is one field, as in a file name: after a
+// word, in upper case, and with a suffix after it.
+func TestUUIDsInsideFolderNames(t *testing.T) {
+	r := rand.New(rand.NewPCG(13, 14))
+	uuids := make([]string, 300)
+	for i := range uuids {
+		uuids[i] = fmt.Sprintf("%08x-%04x-4%03x-a%03x-%012x", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
+	}
+	for _, c := range []struct {
+		name func(int) string
+		row  string
+	}{
+		{func(i int) string { return "d/run-" + uuids[i] }, "2700 d/run-{id}/photo-{01..09}.jpg"},
+		{func(i int) string { return "d/run-" + strings.ToUpper(uuids[i]) }, "2700 d/run-{id}/photo-{01..09}.jpg"},
+		{func(i int) string { return "d/" + uuids[i] + "-attempt-1" }, "2700 d/{id}-attempt-1/photo-{01..09}.jpg"},
+	} {
+		in := idFolders(len(uuids), c.name, photos()...)
+		s := checkedSummary(t, in)
+		checkRows(t, s, c.row)
+		if !strings.Contains(s.Top[0].Rule.Segments[1].Shape, mark+"u") {
+			t.Fatalf("%s: the folder is read %q, want a UUID", c.row, s.Top[0].Rule.Segments[1].Shape)
+		}
+		checkDiscoveryIsCount(t, in)
+	}
+}

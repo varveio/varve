@@ -187,7 +187,8 @@ func scanSegment(s string, dir bool) part {
 	return scratch.scan(s, dir)
 }
 
-// Hive part filenames contain a whole UUID between other tokens.
+// File and folder names, such as Hive part files and run folders, may
+// hold a whole UUID between other tokens.
 func uuidToken(s string, start, end int) bool {
 	stop := start + 36
 	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
@@ -284,7 +285,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			i++
 			continue
 		}
-		if !dir && uuidToken(s, i, end) {
+		if uuidToken(s, i, end) {
 			emit(i, i+36, 'u')
 			i += 36
 			continue
