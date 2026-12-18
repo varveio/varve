@@ -550,10 +550,21 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode PatternCounts) (patternScope, error) {
 	sampler := read.owners[path]
 	count, counted := counts[path]
-	if counted && mode == PatternCountsFresh {
-		// The rules were learned from this sample: there is nothing to
-		// choose.
-		return patternScope{path: path, summary: count, rules: countedRules[path], kind: patternCounted}, nil
+	old := countedRules[path]
+	canEstimate := sampler.CanEstimate(path)
+	keep := patternScope{path: path, summary: count, rules: old, kind: patternCounted}
+	if counted && (mode == PatternCountsFresh || !canEstimate) {
+		// Fresh rules already saw this sample. If a mixed prefix
+		// prevents measuring new rules, keep the count and retrain
+		// only when the stored rules matched nothing.
+		if mode != PatternCountsFresh && count.Matched.Count == 0 {
+			rules, err := pathsummary.LearnForCount(ctx, sampler, path)
+			if err != nil {
+				return patternScope{}, err
+			}
+			keep.rules = rules
+		}
+		return keep, nil
 	}
 	rules, err := pathsummary.Learn(ctx, sampler, path)
 	if err != nil {
@@ -566,9 +577,15 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 	if summary.Inference.Estimate == nil {
 		return patternScope{path: path, summary: summary, kind: patternSampled}, nil
 	}
+	if !canEstimate {
+		// A later count can test each name after stripping the prefix.
+		// Save its rules even when the estimate had to omit those names.
+		rules, err = pathsummary.LearnForCount(ctx, sampler, path)
+		if err != nil {
+			return patternScope{}, err
+		}
+	}
 	if counted {
-		old := countedRules[path]
-		keep := patternScope{path: path, summary: count, rules: old, kind: patternCounted}
 		if rules.Equal(old) {
 			return keep, nil
 		}

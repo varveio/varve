@@ -88,7 +88,9 @@ sample, are rows of file names alone and never a repeated folder,
 and each gives `estimated_file_share`.
 
 The largest eligible files (`largest_file_count`) take part in discovery
-and count once each. Remove them from the uniform sample.
+and count once each. Break ties in size independently of the uniform
+sample order so ties cannot take the first names from that sample.
+Remove those largest files from the uniform sample.
 Split the remaining `uniform_sample_size` names in hash order. Use the first
 half, rounded down, for discovery and ranking. Reserve the rest for measurement.
 When the uniform sample already holds every eligible name, use all of them
@@ -99,8 +101,9 @@ files. For the remaining eligible files, multiply their number by the
 fraction of the measurement sample that matches the row. Divide the sum
 by `subtree.file_count`. The measurement names have no say in which rows
 win. The displayed shares add up to `covered_file_share`, at most 1.
-No share
-of bytes is estimated: on files of very different sizes a sample
+A rare pattern may be missed or may have no hits among the measurement
+names. Its discovery files alone then contribute to its estimated share.
+No share of bytes is estimated: on files of very different sizes a sample
 cannot tell bytes apart.
 
 An estimate counts nothing that a sample cannot prove. Each row's

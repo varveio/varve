@@ -91,6 +91,33 @@ in `allocated_bytes` for measures and file examples.
 [filePatternMeasure and patternFiles](../../internal/server/summary.go) ·
 [TestFilesystemPathPatterns, unknown length and first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
+## When a sample changes the answer
+
+Discovery chooses the patterns. Counting checks which files match them.
+A direct read of 100,000 eligible files learns patterns from 65,536
+names and checks all 100,000 files. It can miss a rare pattern and still
+count the files of each pattern it found exactly.
+
+An [inventory analysis](../../internal/storage/figures_patterns.go)
+keeps 256 to 4,096 names per path and up to 32 large files.
+When all files fit, it learns from every eligible name and counts every
+file. With `--pattern-counts fresh`, larger paths that qualify for a
+count use the full discovery budget and a second read.
+With `known`, a count checks the files against previously stored rules.
+
+Only an [estimate](../../internal/pathsummary/estimate.go) needs to infer
+how often a pattern occurs in files it has never checked.
+A row can win a place in the report because it happened to occur often
+in the sample. Using those hits again to predict unseen files would
+favor the winners. Varve reserves half the random names for measurement
+when the sample cannot hold every eligible name. Discovery hits and the
+largest files each count once. Only measurement hits stand for unseen
+files. Small samples can still miss rare patterns.
+
+[Stored patterns](../../api/v1/spec/api/analyzeInventory.md) ·
+[TestPatternCountsAcrossAnalyses](../../internal/storage/figures_patterns_test.go) ·
+[TestEstimateDoesNotExpandDiscoveryHits](../../internal/pathsummary/holdout_test.go)
+
 ## Limits
 
 - Discovery uses up to 65,536 eligible names (`InferenceSampleK`). Above
