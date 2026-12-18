@@ -457,7 +457,6 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 
 func publishRows(r *Summary, state *laneState, branches map[string]*branchTally, models []*model, reasons map[string]bool) error {
 	order := rankRows(models, r.Total)
-	var candidates []Row
 	var indexes []int
 	seen := map[string]bool{}
 	for _, i := range order {
@@ -466,9 +465,25 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 			reasons["ambiguous_title"] = true
 		} else {
 			seen[title] = true
-			candidates = append(candidates, models[i].row)
 			indexes = append(indexes, i)
 		}
+	}
+	if len(indexes) < len(order) {
+		// Rank the rows left again: one left out before the last slots
+		// by files moves their boundary with the slots by share.
+		kept := make([]*model, len(indexes))
+		for j, i := range indexes {
+			kept[j] = models[i]
+		}
+		previous := indexes
+		indexes = make([]int, len(previous))
+		for j, k := range rankRows(kept, r.Total) {
+			indexes[j] = previous[k]
+		}
+	}
+	candidates := make([]Row, len(indexes))
+	for j, i := range indexes {
+		candidates[j] = models[i].row
 	}
 	groups := TableGroups(candidates)
 	if len(groups) > TemplateMaxRows {

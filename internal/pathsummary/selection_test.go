@@ -5,6 +5,7 @@ package pathsummary
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 )
@@ -96,5 +97,37 @@ func TestMissingCountWithinTheScopeBound(t *testing.T) {
 		if stats.Missing == nil || *stats.Missing != 10000-distinctCap-1 {
 			t.Errorf("split=%v: %+v", split, stats)
 		}
+	}
+}
+
+// A row left out for a repeated title among the first twelve moves the
+// boundary between the slots by files and those by share. The rows left
+// are ranked again, so that the twelfth by files, which has the least
+// share of them, is still shown.
+func TestPublishAfterADroppedTitle(t *testing.T) {
+	var models []*model
+	add := func(template string, count, size int64) {
+		row := Row{Template: template, Rule: &Predicate{}, Measure: Measure{Count: count, Size: size}}
+		models = append(models, &model{row: row, group: tally{m: row.Measure}})
+	}
+	add("dup-{1}.dat", 200, 1000)
+	add("dup-{1}.dat", 150, 1000)
+	for i := range 10 {
+		add(fmt.Sprintf("fam%c-{1}.dat", 'a'+i), int64(100-i), 1000)
+	}
+	add("x-{1}.log", 80, 80)
+	for i := range 5 {
+		add(fmt.Sprintf("big%c-{1}.bin", 'a'+i), 20, 1<<30)
+	}
+	r := Summary{Top: []Row{}}
+	for _, m := range models {
+		addM(&r.Total, m.row.Measure)
+	}
+	reasons := map[string]bool{}
+	if err := publishRows(&r, &laneState{}, nil, models, reasons); err != nil {
+		t.Fatal(err)
+	}
+	if !reasons["ambiguous_title"] || len(r.Top) != TemplateMaxRows || !slices.ContainsFunc(r.Top, func(row Row) bool { return row.Template == "x-{1}.log" }) {
+		t.Fatalf("rows %v", templates(r.Top))
 	}
 }
