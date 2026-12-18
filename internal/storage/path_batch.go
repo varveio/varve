@@ -319,6 +319,9 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	if len(writes) == 0 {
 		return outcomes, nil
 	}
+	if err := s.batchFigures(ctx, id, prepared, indexes, writes); err != nil {
+		return nil, err
+	}
 
 	var results []RegistrationWriteResult
 	var err error
@@ -346,6 +349,31 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	}
 
 	return outcomes, nil
+}
+
+// batchFigures reads the figures that each write of a batch that
+// registers a new path of a Bucket publishes (registrationFigures),
+// counting the paths the batch registers before it with figures as
+// registered too: a path registered after one below it then keeps the
+// figures that one's registration left.
+func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared preparedBatch, indexes []int, writes []RegistrationWrite) error {
+	source, err := s.registrationSource(ctx, id)
+	if err != nil || source == nil {
+		return err
+	}
+	var earlier []string
+	for at, index := range indexes {
+		if prepared[index].state.Registration != nil {
+			continue
+		}
+		if writes[at].Figures, err = s.registrationFigures(ctx, id, source, writes[at].Path, earlier); err != nil {
+			return err
+		}
+		if writes[at].Figures != nil {
+			earlier = append(earlier, writes[at].Path)
+		}
+	}
+	return nil
 }
 
 // writtenItem is the outcome of an item the batch wrote.

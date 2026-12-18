@@ -69,7 +69,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 		}
 	}
 
-	changeRegistrations(t, record)
+	leaveFiguresIncomplete(t, record)
 	for _, path := range levels {
 		reset()
 		summedPage := list(t, path)

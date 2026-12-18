@@ -3414,10 +3414,9 @@ components:
             already registered and the request did not explicitly say
             `refresh: true`, the path is the storage's root, the inventory
             in use has something at the already registered path and its
-            stored `observed_at` is later than that listing's end, the
-            path is new, in a Bucket that the record counts more than
-            1,000,000 files under (`registerPath`), or the inventory
-            supplied no observation and a live read was not allowed. `failed`: a read was
+            stored `observed_at` is later than that listing's end, or the
+            inventory supplied no observation and a live read was not
+            allowed. `failed`: a read was
             tried and gave no observation, so `registration.observation`
             is null: the storage could not be reached, the provider
             refused, the lister does not read the storage
@@ -3427,15 +3426,6 @@ components:
             path. `Storage.live_listing` has the row for each case (*The
             first observation of a path being registered*).
           enum: [succeeded, skipped, failed]
-        reason:
-          type: string
-          enum: [file_limit]
-          description: >-
-            Given only with `skipped`, and only for this case: `file_limit`,
-            the path is new, in a Bucket whose listing in use is of the whole
-            Bucket, and the stored figures of the path or of a registered
-            path above it count more than 1,000,000 files under it, so no
-            read measured it; an inventory count (`buildFigures`) does.
         source:
           oneOf:
             - $ref: '#/components/schemas/Source'
@@ -4296,8 +4286,8 @@ components:
             have no stored figures, and whose files no path of the answer
             adds. Such a path is any path of a Bucket whose stored figures
             are not counted for the inventory in use and the paths
-            registered now. It is also a path with no stored figures of its
-            own, where the registered path above it that holds its files
+            registered now. It is also a path whose registration stored
+            none, where the registered path above it that holds its files
             adds nothing here. Each adds nothing. An inventory count of a
             listing of the whole Bucket gives each figures (`buildFigures`),
             with two exceptions. It counts one registered after the end of
@@ -4312,7 +4302,7 @@ components:
           minimum: 0
           description: >-
             Paths with this value, in a Bucket whose stored figures are
-            counted, that have no stored figures of their own. The
+            counted, whose registration stored no figures of their own. The
             nearest registered path above each that has figures adds its
             files, in the value of that path. Each adds nothing
             itself. An inventory count gives each figures of its own

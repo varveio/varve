@@ -16,9 +16,10 @@ import (
 
 // ScanFileLimit is the most files at or under a path of a Bucket that a
 // summary reads one by one from the inventory in use: above it, its
-// layouts are answered from stored figures or refused; and registering
-// such a path leaves it unmeasured until the next count
-// (ErrLeftUnmeasured). A usage report has its own limit, UsageReadLimit. The count of a path is the
+// layouts are answered from stored figures or refused; and a
+// registration reads the keys of the path registered above it in its
+// stead no further than this (Service.registrationFigures). A usage
+// report has its own limit, UsageReadLimit. The count of a path is the
 // record's: its stored profile, else the profile of the nearest
 // registered path above it, else the inventory's count of files
 // (StoredFigures.files). It is a variable so that tests can lower it.

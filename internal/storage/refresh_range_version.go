@@ -129,7 +129,20 @@ func (service *Refresher) prepareVersion(ctx context.Context, writer RangeVersio
 		ancestors = append(ancestors, SavedAncestor{Path: path, Observation: row.Observation})
 	}
 
+	var count *versionCount
+	if counter, counts := writer.(VersionCounter); counts && read.StorageID.Type == extid.Bucket {
+		var err error
+		if count, err = service.paths.versionCount(ctx, read.StorageID); err != nil {
+			return nil, err
+		}
+		if count != nil {
+			counter.CountVersion(count.request)
+		}
+	}
 	version, err := writer.PrepareVersion(ctx, read, ancestors)
+	if err == nil && version != nil && count != nil {
+		version.Figures = count.figures(version.Counted, version.ManifestSHA256)
+	}
 	if err != nil || version == nil || !version.ReplacedHolder {
 		return version, err
 	}

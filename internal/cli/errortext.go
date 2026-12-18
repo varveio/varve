@@ -182,8 +182,9 @@ func (s *session) describeUsageFileLimit(ctx context.Context, details failureDet
 	if details.text("reason") == "not_registered" {
 		text := failureText{sentence: target + " is not sized: it holds more than " + limit + " objects, and it is not registered"}
 		if writes {
-			// A registration leaves its figures to a count.
-			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}, {"then", count}}
+			// A registration stores its figures where it can read them
+			// exactly, and leaves them to a count otherwise.
+			text.steps = []step{{"to size it", commandLine(programName+" register", s.pathTarget(ctx, details))}, {"if it is still not sized", count}}
 		}
 		return text
 	}

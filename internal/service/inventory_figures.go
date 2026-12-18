@@ -21,6 +21,18 @@ import (
 // storage.FiguresChangedError, before anything is read. It writes
 // nothing.
 func (source *listingSource) ReadFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, request usage.FiguresRequest) (usage.Figures, error) {
+	return source.readFigures(ctx, id, figures, "", request)
+}
+
+// ReadPathFigures counts, as ReadFigures counts every key, the keys at or
+// under path alone (keySpan), read in their order: a read whose cost
+// follows the objects there (storage.PathFiguresReader).
+func (source *listingSource) ReadPathFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {
+	return source.readFigures(ctx, id, figures, path, request)
+}
+
+// readFigures counts the keys at or under path of the listing.
+func (source *listingSource) readFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {
 	binding, err := bindingInventorySource(figures.Binding)
 	if err != nil {
 		return usage.Figures{}, err
@@ -48,6 +60,7 @@ func (source *listingSource) ReadFigures(ctx context.Context, id extid.StorageID
 	if err != nil {
 		return usage.Figures{}, err
 	}
+	listing.span = keySpan(path)
 	request.UnreadEntries = unreadEntries(opened.dataset.Metadata())
 	return usage.BuildFigures(ctx, listing, request)
 }

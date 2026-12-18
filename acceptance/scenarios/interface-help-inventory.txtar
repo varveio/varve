@@ -243,9 +243,10 @@ read can take minutes for a large Bucket. Reads of a remote listing
 can incur charges for the account that hosts it.
 
 Nothing is stored when the inventory in use or the registered paths
-change during the read: run the command again. Registering or
-unregistering a path, or putting another inventory in use, clears
-what it changes.
+change during the read: run the command again. Registering a path
+reads its part of the inventory and stores its figures, and
+unregistering one gives its files to the path above, so the
+figures stay counted; putting another inventory in use clears them.
 
 Usage:
   varve inventory count STORAGE

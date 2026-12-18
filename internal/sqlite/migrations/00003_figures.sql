@@ -15,7 +15,9 @@
 -- complete when its inventory handle names the manifest and the
 -- registration generation they were counted for, and both are still the
 -- current ones. Inserting or deleting a path increments the generation,
--- in the same transaction (the triggers below).
+-- in the same transaction (the triggers below); a registration or a
+-- removal that keeps the figures exact stamps the handle with the
+-- generation it leaves, in that transaction too.
 --
 -- Goose applies this migration in one transaction with its version row,
 -- so a record is either at version 2 or wholly at version 3, and it is
@@ -32,10 +34,16 @@ ALTER TABLE paths ADD COLUMN own_unsized_files INTEGER CHECK (own_unsized_files 
 -- Null also when an own file has no modification time.
 ALTER TABLE paths ADD COLUMN own_last_modified_at TEXT;
 
--- The own files modified at own_last_modified_at, 0 when it is null.
+-- The own files modified at own_last_modified_at, 0 when it is null:
+-- with it, taking some own files away from a path tells whether its
+-- newest time stays (usage.SubtractOwn).
 ALTER TABLE paths ADD COLUMN own_newest_files INTEGER CHECK (own_newest_files >= 0);
 
 -- Present exactly when the own figures are, which are present together.
+-- A registered path without them while the figures of its storage are
+-- complete is one whose registration could not count them: its own files
+-- are counted as those of the nearest registered path above it that has
+-- them.
 ALTER TABLE paths ADD COLUMN own_coverage TEXT CHECK (
   own_coverage IS NULL
   AND own_file_count IS NULL

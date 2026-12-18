@@ -321,6 +321,7 @@ func TestTagAndInventoryFolderLookupsSeekTheirIndexes(t *testing.T) {
 		{"query_tags.sql", "ListOwnContentsRows", "USING COVERING INDEX path_tags_key_storage_path_idx (key=?)"},
 		{"inventory_attempt.sql", "SetInventoryFolderStatus", "USING COVERING INDEX path_attributes_inventory_idx (value_json=?)"},
 		{"figures.sql", "ListOwnFiguresUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
+		{"figures.sql", "SumOwnFilesUnder", "SEARCH paths USING INDEX sqlite_autoindex_paths_1 (storage_pk=? AND path>? AND path<?)"},
 		{"figures.sql", "ListOwnClassesUnder", "SEARCH path_own_classes USING INDEX sqlite_autoindex_path_own_classes_1 (storage_pk=? AND path>? AND path<?)"},
 	}
 	for _, lookup := range lookups {

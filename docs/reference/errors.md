@@ -424,7 +424,7 @@ Steps:
 
 - For `figures_not_counted`: `to count them: varve inventory count STORAGE`, STORAGE the storage slug
 - For `needs_files`: `to see what its stored figures hold: varve du TARGET`, TARGET the path the refusal names (`details.path`); where the request was `du` with none of `--query`, `--tag`, `--sort` and a `--depth` above 1, which that step would repeat, `to count them again: varve inventory count STORAGE` instead
-- For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`), then `then: varve inventory count STORAGE`, STORAGE the storage slug: a count stores the figures of the path registered
+- For `not_registered`: `to size it: varve register TARGET`, TARGET the path the refusal names (`details.path`), then `if it is still not sized: varve inventory count STORAGE`, STORAGE the storage slug: the registration stores its figures, or else the next count does
 - For `many_folders`, in this order: the folders by name, `varve ls TARGET`, or `varve ls --all -o tsv TARGET` with `-o tsv`; and, without `-o tsv` and with no filter, the totals alone, `varve du TARGET --depth 0`. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-folder-limit-sentence)
 - On a read-only server, which counts nothing, no step that runs varve inventory count
 - For a `reason` the command does not know, the server's message and no step

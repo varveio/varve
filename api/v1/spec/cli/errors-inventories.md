@@ -136,14 +136,7 @@ A TARGET whose credentials the output hides gets no step.
 
 When the command's own time limit ended the call, print
 `COMMAND stopped at its time limit of LIMIT`, COMMAND as typed
-from `varve` on and LIMIT as a Go duration (`1m0s`). For `register`
-of a Bucket's path, which writes its paths before it reads their first
-sizes, add `while it read first sizes; the paths it wrote are
-registered` and the step `to measure every registered path in one
-read: varve inventory count STORAGE`.
-
-For example, `varve register stopped at its time limit of 1m0s while it
-read first sizes; the paths it wrote are registered`.
+from `varve` on and LIMIT as a Go duration (`1m0s`).
 
 ## The summary time limit sentence
 

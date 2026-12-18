@@ -19,8 +19,13 @@ import (
 // read from the record in one snapshot: the inventory in use, by its handle
 // and the binding its listing is read through, with its coverage and the
 // prefix it lists, nil for the whole storage; the Bucket, whose settings
-// give the class minimums; every registered path, the root included; and
-// the registration generation those paths are at.
+// give the class minimums; every registered path, the root included, in
+// byte order; and the registration generation those paths are at.
+//
+// Complete says the storage's figures are counted for that inventory at
+// its handle's manifest and for those paths (StoredFigures.Complete), and
+// Uncounted names the registered paths that have no own figures then:
+// those whose registration could not count them.
 type FiguresSource struct {
 	Handle      InventoryHandleRecord
 	Binding     RefreshBinding
@@ -29,6 +34,8 @@ type FiguresSource struct {
 	ScopePrefix *string
 	Paths       []string
 	Generation  int64
+	Complete    bool
+	Uncounted   map[string]bool
 }
 
 // FiguresPublication is a build's figures as one write publishes them, for

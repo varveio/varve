@@ -65,7 +65,7 @@ export type NotSized = { limit: number };
 /**
  * notSized says when `error` is the refusal of a path that is not sized: it holds more objects than
  * a request sizes one by one and is not registered (`USAGE_FILE_LIMIT`, reason `not_registered`).
- * Registering it and an inventory count size it. It is undefined for any other answer.
+ * Registering it sizes it, or else an inventory count after it. It is undefined for any other answer.
  */
 export function notSized(error: unknown): NotSized | undefined {
   if (!(error instanceof APIFailure) || error.code !== "USAGE_FILE_LIMIT" || error.body.details?.reason !== "not_registered") return undefined;
@@ -73,10 +73,10 @@ export function notSized(error: unknown): NotSized | undefined {
   return typeof limit === "number" ? { limit } : undefined;
 }
 
-/** notSizedText says a path is not sized and, where the server writes, how to size it: a count sizes only a registered path. */
+/** notSizedText says a path is not sized and, where the server writes, how to size it: registering it stores its figures, or else a count does. */
 export function notSizedText({ limit }: NotSized, writes: boolean) {
   const why = `more than ${limit.toLocaleString()} objects`;
-  return writes ? `Not sized: ${why}. Register it, then run an inventory count, to size it.` : `Not sized: ${why}.`;
+  return writes ? `Not sized: ${why}. Register it to size it. If it is still not sized, run an inventory count.` : `Not sized: ${why}.`;
 }
 
 /**

@@ -67,10 +67,15 @@ type RegisterPathInput struct {
 	OnlyIfRegistered bool
 }
 
-// RegistrationWrite is one validated registration within a batch.
+// RegistrationWrite is one validated registration within a batch. Figures
+// are those that registering Path, when the write does, publishes in its
+// transaction (RegistrationFigures); without them a new path of a Bucket
+// whose figures are complete is registered with none, and every other
+// path keeps its own.
 type RegistrationWrite struct {
-	Path  string
-	Input RegisterPathInput
+	Path    string
+	Input   RegisterPathInput
+	Figures *RegistrationFigures
 }
 
 // TagKeyRecord is one direct tag key observed on registered paths.

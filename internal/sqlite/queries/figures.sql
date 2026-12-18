@@ -48,28 +48,40 @@ SET
   figures_registration_generation = NULL
 WHERE storage_pk = sqlc.arg(storage_pk);
 
--- name: GetNearestBucketPath :one
--- The longest of paths that is registered in a Bucket. A Filesystem stores
--- no own figures.
-SELECT nearest.path
-FROM paths AS nearest
-JOIN storage_resources AS s
-  ON s.storage_pk = nearest.storage_pk
-WHERE nearest.storage_pk = sqlc.arg(storage_pk)
-  AND s.resource_kind = 'bucket'
-  AND nearest.path IN (sqlc.slice(paths))
-ORDER BY length(nearest.path) DESC
+-- name: GetNearestCountedPath :one
+-- The longest of paths that is registered and has own figures.
+SELECT path
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND own_coverage IS NOT NULL
+  AND path IN (sqlc.slice(paths))
+ORDER BY length(path) DESC
 LIMIT 1;
 
--- name: ClearPathOwnFigures :exec
-UPDATE paths
-SET
-  own_file_count = NULL,
-  own_size_bytes = NULL,
-  own_unsized_files = NULL,
-  own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
+-- name: GetPathOwnFigures :one
+-- One registered path's own figures, null where none are stored.
+SELECT
+  own_file_count,
+  own_size_bytes,
+  own_unsized_files,
+  own_last_modified_at,
+  own_newest_files,
+  own_coverage
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path = sqlc.arg(path);
+
+-- name: ListPathOwnClasses :many
+-- One registered path's class rows.
+SELECT
+  storage_class,
+  object_count,
+  size_bytes,
+  unsized_objects,
+  billable_bytes,
+  objects_at_minimum,
+  minimum_bytes
+FROM path_own_classes
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
@@ -245,6 +257,17 @@ SELECT
   own_coverage
 FROM paths
 WHERE storage_pk = sqlc.arg(storage_pk)
+  AND path >= sqlc.arg(lower_path)
+  AND path < sqlc.arg(upper_path);
+
+-- name: SumOwnFilesUnder :one
+-- The objects that the own figures of the registered paths from
+-- lower_path up to before upper_path count.
+SELECT
+  CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files
+FROM paths
+WHERE storage_pk = sqlc.arg(storage_pk)
+  AND own_coverage IS NOT NULL
   AND path >= sqlc.arg(lower_path)
   AND path < sqlc.arg(upper_path);
 

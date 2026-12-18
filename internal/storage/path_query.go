@@ -82,8 +82,8 @@ type GroupInventory struct {
 // at, and Listed says the listing has an object or file at or below the
 // path.
 // Uncounted is a path of a Bucket whose stored figures are not counted
-// for the inventory in use and the paths registered now, or that has no
-// own figures while they are counted, which adds nothing. Holder is,
+// for the inventory in use and the paths registered now, or whose
+// registration could not count its own, which adds nothing. Holder is,
 // for the second, the nearest registered path above it that has own
 // figures, whose own files hold its files; nil for the first.
 type GroupOwn struct {

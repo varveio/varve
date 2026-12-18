@@ -88,29 +88,6 @@ func (q *Queries) ClearOwnFiguresAround(ctx context.Context, arg ClearOwnFigures
 	return err
 }
 
-const clearPathOwnFigures = `-- name: ClearPathOwnFigures :exec
-UPDATE paths
-SET
-  own_file_count = NULL,
-  own_size_bytes = NULL,
-  own_unsized_files = NULL,
-  own_last_modified_at = NULL,
-  own_newest_files = NULL,
-  own_coverage = NULL
-WHERE storage_pk = ?1
-  AND path = ?2
-`
-
-type ClearPathOwnFiguresParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	Path      string `db:"path"`
-}
-
-func (q *Queries) ClearPathOwnFigures(ctx context.Context, arg ClearPathOwnFiguresParams) error {
-	_, err := q.db.ExecContext(ctx, clearPathOwnFigures, arg.StoragePk, arg.Path)
-	return err
-}
-
 const clearStorageOwnFigures = `-- name: ClearStorageOwnFigures :exec
 UPDATE paths
 SET
@@ -307,27 +284,24 @@ func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFigu
 	return i, err
 }
 
-const getNearestBucketPath = `-- name: GetNearestBucketPath :one
-SELECT nearest.path
-FROM paths AS nearest
-JOIN storage_resources AS s
-  ON s.storage_pk = nearest.storage_pk
-WHERE nearest.storage_pk = ?1
-  AND s.resource_kind = 'bucket'
-  AND nearest.path IN (/*SLICE:paths*/?)
-ORDER BY length(nearest.path) DESC
+const getNearestCountedPath = `-- name: GetNearestCountedPath :one
+SELECT path
+FROM paths
+WHERE storage_pk = ?1
+  AND own_coverage IS NOT NULL
+  AND path IN (/*SLICE:paths*/?)
+ORDER BY length(path) DESC
 LIMIT 1
 `
 
-type GetNearestBucketPathParams struct {
+type GetNearestCountedPathParams struct {
 	StoragePk int64    `db:"storage_pk"`
 	Paths     []string `db:"paths"`
 }
 
-// The longest of paths that is registered in a Bucket. A Filesystem stores
-// no own figures.
-func (q *Queries) GetNearestBucketPath(ctx context.Context, arg GetNearestBucketPathParams) (string, error) {
-	query := getNearestBucketPath
+// The longest of paths that is registered and has own figures.
+func (q *Queries) GetNearestCountedPath(ctx context.Context, arg GetNearestCountedPathParams) (string, error) {
+	query := getNearestCountedPath
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.StoragePk)
 	if len(arg.Paths) > 0 {
@@ -342,6 +316,48 @@ func (q *Queries) GetNearestBucketPath(ctx context.Context, arg GetNearestBucket
 	var path string
 	err := row.Scan(&path)
 	return path, err
+}
+
+const getPathOwnFigures = `-- name: GetPathOwnFigures :one
+SELECT
+  own_file_count,
+  own_size_bytes,
+  own_unsized_files,
+  own_last_modified_at,
+  own_newest_files,
+  own_coverage
+FROM paths
+WHERE storage_pk = ?1
+  AND path = ?2
+`
+
+type GetPathOwnFiguresParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+type GetPathOwnFiguresRow struct {
+	OwnFileCount      sql.NullInt64  `db:"own_file_count"`
+	OwnSizeBytes      sql.NullInt64  `db:"own_size_bytes"`
+	OwnUnsizedFiles   sql.NullInt64  `db:"own_unsized_files"`
+	OwnLastModifiedAt sql.NullString `db:"own_last_modified_at"`
+	OwnNewestFiles    sql.NullInt64  `db:"own_newest_files"`
+	OwnCoverage       sql.NullString `db:"own_coverage"`
+}
+
+// One registered path's own figures, null where none are stored.
+func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresParams) (GetPathOwnFiguresRow, error) {
+	row := q.db.QueryRowContext(ctx, getPathOwnFigures, arg.StoragePk, arg.Path)
+	var i GetPathOwnFiguresRow
+	err := row.Scan(
+		&i.OwnFileCount,
+		&i.OwnSizeBytes,
+		&i.OwnUnsizedFiles,
+		&i.OwnLastModifiedAt,
+		&i.OwnNewestFiles,
+		&i.OwnCoverage,
+	)
+	return i, err
 }
 
 const insertPathOwnClass = `-- name: InsertPathOwnClass :exec
@@ -569,6 +585,67 @@ func (q *Queries) ListOwnFiguresUnder(ctx context.Context, arg ListOwnFiguresUnd
 	return items, nil
 }
 
+const listPathOwnClasses = `-- name: ListPathOwnClasses :many
+SELECT
+  storage_class,
+  object_count,
+  size_bytes,
+  unsized_objects,
+  billable_bytes,
+  objects_at_minimum,
+  minimum_bytes
+FROM path_own_classes
+WHERE storage_pk = ?1
+  AND path = ?2
+`
+
+type ListPathOwnClassesParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	Path      string `db:"path"`
+}
+
+type ListPathOwnClassesRow struct {
+	StorageClass     string `db:"storage_class"`
+	ObjectCount      int64  `db:"object_count"`
+	SizeBytes        int64  `db:"size_bytes"`
+	UnsizedObjects   int64  `db:"unsized_objects"`
+	BillableBytes    int64  `db:"billable_bytes"`
+	ObjectsAtMinimum int64  `db:"objects_at_minimum"`
+	MinimumBytes     int64  `db:"minimum_bytes"`
+}
+
+// One registered path's class rows.
+func (q *Queries) ListPathOwnClasses(ctx context.Context, arg ListPathOwnClassesParams) ([]ListPathOwnClassesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPathOwnClasses, arg.StoragePk, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPathOwnClassesRow{}
+	for rows.Next() {
+		var i ListPathOwnClassesRow
+		if err := rows.Scan(
+			&i.StorageClass,
+			&i.ObjectCount,
+			&i.SizeBytes,
+			&i.UnsizedObjects,
+			&i.BillableBytes,
+			&i.ObjectsAtMinimum,
+			&i.MinimumBytes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPathProfilesAt = `-- name: ListPathProfilesAt :many
 SELECT
   path,
@@ -699,4 +776,29 @@ func (q *Queries) SetPathOwnFigures(ctx context.Context, arg SetPathOwnFiguresPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sumOwnFilesUnder = `-- name: SumOwnFilesUnder :one
+SELECT
+  CAST(coalesce(sum(own_file_count), 0) AS INTEGER) AS files
+FROM paths
+WHERE storage_pk = ?1
+  AND own_coverage IS NOT NULL
+  AND path >= ?2
+  AND path < ?3
+`
+
+type SumOwnFilesUnderParams struct {
+	StoragePk int64  `db:"storage_pk"`
+	LowerPath string `db:"lower_path"`
+	UpperPath string `db:"upper_path"`
+}
+
+// The objects that the own figures of the registered paths from
+// lower_path up to before upper_path count.
+func (q *Queries) SumOwnFilesUnder(ctx context.Context, arg SumOwnFilesUnderParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumOwnFilesUnder, arg.StoragePk, arg.LowerPath, arg.UpperPath)
+	var files int64
+	err := row.Scan(&files)
+	return files, err
 }

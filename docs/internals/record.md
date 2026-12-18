@@ -49,15 +49,72 @@ began with, or when the figures are not of every path of the storage.
 [Writer](../../internal/sqlite/figures.go) · [Builder](../../internal/usage/figures.go)
 
 Triggers on `paths` increment `registration_generation` on every insert and
-delete. Each writer that registers or unregisters a path also clears the own
-figures and class rows of the nearest registered path above it
-(`clearNearestOwnFigures`). Replacing the handle, or clearing it, clears every
-stored figure of the storage. A new version of the inventory in use clears the
-figures of the paths at, under and above the path it replaced, moves the
-profiles it leaves to its manifest, and clears the stamp
-(`clearVersionFigures`). A version that does not keep the other paths' figures
-(`KeepsOthers`), as when it judges the inventory's coverage otherwise than the
-record, clears every stored figure of the storage.
+delete. A writer that registers or unregisters a Bucket's path while its
+figures are complete keeps them exact and stamps the handle with the
+generation it leaves, in its transaction. Registering reads first, with no
+transaction open, the keys at or under the new path in key order
+([the read](../../internal/storage/figures_register.go)): its own figures
+and profile, and the own figures of the registered paths under it. The write checks those against the record, gives the path its
+figures, and takes its own objects from the nearest registered path above
+it that has own figures (`usage.SubtractOwn`). `own_newest_files`, the own
+files at the newest time, tells whether that time stays; where it cannot
+tell, the read is of that path's keys instead, when it holds at most
+`storage.ScanFileLimit` objects. Otherwise, and where the listing cannot be
+read, the new path is registered with no own figures and its objects stay
+with the path above: a registered path with no own figures under a complete
+stamp is such a path, and readers leave it out (it adds nothing to grouped
+totals; a usage report of a scope that holds it is not answered from the
+figures). Unregistering, and each path a relink removes, gives its own
+figures to the nearest path above that has them (`usage.AddOwn`). A record
+that disagrees with the read leaves the stamp behind, as before.
+[Registration and removal](../../internal/sqlite/figures_registration.go) ·
+[TestRegistrationsKeepFiguresOfAFreshCount](../../internal/storage/figures_register_test.go)
+
+A registration leaves the new path with no own figures, and keeps the
+stamp, in these cases: the listing cannot be read by this server; a
+registered path under it gained or lost own figures during the read; the
+newest time left above is not told and the path above holds more than
+`storage.ScanFileLimit` objects; or the path above counted a storage
+class at another minimum, as after a change of the price list. A
+registered path under the new one with no own figures stays so, and its
+objects count as the new path's own (`FiguresSource.Uncounted`). Where
+the read and the record disagree on the same objects
+(`usage.OwnInconsistent`), the write leaves the stamp behind. An
+unregistration or a relink that cannot fold a path's own figures into the
+path above (`foldOwn`), because a class of the two was counted at another
+minimum, also leaves the stamp behind.
+[registrationFigures and readHolder](../../internal/storage/figures_register.go) ·
+[publishRegistration and foldOwn](../../internal/sqlite/figures_registration.go) ·
+[TestGroupsCountAPathWithNoFiguresAboveIt](../../internal/service/figures_refresh_test.go)
+
+Replacing the handle, or clearing it, clears every stored figure of the
+storage. A new version of the inventory in use that a refresh of a
+Bucket's folder wrote keeps them complete: the refresh asks the version's
+preparation to count the folder's keys in the old version and the new one
+([count](../../internal/service/range_version_figures.go)), and the write
+of the version checks the old counts against the record, gives each
+registered path under the folder its own figures and profile, replaces
+the holder's part with `usage.ReplaceOwn`, deletes the profiles above the
+folder, carries the others to the new manifest and stamps it
+([keepVersionFigures](../../internal/sqlite/figures_registration.go)).
+Where it cannot, the version clears the figures of the paths at, under
+and above the folder, carries the profiles it leaves to its manifest, and
+clears the stamp. It cannot when the range could not be counted, when
+the record disagrees with the count of the range as it was, when the
+version also lists the folder holding the refreshed path again
+(`ReplacedHolder`), or when the holder above the folder could not tell
+its newest time. A version that does not keep the other paths' figures
+(`KeepsOthers`), as when it judges the inventory's coverage otherwise
+than the record, clears every stored figure of the storage.
+
+Where giving a registered path of the range with no own figures its own
+would leave the holder unable to tell its newest time, the version first
+withholds them (`withheldGains`): each such path with no path of the
+range with own figures above it keeps none, and the holder keeps its
+objects. Only if the holder still cannot tell its newest time does the
+version clear the figures.
+[keepVersionFigures and withheldGains](../../internal/sqlite/figures_registration.go) ·
+[TestRefreshGivesFiguresToAPathWithNone](../../internal/service/figures_refresh_test.go)
 
 A stored row is valid while it exists. To know that the figures of a Bucket
 are complete, read in one snapshot that:

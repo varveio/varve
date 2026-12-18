@@ -314,9 +314,6 @@ func (ops *operations) pathWriteResult(ctx context.Context, storageParam string,
 	}
 	refresh := apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeSkipped}
 	if registered != nil {
-		if errors.Is(observeErr, storage.ErrLeftUnmeasured) {
-			return apiv1.PathWriteResult{Registration: registered, Created: write.Created, Changed: write.Changed, Refresh: leftUnmeasured()}, nil
-		}
 		if observation != nil || (replace && observeErr != nil) {
 			registered.Observation = observation
 		}
@@ -381,20 +378,12 @@ func (ops *operations) publishedObservation(ctx context.Context, storageParam st
 	return observationFromRecord(record)
 }
 
-// leftUnmeasured is the refresh of a path that holds more files than a
-// registration reads (storage.ErrLeftUnmeasured).
-func leftUnmeasured() apiv1.RegistrationRefresh {
-	return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeSkipped, Reason: new(apiv1.RegistrationRefreshReasonFileLimit)}
-}
-
 // registrationRefresh says what the first observation did: failed when a
 // read was tried and gave no observation, succeeded when this call
 // published one, and skipped otherwise, which includes a source that had
 // nothing and a read that was not allowed.
 func registrationRefresh(observation *apiv1.Observation, observeErr error, storageParam string) apiv1.RegistrationRefresh {
 	switch {
-	case errors.Is(observeErr, storage.ErrLeftUnmeasured):
-		return leftUnmeasured()
 	case observeErr != nil:
 		failure := errorBody(domainError(observeErr, storageParam))
 		return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeFailed, Error: &failure}

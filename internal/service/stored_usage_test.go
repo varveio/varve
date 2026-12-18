@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -174,15 +175,21 @@ func defaultScanLimits() {
 	storage.ScanFileLimit, storage.UsageReadLimit = storage.DefaultScanFileLimit, storage.DefaultUsageReadLimit
 }
 
-// changeRegistrations registers a path and unregisters it, which leaves the
-// stored figures not complete for the paths registered now.
-func changeRegistrations(t *testing.T, record *listerRecord) {
+// leaveFiguresIncomplete clears the stamp of the stored figures of priced,
+// as a new version of its inventory in use does: they are no longer
+// complete, and every figure is still stored. Registering and
+// unregistering a path keep them complete.
+func leaveFiguresIncomplete(t *testing.T, record *listerRecord) {
 	t.Helper()
-	if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"zz/","refresh":false}`); status != http.StatusCreated {
-		t.Fatalf("register zz/: %d %v", status, answer)
+	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if status, answer := record.serve("DELETE", "/api/v1/storage/priced/path?path=zz/", ""); status != http.StatusOK {
-		t.Fatalf("unregister zz/: %d %v", status, answer)
+	defer db.Close()
+	_, err = db.Exec(`UPDATE inventory_handles SET figures_manifest_sha256 = NULL, figures_registration_generation = NULL
+WHERE storage_pk = (SELECT storage_pk FROM storage_resources WHERE slug = 'priced')`)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -218,7 +225,7 @@ func TestStoredUsageMatchesTheListing(t *testing.T) {
 		}
 	}
 
-	changeRegistrations(t, record)
+	leaveFiguresIncomplete(t, record)
 	status, answer := usageOf(t, record, "a/", storedQuery)
 	if status != http.StatusUnprocessableEntity || errorReason(answer) != "figures_not_counted" {
 		t.Fatalf("usage with figures not complete above the limit = %d %v, want USAGE_FILE_LIMIT figures_not_counted", status, answer)
@@ -333,7 +340,8 @@ func TestStoredUsageAfterAnotherInventory(t *testing.T) {
 
 // Grouped totals of a Bucket add each registered path's stored own
 // figures by its effective value: every object once, under its nearest
-// registered path, a tag inherited from above included. When the figures
+// registered path, a tag inherited from above included. Registering and
+// unregistering a path through the operation keep them. When the figures
 // are not complete for the paths registered now, no value has a figure:
 // none is a stale count or a zero.
 func TestGroupedTotalsFromStoredFigures(t *testing.T) {
@@ -377,7 +385,27 @@ func TestGroupedTotalsFromStoredFigures(t *testing.T) {
 	}
 	check()
 
-	changeRegistrations(t, record)
+	// A registration as any client sends it keeps the figures counted:
+	// a/y/ takes its two objects from a/, and gives them back when
+	// unregistered.
+	if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/y/","tags":{"tier":"cold"},"refresh":false}`); status != http.StatusCreated {
+		t.Fatalf("register a/y/: %d %v", status, answer)
+	}
+	counted := want
+	want = map[string][3]float64{
+		"cold": {6, 204_100 + 3<<20 + 70<<20, 0},
+		"hot":  {1, 0, 0},
+		"warm": {1, 5, 0},
+		"":     {5, 70<<20 + 2_000 + 1, 1},
+	}
+	check()
+	if status, answer := record.serve("DELETE", "/api/v1/storage/priced/path?path=a/y/&force=true", ""); status != http.StatusOK {
+		t.Fatalf("unregister a/y/: %d %v", status, answer)
+	}
+	want = counted
+	check()
+
+	leaveFiguresIncomplete(t, record)
 	for name, row := range groups() {
 		// The paths of unknown figures are the paths the row counts: those
 		// the list leaves out are counted in none.
@@ -391,42 +419,33 @@ func TestGroupedTotalsFromStoredFigures(t *testing.T) {
 }
 
 // Registering a path of a Bucket that the record counts more files under
-// than a request reads one by one leaves it unmeasured, reading nothing,
-// and the next inventory count measures it; a path under the limit is
-// measured from the inventory as before.
-func TestRegisteringAboveTheLimitLeavesThePathUnmeasured(t *testing.T) {
+// than a request reads one by one reads it from the inventory in use, as
+// a smaller one is: it gets its first observation, and its stored figures,
+// which answer a usage report of it.
+func TestRegisteringAboveTheLimitMeasuresThePath(t *testing.T) {
 	record, _ := storedRecord(t)
-	withScanLimit(t, 1)
+	withScanLimit(t, 0)
 
-	register := func(path string) map[string]any {
-		t.Helper()
-		status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"`+path+`"}`)
-		if status != http.StatusCreated {
-			t.Fatalf("register %s: %d %v", path, status, answer)
-		}
-		return answer
+	status, answer := record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"a/b/c/d/"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("register a/b/c/d/: %d %v", status, answer)
 	}
-	// a/y/ holds two objects by the profile of a/, q/ one by the root's.
-	large, small := register("a/y/"), register("q/")
-	if refresh := large["refresh"].(map[string]any); refresh["outcome"] != "skipped" || refresh["reason"] != "file_limit" || large["registration"].(map[string]any)["observation"] != nil {
-		t.Errorf("a/y/ = %v, want it registered unmeasured", large)
+	if refresh := answer["refresh"].(map[string]any); refresh["outcome"] != "succeeded" || refresh["source"] != "inventory" {
+		t.Errorf("a/b/c/d/ = %v, want it measured from the inventory", answer)
 	}
-	if refresh := small["refresh"].(map[string]any); refresh["outcome"] != "succeeded" || refresh["reason"] != nil {
-		t.Errorf("q/ = %v, want it measured from the inventory", small)
+	subtree, _ := answer["registration"].(map[string]any)["observation"].(map[string]any)["subtree"].(map[string]any)
+	if subtree["file_count"] != float64(1) {
+		t.Errorf("a/b/c/d/ observation = %v, want its object", subtree)
 	}
-
-	countFigures(t, record)
-	_, path := record.serve("GET", "/api/v1/storage/priced/path?path=a/y/", "")
-	observation, _ := path["observation"].(map[string]any)
-	subtree, _ := observation["subtree"].(map[string]any)
-	if observation["source"] != "inventory" || subtree["file_count"] != float64(2) {
-		t.Errorf("a/y/ after an inventory count = %v, want its two objects", path["observation"])
+	status, usage := usageOf(t, record, "a/b/c/d/", storedQuery)
+	if status != http.StatusOK || usage["subtree"].(map[string]any)["file_count"] != float64(1) {
+		t.Errorf("usage of a/b/c/d/ = %d %v, want its object from its stored figures", status, usage)
 	}
 }
 
 // A request that says refresh: true for a path registered already reads
 // it from the inventory in use, however many files the record counts
-// under it: only a new path is left unmeasured.
+// under it, as a new path is read.
 func TestRefreshingARegisteredPathAboveTheLimitReadsIt(t *testing.T) {
 	record, _ := storedRecord(t)
 	withScanLimit(t, 1)
@@ -500,7 +519,7 @@ func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	withScanLimit(t, 1)
 
 	result, err := record.register(t.Context(), id, apiv1.CreatePathRequest{Path: "lab/small/"})
-	if err != nil || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || result.Refresh.Reason != nil ||
+	if err != nil || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded ||
 		result.Registration == nil || result.Registration.Observation == nil || result.Registration.Observation.Subtree.FileCount != 1 {
 		t.Errorf("lab/small/ under a listing of lab/ = %+v, %v, want it measured from that listing", result, err)
 	}

@@ -23,8 +23,8 @@ The observation time is the end of its listing.
 Count a path as truncated when the inventory could not read everything it holds.
 A Bucket's stored figures may not be counted for the inventory in use and the paths registered now, or may have been counted at a class minimum other than the one the Bucket's price line has now.
 Then no path of the storage adds: each adds nothing and is counted in `uncounted_count`, `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
-Registering, unregistering or relinking a path, and a refresh of the keys under a folder, leave them not counted until an inventory count ([`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared)).
-A path that has no stored figures of its own while the storage's are counted adds nothing.
+Registering and unregistering a path, and a refresh of the keys under a folder, keep them counted, but in the cases [`buildFigures`](../buildFigures.md#when-stored-figures-are-cleared) names.
+A path whose registration could not store its figures has none, and adds nothing.
 It is counted in `cost_unknown_count`, `size_unknown_count` and `allocation_unknown_count`.
 Its files are the own files of the nearest registered path above it that has figures, which adds them, so that the storage's total stays whole.
 Such a path is counted in `counted_above_count` where the path holding its files adds in the answer, its files in the value of that path.
@@ -42,9 +42,8 @@ refreshed, of which the inventory lists nothing, at the path or below
 it, adds nothing and is counted in `unobserved_count`. Nothing says
 what such a path holds, and a zero is shown only where it is known. A relink
 registers the path anew. On a Bucket, a refresh of such a folder reads
-its keys into the inventory in use, and an inventory count after it
-gives it its figures; a count alone does not, as it counts the same
-listing. A path
+its keys into the inventory in use and gives it its figures; an
+inventory count does not, as it counts the same listing. A path
 registered before that end, of which the inventory lists nothing,
 adds a real zero.
 

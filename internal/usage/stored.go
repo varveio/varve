@@ -206,6 +206,158 @@ func ownRest(request Request, scoped Measure, total classSplit, owners []Measure
 	ownerClasses[above].merge(restClasses, nil)
 }
 
+// AddOwn is the own figures of two paths as one path's: counts and
+// classes added, the newest time the newer, with the objects that have it,
+// or none when either has an object and no newest time, as OwnFigures
+// states.
+func AddOwn(own, other OwnFigures) OwnFigures {
+	switch {
+	case other.Objects == 0 && len(other.Classes) == 0:
+		return own
+	case own.Objects == 0 && len(own.Classes) == 0:
+		return other
+	}
+	sum := OwnFigures{Measure: own.Measure}
+	sum.Measure.merge(other.Measure)
+	if own.Newest != nil && other.Newest != nil {
+		newest, files := *own.Newest, own.NewestFiles
+		switch {
+		case other.Newest.After(newest):
+			newest, files = *other.Newest, other.NewestFiles
+		case other.Newest.Equal(newest):
+			files += other.NewestFiles
+		}
+		sum.Newest, sum.NewestFiles = &newest, files
+	}
+	sum.Classes = slices.Clone(own.Classes)
+	for _, class := range other.Classes {
+		at := slices.IndexFunc(sum.Classes, func(kept OwnClass) bool { return kept.Label == class.Label && kept.Minimum == class.Minimum })
+		if at < 0 {
+			sum.Classes = append(sum.Classes, class)
+			continue
+		}
+		kept := &sum.Classes[at]
+		kept.Measure.merge(class.Measure)
+		kept.Billable += class.Billable
+		kept.AtMinimum += class.AtMinimum
+	}
+	return sum
+}
+
+// OwnChange is how taking some of a path's own objects away from its own
+// figures came out (SubtractOwn).
+type OwnChange int
+
+const (
+	// OwnExact is the own figures of the objects left.
+	OwnExact OwnChange = iota
+	// OwnUnknown is objects left whose figures the two cannot tell: the
+	// objects taken away hold every one modified at the newest time, or
+	// one with no time beside the objects left, or a class counted at
+	// another minimum.
+	OwnUnknown
+	// OwnInconsistent is objects taken away that are not among own's: a
+	// figure would fall below zero, or they hold a class, a time or a
+	// newer object own does not.
+	OwnInconsistent
+)
+
+// SubtractOwn is own's figures with part's objects, some of own's, taken
+// away, and whether those are exact (OwnChange): counts and classes less
+// part's, a class with no object left dropped, and the newest time own's
+// unless part holds every own object modified then.
+func SubtractOwn(own, part OwnFigures) (OwnFigures, OwnChange) {
+	left, known, change := subtractOwn(own, part)
+	if change == OwnExact && !known {
+		return OwnFigures{}, OwnUnknown
+	}
+	return left, change
+}
+
+// ReplaceOwn is own's figures with part's objects, some of own's, replaced
+// by with's: SubtractOwn, then AddOwn. Where what is left of own cannot
+// tell its newest time, with's tells the sum's: an object of with's with
+// no time, or with's newest time at or after own's, which was newer than
+// every object left.
+func ReplaceOwn(own, part, with OwnFigures) (OwnFigures, OwnChange) {
+	left, known, change := subtractOwn(own, part)
+	if change != OwnExact {
+		return OwnFigures{}, change
+	}
+	sum := AddOwn(left, with)
+	labels := map[string]bool{}
+	for _, class := range sum.Classes {
+		if labels[class.Label] {
+			return OwnFigures{}, OwnUnknown
+		}
+		labels[class.Label] = true
+	}
+	switch {
+	case known:
+		return sum, OwnExact
+	case with.Objects > 0 && with.Newest == nil:
+		return sum, OwnExact
+	case own.Newest != nil && with.Newest != nil && !with.Newest.Before(*own.Newest):
+		sum.Newest, sum.NewestFiles = with.Newest, with.NewestFiles
+		return sum, OwnExact
+	}
+	return OwnFigures{}, OwnUnknown
+}
+
+// subtractOwn is SubtractOwn with the counts and classes of what is left
+// also where its newest time is not known, which known says: change is
+// OwnUnknown only for a class counted at another minimum.
+func subtractOwn(own, part OwnFigures) (left OwnFigures, known bool, change OwnChange) {
+	left = OwnFigures{Measure: own.Measure, Classes: slices.Clone(own.Classes)}
+	left.Measure.remove(part.Measure)
+	if left.Objects < 0 || left.Bytes < 0 || left.Unsized < 0 || left.Unsized > left.Objects {
+		return OwnFigures{}, false, OwnInconsistent
+	}
+	for _, class := range part.Classes {
+		at := slices.IndexFunc(left.Classes, func(kept OwnClass) bool { return kept.Label == class.Label })
+		if at < 0 {
+			return OwnFigures{}, false, OwnInconsistent
+		}
+		kept := &left.Classes[at]
+		if kept.Minimum != class.Minimum {
+			return OwnFigures{}, false, OwnUnknown
+		}
+		kept.Measure.remove(class.Measure)
+		kept.Billable -= class.Billable
+		kept.AtMinimum -= class.AtMinimum
+		if kept.Objects < 0 || kept.Bytes < 0 || kept.Unsized < 0 || kept.Billable < kept.Bytes || kept.AtMinimum < 0 ||
+			kept.Unsized > kept.Objects || kept.AtMinimum > kept.Objects-kept.Unsized || kept.Objects == 0 && kept.Billable > 0 {
+			return OwnFigures{}, false, OwnInconsistent
+		}
+	}
+	left.Classes = slices.DeleteFunc(left.Classes, func(class OwnClass) bool { return class.Objects == 0 })
+	slices.SortFunc(left.Classes, func(a, b OwnClass) int { return compareGroups(a.Group, b.Group, RankByBytes) })
+
+	switch {
+	case left.Objects == 0:
+		return left, true, OwnExact
+	case part.Objects == 0:
+		left.Newest, left.NewestFiles = own.Newest, own.NewestFiles
+		return left, true, OwnExact
+	case own.Newest == nil && part.Newest != nil:
+		// The objects own has with no time, or every one of them, stay.
+		return left, true, OwnExact
+	case own.Newest == nil:
+		return left, false, OwnExact
+	case part.Newest == nil || part.Newest.After(*own.Newest):
+		return OwnFigures{}, false, OwnInconsistent
+	case part.Newest.Before(*own.Newest):
+		left.Newest, left.NewestFiles = own.Newest, own.NewestFiles
+		return left, true, OwnExact
+	case part.NewestFiles < own.NewestFiles:
+		left.Newest, left.NewestFiles = own.Newest, own.NewestFiles-part.NewestFiles
+		return left, true, OwnExact
+	case part.NewestFiles == own.NewestFiles:
+		return left, false, OwnExact
+	}
+	return OwnFigures{}, false, OwnInconsistent
+}
+
 // storedRefusal is the UnansweredError of a request that the stored
 // figures of profile do not answer at all (FromStored), nil if none.
 func storedRefusal(request Request, profile Profile) error {
@@ -386,4 +538,20 @@ func monthTimeline(months []ProfileGroup, reference time.Time, requested Resolut
 		counts.days[offset].merge(measure)
 	}
 	return counts.timelineFrom(reference, Filter{}, requested, ResolutionMonth), true
+}
+
+// SameOwn reports whether two own figures are the same: their counts, their
+// newest time and the objects modified then, and their classes, in any
+// order.
+func SameOwn(a, b OwnFigures) bool {
+	if a.Measure != b.Measure || a.NewestFiles != b.NewestFiles || (a.Newest == nil) != (b.Newest == nil) ||
+		a.Newest != nil && !a.Newest.Equal(*b.Newest) || len(a.Classes) != len(b.Classes) {
+		return false
+	}
+	for _, class := range a.Classes {
+		if !slices.Contains(b.Classes, class) {
+			return false
+		}
+	}
+	return true
 }

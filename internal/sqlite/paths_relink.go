@@ -64,11 +64,18 @@ func (store *Store) RelinkPath(ctx context.Context, named storage.NamedStorage, 
 	if err := check(sources); err != nil {
 		return nil, err
 	}
+	figures, err := readRelinkFigures(ctx, queries, storagePK, moves[0].From, moves[0].To)
+	if err != nil {
+		return nil, err
+	}
 	if err := refuseRegisteredTarget(ctx, queries, storagePK, named, moves[0].To); err != nil {
 		return nil, err
 	}
 
-	if err := writeRelink(ctx, queries, storagePK, moves, formatTime(now)); err != nil {
+	if err := writeRelink(ctx, queries, storagePK, moves, formatTime(now), figures); err != nil {
+		return nil, err
+	}
+	if err := figures.finish(ctx, queries, storagePK); err != nil {
 		return nil, err
 	}
 
@@ -147,8 +154,10 @@ func refuseRegisteredTarget(ctx context.Context, queries *sqlcgen.Queries, stora
 // writeRelink copies each source row, with its tags and attributes, to its
 // target, then deletes the source rows, whose tags and attributes go with
 // them by the schema's cascade. No target is a source: a relink's target
-// is neither above nor under its path, and has no row.
-func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now string) error {
+// is neither above nor under its path, and has no row. A target has no
+// stored figures, its objects staying with the path above that holds
+// them, and each source gives its own to that path (relinkFigures).
+func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, moves []storage.RelinkMove, now string, figures *relinkFigures) error {
 	for _, move := range moves {
 		copied, err := queries.CopyRegisteredPath(ctx, sqlcgen.CopyRegisteredPathParams{
 			ToPath:    move.To,
@@ -162,9 +171,6 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 		if copied != 1 {
 			return fmt.Errorf("sqlite: relinking a path copied %d rows", copied)
 		}
-		if err := clearNearestOwnFigures(ctx, queries, storagePK, move.To); err != nil {
-			return err
-		}
 
 		if err := queries.CopyPathTags(ctx, sqlcgen.CopyPathTagsParams{ToPath: move.To, StoragePk: storagePK, FromPath: move.From}); err != nil {
 			return classify(err)
@@ -175,6 +181,9 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 	}
 
 	for _, move := range moves {
+		if err := figures.unregistering(ctx, queries, storagePK, move.From); err != nil {
+			return err
+		}
 		deleted, err := queries.DeleteRegisteredPath(ctx, sqlcgen.DeleteRegisteredPathParams{StoragePk: storagePK, Path: move.From})
 		if err != nil {
 			return classify(err)
@@ -182,7 +191,7 @@ func writeRelink(ctx context.Context, queries *sqlcgen.Queries, storagePK int64,
 		if deleted != 1 {
 			return fmt.Errorf("sqlite: relinking a path deleted %d rows", deleted)
 		}
-		if err := clearNearestOwnFigures(ctx, queries, storagePK, move.From); err != nil {
+		if err := figures.unregistered(ctx, queries, storagePK, move.From); err != nil {
 			return err
 		}
 	}

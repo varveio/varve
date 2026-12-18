@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -23,9 +24,12 @@ import (
 // scanned serially. It reads the columns a Bucket's entry takes from the
 // rows of its schema, as swath's inventory view does: the length, the
 // modification time and the storage class, where the schema has them.
+//
+// span, where not empty, confines the read to its keys (keySpan).
 type orderedListing struct {
 	dataset *reader.Dataset
 	shape   bucketShape
+	span    seekparquet.Span
 }
 
 // bucketShape is how the rows of a Bucket listing's schema hold an object:
@@ -64,7 +68,7 @@ func newOrderedListing(dataset *reader.Dataset) (orderedListing, error) {
 // Ranges plans every row of the listing and splits the plan into at most n
 // shards; a listing of fewer row groups has fewer.
 func (listing orderedListing) Ranges(ctx context.Context, n int) ([]usage.OrderedRange, error) {
-	plan, err := listing.dataset.SeekParquet().Plan(ctx, []seekparquet.Selection{{}}, listing.shape.columns, nil)
+	plan, err := listing.dataset.SeekParquet().Plan(ctx, []seekparquet.Selection{{Span: listing.span}}, listing.shape.columns, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +81,17 @@ func (listing orderedListing) Ranges(ctx context.Context, n int) ([]usage.Ordere
 		ranges[index] = orderedRange{plan: shard, shape: listing.shape}
 	}
 	return ranges, nil
+}
+
+// keySpan is the keys at or under a registered path of a Bucket: those
+// that begin with a path ending in "/", and any other path's exact key.
+// The root's is every key.
+func keySpan(path string) seekparquet.Span {
+	if path == "" || strings.HasSuffix(path, "/") {
+		return seekparquet.PrefixSpan([]byte(path))
+	}
+	// No key holds a NUL, so the key after path is past every key but it.
+	return seekparquet.Span{Start: []byte(path), End: []byte(path + "\x00")}
 }
 
 // orderedRange is one shard of the listing's plan.
