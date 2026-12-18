@@ -100,13 +100,14 @@ three such folders hold one relative shape (`digitEvidence`), at most
 `formLimit` shapes at a place.
 
 The id reading reads each run of letters and digits in a file name's stem,
-a token, as one capture of kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM`
-and `39f` beside `006` share a shape. Captures the scanner reads whole and
-that are not plain numbers or short codes, such as dates and hex ids,
-stay; hidden files and descriptors are not read so. A family is the names
-of one route in this reading, its numbers and dates taken alike. At each
-token place, the family's distinct
-values decide what it is:
+or in a whole folder name, a token, as one capture of kind `k`, so that
+`9VXXA7HFT3RT5S69`, `01GDM` and `39f` beside `006` share a shape, and so
+do the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Captures the
+scanner reads whole and that are not plain numbers or short codes, such
+as dates and hex ids, stay; hidden files and descriptors are not read so.
+A family is the file names, or the names of sibling folders, of one route
+in this reading, its numbers and dates taken alike. At each token place,
+the family's distinct values decide what it is:
 
 - digits alone: a number, a field where a value is wider than one digit
   or three values appear, spelled otherwise;
@@ -121,10 +122,16 @@ word and a counter (`fig1`); where it holds every name of each scanner key
 it touches and joins two keys or more; and where no key that would make a
 row by itself holds half of it. So a count puts each file in the row
 discovery chose. Families of words are not read. A file goes to the rule
-with the fewest free captures that accepts it.
+with the fewest free captures that accepts it. A group of folders is one
+folder of the walk, whose files make rows as any folder's do: each kind
+of file inside makes its own row, which counts only the folders that
+hold that kind. The scan reads a run of two digits or more inside a
+folder name as a number and the rest literally, so without this reading
+each such id would be a folder of its own.
 [numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
 [idFamilies and idCount](../../internal/pathsummary/token_reading.go) ·
-[claimOrder](../../internal/pathsummary/rules.go) ·
+[claimOrder and matchSegments](../../internal/pathsummary/rules.go) ·
+[TestIDFoldersAreOneField](../../internal/pathsummary/folder_ids_test.go) ·
 [getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
 [TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
 
