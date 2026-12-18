@@ -92,14 +92,15 @@ type tokenReader struct {
 	projectedShape string
 }
 
-// read is the id reading of s, a file name whose scan is p: each token of
-// the stem becomes one 'k' capture, letters, digits or both, unless the
-// scan reads it whole as captures other than plain numbers and short
-// codes ('e'): a date, a year or a hex id stays. A capture of p that
-// spans more than one token (a date, a UUID) stays, and the reading reads
-// around it. Where no token changes it returns p. It reads s and p only,
-// so a name has one reading in every sample and count.
-func (r *tokenReader) read(s string, p part) part {
+// read is the id reading of s, a file name, or with dir a folder name,
+// whose scan is p: each token of the stem, all of a folder name, becomes
+// one 'k' capture, letters, digits or both, unless the scan reads it
+// whole as captures other than plain numbers and short codes ('e'): a
+// date, a year or a hex id stays. A capture of p that spans more than one
+// token (a date, a UUID) stays, and the reading reads around it. Where no
+// token changes it returns p. It reads s and p only, so a name has one
+// reading in every sample and count.
+func (r *tokenReader) read(s string, p part, dir bool) part {
 	if !readable(s) {
 		return p
 	}
@@ -121,7 +122,10 @@ func (r *tokenReader) read(s string, p part) part {
 		i++
 	}
 	r.spans = spans
-	end := len(s) - len(suffix(s))
+	end := len(s)
+	if !dir {
+		end -= len(suffix(s))
+	}
 
 	b := r.shape[:0]
 	values := r.values[:0]
@@ -354,15 +358,15 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 	return part{shape: shape, values: values}, true
 }
 
-// readTokens is the reading of a file name s, scanned as p, that a rule
-// of shape asks for: the id reading projected on it where the shape is
-// one learned in that reading, the scan projected on it where the scan
-// has a oneDigit capture the rule may spell, and p otherwise. A
-// projection reports false where the name does not fit the rule, and
-// otherwise has the rule's route; p need not.
-func readTokens(r *tokenReader, s string, p part, shape string) (part, bool) {
+// readTokens is the reading of a file name s, or with dir a folder name,
+// scanned as p, that a rule of shape asks for: the id reading projected
+// on it where the shape is one learned in that reading, the scan
+// projected on it where the scan has a oneDigit capture the rule may
+// spell, and p otherwise. A projection reports false where the name does
+// not fit the rule, and otherwise has the rule's route; p need not.
+func readTokens(r *tokenReader, s string, p part, shape string, dir bool) (part, bool) {
 	if hasIDCapture(shape) {
-		return r.project(r.read(s, p), shape)
+		return r.project(r.read(s, p, dir), shape)
 	}
 	if !hasOneDigit(p.shape) {
 		return p, true
@@ -442,12 +446,13 @@ type scanKey struct {
 // 2024.fgb beside the ids x7k2.fgb and 1234.fgb, and no partition folder
 // is above: that name alone makes no row, so no rule of the scan claims
 // the group's names. pathFields is the captures of the folders above; a
-// group with more captures than a rule holds is not taken.
-func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
+// group with more captures than a rule holds is not taken. With dir the
+// names are folder names, read whole, and a group's key is a folder's.
+func idFamilies(leaves []leafEntry, pathFields int, partition, dir bool) {
 	if !mayHoldIDs(leaves) {
 		return
 	}
-	readings, places := idReadings(leaves)
+	readings, places := idReadings(leaves, dir)
 	unread := make([]bool, len(leaves))
 	// A family with no place that may hold ids makes no group.
 	qualifies := map[*idCount]bool{}
@@ -492,7 +497,7 @@ func idFamilies(leaves []leafEntry, pathFields int, partition bool) {
 		if !g.taken(scans, pathFields, partition) {
 			continue
 		}
-		key := branchKey{leaf: true, rule: rule{Shape: shape}}
+		key := branchKey{leaf: !dir, rule: rule{Shape: shape}}
 		for _, j := range g.members {
 			leaves[j].key = key
 		}
@@ -533,11 +538,11 @@ func digitBeforeLetter(s string) bool {
 	return false
 }
 
-// idReadings reads each leaf in the id reading, and counts the distinct
-// values of the id places of each family. A leaf that the reading does not change,
-// or reads into more than twice the captures a rule holds, has no reading
-// (a zero part) and no family.
-func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
+// idReadings reads each leaf in the id reading, a folder name with dir,
+// and counts the distinct values of the id places of each family. A leaf
+// that the reading does not change, or reads into more than twice the
+// captures a rule holds, has no reading (a zero part) and no family.
+func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idCount) {
 	readings := make([]part, len(leaves))
 	places := make([][]idCount, len(leaves))
 	families := map[string][]idCount{}
@@ -546,7 +551,7 @@ func idReadings(leaves []leafEntry) ([]part, [][]idCount) {
 	var last string
 	var f []idCount
 	for j, l := range leaves {
-		t := reader.read(l.name, l.scan)
+		t := reader.read(l.name, l.scan, dir)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
 			continue
 		}

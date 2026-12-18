@@ -119,7 +119,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		t := leaf
 		if r.ids {
 			if !read {
-				tokens = d.reader.read(base, leaf)
+				tokens = d.reader.read(base, leaf, false)
 				read = true
 			}
 			t = tokens

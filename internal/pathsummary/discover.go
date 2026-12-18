@@ -230,7 +230,7 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 		pathFields += strings.Count(r.Shape, mark)
 	}
 	partition := slices.ContainsFunc(path, func(r rule) bool { return strings.Contains(r.Shape, mark+"p") })
-	idFamilies(sb.leaves, pathFields, partition)
+	idFamilies(sb.leaves, pathFields, partition, false)
 	for _, l := range sb.leaves {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
@@ -496,7 +496,7 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 					// spelling only values that every name of the key
 					// shares; so the name projects on it, and ok is
 					// always true.
-					ps[i], _ = readTokens(reader, s, ps[i], r.Shape)
+					ps[i], _ = readTokens(reader, s, ps[i], r.Shape, false)
 				}
 			}
 		}
