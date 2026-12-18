@@ -5,7 +5,6 @@ package pathsummary
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"testing"
 )
@@ -64,7 +63,9 @@ func TestMissingCountAcrossLanes(t *testing.T) {
 	}
 }
 
-// Groups that all fit the answer are ordered by their files alone.
+// rankGroups alone, for groups that all fit the answer: it orders them by
+// their files. selectGroups does not call it for so few groups, and the
+// answer lists rows in the order of their own files.
 func TestRankFewGroups(t *testing.T) {
 	rows := []Row{
 		{Template: "a.csv", Measure: Measure{Count: 1, Size: 100}},
@@ -127,7 +128,8 @@ func TestPublishAfterADroppedTitle(t *testing.T) {
 	if err := publishRows(&r, &laneState{}, nil, models, reasons); err != nil {
 		t.Fatal(err)
 	}
-	if !reasons["ambiguous_title"] || len(r.Top) != TemplateMaxRows || !slices.ContainsFunc(r.Top, func(row Row) bool { return row.Template == "x-{1}.log" }) {
+	// The twelfth row by files is published twelfth, before the rows by share.
+	if !reasons["ambiguous_title"] || len(r.Top) != TemplateMaxRows || r.Top[countFirst-1].Template != "x-{1}.log" {
 		t.Fatalf("rows %v", templates(r.Top))
 	}
 }
