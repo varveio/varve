@@ -187,9 +187,6 @@ func rangeQualifier(f Evidence) string {
 				return ""
 			}
 		case "DATE_COMPACT", "DATE_ISO":
-			if st.CompleteDays {
-				return ""
-			}
 		default:
 			return ""
 		}

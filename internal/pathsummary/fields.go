@@ -39,15 +39,14 @@ type ValueFrequency struct {
 
 // FieldStatistics describes observations across all names matching the row.
 type FieldStatistics struct {
-	Width        int              `json:"fixed_width,omitempty"`
-	CompleteDays bool             `json:"-"`
-	Overlong     bool             `json:"overlong,omitempty"` // a value longer than TemplateValueBytes; an answer then gives no endpoints
-	Timestamp    bool             `json:"calendar_timestamp,omitempty"`
-	Distinct     int              `json:"distinct,omitempty"`
-	MoreThan     int              `json:"distinct_more_than,omitempty"`
-	Top          []ValueFrequency `json:"top,omitempty"`
-	IntegerSpan  json.Number      `json:"integer_span,omitempty"`
-	Range        string           `json:"range_status,omitempty"`
+	Width       int              `json:"fixed_width,omitempty"`
+	Overlong    bool             `json:"overlong,omitempty"` // a value longer than TemplateValueBytes; an answer then gives no endpoints
+	Timestamp   bool             `json:"calendar_timestamp,omitempty"`
+	Distinct    int              `json:"distinct,omitempty"`
+	MoreThan    int              `json:"distinct_more_than,omitempty"`
+	Top         []ValueFrequency `json:"top,omitempty"`
+	IntegerSpan json.Number      `json:"integer_span,omitempty"`
+	Range       string           `json:"range_status,omitempty"`
 	// Missing is how many whole numbers of the range no name has, where
 	// that is known exactly: 0 for a complete range.
 	Missing *int64 `json:"missing_count,omitempty"`
@@ -224,24 +223,6 @@ func (s fieldCounter) summary(f Evidence) *FieldStatistics {
 			return a.Value < b.Value
 		})
 		r.Top = r.Top[:min(5, len(r.Top))]
-	}
-	// Decimal spans include impossible dates at month boundaries. Prove
-	// calendar continuity separately using the exact recounted spellings.
-	if f.Complete && !s.capped && (f.Type == "DATE_COMPACT" || f.Type == "DATE_ISO") {
-		layout := "20060102"
-		if f.Type == "DATE_ISO" {
-			layout = "2006-01-02"
-		}
-		first, err := time.Parse(layout, f.Min)
-		if err == nil && r.Distinct > 0 && first.AddDate(0, 0, r.Distinct-1).Format(layout) == f.Max {
-			r.CompleteDays = true
-			for i := range r.Distinct {
-				if s.counts[first.AddDate(0, 0, i).Format(layout)] == nil {
-					r.CompleteDays = false
-					break
-				}
-			}
-		}
 	}
 	if !f.Complete || f.Type != "COUNTER" && f.Type != "YEAR" && f.Type != "DATE_COMPACT" {
 		return r
