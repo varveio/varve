@@ -239,7 +239,7 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
 	for j := range sb.dirs {
-		sb.dirs[j].key = sb.dirKey(sb.dirs[j].name, w.fanout)
+		sb.dirs[j].key = sb.dirKey(&sb.dirs[j], w.fanout)
 	}
 	idFamilies(sb.dirs, pathFields, partition, true)
 	for i, c := range set {
@@ -326,14 +326,15 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			if d, seen = folders[s]; !seen {
 				d = len(sb.dirs)
 				folders[s] = d
-				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: scanSegment(s, true)})
+				p := scanSegment(s, true)
+				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: p, route: routeShape(p.shape)})
 			}
 			lastDir, dir, numeric = s, sb.dirs[d].scan, numericDirectory(s)
 		}
 		sb.folderOf[ci] = d
 		p := dir
 		if numeric {
-			shape := routeShape(p.shape)
+			shape := sb.dirs[d].route
 			var tail string
 			formed := false
 			for i, v := range p.values {
@@ -387,11 +388,11 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 	return sb
 }
 
-// dirRule is the rule of folder name s among its siblings: a hex shard,
-// a category of names that repeat, or its scan's route.
-func (sb *siblings) dirRule(s string, fanout int) rule {
-	p := scanSegment(s, true)
-	r := rule{Shape: routeShape(p.shape)}
+// dirRule is the rule of folder name s, whose scan's route is route, among
+// its siblings: a hex shard, a category of names that repeat, or the
+// route.
+func (sb *siblings) dirRule(s, route string, fanout int) rule {
+	r := rule{Shape: route}
 	switch {
 	case shortHex(s) && sb.mask&(1<<len(s)) != 0:
 		r = rule{Shape: mark + "s", Width: len(s)}
@@ -414,13 +415,12 @@ func (sb *siblings) dirRule(s string, fanout int) rule {
 	return r
 }
 
-// dirKey is the key that groups folder name name: its rule, and its
-// one-digit numbers that do not vary among its siblings, pinned.
-func (sb *siblings) dirKey(name string, fanout int) branchKey {
-	key := branchKey{rule: sb.dirRule(name, fanout)}
-	if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(name) {
-		p := scanSegment(name, true)
-		for i, v := range p.values {
+// dirKey is the key that groups folder l: its rule, and its one-digit
+// numbers that do not vary among its siblings, pinned.
+func (sb *siblings) dirKey(l *leafEntry, fanout int) branchKey {
+	key := branchKey{rule: sb.dirRule(l.name, l.route, fanout)}
+	if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(l.name) {
+		for i, v := range l.scan.values {
 			if len(v) == 1 && digit(v[0]) && !sb.wide[place{key.rule.Shape, i}] && !sb.oneDigits.varied(position{key.rule.Shape, i, 'd'}) {
 				key.mask |= 1 << i
 				key.singles += v
