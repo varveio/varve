@@ -21,9 +21,7 @@ import (
 // sample of them to their exact number. The scope's totals and largest
 // files are counted; no byte share is estimated.
 type Estimate struct {
-	// Eligible counts the scope's files whose names take part in the
-	// estimate: those that take part as fed, and those that need the
-	// scope's prefix removed where it lets every such name take part.
+	// Eligible counts the scope's files whose names, as fed, take part.
 	Eligible int64 `json:"eligible_file_count"`
 
 	// Heavy counts the largest of them, each counted in its row.
@@ -142,7 +140,7 @@ func (r *Rules) strata(s *Sampler) (heavy, all []sampleItem, others int, expansi
 // sample, such as those an earlier build stored, are measured on the same
 // basis as those learned from s, so that the two compare.
 func (r *Rules) Coverage(ctx context.Context, s *Sampler) (share float64, uniform int, err error) {
-	heavy, all, others, expansion, err := r.strata(s.forPrefix(r.prefix))
+	heavy, all, others, expansion, err := r.strata(s)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -171,7 +169,6 @@ func (r *Rules) Coverage(ctx context.Context, s *Sampler) (share float64, unifor
 // uniform sample of the remaining eligible files: each name there stands
 // for the stratum's files divided by the names sampled from it.
 func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
-	s = s.forPrefix(r.prefix)
 	heavy, all, others, expansion, err := r.strata(s)
 	if err != nil {
 		return Summary{}, err

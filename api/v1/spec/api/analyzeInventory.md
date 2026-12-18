@@ -90,26 +90,8 @@ from them with no read of the listing:
 
 A path's sample is bounded: it holds at most `sample_limit` names, which
 the answer reports and which is lower where the paths are many, and some
-of the path's largest files besides. Two kinds of name share these
-slots. A whole key can take part in patterns as it is. A prefixed key
-can take part only once a folder prefix is removed: it is longer than
-1,024 bytes, more than 32 folders deep, or has a brace in a folder's
-name. Each kind uses the slots the other leaves free; where a path's
-files are of both kinds in numbers, each keeps half. Patterns are learned
-from every sampled name that takes part under the path. For a path with
-prefixed keys under it, one of three holds:
-
-- None of them takes part under the path, as at the root. They take no
-  part in its patterns, as any name too long or too deep does, and its
-  `caps` say why. Its patterns rest on the whole keys, in as few as half
-  the slots.
-- All of them take part under the path. Its estimate rests on both
-  kinds, on as few as half the slots where the kinds are many.
-- Some take part and some do not, and the sample cannot count how many
-  do. The estimate covers the whole keys alone and its `caps` have
-  `sample_limit` (`PathPatterns.estimate`).
-
-The figures and patterns do not depend on how many workers read the listing.
+of the path's largest files besides. The figures and the patterns do not
+depend on how many workers read the listing.
 
 **Exact counts.** An exact count reads every file under a path
 against fixed patterns, as the second pass of `getPathPatterns` does,
@@ -151,10 +133,7 @@ the sample's own error. Then the new patterns are stored for the next
 analysis, and the exact count is still shown. The estimate is shown
 instead only where the rows it shows hold more of the files than the
 counted rows do, by that margin too; patterns it does not show take no
-part in that comparison. Where some of the prefixed keys under the path
-take part and some do not, the sample cannot measure either set of
-patterns: the count is shown, and the new patterns are stored only where
-the known ones matched no file.
+part in that comparison.
 
 Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.

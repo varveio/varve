@@ -332,7 +332,7 @@ func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Su
 			return err
 		}
 		first.add(key, m)
-		return sample.add(key, m, false)
+		return sample.add(key, m)
 	})
 	if err := stopped(ctx, err, first.entries); err != nil {
 		return Summary{}, err

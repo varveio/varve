@@ -68,8 +68,6 @@ type samplerState struct {
 	Unnamed              int64
 	Reasons              map[string]bool
 	Largest              []Example
-	Prefixed             *samplerState
-	MinPrefix, MaxPrefix int
 }
 
 func stateOf(s *Sampler) samplerState {
@@ -89,10 +87,6 @@ func stateOf(s *Sampler) samplerState {
 	}
 	if s.rejected != nil {
 		state.Rejected = s.rejected.x.Key
-	}
-	if s.prefixed != nil {
-		prefixed := stateOf(&Sampler{sampleGroup: *s.prefixed})
-		state.Prefixed, state.MinPrefix, state.MaxPrefix = &prefixed, s.minPrefix, s.maxPrefix
 	}
 	state.Partial = s.partial
 	return state
@@ -221,11 +215,8 @@ func TestSmallLimitKeepsHeavyFiles(t *testing.T) {
 	for limit := 1; limit <= 2*heavySlots+2; limit++ {
 		s := NewSampler(limit)
 		feed(t, s, files)
-		// These files include recoverable names. Together the two
-		// groups must still use exactly the allotted heavy slots.
-		h := min(heavySlots, limit/2)
-		if len(s.heavy) < (h+1)/2 || len(s.heavy)+len(s.prefixed.heavy) != h {
-			t.Fatalf("limit %d: %d whole and %d relative heavy files", limit, len(s.heavy), len(s.prefixed.heavy))
+		if len(s.heavy) != min(heavySlots, limit/2) {
+			t.Fatalf("limit %d: %d heavy files", limit, len(s.heavy))
 		}
 		for i, it := range s.heavy {
 			if it.x.Size != sizes[i] {
@@ -266,33 +257,21 @@ func TestSamplerRefusals(t *testing.T) {
 }
 
 // BenchmarkSamplerAdd feeds 32,768 keys of sizes up to 1 MiB to a Sampler
-// of 4,096 names: ordinary keys, and keys too deep to take part unless a
-// prefix is removed, mixed in the share each case names.
+// of 4,096 names.
 func BenchmarkSamplerAdd(b *testing.B) {
-	deep := strings.Repeat("d/", TemplateDepthLimit)
-	for _, tc := range []struct {
-		name  string
-		every int
-	}{{"ordinary", 0}, {"half deep", 2}, {"all deep", 1}} {
-		keys := make([]string, 32768)
-		sizes := make([]int64, len(keys))
-		for i := range keys {
-			sizes[i] = int64(i) * 2654435761 % (1 << 20)
-			keys[i] = fmt.Sprintf("logs/%02d/%02d/part-%05d.json", i%12, i%28, i)
-			if tc.every > 0 && i%tc.every == 0 {
-				keys[i] = deep + keys[i]
+	keys := make([]string, 32768)
+	sizes := make([]int64, len(keys))
+	for i := range keys {
+		sizes[i] = int64(i) * 2654435761 % (1 << 20)
+		keys[i] = fmt.Sprintf("logs/%02d/%02d/part-%05d.json", i%12, i%28, i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		s := NewSampler(4096)
+		for i, key := range keys {
+			if err := s.Add(key, sizes[i]); err != nil {
+				b.Fatal(err)
 			}
 		}
-		b.Run(tc.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				s := NewSampler(4096)
-				for i, key := range keys {
-					if err := s.Add(key, sizes[i]); err != nil {
-						b.Fatal(err)
-					}
-				}
-			}
-		})
 	}
 }

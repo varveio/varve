@@ -542,25 +542,14 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 // the sample's error (coverageMargin): then the new rules are kept for the
 // next count, and the estimate shown in place of the count only where the
 // rows it shows are estimated to hold more than the count's rows do by
-// that margin too. Where the sample cannot measure rules for the path
-// (pathsummary.Sampler.CanEstimate), the count stands, and new rules
-// replace the stored ones only where those matched no file.
+// that margin too.
 func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode PatternCounts) (patternScope, error) {
 	sampler := read.owners[path]
 	count, counted := counts[path]
-	old := countedRules[path]
-	keep := patternScope{path: path, summary: count, rules: old, kind: patternCounted}
-	if counted && (mode == PatternCountsFresh || !sampler.CanEstimate(path)) {
-		// Fresh rules were learned from this sample, and a sample that
-		// cannot measure rules for the path cannot choose between them.
-		if mode != PatternCountsFresh && count.Matched.Count == 0 {
-			rules, err := pathsummary.Learn(ctx, sampler, path)
-			if err != nil {
-				return patternScope{}, err
-			}
-			keep.rules = rules
-		}
-		return keep, nil
+	if counted && mode == PatternCountsFresh {
+		// The rules were learned from this sample: there is nothing to
+		// choose.
+		return patternScope{path: path, summary: count, rules: countedRules[path], kind: patternCounted}, nil
 	}
 	rules, err := pathsummary.Learn(ctx, sampler, path)
 	if err != nil {
@@ -574,6 +563,8 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		return patternScope{path: path, summary: summary, kind: patternSampled}, nil
 	}
 	if counted {
+		old := countedRules[path]
+		keep := patternScope{path: path, summary: count, rules: old, kind: patternCounted}
 		if rules.Equal(old) {
 			return keep, nil
 		}
