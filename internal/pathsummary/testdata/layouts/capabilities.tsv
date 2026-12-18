@@ -1,4 +1,4 @@
-# the forms read before these rules: counters, ISO and compact dates, timestamps, long hex ids, UUIDs, key=value folders
+# the forms the scanner reads as fields: counters, ISO and compact dates, timestamps, long hex ids, UUIDs, key=value folders
 5284	daily/report_20240201.csv
 4051	daily/report_20240202.csv
 9818	daily/report_20240203.csv

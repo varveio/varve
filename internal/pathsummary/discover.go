@@ -376,6 +376,11 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 							ps[i] = part{shape: s}
 						}
 						if i+1 == len(raw) {
+							// The leaf's rule is its key's, which discovery
+							// made of this scan, or of this name's id reading,
+							// spelling only values that every name of the key
+							// shares; so the name projects on it, and ok is
+							// always true.
 							ps[i], _ = readTokens(&reader, s, ps[i], r.Shape)
 						}
 					}

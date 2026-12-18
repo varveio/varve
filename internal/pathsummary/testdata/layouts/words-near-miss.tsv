@@ -1,4 +1,4 @@
-# four words at one place of a longer name stay literal, where five make a field (word-family-two-fields), beside four documents of one extension and a data family
+# four words at one place of a longer name stay literal, as five do (word-family-two-fields), beside four documents of one extension and a data family
 1232122	data/part-00000.parquet
 787502	data/part-00001.parquet
 880157	data/part-00002.parquet

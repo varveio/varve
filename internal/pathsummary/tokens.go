@@ -441,11 +441,10 @@ func populationCode(s string, i, j, end int, dir, previous bool) bool {
 	return !dir && len(tok) == 3 && uppercase(tok) && i > 0 && s[i-1] == '.' && j < end && s[j] == '.' && previous
 }
 
-// oneDigit is the kind of a one-digit number that the scanner read before
-// numbers varied by evidence only as literal text: at the start of a file
-// name or inside a word. Discovery pins it as it pins a one-digit counter
-// ('i'); the relative shapes of repeated folders read it literally, as
-// they did (tailShape).
+// oneDigit is the kind of a one-digit number at the start of a file name
+// or as the one run of digits in a word. Discovery spells it in a rule
+// until siblings vary it or show a wider number at its place, and the
+// relative shapes of repeated folders read it literally (tailShape).
 const oneDigit = 'j'
 
 // oneDigitRun reports whether tok holds one run of digits. It stops at

@@ -186,7 +186,7 @@ var layoutFixtures = []layoutFixture{
 		}
 		return keys
 	}},
-	{"words-near-miss", "four words at one place of a longer name stay literal, where five make a field (word-family-two-fields), beside four documents of one extension and a data family", func(r *rand.Rand) []Example {
+	{"words-near-miss", "four words at one place of a longer name stay literal, as five do (word-family-two-fields), beside four documents of one extension and a data family", func(r *rand.Rand) []Example {
 		var keys []Example
 		keys = append(keys, sized(r, 5_000, "docs/guide.md", "docs/setup.md", "docs/usage.md", "docs/faq.md")...)
 		for _, w := range []string{"alpha", "bravo", "carbon", "delta"} {
@@ -281,7 +281,7 @@ var layoutFixtures = []layoutFixture{
 		keys = append(keys, sized(r, 9_000, "scratch/tmp-notes.txt", "scratch/old_version.csv")...)
 		return keys
 	}},
-	{"capabilities", "the forms read before these rules: counters, ISO and compact dates, timestamps, long hex ids, UUIDs, key=value folders", func(r *rand.Rand) []Example {
+	{"capabilities", "the forms the scanner reads as fields: counters, ISO and compact dates, timestamps, long hex ids, UUIDs, key=value folders", func(r *rand.Rand) []Example {
 		var keys []Example
 		for i := range 30 {
 			keys = append(keys, sized(r, 1_000, fmt.Sprintf("logs/app-2024-01-%02dT%02d:00:00Z.log", 1+i%28, i%24))...)

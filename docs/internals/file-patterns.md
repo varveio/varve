@@ -80,15 +80,20 @@ whole folder.
 
 The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
 `key=value` folders as fields and leaves the rest of a name literal. A
-one-digit number that it reads at the start of a file name, or as the one
-run of digits in a word (`M1`, `res1km`), is a field only where three
-values, or a wider number, appear at its place among sibling names; until
-then the rule spells the digit. A word of several runs of digits
-(`r1i1p1f1`) stays literal. A one-digit folder name is a field only where
-three such folders also hold one relative shape (`digitEvidence`). Other
-one-digit counters, short codes and decimals keep the sibling rules they
-had: a trailing counter or short code opens where every folder's siblings
-vary it alike.
+number of two digits or more is a field. Digits that end a word after
+one to five lowercase letters (`v1`, `chr1`) are a counter, a field as
+wider numbers are. Another one-digit number in a file name, at its start
+(`1_a.bin`), after a delimiter (`part-1`), or as the one run of digits in
+a word (`M1`, `res1km`), is a field where a sibling shows a wider number
+at its place or three values appear there (`numberDistinct`); one after a
+delimiter at the end of the stem also opens where the siblings of every
+folder vary it alike, as a short code does (`siblingCodes`). Until then
+the rule spells or pins it. A word of several runs of
+digits (`r1i1p1f1`) stays literal. A one-digit folder name (a bare
+number, a dotted version or a trailing counter) is a field where a
+sibling folder shows a wider number at its place (`1/` beside `10/`), or
+three such folders hold one relative shape (`digitEvidence`), at most
+`formLimit` shapes at a place.
 
 The id reading reads each run of letters and digits in a file name's stem,
 a token, as one capture of kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM`
@@ -283,8 +288,9 @@ ranges and as a read of the inventory does.
 ## Measuring a change
 
 `BenchmarkLearnAndRecount` measures the cost of learning rules from a
-sample of 4,096 names of a mixed listing of about 30,000 files and
-counting the listing against them, in time and allocations per run.
+sample of 4,096 names of a mixed listing of about 21,000 files, a family
+of repeated folders among them, and counting the listing against them,
+in time and allocations per run.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 `TestCorpusEvaluate` measures discovery over a corpus of cached folder
@@ -294,9 +300,14 @@ listings, which stays outside the repository, and is skipped unless
 and key, relative to the folder, at `VARVE_LAYOUT_CACHE/<id>.tsv.gz`. It
 writes one JSON line per folder to `VARVE_LAYOUT_OUT`: whether the answer
 abstains, its coverage, its rows with their fields, and the time to learn
-and to count. Comparing the lines of two builds folder by folder shows
-which answers a change moves: folders shown or abstaining, coverage, and
-rows whose fields hold nearly as many values as files.
+and to count. `VARVE_LAYOUT_LIMIT` sets each folder's sample, 4,096 names
+unless set, 0 for a count of the whole listing; `VARVE_LAYOUT_ONLY` keeps
+the folders whose ids it lists, comma separated; `VARVE_LAYOUT_WORKERS`
+sets how many folders run at once. A listing that is not cached is left
+out; one that cannot be read fails the run. Comparing the lines of two
+builds folder by folder shows which answers a change moves: folders
+shown or abstaining, coverage, and rows whose fields hold nearly as many
+values as files.
 [TestCorpusEvaluate](../../internal/pathsummary/corpus_eval_test.go)
 
 ## Not built
