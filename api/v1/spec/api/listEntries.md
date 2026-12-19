@@ -37,6 +37,7 @@ The cursor does not keep a listing. The next page holds the entries that sort af
 From an inventory the level is the same at every page, so the pages together are the level, each entry once;
 a cursor issued while another inventory was in use, or the same inventory at another version
 (its `manifest_digest`, which a refresh of a folder or prefix written into it changes), is refused with `INVALID_CURSOR`.
+A cursor of a Bucket's page, from its inventory or live, holds only while the server that issued it runs: after a restart it is refused with `INVALID_CURSOR`.
 
 A live listing reads the level anew for every page, and to its end.
 The first page costs what reading the whole level costs, whatever `limit` is.
