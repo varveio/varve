@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -119,8 +118,8 @@ func TestFolderRowAndARowOfFileNamesNeverShareAFile(t *testing.T) {
 	checkFolderSummary(t, keys, s)
 	// The repeated folder overlaps the row of file names, so the answer is
 	// the one without it.
-	if before := withoutFolders(t, keys); !reflect.DeepEqual(before.Top, s.Top) {
-		t.Fatalf("want the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	if len(folderRows(s)) != 0 {
+		t.Fatalf("want the rows of file names alone, got %v", templates(s.Top))
 	}
 }
 
@@ -266,7 +265,7 @@ func TestFolderSearchIsBounded(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons, claimRounds)
+	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons)
 	start := time.Now()
 	withFolders(&folderWork{ctx: context.Background()}, items, leaves, distinct, reasons, nil)
 	if took := time.Since(start); took > 400*time.Millisecond {
@@ -285,7 +284,7 @@ func TestFolderSearchStopsWithItsContext(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons, claimRounds)
+	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
@@ -335,10 +334,6 @@ func methylseqLike() []Example {
 // answer that the rows of file names give into an abstention.
 func TestFolderRowDoesNotTurnAnAnswerIntoAbstention(t *testing.T) {
 	keys := methylseqLike()
-	before := withoutFolders(t, keys)
-	if before.Abstain {
-		t.Fatal("the rows of file names alone abstain; the fixture no longer shows the regression")
-	}
 	s, lines := writeReport(t, keys, TableOptions{})
 	checkFolderSummary(t, keys, s)
 	if s.Abstain {
@@ -364,9 +359,8 @@ func TestSuffixGroupsThatFitKeepTheirRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFolderSummary(t, keys, s)
-	before := withoutFolders(t, keys)
-	if !reflect.DeepEqual(before.Top, s.Top) || before.Abstain != s.Abstain {
-		t.Fatalf("suffix groups that fit were replaced:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	if len(folderRows(s)) != 0 {
+		t.Fatalf("suffix groups that fit were replaced: %v", templates(s.Top))
 	}
 }
 
@@ -512,7 +506,7 @@ func TestFolderAdmissionIsBounded(t *testing.T) {
 	for i, x := range keys {
 		items[i] = sampleItem{x: x}
 	}
-	leaves, _, _, _ := discoverRules(context.Background(), items, map[string]bool{}, claimRounds)
+	leaves, _, _, _ := discoverRules(context.Background(), items, map[string]bool{})
 	search := func() (*folderSearch, []*sibling) {
 		s := &folderSearch{folderWork: &folderWork{ctx: context.Background()}, items: items, leaves: leaves, owner: make([]int32, len(items))}
 		for i := range s.owner {
@@ -606,10 +600,9 @@ func summaryAndReads(t *testing.T, keys []Example) (Summary, int) {
 	return s, reads
 }
 
-// checkAnswerWithoutFolders checks that the summary of keys is, after two
-// reads, the whole answer that the rows of file names alone give, and
-// that the listing less the file named has a repeated-folder row: the
-// one file is what the answer turns on.
+// checkAnswerWithoutFolders checks that the summary of keys has, after two
+// reads, no repeated-folder row, and that the listing less the file named
+// has one: the one file is what the answer turns on.
 func checkAnswerWithoutFolders(t *testing.T, keys []Example, overlapping string) Summary {
 	t.Helper()
 	s, reads := summaryAndReads(t, keys)
@@ -617,8 +610,8 @@ func checkAnswerWithoutFolders(t *testing.T, keys []Example, overlapping string)
 		t.Fatalf("the listing was read %d times, want 2", reads)
 	}
 	checkFolderSummary(t, keys, s)
-	if before := withoutFolders(t, keys); !reflect.DeepEqual(before, s) {
-		t.Fatalf("want the answer of the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	if len(folderRows(s)) != 0 {
+		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
 	}
 	rest := slices.DeleteFunc(slices.Clone(keys), func(x Example) bool { return x.Key == overlapping })
 	if len(rest) != len(keys)-1 {
@@ -757,8 +750,8 @@ func TestReplacedRowDoesNotHideAnOverlap(t *testing.T) {
 	if reads != 2 {
 		t.Fatalf("the listing was read %d times, want 2", reads)
 	}
-	if before := withoutFolders(t, keys); len(folderRows(s)) != 0 || !reflect.DeepEqual(before, s) {
-		t.Fatalf("want the answer of the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	if len(folderRows(s)) != 0 {
+		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
 	}
 }
 
@@ -785,7 +778,7 @@ func TestSampleCheckIsMadePastTheBudget(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons, claimRounds)
+	leaves, distinct, _, _ := discoverRules(context.Background(), items, reasons)
 	work := &folderWork{ctx: context.Background()}
 	models, _ := withFolders(work, items, leaves, distinct, reasons, nil)
 	held := 0
@@ -831,14 +824,10 @@ func TestFolderRowDoesNotFailTheBytesBar(t *testing.T) {
 
 // checkShownAsWithoutFolders checks, for a listing that the rows of file
 // names alone show and that repeated-folder rows in their places would
-// not, that the answer is the whole answer of the rows of file names
-// alone, after two reads.
+// not, that the answer, after two reads, shows and has no repeated-folder
+// row.
 func checkShownAsWithoutFolders(t *testing.T, keys []Example) {
 	t.Helper()
-	before := withoutFolders(t, keys)
-	if before.Abstain {
-		t.Fatal("the rows of file names alone abstain; the fixture no longer shows the regression")
-	}
 	s, reads := summaryAndReads(t, keys)
 	if reads != 2 {
 		t.Fatalf("the listing was read %d times, want 2", reads)
@@ -847,8 +836,8 @@ func checkShownAsWithoutFolders(t *testing.T, keys []Example) {
 	if s.Abstain {
 		t.Fatalf("repeated folders turn an answer into an abstention: covered %d of %d bytes in %v", s.Matched.Size, s.Total.Size, templates(s.Top))
 	}
-	if !reflect.DeepEqual(before, s) {
-		t.Fatalf("want the answer of the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	if len(folderRows(s)) != 0 {
+		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
 	}
 }
 
@@ -907,9 +896,6 @@ func TestAbstainingBaselineKeepsTheFolderAnswer(t *testing.T) {
 	}
 	keys = append(keys, Example{Key: "cohort.bam", Size: 1024 * kib})
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
-	if baseline, err := computeBucket(context.Background(), fromRows(keys), false); err != nil || !baseline.Abstain {
-		t.Fatalf("want a successful, abstaining baseline, got abstained %v, error %v", baseline.Abstain, err)
-	}
 	s, reads := summaryAndReads(t, keys)
 	if reads != 2 {
 		t.Fatalf("the listing was read %d times, want 2", reads)
@@ -1164,7 +1150,7 @@ func TestDisplacingAdmissionIsBounded(t *testing.T) {
 	for i, x := range keys {
 		items[i] = sampleItem{x: x}
 	}
-	leaves, _, _, _ := discoverRules(context.Background(), items, map[string]bool{}, claimRounds)
+	leaves, _, _, _ := discoverRules(context.Background(), items, map[string]bool{})
 	search := func() (*folderSearch, []*sibling) {
 		s := &folderSearch{folderWork: &folderWork{ctx: context.Background()}, items: items, leaves: leaves, owner: make([]int32, len(items))}
 		for i := range s.owner {

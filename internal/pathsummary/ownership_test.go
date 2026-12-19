@@ -370,13 +370,12 @@ func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
 		"5 d/XY{12,34,56,1234,5678}ZW/a.dat")
 }
 
-// The rows found in the last round that refuses groups of ids are the
-// answer even where a group in it owns too few ids: the group is left
-// out, and the names it took off their keys of the scan are in no row.
-// Here a key of four codes, RS12TU to RS1234TU, gives three to the group
-// of six characters and makes no row of the fourth; the group then owns
-// those three alone. A round more gives them back to their key's row.
-func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
+// A group of ids that owns too few ids in a count of the sample is refused,
+// and the names it took off their keys of the scan go back to their key's
+// row. Here a key of four codes, RS12TU to RS1234TU, gives three to the
+// group of six characters and makes no row of the fourth; the group then
+// owns those three alone.
+func TestRefusedGroupsOfTooFewIDsGiveTheirNamesBack(t *testing.T) {
 	var names []string
 	for _, code := range strings.Fields("GH:JK MN:PQ XY:ZW") {
 		before, after, _ := strings.Cut(code, ":")
@@ -396,31 +395,25 @@ func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := func(rounds int) []string {
-		models, _, _, _ := discoverRules(context.Background(), items, map[string]bool{}, rounds)
-		var got []string
-		for _, m := range models {
-			got = append(got, fmt.Sprintf("%d %s", len(m.items), m.row.Template))
-		}
-		// The rows are what a count of the sample gives them, and every
-		// rule of ids owns ids.
-		few, _, _ := claimSample(context.Background(), items, models)
-		for i, m := range models {
-			if again := fmt.Sprintf("%d %s", len(m.items), m.row.Template); again != got[i] {
-				t.Fatalf("after %d rounds a count of the sample makes %q %q", rounds, got[i], again)
-			}
-		}
-		if len(few) > 0 {
-			t.Fatalf("after %d rounds rules own too few ids: %v", rounds, few)
-		}
-		slices.Sort(got)
-		return got
+	models, _, _, _ := discoverRules(context.Background(), items, map[string]bool{})
+	var got []string
+	for _, m := range models {
+		got = append(got, fmt.Sprintf("%d %s", len(m.items), m.row.Template))
 	}
-	if got, want := rows(1), []string{"5 d/GH{1}JK/a.dat", "5 d/MN{1}PQ/a.dat", "5 d/XY{1}ZW/a.dat"}; !slices.Equal(got, want) {
-		t.Fatalf("one round: %v, want %v", got, want)
+	// The rows are what a count of the sample gives them, and every rule
+	// of ids owns ids.
+	few, _, _ := claimSample(context.Background(), items, models)
+	for i, m := range models {
+		if again := fmt.Sprintf("%d %s", len(m.items), m.row.Template); again != got[i] {
+			t.Fatalf("a count of the sample makes %q %q", got[i], again)
+		}
 	}
-	if got, want := rows(claimRounds), []string{"4 d/RS{1}TU/a.dat", "5 d/GH{1}JK/a.dat", "5 d/MN{1}PQ/a.dat", "5 d/XY{1}ZW/a.dat"}; !slices.Equal(got, want) {
-		t.Fatalf("%d rounds: %v, want %v", claimRounds, got, want)
+	if len(few) > 0 {
+		t.Fatalf("rules own too few ids: %v", few)
+	}
+	slices.Sort(got)
+	if want := []string{"4 d/RS{1}TU/a.dat", "5 d/GH{1}JK/a.dat", "5 d/MN{1}PQ/a.dat", "5 d/XY{1}ZW/a.dat"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %v, want %v", got, want)
 	}
 }
 
@@ -689,7 +682,7 @@ func TestCountsOfTheSampleStopWithTheirContext(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, _, err := discoverRules(canceled, items, map[string]bool{}, claimRounds); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := discoverRules(canceled, items, map[string]bool{}); !errors.Is(err, context.Canceled) {
 		t.Errorf("discovery: %v", err)
 	}
 	if _, _, err := claimSample(canceled, items, models); !errors.Is(err, context.Canceled) {

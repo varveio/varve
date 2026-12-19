@@ -63,13 +63,12 @@ func Learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		return nil, fmt.Errorf("scope %q is not a folder", prefix)
 	}
-	return learn(ctx, s, prefix, true)
+	return learn(ctx, s, prefix)
 }
 
-// learn learns the rules of the scope prefix from s, with the search for
-// repeated folders on or off. An error is the context's, where it ends
-// before the rules are learned, or the sample's.
-func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules, error) {
+// learn learns the rules of the scope prefix from s. An error is the
+// context's, where it ends before the rules are learned, or the sample's.
+func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	reasons := map[string]bool{}
 	items, eligible, charge, err := s.training(prefix, reasons)
 	if err != nil {
@@ -77,7 +76,7 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	}
 
 	// The rows of file names are learned once and frozen: the baseline.
-	leaves, leafDistinct, leafReasons, err := discoverRules(ctx, items, reasons, claimRounds)
+	leaves, leafDistinct, leafReasons, err := discoverRules(ctx, items, reasons)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +106,7 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	}
 	work := &folderWork{ctx: ctx}
 	var excluded map[string]bool
-	for folders {
+	for {
 		found := maps.Clone(leafReasons)
 		with, n := withFolders(work, items, leaves, leafDistinct, found, excluded)
 		if len(with) == 0 || with[0].folder == nil {
@@ -150,12 +149,12 @@ const claimRounds = 3
 // (claimSample): each name goes to the rule that claims it first, so that
 // discovery and a count give a name one row. A group of ids whose rules
 // then own too few ids is refused and the rows discovered again, at most
-// rounds times. In the last, the paths of such groups are left out of
+// claimRounds times. In the last, the paths of such groups are left out of
 // their rows and the sample counted again until every rule of ids owns
 // ids: their names go to the rows that claim them next, or to none. The
 // rows hold the names the count gives them, and a row given none is left
 // out.
-func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]bool, rounds int) ([]*model, int, map[string]bool, error) {
+func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]bool) ([]*model, int, map[string]bool, error) {
 	refused := map[string]bool{}
 	for round := 1; ; round++ {
 		if err := ctx.Err(); err != nil {
@@ -171,7 +170,7 @@ func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]boo
 		if err != nil {
 			return nil, 0, nil, err
 		}
-		if round >= rounds {
+		if round >= claimRounds {
 			models, err = settle(ctx, items, models, few)
 			return models, distinct, found, err
 		}

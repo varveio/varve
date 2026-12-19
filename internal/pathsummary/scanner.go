@@ -275,7 +275,7 @@ func ComputeFilesystem(ctx context.Context, scan FilesystemScan) (Summary, error
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
-	return compute(ctx, scan, true, true)
+	return compute(ctx, scan, true)
 }
 
 // Compute learns recurring layouts and recounts their coverage in a pinned inventory.
@@ -283,11 +283,6 @@ func ComputeFilesystem(ctx context.Context, scan FilesystemScan) (Summary, error
 // nonnegative or UnknownLength, and propagate callback errors. When ctx ends
 // first and the scan returns its error, the error is a *Stopped.
 func Compute(ctx context.Context, scan Scan) (Summary, error) {
-	return computeBucket(ctx, scan, true)
-}
-
-// computeBucket is Compute, with the search for repeated folders on or off.
-func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error) {
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
@@ -300,7 +295,7 @@ func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error
 			}
 			return emit(key, size, 0)
 		})
-	}, false, folders)
+	}, false)
 }
 
 // compute decides by the first size of each file and carries the second,
@@ -308,8 +303,8 @@ func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error
 // first size is the space on disk (Summary.OnDisk). It samples every file
 // in one pass, learns the scope's rules from the sample and recounts every
 // file in a second pass, whose usage tally is the one measure of the scope,
-// its folders and branches. folders turns the search for repeated folders on.
-func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Summary, error) {
+// its folders and branches.
+func compute(ctx context.Context, scan FilesystemScan, onDisk bool) (Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return Summary{}, err
 	}
@@ -329,7 +324,7 @@ func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Su
 	if err := stopped(ctx, err, first.entries); err != nil {
 		return Summary{}, err
 	}
-	rules, err := learn(ctx, sample, "", folders)
+	rules, err := learn(ctx, sample, "")
 	if err != nil {
 		return Summary{}, err
 	}

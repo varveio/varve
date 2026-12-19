@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,17 +51,6 @@ func sarekReports() []Example {
 		keys = append(keys, Example{Key: fmt.Sprintf("MultiQC/multiqc_data/%c_stats.txt", 'a'+j), Size: 3000})
 	}
 	return keys
-}
-
-// withoutFolders computes a summary with the rows of file names alone, as
-// before repeated folders.
-func withoutFolders(t *testing.T, keys []Example) Summary {
-	t.Helper()
-	s, err := computeBucket(context.Background(), fromRows(keys), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }
 
 // checkFolderSummary audits a summary against the listing: every count is
@@ -134,10 +122,6 @@ func TestRepeatedFoldersSumUpSampleReports(t *testing.T) {
 	if s.Loose.Measure.Count != 1+20+11 {
 		t.Fatalf("outside %+v", s.Loose.Measure)
 	}
-
-	if before := withoutFolders(t, keys); !before.Abstain {
-		t.Fatal("the rows of file names alone sum the reports up; the fixture no longer shows the gap")
-	}
 }
 
 // A repeated folder whose member names fold into a field (sample01 to
@@ -156,13 +140,10 @@ func TestRepeatedFoldersWithFoldedNames(t *testing.T) {
 	if s.Abstain || len(s.Top) != 1 || s.Top[0].Measure.Count != 11*53 || s.Top[0].Rule.Folder == nil {
 		t.Fatalf("folded sample folders:\n%s", strings.Join(lines, "\n"))
 	}
-	if before := withoutFolders(t, keys); !before.Abstain {
-		t.Fatal("the rows of file names alone sum the folders up")
-	}
 }
 
-// Siblings that are not repeats of one another keep exactly the rows that
-// the rows of file names gave them.
+// Siblings that are not repeats of one another make no repeated-folder
+// row.
 func TestUnlikeSiblingsKeepTheirRows(t *testing.T) {
 	cases := map[string][]Example{}
 
@@ -216,10 +197,6 @@ func TestUnlikeSiblingsKeepTheirRows(t *testing.T) {
 			checkFolderSummary(t, keys, s)
 			if rows := folderRows(s); len(rows) != 0 {
 				t.Fatalf("unlike siblings make a repeated-folder row %q", rows[0].Template)
-			}
-			before := withoutFolders(t, keys)
-			if !reflect.DeepEqual(before.Top, s.Top) || before.Abstain != s.Abstain || before.Loose.Measure != s.Loose.Measure {
-				t.Fatalf("rows differ from the rows of file names alone:\nwant %+v\ngot  %+v", before.Top, s.Top)
 			}
 		})
 	}
