@@ -590,13 +590,11 @@ func TestLeavingOutAPathKeepsTheOthers(t *testing.T) {
 	years := []rule{{Shape: "d"}, {Shape: mark + "q"}, {Shape: "a.dat"}}
 	m := &model{path: ids, alternatives: []learnedPath{{rules: years}}, guards: make([]Evidence, 1)}
 	m.row.Rule = m.predicate()
-	if !m.leaveOut(map[string]bool{pathKey(ids[:2]): true}) {
-		t.Fatal("no path is left")
-	}
+	m.leaveOut(map[string]bool{pathKey(ids[:2]): true})
 	if !slices.Equal(m.path, years) || m.alternatives != nil || !slices.Equal(m.row.Rule.Segments, years) || m.row.Rule.Alternatives != nil || !m.row.Rule.wellFormed() {
 		t.Fatalf("path %v, alternatives %v, rule %+v", m.path, m.alternatives, m.row.Rule)
 	}
-	if m.leaveOut(map[string]bool{pathKey(years[:2]): true}) {
+	if m.leaveOut(map[string]bool{pathKey(years[:2]): true}); m.path != nil {
 		t.Fatal("a path is left of none")
 	}
 }

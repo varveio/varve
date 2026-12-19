@@ -191,7 +191,12 @@ func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]boo
 // that hold names, or the context's error.
 func settle(ctx context.Context, items sampleHeap, models []*model, few map[string]bool) ([]*model, error) {
 	for len(few) > 0 {
-		models = slices.DeleteFunc(models, func(m *model) bool { return m.folder == nil && !m.leaveOut(few) })
+		for _, m := range models {
+			if m.folder == nil {
+				m.leaveOut(few)
+			}
+		}
+		models = slices.DeleteFunc(models, func(m *model) bool { return len(m.path) == 0 })
 		var err error
 		if few, _, err = claimSample(ctx, items, models); err != nil {
 			return nil, err
@@ -237,8 +242,9 @@ func (m *model) groupKey(i, s int) string {
 }
 
 // leaveOut leaves out of m's rule the paths that begin with a group of
-// ids that few holds (groupKey), and reports whether a path is left.
-func (m *model) leaveOut(few map[string]bool) bool {
+// ids that few holds (groupKey). Where it leaves out every path, m has no
+// path and its rule is unchanged.
+func (m *model) leaveOut(few map[string]bool) {
 	var paths []learnedPath
 	for i := range 1 + len(m.alternatives) {
 		path := m.pathAt(i)
@@ -251,7 +257,8 @@ func (m *model) leaveOut(few map[string]bool) bool {
 		}
 	}
 	if len(paths) == 0 {
-		return false
+		m.path, m.alternatives = nil, nil
+		return
 	}
 	m.path, m.pinned = paths[0].rules, paths[0].pinned
 	m.alternatives = nil
@@ -261,7 +268,6 @@ func (m *model) leaveOut(few map[string]bool) bool {
 	p := *m.row.Rule
 	p.Segments, p.Alternatives = m.path, m.alternativeRules()
 	m.row.Rule = &p
-	return true
 }
 
 // claimSample counts the sample against models as a count does: a name

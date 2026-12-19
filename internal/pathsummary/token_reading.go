@@ -628,7 +628,8 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule)
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values) || l.key.rule.Width != 0 && l.name != k.name
 	}
 	for _, g := range groups {
-		if !g.taken(leaves, scans, pathFields) || refused(g.rule) {
+		g.leaveToScan(leaves, scans)
+		if !g.taken(scans, pathFields) || refused(g.rule) {
 			continue
 		}
 		key := branchKey{leaf: !dir, rule: g.rule}
@@ -815,10 +816,9 @@ func groupReadings(leaves []leafEntry, readings []part, families []*idFamily, sp
 	return groups
 }
 
-// taken reports whether discovery takes the group (idFamilies).
-func (g *idGroup) taken(leaves []leafEntry, scans map[branchKey]*scanKey, pathFields int) bool {
-	// A key of the scan that the group holds less than half of is the
-	// scan's: the group leaves its names there.
+// leaveToScan leaves out of the group the names of each key of the scan
+// that it holds less than half of: they stay the scan's.
+func (g *idGroup) leaveToScan(leaves []leafEntry, scans map[branchKey]*scanKey) {
 	kept := 0
 	for at, j := range g.members {
 		k := leaves[j].key
@@ -829,7 +829,12 @@ func (g *idGroup) taken(leaves []leafEntry, scans map[branchKey]*scanKey, pathFi
 	}
 	g.members, g.values = g.members[:kept], g.values[:kept]
 	maps.DeleteFunc(g.keys, func(k branchKey, n int) bool { return 2*n < scans[k].n })
-	if kept == 0 || pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
+}
+
+// taken reports whether discovery takes the group, once leaveToScan has
+// left the scan its names (idFamilies).
+func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
+	if len(g.members) == 0 || pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
 		return false
 	}
 	for _, i := range g.ids {
