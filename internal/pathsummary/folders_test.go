@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +85,40 @@ func folderRows(s Summary) []Row {
 		}
 	}
 	return rows
+}
+
+// checkLeafAnswer checks that s, the answer of keys, is the one that the
+// rows of file names alone give: the rules learned from keys less their
+// repeated folders, counted over keys. Their rows, coverage, abstention,
+// limits, candidates, largest files and descriptors are compared.
+func checkLeafAnswer(t *testing.T, keys []Example, s Summary) {
+	t.Helper()
+	rules := learnAll(t, keys)
+	leaves := *rules
+	leaves.models, leaves.reasons, leaves.distinct = rules.leaves()
+	leaves.baseline = nil
+	want, err := leaves.Recount(t.Context(), fromRows(keys), int64(len(keys)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		Top             []Row
+		Matched         Measure
+		Covered         Shares
+		Loose           LooseSummary
+		Abstain, Capped bool
+		Reasons         []string
+		Distinct        int
+		Largest         []Example
+		Descriptors     Measure
+		DescriptorFiles []NamedMeasure
+	}
+	of := func(s Summary) answer {
+		return answer{s.Top, s.Matched, s.Covered, s.Loose, s.Abstain, s.Inference.Capped, s.Inference.Reasons, s.Distinct, s.Largest, s.Descriptors, s.DescriptorFiles}
+	}
+	if len(folderRows(s)) != 0 || !reflect.DeepEqual(of(want), of(s)) {
+		t.Fatalf("want the answer of the rows of file names alone:\nwant %+v\ngot  %+v", of(want), of(s))
+	}
 }
 
 // The sample folders of sarek's Reports/ repeat one report of 50 file names
@@ -197,9 +232,7 @@ func TestUnlikeSiblingsKeepTheirRows(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkFolderSummary(t, keys, s)
-			if rows := folderRows(s); len(rows) != 0 {
-				t.Fatalf("unlike siblings make a repeated-folder row %q", rows[0].Template)
-			}
+			checkLeafAnswer(t, keys, s)
 		})
 	}
 }
@@ -620,9 +653,7 @@ func TestSuffixGroupsThatFitKeepTheirRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFolderSummary(t, keys, s)
-	if len(folderRows(s)) != 0 {
-		t.Fatalf("suffix groups that fit were replaced: %v", templates(s.Top))
-	}
+	checkLeafAnswer(t, keys, s)
 }
 
 func templates(rows []Row) []string {
@@ -685,9 +716,10 @@ func TestFolderTitleCollisionLeftOutIsNotAmbiguous(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(folderRows(s)) != 0 || slices.Contains(s.Inference.Reasons, "ambiguous_title") {
+	if slices.Contains(s.Inference.Reasons, "ambiguous_title") {
 		t.Fatalf("reasons %v, rows %v", s.Inference.Reasons, templates(s.Top))
 	}
+	checkLeafAnswer(t, keys, s)
 }
 
 // collidingFolders holds two repeated folders of one template.
@@ -871,9 +903,7 @@ func checkAnswerWithoutFolders(t *testing.T, keys []Example, overlapping string)
 		t.Fatalf("the listing was read %d times, want 2", reads)
 	}
 	checkFolderSummary(t, keys, s)
-	if len(folderRows(s)) != 0 {
-		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
-	}
+	checkLeafAnswer(t, keys, s)
 	rest := slices.DeleteFunc(slices.Clone(keys), func(x Example) bool { return x.Key == overlapping })
 	if len(rest) != len(keys)-1 {
 		t.Fatalf("the listing has no %q", overlapping)
@@ -935,11 +965,11 @@ func TestFolderRowLeftOutGivesItsFilesBack(t *testing.T) {
 			keys[i].Size = 5000
 		}
 	}
-	keys = append(keys, Example{Key: "archive.tar", Size: 330000})
+	keys = append(keys, Example{Key: "archive.tar", Size: 330000}, Example{Key: "README.md", Size: 10})
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
 	s := checkAnswerWithoutFolders(t, keys, "sample=patient01/qc/histogram-00001.json")
-	if s.Abstain {
-		t.Fatalf("the answer abstains: covered %d of %d bytes", s.Matched.Size, s.Total.Size)
+	if s.Abstain || len(s.DescriptorFiles) != 1 {
+		t.Fatalf("abstain %v, covered %d of %d bytes, descriptors %v", s.Abstain, s.Matched.Size, s.Total.Size, s.DescriptorFiles)
 	}
 }
 
@@ -1011,9 +1041,7 @@ func TestReplacedRowDoesNotHideAnOverlap(t *testing.T) {
 	if reads != 2 {
 		t.Fatalf("the listing was read %d times, want 2", reads)
 	}
-	if len(folderRows(s)) != 0 {
-		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
-	}
+	checkLeafAnswer(t, keys, s)
 }
 
 // The check of the names in repeated folders, which a row of file names
@@ -1097,9 +1125,7 @@ func checkShownAsWithoutFolders(t *testing.T, keys []Example) {
 	if s.Abstain {
 		t.Fatalf("repeated folders turn an answer into an abstention: covered %d of %d bytes in %v", s.Matched.Size, s.Total.Size, templates(s.Top))
 	}
-	if len(folderRows(s)) != 0 {
-		t.Fatalf("want the answer of the rows of file names alone, got %v", templates(s.Top))
-	}
+	checkLeafAnswer(t, keys, s)
 }
 
 // Two repeated-folder rows each take the place of a group of two large
