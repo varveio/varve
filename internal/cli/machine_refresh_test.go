@@ -107,7 +107,7 @@ func TestMachineRefresh(t *testing.T) {
 func TestRefreshMachineTSVRows(t *testing.T) {
 	const inventoryRead = "GET /api/v1/inventories/" + standInInventoryID
 	const location = "/runs/inventories/fs_d6jc2s8fctc5g3p2m7g0/" + standInInventoryID
-	const completed = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"managed","scope_prefix":null,"location":"` + location + `","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:01:00Z","in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"allocated_bytes":null,"listing_started_at":"2026-11-19T14:00:01Z","listing_finished_at":"2026-11-19T14:00:59Z","manifest_digest":"sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6","artifact_state":"available"}}`
+	const completed = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"managed","scope_prefix":null,"location":"` + location + `","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:01:00Z","in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"allocated_bytes":null,"unsized_files":0,"listing_started_at":"2026-11-19T14:00:01Z","listing_finished_at":"2026-11-19T14:00:59Z","manifest_digest":"sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6","artifact_state":"available"}}`
 	const row = standInInventoryID + "\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tmanaged\ttrue\t3\t12\t2026-11-19T14:01:00.000000000Z\tfull\t2026-11-19T14:00:00.000000000Z\t" + location + "\t0\t0\n"
 	const workRead = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
 	items := strings.Replace(machineRefreshItems, `"slug": "work"`, `"slug": null`, 1)

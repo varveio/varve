@@ -34,7 +34,7 @@ export interface paths {
         /**
          * Remove a path's registration
          * @description Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
          *     The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          */
         delete: operations["unregisterPath"];
@@ -5964,7 +5964,7 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
-         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
          * @example {
          *       "coverage": "full",
          *       "file_count": 48210,
@@ -6006,9 +6006,9 @@ export interface components {
             allocated_bytes: number | null;
             /**
              * Format: int64
-             * @description The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
+             * @description The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
              */
-            unsized_files: number;
+            unsized_files: number | null;
             /**
              * Format: int64
              * @description The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).

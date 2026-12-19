@@ -68,6 +68,27 @@ func TestInventoryShowUsesContractFields(t *testing.T) {
 	runAgainst(t, server, "inventory", "show", standInInventoryID, "-o", "json").check(t, commandRun{stdout: want.String() + "\n"})
 }
 
+// An import of a whole Bucket whose lengths are not summed yet has a null
+// size and a null count of unsized files: inventory show prints the size
+// as unknown with no note of files without a length, and TSV prints \N.
+func TestInventoryShowOfLengthsNotSummed(t *testing.T) {
+	item := strings.Replace(standInInUse, `"fs_d6jc2s8fctc5g3p2m7g0"`, `"bk_d6jc2u0fctc5g3p2m7hg"`, 1)
+	item = strings.Replace(item, `"size_bytes": 1318554959872, "allocated_bytes": null, "unsized_files": 0,`, `"size_bytes": null, "allocated_bytes": null, "unsized_files": null,`, 1)
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		inventoryRoute: {ok(item)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg": {ok(standInArchive)},
+	})
+
+	shown := runAgainst(t, server, "inventory", "show", standInInventoryID)
+	if shown.exit != 0 || shown.stderr != "" || !strings.Contains(shown.stdout, "\nSize:       —\n") {
+		t.Errorf("inventory show = %+v, want the size unknown and no note", shown)
+	}
+	listed := runAgainst(t, server, "inventory", "show", standInInventoryID, "-o", "tsv", "--no-header")
+	if !strings.HasSuffix(listed.stdout, "\t\\N\t0\n") {
+		t.Errorf("inventory show -o tsv = %q, want unsized_files \\N", listed.stdout)
+	}
+}
+
 func TestInventoryImportPrintsDetailedReceipt(t *testing.T) {
 	item := strings.Replace(standInExternal, `"coverage":`, `"artifact_state":"available","listing_started_at":"2026-11-19T13:00:00Z","listing_finished_at":"2026-11-19T13:50:00Z","coverage":`, 1)
 	item = strings.TrimSuffix(item, "}") + `,"created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z","stored_bytes":3145728}`

@@ -16,15 +16,15 @@ import (
 
 // UnregisterPath deletes the row of one registered path in one write
 // transaction: the storage is resolved, the path read and the refusals
-// checked on the snapshot the delete then applies to. The path's tags,
+// checked on the snapshot the delete then applies to. An automatic
+// registration goes as a manual one does. The path's tags,
 // attributes and stored totals go with its row by the schema's cascade;
 // where the stored totals of a Bucket are complete, its own objects join
 // those of the nearest registered path above it that has own totals,
 // and they stay complete (unregisterFigures). No other row is touched but
 // for that path's own totals. A storage that is not recorded, or whose
 // slug no longer is the one named, is storage.ErrStorageNotFound; the
-// root is storage.ErrPathIsRoot; a path with no row, or an automatic
-// registration, which is taken as a folder that is not registered, is
+// root is storage.ErrPathIsRoot; a path with no row is
 // storage.ErrPathRecordNotFound;
 // a path with a description, tags or attributes, unless force, is
 // storage.ErrPathHasMetadata, returned with the path's state. answer is
@@ -50,7 +50,7 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	if err != nil {
 		return storage.MetadataState{}, err
 	}
-	if state.Registration == nil || state.Registration.RegistrationMethod.Automatic() {
+	if state.Registration == nil {
 		return storage.MetadataState{}, storage.ErrPathRecordNotFound
 	}
 	if !force && hasMetadata(state, path) {

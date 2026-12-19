@@ -178,6 +178,16 @@ type InventoryResult struct {
 	LeftOut
 }
 
+// SizesSummed reports whether the result's lengths are summed. An import
+// of a whole Bucket listing in an object store counts the objects and
+// leaves their lengths unread until an inventory analysis sums them: its
+// size is unknown and it counts no file unsized, which a sum never leaves,
+// since a size that is unknown where there are files counts every one
+// (observation.Known).
+func (result InventoryResult) SizesSummed() bool {
+	return result.SizeBytes != nil || result.FileCount == nil || *result.FileCount == 0 || result.UnsizedFiles > 0
+}
+
 // InventoryArtifactState is the recorded state of a listing artifact.
 type InventoryArtifactState string
 

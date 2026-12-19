@@ -12,7 +12,7 @@ import (
 
 const (
 	inventoryListTSVHeader = "id\tstorage_id\tscope_prefix\tstatus\townership\tin_use\tresult.file_count\tresult.size_bytes\tfinished_at\tresult.coverage\tcreated_at\tlocation\tresult.unsized_files\tresult.unmeasured_entries\n"
-	inventoryTSVItem       = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"external","location":"s3://example/listing?sig=PRIVATE","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z","stored_bytes":3145728,"in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"listing_finished_at":"2026-11-19T12:00:00Z","artifact_state":"available"}}`
+	inventoryTSVItem       = `{"id":"inv_d6jf8q0fctc5g3p2m7k0","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"external","location":"s3://example/listing?sig=PRIVATE","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:00:00Z","stored_bytes":3145728,"in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"unsized_files":0,"listing_finished_at":"2026-11-19T12:00:00Z","artifact_state":"available"}}`
 )
 
 func checkInventoryTSV(t *testing.T, server *httptest.Server, header, row string, args ...string) {

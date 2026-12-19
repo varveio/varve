@@ -35,7 +35,7 @@ In `wide`, leave the cell empty for a null `location`. In TSV, print [the TSV nu
 
 ## The UNSIZED column
 
-Without a result, use [the TSV null value `\N`](../output-columns.md#encode-a-tsv-value).
+Without a result, or where `result.unsized_files` is null, use [the TSV null value `\N`](../output-columns.md#encode-a-tsv-value).
 
 ## The UNMEASURED column
 

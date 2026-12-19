@@ -141,7 +141,7 @@ So, by default:
 
 - the lists of registered paths hide them: `queryPaths`, `queryPathsGet`, `listPaths` (also where `nearest_descendants` chooses the first registered path on a branch, which is then the first manual one), `listTagValues` with the effective basis, and the counts, examples and nearest registration of `getRecord`'s status;
 - `PATH_NOT_REGISTERED` names the nearest manual registration in `nearest_registered_path`;
-- `getPath`, `unregisterPath` and `relinkPath` refuse one with `PATH_NOT_REGISTERED`, as they refuse a folder that is not registered, and change nothing: no request unregisters it;
+- `getPath` and `relinkPath` refuse one with `PATH_NOT_REGISTERED`, as they refuse a folder that is not registered, and change nothing;
 - `listEntries` gives its entry a null `registration`, and orders and continues a page sorted by `registered` as for a folder with no row;
 - `refreshPath` reads it as a folder with no row, and leaves it out of `updated_count`, `unchanged_count` and `unchanged` where it lies under the path refreshed;
 - `updatePath` with a patch that only removes writes nothing to it and answers a null `registration`;
@@ -154,7 +154,8 @@ A usage report still counts its registered paths, its unregistered and described
 
 `removeStorage` removes every registration of the storage, automatic or not.
 A relink of a manual registration drops the automatic registrations under it and at or under its target, and a later `analyzeInventory` registers again those its rules keep.
-No request removes an automatic registration on its own: `analyzeInventory` removes those its rules no longer keep, and leaves the others while a rule is off (`register_min_objects` null, `register_parents` false).
+`unregisterPath` removes an automatic registration as it removes a manual one with no description, tag or attribute, and a later `analyzeInventory` may register the folder again.
+`analyzeInventory` removes those its rules no longer keep, and leaves the others while a rule is off (`register_min_objects` null, `register_parents` false).
 
 The summary and the groups of `queryPaths` count the registrations the filter matches.
 A registered path the filter does not match, manual or automatic, adds its own objects to the nearest path above it that the filter matches, unless one of the filter's tag conditions fails on it, and nothing when no path above it matches ([*Count everything inside a match once*](schemas/PathGroup.md#count-everything-inside-a-match-once)).

@@ -209,8 +209,9 @@ func (listing *swathListing) checkParts(ctx context.Context) error {
 // rows. Each row is one object, and checkRemoteParts proved that each
 // part's footer holds the rows its manifest entry commits, so the listing
 // counts as many objects as it commits rows. Their lengths are left
-// unread: the size is unknown, and every object is an unsized file, as a
-// listing of names alone records them; the size of no object is 0. The
+// unread: the size is unknown and no object is counted unsized, which no
+// sum of the lengths leaves (storage.InventoryResult.SizesSummed), until
+// an inventory analysis sums them; the size of no object is 0. The
 // figures are whole, and as
 // complete as a walk would find them (statedComplete). ok is false when
 // the parts commit no count of rows (committedRows).
@@ -223,7 +224,6 @@ func statedFigures(metadata reader.Metadata) (listingFigures, bool) {
 		entries:  files,
 		files:    files,
 		size:     observation.Known(0, 0, files),
-		leftOut:  storage.LeftOut{UnsizedFiles: files},
 		whole:    true,
 		complete: statedComplete(metadata.Coverage),
 	}, true

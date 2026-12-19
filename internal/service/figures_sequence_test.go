@@ -166,13 +166,16 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			every(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
 			refreshed = folder
 		case "unregister":
-			// An automatic registration is refused as not registered.
-			paths := slices.DeleteFunc(slices.Sorted(maps.Keys(registered)), func(path string) bool { return registered[path] })
+			// An automatic registration goes as a manual one does.
+			paths := slices.Sorted(maps.Keys(registered))
 			if len(paths) == 0 {
 				continue
 			}
 			path := paths[random.IntN(len(paths))]
 			label += ": unregister " + path
+			if registered[path] {
+				tally["automatic registrations unregistered"]++
+			}
 			every(label, http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", "", http.StatusOK)
 			delete(registered, path)
 		case "relink":
@@ -614,9 +617,10 @@ func sequenceSeeds(n int) int {
 // refreshes of folders after objects under them were added, rewritten
 // and removed, in one sequence with no count between them, folder
 // markers, object keys and doubled slashes among the paths, and in some
-// sequences automatic registrations; after each step it checks the
-// stored totals against the objects and those a fresh count of the same
-// listing with the same registered paths stores (runSequence).
+// sequences automatic registrations, which removals take too; after each
+// step it checks the stored totals against the objects and those a fresh
+// count of the same listing with the same registered paths stores
+// (runSequence).
 func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	random := rand.New(rand.NewPCG(17, 19))
 	tally := map[string]int{}
@@ -630,6 +634,9 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	}
 	if tally["batches naming a path under another"] == 0 || tally["batches with an item refused"] == 0 || tally["batches naming a registered path"] == 0 {
 		t.Fatal("no batch named a path under another, had an item refused or named a registered path")
+	}
+	if tally["automatic registrations unregistered"] == 0 {
+		t.Fatal("no step unregistered an automatic registration")
 	}
 }
 
