@@ -59,7 +59,7 @@ func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	key := "1234-tail.dat"
 	matched := 0
 	for _, c := range claimOrder(predicates) {
-		if _, ok := predicates[c.index].matchPath(c.path, splitPath(key), []string{key}); ok {
+		if predicates[c.index].matchPath(c.path, splitPath(key), []string{key}) {
 			if matched == 0 && hasIDCapture(c.path[0].Shape) {
 				t.Fatalf("%s is claimed first by %q", key, c.path[0].Shape)
 			}

@@ -281,8 +281,7 @@ func (p *Predicate) Matches(key string, size int64) bool {
 	if _, ok := eligible(key, size); !ok {
 		return false
 	}
-	_, ok := p.match(splitPath(key), strings.Split(key, "/"))
-	return ok
+	return p.match(splitPath(key), strings.Split(key, "/"))
 }
 
 func (p *Predicate) acceptsLeaf(ruleShape, shape string, values []string, offset int) bool {
@@ -297,31 +296,22 @@ func (p *Predicate) acceptsLeaf(ruleShape, shape string, values []string, offset
 	return true
 }
 
-func (p *Predicate) match(parts []part, raw []string) ([]part, bool) {
+// match reports whether p accepts the key whose segments are raw, and
+// their scans parts (splitPath).
+func (p *Predicate) match(parts []part, raw []string) bool {
 	if p == nil {
-		return nil, false
+		return false
 	}
 	if p.Folder != nil {
-		member, tail, ok := p.Folder.match(strings.Join(raw, "/"))
-		if !ok {
-			return nil, false
-		}
-		return p.Folder.parts(member, tail), true
+		_, _, ok := p.Folder.match(strings.Join(raw, "/"))
+		return ok
 	}
-	if result, ok := p.matchPath(p.Segments, parts, raw); ok {
-		return result, true
-	}
-	for _, path := range p.Alternatives {
-		if result, ok := p.matchPath(path, parts, raw); ok {
-			return result, true
-		}
-	}
-	return nil, false
+	return p.matchPath(p.Segments, parts, raw) || slices.ContainsFunc(p.Alternatives, func(path []rule) bool { return p.matchPath(path, parts, raw) })
 }
 
-func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, bool) {
+func (p *Predicate) matchPath(path []rule, parts []part, raw []string) bool {
 	if len(parts) == 0 || len(parts) != len(path) {
-		return nil, false
+		return false
 	}
 	segs := make([]segment, len(parts))
 	for i := range parts {
@@ -329,19 +319,16 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	}
 	var reader tokenReader
 	last := len(parts) - 1
-	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], segs[:last], &reader, nil)
+	dirs, ok := matchSegments(path[:last], p.Fixed, segs[:last], &reader, nil)
 	if !ok {
-		return nil, false
+		return false
 	}
 	offset := 0
 	for _, d := range dirs {
 		offset += len(d.values)
 	}
 	leaf, ok := reader.fit(&segs[last], path[last])
-	if !ok || !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
-		return nil, false
-	}
-	return parts, true
+	return ok && p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset)
 }
 
 // categoryName excludes names already assigned to shards or reserved as literal folders.
@@ -350,51 +337,31 @@ func categoryName(s string, hexMask int) bool {
 		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
 }
 
-// matchSegments reads the folder segments segs, whose scans are parts,
-// against the rules of a path's folders (tokenReader.folderPart), and the
-// values they capture against fixedValues: the parts of the folders as
-// the rules read them, which own their values and are parts itself where
-// no rule reads a folder otherwise, or false. Where a rule reads a folder
-// otherwise, the parts are appended to arena, which a caller that reads
-// many paths reuses, or are a slice of their own where arena is nil.
-func matchSegments(segments []rule, fixedValues []string, parts []part, segs []segment, reader *tokenReader, arena *[]part) ([]part, bool) {
+// matchSegments reads the folder segments segs against the rules of a
+// path's folders (tokenReader.folderPart), and the values they capture
+// against fixedValues. It appends to arena the part that each rule takes,
+// which owns its values, and returns arena, or arena as it was and false.
+// A caller that reads many paths reuses arena.
+func matchSegments(segments []rule, fixedValues []string, segs []segment, reader *tokenReader, arena []part) ([]part, bool) {
+	n := len(arena)
 	if len(segs) != len(segments) {
-		return nil, false
+		return arena, false
 	}
-	var matched []part
 	idx := 0
 	for i, r := range segments {
 		p, ok := reader.folderPart(&segs[i], r)
 		if !ok {
-			return nil, false
+			return arena[:n], false
 		}
 		for _, v := range p.values {
-			if idx >= len(fixedValues) {
-				return nil, false
+			if idx >= len(fixedValues) || fixedValues[idx] != "" && fixedValues[idx] != v {
+				return arena[:n], false
 			}
-			fixed := fixedValues[idx]
 			idx++
-			if fixed != "" && fixed != v {
-				return nil, false
-			}
 		}
-		if matched == nil && (r.Width != 0 || r.Category != "" || p.shape != parts[i].shape) {
-			if arena == nil {
-				matched = slices.Clone(parts)
-			} else {
-				at := len(*arena)
-				*arena = append(*arena, parts...)
-				matched = (*arena)[at:len(*arena):len(*arena)]
-			}
-		}
-		if matched != nil {
-			matched[i] = p
-		}
+		arena = append(arena, p)
 	}
-	if matched == nil {
-		return parts, true
-	}
-	return matched, true
+	return arena, true
 }
 
 // folderSegment is folder name s as every rule and every reading reads

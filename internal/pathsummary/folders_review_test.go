@@ -54,7 +54,7 @@ func checkFolderCores(t *testing.T, keys []Example, s Summary) {
 			held := false
 			for o, other := range s.Top {
 				if o != r {
-					if _, ok := other.Rule.match(splitPath(x.Key), strings.Split(x.Key, "/")); ok {
+					if other.Rule.match(splitPath(x.Key), strings.Split(x.Key, "/")) {
 						held = true
 					}
 				}

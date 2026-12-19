@@ -36,8 +36,7 @@ type dirCache struct {
 	fields    int
 	rows      []directoryRow
 	// segs are the folders of prefix, read once for every rule, and
-	// arena holds the parts of the rows that read them otherwise than
-	// their scans.
+	// arena holds the parts of the rows that read them.
 	segs  []segment
 	arena []part
 
@@ -112,15 +111,13 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 	if prefix != "" {
 		raw = strings.Split(d.prefix[:len(d.prefix)-1], "/")
 	}
-	parts := make([]part, len(raw))
 	clear(d.segs)
 	d.segs = d.segs[:0]
 	clear(d.arena)
 	d.arena = d.arena[:0]
 	for i, s := range raw {
 		d.segs = append(d.segs, folderSegment(s))
-		parts[i] = d.segs[i].scan
-		d.fields += len(parts[i].values)
+		d.fields += len(d.segs[i].scan.values)
 	}
 	if d.claims == nil && len(models) > 0 {
 		d.order(models)
@@ -134,7 +131,9 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		read := &d.reads[d.folders[ci]]
 		if !read.done {
 			read.done = true
-			read.parts, read.ok = matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader, &d.arena)
+			at := len(d.arena)
+			d.arena, read.ok = matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, d.segs, &d.reader, d.arena)
+			read.parts = d.arena[at:len(d.arena):len(d.arena)]
 			for _, p := range read.parts {
 				read.fields += len(p.values)
 			}

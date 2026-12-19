@@ -198,7 +198,7 @@ func auditFolderSummary(s Summary, scan Scan) error {
 		}
 		parts, raw := splitPath(k), strings.Split(k, "/")
 		for _, c := range claims {
-			if _, ok := predicates[c.index].matchPath(c.path, parts, raw); ok {
+			if predicates[c.index].matchPath(c.path, parts, raw) {
 				if folder >= 0 {
 					return -1, fmt.Errorf("overlapping folder and file-name routes for %q", k)
 				}
