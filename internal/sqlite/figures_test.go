@@ -5,7 +5,9 @@ package sqlite
 
 import (
 	"errors"
+	"fmt"
 	"github.com/varveio/varve/internal/observation"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -216,47 +218,52 @@ func TestInventorySelectionClearsFigures(t *testing.T) {
 	wantStored(t, record, nil, nil, nil, false)
 }
 
+// version is a new version, at manifest, of the record's inventory at
+// expected, that a refresh of a/b/ wrote, keeping the other paths'
+// figures or not.
+func (record figuresRecord) version(expected, manifest string, keeps bool) storage.InventoryVersionUpdate {
+	prefix := func(count int64) storage.ObservationRecord {
+		size := count * 10
+		return storage.ObservationRecord{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: count, Bytes: size, SizeBytes: &size}}
+	}
+	walked := record.listed.Add(time.Hour)
+	return storage.InventoryVersionUpdate{
+		Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: expected},
+		ManifestSHA256: manifest,
+		PublishedAt:    walked,
+		Coverage:       storage.InventoryCoverageFull,
+		Read: storage.PathRead{
+			StorageID: record.id,
+			Path:      "a/b/",
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   walked,
+			EndedAt:   walked,
+			Captured:  map[string]bool{"a/b/": true, "a/b/c/": true},
+			Found:     map[string]storage.ObservationRecord{"a/b/": prefix(3), "a/b/c/": prefix(1)},
+		},
+		Ancestors:   []storage.AncestorObservation{{Path: "a/", Record: prefix(5)}, {Path: "", Record: prefix(9)}},
+		KeepsOthers: keeps,
+	}
+}
+
 // A Bucket's version replaces the keys under a key prefix: it clears the
 // figures of a/b/, of what is under it and of what is above it, but not of
-// a/bc/, whose name begins with a/b, nor of x/, whose profiles name the new
-// manifest; counted again, the figures are complete. A version that keeps
-// no other figure clears every one.
+// a/bc/, whose name begins with a/b, nor of x/, whose profile is carried
+// to the new manifest; counted again, the figures are complete. A version
+// that keeps no other figure clears every one.
 func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 	record := newFiguresRecord(t)
 	record.register(t, "a/bc/")
 	record.publish(t)
 
-	prefix := func(count int64) storage.ObservationRecord {
-		size := count * 10
-		return storage.ObservationRecord{Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: count, Bytes: size, SizeBytes: &size}}
-	}
-	version := func(expected, manifest string, keeps bool) storage.InventoryVersionUpdate {
-		walked := record.listed.Add(time.Hour)
-		return storage.InventoryVersionUpdate{
-			Expected:       storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: expected},
-			ManifestSHA256: manifest,
-			PublishedAt:    walked,
-			Coverage:       storage.InventoryCoverageFull,
-			Read: storage.PathRead{
-				StorageID: record.id,
-				Path:      "a/b/",
-				Source:    storage.ObservationSourceLive,
-				BeganAt:   walked,
-				EndedAt:   walked,
-				Captured:  map[string]bool{"a/b/": true, "a/b/c/": true},
-				Found:     map[string]storage.ObservationRecord{"a/b/": prefix(3), "a/b/c/": prefix(1)},
-			},
-			Ancestors:   []storage.AncestorObservation{{Path: "a/", Record: prefix(5)}, {Path: "", Record: prefix(9)}},
-			KeepsOthers: keeps,
-		}
-	}
+	version := record.version
 	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, version(firstManifest, secondManifest, true)); err != nil {
 		t.Fatal(err)
 	}
 	kept := []string{"a/bc/", "x/"}
 	wantStored(t, record, kept, kept, kept, false)
-	if got := queryLines(t, record.store.db, "SELECT DISTINCT manifest_sha256 FROM path_profiles"); !slices.Equal(got, []string{secondManifest}) {
-		t.Errorf("kept profiles name %q, want the new manifest", got)
+	if got := queryLines(t, record.store.db, "SELECT profiles_manifest_sha256 FROM inventory_handles"); !slices.Equal(got, []string{secondManifest}) {
+		t.Errorf("kept profiles are at %q, want the new manifest", got)
 	}
 
 	all := []string{"", "a/", "a/b/", "a/b/c/", "a/bc/", "x/"}
@@ -267,6 +274,40 @@ func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStored(t, record, nil, nil, nil, false)
+}
+
+// A version refused after it carried the profiles, as by a total the
+// record refuses, writes nothing: every profile, those of the paths around
+// a/b/ included, is still served at the manifest it was counted at, and
+// the figures are still complete. Carrying the profiles writes the
+// handle, which the version's transaction writes after it.
+func TestARefusedVersionLeavesTheProfiles(t *testing.T) {
+	record := newFiguresRecord(t)
+	record.publish(t)
+
+	update := record.version(firstManifest, secondManifest, true)
+	refused := int64(-1)
+	update.Totals.ObjectCount = &refused
+	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, update); err == nil {
+		t.Fatal("a version with a negative object count was published")
+	}
+	wantServed(t, record, "a/b/c/", firstManifest, true, "", "a/", "a/b/", "a/b/c/")
+	wantServed(t, record, "x/", firstManifest, true, "", "x/")
+}
+
+// wantServed reads the stored figures of path and checks that they are of
+// manifest, complete or not, with the profiles of paths, those of path
+// and the paths above it that are served.
+func wantServed(t *testing.T, record figuresRecord, path, manifest string, complete bool, paths ...string) {
+	t.Helper()
+	figures, err := record.store.StoredFigures(t.Context(), record.id, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := slices.Sorted(maps.Keys(figures.Profiles))
+	if figures.ManifestSHA256 != manifest || figures.Complete != complete || !slices.Equal(served, paths) {
+		t.Errorf("figures of %s at %.8s, complete %t, with the profiles of %q; want at %.8s, complete %t, with %q", path, figures.ManifestSHA256, figures.Complete, served, manifest, complete, paths)
+	}
 }
 
 // Unregistering a path below a thousand levels finds the registered path
@@ -384,6 +425,56 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	}
 }
 
+// A record at schema version 5 whose Bucket has complete figures and
+// profiles of the inventory in use at the manifest of its handle, of
+// another manifest, and of another inventory upgrades to one that serves
+// the first as before, at the handle's manifest, and the others no more,
+// with the figures still complete; a new version that keeps the other
+// paths' figures then carries x/'s profile to its manifest.
+func TestUpgradeFromSchemaFiveKeepsValidProfiles(t *testing.T) {
+	path, db := versionOneRecord(t)
+	migrateTo(t, db, 5)
+	const at = "'2026-11-19T12:00:00.000000000Z'"
+	profile := func(path, inventory, manifest string) string {
+		return "INSERT INTO path_profiles (storage_pk, path, inventory_id, manifest_sha256, profile_version, producer, profile) VALUES (1, '" + path + "', X'" + inventory + "', '" + manifest + "', " + fmt.Sprint(usage.ProfileVersion) + ", '" + usage.ProfileProducer + "', CAST(X'00' || '{}' AS BLOB))"
+	}
+	inUse, other := "A10000000000000000000000", "A20000000000000000000000"
+	execAll(t, db,
+		"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, created_at, updated_at) VALUES (1, X'B10000000000000000000000', 'archive', 'bucket', "+at+", "+at+")",
+		"INSERT INTO bucket_bindings (storage_pk, provider, namespace, bucket_name, settings) VALUES (1, 'gcs', 'gcs', 'archive', '{}')",
+		"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (1, '', "+at+", "+at+"), (1, 'a/', "+at+", "+at+"), (1, 'a/b/', "+at+", "+at+"), (1, 'x/', "+at+", "+at+")",
+		"INSERT INTO inventories (id, storage_pk, status, ownership, imported_at, location, manifest_sha256, coverage, observed_from, observed_through, object_count, total_bytes) VALUES (X'"+inUse+"', 1, 'completed', 'external', "+at+", '/listings/11111111', '"+firstManifest+"', 'full', "+at+", "+at+", 10, 100)",
+		"UPDATE storage_resources SET inventory_id = X'"+inUse+"'",
+		"INSERT INTO inventory_handles (storage_pk, location, published_at, manifest_sha256, attached_at, figures_manifest_sha256, figures_registration_generation) VALUES (1, '/listings/11111111', "+at+", '"+firstManifest+"', "+at+", '"+firstManifest+"', (SELECT registration_generation FROM storage_resources))",
+		profile("", inUse, firstManifest),
+		profile("x/", inUse, firstManifest),
+		profile("a/", inUse, secondManifest),
+		profile("a/b/", other, firstManifest),
+		"PRAGMA journal_mode = DELETE",
+	)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if from, to, ok := store.Upgraded(); !ok || from != 5 || to != latestSchemaVersion {
+		t.Fatalf("Upgraded() = (%d, %d, %t), want (5, %d, true)", from, to, ok, latestSchemaVersion)
+	}
+	record := figuresRecord{store: store, id: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{0xb1}}}, inventory: extid.Payload{0xa1}, listed: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)}
+	wantServed(t, record, "a/b/", firstManifest, true, "")
+	wantServed(t, record, "x/", firstManifest, true, "", "x/")
+
+	if _, err := store.PublishInventoryVersion(t.Context(), record.id, record.version(firstManifest, secondManifest, true)); err != nil {
+		t.Fatal(err)
+	}
+	wantServed(t, record, "a/b/", secondManifest, false)
+	wantServed(t, record, "x/", secondManifest, false, "x/")
+}
+
 // The record refuses own totals that are not all known or all null, and
 // a class row or profile of a path that is not registered.
 func TestFigureColumnsAreKnownOrNull(t *testing.T) {
@@ -394,10 +485,11 @@ func TestFigureColumnsAreKnownOrNull(t *testing.T) {
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 2, own_coverage = 'full' WHERE path = 'a/'",
 		"UPDATE paths SET own_file_count = 1, own_size_bytes = 0, own_unsized_files = 0, own_coverage = 'partial' WHERE path = 'a/'",
 		"INSERT INTO path_own_classes VALUES (1, 'nowhere/', 'STANDARD', 1, 10, 0, 10, 0, 0)",
-		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 1, 'varve', '[]', NULL)",
+		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', 1, 'varve', '[]', NULL)",
 		"UPDATE inventory_handles SET figures_manifest_sha256 = '" + firstManifest + "'",
 		"UPDATE paths SET registration_method = 'chosen' WHERE path = 'a/'",
-		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', '" + firstManifest + "', 1, 'varve', X'007B7D', X'025B5D')",
+		"INSERT INTO path_profiles VALUES (1, 'a/', X'A10000000000000000000000', 1, 'varve', X'007B7D', X'025B5D')",
+		"UPDATE inventory_handles SET profiles_manifest_sha256 = 'short'",
 		"INSERT INTO path_pattern_rules VALUES (1, 'nowhere/', 1, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (1, 'a/', 0, X'007B7D')",
 		"INSERT INTO path_pattern_rules VALUES (1, 'a/', 1, X'7275')",

@@ -156,7 +156,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Patterns); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.Profile, prepared.Patterns); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -456,7 +456,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Patterns[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.Profiles[path], figures.Patterns[path]); err != nil {
 			return false, err
 		}
 		if _, folder := figures.Patterns[path]; !folder {
@@ -469,14 +469,8 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 			return false, err
 		}
 	}
-	err = queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
-		ManifestSha256:         update.ManifestSHA256,
-		StoragePk:              storagePK,
-		InventoryID:            update.Expected.InventoryID[:],
-		ExpectedManifestSha256: update.Expected.ManifestSHA256,
-	})
-	if err != nil {
-		return false, classify(err)
+	if err := carryProfiles(ctx, queries, storagePK, update); err != nil {
+		return false, err
 	}
 	return true, keepFiguresComplete(ctx, queries, storagePK, update.ManifestSHA256)
 }
@@ -512,12 +506,12 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 
 // insertProfile encodes a path's profile with its patterns, nil for none,
 // and stores them (insertEncodedProfile).
-func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile, layouts []byte) error {
+func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, profile usage.Profile, layouts []byte) error {
 	encodedProfile, encodedPatterns, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedPatterns)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, encodedProfile, encodedPatterns)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them

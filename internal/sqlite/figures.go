@@ -105,12 +105,12 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 // handle, and its registration generation is still the publication's, it
 // unregisters the automatic registrations the publication removes and
 // registers the folders it adds, replaces every path's own totals, class
-// rows and profile, stamps the handle with the manifest and the
-// generation those registrations leave, gives the inventory the root's
-// totals when it has no sum of lengths and no other count of objects, and
-// writes the observations of the publication's read as a refresh's
-// publication settles them, and returns how many automatic registrations
-// the storage has then. Otherwise, or when a path it removes is no
+// rows and profile, stamps the handle with the manifest, for the figures
+// and for the profiles, and the generation those registrations leave,
+// gives the inventory the root's totals when it has no sum of lengths and
+// no other count of objects, and writes the observations of the
+// publication's read as a refresh's publication settles them, and returns
+// how many automatic registrations the storage has then. Otherwise, or when a path it removes is no
 // longer an automatic registration, it writes nothing and returns a
 // storage.FiguresChangedError. It refuses, writing nothing, figures of a
 // storage that is not a Bucket, or that are not of every registered path
@@ -163,6 +163,10 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 
 	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
 		return 0, err
+	}
+	err = queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{ProfilesManifestSha256: nullString(publication.ManifestSHA256), StoragePk: storagePK})
+	if err != nil {
+		return 0, classify(err)
 	}
 	for _, path := range slices.Sorted(maps.Keys(publication.Figures.Paths)) {
 		if err := writePathFigures(ctx, queries, storagePK, path, publication, encoded); err != nil {
@@ -343,17 +347,18 @@ func writePathFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 	if err := writeOwnFigures(ctx, queries, storagePK, path, publication.Figures.Paths[path].Own, publication.Coverage); err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, publication.ManifestSHA256, encoded.profiles[path], encoded.layouts[path])
+	return insertEncodedProfile(ctx, queries, storagePK, path, publication.InventoryID, encoded.profiles[path], encoded.layouts[path])
 }
 
 // insertEncodedProfile stores a path's profile and its patterns, nil for
-// none, both encoded, of the inventory at manifest.
-func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile, layouts []byte) error {
+// none, both encoded, counted from the inventory at the manifest the
+// caller's transaction leaves the storage's profiles at
+// (inventory_handles.profiles_manifest_sha256).
+func insertEncodedProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, profile, layouts []byte) error {
 	err := queries.InsertPathProfile(ctx, sqlcgen.InsertPathProfileParams{
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    inventory[:],
-		ManifestSha256: manifest,
 		ProfileVersion: usage.ProfileVersion,
 		Producer:       usage.ProfileProducer,
 		Profile:        profile,
@@ -452,9 +457,10 @@ func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 // may have changed, in the transaction that publishes it: with update's
 // other figures carried to it, the own totals, class rows and profiles of
 // the registered paths at, under and above the path whose keys it
-// replaced, and the profiles left name the new manifest, as their keys are
-// unchanged; without them, every stored total of the storage. Either way
-// the handle's stamp goes, the figures being no longer all there.
+// replaced, and the profiles left are carried to the new manifest, as
+// their keys are unchanged; without them, every stored total of the
+// storage. Either way the handle's stamp goes, the figures being no
+// longer all there.
 func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
 	if !update.KeepsOthers {
 		return clearStorageFigures(ctx, queries, storagePK)
@@ -473,14 +479,22 @@ func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err != nil {
 		return classify(err)
 	}
-	err = queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
-		ManifestSha256:         update.ManifestSHA256,
-		StoragePk:              storagePK,
-		InventoryID:            update.Expected.InventoryID[:],
-		ExpectedManifestSha256: update.Expected.ManifestSHA256,
-	})
-	if err != nil {
-		return classify(err)
+	if err := carryProfiles(ctx, queries, storagePK, update); err != nil {
+		return err
 	}
 	return classify(queries.ClearHandleFigures(ctx, storagePK))
+}
+
+// carryProfiles carries the stored profiles of the version update replaces
+// to update's manifest, in the transaction that publishes it and moves the
+// handle's manifest_sha256 to it; the caller has deleted those whose keys
+// it changed. It writes the one handle row: profiles at another manifest
+// stay there, no longer valid.
+func carryProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
+	err := queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
+		ManifestSha256:         nullString(update.ManifestSHA256),
+		StoragePk:              storagePK,
+		ExpectedManifestSha256: nullString(update.Expected.ManifestSHA256),
+	})
+	return classify(err)
 }
