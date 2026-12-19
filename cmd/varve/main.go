@@ -295,6 +295,13 @@ func openSocketError(socketPath string, err error) error {
 	}
 
 	var long *service.SocketPathTooLongError
+	if errors.As(err, &long) && long.NameLimit > 0 {
+		name := filepath.Base(long.Path)
+		return &cli.StartRefusal{
+			Sentence: fmt.Sprintf("socket name %s is %d bytes, longer than the %d this system can bind in %s", name, len(name), long.NameLimit, filepath.Dir(long.Path)),
+			Steps:    []cli.StartStep{{Label: "to use a shorter name", Text: fmt.Sprintf("give --socket a path whose name is at most %d bytes", long.NameLimit)}},
+		}
+	}
 	if errors.As(err, &long) {
 		return &cli.StartRefusal{
 			Sentence: fmt.Sprintf("socket path %s is %d bytes, longer than the %d a Unix socket path can be on this system", long.Path, len(long.Path), long.Limit),

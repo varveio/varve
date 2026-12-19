@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 )
 
@@ -46,14 +47,23 @@ var errSocketDirectoryOpenToOthers = errors.New("socket directory must be access
 var errSocketDirectoryLink = errors.New("socket directory and its parent must not be symbolic links")
 
 // SocketPathTooLongError is a socket path longer than a Unix socket
-// address holds on this system, which no client could connect to.
+// address holds on this system, which no client could connect to, or one
+// whose name is too long to bind in its folder (NameLimit).
 type SocketPathTooLongError struct {
 	Path string
 	// Limit is the longest path, in bytes, this system binds.
 	Limit int
+	// NameLimit, when not zero, is the longest name, in bytes, of a socket
+	// bound in the folder of Path, which is within Limit while its name is
+	// longer: on Linux the socket is bound through the folder's descriptor
+	// (heldSocketAddress), whose spelling can be longer than the folder's.
+	NameLimit int
 }
 
 func (e *SocketPathTooLongError) Error() string {
+	if e.NameLimit > 0 {
+		return fmt.Sprintf("socket name is %d bytes, more than the %d a socket in its folder can have", len(filepath.Base(e.Path)), e.NameLimit)
+	}
 	return fmt.Sprintf("socket path is %d bytes, more than the %d a Unix socket address holds", len(e.Path), e.Limit)
 }
 

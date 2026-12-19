@@ -73,6 +73,10 @@ type socketEntry struct {
 	identity  socketIdentity
 }
 
+// socketAddressLimit is the longest Unix socket address, in bytes, this
+// system binds and connects to.
+var socketAddressLimit = len(unix.RawSockaddrUnix{}.Path) - 1
+
 // listen binds socketPath in its checked directory. On success the returned
 // entry holds that directory open until closeSocket.
 func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
@@ -82,8 +86,8 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 	// On Linux the bind reaches the folder through its descriptor
 	// (heldSocketAddress), so a path longer than a client can connect to
 	// would bind: refuse it here.
-	if limit := len(unix.RawSockaddrUnix{}.Path) - 1; len(socketPath) > limit {
-		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: limit}
+	if len(socketPath) > socketAddressLimit {
+		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit}
 	}
 
 	directory, err := openSocketDirectory(filepath.Dir(socketPath))
@@ -113,6 +117,12 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 func listenIn(directory int, socketPath string) (*net.UnixListener, socketEntry, error) {
 	name := filepath.Base(socketPath)
 	address, held := heldSocketAddress(directory, socketPath)
+	// The descriptor's spelling of the folder can be longer than the
+	// folder's own: refuse a name it leaves no room for.
+	if len(address) > socketAddressLimit {
+		nameLimit := socketAddressLimit - (len(address) - len(name))
+		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit, NameLimit: nameLimit}
+	}
 	if err := removeStaleSocket(directory, name, address, held); err != nil {
 		if errors.Is(err, errServiceRunning) {
 			return nil, socketEntry{}, fmt.Errorf("%w on %s; to serve another record, use --socket PATH", err, socketPath)
