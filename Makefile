@@ -102,7 +102,7 @@ generate-check:
 	! git status --porcelain --untracked-files=all -- docs/reference | grep .
 
 ## check: the completed-slice gate from CONTRIBUTING.md
-check: fmt-check vet test ui-check
+check: fmt-check vet test generate-check ui-check
 
 ## race: run the suite under the race detector (milestone gate)
 race:
