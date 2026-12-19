@@ -213,6 +213,14 @@ it("reads a Filesystem's figures as space on disk", () => {
   expect(view.view === "folders" && view.direct).toEqual({ files: 1, bytes: 4096 });
 });
 
+it("shows the pattern of empty files, though their folders' own blocks take space on disk", () => {
+  const onDisk = (files: number, allocated: number) => ({ ...measure(files, 0), allocated_bytes: allocated });
+  const parts = { ...row("set-{1}/part-{2}.csv", 1, 90, 0), matched: onDisk(90, 0) };
+  const view = summaryView(report([parts], { subtree: onDisk(90, 12288), covered: onDisk(90, 0), outside: onDisk(0, 0), direct: onDisk(0, 0), other_entries: onDisk(0, 12288) }), true);
+
+  expect(view.view).toBe("patterns");
+});
+
 /**
  * linesOf writes a view as the lines `varve summary` prints under its header, less the lines the
  * page leaves to its list of the folder's contents: the folders table, and the `Next:` line.
