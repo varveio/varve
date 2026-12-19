@@ -313,7 +313,7 @@ func TestRulesOfAnotherAlgorithmAreRefused(t *testing.T) {
 	if !strings.Contains(string(data), stored) {
 		t.Fatalf("no %s in %s", stored, data)
 	}
-	for _, other := range []string{`"algorithm_version":"sample-frozen-9"`, `"algorithm_version":"sample-frozen-11"`, `"algorithm_version":""`} {
+	for _, other := range []string{`"algorithm_version":"sample-frozen-10"`, `"algorithm_version":"sample-frozen-12"`, `"algorithm_version":""`} {
 		if err := json.Unmarshal([]byte(strings.Replace(string(data), stored, other, 1)), &loaded); err == nil {
 			t.Fatalf("rules of %s load", other)
 		}
