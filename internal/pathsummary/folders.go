@@ -565,7 +565,7 @@ func sampleOverlaps(work *folderWork, items sampleHeap, models []*model) map[str
 }
 
 // trimLeaves leaves out n leaf models, those last by files among the ones
-// that are not among the 12 with the most bytes, which discoverSample keeps
+// that are not among the 12 with the most bytes, which discoverRefusing keeps
 // for their bytes.
 func trimLeaves(leaves []*model, n int) []*model {
 	byBytes := slices.Clone(leaves)

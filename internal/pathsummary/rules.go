@@ -212,12 +212,11 @@ func claimOrder(predicates []*Predicate) []claim {
 		}
 		whole, _ := json.Marshal(p)
 		for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
-			encoded, _ := json.Marshal(path)
 			ids := 0
 			for _, r := range path {
 				ids += strings.Count(r.Shape, idMark)
 			}
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: string(encoded), predicate: string(whole)})
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: pathKey(path), predicate: string(whole)})
 		}
 	}
 	slices.SortStableFunc(claims, func(a, b claim) int {

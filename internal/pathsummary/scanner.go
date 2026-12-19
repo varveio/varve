@@ -392,26 +392,16 @@ func (f *fingerprint) add(key string, m Measure) {
 	f.entries++
 }
 
-// frozen returns models for a recount beside the baseline's: each row of
-// file names a copy with its own predicate, so that what one answer
-// makes of a row after the recount leaves the other's as it was.
+// frozen returns models for a recount beside the baseline's: each a copy
+// with its own predicate, so that what one answer makes of a row after
+// the recount leaves the other's as it was.
 func frozen(models []*model) []*model {
-	out := make([]*model, len(models))
-	for i, m := range models {
+	for _, m := range models {
 		if m.folder != nil {
 			m.row.Rule = m.predicate()
-			out[i] = m
-			continue
 		}
-		c := *m
-		p := *m.row.Rule
-		p.Fixed = slices.Clone(p.Fixed)
-		p.Alternatives = slices.Clone(p.Alternatives)
-		c.row.Rule = &p
-		c.alternatives = slices.Clone(m.alternatives)
-		out[i] = &c
 	}
-	return out
+	return cloneModels(models)
 }
 
 // immediateFolders sets the folders of the usage tally's children that

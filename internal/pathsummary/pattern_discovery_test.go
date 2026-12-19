@@ -135,7 +135,7 @@ func TestSiblingWideningBeforeRecount(t *testing.T) {
 	for _, name := range []string{"part-01-20240301.csv", "part-02-20240302.csv", "part-01-20240301.json", "part-02-20240301.json"} {
 		sample = append(sample, sampleItem{x: Example{Key: name, Size: 1}})
 	}
-	models, _ := discoverSample(sample, map[string]bool{})
+	models, _ := discoverRefusing(sample, map[string]bool{}, nil)
 	if len(models) != 2 {
 		t.Fatal(len(models))
 	}

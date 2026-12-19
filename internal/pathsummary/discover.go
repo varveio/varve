@@ -547,15 +547,7 @@ func preferModel(a, b *model, by string) bool {
 	if rankedBefore(b.row.Measure, a.row.Measure, b.row.Template, a.row.Template, by) {
 		return false
 	}
-	x, _ := json.Marshal(a.path)
-	y, _ := json.Marshal(b.path)
-	return string(x) < string(y)
-}
-
-// discoverSample discovers the rows of file names of the sample, taking
-// every group of ids that the walk finds.
-func discoverSample(items sampleHeap, reasons map[string]bool) ([]*model, int) {
-	return discoverRefusing(items, reasons, nil)
+	return pathKey(a.path) < pathKey(b.path)
 }
 
 // discoverRefusing discovers the rows of file names of the sample, taking
@@ -628,9 +620,7 @@ func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[str
 		})
 		for _, m := range collisions {
 			slices.SortFunc(m.alternatives, func(a, b []rule) int {
-				x, _ := json.Marshal(a)
-				y, _ := json.Marshal(b)
-				return strings.Compare(string(x), string(y))
+				return strings.Compare(pathKey(a), pathKey(b))
 			})
 		}
 	}

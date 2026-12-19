@@ -28,7 +28,7 @@ func TestDiscoveryBackfillsAfterTitleCollisions(t *testing.T) {
 	}
 
 	reasons := map[string]bool{}
-	models, _ := discoverSample(items, reasons)
+	models, _ := discoverRefusing(items, reasons, nil)
 	if len(models) != FrozenRouteLimit {
 		t.Fatalf("got %d models, reasons %v", len(models), reasons)
 	}
