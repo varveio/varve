@@ -206,6 +206,34 @@ func prefixListing() []Example {
 	return listing
 }
 
+// alternativeListing is folders named by five ids of each width from 4 to
+// 53 characters, each holding the same 50 kinds of file, 12,500 files in
+// key order: rows of 50 paths each, one for each width of ids.
+func alternativeListing() []Example {
+	r := rand.New(rand.NewPCG(7, 8))
+	var kinds []string
+	for k := range 50 {
+		kinds = append(kinds, strings.Repeat(string(rune('a'+k%26)), 1+k/26)+"_file.dat")
+	}
+	var keys []string
+	for width := 4; width <= 53; width++ {
+		for range 5 {
+			id := idWith(r, crockford, width, "GHJKMNPQRSTVWXYZ", 1)
+			id = id[:width-1] + string(rune('0'+r.IntN(10)))
+			for _, k := range kinds {
+				keys = append(keys, "runs/"+id+"/"+k)
+			}
+		}
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	listing := make([]Example, len(keys))
+	for i, k := range keys {
+		listing[i] = Example{Key: k, Size: int64(100 + r.IntN(10000))}
+	}
+	return listing
+}
+
 // BenchmarkLearnAndRecount learns rules from a sample of 4,096 names of a
 // listing, the most a stored path keeps, and counts the whole listing
 // against them, as a stored path's count does: the mixed listing, one of
@@ -231,6 +259,9 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 	})
 	b.Run("prefixes", func(b *testing.B) {
 		learnAndRecount(b, prefixListing(), nil)
+	})
+	b.Run("alternatives", func(b *testing.B) {
+		learnAndRecount(b, alternativeListing(), nil)
 	})
 	b.Run("ordinary", func(b *testing.B) {
 		learnAndRecount(b, ordinaryListing(), []string{
