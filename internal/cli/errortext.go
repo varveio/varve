@@ -798,8 +798,10 @@ var bareRefusals = []string{"is ", "must ", "needs "}
 
 // memberAsFlag is message with the member field it starts with named as
 // the command's flag for it, as cli.yaml's INVALID_REQUEST says: the
-// member quoted, or unquoted and followed by one of bareRefusals. A
-// member the command has no flag for is left as the server named it.
+// member quoted, or unquoted and followed by one of bareRefusals. Another
+// setting of the provider that the rest names in quotes is named as its
+// flag too. A member the command has no flag for is left as the server
+// named it.
 func (s *session) memberAsFlag(field, message string) string {
 	flag := memberFlags[field]
 	if flag == "" {
@@ -810,6 +812,11 @@ func (s *session) memberAsFlag(field, message string) string {
 	}
 
 	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
+		for member, other := range providerSettingsFlags[s.storageProvider] {
+			if s.command.Flags().Lookup(other) != nil {
+				rest = strings.ReplaceAll(rest, `"`+member+`"`, "--"+other)
+			}
+		}
 		return "--" + flag + " " + rest
 	}
 	if rest, found := strings.CutPrefix(message, field+" "); found {

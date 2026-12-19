@@ -351,10 +351,10 @@ func (bucket NewBucket) gcsBinding() (BucketRecord, error) {
 		CloudAccount: cloneValue(bucket.CloudAccount),
 	}
 	if bucket.Region != nil && bucket.LocationType == nil {
-		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "is needed with --gcs-location: region, dual-region or multi-region")
+		return BucketRecord{}, invalidBucketMember("settings.location_type", `is needed with "settings.location": region, dual-region or multi-region`)
 	}
 	if bucket.Region == nil && bucket.LocationType != nil {
-		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "needs --gcs-location")
+		return BucketRecord{}, invalidBucketMember("settings.location_type", `needs "settings.location"`)
 	}
 	if bucket.Region == nil {
 		if bucket.DataLocations != nil {

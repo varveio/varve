@@ -27,10 +27,11 @@ func refusal(t *testing.T, err error) *apierr.Error {
 	return refused
 }
 
-// TestBucketMessagesNameTheFlag names a provider setting the command line
-// gives by flag as the flag in the message, and as the member in
-// details.field.
-func TestBucketMessagesNameTheFlag(t *testing.T) {
+// TestBucketSettingsMessages names the provider setting at fault as the
+// member in details.field, and in the message as the member for GCS's
+// location, which the command line names as its flags, and as the flag for
+// Azure's region.
+func TestBucketSettingsMessages(t *testing.T) {
 	for name, test := range map[string]struct {
 		bucket  NewBucket
 		message string
@@ -38,12 +39,12 @@ func TestBucketMessagesNameTheFlag(t *testing.T) {
 	}{
 		"a GCS location without its type": {
 			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", Region: new("us")},
-			message: "--gcs-location-type is needed with --gcs-location: region, dual-region or multi-region",
+			message: `"settings.location_type" is needed with "settings.location": region, dual-region or multi-region`,
 			field:   "settings.location_type",
 		},
 		"a GCS location type without its location": {
 			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", LocationType: new("region")},
-			message: "--gcs-location-type needs --gcs-location",
+			message: `"settings.location_type" needs "settings.location"`,
 			field:   "settings.location_type",
 		},
 		"an Azure region alone": {
