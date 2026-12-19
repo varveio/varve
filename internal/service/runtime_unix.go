@@ -34,7 +34,9 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 
 // OpenSocket binds the owner-only Unix socket at path, before the record it
 // will serve is opened: serve then answers on it with a handler until ctx
-// ends. The caller must close the socket on return.
+// ends. The caller must close the socket on return. A folder that is not
+// this account's alone is a *SocketFolderError, and a path too long to bind
+// a *SocketPathTooLongError.
 func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, entry, err := listen(path)
 	if err != nil {
@@ -75,8 +77,18 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 	if !filepath.IsAbs(socketPath) {
 		return nil, socketEntry{}, errors.New("socket path must be absolute")
 	}
+	// On Linux the bind reaches the folder through its descriptor
+	// (heldSocketAddress), so a path longer than a client can connect to
+	// would bind: refuse it here.
+	if limit := len(unix.RawSockaddrUnix{}.Path) - 1; len(socketPath) > limit {
+		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: limit}
+	}
 
-	directory, err := openSocketDirectory(filepath.Dir(socketPath))
+	folder := filepath.Dir(socketPath)
+	directory, err := openSocketDirectory(folder)
+	if errors.Is(err, errNotOwnedSocketDirectory) || errors.Is(err, errSocketDirectoryOpenToOthers) {
+		return nil, socketEntry{}, &SocketFolderError{Folder: folder, err: err}
+	}
 	if err != nil {
 		return nil, socketEntry{}, err
 	}
@@ -194,7 +206,7 @@ func checkSocketDirectory(fd int) error {
 		return errNotOwnedSocketDirectory
 	}
 	if stat.Mode&0o077 != 0 {
-		return errors.New("socket directory must be accessible only by its owner")
+		return errSocketDirectoryOpenToOthers
 	}
 
 	return nil

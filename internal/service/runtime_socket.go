@@ -14,6 +14,43 @@ import (
 
 const shutdownTimeout = 5 * time.Second
 
+// SocketFolderError is a socket folder that is not this account's alone,
+// where OpenSocket binds nothing.
+type SocketFolderError struct {
+	// Folder is the folder of the socket path.
+	Folder string
+	err    error
+}
+
+func (e *SocketFolderError) Error() string {
+	return fmt.Sprintf("%s: %v", e.Folder, e.err)
+}
+
+func (e *SocketFolderError) Unwrap() error {
+	return e.err
+}
+
+// OpenToOthers reports a folder of this account's that other accounts can
+// open, which its owner can close to them. Any other is not this account's
+// own folder: another account's, a symbolic link, or not a folder.
+func (e *SocketFolderError) OpenToOthers() bool {
+	return errors.Is(e.err, errSocketDirectoryOpenToOthers)
+}
+
+var errSocketDirectoryOpenToOthers = errors.New("socket directory must be accessible only by its owner")
+
+// SocketPathTooLongError is a socket path longer than a Unix socket
+// address holds on this system, which no client could connect to.
+type SocketPathTooLongError struct {
+	Path string
+	// Limit is the longest path, in bytes, this system binds.
+	Limit int
+}
+
+func (e *SocketPathTooLongError) Error() string {
+	return fmt.Sprintf("socket path is %d bytes, more than the %d a Unix socket address holds", len(e.Path), e.Limit)
+}
+
 func serveSocket(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := newServer(handler)
 	serveErr := make(chan error, 1)

@@ -168,14 +168,59 @@ func waitForSocket(t *testing.T, socketPath string) {
 func TestServeNamesWhyTheSocketCannotBeBound(t *testing.T) {
 	skipUnixSocket(t)
 	isolateEndpointEnvironment(t)
-	socketPath := filepath.Join(testtemp.SocketDirectory(t), strings.Repeat("s", 200)+".sock")
+	socketPath := filepath.Join(testtemp.SocketDirectory(t), "file")
+	if err := os.WriteFile(socketPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var stderr bytes.Buffer
 	status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), []string{"serve", "--socket", socketPath})
 	if status != 1 {
 		t.Fatalf("serve exit = %d, want 1", status)
 	}
-	if !strings.Contains(stderr.String(), "serve local API") || !strings.Contains(stderr.String(), "listen on Unix socket") {
+	if !strings.Contains(stderr.String(), "serve local API") || !strings.Contains(stderr.String(), "must be a Unix socket") {
 		t.Fatalf("stderr = %q, want the cause of the failed bind", stderr.String())
+	}
+}
+
+// TestServeRefusesASocketFolderOpenToOthers serves on a socket whose
+// folder other accounts can open: the error names the folder, the command
+// that closes it to them, and the default socket.
+func TestServeRefusesASocketFolderOpenToOthers(t *testing.T) {
+	skipUnixSocket(t)
+	isolateEndpointEnvironment(t)
+	folder := testtemp.SocketDirectory(t)
+	if err := os.Chmod(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), []string{"serve", "--socket", filepath.Join(folder, "s")})
+	want := "error: socket folder " + folder + " can be opened by other accounts; varve serve needs one only you can open\n" +
+		"  to close it to others: chmod 700 " + folder + "\n" +
+		"  to use the default socket: leave out --socket\n"
+	if status != 1 || stderr.String() != want {
+		t.Fatalf("exit %d, stderr:\n%s\nwant:\n%s", status, stderr.String(), want)
+	}
+}
+
+// TestServeRefusesASocketPathTooLong serves on a socket path one byte
+// longer than a Unix socket address holds on Linux, and so on macOS too,
+// which no client could connect to: the error names the path, its length
+// and the limit, before anything listens.
+func TestServeRefusesASocketPathTooLong(t *testing.T) {
+	skipUnixSocket(t)
+	isolateEndpointEnvironment(t)
+	folder := testtemp.SocketDirectory(t)
+	socketPath := filepath.Join(folder, strings.Repeat("s", 108-len(folder)-1))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	status := cli.Run(ctx, newRoot(io.Discard, &stderr, cancel), []string{"serve", "--socket", socketPath})
+	want := regexp.MustCompile(`^error: socket path ` + regexp.QuoteMeta(socketPath) + ` is 108 bytes, longer than the (\d+) a Unix socket path can be on this system
+  to use a shorter path: give --socket a path of at most (\d+) bytes
+$`)
+	match := want.FindStringSubmatch(stderr.String())
+	if status != 1 || match == nil || match[1] != match[2] {
+		t.Fatalf("exit %d, stderr %q", status, stderr.String())
 	}
 }
 

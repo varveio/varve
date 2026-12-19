@@ -137,7 +137,7 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	}
 	serveSocket, closeSocket, err := service.OpenSocket(socketPath)
 	if err != nil {
-		return socketError(socketPath, err)
+		return openSocketError(socketPath, options.Socket != "", err)
 	}
 	defer closeSocket()
 
@@ -254,6 +254,39 @@ func serveListeners(ctx context.Context, serveSocket func(context.Context) error
 	}
 
 	return errors.Join(socketErr, listenerErr)
+}
+
+// openSocketError reports a socket that could not be bound. A folder that
+// is not this account's alone and a path too long to connect to are
+// refusals that say what to do; socketGiven is whether --socket named the
+// path, so that leaving it out is a way to the default socket.
+func openSocketError(socketPath string, socketGiven bool, err error) error {
+	defaultStep := cli.StartStep{Label: "to use the default socket", Text: "leave out --socket"}
+
+	var folder *service.SocketFolderError
+	if errors.As(err, &folder) {
+		refusal := &cli.StartRefusal{Sentence: fmt.Sprintf("socket folder %s is not a folder of your own; varve serve needs one only you can open", folder.Folder)}
+		if folder.OpenToOthers() {
+			refusal.Sentence = fmt.Sprintf("socket folder %s can be opened by other accounts; varve serve needs one only you can open", folder.Folder)
+			refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to close it to others", Command: []string{"chmod 700", folder.Folder}})
+		}
+		if socketGiven {
+			refusal.Steps = append(refusal.Steps, defaultStep)
+		} else if !folder.OpenToOthers() {
+			refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use another socket", Text: "give --socket a path in a folder only you can open"})
+		}
+		return refusal
+	}
+
+	var long *service.SocketPathTooLongError
+	if errors.As(err, &long) {
+		return &cli.StartRefusal{
+			Sentence: fmt.Sprintf("socket path %s is %d bytes, longer than the %d a Unix socket path can be on this system", long.Path, len(long.Path), long.Limit),
+			Steps:    []cli.StartStep{{Label: "to use a shorter path", Text: fmt.Sprintf("give --socket a path of at most %d bytes", long.Limit)}},
+		}
+	}
+
+	return socketError(socketPath, err)
 }
 
 func socketError(socketPath string, err error) error {
