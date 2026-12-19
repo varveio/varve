@@ -39,7 +39,7 @@ varve refresh TARGET
 | `--anonymous` | Read a public Bucket live without sending credentials. |
 | `--exact` | Take a Bucket path without its final slash as typed, even where only its folder exists. |
 | `--inventory INVENTORY` | Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root. |
-| `--max-duration DURATION` | Set a time limit for a live read of a registered path below the root, such as 1s. |
+| `--max-duration DURATION` | Set a time limit for a live read of a registered path below the root, at least 1s. |
 | `--max-entries N` | Cap a live read of a registered path below the root at N entries. |
 | `--no-wait` | Do not wait for the listing; needs a server. |
 | `--require-full` | Leave the record as it is if the read is incomplete. Use below the root. |

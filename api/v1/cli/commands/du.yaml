@@ -56,7 +56,7 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Stop a live listing after this long
+        help: Stop a live listing after this long, at least 1s
       - name: depth
         short: d
         value: N
