@@ -190,8 +190,8 @@ func (caseInsensitiveDisk) InspectFilesystem(locator string) (storage.Filesystem
 	return storage.FilesystemRegistration{DeclaredLocator: locator, CurrentLocator: locator}, nil
 }
 
-func (caseInsensitiveDisk) SameDirectory(registration storage.FilesystemRegistration, locator string) (bool, error) {
-	return strings.EqualFold(registration.CurrentLocator, locator), nil
+func (caseInsensitiveDisk) SameDirectory(registration storage.FilesystemRegistration, locator string) bool {
+	return strings.EqualFold(registration.CurrentLocator, locator)
 }
 
 func (disk *caseInsensitiveDisk) locate(_ context.Context, directory string) (mounts.Location, error) {
