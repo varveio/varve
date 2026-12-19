@@ -48,7 +48,7 @@ func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	ids, years := false, false
 	for i, m := range rules.models {
 		predicates[i] = m.row.Rule
-		for _, path := range append([][]rule{m.path}, m.alternatives...) {
+		for _, path := range append([][]rule{m.path}, m.alternativeRules()...) {
 			ids = ids || hasIDCapture(path[0].Shape)
 			years = years || path[0].Shape == mark+"q-tail.dat"
 		}

@@ -609,30 +609,12 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule)
 	if !mayHoldIDs(leaves) {
 		return
 	}
-	readings, places := idReadings(leaves, dir)
-	// A family with no place that may hold ids makes no group. Its
-	// places are its identity.
-	qualifies := map[*idPlace]bool{}
-	some := false
-	for j, f := range places {
-		if f == nil {
-			continue
-		}
-		q, ok := qualifies[&f[0]]
-		if !ok {
-			q = slices.ContainsFunc(f, func(p idPlace) bool { return p.mayHoldIDs() })
-			qualifies[&f[0]] = q
-		}
-		if !q {
-			places[j] = nil
-		}
-		some = some || q
-	}
-	if !some {
+	readings, families := idReadings(leaves, dir)
+	if !slices.ContainsFunc(families, func(f *idFamily) bool { return f != nil }) {
 		return
 	}
-	groups, order := idGroups(leaves, readings, places)
-	if len(order) == 0 {
+	groups := idGroups(leaves, readings, families)
+	if len(groups) == 0 {
 		return
 	}
 	scans := map[branchKey]*scanKey{}
@@ -645,8 +627,7 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule)
 		k.n++
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values) || l.key.rule.Width != 0 && l.name != k.name
 	}
-	for _, name := range order {
-		g := groups[name]
+	for _, g := range groups {
 		if !g.taken(leaves, scans, pathFields) || refused(g.rule) {
 			continue
 		}
@@ -691,18 +672,26 @@ func digitBeforeLetter(s string) bool {
 	return false
 }
 
+// idFamily is the places of the names of one route of the id reading,
+// and whether one of them may hold ids (idPlace.mayHoldIDs).
+type idFamily struct {
+	places []idPlace
+	ids    bool
+}
+
 // idReadings reads each leaf in the id reading, a folder name with dir,
 // and counts the distinct values of the id places of each family. A leaf
 // that the reading does not change, or reads into more than twice the
-// captures a rule holds, has no reading (a zero part) and no family.
-func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idPlace) {
+// captures a rule holds, has no reading (a zero part), and a leaf whose
+// family has no place that may hold ids has no family.
+func idReadings(leaves []leafEntry, dir bool) ([]part, []*idFamily) {
 	readings := make([]part, len(leaves))
-	places := make([][]idPlace, len(leaves))
-	families := map[string][]idPlace{}
+	of := make([]*idFamily, len(leaves))
+	families := map[string]*idFamily{}
 	var reader tokenReader
 	// The family of the last shape read, which consecutive names share.
 	var last string
-	var f []idPlace
+	var f *idFamily
 	for j, l := range leaves {
 		t := reader.read(l.name, l.scan, dir)
 		if t.shape == l.scan.shape || len(t.values) > 2*TemplateMaxFields {
@@ -713,18 +702,26 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idPlace) {
 			route := routeShape(t.shape)
 			last, f = t.shape, families[route]
 			if f == nil {
-				f = make([]idPlace, len(t.values))
+				f = &idFamily{places: make([]idPlace, len(t.values))}
 				families[route] = f
 			}
 		}
-		readings[j], places[j] = t, f
+		readings[j], of[j] = t, f
 		for i, c := range captures(t.shape) {
 			if c.kind == idKind {
-				f[i].add(t.values[i])
+				f.places[i].add(t.values[i])
 			}
 		}
 	}
-	return readings, places
+	for _, f := range families {
+		f.ids = slices.ContainsFunc(f.places, func(p idPlace) bool { return p.mayHoldIDs() })
+	}
+	for j, f := range of {
+		if f != nil && !f.ids {
+			of[j] = nil
+		}
+	}
+	return readings, of
 }
 
 // idGroups groups the leaves that have a reading by their shape with each
@@ -732,15 +729,13 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idPlace) {
 // with no id place that varies. A place of digits alone is a number: a
 // field where it is a counter across the family and among the names of
 // its group, spelled where it is not, which splits the group by it. It
-// returns the groups by shape and the shapes in the order of their first
-// leaf.
-func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[string]*idGroup, []string) {
+// returns the groups in the order of their first leaf.
+func idGroups(leaves []leafEntry, readings []part, families []*idFamily) []*idGroup {
 	spelled := make([][]bool, len(readings))
 	for {
-		groups, order := groupReadings(leaves, readings, places, spelled)
+		groups := groupReadings(leaves, readings, families, spelled)
 		split := false
-		for _, key := range order {
-			g := groups[key]
+		for _, g := range groups {
 			for _, n := range g.numbers {
 				var c idCount
 				for _, vals := range g.values {
@@ -759,22 +754,22 @@ func idGroups(leaves []leafEntry, readings []part, places [][]idPlace) (map[stri
 			}
 		}
 		if !split {
-			return groups, order
+			return groups
 		}
 	}
 }
 
 // groupReadings groups the leaves that have a reading as idGroups says,
 // spelling too the number places that spelled marks for each leaf.
-func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spelled [][]bool) (map[string]*idGroup, []string) {
-	groups := map[string]*idGroup{}
-	var order []string
+func groupReadings(leaves []leafEntry, readings []part, families []*idFamily, spelled [][]bool) []*idGroup {
+	byRule := map[rule]*idGroup{}
+	var groups []*idGroup
 	// The shape and places of each leaf are made in buffers, and kept
 	// only by the first leaf of a group.
 	var shape []byte
 	var tokens, ids, numbers []int
 	for j, t := range readings {
-		if places[j] == nil {
+		if families[j] == nil {
 			continue
 		}
 		shape, tokens, ids, numbers = shape[:0], tokens[:0], ids[:0], numbers[:0]
@@ -785,7 +780,7 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 			shape = append(shape, c.literal...)
 			tail = c.rest
 			if kind == idKind {
-				c := &places[j][i]
+				c := &families[j].places[i]
 				switch {
 				case c.all.counter() && (spelled[j] == nil || !spelled[j][i]):
 					kind = 'n'
@@ -806,21 +801,18 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 		}
 		shape = append(shape, tail...)
 		// Ids of other widths are other groups, of other rules.
-		widths := idWidths(values, ids)
-		at := len(shape)
-		shape = append(append(shape, 0, ','), widths...)
-		g := groups[string(shape)]
+		r := rule{Shape: string(shape), IDWidths: idWidths(values, ids)}
+		g := byRule[r]
 		if g == nil {
-			key := string(shape)
-			g = &idGroup{rule: rule{Shape: key[:at], IDWidths: widths}, tokens: slices.Clone(tokens), ids: slices.Clone(ids), numbers: slices.Clone(numbers), keys: map[branchKey]int{}}
-			groups[key] = g
-			order = append(order, key)
+			g = &idGroup{rule: r, tokens: slices.Clone(tokens), ids: slices.Clone(ids), numbers: slices.Clone(numbers), keys: map[branchKey]int{}}
+			byRule[r] = g
+			groups = append(groups, g)
 		}
 		g.members = append(g.members, j)
 		g.values = append(g.values, values)
 		g.keys[leaves[j].key]++
 	}
-	return groups, order
+	return groups
 }
 
 // taken reports whether discovery takes the group (idFamilies).

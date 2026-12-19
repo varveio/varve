@@ -209,17 +209,12 @@ func owning(models []*model) []*model {
 	return models
 }
 
-// pathAt is path i of m's rule, its path then its alternatives, and the
-// captures of it that the walk of the sample pinned.
-func (m *model) pathAt(i int) ([]rule, uint16) {
+// pathAt is path i of m's rule: its path, then its alternatives.
+func (m *model) pathAt(i int) learnedPath {
 	if i == 0 {
-		return m.path, m.pinned
+		return learnedPath{m.path, m.pinned}
 	}
-	var pinned uint16
-	if i <= len(m.alternativePinned) {
-		pinned = m.alternativePinned[i-1]
-	}
-	return m.alternatives[i-1], pinned
+	return m.alternatives[i-1]
 }
 
 // groupKey names the group of ids that segment s of path i of m's rule
@@ -227,45 +222,44 @@ func (m *model) pathAt(i int) ([]rule, uint16) {
 // that the walk pinned on that path, as the walk names it
 // (sampleWalk.refused).
 func (m *model) groupKey(i, s int) string {
-	path, pinned := m.pathAt(i)
+	path := m.pathAt(i)
 	n := 0
-	for _, r := range path[:s] {
+	for _, r := range path.rules[:s] {
 		n += strings.Count(r.Shape, mark)
 	}
 	pins := make([]string, n)
 	for c := range pins {
-		if pinned&(1<<c) != 0 && c < len(m.row.Rule.Fixed) {
+		if path.pinned&(1<<c) != 0 && c < len(m.row.Rule.Fixed) {
 			pins[c] = m.row.Rule.Fixed[c]
 		}
 	}
-	return groupKey(path[:s+1], pins)
+	return groupKey(path.rules[:s+1], pins)
 }
 
 // leaveOut leaves out of m's rule the paths that begin with a group of
 // ids that few holds (groupKey), and reports whether a path is left.
 func (m *model) leaveOut(few map[string]bool) bool {
-	var paths [][]rule
-	var pinned []uint16
+	var paths []learnedPath
 	for i := range 1 + len(m.alternatives) {
-		path, p := m.pathAt(i)
+		path := m.pathAt(i)
 		left := true
-		for s := range path {
+		for s := range path.rules {
 			left = left && !few[m.groupKey(i, s)]
 		}
 		if left {
-			paths, pinned = append(paths, path), append(pinned, p)
+			paths = append(paths, path)
 		}
 	}
 	if len(paths) == 0 {
 		return false
 	}
-	m.path, m.pinned = paths[0], pinned[0]
-	m.alternatives, m.alternativePinned = nil, nil
+	m.path, m.pinned = paths[0].rules, paths[0].pinned
+	m.alternatives = nil
 	if len(paths) > 1 {
-		m.alternatives, m.alternativePinned = paths[1:], pinned[1:]
+		m.alternatives = paths[1:]
 	}
 	p := *m.row.Rule
-	p.Segments, p.Alternatives = m.path, m.alternatives
+	p.Segments, p.Alternatives = m.path, m.alternativeRules()
 	m.row.Rule = &p
 	return true
 }
@@ -422,7 +416,6 @@ func cloneModels(models []*model) []*model {
 		p.Alternatives = slices.Clone(p.Alternatives)
 		c.row.Rule = &p
 		c.alternatives = slices.Clone(m.alternatives)
-		c.alternativePinned = slices.Clone(m.alternativePinned)
 		out[i] = &c
 	}
 	return out

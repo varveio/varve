@@ -166,7 +166,7 @@ func (m *model) predicate() *Predicate {
 	if m.folder != nil {
 		return &Predicate{Folder: m.folder, Fixed: make([]string, len(m.guards))}
 	}
-	p := &Predicate{Segments: m.path, Alternatives: m.alternatives, Fixed: make([]string, len(m.guards))}
+	p := &Predicate{Segments: m.path, Alternatives: m.alternativeRules(), Fixed: make([]string, len(m.guards))}
 	for i, g := range m.guards {
 		if g.Complete && !g.Multiple && g.Name == nil {
 			p.Fixed[i] = g.Min
@@ -175,17 +175,21 @@ func (m *model) predicate() *Predicate {
 	return p
 }
 
+// learnedPath is a path of a model's rule and the captures of it that the
+// walk of the sample pinned; loaded rules pin none.
+type learnedPath struct {
+	rules  []rule
+	pinned uint16
+}
+
 type model struct {
-	// pinned is the captures of path that the walk of the sample pinned,
-	// and alternativePinned those of each alternative, where discovery
-	// made the model; loaded rules pin none.
-	pinned            uint16
-	alternatives      [][]rule
-	alternativePinned []uint16
-	path              []rule
-	guards            []Evidence
-	group             tally
-	row               Row
+	// pinned is the captures of path that the walk of the sample pinned.
+	pinned       uint16
+	alternatives []learnedPath
+	path         []rule
+	guards       []Evidence
+	group        tally
+	row          Row
 
 	// items are the sampled names that a count of the sample gives the
 	// model (claimSample), by their index in the sample.
@@ -198,6 +202,19 @@ type model struct {
 	folder    *FolderRule
 	members   []*sibling
 	displaced []int32
+}
+
+// alternativeRules is the rules of m's alternatives, or nil where it has
+// none.
+func (m *model) alternativeRules() [][]rule {
+	if len(m.alternatives) == 0 {
+		return nil
+	}
+	paths := make([][]rule, len(m.alternatives))
+	for i, a := range m.alternatives {
+		paths[i] = a.rules
+	}
+	return paths
 }
 
 // A claim is one path of a rule's predicate, ranked for the files that more

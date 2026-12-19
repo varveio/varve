@@ -588,7 +588,7 @@ func TestIDsOfAnotherPinnedParentDoNotCount(t *testing.T) {
 func TestLeavingOutAPathKeepsTheOthers(t *testing.T) {
 	ids := []rule{{Shape: "d"}, {Shape: mark + "k", IDWidths: "4"}, {Shape: "a.dat"}}
 	years := []rule{{Shape: "d"}, {Shape: mark + "q"}, {Shape: "a.dat"}}
-	m := &model{path: ids, alternatives: [][]rule{years}, guards: make([]Evidence, 1)}
+	m := &model{path: ids, alternatives: []learnedPath{{rules: years}}, guards: make([]Evidence, 1)}
 	m.row.Rule = m.predicate()
 	if !m.leaveOut(map[string]bool{pathKey(ids[:2]): true}) {
 		t.Fatal("no path is left")
@@ -640,15 +640,15 @@ func TestGroupsOfIDsAreNamedByTheirOwnPath(t *testing.T) {
 	}
 	m := models[at]
 	m.row.Rule = m.predicate()
-	if m.pinned == m.alternativePinned[0] {
+	if m.pinned == m.alternatives[0].pinned {
 		t.Fatal("the paths are pinned alike")
 	}
 	for i := range 2 {
-		path, _ := m.pathAt(i)
+		path := m.pathAt(i).rules
 		again, _ := discoverRefusing(items, map[string]bool{}, map[string]bool{m.groupKey(i, 2): true})
 		// The paths below 2/ are rules of the same shapes, of another row.
 		for _, o := range again {
-			for _, p := range append([][]rule{o.path}, o.alternatives...) {
+			for _, p := range append([][]rule{o.path}, o.alternativeRules()...) {
 				if slices.Equal(p, path) && o.row.Template == m.row.Template {
 					t.Fatalf("path %d is found again though its group of ids is refused", i)
 				}
