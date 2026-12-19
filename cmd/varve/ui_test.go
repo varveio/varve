@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -140,4 +141,93 @@ func assertRemoteUI(t *testing.T, ctx context.Context, launch string) {
 			t.Errorf("GET %s (Host %q, Origin %q): status %d, body %q, read error %v", check.path, check.host, check.origin, res.StatusCode, body, err)
 		}
 	}
+}
+
+// TestUIVerboseLogsInventoryReads serves the local record with ui -v and
+// reads a Filesystem's contents from its inventory in use: the read's
+// diagnostic reaches standard error, as it does under serve -v.
+func TestUIVerboseLogsInventoryReads(t *testing.T) {
+	scratch := t.TempDir()
+	home := filepath.Join(scratch, "home")
+	work := filepath.Join(scratch, "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("atlas\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"storage", "add", work, "--slug", "work"}, {"inventory", "create", "work"}} {
+		if output, err := varveProcess(t, home, args).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, output)
+		}
+	}
+	t.Setenv("VARVE_HOME", home)
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_TOKEN", "")
+	t.Setenv("VARVE_TOKEN_FILE", "")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	stderr := &logOutput{launch: make(chan string, 1)}
+	done := make(chan error, 1)
+	go func() {
+		root := newRoot(io.Discard, stderr, cancel)
+		root.SetArgs([]string{"ui", "-v", "--listen", "127.0.0.1:0", "--no-open", "--insecure-no-auth"})
+		done <- root.ExecuteContext(ctx)
+	}()
+	var launch string
+	select {
+	case launch = <-stderr.launch:
+	case err := <-done:
+		t.Fatalf("UI exited before serving: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	origin := strings.TrimSuffix(launch, "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/v1/storage/work/entries", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", origin)
+	req.Header.Set("X-Varve-UI-Session", "browser-session")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"source":"inventory"`) {
+		t.Fatalf("GET entries: status %d, body %s", res.StatusCode, body)
+	}
+	if logged := stderr.String(); !strings.Contains(logged, `msg="Swath listing"`) {
+		t.Errorf("ui -v standard error has no diagnostic of the inventory read:\n%s", logged)
+	}
+}
+
+// logOutput is a standard error that passes the UI's launch address to
+// launch and keeps everything written to it.
+type logOutput struct {
+	launch chan string
+	mu     sync.Mutex
+	text   strings.Builder
+}
+
+func (output *logOutput) Write(p []byte) (int, error) {
+	if line := strings.TrimSpace(string(p)); strings.HasPrefix(line, "http://") {
+		output.launch <- line
+	}
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	return output.text.Write(p)
+}
+
+func (output *logOutput) String() string {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	return output.text.String()
 }
