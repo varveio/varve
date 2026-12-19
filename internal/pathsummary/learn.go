@@ -504,7 +504,7 @@ func (r *Rules) frame(onDisk bool) Summary {
 // answer finishes the count in state as the summary frame begins it.
 // Where it counted repeated-folder rows beside the baseline, the answer is
 // the baseline where the count found a file in two rows, one the sample
-// did not hold or that went unchecked, and where the answer with repeated
+// did not hold, and where the answer with repeated
 // folders abstains and the baseline does not: repeated folders never turn
 // an answer into an abstention.
 func (r *Rules) answer(frame Summary, children []usage.Folder, state *laneState, models, baseline []*model) (Summary, error) {

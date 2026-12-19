@@ -21,10 +21,11 @@ const (
 	// of the sample, the largest first.
 	folderSiblingLimit = 512
 	// folderWorkLimit is the comparison budget of one request: it bounds
-	// the relative paths read and compared for siblings, in admission and
-	// in the check of the sample's overlaps. Past it, no other repeated
-	// folder is looked for. Walking the sample's folders is not charged;
-	// the sample, the depth and the key length bound it.
+	// the relative paths read and compared for siblings in admission.
+	// Past it, no other repeated folder is looked for. Walking the
+	// sample's folders, and counting it against the rules found
+	// (claimSample), is not charged; the sample, the depth and the key
+	// length bound it.
 	folderWorkLimit = 1 << 22
 	// folderLeafGroups is the number of rows of file names that may sum a
 	// repeated folder up before a repeated-folder row replaces them.

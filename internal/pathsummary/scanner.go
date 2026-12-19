@@ -203,7 +203,7 @@ func (l *laneState) count(k, why string, ok bool, x Example, m Measure, models [
 // recordFolder counts a file in the repeated-folder row that accepts it;
 // no two of them accept one file. Where a row of file names beside them
 // accepts it too, two rows of the answer would accept one file: overlap
-// says so, and the answer is the baseline (compute).
+// says so, and the answer is the baseline (Rules.answer).
 func (l *laneState) recordFolder(k string, x Example, m Measure, models []*model, routes func() *routeMeasures) bool {
 	for i, model := range models {
 		f := model.row.Rule.Folder
