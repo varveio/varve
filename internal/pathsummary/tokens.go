@@ -110,15 +110,45 @@ func descriptor(stem string) bool {
 	return false
 }
 
+// validYear reports whether s is a four-digit calendar year.
+func validYear(s string) bool {
+	return len(s) == 4 && digits(s) && s >= "1900" && s <= "2199"
+}
+
+// validCalendarDate reports whether (y, m, d) is a real Gregorian calendar
+// date, rejecting impossible dates such as February 31 or non-leap February 29.
+func validCalendarDate(y, m, d int) bool {
+	if m < 1 || m > 12 || d < 1 {
+		return false
+	}
+	days := [...]int{0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	if m == 2 && (y%4 == 0 && (y%100 != 0 || y%400 == 0)) {
+		return d <= 29
+	}
+	return d <= days[m]
+}
+
 // Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
 func plausible(s string) bool {
-	if len(s) == 10 {
+	var ys, ms, ds string
+	switch len(s) {
+	case 8:
+		ys, ms, ds = s[:4], s[4:6], s[6:]
+	case 10:
 		if s[4] != '-' || s[7] != '-' {
 			return false
 		}
-		s = s[:4] + s[5:7] + s[8:]
+		ys, ms, ds = s[:4], s[5:7], s[8:]
+	default:
+		return false
 	}
-	return len(s) == 8 && digits(s) && s[:4] >= "1900" && s[:4] <= "2099" && s[4:6] >= "01" && s[4:6] <= "12" && s[6:] >= "01" && s[6:] <= "31"
+	if !validYear(ys) || !digits(ms) || !digits(ds) {
+		return false
+	}
+	y := int(ys[0]-'0')*1000 + int(ys[1]-'0')*100 + int(ys[2]-'0')*10 + int(ys[3]-'0')
+	m := int(ms[0]-'0')*10 + int(ms[1]-'0')
+	d := int(ds[0]-'0')*10 + int(ds[1]-'0')
+	return validCalendarDate(y, m, d)
 }
 
 // CloudFront appends a random hexadecimal identifier before compression.
@@ -132,6 +162,37 @@ func hexID(token string) bool {
 		}
 	}
 	return true
+}
+
+// variableSuffix reports whether a 6-to-8-character alphanumeric token
+// containing digits looks like a variable counter or identifier rather
+// than a format extension such as .sha256, .sha512, .sqlite3, or .blake2b.
+func variableSuffix(token string) bool {
+	if len(token) < 6 {
+		return false
+	}
+	if digit(token[0]) {
+		return true
+	}
+	runs := 0
+	for i := 0; i < len(token); {
+		if !digit(token[i]) {
+			i++
+			continue
+		}
+		runs++
+		start := i
+		for i < len(token) && digit(token[i]) {
+			i++
+		}
+		// Multiple digit runs (r1i1p1f1, a1b2c3), zero-prefixed counters
+		// (part01, chunk001, shard0), or 4+ digit numbers (run2025, rev1234)
+		// are variable tokens, not static extensions.
+		if runs > 1 || i-start >= 4 || token[start] == '0' {
+			return true
+		}
+	}
+	return false
 }
 
 // Keep known Parquet codecs and compressed log extensions together.
@@ -155,7 +216,7 @@ func suffix(s string) string {
 		if i >= 3 && s[i-3] == ':' && strings.HasSuffix(token, "Z") && digits(token[:len(token)-1]) {
 			return ""
 		}
-		if hexID(token) || len(token) >= 6 && strings.IndexFunc(token, func(r rune) bool { return r >= '0' && r <= '9' }) >= 0 {
+		if hexID(token) || variableSuffix(token) {
 			return ""
 		}
 		return s[i:]
@@ -223,9 +284,10 @@ func uuidToken(s string, start, end int) bool {
 	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
 }
 
-// CloudFront IDs can consist solely of hex letters before the extension.
-func leafHexID(token string, beforeExtension bool) bool {
-	return hexID(token) && (beforeExtension || strings.ContainsAny(token, "0123456789"))
+// leafHexID recognizes an eight-or-more-character hexadecimal identifier
+// containing at least one digit, avoiding all-letter words such as deadbeef.
+func leafHexID(token string) bool {
+	return hexID(token) && strings.ContainsAny(token, "0123456789")
 }
 
 // Hive partition keys carry their own field names.
@@ -258,11 +320,11 @@ func wholeDirectory(s string) (part, bool) {
 		kind = "d"
 	case plausible(s):
 		kind = "D"
-	case len(s) == 4 && digits(s) && s >= "1900" && s <= "2099":
+	case validYear(s):
 		kind = "y"
 	case digits(s):
 		kind = "n"
-	case hexID(s) && strings.ContainsAny(s, "0123456789"):
+	case leafHexID(s):
 		kind = "h"
 	default:
 		return part{}, false
@@ -356,7 +418,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			emit(i, j, 'e')
 		case domainTokenPriors && populationCode(s, i, j, end, dir, len(vs) > 0):
 			emit(i, j, 'c')
-		case !dir && leafHexID(tok, j == end && end < len(s)):
+		case !dir && leafHexID(tok):
 			emit(i, j, 'h')
 		case commit && commits:
 			emit(i, j, 'g')
@@ -437,7 +499,7 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 			switch {
 			case !dir && plausible(tok):
 				return j, 'D'
-			case !dir && len(tok) == 4 && tok >= "1900" && tok <= "2099":
+			case !dir && validYear(tok):
 				return j, 'y'
 			case len(tok) >= 2 || shortDecimal(s, i, j, dir):
 				return j, 'n'

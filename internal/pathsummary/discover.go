@@ -416,17 +416,29 @@ func (sb *siblings) finish(enums map[position]siblingCodes) {
 	for pos, parents := range enums {
 		sb.openEnum[pos] = parents.corroborated(pos.kind)
 	}
-	var hexCount, letters [5]int
+	var hexCount, letters, counters [5]int
 	for s := range sb.literal {
 		if shortHex(s) {
 			hexCount[len(s)]++
 			if !digits(s) {
 				letters[len(s)]++
+				if letterThenDigits(s) {
+					counters[len(s)]++
+				}
 			}
 		}
 	}
 	for width, n := range hexCount {
-		if letters[width] > 0 && (n >= 4 || width >= 2 && n > letters[width]) {
+		if letters[width] == 0 {
+			continue
+		}
+		// A folder whose width-w hex-looking names are all letter+digits
+		// counters (such as A01..F12 in a 96-well plate) with no digit-only
+		// or mixed-hex siblings is not a hex shard.
+		if n == letters[width] && letters[width] == counters[width] {
+			continue
+		}
+		if n >= 4 || width >= 2 && n > letters[width] {
 			sb.mask |= 1 << width
 		}
 	}
@@ -451,11 +463,11 @@ func (sb *siblings) dirRule(s, route string, fanout int) rule {
 	switch {
 	case shortHex(s) && sb.mask&(1<<len(s)) != 0:
 		r = rule{Shape: mark + "s", Width: len(s)}
-	case shortHex(s) && !digits(s):
+	case shortHex(s) && !scannedShortHex(s):
 		r.Shape = s
 		fallthrough
 	default:
-		if r.Shape == mark+"q" {
+		if shortHexRoute(r.Shape) {
 			r.HexMask = sb.mask
 		}
 		if sb.literal[s] == 0 {

@@ -35,7 +35,7 @@ func TestLayoutTokens(t *testing.T) {
 		{"ERR012345", false, "@c@n"},
 		{"01 - Track 1.flac", false, "@n - Track @n.flac"},
 		{"log.7449c28e.gz", false, "log.@h.gz"},
-		{"log.deadbeef.gz", false, "log.@h.gz"},
+		{"log.deadbeef.gz", false, "log.deadbeef.gz"},
 		{"chrom3.bam", false, "chrom@n.bam"},
 		{"sfcWind", true, "sfcWind"},
 		{"0.0.0", false, "@n.@n.@n"},

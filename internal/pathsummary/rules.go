@@ -320,7 +320,7 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) bool {
 
 // categoryName excludes names already assigned to shards or reserved as literal folders.
 func categoryName(s string, hexMask int) bool {
-	return !(shortHex(s) && (hexMask&(1<<len(s)) != 0 || digits(s))) &&
+	return !(shortHex(s) && (hexMask&(1<<len(s)) != 0 || scannedShortHex(s))) &&
 		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
 }
 
@@ -356,12 +356,11 @@ func matchSegments(segments []rule, fixedValues []string, segs []segment, reader
 }
 
 // folderSegment is folder name s as every rule and every reading reads
-// it: its scan, but a short hex name with a letter whole, as siblings keys
-// it (dirRule). A short hex name of digits alone, such as a year, keeps
-// its scan.
+// it: its scan, but a short hex name that is neither digits alone nor a
+// letter+digits counter stays whole, as siblings keys it (dirRule).
 func folderSegment(s string) segment {
 	p := scanSegment(s, true)
-	if shortHex(s) && !digits(s) {
+	if shortHex(s) && !scannedShortHex(s) {
 		p = part{shape: s}
 	}
 	return segment{name: s, scan: p, dir: true}

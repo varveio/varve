@@ -18,7 +18,7 @@ import (
 
 func TestScannerGoldens(t *testing.T) {
 	for dir, cases := range map[bool]map[string]string{
-		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@c@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@d.log"},
+		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@c@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
 		true:  {"key=": "key=", "a=b=c": "a=@p", "a-b=7": "a-b=@p", "9bad=x": "9bad=x", "𐐀=x": "𐐀=x"},
 	} {
 		for s, want := range cases {
@@ -27,7 +27,7 @@ func TestScannerGoldens(t *testing.T) {
 			}
 		}
 	}
-	for s, want := range map[string]string{"x.zstd.parquet": ".zstd.parquet", "x.gz.parquet": ".gz.parquet", "x.lz4.parquet": ".lz4.parquet", "x.tsv.zst": ".tsv.zst", "x.7z": ".7z", "x.7z.001": "", "x.123456789": "", "x.ABCDEFGHI": "", "x.vcf.gz.tbi": ".tbi", "x.JPG": ".JPG"} {
+	for s, want := range map[string]string{"x.zstd.parquet": ".zstd.parquet", "x.gz.parquet": ".gz.parquet", "x.lz4.parquet": ".lz4.parquet", "x.tsv.zst": ".tsv.zst", "x.7z": ".7z", "x.7z.001": "", "x.123456789": "", "x.ABCDEFGHI": "", "x.vcf.gz.tbi": ".tbi", "x.JPG": ".JPG", "x.tar.gz.sha256": ".sha256", "x.tar.gz.sha512": ".sha512", "x.sqlite3": ".sqlite3", "x.blake2b": ".blake2b", "x.part01": "", "x.a1b2c3": "", "x.run2025": "", "x.01part": ""} {
 		if suffix(s) != want {
 			t.Errorf("%s: suffix %s", s, suffix(s))
 		}

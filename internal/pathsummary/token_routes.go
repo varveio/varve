@@ -163,6 +163,53 @@ func shortHex(s string) bool {
 	return true
 }
 
+// letterThenDigits reports whether s is one or more ASCII letters followed
+// by two or more ASCII digits, such as plate or grid coordinates (A01, B12,
+// AB01). Such folder names carry an embedded counter and keep their scan
+// unless sibling names prove the folder is a hex shard.
+func letterThenDigits(s string) bool {
+	i := 0
+	for i < len(s) && letter(s[i]) {
+		i++
+	}
+	if i == 0 || len(s)-i < 2 {
+		return false
+	}
+	for ; i < len(s); i++ {
+		if !digit(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// scannedShortHex reports whether a shortHex folder name keeps its numeric
+// scan (digits or an embedded letter+digits counter) when its width is not
+// a hex shard, rather than falling back to a literal folder name.
+func scannedShortHex(s string) bool {
+	return digits(s) || letterThenDigits(s)
+}
+
+// shortHexRoute reports whether a folder route shape can match a shortHex
+// name, either all digits ("\x00q") or one or two hex letters followed by
+// digits ("A\x00q", "ab\x00q"). Such rules carry HexMask so they stay
+// disjoint from a sibling hex-shard width rule.
+func shortHexRoute(shape string) bool {
+	if shape == mark+"q" {
+		return true
+	}
+	prefix, ok := strings.CutSuffix(shape, mark+"q")
+	if !ok || len(prefix) == 0 || len(prefix) > 2 {
+		return false
+	}
+	for i := range len(prefix) {
+		if !hex(prefix[i]) || digit(prefix[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 func classify(s string) string {
 	// Climate variable names and media titles can mix cases, digits and words.
 	if len(s) > 0 && letter(s[0]) && strings.IndexFunc(s, func(r rune) bool {
