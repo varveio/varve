@@ -35,6 +35,30 @@ func TestEmptyFolderHasNoPattern(t *testing.T) {
 	}
 }
 
+// TestEmptyFilesSumUp shows the pattern of files that are all empty: the
+// files alone decide where they hold no bytes, though their folders' own
+// blocks do.
+func TestEmptyFilesSumUp(t *testing.T) {
+	var entries []listing.Entry
+	for i := 1; i <= 3; i++ {
+		entries = append(entries, listing.Entry{Key: fmt.Appendf(nil, "set-%d/", i), Kind: listing.KindDir, AllocatedBytes: new(int64(4096))})
+		for j := 1; j <= 30; j++ {
+			entries = append(entries, listing.Entry{Key: fmt.Appendf(nil, "set-%d/part-%d.csv", i, j), Kind: listing.KindFile, Size: new(int64(0)), AllocatedBytes: new(int64(0)), Links: new(uint32(1))})
+		}
+	}
+	s, err := ComputeFilesystem(t.Context(), entryScan(entries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := WriteTable(&out, s, "fixture:", "fixture", TableOptions{Width: 200}); err != nil {
+		t.Fatal(err)
+	}
+	if report := out.String(); s.Abstain || s.Matched.Count != 90 || !strings.Contains(report, "PATTERN") || strings.Contains(report, "sums this") {
+		t.Errorf("abstained %v, matched %+v, report:\n%s\nwant the pattern of the 90 files shown", s.Abstain, s.Matched, report)
+	}
+}
+
 // A single object named a/ counts both directly and in a/. Subtracting
 // both figures from the total would hide the last folder's file.
 func TestCappedFolderWithSoleObject(t *testing.T) {
