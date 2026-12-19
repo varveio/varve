@@ -342,7 +342,10 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			continue
 		}
 		tok := s[i:j]
-		prefix := accessionPrefix(tok)
+		prefix := 0
+		if domainTokenPriors {
+			prefix = accessionPrefix(tok)
+		}
 		commit := dir && commitToken(tok)
 		hasCommit = hasCommit || commit
 		switch {
@@ -351,7 +354,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			emit(i+prefix, j, 'n')
 		case !dir && i > 0 && s[i-1] == '-' && (j == end || s[j] == '-') && len(tok) <= 3 && strings.IndexFunc(tok, func(r rune) bool { return r > 127 || !letter(byte(r)) }) < 0:
 			emit(i, j, 'e')
-		case populationCode(s, i, j, end, dir, len(vs) > 0):
+		case domainTokenPriors && populationCode(s, i, j, end, dir, len(vs) > 0):
 			emit(i, j, 'c')
 		case !dir && leafHexID(tok, j == end && end < len(s)):
 			emit(i, j, 'h')

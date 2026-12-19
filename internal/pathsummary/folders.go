@@ -5,6 +5,7 @@ package pathsummary
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -336,21 +337,70 @@ type folderSearch struct {
 	excluded map[string]bool
 }
 
+type folderWorkStage string
+
+const (
+	workStageRead   folderWorkStage = "read"
+	workStageSeed   folderWorkStage = "seed"
+	workStageExtend folderWorkStage = "extend"
+	workStageWeigh  folderWorkStage = "weigh"
+	workStageFit    folderWorkStage = "fit"
+)
+
 // folderWork is the comparison budget that one request has spent on
 // repeated folders (folderWorkLimit), over every search of its sample,
 // and the context that ends it.
 type folderWork struct {
-	ctx  context.Context
-	done int
+	ctx         context.Context
+	done        int
+	limit       int // 0 uses folderWorkLimit; < 0 is unbounded (tests/bench only)
+	exhausted   bool
+	exhaustedAt folderWorkStage
 }
 
-// afford charges n units of work to the request, or reports that they
-// would take it past folderWorkLimit, or that its context ended; then no
+type folderWorkStats struct {
+	Done        int
+	Limit       int
+	Exhausted   bool
+	ExhaustedAt folderWorkStage
+}
+
+func (w *folderWork) budget() int {
+	switch {
+	case w.limit < 0:
+		return math.MaxInt
+	case w.limit > 0:
+		return w.limit
+	default:
+		return folderWorkLimit
+	}
+}
+
+func (w *folderWork) stats() folderWorkStats {
+	return folderWorkStats{
+		Done:        w.done,
+		Limit:       w.budget(),
+		Exhausted:   w.exhausted,
+		ExhaustedAt: w.exhaustedAt,
+	}
+}
+
+// affordAt charges n units of work at stage to the request, or reports that
+// they would take it past its budget, or that its context ended; then no
 // other step is taken. The cost of a step is known before it is taken, so
 // that where the work stops does not depend on map order.
-func (w *folderWork) afford(n int) bool {
-	if w.done+n > folderWorkLimit || w.ctx.Err() != nil {
-		w.done = folderWorkLimit
+func (w *folderWork) affordAt(stage folderWorkStage, n int) bool {
+	limit := w.budget()
+	if w.ctx.Err() != nil {
+		w.done = limit
+		return false
+	}
+	if n > limit-w.done {
+		if !w.exhausted {
+			w.exhausted = true
+			w.exhaustedAt = stage
+		}
+		w.done = limit
 		return false
 	}
 	w.done += n
@@ -426,7 +476,7 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 // nothing is walked once the work is spent, since no folder could then be
 // admitted.
 func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
-	if s.done >= folderWorkLimit || s.ctx.Err() != nil {
+	if s.done >= s.budget() || s.ctx.Err() != nil {
 		return found
 	}
 	items := s.items
@@ -466,7 +516,7 @@ func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
 	for _, k := range candidates {
 		files += k.hi - k.lo
 	}
-	if len(candidates) >= 2 && s.afford(files) {
+	if len(candidates) >= 2 && s.affordAt(workStageRead, files) {
 		for _, k := range candidates {
 			k.read(items, at)
 		}
@@ -586,7 +636,7 @@ func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
 		for t := range seed.tails {
 			cost += len(byTail[t])
 		}
-		if !s.afford(cost) {
+		if !s.affordAt(workStageSeed, cost) {
 			return out
 		}
 		overlap := map[int]int{}
@@ -615,7 +665,7 @@ func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
 		members := []*sibling{seed}
 		for _, o := range others {
 			c := candidates[o]
-			if !s.afford(len(c.tails) * (len(members) + 1)) {
+			if !s.affordAt(workStageExtend, len(c.tails)*(len(members)+1)) {
 				return out
 			}
 			next := make([]int, len(members))
@@ -756,7 +806,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	for _, m := range members {
 		files += m.hi - m.lo
 	}
-	if len(members) < 2 || !s.afford(4*files) {
+	if len(members) < 2 || !s.affordAt(workStageWeigh, 4*files) {
 		return nil
 	}
 	c := &clusterWeight{members: members, parent: parent, support: map[string]int{}}
@@ -913,7 +963,7 @@ func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]stri
 	for _, m := range c.members {
 		cost += 2 * len(m.tails)
 	}
-	if !s.afford(cost) {
+	if !s.affordAt(workStageFit, cost) {
 		return nil, nil, false
 	}
 	var fit []*sibling

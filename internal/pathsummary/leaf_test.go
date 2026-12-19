@@ -48,3 +48,27 @@ func FuzzLeafRun(f *testing.F) {
 		}
 	})
 }
+
+func FuzzLeafRunTransitions(f *testing.F) {
+	f.Add("backup-20240315-", ".sql.gz", "021500", "999999")
+	f.Add("part-", ".dat", "20240229", "99999999")
+	f.Add("CC-MAIN-20170522151715-20170522171715-", ".warc.wat.gz", "00001", "00a99")
+
+	f.Fuzz(func(t *testing.T, prefix, suffix, midA, midB string) {
+		if len(prefix)+len(suffix)+max(len(midA), len(midB)) > TemplateKeyBytes ||
+			strings.ContainsAny(prefix+suffix+midA+midB, "/\x00") {
+			t.Skip()
+		}
+
+		var run leafRun
+		for _, mid := range []string{midA, midB, "00000", "20240229", "021500", "99999", midA} {
+			s := prefix + mid + suffix
+			if len(s) > TemplateKeyBytes {
+				continue
+			}
+			if got, want := run.scan(s), scanSegment(s, false); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%q: cached %+v; tokenizer %+v", s, got, want)
+			}
+		}
+	})
+}
