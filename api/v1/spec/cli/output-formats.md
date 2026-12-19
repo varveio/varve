@@ -101,6 +101,7 @@ Nothing else goes to standard error except the lines `--verbose` requests, which
 For a failure the CLI finds itself, it prints the same shape with the code and details from [Errors](errors.md).
 
 When the operation did answer, the CLI writes the answer to standard output whatever the exit code.
+One command is the exception: `summary` refuses a Filesystem TARGET that is no folder after `getPathPatterns` answered, and prints that failure as above in place of the answer ([*Refuse a TARGET that is no folder*](commands/summary-inventory.md#refuse-a-target-that-is-no-folder)).
 Standard error is empty except for the requested verbose lines.
 An inventory that ended `failed` is in the answer.
 

@@ -891,3 +891,41 @@ func TestTableFieldReadsMissingNumbers(t *testing.T) {
 		}
 	}
 }
+
+// TestSummaryRefusesAFileOfItsInventory refuses a Filesystem file that
+// getPathPatterns answered with counts of 0 from the inventory in use, as du
+// does: exit 1, nothing on standard output, whatever the format. Where
+// getUsage read another inventory, which says nothing of the one
+// summarized, the summary is printed as answered.
+func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
+	const id = "fs_d6jc2s8fctc5g3p2m7g0"
+	const other = "inv_d6jf8q0fctc5g3p2m7kg"
+	work := strings.TrimSuffix(standInWork, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
+	zero := `{"file_count":0,"size_bytes":0,"allocated_bytes":0,"unmeasured_entries":0}`
+	summary := `{"storage_id":"` + id + `","inventory_id":"` + standInInventoryID + `","path":"data/a.txt","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":` + zero + `,"direct":` + zero + `,"covered":` + zero + `,"outside":` + zero + `,"descriptors":` + zero + `,"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
+	file := func(inventory string) string {
+		return `{"storage_id":"` + id + `","inventory_id":"` + inventory + `","path":"data/a.txt","kind":"file","coverage":"full","entry":{"size_bytes":6,"allocated_bytes":4096}}`
+	}
+	refused := "error: work:data/a.txt is a file (4.0 KiB on disk), not a folder\n  to see it in its folder: varve ls work:data\n"
+
+	for _, tc := range []struct {
+		name      string
+		inventory string
+		args      []string
+		want      commandRun
+	}{
+		{name: "table", inventory: standInInventoryID, args: []string{"summary", "work:data/a.txt"}, want: commandRun{exit: 1, stderr: refused}},
+		{name: "json", inventory: standInInventoryID, args: []string{"summary", "work:data/a.txt", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a.txt is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
+		{name: "another inventory", inventory: other, args: []string{"summary", "work:data/a.txt", "-o", "tsv"}, want: commandRun{stdout: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/storage/work":                     {ok(work)},
+				"GET /api/v1/storage/" + id:                    {ok(work)},
+				"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
+				"GET /api/v1/storage/" + id + "/usage":         {ok(file(tc.inventory))},
+			})
+			runAgainst(t, server, tc.args...).check(t, tc.want)
+		})
+	}
+}
