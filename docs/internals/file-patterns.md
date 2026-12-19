@@ -72,7 +72,7 @@ can change which patterns are found.
 Pass 2 uses the fixed candidates and credits each file to at most
 one row. Field profiles and examples come from this count over the
 whole folder.
-[discoverSample](../../internal/pathsummary/discover.go) ·
+[discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
 [Rules.recount](../../internal/pathsummary/learn.go) ·
 [dirCache.record](../../internal/pathsummary/recount.go) ·
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
@@ -120,10 +120,11 @@ what a token is:
 - anything else: spelled, so that names that differ there fall into
   different groups.
 
-A group is taken only where, among its own distinct values, at least two
-and a quarter of each id place's values are neither digits alone, a word
-and a counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`),
-and they are no short code: fewer than five characters that all have one
+A group is taken only where, among its own distinct values, each id
+place again has five values or more, at least half with a digit, at
+least two and a quarter of them are neither digits alone, a word and a
+counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`), and they
+are no short code: fewer than five characters that all have one
 character at one place (`S1A` to `S9B`, `H1N1` beside `H3N2`). The rule
 stops there: a code of five characters or more, such as `S1A01` to
 `S5E05`, is read as ids. A group leaves to the scan the names of a
@@ -141,15 +142,20 @@ template are one row, the second an alternative path. Families of words
 are not read.
 
 Discovery then decides which row owns each sampled name as a count does:
-it counts the sample against its rules in `claimOrder`, the first rule
-that accepts a name taking it (`claimSample`), and its rows hold what
-that count gives them. A group of ids whose rule then owns too few ids
-for its ids (`idCount.ids`) is refused and the rows found again, at most
-`claimRounds` times. So discovery and a count give each name one row; a
-file goes to the rule with the fewest free captures that accepts it, and
-of two such, to the one with fewer captures of ids. A group of folders
-is one folder of the walk, whose files make rows as any folder's do:
-each kind of file inside makes its own row, which counts only the
+it counts the sample against its rules in `claimOrder`, each name going
+to the first rule that accepts it, and each row is the tally of the
+names that count gives it, its rule as discovery made it
+(`claimSample`); a row given none is left out. A rule of ids whose names
+so counted are too few to be ids (`idCount.ids`), none included, is
+refused, its names go back to their keys of the scan, and the rows are
+found again, at most `claimRounds` times. In the last, the paths of the
+rules that still own too few ids leave their rows and the sample is
+counted again until none does: their names go to the rules that claim
+them next, or to none. So discovery and a count give each name one row;
+a file goes to the rule with the fewest free captures that accepts it,
+and of two such, to the one with fewer captures of ids. A group of
+folders is one folder of the walk, whose files make rows as any folder's
+do: each kind of file inside makes its own row, which counts only the
 folders that hold that kind. The scan reads a run of two digits or more
 inside a folder name as a number and the rest literally, so without this
 reading each such id would be a folder of its own.
@@ -199,7 +205,7 @@ in `allocated_bytes` for measures and file examples.
 - The second pass counts up to 50 candidates (`FrozenRouteLimit`) and
   the answer keeps up to 15 groups (`TemplateMaxRows`).
   [FrozenRouteLimit and TemplateMaxRows](../../internal/pathsummary/summary.go) ·
-  [discoverSample](../../internal/pathsummary/discover.go) ·
+  [discoverRefusing](../../internal/pathsummary/discover.go) ·
   [publishRows](../../internal/pathsummary/scanner.go) ·
   [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
   [TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
@@ -279,12 +285,12 @@ profiles.
 
 Rules also encode as versioned JSON, with `RulesFormat` and the
 algorithm name `sample-frozen-10`. Rules of another format or algorithm,
-or whose predicates a count could not apply, such as a rule of ids
-without one width for each id, are refused when loaded and learned
-again; a stored summary keeps the algorithm name it was made
-with. Loaded rules count a later listing exactly with `Rules.Recount` on
-one lane, or `Rules.Count` on several, whose lanes merge into the same
-summary.
+or whose predicates a count could not apply or would misread, such as a
+rule of ids without one width for each id or an alternative path of
+another template, are refused when loaded and learned again; a stored
+summary keeps the algorithm name it was made with. Loaded rules count a
+later listing exactly with `Rules.Recount` on one lane, or `Rules.Count`
+on several, whose lanes merge into the same summary.
 [RulesFormat, Rules.wellFormed and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
 [Predicate.wellFormed](../../internal/pathsummary/rules.go) ·
 [FolderRule.wellFormed](../../internal/pathsummary/folders.go) ·
