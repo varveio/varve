@@ -138,34 +138,31 @@ func discoverRules(items sampleHeap, reasons map[string]bool) ([]*model, int, ma
 			m.row.Rule = m.predicate()
 		}
 		widenSiblingFields(models)
-		owners, tallies, few := claimSample(items, models)
+		owners, few := claimSample(items, models)
 		more := false
 		for key := range few {
 			more = more || !refused[key]
 			refused[key] = true
 		}
 		if !more || round == claimRounds {
-			return ownSample(models, owners, tallies), distinct, found
+			return ownSample(items, models, owners), distinct, found
 		}
 	}
 }
 
 // claimSample counts the sample against models as a count does
 // (dirCache.lookup, in claimOrder). It returns the index of the model that
-// owns each sampled name, -1 for none, the tally of each model's names as
-// discovery tallies them, and the paths that end in a rule of ids
-// (pathKey) whose ids, among the names the count gives their rows, are too
-// few to be ids (idCount.ids).
-func claimSample(items sampleHeap, models []*model) ([]int, []tally, map[string]bool) {
+// owns each sampled name, -1 for none, and the paths that end in a rule of
+// ids (pathKey) whose ids, among the names the count gives their rows, are
+// too few to be ids (idCount.ids).
+func claimSample(items sampleHeap, models []*model) ([]int, map[string]bool) {
 	owners := make([]int, len(items))
-	tallies := make([]tally, len(models))
 	var d dirCache
 	d.scopeNames = uint64(len(items))
 	// The paths ending in each rule of ids of a claim, by segment, and
 	// the ids each holds.
 	paths := map[int][]string{}
 	ids := map[string][]idCount{}
-	var parts []part
 	for i, it := range items {
 		owners[i] = -1
 		r, leaf, _ := d.lookup(it.x.Key, models, nil)
@@ -173,9 +170,6 @@ func claimSample(items sampleHeap, models []*model) ([]int, []tally, map[string]
 			continue
 		}
 		owners[i] = r.index
-		parts = append(append(parts[:0], r.parts...), leaf)
-		addM(&tallies[r.index].m, it.measure())
-		observeFields(&tallies[r.index], parts, 0)
 		keys, ok := paths[r.claim]
 		if !ok {
 			path := d.claims[r.claim].path
@@ -191,7 +185,10 @@ func claimSample(items sampleHeap, models []*model) ([]int, []tally, map[string]
 			if key == "" {
 				continue
 			}
-			p := parts[s]
+			p := leaf
+			if s < len(r.parts) {
+				p = r.parts[s]
+			}
 			counts := ids[key]
 			if counts == nil {
 				counts = make([]idCount, strings.Count(p.shape, idMark))
@@ -219,26 +216,47 @@ func claimSample(items sampleHeap, models []*model) ([]int, []tally, map[string]
 			}
 		}
 	}
-	return owners, tallies, few
+	return owners, few
 }
 
 // ownSample gives each model the sampled names that owners, from
-// claimSample, give it, and the row their tally makes, its rule kept, and
-// leaves out the models given none.
-func ownSample(models []*model, owners []int, tallies []tally) []*model {
-	for _, m := range models {
-		m.items = nil
-	}
+// claimSample, give it, and leaves out the models given none. A model
+// whose names change takes the row that a tally of its names makes, its
+// rule kept.
+func ownSample(items sampleHeap, models []*model, owners []int) []*model {
+	owned := make([][]int32, len(models))
 	for i, o := range owners {
 		if o >= 0 {
-			models[o].items = append(models[o].items, int32(i))
+			owned[o] = append(owned[o], int32(i))
 		}
 	}
+	changed := make([]bool, len(models))
+	some := false
 	for i, m := range models {
-		if len(m.items) > 0 {
-			rule := m.row.Rule
-			m.row = renderRow(m.path, &tallies[i])
-			m.row.Rule = rule
+		changed[i] = !slices.Equal(m.items, owned[i])
+		some = some || changed[i] && len(owned[i]) > 0
+		m.items = owned[i]
+	}
+	if some {
+		tallies := make([]tally, len(models))
+		var d dirCache
+		d.scopeNames = uint64(len(items))
+		var parts []part
+		for i, o := range owners {
+			if o < 0 || !changed[o] {
+				continue
+			}
+			r, leaf, _ := d.lookup(items[i].x.Key, models, nil)
+			parts = append(append(parts[:0], r.parts...), leaf)
+			addM(&tallies[o].m, items[i].measure())
+			observeFields(&tallies[o], parts, 0)
+		}
+		for i, m := range models {
+			if changed[i] && len(m.items) > 0 {
+				rule := m.row.Rule
+				m.row = renderRow(m.path, &tallies[i])
+				m.row.Rule = rule
+			}
 		}
 	}
 	return slices.DeleteFunc(models, func(m *model) bool { return len(m.items) == 0 })
