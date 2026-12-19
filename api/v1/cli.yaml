@@ -1340,6 +1340,7 @@ commands:
     exit_1_when: '`marker.outcome` is `failed`'
     examples:
       - varve storage add /mnt/work/atlas --slug work
+      - varve storage add D:/Projects/Atlas --slug work
       - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data
@@ -2703,6 +2704,12 @@ topics:
 
     Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
     entries are separated by commas. See: varve help environment
+
+    In PowerShell on Windows:
+
+      $env:VARVE_PATH_MAP = 'D:\Work\proj=laptop:E:\Projects\proj'
+
+    Then .\runs in D:\Work\proj is laptop:E:\Projects\proj\runs.
   output: |
     -o, --output chooses how a result is printed:
 
