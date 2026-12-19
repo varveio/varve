@@ -36,11 +36,12 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 		folderRelative bool
 		wholeDevice    bool
 		refusal        string
+		cause          any
 	}{
 		{name: "folder root", folderRelative: true, wholeDevice: true},
 		{name: "root with prefix", wholeDevice: true},
 		{name: "both patterns", folderRelative: true, wholeDevice: true, refusal: "scoped"},
-		{name: "no device filter", folderRelative: true, refusal: "scoped"},
+		{name: "no device filter", folderRelative: true, refusal: "scoped", cause: "not_one_filesystem"},
 		{name: "empty folder root", folderRelative: true, wholeDevice: true, refusal: "other_storage"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -81,8 +82,8 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 			})
 			if test.refusal != "" {
 				var refusal *apierr.Error
-				if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != test.refusal {
-					t.Fatalf("import error = %v, want INVALID_INVENTORY %s", err, test.refusal)
+				if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != test.refusal || refusal.Details()["cause"] != test.cause {
+					t.Fatalf("import error = %v, want INVALID_INVENTORY %s, cause %v", err, test.refusal, test.cause)
 				}
 				if got := record.inventoriesOf(t, disk.ID); len(got) != 0 {
 					t.Fatalf("inventories after refusal = %+v, want none", got)

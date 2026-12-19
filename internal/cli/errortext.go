@@ -126,6 +126,12 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		return message
 	case apierr.Code(apiv1.ErrorCodeINVENTORYNOTUSABLE):
 		return s.describeNotUsable(ctx, details)
+	case apierr.CodeInvalidInventory:
+		if details.text("cause") == "not_one_filesystem" {
+			list := commandLine("swath", "list", "--one-file-system")
+			message.steps = []step{{"to import it", "list the folder again kept to one filesystem (" + list + ")"}}
+		}
+		return message
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
 		if full, _ := s.command.Flags().GetBool("require-full"); full {

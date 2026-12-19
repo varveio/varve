@@ -79,6 +79,10 @@ Sentence: the message
 
 Message: Names the location and says what was found there, by the `reason`.
 
+Steps:
+
+- With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](../../api/v1/spec/cli/errors-inventories.md#the-single-filesystem-step).
+
 ## [UNAUTHORIZED](../../api/v1/cli/errors/UNAUTHORIZED.yaml)
 
 Its row of [`ErrorCode`](api.md#errorcode) in the HTTP API.

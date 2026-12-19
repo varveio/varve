@@ -70,6 +70,10 @@ type ImportedListing struct {
 	// ScopePrefix is the admitted folder or key prefix of a scoped listing.
 	ScopePrefix string
 
+	// NotOneFilesystem is true for a listing of part of a Filesystem that
+	// was not kept to one filesystem, which no folder is admitted for.
+	NotOneFilesystem bool
+
 	// ListingStartedAt and ListingFinishedAt are when the listing began
 	// and ended, nil when the manifest does not say.
 	ListingStartedAt  *time.Time
@@ -333,7 +337,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	case !listing.OfStorage:
 		return ImportedListing{}, invalidInventory(id, shown, InventoryOtherStorage)
 	case !listing.Whole && listing.ScopePrefix == "":
-		return ImportedListing{}, invalidInventory(id, shown, InventoryScoped)
+		return ImportedListing{}, scopedInventory(id, shown, listing.NotOneFilesystem)
 	}
 
 	if err := importer.checkNotInFuture(id, shown, listing); err != nil {
@@ -563,11 +567,27 @@ func invalidInventory(id extid.StorageID, shown string, reason InvalidInventoryR
 // refusedInventory is the INVALID_INVENTORY refusal for reason, in the
 // words of message, with the location as shown in its details.
 func refusedInventory(id extid.StorageID, shown string, reason InvalidInventoryReason, message string) error {
-	return apierr.New(codeInvalidInventory, message, map[string]any{
+	return apierr.New(codeInvalidInventory, message, inventoryRefusalDetails(id, shown, reason))
+}
+
+// scopedInventory is the refusal of a listing of a part of the storage
+// other than one recordable folder or key prefix (InventoryScoped); for
+// one of part of a Filesystem that was not kept to one filesystem, its
+// details' cause says so, which a new listing of the folder can mend.
+func scopedInventory(id extid.StorageID, shown string, notOneFilesystem bool) error {
+	details := inventoryRefusalDetails(id, shown, InventoryScoped)
+	if notOneFilesystem {
+		details["cause"] = UseRefusedNotOneFilesystem
+	}
+	return apierr.New(codeInvalidInventory, fmt.Sprintf(invalidInventoryMessages[InventoryScoped], shown), details)
+}
+
+func inventoryRefusalDetails(id extid.StorageID, shown string, reason InvalidInventoryReason) map[string]any {
+	return map[string]any{
 		"storage_id": id.String(),
 		"location":   shown,
 		"reason":     string(reason),
-	})
+	}
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
