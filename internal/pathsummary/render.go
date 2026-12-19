@@ -382,12 +382,6 @@ func allHaveDotPrefix(displays []string, prefix string) bool {
 // row's display is another row's display plus a lexical extension, and the
 // sidecar has no sidecars of its own) join the same group.
 func TableGroups(rows []Row) [][]int {
-	if len(rows) == 0 {
-		return nil
-	}
-	if len(rows) == 1 {
-		return [][]int{{0}}
-	}
 	type groupKey struct {
 		title   string
 		product bool
@@ -442,15 +436,6 @@ func TableGroups(rows []Row) [][]int {
 		groups = append(groups, []int{i})
 	}
 	return groups
-}
-
-// numberGroups gives each row the number of its group in TableGroups, from 1.
-func numberGroups(rows []Row) {
-	for g, members := range TableGroups(rows) {
-		for _, i := range members {
-			rows[i].Group = g + 1
-		}
-	}
 }
 
 // shownGroups gathers the rows by their Group, each group where its first

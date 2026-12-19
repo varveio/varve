@@ -110,7 +110,7 @@ func descriptor(stem string) bool {
 	return false
 }
 
-// validYear reports whether s is a four-digit calendar year.
+// validYear reports whether s is a four-digit calendar year in 1900..2199.
 func validYear(s string) bool {
 	return len(s) == 4 && digits(s) && s >= "1900" && s <= "2199"
 }
@@ -151,7 +151,10 @@ func plausible(s string) bool {
 	return validCalendarDate(y, m, d)
 }
 
-// CloudFront appends a random hexadecimal identifier before compression.
+// hexID reports whether token is eight or more hexadecimal characters.
+// Unlike hexIDWithDigit, this allows all-letter tokens so suffix rejection,
+// Git commit checks, and already-corroborated ID fields (idValueType) accept
+// pure hex-letter strings.
 func hexID(token string) bool {
 	if len(token) < 8 {
 		return false
@@ -162,37 +165,6 @@ func hexID(token string) bool {
 		}
 	}
 	return true
-}
-
-// variableSuffix reports whether a 6-to-8-character alphanumeric token
-// containing digits looks like a variable counter or identifier rather
-// than a format extension such as .sha256, .sha512, .sqlite3, or .blake2b.
-func variableSuffix(token string) bool {
-	if len(token) < 6 {
-		return false
-	}
-	if digit(token[0]) {
-		return true
-	}
-	runs := 0
-	for i := 0; i < len(token); {
-		if !digit(token[i]) {
-			i++
-			continue
-		}
-		runs++
-		start := i
-		for i < len(token) && digit(token[i]) {
-			i++
-		}
-		// Multiple digit runs (r1i1p1f1, a1b2c3), zero-prefixed counters
-		// (part01, chunk001, shard0), or 4+ digit numbers (run2025, rev1234)
-		// are variable tokens, not static extensions.
-		if runs > 1 || i-start >= 4 || token[start] == '0' {
-			return true
-		}
-	}
-	return false
 }
 
 // Keep known Parquet codecs and compressed log extensions together.
@@ -216,7 +188,7 @@ func suffix(s string) string {
 		if i >= 3 && s[i-3] == ':' && strings.HasSuffix(token, "Z") && digits(token[:len(token)-1]) {
 			return ""
 		}
-		if hexID(token) || variableSuffix(token) {
+		if hexID(token) || len(token) >= 6 && strings.IndexFunc(token, func(r rune) bool { return r >= '0' && r <= '9' }) >= 0 {
 			return ""
 		}
 		return s[i:]
@@ -284,9 +256,11 @@ func uuidToken(s string, start, end int) bool {
 	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
 }
 
-// leafHexID recognizes an eight-or-more-character hexadecimal identifier
-// containing at least one digit, avoiding all-letter words such as deadbeef.
-func leafHexID(token string) bool {
+// hexIDWithDigit recognizes an eight-or-more-character hexadecimal identifier
+// containing at least one digit. Requiring a digit drops ~0.04% of random
+// 8-char all-letter hex IDs (such as CloudFront logs) so plain words like
+// deadbeef and cafebabe stay literal.
+func hexIDWithDigit(token string) bool {
 	return hexID(token) && strings.ContainsAny(token, "0123456789")
 }
 
@@ -324,7 +298,7 @@ func wholeDirectory(s string) (part, bool) {
 		kind = "y"
 	case digits(s):
 		kind = "n"
-	case leafHexID(s):
+	case hexIDWithDigit(s):
 		kind = "h"
 	default:
 		return part{}, false
@@ -418,7 +392,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			emit(i, j, 'e')
 		case domainTokenPriors && populationCode(s, i, j, end, dir, len(vs) > 0):
 			emit(i, j, 'c')
-		case !dir && leafHexID(tok):
+		case !dir && hexIDWithDigit(tok):
 			emit(i, j, 'h')
 		case commit && commits:
 			emit(i, j, 'g')
@@ -445,7 +419,7 @@ func calendarToken(s string, i, end int) (int, byte) {
 			return i + 15, 'l'
 		}
 	}
-	if i+14 <= end && s[i+8] == 'T' {
+	if i+14 <= end && s[i+8] == 'T' && plausible(s[i:i+8]) {
 		for _, width := range [...]int{14, 16} {
 			j := i + width
 			if j <= end && s[j-1] == 'Z' && (j == end || delimiter(s[j])) {

@@ -429,16 +429,10 @@ func (sb *siblings) finish(enums map[position]siblingCodes) {
 		}
 	}
 	for width, n := range hexCount {
-		if letters[width] == 0 {
-			continue
-		}
-		// A folder whose width-w hex-looking names are all letter+digits
-		// counters (such as A01..F12 in a 96-well plate) with no digit-only
-		// or mixed-hex siblings is not a hex shard.
-		if n == letters[width] && letters[width] == counters[width] {
-			continue
-		}
-		if n >= 4 || width >= 2 && n > letters[width] {
+		// Require at least one letter-bearing shortHex sibling that is not a
+		// letter+digits counter (such as A01..F12 in a 96-well plate) before
+		// treating width-w names as hex shards.
+		if letters[width] > counters[width] && (n >= 4 || width >= 2 && n > letters[width]) {
 			sb.mask |= 1 << width
 		}
 	}
@@ -460,24 +454,18 @@ func (sb *siblings) finish(enums map[position]siblingCodes) {
 // route.
 func (sb *siblings) dirRule(s, route string, fanout int) rule {
 	r := rule{Shape: route}
-	switch {
-	case shortHex(s) && sb.mask&(1<<len(s)) != 0:
-		r = rule{Shape: mark + "s", Width: len(s)}
-	case shortHex(s) && !scannedShortHex(s):
-		r.Shape = s
-		fallthrough
-	default:
-		if shortHexRoute(r.Shape) {
-			r.HexMask = sb.mask
-		}
-		if sb.literal[s] == 0 {
-			break
-		}
-		class := classify(s)
-		group := sb.counts[class] > TemplateFanoutK || sb.counts[class] > fanout && sb.counts[class] == sb.repeated[class]
-		if group {
-			r = rule{Shape: mark + "w", Category: class, HexMask: sb.mask}
-		}
+	if shortHex(s) && sb.mask&(1<<len(s)) != 0 {
+		return rule{Shape: mark + "s", Width: len(s)}
+	}
+	if shortHexRoute(r.Shape) {
+		r.HexMask = sb.mask
+	}
+	if sb.literal[s] == 0 {
+		return r
+	}
+	class := classify(s)
+	if sb.counts[class] > TemplateFanoutK || sb.counts[class] > fanout && sb.counts[class] == sb.repeated[class] {
+		return rule{Shape: mark + "w", Category: class, HexMask: sb.mask}
 	}
 	return r
 }

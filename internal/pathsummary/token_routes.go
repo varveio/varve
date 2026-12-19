@@ -172,15 +172,7 @@ func letterThenDigits(s string) bool {
 	for i < len(s) && letter(s[i]) {
 		i++
 	}
-	if i == 0 || len(s)-i < 2 {
-		return false
-	}
-	for ; i < len(s); i++ {
-		if !digit(s[i]) {
-			return false
-		}
-	}
-	return true
+	return i > 0 && len(s)-i >= 2 && digits(s[i:])
 }
 
 // scannedShortHex reports whether a shortHex folder name keeps its numeric

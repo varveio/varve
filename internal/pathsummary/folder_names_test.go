@@ -309,3 +309,110 @@ func TestCommitFoldersWithAnExtraFolder(t *testing.T) {
 	checkRows(t, s)
 	verifyOracle(t, in)
 }
+
+func TestPlateCoordinatesNotSplitAsHexShards(t *testing.T) {
+	var in []Example
+	for row := 'A'; row <= 'H'; row++ {
+		for col := 1; col <= 12; col++ {
+			in = append(in, Example{Key: fmt.Sprintf("plate/%c%02d/img.tif", row, col), Size: 100})
+		}
+	}
+	s := checkedSummary(t, in)
+	var want []string
+	for row := 'A'; row <= 'H'; row++ {
+		want = append(want, fmt.Sprintf("12 plate/%c{01..12}/img.tif", row))
+	}
+	checkRows(t, s, want...)
+	verifyOracle(t, in)
+
+	// A single digit-only control folder beside the plate does not turn A01..F12
+	// into hex shards because no non-counter hex-letter sibling is present.
+	withDigit := append(slices.Clone(in), Example{Key: "plate/001/img.tif", Size: 100})
+	s2 := checkedSummary(t, withDigit)
+	checkRows(t, s2, want...)
+	if s2.Loose.Measure.Count != 1 {
+		t.Fatalf("loose count = %d, want 1", s2.Loose.Measure.Count)
+	}
+	verifyOracle(t, withDigit)
+}
+
+func TestShortHexRouteDisjointFromSiblingHexShard(t *testing.T) {
+	// Real 3-char hex shards (including a01, b02 alongside digit-only 000, 001
+	// and non-counter hex c3d, fff) beside 4-char letter+digits folders (a001..a006).
+	// The a{counter} rule carries HexMask so a01 matches only the hex shard.
+	var in []Example
+	for _, shard := range []string{"000", "001", "a01", "b02", "c3d", "fff"} {
+		in = append(in, Example{Key: fmt.Sprintf("store/%s/obj.bin", shard), Size: 100})
+	}
+	for i := 1; i <= 6; i++ {
+		in = append(in, Example{Key: fmt.Sprintf("store/a%03d/obj.bin", i), Size: 100})
+	}
+	s := checkedSummary(t, in)
+	if s.Loose.Measure.Count != 0 {
+		t.Fatalf("unexpected loose count %d in %v", s.Loose.Measure.Count, rowTitles(s))
+	}
+	checkRows(t, s,
+		"6 store/a{001..006}/obj.bin",
+		"6 store/{hex}/obj.bin",
+	)
+	verifyOracle(t, in)
+
+	// Verify the serialized Rules roundtrip preserves HexMask disjointness.
+	ctx := context.Background()
+	sampler := NewSampler(1024)
+	for _, x := range in {
+		sampler.Add(x.Key, x.Size)
+	}
+	rules, err := Learn(ctx, sampler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recounted, err := roundTrip(t, rules).Recount(ctx, fromRows(in), int64(len(in)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRows(t, recounted,
+		"6 store/a{001..006}/obj.bin",
+		"6 store/{hex}/obj.bin",
+	)
+}
+
+func TestShortHexRouteExhaustive(t *testing.T) {
+	const hexChars = "0123456789abcdef"
+	var buf [4]byte
+	var check func(width, pos int)
+	check = func(width, pos int) {
+		if pos == width {
+			s := string(buf[:width])
+			seg := folderSegment(s)
+			route := routeShape(seg.scan.shape)
+			if scannedShortHex(s) {
+				if !shortHexRoute(route) {
+					t.Fatalf("scannedShortHex(%q)=true but shortHexRoute(%q)=false", s, route)
+				}
+			} else {
+				if seg.scan.shape != s {
+					t.Fatalf("scannedShortHex(%q)=false but folderSegment shape=%q", s, seg.scan.shape)
+				}
+				if shortHexRoute(route) {
+					t.Fatalf("scannedShortHex(%q)=false but shortHexRoute(%q)=true", s, route)
+				}
+			}
+			return
+		}
+		for i := range len(hexChars) {
+			buf[pos] = hexChars[i]
+			check(width, pos+1)
+		}
+	}
+	for width := 1; width <= 4; width++ {
+		check(width, 0)
+	}
+	// Spot-check uppercase letter+digits names as well.
+	for _, s := range []string{"A01", "F12", "A001", "AB01", "FE99"} {
+		route := routeShape(folderSegment(s).scan.shape)
+		if !scannedShortHex(s) || !shortHexRoute(route) {
+			t.Fatalf("uppercase %q: scanned=%v route=%q shortHexRoute=%v", s, scannedShortHex(s), route, shortHexRoute(route))
+		}
+	}
+}

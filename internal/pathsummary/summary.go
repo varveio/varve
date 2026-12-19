@@ -100,8 +100,8 @@ type Row struct {
 	Template string     `json:"template"`
 	Measure  Measure    `json:"measure"`
 
-	// Group is the one-based number of the row's group among the shown rows,
-	// in the order of each group's first row (TableGroups).
+	// Group is the one-based number of the row's selected TableGroups group,
+	// ordered by each group's first shown row (assigned before omission).
 	Group int `json:"group"`
 
 	Fields   []Evidence `json:"fields"`

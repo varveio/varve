@@ -1015,19 +1015,27 @@ func TestGenericSidecarFolding(t *testing.T) {
 
 	t.Run("publishRows never exceeds TemplateMaxRows when sidecar bases are evicted", func(t *testing.T) {
 		var rows []Example
-		// 4 sidecar families with high counts whose bases have smaller counts and overflow.
-		for _, ext := range []string{".a", ".b", ".c", ".d"} {
+		// 4 sidecar families paired with 4 matching-stem bases of lower size.
+		// All 4 sidecars join group 0 (hitting the 4-member cap) while their 4
+		// bases overflow to group 15 and are evicted by selectGroups. Recomputing
+		// TableGroups(r.Top) post-eviction would shatter group 0 into 4 separate
+		// groups (18 > TemplateMaxRows).
+		for _, ext := range []string{".aa", ".bbb", ".cccc", ".ddddd"} {
 			for i := 1; i <= 40; i++ {
-				rows = append(rows, Example{Key: fmt.Sprintf("shared/item-%02d%s.idx", i, ext), Size: 500})
-			}
-			for i := 1; i <= 4; i++ {
-				rows = append(rows, Example{Key: fmt.Sprintf("shared/item-%02d%s", i, ext), Size: 1})
+				rows = append(rows,
+					Example{Key: fmt.Sprintf("shared/item-%02d%s.idx", i, ext), Size: 50000},
+					Example{Key: fmt.Sprintf("shared/item-%02d%s", i, ext), Size: 1},
+				)
 			}
 		}
-		// 14 distinct high-count groups so total groups > TemplateMaxRows (15).
-		for g := 1; g <= 14; g++ {
-			for i := 1; i <= 25; i++ {
-				rows = append(rows, Example{Key: fmt.Sprintf("grp%02d/file-%02d.dat", g, i), Size: 300})
+		// 14 distinct root leaf patterns with Count=200 (> 4*40 combined base group)
+		// so they outrank the base group while the high-size sidecar group still wins.
+		for _, prefix := range []string{
+			"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf",
+			"hotel", "india", "juliet", "kilo", "lima", "mike", "november",
+		} {
+			for i := 1; i <= 200; i++ {
+				rows = append(rows, Example{Key: fmt.Sprintf("%s-%03d.dat", prefix, i), Size: 300})
 			}
 		}
 		s, err := Compute(context.Background(), fromRows(rows))
@@ -1043,5 +1051,35 @@ func TestGenericSidecarFolding(t *testing.T) {
 		if maxGroup > TemplateMaxRows {
 			t.Fatalf("published max Row.Group = %d, exceeds TemplateMaxRows (%d)", maxGroup, TemplateMaxRows)
 		}
+		// Without publishRows keeping selectGroups's assignments, TableGroups(s.Top)
+		// shatters the orphaned sidecars past TemplateMaxRows.
+		if got := len(TableGroups(s.Top)); got <= TemplateMaxRows {
+			t.Fatalf("expected post-eviction TableGroups(s.Top) to exceed %d (proving bases were evicted), got %d: %v", TemplateMaxRows, got, rowTitles(s))
+		}
+		verifyOracle(t, rows)
+	})
+
+	t.Run("checksum sidecar folds with compressed archive", func(t *testing.T) {
+		var rows []Example
+		for i := 1; i <= 8; i++ {
+			base := fmt.Sprintf("releases/app-%02d.tar.gz", i)
+			rows = append(rows,
+				Example{Key: base, Size: 1000},
+				Example{Key: base + ".sha256", Size: 64},
+			)
+		}
+		s := checkedSummary(t, rows)
+		if s.Loose.Measure.Count != 0 {
+			t.Fatalf("loose count = %d, want 0", s.Loose.Measure.Count)
+		}
+		groups := TableGroups(s.Top)
+		if len(groups) != 1 || len(groups[0]) != 2 {
+			t.Fatalf("got %d groups (%v), want 1 group of 2 rows", len(groups), rowTitles(s))
+		}
+		header, labels := groupFolded(s.Top)
+		if header != "releases/app-{01..08}.tar{suffix}" || !slices.Equal(labels, []string{".gz", ".gz.sha256"}) {
+			t.Fatalf("groupFolded = (%q, %v), want (%q, [.gz .gz.sha256])", header, labels, "releases/app-{01..08}.tar{suffix}")
+		}
+		verifyOracle(t, rows)
 	})
 }
