@@ -43,17 +43,34 @@ type runtimeDependencies struct {
 	now    func() time.Time
 }
 
-// Run serves the embedded UI until ctx ends, bridging the API routes it
-// admits to api. Options default to DefaultListenAddress, falling back to
-// an OS-selected loopback port, with session authentication and automatic
-// browser launch.
-func Run(ctx context.Context, api http.Handler, errorOutput io.Writer, options Options) error {
-	return run(ctx, api, errorOutput, options, runtimeDependencies{
+// Listen validates options and binds the UI's address, so that an address
+// that cannot be bound is refused before the record it serves is opened.
+// Options default to DefaultListenAddress, falling back to an OS-selected
+// loopback port, with session authentication and automatic browser launch.
+// The caller calls Run, or Close when it does not.
+func Listen(ctx context.Context, errorOutput io.Writer, options Options) (*Listener, error) {
+	return listen(ctx, errorOutput, options, runtimeDependencies{
 		listen: net.Listen,
 		lookup: net.DefaultResolver.LookupNetIP,
 		open:   openBrowser,
 		now:    time.Now,
 	})
+}
+
+// Listener is the UI's bound address (Listen), which answers nothing
+// until Run.
+type Listener struct {
+	listener     net.Listener
+	options      Options
+	hosts        loopback.HostMatcher
+	basePath     string
+	errorOutput  io.Writer
+	dependencies runtimeDependencies
+}
+
+// Close releases the bound address of a listener that Run is not called on.
+func (l *Listener) Close() error {
+	return l.listener.Close()
 }
 
 // readOnlyAPI reports whether api says it answers only reads, as the
@@ -63,24 +80,51 @@ func readOnlyAPI(api http.Handler) bool {
 	return ok && readOnly.ReadOnly()
 }
 
+// run is Listen and Run with dependencies of the caller's.
 func run(ctx context.Context, api http.Handler, errorOutput io.Writer, options Options, dependencies runtimeDependencies) error {
-	hosts, basePath, err := options.validate()
-	if err != nil {
-		return err
-	}
-	if options.ReadOnly && !readOnlyAPI(api) {
-		return errors.New("a read-only browser server needs an API handler that is read-only")
-	}
-	options, err = options.resolveListen(ctx, dependencies.lookup)
+	listener, err := listen(ctx, errorOutput, options, dependencies)
 	if err != nil {
 		return err
 	}
 
+	return listener.Run(ctx, api)
+}
+
+func listen(ctx context.Context, errorOutput io.Writer, options Options, dependencies runtimeDependencies) (*Listener, error) {
+	hosts, basePath, err := options.validate()
+	if err != nil {
+		return nil, err
+	}
+	options, err = options.resolveListen(ctx, dependencies.lookup)
+	if err != nil {
+		return nil, err
+	}
+
 	listener, err := listenForUI(options, dependencies, errorOutput)
 	if err != nil {
-		return fmt.Errorf("listen for UI: %w", err)
+		return nil, fmt.Errorf("listen for UI: %w", err)
 	}
+
+	return &Listener{
+		listener:     listener,
+		options:      options,
+		hosts:        hosts,
+		basePath:     basePath,
+		errorOutput:  errorOutput,
+		dependencies: dependencies,
+	}, nil
+}
+
+// Run serves the embedded UI on the bound address until ctx ends, bridging
+// the API routes it admits to api, and then releases the address.
+func (l *Listener) Run(ctx context.Context, api http.Handler) error {
+	listener, options, hosts, basePath := l.listener, l.options, l.hosts, l.basePath
+	errorOutput, dependencies := l.errorOutput, l.dependencies
 	defer listener.Close()
+
+	if options.ReadOnly && !readOnlyAPI(api) {
+		return errors.New("a read-only browser server needs an API handler that is read-only")
+	}
 
 	address, ok := listener.Addr().(*net.TCPAddr)
 	if !ok {

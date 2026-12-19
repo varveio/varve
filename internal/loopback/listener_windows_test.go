@@ -28,7 +28,11 @@ func TestAListenersOwnTokenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	folder := t.TempDir()
-	listener, err := config.ListenWithNewToken(folder)
+	bound, err := config.Bind()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := bound.ListenWithNewToken(folder)
 	if err != nil {
 		t.Fatal(err)
 	}

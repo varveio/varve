@@ -79,8 +79,15 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if verbose {
 		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
+	// Bind before the record is opened, so that a start refused for its
+	// address leaves the record as it was.
+	listener, err := browserui.Listen(ctx, stderr, options)
+	if err != nil {
+		return err
+	}
 	record, err := openServer(ctx, home, options.ReadOnly, logger)
 	if err != nil {
+		_ = listener.Close()
 		return err
 	}
 	if from, to, ok := record.Upgraded(); ok {
@@ -91,9 +98,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 		fmt.Fprintf(stderr, "varve: local database %s\n", cli.PrintablePath(home.DatabasePath()))
 	}
 
-	runErr := record.Run(ctx, func(ctx context.Context, api http.Handler) error {
-		return browserui.Run(ctx, api, stderr, options)
-	})
+	runErr := record.Run(ctx, listener.Run)
 	return errors.Join(runErr, record.Close())
 }
 
@@ -108,8 +113,9 @@ func openServer(ctx context.Context, home service.Home, readOnly bool, logger *s
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP
 // listener over one opened record, both serving the v1 handler. The
-// listen address is validated before the record is opened and before either
-// listener is bound.
+// listen address is validated, and both listeners are bound, before the
+// record is opened: a start refused for either leaves the record as it
+// was.
 func serve(ctx context.Context, options cli.ServeOptions) error {
 	socketPath := options.Socket
 	if socketPath == "" {
@@ -129,15 +135,31 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	if err != nil {
 		return newLocalStartupError("resolve local database", err)
 	}
+	serveSocket, closeSocket, err := service.OpenSocket(socketPath)
+	if err != nil {
+		return socketError(socketPath, err)
+	}
+	defer closeSocket()
+
+	var bound *loopback.Bound
+	if listenConfig != nil {
+		bound, err = listenConfig.Bind()
+		if err != nil {
+			return newLocalStartupError("listen on loopback", err)
+		}
+	}
 	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
 	if err != nil {
+		if bound != nil {
+			_ = bound.Close()
+		}
 		return newLocalStartupError("open local database", err)
 	}
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
-	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, listenConfig, options.Stderr)
+	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, serveSocket, bound, options.Stderr)
 	closeErr := record.Close()
 	if serveErr != nil {
 		return serveErr
@@ -161,33 +183,20 @@ func readOnlyTokenFolder(socketPath string) string {
 	return filepath.Dir(socketPath)
 }
 
-// socketOpener is the local server's listener capability.
-type socketOpener interface {
-	OpenSocket(string) (serve func(context.Context) error, close func(), err error)
-}
-
-// runBoundListeners binds the socket and, when config is not nil, the TCP
-// listener, and serves record on them. The TCP listener of a read-only
-// server has a token of its own, kept outside home and removed when it
-// stops (loopback.Config.ListenWithNewToken), so it never writes in home
-// nor accepts the token of a server that writes.
-func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, readOnly bool, socketPath string, config *loopback.Config, stderr io.Writer) (err error) {
-	opener, ok := any(record).(socketOpener)
-	if !ok {
-		return socketError(socketPath, service.Serve(ctx, socketPath, record.Handler()))
-	}
-	serveSocket, closeSocket, err := opener.OpenSocket(socketPath)
-	if err != nil {
-		return socketError(socketPath, err)
-	}
-	defer closeSocket()
-
+// runBoundListeners gives the bound TCP address, when bound is not nil,
+// its token, and serves record on the socket and on it. The TCP listener of
+// a read-only server has a token of its own, kept outside home and removed
+// when it stops (loopback.Bound.ListenWithNewToken), so it never writes in
+// home nor accepts the token of a server that writes. The token of any
+// other is kept in home, which a new record's server has only once the
+// record is open.
+func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, readOnly bool, socketPath string, serveSocket func(context.Context, http.Handler) error, bound *loopback.Bound, stderr io.Writer) (err error) {
 	var listener *loopback.Listener
 	switch {
-	case config != nil && readOnly:
-		listener, err = config.ListenWithNewToken(readOnlyTokenFolder(socketPath))
-	case config != nil:
-		listener, err = config.Listen(string(home))
+	case bound != nil && readOnly:
+		listener, err = bound.ListenWithNewToken(readOnlyTokenFolder(socketPath))
+	case bound != nil:
+		listener, err = bound.Listen(string(home))
 	}
 	if err != nil {
 		return newLocalStartupError("listen on loopback", err)
@@ -206,7 +215,7 @@ func runBoundListeners(ctx context.Context, record *service.Server, home service
 	}
 	return record.Run(ctx, func(ctx context.Context, api http.Handler) error {
 		runSocket := func(ctx context.Context) error {
-			return socketError(socketPath, serveSocket(ctx))
+			return socketError(socketPath, serveSocket(ctx, api))
 		}
 		return serveListeners(ctx, runSocket, listener, api)
 	})

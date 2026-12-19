@@ -34,16 +34,17 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 	return serveSocket(ctx, listener, handler)
 }
 
-// OpenSocket creates the record's owner-only named pipe that path, an
-// npipe:///NAME endpoint, names. The caller must close it when the other
-// listeners fail to bind or serving ends.
-func (selected *Server) OpenSocket(path string) (serve func(context.Context) error, close func(), err error) {
+// OpenSocket creates the owner-only named pipe that path, an npipe:///NAME
+// endpoint, names, before the record it will serve is opened: serve then
+// answers on it with a handler until ctx ends. The caller must close it on
+// return.
+func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, err := npipe.Listen(path)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return func(ctx context.Context) error {
-		return serveSocket(ctx, listener, selected.Handler())
+	return func(ctx context.Context, handler http.Handler) error {
+		return serveSocket(ctx, listener, handler)
 	}, func() { _ = listener.Close() }, nil
 }

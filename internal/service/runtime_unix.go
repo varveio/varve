@@ -32,16 +32,17 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 	return serveSocket(ctx, listener, handler)
 }
 
-// OpenSocket binds the record's owner-only Unix socket. The caller can start
-// serving after its other listeners bind and must close the socket on return.
-func (selected *Server) OpenSocket(path string) (serve func(context.Context) error, close func(), err error) {
+// OpenSocket binds the owner-only Unix socket at path, before the record it
+// will serve is opened: serve then answers on it with a handler until ctx
+// ends. The caller must close the socket on return.
+func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, entry, err := listen(path)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	serve = func(ctx context.Context) error {
-		return serveSocket(ctx, listener, selected.Handler())
+	serve = func(ctx context.Context, handler http.Handler) error {
+		return serveSocket(ctx, listener, handler)
 	}
 	close = func() { closeSocket(listener, entry) }
 

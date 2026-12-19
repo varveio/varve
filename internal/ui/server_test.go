@@ -519,19 +519,26 @@ func (readOnlyStub) ReadOnly() bool {
 
 // TestRunRefusesAReadOnlyServerOverAnAPIThatWrites asks for a read-only
 // browser server over an API handler that does not say it is read-only:
-// it is refused before any address is bound, since its bridge would let
-// every write through.
+// it is refused before it serves or prints anything, since its bridge
+// would let every write through, and its address is released.
 func TestRunRefusesAReadOnlyServerOverAnAPIThatWrites(t *testing.T) {
-	listened := false
-	err := run(t.Context(), http.NotFoundHandler(), io.Discard, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+	var bound net.Listener
+	var output bytes.Buffer
+	err := run(t.Context(), http.NotFoundHandler(), &output, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
 		listen: func(network, address string) (net.Listener, error) {
-			listened = true
-			return net.Listen(network, address)
+			listener, err := net.Listen(network, address)
+			bound = listener
+			return listener, err
 		},
 		open: func(string) error { return nil },
 		now:  time.Now,
 	})
-	if err == nil || listened {
-		t.Fatalf("run = %v, listened %v; want a refusal before listening", err, listened)
+	if err == nil || output.Len() != 0 {
+		t.Fatalf("run = %v, printed %q; want a refusal before serving", err, output.String())
+	}
+	if bound != nil {
+		if _, err := bound.Accept(); !errors.Is(err, net.ErrClosed) {
+			t.Errorf("accept on the bound address = %v, want it released", err)
+		}
 	}
 }
