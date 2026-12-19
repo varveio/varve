@@ -32,8 +32,11 @@ type dirCache struct {
 	ready     bool
 	fields    int
 	rows      []directoryRow
-	// segs are the folders of prefix, read once for every rule.
-	segs []segment
+	// segs are the folders of prefix, read once for every rule, and
+	// arena holds the parts of the rows that read them otherwise than
+	// their scans.
+	segs  []segment
+	arena []part
 
 	// claims holds the rules' paths in claimOrder, so that a file two
 	// rules match is counted by the first.
@@ -53,6 +56,8 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 	parts := make([]part, len(raw))
 	clear(d.segs)
 	d.segs = d.segs[:0]
+	clear(d.arena)
+	d.arena = d.arena[:0]
 	for i, s := range raw {
 		d.segs = append(d.segs, folderSegment(s))
 		parts[i] = d.segs[i].scan
@@ -70,7 +75,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 			continue
 		}
 		last := len(c.path) - 1
-		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader)
+		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader, &d.arena)
 		if !ok {
 			continue
 		}

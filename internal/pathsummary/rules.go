@@ -285,7 +285,7 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	}
 	var reader tokenReader
 	last := len(parts) - 1
-	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], segs[:last], &reader)
+	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], segs[:last], &reader, nil)
 	if !ok {
 		return nil, false
 	}
@@ -310,8 +310,10 @@ func categoryName(s string, hexMask int) bool {
 // against the rules of a path's folders (tokenReader.folderPart), and the
 // values they capture against fixedValues: the parts of the folders as
 // the rules read them, which own their values and are parts itself where
-// no rule reads a folder otherwise, or false.
-func matchSegments(segments []rule, fixedValues []string, parts []part, segs []segment, reader *tokenReader) ([]part, bool) {
+// no rule reads a folder otherwise, or false. Where a rule reads a folder
+// otherwise, the parts are appended to arena, which a caller that reads
+// many paths reuses, or are a slice of their own where arena is nil.
+func matchSegments(segments []rule, fixedValues []string, parts []part, segs []segment, reader *tokenReader, arena *[]part) ([]part, bool) {
 	if len(segs) != len(segments) {
 		return nil, false
 	}
@@ -333,7 +335,13 @@ func matchSegments(segments []rule, fixedValues []string, parts []part, segs []s
 			}
 		}
 		if matched == nil && (r.Width != 0 || r.Category != "" || p.shape != parts[i].shape) {
-			matched = slices.Clone(parts)
+			if arena == nil {
+				matched = slices.Clone(parts)
+			} else {
+				at := len(*arena)
+				*arena = append(*arena, parts...)
+				matched = (*arena)[at:len(*arena):len(*arena)]
+			}
 		}
 		if matched != nil {
 			matched[i] = p
