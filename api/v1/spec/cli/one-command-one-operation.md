@@ -34,7 +34,7 @@ After its operation, a command may use these reads to print any of the following
 | `show` without `--include-automatic` receives `PATH_NOT_REGISTERED` for a path of a Bucket with an inventory in use | Call `getPath` again with `include_automatic`, to say that an inventory analysis registered the folder automatically ([`show`](commands/show.md)). |
 | `show` of a Bucket path that ends in no `/` receives `PATH_NOT_REGISTERED` without `details.folder_path` | Call `getPath` of `PATH/`, to print the step that shows the registered folder ([`show`](commands/show.md)). |
 
-An inventory answer of `summary` for recorded storage that counts no file (`subtree.file_count` 0) is followed by one `getUsage` of TARGET at depth 0, to learn whether TARGET is a folder ([`summary`](commands/summary-inventory.md#refuse-a-target-that-is-no-folder)).
+An inventory answer of `summary` for a Filesystem that counts no file (`subtree.file_count` 0) is followed by one `getUsage` of TARGET at depth 0, to learn whether TARGET is a folder ([`summary`](commands/summary-inventory.md#refuse-a-target-that-is-no-folder)).
 
 For a TARGET typed as a bare word shaped like a slug or ID that names no entry in the working directory, either refusal below triggers a read.
 

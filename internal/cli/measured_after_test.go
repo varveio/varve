@@ -171,8 +171,7 @@ func TestShowCostUncountedStep(t *testing.T) {
 
 // TestSummaryNoteMeasuredAfter is the note summary prints after its report
 // when registered paths under the prefix were measured after the inventory
-// it read. The empty report, of a prefix that getUsage says is there,
-// ends with "No files here."
+// it read. The empty report ends with "No files here."
 func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	summary := `{"path":"proj/run-2/","observed_at":"2026-11-29T09:06:00.000000000Z","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0},"sampled_file_count":0,"candidate_count":0,"caps":[],"rows":[],"abstained":false}`
@@ -180,7 +179,6 @@ func TestSummaryNoteMeasuredAfter(t *testing.T) {
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                  {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
 		"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
-		"GET /api/v1/storage/" + id + "/usage":         {ok(`{"path":"proj/run-2/","kind":"prefix","coverage":"full"}`)},
 		"POST /api/v1/paths/query":                     {ok(newer)},
 	})
 
@@ -222,7 +220,6 @@ func TestNoteMeasuredAfterReadOnly(t *testing.T) {
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                  {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
 		"GET /api/v1/storage/" + id + "/path-patterns": {ok(summary)},
-		"GET /api/v1/storage/" + id + "/usage":         {ok(`{"path":"proj/run-2/","kind":"prefix","coverage":"full"}`)},
 		"POST /api/v1/paths/query":                     {ok(newer)},
 		"GET /api/v1/record":                           {ok(`{"server": {"read_only": true, "features": []}}`)},
 	})
