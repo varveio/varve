@@ -256,6 +256,29 @@ func TestThresholdsOfHugeSizes(t *testing.T) {
 	}
 }
 
+// A group under 1% of the files and of the bytes goes to the rest, with a
+// total that is no multiple of 100: 1 file of 150 is less than 1%, so 1%
+// of 150 rounds up to 2.
+func TestAGroupUnderOnePercentGoesToTheRest(t *testing.T) {
+	small := Measure{Count: 1, Size: 1}
+	big := Measure{Count: 149, Size: 149}
+	s := Summary{
+		Total:   plus(small, big),
+		Matched: plus(small, big),
+		Top: []Row{
+			{Template: "big/part-{1}.bin", Measure: big, Examples: []string{"big/part-1.bin"}},
+			{Template: "small/{1}.bin", Measure: small, Examples: []string{"small/a.bin"}},
+		},
+	}
+	var out strings.Builder
+	if err := WriteTable(&out, s, "fixture:", "fixture", TableOptions{View: ViewLayouts}); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); strings.Contains(got, "small/a.bin") || !strings.Contains(got, "big/part-1.bin") {
+		t.Errorf("a group of 1 file of 150 has a line of its own:\n%s", got)
+	}
+}
+
 // Next: is never cut: a command wider than the terminal is left out, and
 // --all prints it whole.
 func TestNextIsWholeOrNone(t *testing.T) {
