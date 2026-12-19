@@ -404,7 +404,7 @@ func checkCloudAccountSlug(slug string) error {
 	case "invalid":
 		return cloudAccountMember("slug", "is not a slug: lowercase letters, digits, '.', '_' and '-', starting and ending with a letter or digit, and not the shape of an ID")
 	case "reserved":
-		return cloudAccountMember("slug", "is reserved")
+		return cloudAccountMember("slug", reservedSlugProblem(slug))
 	}
 
 	return nil

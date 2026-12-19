@@ -191,13 +191,21 @@ func slugRefusal(slug string) string {
 }
 
 // slugProblem is how a refusal of slug for reason is worded after the
-// member: a single letter says why it is reserved.
+// member.
 func slugProblem(slug, reason string) string {
-	problem := fmt.Sprintf("%q is %s", slug, reason)
-	if reason == "reserved" && len(slug) == 1 {
-		problem += ": a single letter before a colon reads as a Windows drive"
+	if reason == "reserved" {
+		return fmt.Sprintf("%q %s", slug, reservedSlugProblem(slug))
 	}
-	return problem
+	return fmt.Sprintf("%q is %s", slug, reason)
+}
+
+// reservedSlugProblem is how a refusal of a reserved slug (ReservedSlug)
+// of any resource is worded: a single letter says why it is reserved.
+func reservedSlugProblem(slug string) string {
+	if len(slug) == 1 {
+		return "is reserved: a single letter before a colon reads as a Windows drive"
+	}
+	return "is reserved"
 }
 
 // defaultSlugRefusal is SLUG_REQUIRED for a new Bucket that states no slug
