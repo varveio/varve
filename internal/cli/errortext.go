@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -796,12 +797,20 @@ var memberFlags = map[string]string{
 // unquoted member name.
 var bareRefusals = []string{"is ", "must ", "needs "}
 
+// gcsLocationRefusals are the refusals of a GCS location type, after its
+// member, that name the location by its member too; the command line names
+// it by its flag.
+var gcsLocationRefusals = []string{
+	`is needed with "settings.location": region, dual-region or multi-region`,
+	`needs "settings.location"`,
+}
+
 // memberAsFlag is message with the member field it starts with named as
 // the command's flag for it, as cli.yaml's INVALID_REQUEST says: the
-// member quoted, or unquoted and followed by one of bareRefusals. Another
-// setting of the provider that the rest names in quotes is named as its
-// flag too. A member the command has no flag for is left as the server
-// named it.
+// member quoted, or unquoted and followed by one of bareRefusals. In
+// gcsLocationRefusals the location is named as its flag too; nothing else
+// in the rest, which can echo a value as typed, is rewritten. A member the
+// command has no flag for is left as the server named it.
 func (s *session) memberAsFlag(field, message string) string {
 	flag := memberFlags[field]
 	if flag == "" {
@@ -812,10 +821,8 @@ func (s *session) memberAsFlag(field, message string) string {
 	}
 
 	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
-		for member, other := range providerSettingsFlags[s.storageProvider] {
-			if s.command.Flags().Lookup(other) != nil {
-				rest = strings.ReplaceAll(rest, `"`+member+`"`, "--"+other)
-			}
+		if s.storageProvider == apiv1.StorageProtocolGcs && field == "settings.location_type" && slices.Contains(gcsLocationRefusals, rest) {
+			rest = strings.Replace(rest, `"settings.location"`, "--gcs-location", 1)
 		}
 		return "--" + flag + " " + rest
 	}
