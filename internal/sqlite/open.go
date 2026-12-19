@@ -64,6 +64,9 @@ func openWritable(ctx context.Context, path string) (*Store, error) {
 	}
 	defer func() { _ = lock.Unlock() }()
 
+	if err := refuseEmptyRecord(path); err != nil {
+		return nil, err
+	}
 	if err := createRecord(path); err != nil {
 		return nil, err
 	}
@@ -237,6 +240,9 @@ func missingSidecar(path string) bool {
 }
 
 func openReadOnly(ctx context.Context, path string) (*Store, bool, error) {
+	if err := refuseEmptyRecord(path); err != nil {
+		return nil, true, err
+	}
 	db, exists, version, err := openValidatedRead(ctx, path)
 	if err != nil || !exists {
 		return nil, exists, err
@@ -344,6 +350,9 @@ func migratedStore(ctx context.Context, db *sql.DB, from int64) (*Store, error) 
 // openReadAfterMigrationLock checks again after the caller has acquired the
 // migration lock, creating the schema only when it is still missing.
 func openReadAfterMigrationLock(ctx context.Context, path string) (*Store, bool, error) {
+	if err := refuseEmptyRecord(path); err != nil {
+		return nil, true, err
+	}
 	db, exists, version, err := openValidatedRead(ctx, path)
 	if err != nil {
 		return nil, exists, err
