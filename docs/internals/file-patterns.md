@@ -131,9 +131,11 @@ stops there: a code of five characters or more, such as `S1A01` to
 scanner key it holds less than half of, as `ua100m` beside `ua10m` and
 `ua1000m`; it must then join two scanner keys or more, and no key that
 would make a row by itself, other than a category of folder names, may
-hold half of it. Where that key makes a row, its rule claims those names
-before the group's in a count, as it has fewer captures of ids; where it
-makes none, a name of the group's width goes to the group's rule. Ids of
+hold half of it. Where that key makes a row whose rule has as many free
+and pinned captures as the group's, such as `ua{1}m`, it claims those
+names first in a count, as it has fewer captures of ids; where it makes
+none, or its rule has more free captures, such as `ua{1}m{2}` beside
+`ua10m20`, a name of the group's width goes to the group's rule. Ids of
 one width make a group, and its rule records the width of each id
 (`id_widths`): an id capture takes a token of that width alone, so ids
 of two widths are two rules, and `logs/` or `run12/` beside folders of
@@ -142,23 +144,31 @@ template are one row, the second an alternative path. Families of words
 are not read.
 
 Discovery then decides which row owns each sampled name as a count does:
-it counts the sample against its rules in `claimOrder`, each name going
-to the first rule that accepts it, and each row is the tally of the
-names that count gives it, its rule as discovery made it
-(`claimSample`); a row given none is left out. A rule of ids whose names
-so counted are too few to be ids (`idCount.ids`), none included, is
-refused, its names go back to their keys of the scan, and the rows are
-found again, at most `claimRounds` times. In the last, the paths of the
-rules that still own too few ids leave their rows and the sample is
-counted again until none does: their names go to the rules that claim
-them next, or to none. So discovery and a count give each name one row;
-a file goes to the rule with the fewest free captures that accepts it,
-and of two such, to the one with fewer captures of ids. A group of
-folders is one folder of the walk, whose files make rows as any folder's
-do: each kind of file inside makes its own row, which counts only the
-folders that hold that kind. The scan reads a run of two digits or more
-inside a folder name as a number and the rest literally, so without this
-reading each such id would be a folder of its own.
+after the rows of file names are found and their sibling fields widened
+(`widenSiblingFields`), it counts the sample against their rules in
+`claimOrder`, each name going to the first rule that accepts it, and
+each row is the tally of the names that count gives it, its rule as
+discovery made it (`claimSample`); a row given none is left out. The ids
+of a group are those of every row whose path ends in its rule below the
+same pinned folders (`groupKey`), so that the rows of the kinds of file
+in folders of ids are weighed together. A group whose ids so counted are
+too few (`idCount.ids`), none included, is refused, its names go back to
+their keys of the scan, and the rows are found again, at most
+`claimRounds` times. In the last, the paths of the groups that still own
+too few ids leave their rows and the sample is counted again until none
+does: their names go to the rules that claim them next, or to none.
+Where the search below admits repeated folders, the sample is counted
+once more against those final rules, the repeated-folder rows first, and
+groups of ids are weighed again on what they then own. So discovery and
+a count give each name one row: a file goes to the repeated-folder row
+that accepts it, or else to the rule with the fewest free captures that
+accepts it, then the one with the most pinned captures, then the one
+with fewer captures of ids (`claimOrder`). A group of folders is one
+folder of the walk, whose files make rows as any folder's do: each kind
+of file inside makes its own row, which counts only the folders that
+hold that kind. The scan reads a run of two digits or more inside a
+folder name as a number and the rest literally, so without this reading
+each such id would be a folder of its own.
 
 A field of ids takes the type its values share: a value of eight hex
 digits or more (`hexID`) is a hex id, one of letters alone a word, and

@@ -425,13 +425,21 @@ func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
 
 // A group of ids leaves to the scan the names of a key that it holds less
 // than half of, and the scan's row of that key claims them first in a
-// count too: of two rules of as many free captures, the one with fewer
+// count too where it has no more free captures than the rule of ids: of
+// two rules of as many free and pinned captures, the one with fewer
 // captures of ids. So ua100m stays with ua10m and ua1000m beside ids of
 // its width.
 func TestScanKeepsAKeyTheIDsLeave(t *testing.T) {
 	names := strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x ua10m ua100m ua1000m")
 	s := checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
 	checkRows(t, s, "3 d/ua{10,100,1000}m/a.dat", "5 d/{name · 5 values}/a.dat")
+
+	// A key whose rule has more free captures than the rule of ids, as
+	// ua{1}m{2} has, claims after it: ua10m20, of the ids' width, goes to
+	// the ids.
+	names = strings.Fields("x72k9pq m49p8qw q83z2we w25j7hr h61t3xy ua10m20 ua100m200 ua1000m2000")
+	s = checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
+	checkRows(t, s, "2 d/ua{100,1000}m{200,2000}/a.dat", "6 d/{name · 6 values}/a.dat")
 }
 
 // wordOf is the n-th word of letters, no two of which a row of the scan
