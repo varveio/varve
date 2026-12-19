@@ -878,6 +878,9 @@ func TestTwoFolderRowsDoNotFailTheBytesBar(t *testing.T) {
 
 // Main now resolves overlapping file-name rows, so the baseline also
 // succeeds on this fixture. Both answers abstain and the folder row stands.
+// The rows of the hex folders' reports hold the one-digit folders'
+// reports too, as a count gives them, so each repeats over four folders:
+// thirteen reports keep the repeated folder repeating more than they do.
 func TestAbstainingBaselineKeepsTheFolderAnswer(t *testing.T) {
 	const kib = 1024
 	var keys []Example
@@ -885,7 +888,7 @@ func TestAbstainingBaselineKeepsTheFolderAnswer(t *testing.T) {
 		for n := range 4 {
 			keys = append(keys, Example{Key: fmt.Sprintf("%s/reads-%05d.fastq", run, n+1), Size: kib})
 		}
-		for _, report := range []string{"alignment", "coverage", "depth", "duplication", "flags", "fragments", "gc", "histogram", "inserts", "mapping", "quality", "yield"} {
+		for _, report := range []string{"alignment", "coverage", "depth", "duplication", "flags", "fragments", "gc", "histogram", "inserts", "mapping", "quality", "variants", "yield"} {
 			keys = append(keys, Example{Key: run + "/" + report + ".txt", Size: kib})
 		}
 	}
@@ -900,8 +903,8 @@ func TestAbstainingBaselineKeepsTheFolderAnswer(t *testing.T) {
 	}
 	checkFolderSummary(t, keys, s)
 	rows := folderRows(s)
-	if len(s.Top) != 1 || len(rows) != 1 || rows[0].Measure.Count != 64 || rows[0].Measure.Size != 64*kib {
-		t.Fatalf("want the one repeated-folder row of 64 files, got %v", templates(s.Top))
+	if len(s.Top) != 1 || len(rows) != 1 || rows[0].Measure.Count != 68 || rows[0].Measure.Size != 68*kib {
+		t.Fatalf("want the one repeated-folder row of 68 files, got %v", templates(s.Top))
 	}
 	if !s.Abstain || s.Loose.Measure.Count != 1 || s.Loose.Measure.Size != 1024*kib {
 		t.Fatalf("abstained %v, outside %+v; want cohort.bam alone outside an answer that abstains", s.Abstain, s.Loose.Measure)

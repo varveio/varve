@@ -291,6 +291,37 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 	}
 	slices.SortFunc(placed, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
 
+	// Each name has the row a count gives it, one by one, and that row's
+	// rule matches it.
+	byKey, folderKeys := map[string]string{}, map[string]bool{}
+	for at, template := range rowOf {
+		byKey[items[at].x.Key] = template
+	}
+	for at := range inFolder {
+		folderKeys[items[at].x.Key] = true
+	}
+	var d dirCache
+	var differ []string
+	for _, x := range placed {
+		if folderKeys[x.Key] {
+			continue
+		}
+		r, _, _ := d.lookup(x.Key, rules.models, nil)
+		got := ""
+		if r != nil {
+			got = rules.models[r.index].row.Template
+			if !rules.models[r.index].row.Rule.Matches(x.Key, x.Size) {
+				differ = append(differ, fmt.Sprintf("%s: the rule of %q does not match it", x.Key, got))
+			}
+		}
+		if got != byKey[x.Key] {
+			differ = append(differ, fmt.Sprintf("%s: discovery %q, a count %q", x.Key, byKey[x.Key], got))
+		}
+	}
+	if len(differ) > 0 {
+		t.Fatalf("discovery and a count give names other rows:\n%s", strings.Join(differ, "\n"))
+	}
+
 	counted := func(how string, sum Summary) {
 		t.Helper()
 		got := map[string]int64{}

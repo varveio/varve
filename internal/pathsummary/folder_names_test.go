@@ -25,6 +25,7 @@ func checkedSummary(t *testing.T, in []Example) Summary {
 		t.Fatal(err)
 	}
 	checkEveryRecord(t, in, s)
+	checkDiscoveryIsCount(t, in)
 	return s
 }
 
