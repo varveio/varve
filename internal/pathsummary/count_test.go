@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -337,5 +338,163 @@ func BenchmarkCountManyFolders(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
+	}
+}
+
+// UnknownCount (-1) lets a streaming caller recount or count across lanes
+// without knowing the total file count upfront while keeping numeric range
+// evidence bounded by rangeChunks.
+func TestCountAndRecountUnbounded(t *testing.T) {
+	ctx := context.Background()
+
+	// Complete range of 5,000 sequential files: exceeds rangeChunkSize (4096),
+	// so clamping scopeNames to 0 would falsely drop continuity, whereas
+	// UnknownCount must match Compute and bounded Count(N).
+	var seq []file
+	for i := range 5000 {
+		seq = append(seq, file{fmt.Sprintf("runs/part-%06d.csv", i), 100})
+	}
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, seq)
+	rules, err := Learn(ctx, s, "runs/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSum, err := Compute(ctx, scopeScan(seq, "runs/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantSum.Top[0].Fields[0].Statistics.Range != "complete" {
+		t.Fatalf("precondition failed: want complete range, got %s", wantSum.Top[0].Fields[0].Statistics.Range)
+	}
+
+	recSum, err := rules.Recount(ctx, func(add func(string, int64) error) error {
+		for _, f := range seq {
+			if err := add(f.key, f.size); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, UnknownCount)
+	if err != nil {
+		t.Fatalf("Recount(UnknownCount): %v", err)
+	}
+	if got, want := everything(t, recSum), everything(t, wantSum); got != want {
+		t.Fatalf("Recount(UnknownCount) != Compute:\n got %s\nwant %s", got, want)
+	}
+
+	// Parallel 4-lane Count(UnknownCount) matches Compute.
+	c := rules.Count(UnknownCount)
+	var wg sync.WaitGroup
+	for laneIdx := range 4 {
+		wg.Go(func() {
+			lane := c.Lane()
+			for i := laneIdx; i < len(seq); i += 4 {
+				if err := lane.Add(seq[i].key, seq[i].size); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+			if err := c.Fold(lane); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	parSum, err := c.Summary(ctx, scopeOf(t, seq, "runs/"))
+	if err != nil {
+		t.Fatalf("Count(UnknownCount).Summary: %v", err)
+	}
+	if got, want := everything(t, parSum), everything(t, wantSum); got != want {
+		t.Fatalf("Count(UnknownCount) != Compute:\n got %s\nwant %s", got, want)
+	}
+
+	// Sparse numbers fitting within rangeChunks (<= 1,024 distinct chunks) but
+	// exceeding bounded scopeNames+rangeChunkSize keep chunk evidence under
+	// UnknownCount (giving an exact Missing count), whereas bounded Compute
+	// drops chunks and leaves Missing nil.
+	var twoChunk []file
+	for i := range 299 {
+		twoChunk = append(twoChunk, file{fmt.Sprintf("runs/part-%07d.csv", i), 100})
+	}
+	twoChunk = append(twoChunk, file{"runs/part-1000000.csv", 100})
+	twoChunkRec, err := rules.Recount(ctx, func(add func(string, int64) error) error {
+		for _, f := range twoChunk {
+			if err := add(f.key, f.size); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, UnknownCount)
+	if err != nil {
+		t.Fatalf("twoChunk Recount(UnknownCount): %v", err)
+	}
+	if st := twoChunkRec.Top[0].Fields[0].Statistics; st.Range != "incomplete" || st.Missing == nil || *st.Missing != 999701 {
+		t.Fatalf("twoChunk Recount(UnknownCount): range=%q missing=%v, want incomplete/999701", st.Range, st.Missing)
+	}
+
+	// Sparse numbers exceeding rangeChunks (1,024 distinct chunks) still cap
+	// memory cleanly; pigeonhole proves the range is incomplete while leaving
+	// Missing nil because chunk tracking was dropped.
+	var sparse []file
+	for i := range rangeChunks + 50 {
+		sparse = append(sparse, file{fmt.Sprintf("runs/part-%09d.csv", i*rangeChunkSize), 100})
+	}
+	sparseSum, err := rules.Recount(ctx, func(add func(string, int64) error) error {
+		for _, f := range sparse {
+			if err := add(f.key, f.size); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, UnknownCount)
+	if err != nil {
+		t.Fatalf("sparse Recount(UnknownCount): %v", err)
+	}
+	if st := sparseSum.Top[0].Fields[0].Statistics; st.Missing != nil || st.Range != "incomplete" {
+		t.Fatalf("expected incomplete range with nil Missing past rangeChunks, got range=%q missing=%v", st.Range, st.Missing)
+	}
+
+	// MaxInt64 bound works cleanly without overflowing uint64 addition.
+	maxC := rules.Count(math.MaxInt64)
+	ml := maxC.Lane()
+	for _, f := range seq {
+		if err := ml.Add(f.key, f.size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := maxC.Fold(ml); err != nil {
+		t.Fatal(err)
+	}
+	maxSum, err := maxC.Summary(ctx, scopeOf(t, seq, "runs/"))
+	if err != nil {
+		t.Fatalf("Count(MaxInt64): %v", err)
+	}
+	if got, want := everything(t, maxSum), everything(t, wantSum); got != want {
+		t.Fatalf("Count(MaxInt64) != Compute")
+	}
+
+	// Non-negative bound 0 rejects any recorded file in both Count and Recount.
+	zero := rules.Count(0)
+	zl := zero.Lane()
+	if err := zl.Add(seq[0].key, seq[0].size); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zero.Summary(ctx, scopeOf(t, seq[:1], "runs/")); err == nil {
+		t.Fatal("expected Count(0) to reject 1 recorded file")
+	}
+	if _, err := rules.Recount(ctx, func(add func(string, int64) error) error {
+		return add(seq[0].key, seq[0].size)
+	}, 0); err == nil {
+		t.Fatal("expected Recount(0) to reject 1 recorded file")
+	}
+
+	// Negative bounds below UnknownCount fail in both Count and Recount.
+	if _, err := rules.Recount(ctx, func(add func(string, int64) error) error { return nil }, -2); err == nil {
+		t.Fatal("expected Recount(-2) to fail")
+	}
+	neg := rules.Count(-2)
+	if _, err := neg.Summary(ctx, ScopeFigures{}); err == nil {
+		t.Fatal("expected Count(-2).Summary to fail")
 	}
 }
