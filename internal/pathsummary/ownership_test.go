@@ -4,6 +4,8 @@
 package pathsummary
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -203,4 +205,57 @@ func TestLevelCodesOfSeveralWidths(t *testing.T) {
 			t.Fatalf("%s reads the codes as ids", row.Display())
 		}
 	}
+}
+
+// Discovery learns the same rules and rows from a listing every time,
+// whatever order it visits a folder's groups in: each row is the tally of
+// the names it owns. Years and ids of three widths are one row of four
+// paths, and the ids of each width sort after the names of the paths
+// before them.
+func TestDiscoveryIsDeterministic(t *testing.T) {
+	names := strings.Fields("2020 2021 2022 2023 2024 2025 a61t b49p c83z d25j e72k f61tx g49pq h83zw j25jx k72km m61tx7 n49pq8 q83zw2 w25jx7 x72km4")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+	first := learnedBytes(t, in)
+	for range 40 {
+		if got := learnedBytes(t, in); got != first {
+			t.Fatalf("one listing learned two ways:\n%s\n%s", first, got)
+		}
+	}
+}
+
+// learnedBytes encodes what discovery learns from in, the rows and names
+// of each rule included, and the summary that Compute gives.
+func learnedBytes(t *testing.T, in []Example) string {
+	t.Helper()
+	s := NewSampler(InferenceSampleK)
+	for _, x := range in {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(context.Background(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type learned struct {
+		Row   Row
+		Items []int32
+	}
+	var rows []learned
+	for _, m := range slices.Concat(rules.models, rules.baseline) {
+		rows = append(rows, learned{m.row, m.items})
+	}
+	sum, err := Compute(context.Background(), fromRows(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(struct {
+		Rules   *Rules
+		Rows    []learned
+		Summary Summary
+	}{rules, rows, sum})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
