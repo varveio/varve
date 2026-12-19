@@ -1,0 +1,9 @@
+# serve-read-only-no-record: serve --read-only of a home that holds no
+# record, as a mistyped VARVE_HOME names, refuses to start, saying so, and
+# creates nothing there.
+
+! varve serve --read-only
+status 1
+empty stdout
+stderr '\Aerror: open local database: "there is no record in [^\n]*, and a read-only server creates none: check VARVE_HOME, or open the home once without --read-only to create its record"\n\z'
+absent $VARVE_HOME
