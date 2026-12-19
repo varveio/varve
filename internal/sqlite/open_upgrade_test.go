@@ -5,7 +5,9 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // TestOpenUpgradesAnOlderRecord opens a version 1 record holding a
@@ -187,4 +191,108 @@ func wantUnavailable(t *testing.T, err error, message string) {
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable || !strings.Contains(err.Error(), message) {
 		t.Fatalf("open = %v, want %s containing %q", err, apierr.CodeUnavailable, message)
 	}
+}
+
+// TestOpenUpgradesAPopulatedSchemaTwoRecord opens a record at schema
+// version 2, as release 0.3.0 leaves it: a Filesystem whose imported
+// listing of one folder is in use, and registered paths with a
+// description, tags, attributes, Varve's own folders, and figures read
+// live and from the listing. The open upgrades it to the latest version,
+// every row keeps every value it had, and the record reads back the
+// paths, their tags, attributes and figures, and the inventory in use.
+func TestOpenUpgradesAPopulatedSchemaTwoRecord(t *testing.T) {
+	for _, opening := range recordOpens {
+		t.Run(opening.name, func(t *testing.T) {
+			path, db := versionOneRecord(t)
+			migrateTo(t, db, 2)
+			const (
+				at       = "'2026-12-13T19:20:43.000000000Z'"
+				manifest = "'95891e19de409f7709a12624eac958dffecdcc668ee537429457414671bbdbb7'"
+			)
+			execAll(t, db,
+				"INSERT INTO machines (machine_pk, machine_id, name, tags, created_at, updated_at) VALUES (1, X'A10000000000000000000000', 'host', '{}', "+at+", "+at+")",
+				"INSERT INTO record_machine (singleton, machine_pk) VALUES (1, 1)",
+				"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, declared_locator, current_locator, machine_pk, live_listing, inventory_retention, created_at, updated_at) VALUES (1, X'F10000000000000000000000', 'work', 'filesystem', 'file:///', 'file:///', 1, 1, 'two', "+at+", "+at+")",
+				"INSERT INTO inventories (inventory_pk, id, storage_pk, status, scope_prefix, imported_at, ownership, location, snapshot, settled_at, launch_options, resupply, coverage, object_count, total_bytes, allocated_bytes, unmeasured_entries, observed_from, observed_through, manifest_sha256, artifact_state) VALUES (1, X'B10000000000000000000000', 1, 'completed', 'data/proj', "+at+", 'external', '/listings/proj', X'', "+at+", '[]', '[]', 'full', 26, 21384, 126976, 1, "+at+", "+at+", "+manifest+", 'available')",
+				"INSERT INTO inventory_handles (storage_pk, location, published_at, manifest_sha256, attached_at, snapshot, refresh_from, filesystem_total_bytes, filesystem_free_bytes, filesystem_available_bytes, filesystem_measured_at) VALUES (1, '/listings/proj', "+at+", "+manifest+", "+at+", X'', 'live', 206900281344, 21813166080, 21796388864, "+at+")",
+				"UPDATE storage_resources SET inventory_id = X'B10000000000000000000000'",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at) VALUES (1, 1, '', "+at+", "+at+")",
+				"INSERT INTO paths (registration_pk, storage_pk, path, description, updated_at, registered_at, varve_home) VALUES (2, 1, 'home', 'Varve''s record: its database and its inventories.', "+at+", "+at+", 1), (3, 1, 'home/db', NULL, "+at+", "+at+", 0)",
+				"INSERT INTO paths (registration_pk, storage_pk, path, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, subtree_last_modified_at, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_source) VALUES (4, 1, 'data', "+at+", "+at+", 'directory', 'full', 26, 135168, 21384, "+at+", "+at+", 0, 0, 0, 0, 0, 'live')",
+				"INSERT INTO paths (registration_pk, storage_pk, path, description, refresh_generation, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, subtree_last_modified_at, subtree_unmeasured_entries, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (9, 1, 'data/proj', 'Imaging project', 2, "+at+", "+at+", 'directory', 'full', 26, 126976, 21384, "+at+", 1, "+at+", 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', "+manifest+")",
+				"INSERT INTO paths (registration_pk, storage_pk, path, refresh_generation, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, subtree_last_modified_at, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (10, 1, 'data/proj/with space', 2, "+at+", "+at+", 'directory', 'full', 1, 4096, 6, "+at+", "+at+", 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', "+manifest+")",
+				"INSERT INTO path_tags (storage_pk, path, key, value) VALUES (1, 'home/db', 'varve.contents', 'database'), (1, 'data/proj', 'team', 'imaging'), (1, 'data/proj', 'stage', 'raw'), (1, 'data/proj/with space', 'odd', 'yes')",
+				`INSERT INTO path_attributes (storage_pk, path, key, value_json) VALUES (1, 'data/proj', 'owner', '"alice"'), (1, 'data/proj', 'seed', '7')`,
+				"PRAGMA journal_mode = DELETE",
+			)
+			columns := tableColumns(t, db)
+			before := tableRows(t, db, columns)
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			store, err := opening.open(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			if from, to, ok := store.Upgraded(); !ok || from != 2 || to != latestSchemaVersion {
+				t.Fatalf("Upgraded() = (%d, %d, %t), want (2, %d, true)", from, to, ok, latestSchemaVersion)
+			}
+			if got := tableRows(t, store.db, columns); !reflect.DeepEqual(got, before) {
+				t.Errorf("rows after the upgrade =\n%q\nwant\n%q", got, before)
+			}
+
+			work := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{0xf1}}}
+			registered, err := store.GetRegisteredPath(t.Context(), work.Owner(), "data/proj")
+			if err != nil {
+				t.Fatal(err)
+			}
+			observed := registered.Observation
+			if registered.Description == nil || *registered.Description != "Imaging project" || registered.Attributes["owner"] != "alice" ||
+				registered.RegistrationMethod != storage.RegisteredManually || observed == nil || observed.Stats == nil ||
+				observed.Stats.Count != 26 || observed.Stats.SizeBytes == nil || *observed.Stats.SizeBytes != 21384 ||
+				observed.InventoryID == nil || *observed.InventoryID != (extid.Payload{0xb1}) {
+				t.Errorf("data/proj after the upgrade = %+v, observation %+v", registered, observed)
+			}
+			tags, err := store.ListTagsForPaths(t.Context(), work.Owner(), []string{"data/proj", "data/proj/with space", "home/db"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tags) != 4 {
+				t.Errorf("tags after the upgrade = %+v, want the 4 written", tags)
+			}
+			inUse, found, err := store.InventoryInUse(t.Context(), work)
+			if err != nil || !found || inUse.ID != (extid.Payload{0xb1}) || !inUse.Completed {
+				t.Errorf("inventory in use after the upgrade = %+v, %t, %v; want the completed listing", inUse, found, err)
+			}
+		})
+	}
+}
+
+// tableColumns lists the columns of each table of db but goose's.
+func tableColumns(t *testing.T, db *sql.DB) map[string][]string {
+	t.Helper()
+
+	columns := map[string][]string{}
+	for _, table := range queryLines(t, db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('"+versionTable+"', 'sqlite_sequence')") {
+		columns[table] = queryLines(t, db, "SELECT name FROM pragma_table_info('"+table+"') ORDER BY cid")
+	}
+	return columns
+}
+
+// tableRows lists the rows of each table of columns, each as the quoted
+// values of those columns, in key order.
+func tableRows(t *testing.T, db *sql.DB, columns map[string][]string) map[string][]string {
+	t.Helper()
+
+	rows := map[string][]string{}
+	for table, names := range columns {
+		values := make([]string, len(names))
+		for i, name := range names {
+			values[i] = "quote(\"" + name + "\")"
+		}
+		rows[table] = queryLines(t, db, "SELECT "+strings.Join(values, " || ' ' || ")+" FROM \""+table+"\" ORDER BY rowid")
+	}
+	return rows
 }
