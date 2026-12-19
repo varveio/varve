@@ -6819,9 +6819,11 @@ components:
             the half rounded up; when the bytes in the rows are fewer
             than a quarter of the bytes under the path, the quarter
             rounded up, which is asked only where both sizes are known
-            and the files under the path hold bytes, or may where a
-            size is unknown (on a Filesystem, the bytes under the path
-            less those of `other_entries`); and when there is no file. A client then shows
+            and the files under the path hold bytes or may: where
+            `subtree` has more bytes than `other_entries`, or more of
+            unknown size (`unsized_files`, on a Filesystem
+            `unmeasured_entries`), an absent `other_entries` having
+            none; and when there is no file. A client then shows
             `immediate_folders` and `largest_files` in place of the
             rows, and says what the rows cover. Null exactly when the
             answer is an `estimate`: whether its rows describe the path
