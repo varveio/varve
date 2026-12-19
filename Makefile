@@ -30,8 +30,11 @@ ui: ui-deps
 ui-check: ui
 	go test -tags embedui ./internal/ui
 
-ui-deps:
-	@test -d ui/node_modules || npm ci --prefix ui
+ui-deps: ui/node_modules/.package-lock.json
+
+ui/node_modules/.package-lock.json: ui/package-lock.json
+	npm ci --prefix ui
+	@touch $@
 
 ## build: rebuild the UI bundle, then compile the executable into bin/
 build: ui
