@@ -417,10 +417,10 @@ func changedByEarlier(id extid.StorageID, source *FiguresSource, path string, ea
 // totals yet, and those of the new paths after it, which have none
 // either, are not yet registered to that read. added are the positions of
 // the writes of new paths (batchFigures). A write that failed or
-// registered no path is passed over. A path whose figures cannot be read
-// or kept exact keeps none, as a registration does; a failure to read or
-// publish, cancellation among them, leaves it and those after it with
-// none, the batch being written.
+// registered no path is passed over. A path whose figures cannot be read,
+// published or kept exact keeps none, as a registration does, and the
+// next is read. Cancellation, or stored totals no longer complete, leave
+// it and those after it with none, the batch being written.
 func (s *Service) publishFiguresAfter(ctx context.Context, id extid.StorageID, writes []RegistrationWrite, results []RegistrationWriteResult, added, deferred []int) {
 	publisher, ok := s.repository.(RegistrationFiguresPublisher)
 	if !ok {
@@ -428,6 +428,9 @@ func (s *Service) publishFiguresAfter(ctx context.Context, id extid.StorageID, w
 	}
 	registered := func(at int) bool { return at < len(results) && results[at].Err == nil && results[at].Created }
 	for _, at := range deferred {
+		if ctx.Err() != nil {
+			return
+		}
 		if !registered(at) {
 			continue
 		}
@@ -438,19 +441,18 @@ func (s *Service) publishFiguresAfter(ctx context.Context, id extid.StorageID, w
 			}
 		}
 		source, err := s.registrationSource(ctx, id)
-		if err != nil || source == nil {
+		if err != nil {
+			continue
+		}
+		if source == nil {
 			return
 		}
 		figures, err := s.registrationFigures(ctx, id, source, writes[at].Path, -1-later)
-		if err != nil {
-			return
-		}
-		if figures == nil {
+		if err != nil || figures == nil {
 			continue
 		}
-		if err := publisher.PublishRegistrationFigures(ctx, id, *figures); err != nil {
-			return
-		}
+		// A path whose publication fails keeps no own totals.
+		_ = publisher.PublishRegistrationFigures(ctx, id, *figures)
 	}
 }
 
