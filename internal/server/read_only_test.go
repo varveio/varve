@@ -337,9 +337,9 @@ func (trip *machineTripwire) InspectFilesystem(string) (storage.FilesystemRegist
 	return storage.FilesystemRegistration{}, errTripwire
 }
 
-func (trip *machineTripwire) SameDirectory(storage.FilesystemRegistration, string) bool {
+func (trip *machineTripwire) SameDirectory(storage.FilesystemRegistration, string) (bool, error) {
 	trip.read("folder")
-	return false
+	return false, nil
 }
 
 func (trip *machineTripwire) ListFilesystemChildren(context.Context, *os.File, storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {

@@ -10,11 +10,17 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/pathquery"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // measuredAfterNamed is how many of the registered paths measured after an
 // inventory the note names.
 const measuredAfterNamed = 3
+
+// notOwn is the query term that leaves out the folders of Varve's home
+// that hold its database and inventories, and every path under them: an
+// inventory writes them as it ends, so they are always newer than it.
+var notOwn = "-" + pathquery.TagField(storage.OwnContentsTag) + ":*"
 
 // noteMeasuredAfter writes, after a table read from the inventory in use of
 // storage, the note of the registered paths that filter matches in storage
@@ -78,9 +84,9 @@ func (s *session) measuredAfterNote(ctx context.Context, storage apiv1.Storage, 
 // An observation that names that inventory is one of its figures,
 // whenever it was observed and whatever its source: a refresh of a folder
 // writes what it found into the inventory in use. A path scope (under_path) is given
-// storage. Any other filter keeps its scope, which decides whether Varve's
-// own paths match (PathFilter.include_varve), and the paths it matches in
-// other storages are read and passed over.
+// storage. Any other filter keeps its scope, and the paths it matches in
+// other storages are read and passed over. Varve's own folders are left
+// out (notOwn), whatever the filter's scope.
 func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filter apiv1.PathFilter, listed time.Time) (int, []string, error) {
 	id := storage.ID
 	if filter.UnderPath != nil && filter.StorageIds == nil {
@@ -89,7 +95,7 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 	}
 	// A Timestamp has nanosecond precision, so the first instant after
 	// listed is a nanosecond later.
-	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond))
+	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond)) + " " + notOwn
 	text := refreshed
 	if filter.Query != nil {
 		text = pathquery.And(*filter.Query, refreshed)

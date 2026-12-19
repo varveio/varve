@@ -5,6 +5,7 @@ package storage
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,5 +77,19 @@ func TestMachineTreePlacesAMacsVolumes(t *testing.T) {
 	}
 	if len(uncounted) != 1 || uncounted[0].Reason != MountNoInventory || uncounted[0].Mount.Filesystem.CurrentLocator != "file:///workspaces" {
 		t.Fatalf("uncounted %+v, want /workspaces with no inventory", uncounted)
+	}
+}
+
+// TestMachineUsageTakesWholeComponents keeps, for a usage of /data, the
+// root and the Filesystem mounted at /data, and not the one at /data2,
+// whose path only begins with the same letters.
+func TestMachineUsageTakesWholeComponents(t *testing.T) {
+	mounts := []UsageMount{{Path: ""}, {Path: "data"}, {Path: "data2"}}
+	var got []string
+	for _, mount := range takingPart(mounts, "data") {
+		got = append(got, "/"+mount.Path)
+	}
+	if want := []string{"/", "/data"}; !slices.Equal(got, want) {
+		t.Fatalf("mounts taking part in /data = %q, want %q", got, want)
 	}
 }

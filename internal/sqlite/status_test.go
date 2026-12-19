@@ -117,3 +117,28 @@ func TestHostedLocatorDoesNotSupplyBootPlacement(t *testing.T) {
 		})
 	}
 }
+
+// TestStatusLeavesOutAnAddressThatIsNotUTF8 reads the status of a path in
+// a Filesystem with no slug mounted at a folder whose name is not valid
+// UTF-8: it is placed, and has no machine address, which JSON would print
+// as another path.
+func TestStatusLeavesOutAnAddressThatIsNotUTF8(t *testing.T) {
+	if storagepath.NativeWindows {
+		t.Skip("this fixture uses a POSIX locator")
+	}
+	store := testStore(t)
+	ctx := t.Context()
+	addition := bootAddition(1, "file:///mnt/%FF", nil, false, inventoryTestTime)
+	addition.Record.Slug = nil
+	added, err := store.AddFilesystem(ctx, addition)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := added.Resource.ID()
+	scope := &storage.MachineScope{ID: extid.NewMachineID(testOwnMachine.ID), Path: "/mnt/\xff/run"}
+	snapshot, err := store.ReadStatus(ctx, StatusRequest{Machine: scope})
+	if want := (&StatusPlace{StorageID: id, Path: "run"}); err != nil || !reflect.DeepEqual(snapshot.Place, want) || snapshot.PlaceAddress != nil {
+		t.Fatalf("status = (place %+v, address %v, %v), want place %+v and no address", snapshot.Place, snapshot.PlaceAddress, err, want)
+	}
+}

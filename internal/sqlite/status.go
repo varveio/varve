@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -188,13 +189,19 @@ func readStatusAddresses(ctx context.Context, queries *sqlcgen.Queries, result *
 	return nil
 }
 
+// statusMachineAddress is the machine address of path in fs, or nil when
+// no spelling of it is valid UTF-8 and resolves back to it: an answer in
+// JSON would replace the invalid bytes and name another path.
 func statusMachineAddress(machine storagepath.Machine, index int, fs *storage.FilesystemRecord, path string) *string {
 	if path == "" {
-		if root, ok := storagepath.LocatorMachinePath(fs.CurrentLocator); ok {
+		if root, ok := storagepath.LocatorMachinePath(fs.CurrentLocator); ok && utf8.ValidString(root) {
 			return new(fs.Machine.Name + ":" + root)
 		}
 	}
 	for _, spelling := range machine.Spellings(index, path) {
+		if !utf8.ValidString(spelling) {
+			continue
+		}
 		if placed, relative, ok := machine.Resolve(spelling); ok && placed == index && relative == path {
 			return new(fs.Machine.Name + ":" + spelling)
 		}

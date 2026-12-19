@@ -75,7 +75,7 @@ func TestResolveHomeUsesVarveHome(t *testing.T) {
 
 // TestResolveHomeRefusesFlatLayout refuses a home that holds varve.db
 // directly and no db/varve.db, for VARVE_HOME and the default home alike,
-// and moves nothing.
+// and moves nothing. The refusal is UNAVAILABLE, not a fault of varve.
 func TestResolveHomeRefusesFlatLayout(t *testing.T) {
 	user := t.TempDir()
 	explicit := t.TempDir()
@@ -92,8 +92,9 @@ func TestResolveHomeRefusesFlatLayout(t *testing.T) {
 		writeDatabaseFile(t, flat)
 
 		got, err := ResolveHome()
-		if err == nil {
-			t.Fatalf("ResolveHome() = %q, want the flat layout refused", got)
+		var failure *apierr.Error
+		if !errors.As(err, &failure) || failure.Code() != apierr.CodeUnavailable {
+			t.Fatalf("ResolveHome() = (%q, %v), want the flat layout refused as UNAVAILABLE", got, err)
 		}
 		for _, want := range []string{flat, filepath.Join(test.home, "db", "varve.db")} {
 			if !strings.Contains(err.Error(), want) {

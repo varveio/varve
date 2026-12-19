@@ -75,7 +75,11 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if err != nil {
 		return err
 	}
-	record, err := openServer(ctx, home, options.ReadOnly, nil)
+	var logger *slog.Logger
+	if verbose {
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+	record, err := openServer(ctx, home, options.ReadOnly, logger)
 	if err != nil {
 		return err
 	}

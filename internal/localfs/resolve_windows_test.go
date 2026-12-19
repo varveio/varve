@@ -25,7 +25,7 @@ func TestWindowsInspectFilesystemWithSpaceAndNonASCII(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if registration.CurrentLocator != locator || !inspector.SameDirectory(registration, locator) {
+	if same, err := inspector.SameDirectory(registration, locator); registration.CurrentLocator != locator || !same || err != nil {
 		t.Fatalf("inspection of %q returned %+v", locator, registration)
 	}
 }
