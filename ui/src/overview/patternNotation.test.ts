@@ -71,7 +71,8 @@ it("splits a title into its text and its braces", () => {
 });
 
 it("says a pattern that ends in too many different paths in plain words, and leaves any other to its title", () => {
-  expect(plainWords("{name · 18 values}/{>256 paths}")).toBe("18 different names at this level, each with more than 256 different paths under it — too varied to spell out");
+  expect(plainWords("{name · 18 values}/{>256 paths}")).toBe("18 different names at this level, with more than 256 different paths across them — too varied to spell out");
+  expect(plainWords("{name · >256 values}/{12 paths}")).toBe("More than 256 different names at this level, with 12 different paths across them");
   // Without a level of names before it, only the paths are counted.
   expect(plainWords("{>256 paths}")).toBe("More than 256 different paths at this level — too varied to spell out");
   expect(plainWords("results-{hex}/{name · 2 values}/quant.sf")).toBeUndefined();
@@ -88,6 +89,16 @@ it("shows rows of one group as one pattern with its endings, and a pattern of on
   expect(groups.map((group) => group.title)).toEqual(["per suffix: bam/{name · 30 values}{.bam,.bam.bai}", "notes/README.txt"]);
   expect(groups[0].amount).toEqual({ files: 60, bytes: 9090 });
   expect(groups[0].members).toEqual([{ suffix: ".bam", amount: { files: 30, bytes: 9000 } }, { suffix: ".bam.bai", amount: { files: 30, bytes: 90 } }]);
+});
+
+it("distinguishes zero bytes from unknown sizes for both suffix groups and smaller patterns", () => {
+  const unknown = (pattern: string) => ({ ...row(pattern, 2, 1, 0), matched: { ...measure(1, null), unsized_files: 1 } });
+  const index = unknown("sample-{1}.bam.bai");
+  const empty = row("sample-{1}.bam", 2, 1, 0);
+  expect(patternGroups([index, empty], false)[0].amount).toEqual({ files: 2, bytes: 0 });
+
+  const view = summaryView(report([row("run-{1}.log", 1, 300, 900), index, unknown("sample-{1}.bam")]), false);
+  expect(view.view === "patterns" && view.smallerAmount).toEqual({ files: 2, bytes: null });
 });
 
 it("describes a row's varying parts as --fields does", () => {
@@ -113,6 +124,13 @@ it("says what a range misses as --fields does", () => {
   expect(detail({ distinct_more_than: 256, range_status: "incomplete" })).toBe("more than 256 values, 1..13, some missing");
   expect(detail({ distinct_more_than: 256, range_status: "unchecked" })).toBe("more than 256 values, 1..13, not checked for gaps");
   expect(detail({ distinct: 6 })).toBe("6 values, 1..13");
+});
+
+it("does not describe missing integers as gaps between dates or timestamps", () => {
+  const date = field(1, "date_compact", { distinct: 6, min: "20261230", max: "20270104", range_status: "incomplete", missing_count: 8869 });
+  const time = field(2, "counter", { distinct: 6, min: "20261230235958", max: "20261231000003", fixed_width: 14, calendar_timestamp: true, range_status: "incomplete" });
+  const lines = fieldLines(row("day={1}/run-{2}.bin", 1, 6, 6, [date, time]));
+  expect(lines.map((line) => line.detail)).toEqual(["6 values, 20261230..20270104", "6 values, 20261230235958..20261231000003"]);
 });
 
 it("writes sizes and shares as the command does", () => {
@@ -178,6 +196,15 @@ it("says a path with no file is empty, and one whose files are all directly in i
   expect(flat.view === "folders" && [flat.allDirect, flat.direct?.files]).toEqual([true, 4]);
 });
 
+it("keeps a Bucket's direct size unknown when only its folders have recorded lengths", () => {
+  const subtree = { ...measure(3, 100), unsized_files: 2 };
+  const view = summaryView(report([], {
+    abstained: true, subtree, outside: subtree, direct: { ...measure(2, null), unsized_files: 2 },
+    immediate_folders: [{ name: "data", subtree: measure(1, 100), pattern_confirmed: false }],
+  }), false);
+  expect(view.view === "folders" && view.direct).toEqual({ files: 2, bytes: null });
+});
+
 it("reads a Filesystem's figures as space on disk", () => {
   const onDisk = (files: number, allocated: number) => ({ ...measure(files, 1), allocated_bytes: allocated });
   const view = summaryView(report([], { abstained: true, subtree: onDisk(4, 16384), outside: onDisk(4, 16384), covered: onDisk(0, 0), direct: onDisk(1, 4096), immediate_folders: [{ name: "a", subtree: onDisk(3, 12288), pattern_confirmed: null }] }), true);
@@ -232,4 +259,10 @@ it.each(Object.keys(answers).map((file) => file.replace(/\.json$/, "")))("writes
 
   expect(header).toMatch(new RegExp(` ${filesText(view.total.files)} · ${sizeText(view.total.bytes)} on disk$`));
   expect(linesOf(view)).toEqual(kept);
+});
+
+it("spells a short list of numbers and text in byte order, as the command does", () => {
+  const mixed = field(1, "var", { distinct: 4, top_values: top(["01", 4], ["9999", 3], ["00098", 2], ["000ab", 1]) });
+  expect(fieldDisplay(mixed)).toBe("{00098,000ab,01,9999}");
+  expect(fieldDisplay(field(1, "var", { distinct: 3, top_values: top(["10", 1], ["9", 1], ["01", 1]) }))).toBe("{01,9,10}");
 });

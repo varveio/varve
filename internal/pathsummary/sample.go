@@ -265,14 +265,29 @@ func (s *Sampler) keepUniform(v sampleItem) {
 	if !s.admits(v) {
 		return
 	}
+	if len(s.uniform) == s.limit {
+		// Keep the better of v and the worst name held, without growing
+		// the heap, and leave out the other.
+		if sampleLess(v, s.uniform[0]) {
+			v, s.uniform[0] = s.uniform[0], v
+			heap.Fix(&s.uniform, 0)
+		}
+		s.reject(v)
+		return
+	}
 	if len(s.uniform) == cap(s.uniform) && cap(s.uniform) >= s.limit/2 {
 		s.uniform = append(make(sampleHeap, 0, s.limit+1), s.uniform...)
 	}
 	heap.Push(&s.uniform, v)
-	if len(s.uniform) > s.limit {
-		lost := heap.Pop(&s.uniform).(sampleItem)
-		s.rejected = &lost
+}
+
+// reject makes v the lowest priority left out of the uniform sample, in
+// the one item the Sampler keeps for it.
+func (s *Sampler) reject(v sampleItem) {
+	if s.rejected == nil {
+		s.rejected = new(sampleItem)
 	}
+	*s.rejected = v
 }
 
 // heavier reports whether v enters the heavy files: while they are fewer
@@ -282,9 +297,18 @@ func (s *Sampler) heavier(v sampleItem) bool {
 }
 
 // heavyLess orders the heavy files: the larger first, and of two of one
-// size the one of lower priority.
+// size the one of lower priority by the second half of the hash. Which
+// files of a tied size are heavy then does not depend on which of them
+// the uniform sample holds, so the uniform names that are not heavy
+// remain a uniform sample of the files that are not.
 func heavyLess(a, b sampleItem) bool {
-	return a.x.Size > b.x.Size || a.x.Size == b.x.Size && sampleLess(a, b)
+	if a.x.Size != b.x.Size {
+		return a.x.Size > b.x.Size
+	}
+	if c := slices.Compare(a.hash[8:], b.hash[8:]); c != 0 {
+		return c < 0
+	}
+	return sampleLess(a, b)
 }
 
 // observeLargest keeps the four largest files fed, as a summary's

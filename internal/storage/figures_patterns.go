@@ -541,8 +541,8 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 // sample (pathsummary.Rules.Coverage), hold more of the files by more than
 // the sample's error (coverageMargin): then the new rules are kept for the
 // next count, and the estimate shown in place of the count only where the
-// count's own unmatched files are the reason, the new rules being
-// estimated to hold more than the count does by that margin too.
+// rows it shows are estimated to hold more than the count's rows do by
+// that margin too.
 func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode PatternCounts) (patternScope, error) {
 	sampler := read.owners[path]
 	count, counted := counts[path]
@@ -584,7 +584,8 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		if count.Total.Count > 0 {
 			covered = float64(count.Matched.Count) / float64(count.Total.Count)
 		}
-		if gained-covered <= margin {
+		// Only the rows the estimate shows could take the count's place.
+		if summary.Inference.Estimate.Covered-covered <= margin {
 			// The count stands; the next build counts the new rules.
 			keep.rules = rules
 			return keep, nil

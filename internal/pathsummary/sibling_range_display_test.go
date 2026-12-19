@@ -135,9 +135,9 @@ func TestCalendarRangeSpelling(t *testing.T) {
 			if !dashed {
 				want = "app-{20250226..20250303"
 			}
-			if skip {
-				want += " · 5 values"
-			}
+			// The answer gives no calendar evidence, so a range of days
+			// shows its count as a client of the answer shows it.
+			want += fmt.Sprintf(" · %d values", len(input))
 			if got := r.Top[0].Display(); got != want+"}.log" {
 				t.Fatal(got)
 			}

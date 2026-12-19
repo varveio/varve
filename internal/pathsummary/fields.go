@@ -26,7 +26,10 @@ const distinctCap = 256
 // (fieldCounter.unchecked): its range is not checked for missing numbers,
 // unless one is missing anyway because the range holds more numbers
 // than the field has files.
-const rangeChunks = 1024
+const (
+	rangeChunks    = 1024
+	rangeChunkSize = 4096
+)
 
 // ValueFrequency counts matched path names carrying a field value.
 type ValueFrequency struct {
@@ -36,36 +39,42 @@ type ValueFrequency struct {
 
 // FieldStatistics describes observations across all names matching the row.
 type FieldStatistics struct {
-	Width        int              `json:"fixed_width,omitempty"`
-	CompleteDays bool             `json:"-"`
-	Timestamp    bool             `json:"calendar_timestamp,omitempty"`
-	Distinct     int              `json:"distinct,omitempty"`
-	MoreThan     int              `json:"distinct_more_than,omitempty"`
-	Top          []ValueFrequency `json:"top,omitempty"`
-	IntegerSpan  json.Number      `json:"integer_span,omitempty"`
-	Range        string           `json:"range_status,omitempty"`
+	Width       int              `json:"fixed_width,omitempty"`
+	Overlong    bool             `json:"overlong,omitempty"` // a value longer than TemplateValueBytes; an answer then gives no endpoints
+	Timestamp   bool             `json:"calendar_timestamp,omitempty"`
+	Distinct    int              `json:"distinct,omitempty"`
+	MoreThan    int              `json:"distinct_more_than,omitempty"`
+	Top         []ValueFrequency `json:"top,omitempty"`
+	IntegerSpan json.Number      `json:"integer_span,omitempty"`
+	Range       string           `json:"range_status,omitempty"`
 	// Missing is how many whole numbers of the range no name has, where
 	// that is known exactly: 0 for a complete range.
 	Missing *int64 `json:"missing_count,omitempty"`
 }
 
 // fieldCounter counts one field's values. Its chunks hold the numbers
-// seen; gap is a number proven missing, two values being further apart
-// than the files counted allow, and unchecked the chunks given up at
-// rangeChunks.
+// seen until a wide gap or the chunk limit makes it give them up.
 type fieldCounter struct {
 	// Consecutive names commonly repeat a directory capture or timestamp.
 	// Own the spelling here so the cache cannot pin an inventory reader block.
-	last                   [16]byte
-	lastLength             int
-	lastCount              *int64
-	invalidTimestamp       bool
-	counts                 map[string]*int64
-	chunks                 map[uint64]*[64]uint64
-	capped, gap, unchecked bool
-	anchor                 uint64
-	observations           int64
-	minWidth, maxWidth     int
+	last              [16]byte
+	lastLength        int
+	lastCount         *int64
+	invalidTimestamp  bool
+	counts            map[string]*int64
+	chunks            map[uint64]*[64]uint64
+	capped, unchecked bool
+	anchor            uint64
+	observations      int64
+
+	// bound is the most names of the scope the field is counted over,
+	// the same in every lane of one count.
+	bound              uint64
+	minWidth, maxWidth int
+
+	// A field may mix numbers with text, even after its counts are lost.
+	// For fixed-width counters the ordinary extrema already give byte order.
+	byteMin, byteMax []byte
 }
 
 func (s *fieldCounter) count(v string, n int64) {
@@ -84,13 +93,13 @@ func (s *fieldCounter) count(v string, n int64) {
 	if s.counts == nil {
 		s.counts = make(map[string]*int64)
 	}
-	s.counts[strings.Clone(v)] = &n
+	s.counts[strings.Clone(v)] = new(n)
 }
 
 // mark sets the bits of mask in word word of chunk chunk, each the bit of
 // a number seen.
 func (s *fieldCounter) mark(chunk uint64, word int, mask uint64) {
-	if s.gap || s.unchecked {
+	if s.unchecked {
 		return
 	}
 	c := s.chunks[chunk]
@@ -135,7 +144,7 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 		_, err := time.Parse("20060102150405", v)
 		s.invalidTimestamp = err != nil
 	}
-	if !numeric || seen || s.gap {
+	if !numeric || seen || s.unchecked {
 		return
 	}
 	n, err := strconv.ParseUint(v, 10, 64)
@@ -147,16 +156,20 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 		}
 		n = wide.Uint64()
 	}
-	if s.chunks == nil && !s.unchecked {
+	if s.chunks == nil {
 		s.anchor = n
 	}
-	// Circular distance is a lower bound on the distance between the original integers.
-	if min(n-s.anchor, s.anchor-n) >= scopeNames {
-		s.gap = true
+	s.bound = max(s.bound, scopeNames)
+	// A span longer than the file count proves a gap; one chunk's worth
+	// of numbers more is kept so that a small gap is still counted.
+	// Circular distance is a lower bound on the distance between the
+	// integers.
+	if min(n-s.anchor, s.anchor-n) >= scopeNames+rangeChunkSize {
+		s.unchecked = true
 		s.chunks = nil
 		return
 	}
-	s.mark(n/4096, int(n/64%64), 1<<(n%64))
+	s.mark(n/rangeChunkSize, int(n/64%64), 1<<(n%64))
 }
 
 func (s *fieldCounter) merge(b fieldCounter) {
@@ -165,6 +178,7 @@ func (s *fieldCounter) merge(b fieldCounter) {
 		s.minWidth = b.minWidth
 	}
 	s.observations += b.observations
+	s.bound = max(s.bound, b.bound)
 	s.maxWidth = max(s.maxWidth, b.maxWidth)
 	if b.capped {
 		s.capped = true
@@ -173,10 +187,10 @@ func (s *fieldCounter) merge(b fieldCounter) {
 	for v, n := range b.counts {
 		s.count(v, *n)
 	}
-	if b.gap || b.unchecked {
-		s.gap = s.gap || b.gap
-		s.unchecked = s.unchecked || b.unchecked
+	if s.unchecked || b.unchecked {
+		s.unchecked = true
 		s.chunks = nil
+		return
 	}
 	for k, c := range b.chunks {
 		for i, m := range c {
@@ -188,7 +202,8 @@ func (s *fieldCounter) merge(b fieldCounter) {
 }
 
 func (s fieldCounter) summary(f Evidence) *FieldStatistics {
-	r := &FieldStatistics{}
+	// A zero-padded counter can be longer than both of its endpoints.
+	r := &FieldStatistics{Overlong: s.maxWidth > TemplateValueBytes}
 	if s.minWidth == s.maxWidth {
 		r.Width = s.minWidth
 		r.Timestamp = r.Width == 14 && !s.invalidTimestamp && f.Type == "COUNTER"
@@ -209,24 +224,6 @@ func (s fieldCounter) summary(f Evidence) *FieldStatistics {
 		})
 		r.Top = r.Top[:min(5, len(r.Top))]
 	}
-	// Decimal spans include impossible dates at month boundaries. Prove
-	// calendar continuity separately using the exact recounted spellings.
-	if f.Complete && !s.capped && (f.Type == "DATE_COMPACT" || f.Type == "DATE_ISO") {
-		layout := "20060102"
-		if f.Type == "DATE_ISO" {
-			layout = "2006-01-02"
-		}
-		first, err := time.Parse(layout, f.Min)
-		if err == nil && r.Distinct > 0 && first.AddDate(0, 0, r.Distinct-1).Format(layout) == f.Max {
-			r.CompleteDays = true
-			for i := range r.Distinct {
-				if s.counts[first.AddDate(0, 0, i).Format(layout)] == nil {
-					r.CompleteDays = false
-					break
-				}
-			}
-		}
-	}
 	if !f.Complete || f.Type != "COUNTER" && f.Type != "YEAR" && f.Type != "DATE_COMPACT" {
 		return r
 	}
@@ -239,7 +236,7 @@ func (s fieldCounter) summary(f Evidence) *FieldStatistics {
 	r.IntegerSpan = json.Number(span.String())
 	// A range of more numbers than files has one missing, whatever the
 	// evidence kept.
-	if !s.gap && span.Cmp(big.NewInt(s.observations)) <= 0 {
+	if span.Cmp(big.NewInt(s.observations)) <= 0 {
 		if s.unchecked {
 			r.Range = "unchecked"
 			return r
@@ -272,8 +269,7 @@ func (s fieldCounter) numbers() int64 {
 // or else from the chunks while they hold every number, below 2^64 apart.
 func (s fieldCounter) missing(span *big.Int) *int64 {
 	var seen *big.Int
-	switch {
-	case !s.capped:
+	if !s.capped {
 		numbers := map[string]bool{}
 		for v := range s.counts {
 			n, ok := new(big.Int).SetString(v, 10)
@@ -283,10 +279,14 @@ func (s fieldCounter) missing(span *big.Int) *int64 {
 			numbers[n.String()] = true
 		}
 		seen = big.NewInt(int64(len(numbers)))
-	case !s.gap && !s.unchecked && span.IsUint64():
+	} else {
+		// A lane gives up its chunks for a number that far from its
+		// first. Where no lane need have, none did: the chunks then hold
+		// every number on any split, and otherwise give no count.
+		if s.unchecked || !span.IsUint64() || span.Uint64() > s.bound+rangeChunkSize {
+			return nil
+		}
 		seen = big.NewInt(s.numbers())
-	default:
-		return nil
 	}
 	missing := new(big.Int).Sub(span, seen)
 	if missing.Sign() <= 0 || !missing.IsInt64() {

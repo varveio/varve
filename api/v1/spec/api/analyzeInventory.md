@@ -130,10 +130,10 @@ against known patterns and its sample does not hold every file, the
 analysis also learns new patterns from the sample. The known patterns
 stay unless the new ones hold more of the sampled files by more than
 the sample's own error. Then the new patterns are stored for the next
-analysis, and the exact count is still shown. Where the new patterns
-also hold more than the exact count does by that margin, the count
-leaves out files the new patterns hold, and their estimate is shown
-instead.
+analysis, and the exact count is still shown. The estimate is shown
+instead only where the rows it shows hold more of the files than the
+counted rows do, by that margin too; patterns it does not show take no
+part in that comparison.
 
 Counting costs time: each path counted reads its files once more,
 about as much again as the read for the root.

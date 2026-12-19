@@ -179,7 +179,7 @@ func TestFoldersThatAreNoIDs(t *testing.T) {
 		names []string
 		rows  []string
 	}{
-		{folders("2024-01-%02d", 1, 20), []string{"180 d/{2024-01-01..2024-01-20}/photo-{01..09}.jpg"}},
+		{folders("2024-01-%02d", 1, 20), []string{"180 d/{2024-01-01..2024-01-20 · 20 values}/photo-{01..09}.jpg"}},
 		{folders("v%d", 1, 9), []string{"81 d/{name · 9 values}/photo-{01..09}.jpg"}},
 		{append(folders("chr%d", 1, 22), "chrX"), []string{"90 d/{name · 10 values}/photo-{01..09}.jpg", "117 d/chr{10..22}/photo-{01..09}.jpg"}},
 		{folders("Q%d", 1, 4), []string{"36 d/{Q1,Q2,Q3,Q4}/photo-{01..09}.jpg"}},

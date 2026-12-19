@@ -156,7 +156,11 @@ func WriteTable(w io.Writer, s Summary, label, observed string, options TableOpt
 			}
 			p.put("  " + count(sampled) + " names sampled · 0 pattern groups shown")
 		}
-		p.put("  No files here.")
+		if options.Incomplete || options.Truncated {
+			p.put("  No files observed.")
+		} else {
+			p.put("  No files here.")
+		}
 	case layouts:
 		if options.All {
 			selected, rest = groups, nil
@@ -567,8 +571,12 @@ func (p *page) folderTable(s Summary, options TableOptions) []folder {
 		p.put(fmt.Sprintf("  %9s  %10s  %s/%s", p.cell+count(f.measure.Count), p.size(f.measure, p.cell), terminalPath(f.name), mark))
 	}
 
+	overlap := slices.Contains(s.Inference.Reasons, folderOverlap)
+	if overlap && len(shown) > 0 {
+		p.put("  Some counts may overlap. The total counts each entry once.")
+	}
 	if s.FoldersCapped {
-		p.cappedRest(s, shown, options.Incomplete || options.Truncated)
+		p.cappedRest(s, shown, overlap || options.Incomplete || options.Truncated)
 		line := fmt.Sprintf("  More than %d folders here.", folderCap)
 		if options.FolderSizes != "" {
 			line += " To list them by size: " + options.FolderSizes
@@ -609,11 +617,15 @@ func (s Summary) folderList(full bool) []folder {
 // directly in TARGET. Every file is direct only where no folder holds one.
 func (p *page) folderRest(s Summary, all, rest []folder, incomplete bool) {
 	if len(rest) > 0 {
-		var m Measure
-		for _, f := range rest {
-			m = plus(m, f.measure)
+		line := fmt.Sprintf("  + %d smaller %s", len(rest), noun(len(rest), "folder"))
+		if !slices.Contains(s.Inference.Reasons, folderOverlap) {
+			var m Measure
+			for _, f := range rest {
+				m = plus(m, f.measure)
+			}
+			line += " · " + p.bound + files(m.Count) + " · " + p.size(m, p.bound)
 		}
-		p.put(fmt.Sprintf("  + %d smaller %s · %s · %s", len(rest), noun(len(rest), "folder"), p.bound+files(m.Count), p.size(m, p.bound)))
+		p.put(line)
 	}
 
 	total, direct, below := s.Total, s.Direct, false
@@ -644,20 +656,27 @@ func (p *page) folderRest(s Summary, all, rest []folder, incomplete bool) {
 // for what the scope holds beyond the folders printed: the other folders
 // together, the scope's total less the folders printed and the files
 // directly in it, and those files, so that the table adds up to the
-// scope. A listing that left something out has lower bounds, whose
-// difference is no figure, and prints neither.
-func (p *page) cappedRest(s Summary, shown []folder, incomplete bool) {
-	if incomplete || s.Total.Partial() || s.Direct.Partial() {
+// scope. Overlapping counts or lower bounds give no such difference.
+func (p *page) cappedRest(s Summary, shown []folder, uncertain bool) {
+	if uncertain || s.Total.Partial() || s.Direct.Partial() {
 		return
 	}
 	rest := s.Total
-	for _, f := range append(slices.Clone(shown), folder{measure: s.Direct}) {
+	rest.Count -= s.Direct.Count
+	rest.Size -= s.Direct.Size
+	for _, f := range shown {
 		rest.Count -= f.measure.Count
 		rest.Size -= f.measure.Size
 		rest.Unsized -= f.measure.Unsized
 	}
-	if rest.Count > 0 {
-		p.put(fmt.Sprintf("  + other folders · %s · %s", files(rest.Count), p.size(rest, "")))
+	if rest.Count > 0 || rest.Size > 0 {
+		label := "other folders"
+		// Direct holds files alone. The remainder can also hold the
+		// current directory's own blocks and those of nearby links.
+		if s.OnDisk && s.Others.Size > 0 {
+			label = "other folders and entries"
+		}
+		p.put(fmt.Sprintf("  + %s · %s · %s", label, files(rest.Count), p.size(rest, "")))
 	}
 	if s.Direct.Count > 0 {
 		p.put(fmt.Sprintf("  %s directly in this folder · %s", files(s.Direct.Count), p.size(s.Direct, "")))
@@ -785,7 +804,11 @@ func fieldDetail(f Evidence, rowFiles int64) (string, []string) {
 		detail = fmt.Sprintf("more than %d values", st.MoreThan)
 	}
 	if f.Complete {
-		detail += ", " + terminal(f.Min) + ".." + terminal(f.Max) + missingWords(st)
+		detail += ", " + terminal(f.Min) + ".." + terminal(f.Max)
+		// The decimal gap across a month boundary includes impossible dates.
+		if f.Type != "DATE_COMPACT" && !st.Timestamp {
+			detail += missingWords(st)
+		}
 	}
 
 	distinct := int64(st.Distinct)

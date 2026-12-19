@@ -25,6 +25,8 @@ type NamedMeasure struct {
 
 const folderCap = 32
 
+const folderOverlap = "folder_overlap"
+
 type names map[string]*NamedMeasure
 
 // Keep the lexicographically smallest names. Once evicted, a name cannot
@@ -400,46 +402,73 @@ func frozen(models []*model) []*model {
 // have a name to show, the first folderCap names, and returns those that
 // hold a twentieth of the scope's bytes or more, wherever their names
 // sort, each with the files that each route matched under it.
-func (r *Summary) immediateFolders(children []usage.Folder, matched map[string]*routeMeasures, capped bool) map[string]*branchTally {
+func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, reasons map[string]bool) map[string]*branchTally {
 	folders := names{}
 	branches := map[string]*branchTally{}
+	var soleObject bool
 	for _, child := range children {
 		name := strings.TrimSuffix(child.Label, "/")
 		if len(name) > TemplateKeyBytes || !utf8.ValidString(name) {
 			continue
 		}
+		soleObject = soleObject || child.SoleObject()
 		m := measured(child.Measure, r.OnDisk)
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
 		branch := &branchTally{total: m}
-		routes := matched[name]
+		routes := state.matched[name]
 		if routes != nil {
 			branch.matched = *routes
 		}
 		// A folder whose routes a capped count left out is no branch to
 		// name: nothing says what its rows hold.
-		if branch.notable(r.Total.Size) && (routes != nil || !capped) {
+		if branch.notable(r.Total.Size) && (routes != nil || !state.matchedCapped) {
 			branches[name] = branch
 		}
 	}
 	r.Folders = folders.list(folderCap, "blended")
-	r.FoldersCapped = r.FoldersCapped || capped
+	r.FoldersCapped = r.FoldersCapped || state.matchedCapped
+
+	// Direct counts the object of a folder that holds only the object at
+	// its own key. Where folders are capped, a remainder that subtracts
+	// direct and the folders shown would count it twice.
+	if r.FoldersCapped && soleObject {
+		reasons[folderOverlap] = true
+	}
 	return branches
 }
 
 func publishRows(r *Summary, state *laneState, branches map[string]*branchTally, models []*model, reasons map[string]bool) error {
 	order := rankRows(models, r.Total)
-	var candidates []Row
-	var indexes []int
+	var indexes, dropped []int
 	seen := map[string]bool{}
 	for _, i := range order {
 		title := models[i].row.Template
 		if seen[title] {
 			reasons["ambiguous_title"] = true
+			dropped = append(dropped, i)
 		} else {
 			seen[title] = true
-			candidates = append(candidates, models[i].row)
 			indexes = append(indexes, i)
 		}
+	}
+	if len(dropped) > 0 {
+		// Rank the rows left again: one left out before the last slots
+		// by files moves their boundary with the slots by share. The
+		// rows are published in that order, those left out last.
+		kept := make([]*model, len(indexes))
+		for j, i := range indexes {
+			kept[j] = models[i]
+		}
+		previous := indexes
+		indexes = make([]int, len(previous))
+		for j, k := range rankRows(kept, r.Total) {
+			indexes[j] = previous[k]
+		}
+		order = slices.Concat(indexes, dropped)
+	}
+	candidates := make([]Row, len(indexes))
+	for j, i := range indexes {
+		candidates[j] = models[i].row
 	}
 	groups := TableGroups(candidates)
 	if len(groups) > TemplateMaxRows {
@@ -507,7 +536,7 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 					}
 				}
 			}
-			r.FolderLayouts[f.Name] = saved >= f.Measure.Count/2+f.Measure.Count%2
+			r.FolderLayouts[f.Name] = saved > 0 && saved >= f.Measure.Count/2+f.Measure.Count%2
 		}
 	}
 	return nil

@@ -67,6 +67,10 @@ type Patterns struct {
 	// Inventory is the inventory record whose listing supplied it.
 	Inventory InventoryRecord
 
+	// Stored says the summary is one an analysis stored: no listing was
+	// read for it, so no time limit of a reading bears on it.
+	Stored bool
+
 	// Stopped says a read with ReadLarge stopped before it read every
 	// object under the path: the summary is of the objects it read, the
 	// first in the order of their keys, and Inventory.Result is marked
@@ -107,6 +111,11 @@ func (read *patternsRead) start(ctx context.Context) (context.Context, error) {
 	}
 	read.ctx, read.end = readCtx, end
 	return readCtx, nil
+}
+
+// outOfTime reports whether the reading began and its context has ended.
+func (read *patternsRead) outOfTime() bool {
+	return read.ctx != nil && read.ctx.Err() != nil
 }
 
 // close ends the reading, where it began.
@@ -150,11 +159,16 @@ func (s *Service) PathPatterns(ctx context.Context, id extid.StorageID, path str
 	defer read.close()
 
 	answer, err := s.pathPatterns(ctx, id, path, request, read)
-	if errors.Is(err, ErrInventoryMoved) {
+	if errors.Is(err, ErrInventoryMoved) && !read.outOfTime() {
 		answer, err = s.pathPatterns(ctx, id, path, request, read)
 	}
 	if errors.Is(err, ErrInventoryMoved) {
-		return answer, apierr.Wrap(apierr.CodeUnavailable, "the inventory in use moved to another version during the summary; try again", nil, err)
+		// A reading that has run out of its time ends the summary with
+		// its limit: another attempt could only answer past it.
+		if read.outOfTime() {
+			return Patterns{}, read.ctx.Err()
+		}
+		return Patterns{}, apierr.Wrap(apierr.CodeUnavailable, "the inventory in use moved to another version during the summary; try again", nil, err)
 	}
 	return answer, err
 }
@@ -195,6 +209,9 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	if err != nil {
 		return answer, err
 	}
+	if result := answer.Inventory.Result; result != nil && result.ManifestSHA256 != handle.ManifestSHA256 {
+		return answer, ErrInventoryMoved
+	}
 	stored, found, err := s.storedPathPatterns(ctx, id, *handle, path)
 	if err != nil {
 		return answer, err
@@ -202,7 +219,7 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	// A stored estimate answers only a path too large to read on request:
 	// a smaller one is read and counted exactly.
 	if found && (stored.Inference.Estimate == nil || stored.Total.Count > ScanFileLimit) {
-		answer.Summary = stored
+		answer.Summary, answer.Stored = stored, true
 		return answer, nil
 	}
 	recorded, known, err := s.recordedFiles(ctx, id, *handle, answer.Inventory, path)
@@ -276,7 +293,7 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		answer.Summary, answer.Stopped = pathsummary.Summary{}, false
 		err = s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 		if found && listingRefused(err) {
-			answer.Summary = stored
+			answer.Summary, answer.Stored = stored, true
 			return answer, nil
 		}
 		return answer, err
@@ -361,8 +378,20 @@ func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, ha
 	if err != nil {
 		return pathsummary.Summary{}, false, err
 	}
-	if !stored.Complete || stored.Summary == nil || stored.InventoryID == nil ||
-		*stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
+	if stored.InventoryID == nil || *stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
+		// Patterns of another version are no answer. Where the inventory
+		// in use has moved since handle was read, to a version with
+		// patterns stored or not, or to none, decide again there.
+		current, err := s.inventoryHandle(ctx, id)
+		if err != nil {
+			return pathsummary.Summary{}, false, err
+		}
+		if current == nil || current.InventoryID == nil || *current.InventoryID != *handle.InventoryID || current.ManifestSHA256 != handle.ManifestSHA256 {
+			return pathsummary.Summary{}, false, ErrInventoryMoved
+		}
+		return pathsummary.Summary{}, false, nil
+	}
+	if !stored.Complete || stored.Summary == nil {
 		return pathsummary.Summary{}, false, nil
 	}
 	summary, err := pathsummary.DecodeStored(stored.Summary)

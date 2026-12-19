@@ -240,3 +240,105 @@ func TestSummaryTimeLimit(t *testing.T) {
 		}
 	})
 }
+
+// A summary whose reading ran out of its time is a time limit, unless it
+// is a stored answer, which read no listing.
+func TestSummaryOutOfTime(t *testing.T) {
+	expired, cancel := context.WithDeadlineCause(t.Context(), time.Now().Add(-time.Second), errPatternsLimit)
+	defer cancel()
+	<-expired.Done()
+	for _, tc := range []struct {
+		err    error
+		stored bool
+		want   bool
+	}{
+		{nil, true, false},
+		{nil, false, true},
+		{context.DeadlineExceeded, false, true},
+		{errors.New("the listing failed"), false, false},
+	} {
+		if got := outOfTime(tc.err, expired, tc.stored); got != tc.want {
+			t.Errorf("%v, stored %v: %v, want %v", tc.err, tc.stored, got, tc.want)
+		}
+	}
+	if outOfTime(nil, t.Context(), false) || outOfTime(nil, nil, false) {
+		t.Error("a reading with time left ran out of it")
+	}
+}
+
+// emptyHeld is a Bucket path of no object whose read holds its finished
+// summary until its context ends, as one past the time limit would.
+type emptyHeld struct{ memoryInventory }
+
+func (emptyHeld) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+	summary, err := pathsummary.Compute(ctx, func(func(string, int64) error) error { return nil })
+	<-ctx.Done()
+	return summary, err
+}
+
+// movedOnce is a Bucket path whose first read finds the inventory moved
+// to another version.
+type movedOnce struct{ memoryInventory }
+
+func (movedOnce) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathsummary.Summary, error) {
+	return pathsummary.Summary{}, storage.ErrInventoryMoved
+}
+
+// storedLate is inventoryInUse whose stored summary of the root appears
+// on the second lookup, the time limit having passed meanwhile.
+type storedLate struct {
+	inventoryInUse
+	summary []byte
+	lookups *int
+	wait    time.Duration
+}
+
+func (record storedLate) StoredPatterns(ctx context.Context, id extid.StorageID, path string) (storage.StoredPatterns, error) {
+	if *record.lookups++; *record.lookups == 1 {
+		return storage.StoredPatterns{}, nil
+	}
+	time.Sleep(record.wait)
+	return storage.StoredPatterns{InventoryID: record.handle.InventoryID, ManifestSHA256: record.handle.ManifestSHA256, Complete: true, Summary: record.summary}, nil
+}
+
+// A read of no object that ends past its time limit is the time limit,
+// as any read is; a stored answer found after a move is no read, and
+// stands though the reading of the first attempt ran out of time.
+func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
+	limit := patternsLimit
+	t.Cleanup(func() { patternsLimit = limit })
+	patternsLimit = 200 * time.Millisecond
+
+	t.Run("empty read", func(t *testing.T) {
+		record := newTestRecord(t)
+		slug, region := "archive", "us-east-1"
+		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+		client := localClient(t, summaryBackendWithInventory(t, record, bucket, emptyHeld{}))
+		_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", nil)
+		wantFailure(t, err, apierr.CodePathPatternsTimeLimit, http.StatusUnprocessableEntity)
+	})
+
+	t.Run("stored after a move", func(t *testing.T) {
+		record := newTestRecord(t)
+		slug, region := "archive", "us-east-1"
+		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+		backend := summaryBackendWithInventory(t, record, bucket, movedOnce{})
+		kept, err := pathsummary.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := pathsummary.EncodeStored(kept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory, manifest := extid.Payload{1, 2, 3}, strings.Repeat("a", 64)
+		finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
+		handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
+		repository := storedLate{inventoryInUse{Store: record.backend.Store, id: bucket, handle: handle}, stored, new(0), 2 * patternsLimit}
+		backend.Service = storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: movedOnce{}}, nil, nil)
+		response, err := localClient(t, backend).GetPathPatternsWithResponse(t.Context(), "archive", nil)
+		if err != nil || response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil || *response.JSON200.Subtree.FileCount != 1 {
+			t.Fatalf("status %d, error %v", response.StatusCode(), err)
+		}
+	})
+}

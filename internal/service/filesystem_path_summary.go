@@ -36,6 +36,9 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 		return pathsummary.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	defer lease.release()
+	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
+		return pathsummary.Summary{}, 0, false, storage.ErrInventoryMoved
+	}
 
 	opened := lease.openInventory.listing
 	metadata := opened.dataset.Metadata()

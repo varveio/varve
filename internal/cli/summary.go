@@ -57,7 +57,13 @@ func (a *app) newSummary() *cobra.Command {
 			if target.form == formHeadRest && word != target.head+":"+target.tail {
 				word = target.head + ":" + target.tail
 			}
+			readLarge, _ := command.Flags().GetBool("read-large")
 			if live.refresh {
+				// Reject a Bucket-only read before the refresh can publish a new listing.
+				if readLarge && at.storage.Kind != apiv1.StorageKindBucket {
+					return newFailure(apierr.CodeInvalidRequest, map[string]any{"field": "read_large"},
+						"--read-large reads the inventory of a Bucket alone")
+				}
 				typedPath := at.path
 				if at, target.word, err = s.refreshTargetBeforeRead(ctx, at, target.word); err != nil {
 					return err
@@ -70,7 +76,6 @@ func (a *app) newSummary() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			readLarge, _ := command.Flags().GetBool("read-large")
 			if readLarge && source != nil {
 				return mistakef("--read-large reads the inventory in use")
 			}
@@ -114,7 +119,8 @@ func (a *app) newSummary() *cobra.Command {
 					return explained(failure, summaryLargeText(failureDetails(failure.Details()), at.address(), target.word, at.label(), s.serverReadOnly(ctx)))
 				}
 				if errors.As(err, &failure) && (failure.Code() == apierr.CodePathPatternsTimeLimit || failure.Code() == apierr.CodePathPatternsReadLimit) {
-					return explained(failure, summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem))
+					text := summaryLimitText(failure.Code(), failureDetails(failure.Details()), at.address(), target.word, word, at.path, at.storage.Kind == apiv1.StorageKindFilesystem, summaryReadFlags(command, source != nil))
+					return explained(failure, text)
 				}
 				return s.liveReadRefusal(at, target.word, err)
 			}
@@ -184,10 +190,11 @@ func summaryLargeText(details failureDetails, address, typed, storage string, re
 }
 
 // summaryLimitText is PATH_PATTERNS_TIME_LIMIT or PATH_PATTERNS_READ_LIMIT for people:
-// the limit, what the prefix holds at least, and two ways on. address is
-// the target as it is printed, typed as it was typed, and word its Bucket
-// address, under which the folder step names FOLDER/.
-func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool) failureText {
+// the limit, what the prefix holds at least, and two ways on, each with the
+// read flags source. address is the target as it is printed, typed as it
+// was typed, and word its Bucket address, under which the folder step
+// names FOLDER/.
+func summaryLimitText(code apierr.Code, details failureDetails, address, typed, word, prefix string, filesystem bool, source []string) failureText {
 	sentence := fmt.Sprintf("summary exceeded %d seconds: %s holds at least %s entries", details.count("limit_seconds"), printableTarget(address), FormatCount(details.count("entries_read")))
 	if code == apierr.CodePathPatternsReadLimit {
 		sentence = fmt.Sprintf("summary reads at most %s entries: %s holds more", FormatCount(details.count("limit_entries")), printableTarget(address))
@@ -198,8 +205,8 @@ func summaryLimitText(code apierr.Code, details failureDetails, address, typed, 
 	}
 
 	return failureText{sentence: sentence, steps: []step{
-		{"to see its folders by size", targetLine(programName+" du", typed, "--depth", "1")},
-		{"to summarize one folder of it", targetLine(programName+" summary", summaryFolderWord(word, prefix, "FOLDER", filesystem))},
+		{"to see its folders by size", targetLine(commandLine(programName+" du", source...), typed, "--depth", "1")},
+		{"to summarize one folder of it", targetLine(commandLine(programName+" summary", source...), summaryFolderWord(word, prefix, "FOLDER", filesystem))},
 	}}
 }
 
@@ -255,11 +262,13 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		options.View = pathsummary.ViewFolders
 	}
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
+	source := summaryReadFlags(command, live)
 	options.FolderCommand = func(name string) string {
-		folder := step{text: summaryFolderCommand(target, r.Path, name, filesystem)}
+		folder := step{text: summaryFolderCommand(target, r.Path, name, filesystem, source...)}
 		return a.connected(command, []step{folder})[0].text
 	}
-	options.FolderSizes = a.connected(command, []step{{text: commandLine(programName+" du", target)}})[0].text
+	sizes := step{text: targetLine(commandLine(programName+" du", source...), target)}
+	options.FolderSizes = a.connected(command, []step{sizes})[0].text
 	switch {
 	case r.ReadStopped != nil:
 		a.warn(command, readStoppedWarning(r))
@@ -307,6 +316,28 @@ func readStoppedWarning(r *apiv1.PathPatterns) string {
 	return stopped + " objects by name"
 }
 
+// summaryReadFlags are the flags that put a suggested command on the
+// same live read as this one: --live, or --anonymous with any
+// --s3-region, and any --max-duration. An inventory read has none, and
+// none repeats --refresh.
+func summaryReadFlags(command *cobra.Command, live bool) []string {
+	if !live {
+		return nil
+	}
+	flags := command.Flags()
+	source := []string{"--live"}
+	if anonymous, _ := flags.GetBool("anonymous"); anonymous {
+		source[0] = "--anonymous"
+		if region, _ := flags.GetString("s3-region"); region != "" {
+			source = append(source, "--s3-region", region)
+		}
+	}
+	if duration, _ := flags.GetString("max-duration"); duration != "" {
+		source = append(source, "--max-duration", duration)
+	}
+	return source
+}
+
 // summaryFolderWord is the target of the folder child under target. A Bucket
 // scan removes its literal prefix from every key. A disk uses a component
 // separator, except after the colon of a bare storage address.
@@ -321,23 +352,27 @@ func summaryFolderWord(target, prefix, child string, filesystem bool) string {
 
 // summaryFolderCommand is the step that summarizes the folder child under
 // target, printed as POSIX shell source.
-func summaryFolderCommand(target, prefix, child string, filesystem bool) string {
+func summaryFolderCommand(target, prefix, child string, filesystem bool, flags ...string) string {
 	word := summaryFolderWord(target, prefix, child, filesystem)
 	if strings.IndexByte(word, 0) >= 0 {
 		return "This folder contains NUL and cannot be passed as a command-line argument."
+	}
+	line := commandLine(programName+" summary", flags...)
+	if strings.HasPrefix(word, "-") {
+		line += " --"
 	}
 	if strings.ContainsFunc(word, hostile) {
 		// Use printable shell source. The final slash also preserves internal newlines
 		// when the shell removes trailing newlines from the command substitution.
 		var quoted strings.Builder
-		quoted.WriteString(programName + ` summary "$(printf '`)
+		quoted.WriteString(line + ` "$(printf '`)
 		for i := 0; i < len(word); i++ {
 			fmt.Fprintf(&quoted, "\\%03o", word[i])
 		}
 		quoted.WriteString(`')"`)
 		return quoted.String()
 	}
-	return programName + " summary " + shellWord(word, false)
+	return line + " " + shellWord(word, false)
 }
 
 // summaryHasCounts validates the counts consumed by the table and TSV

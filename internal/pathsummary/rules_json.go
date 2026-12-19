@@ -15,19 +15,10 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// RulesFormat is the version of the encoding of Rules. A change to the
-// encoding, or to what a count makes of the same rules, takes another.
-const RulesFormat = 3
-
-// frozenAlgorithm names the way rules are learned and counted: the
-// algorithm_version of a count's answer and of stored rules, which load
-// only where it is this one. Another name is due for any change to what a
-// count makes of the same stored rules, since rules of the old name would
-// load and count otherwise: a change to how the scan reads a name (a UUID
-// inside a folder name), to how a rule reads a segment (the id reading of
-// file and folder names, tokenReader.fit and folderPart), to claimOrder,
-// or to the type or evidence of a field (a field of hex ids).
-const frozenAlgorithm = "sample-frozen-10"
+// RulesFormat is the version of the encoding of Rules, and a change to
+// the encoding takes another. A change to what a count makes of the same
+// rules takes another algorithm version, which the encoding carries.
+const RulesFormat = 2
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
 // nothing of the sample they were learned from.
@@ -75,7 +66,7 @@ func (r *Rules) MarshalJSON() ([]byte, error) {
 	}
 	x := rulesJSON{
 		Format:       RulesFormat,
-		Algorithm:    frozenAlgorithm,
+		Algorithm:    countVersion,
 		Prefix:       r.prefix,
 		Reasons:      sortedKeys(r.reasons),
 		LeafReasons:  sortedKeys(r.leafReasons),
@@ -105,8 +96,8 @@ func (r *Rules) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &x); err != nil {
 		return err
 	}
-	if x.Format != RulesFormat || x.Algorithm != frozenAlgorithm {
-		return fmt.Errorf("rules of format %d and algorithm %q, not %d and %s", x.Format, x.Algorithm, RulesFormat, frozenAlgorithm)
+	if x.Format != RulesFormat || x.Algorithm != countVersion {
+		return fmt.Errorf("rules of format %d and algorithm %q, not %d and %s", x.Format, x.Algorithm, RulesFormat, countVersion)
 	}
 	if x.Prefix != "" && !strings.HasSuffix(x.Prefix, "/") {
 		return fmt.Errorf("scope %q is not a folder", x.Prefix)

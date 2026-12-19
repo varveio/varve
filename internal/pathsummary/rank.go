@@ -26,6 +26,21 @@ func rankedBefore(a, b Measure, sa, sb, rank string) bool {
 	return sa < sb
 }
 
+// The first slots favor files, then the last three weigh the shares
+// of files and bytes together. Use the same policy for rows and groups.
+const countFirst = TemplateMaxRows - 3
+
+func preferShare(a, b Measure, sa, sb string, total Measure) bool {
+	if total.Count > 0 && total.Size > 0 && !total.Partial() {
+		left := float64(a.Count)/float64(total.Count) + float64(a.Size)/float64(total.Size)
+		right := float64(b.Count)/float64(total.Count) + float64(b.Size)/float64(total.Size)
+		if left != right {
+			return left > right
+		}
+	}
+	return rankedBefore(a, b, sa, sb, "blended")
+}
+
 // Preserve discovery indexes for per-folder tallies.
 func rankRows(models []*model, total Measure) []int {
 	order := make([]int, len(models))
@@ -36,30 +51,51 @@ func rankRows(models []*model, total Measure) []int {
 		return preferModel(models[order[i]], models[order[j]], "blended")
 	})
 	if len(order) > TemplateMaxRows {
-		rest := order[TemplateMaxRows-3:]
+		rest := order[countFirst:]
 		sort.Slice(rest, func(i, j int) bool {
 			a, b := models[rest[i]].row, models[rest[j]].row
-			if total.Count > 0 && total.Size > 0 && !total.Partial() {
-				left := float64(a.Measure.Count)/float64(total.Count) + float64(a.Measure.Size)/float64(total.Size)
-				right := float64(b.Measure.Count)/float64(total.Count) + float64(b.Measure.Size)/float64(total.Size)
-				if left != right {
-					return left > right
-				}
-			}
-			return rankedBefore(a.Measure, b.Measure, a.Template, b.Template, "blended")
+			return preferShare(a.Measure, b.Measure, a.Template, b.Template, total)
 		})
 	}
 	return order
 }
 
+// rankGroups orders suffix groups as rankRows orders rows, each by the
+// sum of its rows' measures, and its first row's template breaks a tie.
+// The rows within a group keep their order.
+func rankGroups(groups [][]int, rows []Row, total Measure) {
+	sums := make([]Measure, len(rows))
+	for _, group := range groups {
+		for _, j := range group {
+			addM(&sums[group[0]], rows[j].Measure)
+		}
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		a, b := groups[i][0], groups[j][0]
+		return rankedBefore(sums[a], sums[b], rows[a].Template, rows[b].Template, "blended")
+	})
+	if len(groups) > TemplateMaxRows {
+		rest := groups[countFirst:]
+		sort.Slice(rest, func(i, j int) bool {
+			a, b := rest[i][0], rest[j][0]
+			return preferShare(sums[a], sums[b], rows[a].Template, rows[b].Template, total)
+		})
+	}
+}
+
 // Replace at most one redundant group per unseen large child. Exact per-rule
 // tallies include groups whose leading segment varies across children.
 func selectGroups(groups [][]int, rows []Row, indexes []int, branches map[string]*branchTally, total Measure) [][]int {
-	n := min(len(groups), TemplateMaxRows)
-	selected := slices.Clone(groups[:n])
-	if len(groups) == n || total.Partial() || total.Size <= 0 {
-		return selected
+	if len(groups) <= TemplateMaxRows {
+		return groups
 	}
+	if len(groups) < len(rows) {
+		rankGroups(groups, rows, total)
+	}
+	if total.Partial() || total.Size <= 0 || len(branches) == 0 {
+		return groups[:TemplateMaxRows]
+	}
+	selected := slices.Clone(groups[:TemplateMaxRows])
 	type weight struct{ bytes, repeats int64 }
 	weightOf := func(group []int) (w weight) {
 		for _, j := range group {
@@ -91,7 +127,7 @@ func selectGroups(groups [][]int, rows []Row, indexes []int, branches map[string
 	for _, g := range selected {
 		repeats += weightOf(g).repeats
 	}
-	for _, g := range groups[n:] {
+	for _, g := range groups[TemplateMaxRows:] {
 		if !slices.ContainsFunc(large, func(b *branchTally) bool { return inBranch(g, b) > 0 && covered(b) == 0 }) {
 			continue
 		}

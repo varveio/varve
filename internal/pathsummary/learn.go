@@ -14,6 +14,20 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
+// countVersion names the way rules are learned and counted: the
+// algorithm_version of a count's answer and of stored rules, which load
+// only where it is this one. estimateVersion names an estimate from the
+// same rules. Another name is due for any change to what a count makes of
+// the same stored rules, since rules of the old name would load and count
+// otherwise: a change to how the scan reads a name (a UUID inside a folder
+// name), to how a rule reads a segment (the id reading of file and folder
+// names, tokenReader.fit and folderPart), to claimOrder, or to the type or
+// evidence of a field (a field of hex ids).
+const (
+	countVersion    = "sample-frozen-10"
+	estimateVersion = "sample-estimate-3"
+)
+
 // Rules are the frozen layouts learned for one scope from a sample
 // (Learn): the rows that are counted, and where they include repeated
 // folders the rows of file names alone beside them. They hold none of the
@@ -482,6 +496,12 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 		return Summary{}, err
 	}
 	figures := tally.Result()
+	if tally.FoldersOverlap() {
+		state.reasons[folderOverlap] = true
+		if state.baseline != nil {
+			state.baseline.reasons[folderOverlap] = true
+		}
+	}
 	frame := r.frame(onDisk)
 	frame.EntriesRead = state.recorded
 	direct := figures.Direct
@@ -496,7 +516,7 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 func (r *Rules) frame(onDisk bool) Summary {
 	return Summary{
 		Scope:       "subtree",
-		Version:     frozenAlgorithm,
+		Version:     countVersion,
 		Top:         []Row{},
 		OnDisk:      onDisk,
 		Inference:   Inference{Method: "sample_frozen_recount", SampleSize: ptr(r.sampled)},
@@ -566,7 +586,7 @@ func finish(r Summary, children []usage.Folder, state *laneState, models []*mode
 	models = mergeRecountTitles(models, state.matched)
 
 	r.Distinct = distinct
-	branches := r.immediateFolders(children, state.matched, state.matchedCapped)
+	branches := r.immediateFolders(children, state, reasons)
 	if err := publishRows(&r, state, branches, models, reasons); err != nil {
 		return Summary{}, err
 	}
