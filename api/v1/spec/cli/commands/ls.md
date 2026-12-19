@@ -91,6 +91,8 @@ With --all, apply these rules to the [joined body](../output-formats.md#pages-jo
 For `table` and `wide` answers read from the inventory in use, the note below reports qualifying paths.
 A registered path qualifies if it lies in the answer's scope and its stored observation meets both conditions.
 The observation must be newer than the end of that inventory's listing and must not name that inventory ([`Observation.inventory_id`](../../../openapi/components/schemas/Observation.yaml)).
+Leave out a path with a `varve.` tag of its own: a folder inside Varve's record that Varve registered ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
+A path a person registered under one of them still counts.
 
 When a path qualifies, print one note after the table and after every other note.
 For multiple paths, print `note: N registered paths here were measured after this inventory (P1, P2, P3, …); it does not have their newer figures`.

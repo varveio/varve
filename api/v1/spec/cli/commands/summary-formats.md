@@ -51,6 +51,8 @@ When the applicable count in the answer's `subtree` is above 0, print one note o
 For a `table` report from the inventory in use, count registered paths at or under TARGET whose stored observation meets both conditions for the note.
 The observation is newer than the answer's `observed_at`.
 It does not name the inventory in use (`Observation.inventory_id`).
+Leave out a path with a `varve.` tag of its own: a folder inside Varve's record that Varve registered ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
+A path a person registered under one of them still counts.
 
 When such paths exist, the note of `du` (`note: N registered paths here were measured after this inventory (…)` with its two steps) follows on standard error.
 `tsv` and JSON print no such note.

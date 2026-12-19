@@ -232,6 +232,8 @@ The [note of the estimate](../output-cost.md#cost-rendering) is printed whenever
 With `table` and `wide`, consider registered paths in the scope of an answer read from the inventory in use.
 Count paths whose stored observation is newer than the end of that inventory's listing.
 Exclude a path if that observation names the inventory (`Observation.inventory_id`).
+Leave out a path with a `varve.` tag of its own: a folder inside Varve's record that Varve registered ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
+A path a person registered under one of them still counts.
 When the count is positive, print one note after the table and after every other note.
 
 | Count of qualifying registered paths for this inventory note | Note |
