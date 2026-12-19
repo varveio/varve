@@ -12,31 +12,40 @@ import (
 )
 
 // TestPathsUnreadEntriesNote notes the largest count of entries that
-// could not be read of two registered paths, in either order.
+// could not be read of two registered paths, in either order; of two
+// equal counts, the general form when either takes it.
 func TestPathsUnreadEntriesNote(t *testing.T) {
 	work := filesystemFixture("/mnt/work", new("work"))
-	unread := func(path string, count int64) apiv1.Path {
+	unread := func(path string, count int64, source apiv1.Source) apiv1.Path {
 		folder := observedWorkFolder(path, apiv1.SubtreeFacts{
 			FileCount: 0, SizeBytes: new(int64(0)), AllocatedBytes: new(int64(12288)),
 		})
 		folder.Observation.Coverage = apiv1.CoverageTruncated
 		folder.Observation.UnreadEntriesOnly = new(count)
+		folder.Observation.Source = source
 		return folder
 	}
-	child, other := unread("parent/child", 36), unread("parent/other", 2)
 
-	for _, items := range [][]apiv1.Path{{child, other}, {other, child}} {
-		routes := filesystemRoutes(work)
-		routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
-		routes["GET /api/v1/storage/"+work.ID+"/paths"] = []standInAnswer{
-			fixtureAnswer(http.StatusOK, apiv1.PathPage{Items: items, Total: 2}),
-		}
-		server, _ := serveRoutes(t, routes)
+	for _, test := range []struct {
+		first, second apiv1.Path
+		want          string
+	}{
+		{unread("parent/child", 36, apiv1.SourceLive), unread("parent/other", 2, apiv1.SourceLive), "note: 36 entries could not be read\n"},
+		{unread("parent/child", 2, apiv1.SourceInventory), unread("parent/other", 2, apiv1.SourceInventory), "note: 2 entries could not be read in this inventory\n"},
+		{unread("parent/child", 2, apiv1.SourceInventory), unread("parent/other", 2, apiv1.SourceLive), "note: 2 entries could not be read\n"},
+	} {
+		for _, items := range [][]apiv1.Path{{test.first, test.second}, {test.second, test.first}} {
+			routes := filesystemRoutes(work)
+			routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
+			routes["GET /api/v1/storage/"+work.ID+"/paths"] = []standInAnswer{
+				fixtureAnswer(http.StatusOK, apiv1.PathPage{Items: items, Total: 2}),
+			}
+			server, _ := serveRoutes(t, routes)
 
-		got := runAgainst(t, server, "paths", "work:parent", "--nearest")
-		const want = "note: 36 entries could not be read\n"
-		if got.exit != exitDone || got.stderr != want {
-			t.Fatalf("%s first: exit %d, stderr %q, want %q", items[0].Path, got.exit, got.stderr, want)
+			got := runAgainst(t, server, "paths", "work:parent", "--nearest")
+			if got.exit != exitDone || got.stderr != test.want {
+				t.Errorf("%s (%s) first: exit %d, stderr %q, want %q", items[0].Path, items[0].Observation.Source, got.exit, got.stderr, test.want)
+			}
 		}
 	}
 }
