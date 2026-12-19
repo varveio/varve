@@ -149,26 +149,29 @@ after the rows of file names are found and their sibling fields widened
 `claimOrder`, each name going to the first rule that accepts it, and
 each row is the tally of the names that count gives it, its rule as
 discovery made it (`claimSample`); a row given none is left out. The ids
-of a group are those of every row whose path ends in its rule below the
-same pinned folders (`groupKey`), so that the rows of the kinds of file
-in folders of ids are weighed together. A group whose ids so counted are
-too few (`idCount.ids`), none included, is refused, its names go back to
-their keys of the scan, and the rows are found again, at most
-`claimRounds` times. In the last, the paths of the groups that still own
-too few ids leave their rows and the sample is counted again until none
-does: their names go to the rules that claim them next, or to none.
-Where the search below admits repeated folders, the sample is counted
-once more against those final rules, the repeated-folder rows first, and
-groups of ids are weighed again on what they then own. So discovery and
-a count give each name one row: a file goes to the repeated-folder row
-that accepts it, or else to the rule with the fewest free captures that
-accepts it, then the one with the most pinned captures, then the one
-with fewer captures of ids (`claimOrder`). A group of folders is one
-folder of the walk, whose files make rows as any folder's do: each kind
-of file inside makes its own row, which counts only the folders that
-hold that kind. The scan reads a run of two digits or more inside a
-folder name as a number and the rest literally, so without this reading
-each such id would be a folder of its own.
+of a group are those of every row whose path takes the same rules to the
+group's rule, below folders pinned alike (`groupKey`), so that the rows
+of the kinds of file in folders of ids are weighed together. A group
+whose ids so counted are too few (`idCount.ids`), none included, is
+refused, its names go back to their keys of the scan, and the rows are
+found again, at most `claimRounds` times. In the last, the paths of the
+groups that still own too few ids leave their rows and the sample is
+counted again until none does: their names go to the rules that claim
+them next, or to none. Where the search for repeated folders
+(`withFolders`, step 2 of the [summary
+operation](../../api/v1/spec/api/getPathPatterns.md)) admits some, the
+sample is counted once more against those final rules, the
+repeated-folder rows first, and groups of ids are weighed again on what
+they then own. So discovery and a count give each name one row: a file
+goes to the repeated-folder row that accepts it, or else to the rule
+with the fewest free captures that accepts it, then the one with the
+most pinned captures, then the one with fewer captures of ids
+(`claimOrder`). A group of folders is one folder of the walk, whose
+files make rows as any folder's do: each kind of file inside makes its
+own row, which counts only the folders that hold that kind. The scan
+reads a run of two digits or more inside a folder name as a number and
+the rest literally, so without this reading each such id would be a
+folder of its own.
 
 A field of ids takes the type its values share: a value of eight hex
 digits or more (`hexID`) is a hex id, one of letters alone a word, and
