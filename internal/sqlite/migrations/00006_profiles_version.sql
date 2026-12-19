@@ -23,9 +23,10 @@ ALTER TABLE inventory_handles ADD COLUMN profiles_manifest_sha256 TEXT CHECK (
   OR length(profiles_manifest_sha256) = 64
 );
 
--- A profile that a reader at version 5 takes as valid names the inventory
--- in use and the manifest of its handle. Those stay valid, at the
--- handle's manifest. No other profile can be valid again: it is deleted.
+-- A profile that a reader at version 5 takes as valid is a Bucket's and
+-- names the inventory in use and the manifest of its handle. Those stay
+-- valid, at the handle's manifest. No other profile can be valid again:
+-- it is deleted.
 DELETE FROM path_profiles
 WHERE NOT EXISTS (
   SELECT 1
@@ -33,12 +34,31 @@ WHERE NOT EXISTS (
   JOIN inventory_handles AS h
     ON h.storage_pk = s.storage_pk
   WHERE s.storage_pk = path_profiles.storage_pk
+    AND s.resource_kind = 'bucket'
     AND s.inventory_id = path_profiles.inventory_id
     AND h.manifest_sha256 = path_profiles.manifest_sha256
 );
 
+-- The handles named for the profiles are those of a Bucket that has
+-- profiles left, and of one whose figures are counted for its manifest,
+-- which a version that replaced keys under its root can leave with none:
+-- complete figures stay complete. Every other handle names none, as a new
+-- handle does.
 UPDATE inventory_handles
 SET
-  profiles_manifest_sha256 = manifest_sha256;
+  profiles_manifest_sha256 = manifest_sha256
+WHERE storage_pk IN (
+    SELECT storage_pk
+    FROM storage_resources
+    WHERE resource_kind = 'bucket'
+  )
+  AND (
+    figures_manifest_sha256 = manifest_sha256
+    OR EXISTS (
+      SELECT 1
+      FROM path_profiles AS p
+      WHERE p.storage_pk = inventory_handles.storage_pk
+    )
+  );
 
 ALTER TABLE path_profiles DROP COLUMN manifest_sha256;

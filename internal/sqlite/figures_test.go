@@ -468,30 +468,62 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 // A record at schema version 5 whose Bucket has complete figures and
 // profiles of the inventory in use at the manifest of its handle, of
 // another manifest, and of another inventory upgrades to one that serves
-// the first as before, at the handle's manifest, and the others no more,
-// with the figures still complete; a new version that keeps the other
-// paths' figures then carries x/'s profile to its manifest.
+// the first as before, at the handle's manifest, and holds the others no
+// more, with the figures still complete; a new version that keeps the
+// other paths' figures then carries x/'s profile to its manifest. Beside
+// it, a Bucket with complete figures and no profile left, which a version
+// that replaced keys under its root leaves, stays complete; a Bucket with
+// neither, and a Filesystem, whose profile no reader serves, end with no
+// profile and no manifest for them, as a new handle has.
 func TestUpgradeFromSchemaFiveKeepsValidProfiles(t *testing.T) {
 	path, db := versionOneRecord(t)
 	migrateTo(t, db, 5)
 	const at = "'2026-11-19T12:00:00.000000000Z'"
-	profile := func(path, inventory, manifest string) string {
-		return "INSERT INTO path_profiles (storage_pk, path, inventory_id, manifest_sha256, profile_version, producer, profile) VALUES (1, '" + path + "', X'" + inventory + "', '" + manifest + "', " + fmt.Sprint(usage.ProfileVersion) + ", '" + usage.ProfileProducer + "', CAST(X'00' || '{}' AS BLOB))"
+	profile := func(storage, path, inventory, manifest string) string {
+		return "INSERT INTO path_profiles (storage_pk, path, inventory_id, manifest_sha256, profile_version, producer, profile) VALUES (" + storage + ", '" + path + "', X'" + inventory + "', '" + manifest + "', " + fmt.Sprint(usage.ProfileVersion) + ", '" + usage.ProfileProducer + "', CAST(X'00' || '{}' AS BLOB))"
 	}
-	inUse, other := "A10000000000000000000000", "A20000000000000000000000"
-	execAll(t, db,
-		"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, created_at, updated_at) VALUES (1, X'B10000000000000000000000', 'archive', 'bucket', "+at+", "+at+")",
-		"INSERT INTO bucket_bindings (storage_pk, provider, namespace, bucket_name, settings) VALUES (1, 'gcs', 'gcs', 'archive', '{}')",
-		"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (1, '', "+at+", "+at+"), (1, 'a/', "+at+", "+at+"), (1, 'a/b/', "+at+", "+at+"), (1, 'x/', "+at+", "+at+")",
-		"INSERT INTO inventories (id, storage_pk, status, ownership, imported_at, location, manifest_sha256, coverage, observed_from, observed_through, object_count, total_bytes) VALUES (X'"+inUse+"', 1, 'completed', 'external', "+at+", '/listings/11111111', '"+firstManifest+"', 'full', "+at+", "+at+", 10, 100)",
-		"UPDATE storage_resources SET inventory_id = X'"+inUse+"'",
-		"INSERT INTO inventory_handles (storage_pk, location, published_at, manifest_sha256, attached_at, figures_manifest_sha256, figures_registration_generation) VALUES (1, '/listings/11111111', "+at+", '"+firstManifest+"', "+at+", '"+firstManifest+"', (SELECT registration_generation FROM storage_resources))",
-		profile("", inUse, firstManifest),
-		profile("x/", inUse, firstManifest),
-		profile("a/", inUse, secondManifest),
-		profile("a/b/", other, firstManifest),
-		"PRAGMA journal_mode = DELETE",
+	// inUse adds an inventory in use of storage at firstManifest, and its
+	// handle, its figures counted for it where complete.
+	inUse := func(storage, inventory string, complete bool) []string {
+		figures := "NULL, NULL"
+		if complete {
+			figures = "'" + firstManifest + "', (SELECT registration_generation FROM storage_resources WHERE storage_pk = " + storage + ")"
+		}
+		return []string{
+			"INSERT INTO inventories (id, storage_pk, status, ownership, imported_at, location, manifest_sha256, coverage, observed_from, observed_through, object_count, total_bytes) VALUES (X'" + inventory + "', " + storage + ", 'completed', 'external', " + at + ", '/listings/" + storage + "', '" + firstManifest + "', 'full', " + at + ", " + at + ", 10, 100)",
+			"UPDATE storage_resources SET inventory_id = X'" + inventory + "' WHERE storage_pk = " + storage,
+			"INSERT INTO inventory_handles (storage_pk, location, published_at, manifest_sha256, attached_at, figures_manifest_sha256, figures_registration_generation) VALUES (" + storage + ", '/listings/" + storage + "', " + at + ", '" + firstManifest + "', " + at + ", " + figures + ")",
+		}
+	}
+	bucket := func(storage, name string) []string {
+		return []string{
+			"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, created_at, updated_at) VALUES (" + storage + ", X'B" + storage + "0000000000000000000000', '" + name + "', 'bucket', " + at + ", " + at + ")",
+			"INSERT INTO bucket_bindings (storage_pk, provider, namespace, bucket_name, settings) VALUES (" + storage + ", 'gcs', 'gcs', '" + name + "', '{}')",
+			"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (" + storage + ", '', " + at + ", " + at + ")",
+		}
+	}
+	archive, other := "A10000000000000000000000", "A20000000000000000000000"
+	statements := slices.Concat(
+		bucket("1", "archive"),
+		[]string{"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (1, 'a/', " + at + ", " + at + "), (1, 'a/b/', " + at + ", " + at + "), (1, 'x/', " + at + ", " + at + ")"},
+		inUse("1", archive, true),
+		[]string{
+			profile("1", "", archive, firstManifest),
+			profile("1", "x/", archive, firstManifest),
+			profile("1", "a/", archive, secondManifest),
+			profile("1", "a/b/", other, firstManifest),
+		},
+		bucket("2", "empty"), inUse("2", "A30000000000000000000000", false),
+		bucket("3", "rooted"), inUse("3", "A40000000000000000000000", true),
+		[]string{
+			"INSERT INTO machines (machine_pk, machine_id, name, created_at, updated_at) VALUES (1, X'C10000000000000000000000', 'other', " + at + ", " + at + ")",
+			"INSERT INTO storage_resources (storage_pk, storage_id, slug, resource_kind, declared_locator, current_locator, machine_pk, created_at, updated_at) VALUES (4, X'F10000000000000000000000', 'disk', 'filesystem', 'file:///disk', 'file:///disk', 1, " + at + ", " + at + ")",
+			"INSERT INTO paths (storage_pk, path, updated_at, registered_at) VALUES (4, '', " + at + ", " + at + ")",
+		},
+		inUse("4", "A50000000000000000000000", false),
+		[]string{profile("4", "", "A50000000000000000000000", firstManifest), "PRAGMA journal_mode = DELETE"},
 	)
+	execAll(t, db, statements...)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -507,6 +539,14 @@ func TestUpgradeFromSchemaFiveKeepsValidProfiles(t *testing.T) {
 	record := figuresRecord{store: store, id: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{0xb1}}}, inventory: extid.Payload{0xa1}, listed: time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)}
 	wantServed(t, record, "a/b/", firstManifest, true, "")
 	wantServed(t, record, "x/", firstManifest, true, "", "x/")
+	if got := queryLines(t, store.db, "SELECT storage_pk || ' ' || path FROM path_profiles ORDER BY storage_pk, path"); !slices.Equal(got, []string{"1 ", "1 x/"}) {
+		t.Errorf("profiles left = %q, want those of the root and x/ of archive", got)
+	}
+	if got := queryLines(t, store.db, "SELECT storage_pk || ' ' || coalesce(substr(profiles_manifest_sha256, 1, 8), 'null') FROM inventory_handles ORDER BY storage_pk"); !slices.Equal(got, []string{"1 11111111", "2 null", "3 11111111", "4 null"}) {
+		t.Errorf("handles' manifests for the profiles = %q", got)
+	}
+	rooted := figuresRecord{store: store, id: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{0xb3}}}}
+	wantServed(t, rooted, "", firstManifest, true)
 
 	if _, err := store.PublishInventoryVersion(t.Context(), record.id, record.version(firstManifest, secondManifest, true)); err != nil {
 		t.Fatal(err)
