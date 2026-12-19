@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -16,33 +18,136 @@ import (
 // testdata/sampler/main.json is goldenOf as the previous release computes
 // it: this file's goldenListing, goldenRecord and goldenOf, run against
 // that release's package with the record written out as indented JSON.
-// The listing gives the same sample, rules, estimate and on-demand summary,
-// but for the algorithm versions they name. One difference it cannot
-// show: the heavy files of one size are ordered by another half of the
-// hash, and its sizes are distinct.
+// The listing gives the same sample. One difference it cannot show: the
+// heavy files of one size are ordered by another half of the hash, and
+// its sizes are distinct. The rules and answers differ: the previous
+// release pinned each folder set-0 to set-6 to a row of its own
+// (TestOneDigitFoldersOfThePreviousReleaseAreOneRow).
 func TestSamplerMatchesThePreviousRelease(t *testing.T) {
+	if got, want := sampleJSON(t, goldenOf(t)), sampleJSON(t, previousRecord(t)); !bytes.Equal(got, want) {
+		t.Fatalf("differs from the previous release:\n%s", got)
+	}
+}
+
+// testdata/sampler/answers.json is the rules, estimate and on-demand
+// summary that goldenOf gives in this release.
+func TestSamplerRulesAndAnswers(t *testing.T) {
+	want, err := os.ReadFile(filepath.Join("testdata", "sampler", "answers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := answersJSON(t, goldenOf(t)); !bytes.Equal(got, bytes.TrimSpace(want)) {
+		t.Fatalf("rules and answers differ from testdata/sampler/answers.json:\n%s", got)
+	}
+}
+
+// Outside its rows, what the sample stands for and what a count measures
+// are the previous release's: the estimate's eligible files, heaviest
+// files, uniform sample and covered share, to a rounding error, and
+// Compute's totals, immediate folders, largest files and abstention.
+func TestSamplerAnswersOutsideTheRowsAreThePreviousRelease(t *testing.T) {
+	type estimate struct {
+		Inference struct {
+			Estimate struct {
+				Eligible int64   `json:"eligible_file_count"`
+				Heavy    int64   `json:"largest_file_count"`
+				Uniform  int64   `json:"uniform_sample_size"`
+				Covered  float64 `json:"covered_file_share"`
+			} `json:"estimate"`
+		} `json:"inference"`
+	}
+	type compute struct {
+		Totals  any  `json:"descriptive_totals"`
+		Folders any  `json:"immediate_folders"`
+		Largest any  `json:"largest_files"`
+		Abstain bool `json:"abstain"`
+	}
+	prev, got := previousRecord(t), goldenOf(t)
+	var prevEstimate, gotEstimate estimate
+	var prevCompute, gotCompute compute
+	for _, x := range []struct {
+		data json.RawMessage
+		into any
+	}{{prev.Estimate, &prevEstimate}, {got.Estimate, &gotEstimate}, {prev.Compute, &prevCompute}, {got.Compute, &gotCompute}} {
+		if err := json.Unmarshal(x.data, x.into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, g := prevEstimate.Inference.Estimate, gotEstimate.Inference.Estimate
+	if p.Eligible != g.Eligible || p.Heavy != g.Heavy || p.Uniform != g.Uniform || math.Abs(p.Covered-g.Covered) > 1e-9 {
+		t.Fatalf("estimate %+v, previous release %+v", g, p)
+	}
+	if !reflect.DeepEqual(prevCompute, gotCompute) {
+		t.Fatalf("compute %+v, previous release %+v", gotCompute, prevCompute)
+	}
+}
+
+// The previous release pinned each one-digit folder set-0 to set-6 to a
+// row of its own; this one reads the digit as a field of one row, which
+// holds the files and bytes of the seven.
+func TestOneDigitFoldersOfThePreviousReleaseAreOneRow(t *testing.T) {
+	type answer struct {
+		Top []struct {
+			Template string `json:"template"`
+			Measure  struct {
+				Files int64 `json:"file_count"`
+				Bytes int64 `json:"size_bytes"`
+			} `json:"measure"`
+		} `json:"top"`
+	}
+	var prev, got answer
+	if err := json.Unmarshal(previousRecord(t).Compute, &prev); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(goldenOf(t).Compute, &got); err != nil {
+		t.Fatal(err)
+	}
+	var files, size int64
+	for _, row := range prev.Top {
+		files, size = files+row.Measure.Files, size+row.Measure.Bytes
+	}
+	if len(prev.Top) != 7 || len(got.Top) != 1 || got.Top[0].Template != "set-{1}/part-{2}.csv" || got.Top[0].Measure.Files != files || got.Top[0].Measure.Bytes != size {
+		t.Fatalf("previous rows %+v, of %d files and %d bytes; rows %+v", prev.Top, files, size, got.Top)
+	}
+}
+
+// previousRecord is testdata/sampler/main.json with this release's
+// algorithm versions.
+func previousRecord(t *testing.T) goldenRecord {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "sampler", "main.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	data = bytes.ReplaceAll(data, []byte("sample-frozen-8"), []byte(countVersion))
 	data = bytes.ReplaceAll(data, []byte("sample-estimate-1"), []byte(estimateVersion))
-	var want goldenRecord
-	if err := json.Unmarshal(data, &want); err != nil {
+	var r goldenRecord
+	if err := json.Unmarshal(data, &r); err != nil {
 		t.Fatal(err)
 	}
-	// Compare the encodings: an Example keeps a digest that JSON leaves out.
-	wantJSON, err := json.MarshalIndent(want, "", "  ")
+	return r
+}
+
+// sampleJSON encodes r without its rules and answers. Encodings are
+// compared, as an Example keeps a digest that JSON leaves out.
+func sampleJSON(t *testing.T, r goldenRecord) []byte {
+	t.Helper()
+	r.Rules, r.Estimate, r.Compute = nil, nil, nil
+	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotJSON, err := json.MarshalIndent(goldenOf(t), "", "  ")
+	return data
+}
+
+// answersJSON encodes the rules and answers of r.
+func answersJSON(t *testing.T, r goldenRecord) []byte {
+	t.Helper()
+	data, err := json.MarshalIndent(struct{ Rules, Estimate, Compute json.RawMessage }{r.Rules, r.Estimate, r.Compute}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(gotJSON, wantJSON) {
-		t.Fatalf("differs from the previous release:\n%s", gotJSON)
-	}
+	return data
 }
 
 // goldenListing holds names in folders, file names with a brace, file

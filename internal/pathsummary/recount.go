@@ -3,27 +3,102 @@
 
 package pathsummary
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type directoryRow struct {
-	leafShape     string
-	index, fields int
-	parts         []part
-	matches       int64
+	leafShape string
+	// leaf is the rule of the file name, whose shape is leafShape.
+	leaf rule
+	// ids reports a row learned in the id reading (hasIDCapture).
+	ids bool
+	// prefix and suffix are the literal text before the first capture of
+	// leafShape and after its last, which a name must have to match.
+	prefix, suffix string
+	index, fields  int
+	parts          []part
+	matches        int64
+	// claim is the index of the row's path in the claims.
+	claim int
 }
 
 type dirCache struct {
 	scopeNames       uint64
 	leaf             leafRun
+	reader           tokenReader
 	lastShape, route string
-	prefix           string
-	ready            bool
-	fields           int
-	rows             []directoryRow
+	// oneDigits is the oneDigit captures of lastShape.
+	oneDigits int
+	prefix    string
+	ready     bool
+	fields    int
+	rows      []directoryRow
+	// segs are the folders of prefix, read once for every rule, and
+	// arena holds the parts of the rows that read them.
+	segs  []segment
+	arena []part
 
 	// claims holds the rules' paths in claimOrder, so that a file two
-	// rules match is counted by the first.
-	claims []claim
+	// rules match is counted by the first. folders gives each claim's
+	// reading of the folders of a directory, which claims of the same
+	// folder rules and fixed values share (dirCache.order), and reads
+	// holds those of the directory prepared.
+	claims  []claim
+	folders []int
+	reads   []folderRead
+	// claimRows holds each claim's directory row as order makes it,
+	// before a directory gives it its folders' parts.
+	claimRows []directoryRow
+}
+
+// folderRead is how the claims of one reading of folders read those of a
+// directory: the parts and their values, or ok false where they do not
+// match.
+type folderRead struct {
+	done, ok bool
+	parts    []part
+	fields   int
+}
+
+// order sets the claims of models in claimOrder and the reading of folders
+// that each shares with the claims of the same folder rules and the same
+// fixed values of their captures.
+func (d *dirCache) order(models []*model) {
+	predicates := make([]*Predicate, len(models))
+	for i, m := range models {
+		predicates[i] = m.row.Rule
+	}
+	d.claims = claimOrder(predicates)
+	d.folders = make([]int, len(d.claims))
+	reads := map[string]int{}
+	for ci, c := range d.claims {
+		last := max(len(c.path)-1, 0)
+		n := 0
+		for _, r := range c.path[:last] {
+			n += strings.Count(r.Shape, mark)
+		}
+		key, _ := json.Marshal(struct {
+			Path  []rule
+			Fixed []string
+		}{c.path[:last], c.fixed[:min(n, len(c.fixed))]})
+		i, ok := reads[string(key)]
+		if !ok {
+			i = len(reads)
+			reads[string(key)] = i
+		}
+		d.folders[ci] = i
+	}
+	d.reads = make([]folderRead, len(reads))
+	d.claimRows = make([]directoryRow, len(d.claims))
+	for ci, c := range d.claims {
+		if len(c.path) == 0 {
+			continue
+		}
+		leaf := c.path[len(c.path)-1]
+		d.claimRows[ci] = directoryRow{index: c.index, claim: ci, leaf: leaf, leafShape: leaf.Shape, ids: hasIDCapture(leaf.Shape), prefix: literalPrefix(leaf.Shape), suffix: literalSuffix(leaf.Shape)}
+	}
 }
 
 func (d *dirCache) prepare(prefix string, models []*model) {
@@ -36,41 +111,47 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 	if prefix != "" {
 		raw = strings.Split(d.prefix[:len(d.prefix)-1], "/")
 	}
-	parts := make([]part, len(raw))
+	clear(d.segs)
+	d.segs = d.segs[:0]
+	clear(d.arena)
+	d.arena = d.arena[:0]
 	for i, s := range raw {
-		parts[i] = scanSegment(s, true)
-		if shortHex(s) {
-			parts[i] = part{shape: s}
-		}
-		d.fields += len(parts[i].values)
+		d.segs = append(d.segs, folderSegment(s))
+		d.fields += len(d.segs[i].scan.values)
 	}
 	if d.claims == nil && len(models) > 0 {
-		predicates := make([]*Predicate, len(models))
-		for i, m := range models {
-			predicates[i] = m.row.Rule
-		}
-		d.claims = claimOrder(predicates)
+		d.order(models)
 	}
-	for _, c := range d.claims {
+	clear(d.reads)
+	for ci, c := range d.claims {
 		if models[c.index].row.Rule.Folder != nil {
 			continue
 		}
 		last := len(c.path) - 1
-		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, raw, false)
-		if !ok {
+		read := &d.reads[d.folders[ci]]
+		if !read.done {
+			read.done = true
+			at := len(d.arena)
+			d.arena, read.ok = matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, d.segs, &d.reader, d.arena)
+			read.parts = d.arena[at:len(d.arena):len(d.arena)]
+			for _, p := range read.parts {
+				read.fields += len(p.values)
+			}
+		}
+		if !read.ok {
 			continue
 		}
-		n := 0
-		for _, p := range matched {
-			n += len(p.values)
-		}
-		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape})
+		row := d.claimRows[ci]
+		row.fields, row.parts = read.fields, read.parts
+		d.rows = append(d.rows, row)
 	}
 }
 
 // lookup is the directory row of the first row of file names that
-// accepts k, with the scanned file name, or nil; over reports a name with
-// more fields than a template holds.
+// accepts k, with the file name as the row reads it, or nil; over reports
+// a name that no row accepts with more fields in its scan than a template
+// holds. Each row reads the name with the captures of its own folders,
+// which may be fewer than their scans hold.
 func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *directoryRow, leaf part, over bool) {
 	i := strings.LastIndexByte(k, '/') + 1
 	if !d.ready || k[:i] != d.prefix {
@@ -81,17 +162,31 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	if d.lastShape != leaf.shape {
 		d.lastShape = strings.Clone(leaf.shape)
 		d.route = routeShape(d.lastShape)
+		d.oneDigits = strings.Count(d.lastShape, oneDigitMark)
 	}
-	if d.fields+len(leaf.values) > TemplateMaxFields {
-		return nil, leaf, true
-	}
+	oneDigits := d.oneDigits > 0
+	base := segment{name: k[i:], scan: leaf}
 	for i := range d.rows {
 		r := &d.rows[i]
-		if models[r.index].row.Rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
-			return r, leaf, false
+		rule := models[r.index].row.Rule
+		if !r.ids && (!oneDigits || r.leafShape == d.route) {
+			if rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
+				return r, leaf, false
+			}
+			continue
+		}
+		// A row learned in the id reading, or one that may spell a pinned
+		// oneDigit capture of the scan, takes the name projected on it,
+		// where the name has the row's literal ends.
+		if !strings.HasPrefix(base.name, r.prefix) || !strings.HasSuffix(base.name, r.suffix) {
+			continue
+		}
+		if p, ok := d.reader.fit(&base, r.leaf); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
+			return r, p, false
 		}
 	}
-	return nil, leaf, false
+	// A oneDigit capture, which a rule may spell, need take no place.
+	return nil, leaf, d.fields+len(leaf.values)-d.oneDigits > TemplateMaxFields
 }
 
 func (d *dirCache) record(k string, x Example, m Measure, models []*model, tallies []tally, reasons map[string]bool, routes func() *routeMeasures) bool {
@@ -107,12 +202,7 @@ func (d *dirCache) record(k string, x Example, m Measure, models []*model, talli
 		}
 		t.checkEquality(r.parts, leaf.values, p.Fixed)
 		t.countFields([]part{leaf}, r.fields, p.Fixed, d.scopeNames, 1)
-		if r.matches == 0 {
-			observeFields(t, r.parts, 0)
-		}
-		r.matches++
-		observeFields(t, []part{leaf}, r.fields)
-		addM(&t.m, m)
+		r.observe(t, leaf, m)
 		t.examples = example(t.examples, k)
 		t.bag.addMatched(x)
 		if under := routes(); under != nil {
@@ -123,11 +213,47 @@ func (d *dirCache) record(k string, x Example, m Measure, models []*model, talli
 	return false
 }
 
+// observe counts in t a file that r takes, of measure m: the captures of
+// its name, leaf, and where it is the row's first in its directory those
+// of the row's folders, which a directory's files share. It reports
+// whether it is the first.
+func (r *directoryRow) observe(t *tally, leaf part, m Measure) bool {
+	first := r.matches == 0
+	if first {
+		observeFields(t, r.parts, 0)
+	}
+	r.matches++
+	observeFields(t, []part{leaf}, r.fields)
+	addM(&t.m, m)
+	return first
+}
+
 // flush counts each constant directory capture once with its matched path multiplicity.
 func (d *dirCache) flush(models []*model, tallies []tally) {
+	if tallies == nil {
+		// A lookup alone counts nothing.
+		return
+	}
 	for _, row := range d.rows {
 		if row.matches > 0 {
 			tallies[row.index].countFields(row.parts, 0, models[row.index].row.Rule.Fixed, d.scopeNames, row.matches)
 		}
 	}
+}
+
+// literalPrefix is the literal text of shape before its first capture.
+func literalPrefix(shape string) string {
+	if i := strings.IndexByte(shape, 0); i >= 0 {
+		return shape[:i]
+	}
+	return shape
+}
+
+// literalSuffix is the literal text of shape after its last capture, or
+// shape where it ends in a bare mark, which no rule's shape does.
+func literalSuffix(shape string) string {
+	if i := strings.LastIndexByte(shape, 0); i >= 0 && i+1 < len(shape) {
+		return shape[i+2:]
+	}
+	return shape
 }

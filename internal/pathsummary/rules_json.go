@@ -18,7 +18,7 @@ import (
 // RulesFormat is the version of the encoding of Rules, and a change to
 // the encoding takes another. A change to what a count makes of the same
 // rules takes another algorithm version, which the encoding carries.
-const RulesFormat = 1
+const RulesFormat = 2
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
 // nothing of the sample they were learned from.
@@ -54,7 +54,7 @@ func (r *Rules) MarshalJSON() ([]byte, error) {
 		out := make([]ruleJSON, len(models))
 		for i, m := range models {
 			if !slices.Equal(m.path, modelPath(m.row.Rule)) ||
-				len(m.alternatives) != len(m.row.Rule.Alternatives) {
+				!slices.EqualFunc(m.alternatives, m.row.Rule.Alternatives, func(a learnedPath, b []rule) bool { return slices.Equal(a.rules, b) }) {
 				return nil, fmt.Errorf("rule %d does not follow from its predicate", i)
 			}
 			out[i] = ruleJSON{Rule: m.row.Rule, Captures: make([]*string, len(m.guards))}
@@ -106,10 +106,13 @@ func (r *Rules) UnmarshalJSON(data []byte) error {
 		out := make([]*model, len(rows))
 		for i, row := range rows {
 			p := row.Rule
-			if p == nil || len(p.Fixed) != len(row.Captures) || (p.Folder == nil) == (len(p.Segments) == 0) {
+			if p == nil || len(p.Fixed) != len(row.Captures) || !p.wellFormed() {
 				return nil, fmt.Errorf("rule %d is malformed", i)
 			}
-			m := &model{path: modelPath(p), alternatives: slices.Clone(p.Alternatives), folder: p.Folder, guards: make([]Evidence, len(row.Captures))}
+			m := &model{path: modelPath(p), folder: p.Folder, guards: make([]Evidence, len(row.Captures))}
+			for _, a := range p.Alternatives {
+				m.alternatives = append(m.alternatives, learnedPath{rules: a})
+			}
 			for j, name := range row.Captures {
 				m.guards[j].Name = name
 			}
@@ -136,7 +139,37 @@ func (r *Rules) UnmarshalJSON(data []byte) error {
 			return err
 		}
 	}
+	if err := loaded.wellFormed(); err != nil {
+		return err
+	}
 	*r = loaded
+	return nil
+}
+
+// wellFormed reports how loaded rules break the layout that learn gives
+// them, or nil: at most FrozenRouteLimit rows and baseline rows, the rows
+// of repeated folders first, where the count looks for them, none of them
+// in the baseline, a baseline of rows wherever they stand beside rows of
+// file names, and none where there are no repeated-folder rows, whose
+// answer would otherwise fall back to it. (Where a sample leaves no row of
+// file names, learn keeps no baseline.)
+func (r *Rules) wellFormed() error {
+	folders := 0
+	for folders < len(r.models) && r.models[folders].folder != nil {
+		folders++
+	}
+	switch {
+	case len(r.models) > FrozenRouteLimit || len(r.baseline) > FrozenRouteLimit:
+		return errors.New("rules hold more rows than a count keeps")
+	case slices.ContainsFunc(r.models[folders:], func(m *model) bool { return m.folder != nil }):
+		return errors.New("rules hold a repeated-folder row after a row of file names")
+	case slices.ContainsFunc(r.baseline, func(m *model) bool { return m.folder != nil }):
+		return errors.New("rules hold a repeated-folder row in their baseline")
+	case folders > 0 && folders < len(r.models) && len(r.baseline) == 0:
+		return errors.New("rules with repeated-folder rows hold no baseline")
+	case folders == 0 && r.baseline != nil:
+		return errors.New("rules with no repeated-folder row hold a baseline")
+	}
 	return nil
 }
 

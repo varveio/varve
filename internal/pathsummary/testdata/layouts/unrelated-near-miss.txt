@@ -1,0 +1,5 @@
+unrelated-near-miss  8 files · 346.0 KiB · inventory of fixture
+  No pattern sums this prefix up. Default shows 0 pattern groups.
+  No pattern repeats here.
+  All 8 files are directly in this folder, in no folder under it.
+  Largest files: build.sh (64.2 KiB), notes.txt (59.7 KiB)

@@ -1,0 +1,6 @@
+tile-ids  40 files · 3.0 GiB · inventory of fixture
+  1 pattern holds 40 files (100%) · 3.0 GiB (100%) · from 40 sampled names
+      FILES        SIZE  PATTERN
+         40     3.0 GiB  tiles/{name · 40 values}_{20250102..20251225 · 38 values}_B04.tif
+                         e.g. tiles/02CHL_20251109_B04.tif
+  Outside the pattern: 0 files · 0 B

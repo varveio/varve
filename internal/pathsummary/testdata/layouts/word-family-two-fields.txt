@@ -1,0 +1,7 @@
+word-family-two-fields  34 files · 16.9 MiB · inventory of fixture
+  No pattern sums this prefix up. Default shows 0 pattern groups.
+  No pattern sums this up: 1 found · 6% of the files · 2% of the bytes
+      FILES        SIZE  FOLDER
+         22    14.8 MiB  towns/
+         12     2.1 MiB  crops/
+  Largest files: towns/CO_Thornbury.parquet (1010.1 KiB), towns/AZ_Calderton.parquet (980.7 KiB)
