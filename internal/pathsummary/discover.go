@@ -533,10 +533,18 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 	// mostly shares, as the names are in key order.
 	var folders []string
 	var folderParts []part
+	// The segments and parts of each name, in buffers reused for the next.
+	var raw []string
+	var ps []part
 	for _, c := range rows {
 		it := items[c.index]
-		raw := strings.Split(it.x.Key, "/")
-		ps := make([]part, len(raw))
+		raw = raw[:0]
+		for k, more := it.x.Key, true; more; {
+			var s string
+			s, k, more = strings.Cut(k, "/")
+			raw = append(raw, s)
+		}
+		ps = slices.Grow(ps[:0], len(raw))[:len(raw)]
 		last := len(raw) - 1
 		for i, s := range raw {
 			if i < last && i < len(folders) && folders[i] == s {
