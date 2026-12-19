@@ -260,6 +260,30 @@ func TestSummaryLiveTimeLimitSteps(t *testing.T) {
 	}
 }
 
+// A Bucket with no inventory selected is read live without a source flag;
+// the suggested commands read it live too.
+func TestSummaryImplicitLiveSteps(t *testing.T) {
+	const report = `{"path":"public/","direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":10},"descriptors":{"file_count":0},
+		"coverage":"full","abstained":true,"caps":["folder_limit"],"subtree":{"file_count":10,"size_bytes":1000},
+		"immediate_folders":[{"name":"raw","subtree":{"file_count":3,"size_bytes":100}}]}`
+	archive := strings.TrimSuffix(standInArchive, "}") + `,"live_listing":true}`
+	limit := refusal(http.StatusUnprocessableEntity, "PATH_PATTERNS_TIME_LIMIT", `{"entries_read": 21000000, "limit_seconds": 30}`)
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                               {ok(archive), ok(archive)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(report), limit},
+	})
+	got := runAgainst(t, server, "summary", "archive:public/", "--all", "--folders")
+	if got.exit != 0 || !strings.Contains(got.stdout, "Next: varve summary --live archive:public/raw/\n") ||
+		!strings.Contains(got.stdout, "To list them by size: varve du --live archive:public/\n") {
+		t.Errorf("report: %+v", got)
+	}
+	got = runAgainst(t, server, "summary", "archive:public/")
+	if got.exit != 1 || !strings.Contains(got.stderr, "  to see its folders by size: varve du --live archive:public/ --depth 1\n") ||
+		!strings.Contains(got.stderr, "  to summarize one folder of it: varve summary --live archive:public/FOLDER/\n") {
+		t.Errorf("time limit: %+v", got)
+	}
+}
+
 func TestSummaryFolderCommandControlByte(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
