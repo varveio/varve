@@ -305,23 +305,6 @@ shows what the readings cost where they find nothing. `idfolders`,
 ids and rows of many paths.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
-`TestCorpusEvaluate` measures discovery over a corpus of cached folder
-listings, which stays outside the repository, and is skipped unless
-`VARVE_LAYOUT_CORPUS` names the corpus's manifest: a JSON object whose
-`folders` each carry an `id`. Each folder's listing is a gzip TSV of size
-and key, relative to the folder, at `VARVE_LAYOUT_CACHE/<id>.tsv.gz`. It
-writes one JSON line per folder to `VARVE_LAYOUT_OUT`: whether the answer
-abstains, its coverage, its rows with their fields, and the time to learn
-and to count. `VARVE_LAYOUT_LIMIT` sets each folder's sample, 4,096 names
-unless set, 0 for a count of the whole listing; `VARVE_LAYOUT_ONLY` keeps
-the folders whose ids it lists, comma separated; `VARVE_LAYOUT_WORKERS`
-sets how many folders run at once. A listing that is not cached is left
-out; one that cannot be read fails the run. Comparing the lines of two
-builds folder by folder shows which answers a change moves: folders
-shown or abstaining, coverage, and rows whose fields hold nearly as many
-values as files.
-[TestCorpusEvaluate](../../internal/pathsummary/corpus_eval_test.go)
-
 ## Not built
 
 A listing of names alone gives `NOT_IMPLEMENTED`.
