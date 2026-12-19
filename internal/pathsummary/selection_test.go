@@ -5,6 +5,7 @@ package pathsummary
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 )
@@ -76,6 +77,29 @@ func TestRankFewGroups(t *testing.T) {
 	rankGroups(groups, rows, Measure{Count: 5, Size: 102})
 	if groups[0][0] != 1 || groups[1][0] != 0 {
 		t.Fatalf("groups ranked %v", groups)
+	}
+}
+
+// Two rows of one template and equal measures stay in the order of their
+// paths in the last slots too, so which one the title check keeps does not
+// depend on the other rows. This many rows make the sort of those slots
+// more than an insertion sort.
+func TestRankRowsKeepsTiedRowsInPathOrder(t *testing.T) {
+	measures := [][2]int64{{9, 6}, {4, 4}, {4, 7}, {9, 6}, {6, 7}, {2, 9}, {9, 9}, {3, 2}, {8, 5}, {1, 2}, {7, 1}, {8, 4},
+		{2, 8}, {5, 2}, {1, 5}, {8, 9}, {6, 1}, {2, 9}, {6, 8}, {7, 1}, {8, 9}, {2, 7}, {1, 4}}
+	var models []*model
+	for i, m := range measures {
+		row := Row{Template: fmt.Sprintf("r%02d.csv", i), Measure: Measure{Count: m[0], Size: m[1]}}
+		models = append(models, &model{path: []rule{{Shape: fmt.Sprintf("p%02d", i)}}, row: row})
+	}
+	for _, shape := range []string{"a", "b"} {
+		row := Row{Template: "twin.csv", Measure: Measure{Count: 4, Size: 6}}
+		models = append(models, &model{path: []rule{{Shape: shape}}, row: row})
+	}
+	order := rankRows(models, Measure{Count: 1000, Size: 1000})
+	a, b := slices.Index(order, len(measures)), slices.Index(order, len(measures)+1)
+	if a < countFirst || b < a {
+		t.Fatalf("tied rows ranked at %d and %d: %v", a, b, order)
 	}
 }
 

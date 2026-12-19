@@ -127,6 +127,9 @@ func TestCountOnLanesIsRecount(t *testing.T) {
 		}
 	}
 	scopes = append(scopes, scope{"sarek", "", sortedFiles(sarek)}, scope{"samples", "", sortedFiles(samples)})
+	for _, f := range layoutFixtures {
+		scopes = append(scopes, scope{"layout " + f.name, "", fixtureFiles(t, f.name)})
+	}
 
 	ctx := context.Background()
 	for _, sc := range scopes {

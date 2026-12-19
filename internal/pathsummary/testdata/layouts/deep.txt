@@ -1,0 +1,6 @@
+deep  30 files · 59.4 MiB · inventory of fixture
+  1 pattern holds 30 files (100%) · 59.4 MiB (100%) · from 30 sampled names
+      FILES        SIZE  PATTERN
+         30    59.4 MiB  archive/mission/instrument/level2/2023/05/{01..06}/granule-{000..004}/swath.h5
+                         e.g. archive/mission/instrument/level2/2023/05/01/granule-000/swath.h5
+  Outside the pattern: 0 files · 0 B
