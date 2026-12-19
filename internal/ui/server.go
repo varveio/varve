@@ -60,7 +60,11 @@ func Listen(ctx context.Context, errorOutput io.Writer, options Options) (*Liste
 // Listener is the UI's bound address (Listen), which answers nothing
 // until Run.
 type Listener struct {
-	listener     net.Listener
+	listener net.Listener
+	// defaultErr is why DefaultListenAddress could not be bound when the
+	// listener fell back to another port, or nil. Run says so, as serving
+	// starts: a start refused before then has used no other port.
+	defaultErr   error
 	options      Options
 	hosts        loopback.HostMatcher
 	basePath     string
@@ -100,13 +104,14 @@ func listen(ctx context.Context, errorOutput io.Writer, options Options, depende
 		return nil, err
 	}
 
-	listener, err := listenForUI(options, dependencies, errorOutput)
+	listener, defaultErr, err := listenForUI(options, dependencies)
 	if err != nil {
 		return nil, fmt.Errorf("listen for UI: %w", err)
 	}
 
 	return &Listener{
 		listener:     listener,
+		defaultErr:   defaultErr,
 		options:      options,
 		hosts:        hosts,
 		basePath:     basePath,
@@ -124,6 +129,11 @@ func (l *Listener) Run(ctx context.Context, api http.Handler) error {
 
 	if options.ReadOnly && !readOnlyAPI(api) {
 		return errors.New("a read-only browser server needs an API handler that is read-only")
+	}
+	if l.defaultErr != nil {
+		if _, err := fmt.Fprintf(errorOutput, "varve: cannot listen on %s (%v); using another port\n", DefaultListenAddress, l.defaultErr); err != nil {
+			return fmt.Errorf("print UI listen fallback: %w", err)
+		}
 	}
 
 	address, ok := listener.Addr().(*net.TCPAddr)
@@ -240,18 +250,16 @@ func (l *Listener) Run(ctx context.Context, api http.Handler) error {
 }
 
 // listenForUI binds the requested address. Only the default address falls back
-// to an OS-selected port; an explicit --listen address that cannot be bound fails.
-func listenForUI(options Options, dependencies runtimeDependencies, errorOutput io.Writer) (net.Listener, error) {
-	listener, err := dependencies.listen("tcp", options.listenAddress())
+// to an OS-selected port, and then defaultErr is why the default could not be
+// bound; an explicit --listen address that cannot be bound fails.
+func listenForUI(options Options, dependencies runtimeDependencies) (listener net.Listener, defaultErr error, err error) {
+	listener, err = dependencies.listen("tcp", options.listenAddress())
 	if err == nil || options.ListenAddress != "" {
-		return listener, err
+		return listener, nil, err
 	}
 
-	if _, printErr := fmt.Fprintf(errorOutput, "varve: cannot listen on %s (%v); using another port\n", DefaultListenAddress, err); printErr != nil {
-		return nil, fmt.Errorf("print UI listen fallback: %w", printErr)
-	}
-
-	return dependencies.listen("tcp", fallbackListenAddress)
+	listener, fallbackErr := dependencies.listen("tcp", fallbackListenAddress)
+	return listener, err, fallbackErr
 }
 
 func randomToken() (string, error) {

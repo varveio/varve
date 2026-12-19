@@ -370,13 +370,16 @@ func TestRunNoAuthReadOnlyWarnsOfReads(t *testing.T) {
 	}
 }
 
+// TestRunDefaultListenFallsBackWhenDefaultPortIsTaken binds another port
+// when the default one is taken, and says so once it serves, not when it
+// binds: a start refused between the two has used no other port.
 func TestRunDefaultListenFallsBackWhenDefaultPortIsTaken(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var output bytes.Buffer
 	var addresses []string
 
-	err := run(ctx, nil, &output, Options{NoOpen: true}, runtimeDependencies{
+	listener, err := listen(ctx, &output, Options{NoOpen: true}, runtimeDependencies{
 		listen: func(network, address string) (net.Listener, error) {
 			addresses = append(addresses, address)
 			if address == DefaultListenAddress {
@@ -389,6 +392,12 @@ func TestRunDefaultListenFallsBackWhenDefaultPortIsTaken(t *testing.T) {
 		now:  time.Now,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("stderr once bound = %q, want nothing until it serves", output.String())
+	}
+	if err := listener.Run(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(addresses, ",") != DefaultListenAddress+","+fallbackListenAddress {
