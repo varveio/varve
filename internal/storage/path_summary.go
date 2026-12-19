@@ -378,20 +378,20 @@ func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, ha
 	if err != nil {
 		return pathsummary.Summary{}, false, err
 	}
-	if !stored.Complete || stored.Summary == nil || stored.InventoryID == nil {
-		return pathsummary.Summary{}, false, nil
-	}
-	if *stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
-		// Patterns of another version are no answer, unless the inventory
-		// moved to it since handle was read: then decide again there.
+	if stored.InventoryID == nil || *stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
+		// Patterns of another version are no answer. Where the inventory
+		// in use has moved since handle was read, to a version with
+		// patterns stored or not, or to none, decide again there.
 		current, err := s.inventoryHandle(ctx, id)
 		if err != nil {
 			return pathsummary.Summary{}, false, err
 		}
-		if current != nil && current.InventoryID != nil &&
-			(*current.InventoryID != *handle.InventoryID || current.ManifestSHA256 != handle.ManifestSHA256) {
+		if current == nil || current.InventoryID == nil || *current.InventoryID != *handle.InventoryID || current.ManifestSHA256 != handle.ManifestSHA256 {
 			return pathsummary.Summary{}, false, ErrInventoryMoved
 		}
+		return pathsummary.Summary{}, false, nil
+	}
+	if !stored.Complete || stored.Summary == nil {
 		return pathsummary.Summary{}, false, nil
 	}
 	summary, err := pathsummary.DecodeStored(stored.Summary)

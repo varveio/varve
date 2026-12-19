@@ -492,3 +492,36 @@ func TestPathPatternsMovedBeforeTheStoredLookup(t *testing.T) {
 		t.Fatalf("answer %+v, reads %v, error %v", answer.Summary, reads, err)
 	}
 }
+
+// replacedByUnanalyzed is publishedDuringLookup whose new version holds a
+// few objects and has no stored patterns: the lookup gives the version in
+// use and no summary.
+type replacedByUnanalyzed struct{ publishedDuringLookup }
+
+func (record replacedByUnanalyzed) GetInventoryRecord(ctx context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	inventory, err := record.publishedDuringLookup.GetInventoryRecord(ctx, id)
+	if id[0] == 2 {
+		inventory.Result.FileCount = new(int64(3))
+	}
+	return inventory, err
+}
+
+func (record replacedByUnanalyzed) StoredPatterns(context.Context, extid.StorageID, string) (storage.StoredPatterns, error) {
+	*record.published = true
+	id, manifest := record.version()
+	return storage.StoredPatterns{InventoryID: &id, ManifestSHA256: manifest, Complete: true}, nil
+}
+
+// An analyzed inventory too large to read on request, replaced by one
+// with no stored patterns while the summary looks them up, is decided
+// again at the new version, which is read.
+func TestPathPatternsReplacedByAnUnanalyzedVersion(t *testing.T) {
+	test := newPatternsTest(t)
+	reads := []string{}
+	repository := replacedByUnanalyzed{publishedDuringLookup{recordedInventoryInUse{test.store}, nil, new(false)}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
+	if err != nil || answer.Stored || !slices.Equal(reads, []string{"read"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
+	}
+}
