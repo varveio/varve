@@ -530,8 +530,22 @@ func TestDisplacedNamesGoWhereACountPutsThem(t *testing.T) {
 		in[i].Size = 1
 	}
 	rules := checkDiscoveryIsCount(t, in)
-	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
-		t.Fatal("no repeated folder is admitted")
+	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) || droppedRows(rules) == 0 {
+		t.Fatal("no repeated folder displaces rows")
+	}
+	sum, err := rules.Recount(context.Background(), fromRows(in), int64(len(in)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The rows of the codes, one for each kind of file, hold every code.
+	var codes int64
+	for _, row := range append(sum.Top, sum.Omitted...) {
+		if strings.HasPrefix(row.Template, "d/ua") {
+			codes += row.Measure.Count
+		}
+	}
+	if codes != 60 {
+		t.Fatalf("%d of the 60 codes are in their rows", codes)
 	}
 }
 
@@ -563,15 +577,10 @@ func TestIDsOfAnotherPinnedParentDoNotCount(t *testing.T) {
 	}
 	slices.Sort(keys)
 	s := checkedSummary(t, keysOf(keys...))
-	for _, row := range s.Top {
-		if strings.Contains(row.Template, "RS") {
-			if row.Measure.Count != 4 {
-				t.Fatalf("%d files in %s, want the four codes of RS", row.Measure.Count, row.Display())
-			}
-			return
-		}
+	titles := rowTitles(s)
+	if !slices.Contains(titles, "4 run-1/RS{12,34,56,1234}TU/a.dat") || !slices.Contains(titles, "5 run-2/{name · 5 values}/a.dat") {
+		t.Fatalf("rows %v, want the four codes of RS and the ids under run-2/", titles)
 	}
-	t.Fatalf("no row of the codes of RS: %v", rowTitles(s))
 }
 
 // A row that loses the path of a group of too few ids keeps its other
@@ -696,5 +705,41 @@ func TestCountsOfTheSampleStopWithTheirContext(t *testing.T) {
 	}
 	if _, err := Compute(canceled, fromRows(nil)); !errors.Is(err, context.Canceled) {
 		t.Errorf("a summary of no file: %v", err)
+	}
+}
+
+// Ids that a repeated folder takes are weighed no more for the rule of
+// ids beside it: the folder of twenty kinds of file under five ids takes
+// those 100 files, and the rule of ids that held them and two extras,
+// d/{id}/extra.dat, then owns two ids, too few, and leaves the answer
+// with both extras outside.
+func TestFoldersLeaveGroupsOfIDsTooFew(t *testing.T) {
+	var keys []string
+	for _, id := range strings.Fields("x72k9pq m49p8qw q83z2we w25j7hr h61t3xy") {
+		for i := range 20 {
+			keys = append(keys, "d/"+id+"/"+string(rune('a'+i))+".dat")
+		}
+	}
+	keys = append(keys, "d/x72k9pq/extra.dat", "d/ua10m20/extra.dat")
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	for i := range in {
+		in[i].Size = 1
+	}
+	rules := checkDiscoveryIsCount(t, in)
+	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
+		t.Fatal("no repeated folder is admitted")
+	}
+	sum, err := rules.Recount(context.Background(), fromRows(in), int64(len(in)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range append(sum.Top, sum.Omitted...) {
+		if strings.Contains(row.Template, "extra") {
+			t.Fatalf("%d files in %s", row.Measure.Count, row.Display())
+		}
+	}
+	if sum.Loose.Measure.Count != 2 {
+		t.Fatalf("%d files outside, want the two extras", sum.Loose.Measure.Count)
 	}
 }
