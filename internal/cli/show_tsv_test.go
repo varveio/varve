@@ -210,7 +210,7 @@ func TestRefreshInventoryTSV(t *testing.T) {
 		`","scope_prefix":null,"status":"pending","ownership":"managed","in_use":false,"created_at":"` + tsvPathTime + `","location":"listing"}`
 	const finished = `{"id":"` + standInInventoryID + `","storage_id":"` + tsvPathID +
 		`","scope_prefix":null,"status":"completed","ownership":"managed","in_use":true,"created_at":"` + tsvPathTime +
-		`","finished_at":"` + tsvPathTime + `","location":"listing","result":{"file_count":12,"size_bytes":600,"coverage":"full"}}`
+		`","finished_at":"` + tsvPathTime + `","location":"listing","result":{"file_count":12,"size_bytes":600,"unsized_files":0,"coverage":"full"}}`
 	server, stand := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":                   {ok(standInArchive)},
 		"POST " + tsvPathBase + "/path/refresh":         {{http.StatusAccepted, `{"inventory":` + inventory + `}`}},

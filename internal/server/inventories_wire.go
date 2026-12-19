@@ -180,11 +180,13 @@ func resultWire(record storage.InventoryRecord) (*apiv1.InventoryResult, error) 
 		FileCount:         *result.FileCount,
 		SizeBytes:         result.SizeBytes,
 		AllocatedBytes:    result.AllocatedBytes,
-		UnsizedFiles:      result.UnsizedFiles,
 		UnmeasuredEntries: result.UnmeasuredEntries,
 		ListingStartedAt:  wire.Time{Time: *result.ListingStartedAt},
 		ListingFinishedAt: wire.Time{Time: result.ListingFinishedAt},
 		ManifestDigest:    digest,
+	}
+	if result.SizesSummed() {
+		shown.UnsizedFiles = &result.UnsizedFiles
 	}
 	if state := apiv1.InventoryResultArtifactState(result.ArtifactState); state.Valid() {
 		shown.ArtifactState = &state

@@ -3042,7 +3042,7 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
-// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
 //
 // Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
@@ -3083,8 +3083,8 @@ type InventoryResult struct {
 	// UnreadEntriesOnly The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for an external listing whose maker filtered what it lists.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 
-	// UnsizedFiles The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
-	UnsizedFiles int64 `json:"unsized_files"`
+	// UnsizedFiles The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
+	UnsizedFiles *int64 `json:"unsized_files"`
 }
 
 // InventoryResultArtifactState Whether the inventory's files are there to read: `available`, `archived` to a class that must be restored first, or `deleted`.

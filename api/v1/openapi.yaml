@@ -10567,8 +10567,8 @@ components:
         path is the storage's root, or for a listing of one prefix
         the path at `scope_prefix`. An import of a listing of a whole
         Bucket in an object store is the exception: it does not sum
-        the listing's rows, so its `size_bytes` is null unless it
-        lists no object, and every file is in `unsized_files`
+        the listing's rows, so its `size_bytes` and `unsized_files`
+        are null unless it lists no object
         (`importInventory`, *What is recorded* in
         spec/api/importInventory-record.md), until an inventory analysis
         sums them (`analyzeInventory`).
@@ -10639,7 +10639,8 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
+          nullable: true
+          description: The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
         unmeasured_entries:
           type: integer
           format: int64

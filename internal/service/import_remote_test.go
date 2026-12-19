@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,8 +27,8 @@ import (
 // TestImportRemoteBucketReadsFooters imports a whole Bucket listing from
 // an object store: the import reads each part at its end and at its first
 // and last keys, pins the manifest and every part, and records the rows
-// the parts commit as its files, their size unknown, with the coverage a
-// walk would give.
+// the parts commit as its files, their size unknown and none counted
+// unsized until an analysis sums them, with the coverage a walk would give.
 func TestImportRemoteBucketReadsFooters(t *testing.T) {
 	ctx := t.Context()
 	directory := swathFixture(t, s3Fixture)
@@ -45,8 +46,8 @@ func TestImportRemoteBucketReadsFooters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("remote import: %v", err)
 	}
-	if read.FileCount != local.FileCount || read.SizeBytes != nil || read.LeftOut != (storage.LeftOut{UnsizedFiles: local.FileCount}) {
-		t.Errorf("figures = %d files, size %v, left out %+v; want %d files, size unknown, every file unsized", read.FileCount, read.SizeBytes, read.LeftOut, local.FileCount)
+	if read.FileCount != local.FileCount || read.SizeBytes != nil || read.LeftOut != (storage.LeftOut{}) {
+		t.Errorf("figures = %d files, size %v, left out %+v; want %d files, size unknown, none unsized", read.FileCount, read.SizeBytes, read.LeftOut, local.FileCount)
 	}
 	if !read.Full || !local.Full || !read.Whole || !read.OfStorage {
 		t.Errorf("full %t (local %t), whole %t, of storage %t; want all true", read.Full, local.Full, read.Whole, read.OfStorage)
@@ -70,6 +71,42 @@ func TestImportRemoteBucketReadsFooters(t *testing.T) {
 	})
 	if !reflect.DeepEqual(pinned, []string{"data/part-00000.parquet", "data/part-00001.parquet", "manifest.json"}) {
 		t.Errorf("pinned files = %q, want the manifest and every part", pinned)
+	}
+}
+
+// TestRemoteBucketImportSizesWaitForAnAnalysis imports a whole Bucket
+// listing from an object store, which counts its objects without summing
+// their lengths: its result's size_bytes and unsized_files are null, as
+// neither is known yet, until an inventory analysis sums them.
+func TestRemoteBucketImportSizesWaitForAnAnalysis(t *testing.T) {
+	t.Setenv("AWS_CA_BUNDLE", "")
+	serveSwathFixture(t, swathFixture(t, s3Fixture))
+	expected := loadFixtureExpectation(t, s3Fixture)
+	record := newWiredRecord(t)
+	status, created := record.call(t, http.MethodPost, "/api/v1/storage", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "fixture-bucket", "region": "us-east-1"}}`)
+	if status != http.StatusCreated {
+		t.Fatalf("addStorage = %d %v", status, created)
+	}
+	bucket := at(created, "storage.id").(string)
+
+	status, imported := record.importing(t, bucket, map[string]any{"location": "s3://datasets/run/"})
+	if status != http.StatusCreated {
+		t.Fatalf("importInventory = %d %v", status, imported)
+	}
+	result := at(imported, "inventory.result").(map[string]any)
+	if unsized, ok := result["unsized_files"]; result["file_count"] != float64(expected.Rows) || result["size_bytes"] != nil || !ok || unsized != nil {
+		t.Errorf("imported result = %v, want %d files, size_bytes and unsized_files null", result, expected.Rows)
+	}
+
+	if status, answer := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", ""); status != http.StatusOK {
+		t.Fatalf("analyzeInventory = %d %v", status, answer)
+	}
+	status, shown := record.call(t, http.MethodGet, "/api/v1/inventories/"+at(imported, "inventory.id").(string), "")
+	if status != http.StatusOK {
+		t.Fatalf("getInventory = %d %v", status, shown)
+	}
+	if result := at(shown, "result").(map[string]any); result["file_count"] != float64(expected.Rows) || result["size_bytes"] != float64(expected.Bytes) || result["unsized_files"] != float64(0) {
+		t.Errorf("analyzed result = %v, want %d files of %d bytes, none unsized", result, expected.Rows, expected.Bytes)
 	}
 }
 

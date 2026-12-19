@@ -122,7 +122,8 @@ func resultLeftOutColumn(header, name string, unmeasured bool) column[apiv1.Inve
 }
 
 // resultLeftOut is a result's unsized files, or its unmeasured entries,
-// nil without a result.
+// nil without a result, and for unsized files where its lengths are not
+// summed yet.
 func resultLeftOut(result *apiv1.InventoryResult, unmeasured bool) *int64 {
 	switch {
 	case result == nil:
@@ -130,7 +131,17 @@ func resultLeftOut(result *apiv1.InventoryResult, unmeasured bool) *int64 {
 	case unmeasured:
 		return &result.UnmeasuredEntries
 	}
-	return &result.UnsizedFiles
+	return result.UnsizedFiles
+}
+
+// knownUnsized is the files a result's size leaves out, 0 where its
+// lengths are not summed yet: its size is then unknown, and no count
+// says what it leaves out.
+func knownUnsized(result *apiv1.InventoryResult) int64 {
+	if result.UnsizedFiles == nil {
+		return 0
+	}
+	return *result.UnsizedFiles
 }
 
 func yesOrEmpty(value bool) string {
@@ -245,7 +256,7 @@ func (a *app) newInventoryList() *cobra.Command {
 			var leftOut rowsLeftOut
 			for _, item := range result.items {
 				if item.Result != nil {
-					leftOut.countShown(shownSizes, list, onDisk(item.StorageID), item.Result.UnsizedFiles, item.Result.UnmeasuredEntries)
+					leftOut.countShown(shownSizes, list, onDisk(item.StorageID), knownUnsized(item.Result), item.Result.UnmeasuredEntries)
 				}
 			}
 			s.noteRowsLeftOut(leftOut)
@@ -346,7 +357,7 @@ func (s *session) noteInventoryLeftOut(ctx context.Context, inventory apiv1.Inve
 	if inventory.ScopePrefix != nil {
 		listed += *inventory.ScopePrefix
 	}
-	s.noteMeasureLeftOut(printableTarget(listed), result.UnsizedFiles, result.UnmeasuredEntries, result.AllocatedBytes)
+	s.noteMeasureLeftOut(printableTarget(listed), knownUnsized(result), result.UnmeasuredEntries, result.AllocatedBytes)
 }
 
 // noteStorageMatch writes, for an inventory whose listing was matched to
