@@ -468,11 +468,14 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 	if len(groups) > TemplateMaxRows {
 		reasons["model_limit"] = true
 	}
-	keep := make([]bool, len(models))
+	groupOf := make([]int, len(models))
+	for i := range groupOf {
+		groupOf[i] = -1
+	}
 	selected := selectGroups(groups, candidates, indexes, branches, r.Total)
-	for _, group := range selected {
+	for g, group := range selected {
 		for _, j := range group {
-			keep[indexes[j]] = true
+			groupOf[indexes[j]] = g
 		}
 	}
 
@@ -483,12 +486,14 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 
 	var covered Measure
 	var shown []int
+	groupNum := make([]int, len(selected))
+	nextGroup := 0
 	for _, i := range order {
 		m := models[i]
 		if m.row.Measure.bad {
 			return errors.New("row measure overflow")
 		}
-		if !keep[i] {
+		if groupOf[i] < 0 {
 			r.hidden = append(r.hidden, m.row.Rule)
 			addM(&state.loose.m, m.group.m)
 			state.loose.bag.merge(m.group.bag)
@@ -497,14 +502,20 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 			}
 			continue
 		}
+		g := groupOf[i]
+		if groupNum[g] == 0 {
+			nextGroup++
+			groupNum[g] = nextGroup
+		}
+		row := m.row
+		row.Group = groupNum[g]
 		shown = append(shown, i)
-		r.Top = append(r.Top, m.row)
-		addM(&covered, m.row.Measure)
+		r.Top = append(r.Top, row)
+		addM(&covered, row.Measure)
 	}
 	if state.loose.m.bad {
 		return errors.New("outside measure overflow")
 	}
-	numberGroups(r.Top)
 	finishSummary(r, state, covered, reasons)
 	displayed := shown
 	if r.Abstain {

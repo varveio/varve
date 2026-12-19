@@ -974,9 +974,10 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	}
 
 	// The groups an answer would show those rows in: rows whose titles
-	// differ only by their suffix are one group (TableGroups). A row that
-	// holds none of the cluster's shared names is in none: the rule takes
-	// none of its names, so it neither keeps nor gives up any.
+	// differ only by their suffix or pair as leaf sidecars are one group
+	// (TableGroups). A row that holds none of the cluster's shared names is
+	// in none: the rule takes none of its names, so it neither keeps nor
+	// gives up any.
 	var heldBy []int32
 	for o, h := range byLeaf {
 		if h.files > 0 {

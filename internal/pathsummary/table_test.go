@@ -818,3 +818,230 @@ func TestFitDisplayWidthAndCombiningMarks(t *testing.T) {
 		}
 	}
 }
+
+func TestGenericSidecarFolding(t *testing.T) {
+	t.Run("non-genomics sidecar pairs fold and render", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			dir     string
+			baseExt string
+			sideExt string
+			want    string
+		}{
+			{"video subtitles", "clips", ".mp4", ".mp4.srt", "per suffix: clips/part-{01..06}{.mp4,.mp4.srt}"},
+			{"parquet checksum", "tables", ".parquet", ".parquet.crc", "per suffix: tables/part-{01..06}{.parquet,.parquet.crc}"},
+			{"tarball md5", "archives", ".tar.gz", ".tar.gz.md5", "per suffix: archives/part-{01..06}.tar{.gz,.gz.md5}"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var rows []Example
+				for i := 1; i <= 6; i++ {
+					rows = append(rows,
+						Example{Key: fmt.Sprintf("%s/part-%02d%s", tc.dir, i, tc.baseExt), Size: 1000},
+						Example{Key: fmt.Sprintf("%s/part-%02d%s", tc.dir, i, tc.sideExt), Size: 10},
+					)
+				}
+				s, err := Compute(context.Background(), fromRows(rows))
+				if err != nil {
+					t.Fatal(err)
+				}
+				groups := tableGroups(s.Top)
+				if len(groups) != 1 || len(groups[0].rows) != 2 {
+					t.Fatalf("groups = %d (rows=%d), want 1 group of 2", len(groups), len(s.Top))
+				}
+				if got := groups[0].display(0); got != tc.want {
+					t.Fatalf("display = %q, want %q", got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("reverse rank order keeps base header", func(t *testing.T) {
+		rows := []Row{
+			{Template: "clips/part-{1}.mp4.srt", Measure: Measure{Count: 10, Size: 5000}},
+			{Template: "clips/part-{1}.mp4", Measure: Measure{Count: 10, Size: 1000}},
+		}
+		groups := TableGroups(rows)
+		if len(groups) != 1 || len(groups[0]) != 2 {
+			t.Fatalf("groups = %v, want single 2-row group", groups)
+		}
+		header, labels := groupFolded(rows)
+		if header != "clips/part-{1}{suffix}" || !slices.Equal(labels, []string{".mp4.srt", ".mp4"}) {
+			t.Fatalf("groupFolded = (%q, %v)", header, labels)
+		}
+	})
+
+	t.Run("standalone sidecar does not strip", func(t *testing.T) {
+		rows := []Row{
+			{Template: "clips/part-{1}.mp4.srt", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "clips/part-{1}.mkv", Measure: Measure{Count: 10, Size: 5000}},
+		}
+		groups := TableGroups(rows)
+		if len(groups) != 2 {
+			t.Fatalf("groups = %v, want 2 separate groups without base .mp4", groups)
+		}
+	})
+
+	t.Run("primary file with own sidecar stays its own base", func(t *testing.T) {
+		rows := []Row{
+			{Template: "a/part-{1}.bam", Measure: Measure{Count: 10, Size: 5000}},
+			{Template: "a/part-{1}.bam.cram", Measure: Measure{Count: 10, Size: 2000}},
+			{Template: "a/part-{1}.bam.bai", Measure: Measure{Count: 10, Size: 200}},
+			{Template: "a/part-{1}.bam.cram.crai", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "a/part-{1}.bam.bas", Measure: Measure{Count: 10, Size: 10}},
+		}
+		groups := TableGroups(rows)
+		if len(groups) != 2 {
+			t.Fatalf("groups = %v, want 2 groups (.bam family and .bam.cram family)", groups)
+		}
+		var g0, g1 []Row
+		for _, idx := range groups[0] {
+			g0 = append(g0, rows[idx])
+		}
+		for _, idx := range groups[1] {
+			g1 = append(g1, rows[idx])
+		}
+		h0, l0 := groupFolded(g0)
+		h1, l1 := groupFolded(g1)
+		if h0 != "a/part-{1}{suffix}" || !slices.Equal(l0, []string{".bam", ".bam.bai", ".bam.bas"}) {
+			t.Fatalf("group 0 = (%q, %v)", h0, l0)
+		}
+		if h1 != "a/part-{1}.bam{suffix}" || !slices.Equal(l1, []string{".cram", ".cram.crai"}) {
+			t.Fatalf("group 1 = (%q, %v)", h1, l1)
+		}
+	})
+
+	t.Run("overflow group of sidecars computes valid common stem", func(t *testing.T) {
+		rows := []Row{
+			{Template: "a/part-{1}.a", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "a/part-{1}.b", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "a/part-{1}.c", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "a/part-{1}.d", Measure: Measure{Count: 10, Size: 100}},
+			{Template: "a/part-{1}.a.idx", Measure: Measure{Count: 10, Size: 10}},
+			{Template: "a/part-{1}.b.idx", Measure: Measure{Count: 10, Size: 10}},
+		}
+		groups := TableGroups(rows)
+		if len(groups) != 2 || len(groups[1]) != 2 {
+			t.Fatalf("groups = %v, want 2 groups with 2 overflow sidecars", groups)
+		}
+		overflow := []Row{rows[groups[1][0]], rows[groups[1][1]]}
+		header, labels := groupFolded(overflow)
+		if header != "a/part-{1}{suffix}" || !slices.Equal(labels, []string{".a.idx", ".b.idx"}) {
+			t.Fatalf("overflow groupFolded = (%q, %v)", header, labels)
+		}
+		for i, r := range overflow {
+			if strings.Replace(header, "{suffix}", labels[i], 1) != r.Display() {
+				t.Fatalf("member %d mismatch: %q + %q != %q", i, header, labels[i], r.Display())
+			}
+		}
+	})
+
+	t.Run("unrelated rows return empty from groupFolded", func(t *testing.T) {
+		rows := []Row{
+			{Template: "a/foo.txt", Measure: Measure{Count: 10}},
+			{Template: "b/bar.csv", Measure: Measure{Count: 10}},
+		}
+		if h, l := groupFolded(rows); h != "" || l != nil {
+			t.Fatalf("groupFolded(unrelated) = (%q, %v), want empty", h, l)
+		}
+	})
+
+	t.Run("duplicate display rows do not collide in TableGroups", func(t *testing.T) {
+		rows := []Row{
+			{Template: "a/part-{1}.txt", Measure: Measure{Count: 10}},
+			{Template: "a/part-{1}.txt", Measure: Measure{Count: 5}},
+		}
+		if groups := TableGroups(rows); len(groups) != 2 {
+			t.Fatalf("duplicate displays merged into %v, want 2 separate groups", groups)
+		}
+	})
+
+	t.Run("literal product or suffix directories stay safe", func(t *testing.T) {
+		rows := []Row{
+			{Template: "data/warc/part-{1}.warc.gz", Measure: Measure{Count: 10}},
+			{Template: "data/{product}/part-{1}.txt", Measure: Measure{Count: 10}},
+		}
+		if groups := TableGroups(rows); len(groups) != 2 {
+			t.Fatalf("crawl product collided with literal {product} dir: %v", groups)
+		}
+		g := group{title: "a/{suffix}/part-{1}{suffix}", suffixes: []string{".mp4", ".mp4.srt"}}
+		if got := g.display(0); got != "per suffix: a/{suffix}/part-{1}{.mp4,.mp4.srt}" {
+			t.Fatalf("literal {suffix} corrupted: %q", got)
+		}
+	})
+
+	t.Run("widenSiblingFields widens long and compressed parquet sidecars", func(t *testing.T) {
+		var sample sampleHeap
+		for _, key := range []string{
+			"run-01/part-01.parquet",
+			"run-01/part-02.parquet",
+			"run-02/part-01.parquet",
+			"run-02/part-02.parquet",
+			"run-01/part-01.parquet.checksums",
+			"run-01/part-02.parquet.checksums",
+			"run-01/chunk-01.snappy.parquet",
+			"run-01/chunk-02.snappy.parquet",
+			"run-02/chunk-01.snappy.parquet",
+			"run-02/chunk-02.snappy.parquet",
+			"run-01/chunk-01.snappy.parquet.gz",
+			"run-01/chunk-02.snappy.parquet.gz",
+		} {
+			sample = append(sample, sampleItem{x: Example{Key: key, Size: 10}})
+		}
+		models, _ := discoverRefusing(sample, map[string]bool{}, nil)
+		for _, m := range models {
+			m.row.Rule = m.predicate()
+		}
+		widenSiblingFields(models)
+		seenChecksum, seenGz := false, false
+		for _, m := range models {
+			leaf := m.path[len(m.path)-1].Shape
+			if strings.HasSuffix(leaf, ".checksums") {
+				seenChecksum = true
+				if m.row.Rule.Fixed[0] != "" {
+					t.Errorf("sidecar %q kept fixed dir guard %q after widening", leaf, m.row.Rule.Fixed[0])
+				}
+			}
+			if strings.HasSuffix(leaf, ".snappy.parquet.gz") {
+				seenGz = true
+				if m.row.Rule.Fixed[0] != "" {
+					t.Errorf("sidecar %q kept fixed dir guard %q after widening", leaf, m.row.Rule.Fixed[0])
+				}
+			}
+		}
+		if !seenChecksum || !seenGz {
+			t.Fatalf("expected both .checksums (%v) and .snappy.parquet.gz (%v) models", seenChecksum, seenGz)
+		}
+	})
+
+	t.Run("publishRows never exceeds TemplateMaxRows when sidecar bases are evicted", func(t *testing.T) {
+		var rows []Example
+		// 4 sidecar families with high counts whose bases have smaller counts and overflow.
+		for _, ext := range []string{".a", ".b", ".c", ".d"} {
+			for i := 1; i <= 40; i++ {
+				rows = append(rows, Example{Key: fmt.Sprintf("shared/item-%02d%s.idx", i, ext), Size: 500})
+			}
+			for i := 1; i <= 4; i++ {
+				rows = append(rows, Example{Key: fmt.Sprintf("shared/item-%02d%s", i, ext), Size: 1})
+			}
+		}
+		// 14 distinct high-count groups so total groups > TemplateMaxRows (15).
+		for g := 1; g <= 14; g++ {
+			for i := 1; i <= 25; i++ {
+				rows = append(rows, Example{Key: fmt.Sprintf("grp%02d/file-%02d.dat", g, i), Size: 300})
+			}
+		}
+		s, err := Compute(context.Background(), fromRows(rows))
+		if err != nil {
+			t.Fatal(err)
+		}
+		maxGroup := 0
+		for _, row := range s.Top {
+			if row.Group > maxGroup {
+				maxGroup = row.Group
+			}
+		}
+		if maxGroup > TemplateMaxRows {
+			t.Fatalf("published max Row.Group = %d, exceeds TemplateMaxRows (%d)", maxGroup, TemplateMaxRows)
+		}
+	})
+}

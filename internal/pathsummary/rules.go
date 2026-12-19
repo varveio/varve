@@ -403,33 +403,49 @@ func (r *tokenReader) folderPart(seg *segment, rl rule) (part, bool) {
 	return p, true
 }
 
-// Recount genomic sidecars and other siblings against the same stem.
+// Recount sidecars and other sibling extensions against the same stem.
 // Protect the single-digit constants used to split sampled directory branches.
 func widenSiblingFields(models []*model) {
-	stems := make(map[*model]string, len(models))
+	type leafInfo struct {
+		leaf string
+		stem string
+	}
+	info := make(map[*model]leafInfo, len(models))
 	for _, m := range models {
 		if len(m.alternatives) > 0 || m.folder != nil {
 			continue
 		}
 		leaf := m.path[len(m.path)-1].Shape
-		base := leaf
-		for _, sidecar := range vocabulary.sidecars {
-			base = strings.TrimSuffix(base, sidecar)
+		ext := suffix(leaf)
+		if ext == "" {
+			ext = lexicalExt(leaf)
 		}
-		if ext := suffix(base); ext != "" {
-			stems[m] = strings.TrimSuffix(base, ext)
+		if ext == "" {
+			continue
 		}
+		info[m] = leafInfo{leaf: leaf, stem: strings.TrimSuffix(leaf, ext)}
 	}
-	for m, stem := range stems {
-		last := len(m.path) - 1
-		for sibling, other := range stems {
-			if stem != other || len(sibling.path) != len(m.path) || sibling.path[last].Shape == m.path[last].Shape ||
-				!slices.Equal(m.path[:last], sibling.path[:last]) || len(m.guards) != len(sibling.guards) {
-				continue
-			}
-			for i, g := range sibling.guards {
-				if g.Multiple && m.pinned&(1<<i) == 0 {
-					m.row.Rule.Fixed[i] = ""
+	isSidecar := func(base, sidecar leafInfo) bool {
+		rest, ok := strings.CutPrefix(sidecar.leaf, base.leaf)
+		return ok && rest != "" && lexicalExt(sidecar.leaf) == rest
+	}
+	for changed := true; changed; {
+		changed = false
+		for m, mi := range info {
+			last := len(m.path) - 1
+			for sibling, si := range info {
+				if si.leaf == mi.leaf || len(sibling.path) != len(m.path) ||
+					!slices.Equal(m.path[:last], sibling.path[:last]) || len(m.guards) != len(sibling.guards) {
+					continue
+				}
+				if mi.stem != si.stem && !isSidecar(mi, si) && !isSidecar(si, mi) {
+					continue
+				}
+				for i, g := range sibling.guards {
+					if (g.Multiple || sibling.row.Rule.Fixed[i] == "") && m.pinned&(1<<i) == 0 && m.row.Rule.Fixed[i] != "" {
+						m.row.Rule.Fixed[i] = ""
+						changed = true
+					}
 				}
 			}
 		}

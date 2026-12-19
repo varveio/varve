@@ -193,11 +193,13 @@ func tableGroups(rows []Row) []group {
 		first := g.rows[0]
 		switch {
 		case len(g.rows) > 1:
-			title, _ := first.FoldedTitle()
-			g.title = terminalPath(title)
-			for _, row := range g.rows {
-				_, suffix := row.FoldedTitle()
-				g.suffixes = append(g.suffixes, terminal(suffix))
+			if title, labels := groupFolded(g.rows); title != "" {
+				g.title = terminalPath(title)
+				for _, label := range labels {
+					g.suffixes = append(g.suffixes, terminal(label))
+				}
+			} else {
+				g.title = terminalPath(first.Display())
 			}
 		case first.Measure.Count == 1 && len(first.Examples) == 1:
 			g.title = terminalPath(first.Examples[0])
@@ -852,7 +854,11 @@ func missingWords(st *FieldStatistics) string {
 func (g group) display(level int) string {
 	title := compact(g.title, level)
 	if len(g.suffixes) > 0 {
-		title = "per suffix: " + strings.Replace(title, "{suffix}", "{"+strings.Join(g.suffixes, ",")+"}", 1)
+		if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
+			title = "per suffix: " + base + "{" + strings.Join(g.suffixes, ",") + "}"
+		} else {
+			title = "per suffix: " + strings.Replace(title, "{suffix}", "{"+strings.Join(g.suffixes, ",")+"}", 1)
+		}
 	}
 	return title
 }
