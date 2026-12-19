@@ -365,8 +365,10 @@ them. `ordinary` is about 21,000 files of dates, counters, hex ids,
 UUIDs and partitions, in which discovery reads no id and no one-digit
 number, so that it shows what those readings cost where they find
 nothing. Both hold a family of repeated folders. `idfolders` is 2,000
-folders named by ids, each holding the same 15 kinds of file, and
-`prefixes` 676 groups of six short ids in one folder.
+folders named by ids, each holding the same 15 kinds of file, `prefixes`
+676 groups of six short ids in one folder, and `alternatives` folders of
+ids of 50 widths that each hold the same 50 kinds of file, whose rows
+have many paths.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 `TestCorpusEvaluate` measures discovery over a corpus of cached folder
