@@ -200,7 +200,8 @@ func slugProblem(slug, reason string) string {
 }
 
 // reservedSlugProblem is how a refusal of a reserved slug (ReservedSlug)
-// of any resource is worded: a single letter says why it is reserved.
+// of a storage or a machine is worded, slugs a target reads before a
+// colon: a single letter says why it is reserved.
 func reservedSlugProblem(slug string) string {
 	if len(slug) == 1 {
 		return "is reserved: a single letter before a colon reads as a Windows drive"
