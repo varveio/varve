@@ -49,6 +49,9 @@ type dirCache struct {
 	claims  []claim
 	folders []int
 	reads   []folderRead
+	// claimRows holds each claim's directory row as order makes it,
+	// before a directory gives it its folders' parts.
+	claimRows []directoryRow
 }
 
 // folderRead is how the claims of one reading of folders read those of a
@@ -89,6 +92,14 @@ func (d *dirCache) order(models []*model) {
 		d.folders[ci] = i
 	}
 	d.reads = make([]folderRead, len(reads))
+	d.claimRows = make([]directoryRow, len(d.claims))
+	for ci, c := range d.claims {
+		if len(c.path) == 0 {
+			continue
+		}
+		leaf := c.path[len(c.path)-1]
+		d.claimRows[ci] = directoryRow{index: c.index, claim: ci, leaf: leaf, leafShape: leaf.Shape, ids: hasIDCapture(leaf.Shape), prefix: literalPrefix(leaf.Shape), suffix: literalSuffix(leaf.Shape)}
+	}
 }
 
 func (d *dirCache) prepare(prefix string, models []*model) {
@@ -131,7 +142,9 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		if !read.ok {
 			continue
 		}
-		d.rows = append(d.rows, directoryRow{index: c.index, claim: ci, fields: read.fields, parts: read.parts, leaf: c.path[last], leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
+		row := d.claimRows[ci]
+		row.fields, row.parts = read.fields, read.parts
+		d.rows = append(d.rows, row)
 	}
 }
 
