@@ -80,6 +80,7 @@
         - [EXAMPLE, example, 'tsv only; the first of the row''s `examples`']
         - [UNSIZED, unsized_files, 'tsv only; `matched.unsized_files`']
         - [ALLOCATED, allocated_bytes, 'Space on disk used by the matching files; `\N` for a Bucket. TSV only. [Rules](spec/cli/commands/summary-formats.md#the-allocated-column).']
+    exit_1_when: 'the answer''s `subtree.file_count` is 0 for a Filesystem read from the inventory in use, and `getUsage` of TARGET at depth 0, from the same inventory, has a `kind` of `file`, `symlink` or `other`, an `issue` of `nested_mount`, or a null `kind` with `coverage` `full`'
     examples:
       - varve summary s3://1000genomes/phase3/ --anonymous
       - 'varve summary archive:'

@@ -88,6 +88,19 @@ minimum, also leaves the stamp behind.
 [publishRegistration and foldOwn](../../internal/sqlite/figures_registration.go) ·
 [TestGroupsCountAPathWithNoFiguresAboveIt](../../internal/service/figures_refresh_test.go)
 
+A batch gives each new path the figures that registering its items one at
+a time, in order, gives. A new path whose read an earlier new path of the
+batch changes, because that path is above or under it or under the path
+above it with own totals, is written with no own totals. Once the batch is
+written, its figures are read against the stored totals the paths before
+it left, with the later new paths, still without own totals, left out, and
+published in a write of their own, in the batch's order. Every other new
+path is read before the batch, against the totals no earlier path of it
+changes. A path whose read or publication fails keeps no own totals, as a
+registration does.
+[batchFigures and publishFiguresAfter](../../internal/storage/path_batch.go) ·
+[TestStepsKeepFiguresOfAFreshCount](../../internal/service/figures_sequence_test.go)
+
 Replacing the handle, or clearing it, clears every stored total of the
 storage. A new version of the inventory in use that a refresh of a
 Bucket's folder wrote keeps them complete: the refresh asks the version's

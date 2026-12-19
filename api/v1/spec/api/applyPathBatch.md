@@ -26,3 +26,11 @@ same request wrote on a path above it: when a batch registers
 item's result has `stage`, inherited from `atlas`, as `getPath`
 would then answer it. `created` and `changed` say what the item
 itself did.
+
+**Stored totals.** In a Bucket whose stored totals are complete, each
+new path gets the stored totals that registering the items one at a
+time, in their order, gives (`analyzeInventory`, *When stored totals
+are cleared*). Where the new path of an earlier item is above or under
+it, or under the registered path it takes its objects from, they are
+stored in a write of their own once the batch is written, and until
+then it has none.

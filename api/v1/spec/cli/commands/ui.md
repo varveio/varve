@@ -2,7 +2,7 @@
 
 `varve ui` serves the browser's pages and the API routes they call on one HTTP listener. These rules say which address it binds, which requests it answers, and under which path.
 
-With --read-only it answers every API operation as the read-only server's API does ([`Server`](../../api/schemas/Server.md#a-read-only-server)), so a CLI pointed at it reads as from `varve serve --read-only`. Without it, it answers only the operations and parameters its pages send.
+With --read-only it answers every API operation as the read-only server's API does ([`Server`](../../api/schemas/Server.md#a-read-only-server)), so a CLI pointed at it reads as from `varve serve --read-only`. Like that server, it refuses a home that holds no record, exit 1, with the same message, and creates nothing there. Without it, it answers only the operations and parameters its pages send.
 
 ## The listen address
 

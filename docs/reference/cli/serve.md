@@ -16,9 +16,9 @@ Varve prints the socket path on standard error. For the TCP
 listener, it prints only the address and token file path there.
 
 With --read-only, Varve opens the record only to read it and
-creates none. Its TCP listener then has a new token, which no
-other server accepts, in a file beside the socket that Varve
-removes when it stops.
+creates none: it refuses a home that holds no record. Its TCP
+listener then has a new token, which no other server accepts, in
+a file beside the socket that Varve removes when it stops.
 
 On Windows, help says instead:
 
@@ -34,9 +34,10 @@ Varve prints the pipe URL on standard error. For the TCP listener,
 it prints only the address and token file path there.
 
 With --read-only, Varve opens the record only to read it and
-creates none. Its TCP listener then has a new token, which no
-other server accepts, in a file under the system's temporary
-folder that Varve removes when it stops.
+creates none: it refuses a home that holds no record. Its TCP
+listener then has a new token, which no other server accepts, in
+a file under the system's temporary folder that Varve removes
+when it stops.
 
 ## Usage
 

@@ -133,6 +133,11 @@ func (a *app) newSummary() *cobra.Command {
 			if !summaryHasCounts(response.JSON200) {
 				return errors.New("summary response contains a null file count")
 			}
+			if source == nil && at.storage.Kind == apiv1.StorageKindFilesystem && *response.JSON200.Subtree.FileCount == 0 {
+				if err := s.summaryTargetRefusal(ctx, at, response.JSON200.InventoryID, a.format == formatTSV); err != nil {
+					return err
+				}
+			}
 			writer := command.OutOrStdout()
 			switch a.format {
 			case formatJSON:
@@ -161,6 +166,31 @@ func (a *app) newSummary() *cobra.Command {
 		})
 	}
 	return command
+}
+
+// summaryTargetRefusal is du's refusal of the TARGET of a summary of a
+// Filesystem from an inventory that counts no file there (duRefusal): a
+// file, another entry that is no folder, or a path that a complete
+// listing does not have, which getPathPatterns answers with counts of 0.
+// A Bucket prefix with nothing under it is no failure of a summary. It reads getUsage of
+// the path alone, within the summary's own wait, to learn which it is, and
+// is nil for a folder, and where getUsage read another inventory than the
+// summary's (inventory), which says nothing of the one summarized. Where
+// getUsage fails, as when the inventory was detached in between, it is nil
+// too, and the summary is printed as answered; only the end of ctx is
+// returned.
+func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, inventory *apiv1.InventoryID, wire bool) error {
+	read, cancel := callContext(ctx, summaryWait)
+	defer cancel()
+	response, err := s.duUsage(read, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
+	if err != nil {
+		return ctx.Err()
+	}
+	usage := *response.JSON200
+	if inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory {
+		return nil
+	}
+	return duRefusal(at, usage, wire)
 }
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a

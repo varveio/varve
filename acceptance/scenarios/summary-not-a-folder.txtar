@@ -1,0 +1,46 @@
+# summary-not-a-folder: summary from the inventory in use refuses a path
+# that the complete listing does not have, and a file, as du does: exit 1,
+# du's sentence and step, and nothing on standard output. An empty folder
+# is still summarized. The inventory is an imported listing of lab.
+
+# On macOS the import of one folder's listing is refused where the
+# Filesystem is the Data volume, as the suite's is (#39).
+[darwin] skip 'the import of one folder is refused on macOS (#39)'
+
+varve machine edit --slug devbox
+varve storage add lab --slug work --no-refresh
+
+# The tier of the listing reads the device of each row, which the import
+# of one folder checks: stat, and on Windows links (stat there reads none).
+mkdir lab/empty
+[!windows] varve swath list lab --output listing --metadata stat --one-file-system
+[windows] varve swath list lab --output listing --metadata links --one-file-system
+varve inventory import work listing
+stdout '\Ainv_[0-9a-v]{19}[0g] completed \([^\n]*\), in use, of work:\S*lab\n'
+
+! varve summary lab/nope
+status 1
+empty stdout
+stderr '\Aerror: no such path in this inventory: work:\S*lab/nope\n  to see what is there: varve ls work:\S*lab\n\z'
+
+! varve summary lab/nope -o json
+status 1
+empty stdout
+stdin stderr
+exec jq -e '.error.code == "INVALID_PATH" and (.error.message | startswith("no such path in this inventory: work:"))'
+
+# SIZE is the space a.txt takes on this runner's disk, as du prints it.
+allocated -pattern lab/data/a.txt
+capture SIZE stdout
+! varve summary lab/data/a.txt
+status 1
+empty stdout
+stderr '\Aerror: work:\S*lab/data/a\.txt is a file \('$SIZE' on disk\), not a folder\n  to see it in its folder: varve ls work:\S*lab/data\n\z'
+
+allocated -pattern lab/empty
+capture EMPTY stdout
+varve summary lab/empty
+stdout '^work:\S*lab/empty +0 files · '$EMPTY' on disk\n'
+
+-- lab/data/a.txt --
+alpha

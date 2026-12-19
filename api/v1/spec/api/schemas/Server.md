@@ -193,6 +193,7 @@ the record is unchanged. It writes nothing else there: it takes no
 lock, repairs no file mode, and refuses, unchanged, a record at any
 schema version but the one its release writes, an empty one that
 no open has finished included, rather than finish or change it.
+It refuses a home that holds no record, and creates nothing there.
 In a folder it cannot write, it can open the record only when both
 files are there already, and it refuses one without them, saying
 so. A token its listener needs is not kept in the home

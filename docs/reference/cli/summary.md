@@ -98,6 +98,10 @@ Columns of `rows`:
 | UNSIZED | `unsized_files` | tsv only; `matched.unsized_files` |
 | ALLOCATED | `allocated_bytes` | Space on disk used by the matching files; `\N` for a Bucket. TSV only. |
 
+## Exit code
+
+It exits 1 when the answer's `subtree.file_count` is 0 for a Filesystem read from the inventory in use, and `getUsage` of TARGET at depth 0, from the same inventory, has a `kind` of `file`, `symlink` or `other`, an `issue` of `nested_mount`, or a null `kind` with `coverage` `full`, as well as for an error ([exit codes](../exit-codes.md)).
+
 ## Examples
 
 ```text
