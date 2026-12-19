@@ -134,6 +134,14 @@ func TestNonLettersStayLiteral(t *testing.T) {
 func TestIDsOfOtherScriptsAreRead(t *testing.T) {
 	s := checkedSummary(t, keysOf(strings.Fields("1ж2.dat 3я4.dat 5б6.dat 7ю8.dat 9д0.dat")...))
 	checkRows(t, s, "5 {1ж2,3я4,5б6,7ю8,9д0}.dat")
+	// Their width is three characters, of four bytes: a1b of three bytes
+	// is an id of their width, and 1жж2 of three letters is not.
+	if w := s.Top[0].Rule.Segments[0].IDWidths; w != "3" {
+		t.Fatalf("ids of width %q, want 3", w)
+	}
+	if p := s.Top[0].Rule; !p.Matches("a1b.dat", 1) || p.Matches("1жж2.dat", 1) {
+		t.Fatal("the rule of ids takes another width")
+	}
 	// Greek letters share their first byte, and no character at a place.
 	s = checkedSummary(t, keysOf(strings.Fields("1α2.dat 3β4.dat 5γ6.dat 7δ8.dat 9ε0.dat")...))
 	checkRows(t, s, "5 {1α2,3β4,5γ6,7δ8,9ε0}.dat")
@@ -418,9 +426,13 @@ func countOwners(t *testing.T, rules *Rules, keys []Example, lanes int, seed uin
 		for a, state := range states {
 			owners[a][k] = -1
 			for i := range state.models {
-				if state.models[i].m.Count != before[a][i] {
-					owners[a][k] = i
+				if state.models[i].m.Count == before[a][i] {
+					continue
 				}
+				if owners[a][k] >= 0 {
+					t.Fatalf("%s is counted in two rows", x.Key)
+				}
+				owners[a][k] = i
 			}
 		}
 	}

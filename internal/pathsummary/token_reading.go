@@ -13,8 +13,9 @@ import (
 )
 
 // A token is a run of letters, marks and ASCII digits in a file name's
-// stem or a folder name, bounded by any other character. The scanner reads numbers, dates, hex ids and codes
-// inside tokens; what it leaves literal, or reads in pieces, can still be
+// stem or a folder name, bounded by any other character. The scanner
+// reads numbers, dates, hex ids and codes inside tokens; what it leaves
+// literal, or reads in pieces, can still be
 // one id that varies along a family of names: an id in an alphabet that is
 // not hexadecimal (9VXXA7HFT3RT5S69), a tile (01GDM), a short hex id (39f,
 // bef, 391). The id reading, kind 'k', reads each token whole as one

@@ -572,3 +572,21 @@ func TestIDsOfAnotherPinnedParentDoNotCount(t *testing.T) {
 	}
 	t.Fatalf("no row of the codes of RS: %v", rowTitles(s))
 }
+
+// A row that loses the path of a group of too few ids keeps its other
+// paths, the first of them its path, as a rule that loads.
+func TestLeavingOutAPathKeepsTheOthers(t *testing.T) {
+	ids := []rule{{Shape: "d"}, {Shape: mark + "k", IDWidths: "4"}, {Shape: "a.dat"}}
+	years := []rule{{Shape: "d"}, {Shape: mark + "q"}, {Shape: "a.dat"}}
+	m := &model{path: ids, alternatives: [][]rule{years}, guards: make([]Evidence, 1)}
+	m.row.Rule = m.predicate()
+	if !m.leaveOut(map[string]bool{pathKey(ids[:2]): true}) {
+		t.Fatal("no path is left")
+	}
+	if !slices.Equal(m.path, years) || m.alternatives != nil || !slices.Equal(m.row.Rule.Segments, years) || m.row.Rule.Alternatives != nil || !m.row.Rule.wellFormed() {
+		t.Fatalf("path %v, alternatives %v, rule %+v", m.path, m.alternatives, m.row.Rule)
+	}
+	if m.leaveOut(map[string]bool{pathKey(years[:2]): true}) {
+		t.Fatal("a path is left of none")
+	}
+}

@@ -89,7 +89,7 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	folders, baselines := 0, 0
+	folders, baselines, marked := 0, 0, 0
 	for _, sc := range scopes {
 		for _, limit := range []int{512, InferenceSampleK} {
 			s := NewSampler(limit)
@@ -104,6 +104,11 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 			}
 			if slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
 				folders++
+			}
+			if slices.ContainsFunc(rules.models, func(m *model) bool {
+				return m.folder != nil && strings.Contains(m.folder.Parent+m.folder.Key+strings.Join(m.folder.Names, "/"), ownName)
+			}) {
+				marked++
 			}
 			if len(rules.baseline) > 0 {
 				baselines++
@@ -141,8 +146,8 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 			}
 		}
 	}
-	if folders == 0 || baselines == 0 {
-		t.Fatalf("%d rules had repeated folders, %d rows of file names beside them", folders, baselines)
+	if folders == 0 || baselines == 0 || marked == 0 {
+		t.Fatalf("%d rules had repeated folders, %d rows of file names beside them, %d names with the member's mark", folders, baselines, marked)
 	}
 }
 
@@ -267,7 +272,8 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"a repeated folder and rows of file names with no baseline", []string{folder, file}, nil, false},
 		{"a repeated folder and rows of file names with an empty baseline", []string{folder, file}, []string{}, false},
 		{"a baseline with no repeated folder", []string{file}, []string{file}, false},
-		{"more alternatives than a count keeps", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[`+strings.TrimSuffix(strings.Repeat(`[`+segments(`run-\u0000q`, `out.txt`)+`],`, FrozenRouteLimit+1), ",")+`]`, 1)}, nil, false},
+		{"as many alternatives as a count keeps", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[`+strings.TrimSuffix(strings.Repeat(`[`+segments(`run-\u0000q`, `out.csv`)+`],`, FrozenRouteLimit), ",")+`]`, 1)}, nil, true},
+		{"more alternatives than a count keeps", []string{row(segments(`run-\u0000q`, `out.csv`), `,"alternative_segments":[`+strings.TrimSuffix(strings.Repeat(`[`+segments(`run-\u0000q`, `out.csv`)+`],`, FrozenRouteLimit+1), ",")+`]`, 1)}, nil, false},
 		{"a parent with an empty component, as a key may have", []string{folderRow(`{"parent":"a//b/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
 		{"an empty member name, as a key may have", []string{folderRow(`{"parent":"reports/","names":["","live"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
 		{"more rows than a count keeps", many, nil, false},
