@@ -14,7 +14,8 @@ to the record you opened.
 With --read-only, Varve opens the local record for reading and
 serves it read-only: the browser can read everything the record
 holds, and nothing can be changed. Varve reads no storage and
-nothing of this machine for the browser. --read-only cannot be
+nothing of this machine for the browser. It refuses a home that
+holds no record and creates nothing there. --read-only cannot be
 used with a server endpoint.
 
 Behind a proxy or load balancer, name the public host with

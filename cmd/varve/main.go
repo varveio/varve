@@ -259,7 +259,15 @@ func serviceError(message string, details map[string]any, cause error) error {
 	return fmt.Errorf("%w: %s", portable, strconv.QuoteToGraphic(cause.Error()))
 }
 
+// newLocalStartupError reports a server that could not start. A refusal
+// that is already Varve's own sentence, such as a read-only server's of a
+// home with no record, is reported as it is, as varve ui reports it; any
+// other cause follows message, quoted.
 func newLocalStartupError(message string, cause error) error {
+	var refusal *apierr.Error
+	if errors.As(cause, &refusal) {
+		return cause
+	}
 	portable := apierr.Wrap(apierr.CodeUnavailable, message, nil, cause)
 
 	return fmt.Errorf("%w: %s", portable, strconv.QuoteToGraphic(cause.Error()))
