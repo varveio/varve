@@ -175,13 +175,16 @@ func (a *app) newSummary() *cobra.Command {
 // A Bucket prefix with nothing under it is no failure of a summary. It reads getUsage of
 // the path alone, within the summary's own wait, to learn which it is, and
 // is nil for a folder, and where getUsage read another inventory than the
-// summary's (inventory), which says nothing of the one summarized.
+// summary's (inventory), which says nothing of the one summarized. Where
+// getUsage fails, as when the inventory was detached in between, it is nil
+// too, and the summary is printed as answered; only the end of ctx is
+// returned.
 func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, inventory *apiv1.InventoryID, wire bool) error {
-	ctx, cancel := callContext(ctx, summaryWait)
+	read, cancel := callContext(ctx, summaryWait)
 	defer cancel()
-	response, err := s.duUsage(ctx, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
+	response, err := s.duUsage(read, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
 	if err != nil {
-		return err
+		return ctx.Err()
 	}
 	usage := *response.JSON200
 	if inventory == nil || usage.InventoryID == nil || *usage.InventoryID != *inventory {
