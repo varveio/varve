@@ -185,3 +185,22 @@ func TestIDsOfTwoWidths(t *testing.T) {
 		t.Fatalf("rule %+v", p)
 	}
 }
+
+// Codes of a variable and a level, whose levels have several widths, are
+// no ids: of each key of the scan, such as ua{n}m, the ids of one width
+// hold less than half, and leave it to the scan.
+func TestLevelCodesOfSeveralWidths(t *testing.T) {
+	var names []string
+	for _, v := range strings.Fields("ua va ta wa zg") {
+		for _, level := range strings.Fields("10 50 100 500 1000 5000") {
+			names = append(names, v+level+"m")
+		}
+	}
+	in := idFolders(len(names), func(i int) string { return "mon/" + names[i] }, "a.nc", "b.nc")
+	s := checkedSummary(t, in)
+	for _, row := range s.Top {
+		if hasIDCapture(row.Rule.Segments[1].Shape) {
+			t.Fatalf("%s reads the codes as ids", row.Display())
+		}
+	}
+}

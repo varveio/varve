@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -652,7 +653,7 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule)
 	}
 	for _, name := range order {
 		g := groups[name]
-		if !g.taken(scans, pathFields) || refused(g.rule) {
+		if !g.taken(leaves, scans, pathFields) || refused(g.rule) {
 			continue
 		}
 		key := branchKey{leaf: !dir, rule: g.rule}
@@ -836,8 +837,20 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 }
 
 // taken reports whether discovery takes the group (idFamilies).
-func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
-	if pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
+func (g *idGroup) taken(leaves []leafEntry, scans map[branchKey]*scanKey, pathFields int) bool {
+	// A key of the scan that the group holds less than half of is the
+	// scan's: the group leaves its names there.
+	kept := 0
+	for at, j := range g.members {
+		k := leaves[j].key
+		if 2*g.keys[k] >= scans[k].n {
+			g.members[kept], g.values[kept] = j, g.values[at]
+			kept++
+		}
+	}
+	g.members, g.values = g.members[:kept], g.values[:kept]
+	maps.DeleteFunc(g.keys, func(k branchKey, n int) bool { return 2*n < scans[k].n })
+	if kept == 0 || pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
 		return false
 	}
 	for _, i := range g.ids {

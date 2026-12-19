@@ -126,9 +126,11 @@ and a counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`), and
 they are no short code: fewer than five characters that all have one
 character at one place (`S1A` to `S9B`, `H1N1` beside `H3N2`). The rule
 stops there: a code of five characters or more, such as `S1A01` to
-`S5E05`, is read as ids. A group must join two scanner keys or more, and
-no key that would make a row by itself, other than a category of folder
-names, may hold half of it. Ids of one width make a group, and its rule
+`S5E05`, is read as ids. A group leaves to the scan the names of a
+scanner key it holds less than half of, as `ua100m` beside `ua10m` and
+`ua1000m`; it must then join two scanner keys or more, and no key that
+would make a row by itself, other than a category of folder names, may
+hold half of it. Ids of one width make a group, and its rule
 records the width of each id (`id_widths`): an id capture takes a token
 of that width alone, so ids of two widths are two rules, and `logs/` or
 `run12/` beside folders of four-character ids stays with the scan. Rules
