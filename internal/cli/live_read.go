@@ -53,7 +53,7 @@ func (flags liveReadFlags) params(at resolved, noInventoryLive bool) (*apiv1.Sou
 
 	duration, err := parseDuration(flags.duration)
 	if err != nil {
-		return nil, nil, mistakef("--max-duration needs DURATION, got %q", displayWord(flags.duration))
+		return nil, nil, durationMistake("max-duration", flags.duration)
 	}
 	return new(apiv1.SourceLive), new(int(duration / time.Second)), nil
 }

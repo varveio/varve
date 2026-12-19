@@ -190,7 +190,7 @@ func checkMachineSlug(slug string) error {
 		return machineInvalidMember("slug", "is not a slug: lowercase letters, digits, '.', '_' and '-', starting and ending with a letter or digit, and not the shape of an ID")
 	}
 	if ReservedSlug(slug) {
-		return machineInvalidMember("slug", "is reserved")
+		return machineInvalidMember("slug", reservedSlugProblem(slug))
 	}
 
 	return nil

@@ -52,6 +52,7 @@ A size that a names-only listing does not record is unknown and prints `—` ([U
 A value of `find
   --group-by` keeps its bounds while its `truncated_count` is above 0 ([`PathGroupValue.truncated_count`](../api/schemas/PathGroupValue.md#truncated_count)).
 No note adds one inventory's count up over pages or paths.
+Where the rows of `paths` or `find` carry several counts, the note has the largest, whatever the order of the rows; of equal counts, it takes the general form when any of them does.
 A cost keeps its own [marks](output-cost.md#cost-rendering).
 With `-o json` and `-o tsv`, a figure is a number, a null is unknown, and neither format prints the unread note.
 

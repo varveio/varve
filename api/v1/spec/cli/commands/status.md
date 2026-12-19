@@ -70,7 +70,7 @@ A read-only server sends `home_path` null ([`Server`](../../api/schemas/Server.m
 
 ## The Machine line
 
-Print the machine slug. If `own_machine` is null, print `none yet`.
+Print the machine slug, and through a server ` (the server's machine)` after it. If `own_machine` is null, print `none yet`.
 
 ## The Here line
 

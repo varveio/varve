@@ -17,7 +17,7 @@ To know whether such a target is on the record's own machine, `status`, whose on
 After its operation, a command may use these reads to print any of the following.
 
 - A slug where the answer holds an ID.
-- The words ` (this machine)` beside the record's own machine.
+- The words ` (this machine)`, or through a server ` (the server's machine)`, beside the record's own machine.
 - The Filesystems under a folder that was tagged (`edit`).
 - The step that would run in [a note on how to see what is in a folder](output-terminal.md#the-step-to-see-what-is-in-a-folder).
 - The storage's current [retention policy after a waited inventory create](commands/inventory-create.md#retention-note).

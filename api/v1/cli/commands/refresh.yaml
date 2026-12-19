@@ -37,7 +37,7 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for a live read of a registered path below the root, such as 1s
+        help: Set a time limit for a live read of a registered path below the root, at least 1s
       - name: require-full
         sends: 'require_full: true'
         help: Leave the record as it is if the read is incomplete. Use below the root

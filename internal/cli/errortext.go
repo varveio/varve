@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -126,6 +127,9 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 		return message
 	case apierr.Code(apiv1.ErrorCodeINVENTORYNOTUSABLE):
 		return s.describeNotUsable(ctx, details)
+	case apierr.CodeInvalidInventory:
+		message.steps = importAgainSteps(details)
+		return message
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
 		if full, _ := s.command.Flags().GetBool("require-full"); full {
@@ -424,6 +428,17 @@ func (s *session) folderNoteSteps(ctx context.Context, at resolved, register ste
 		return []step{steps[0], register}
 	}
 	return []step{register}
+}
+
+// importAgainSteps are the steps of an INVALID_INVENTORY refusal: with
+// cause not_one_filesystem, how to list the folder again so that it is
+// imported; none otherwise.
+func importAgainSteps(details failureDetails) []step {
+	if details.text("cause") != "not_one_filesystem" {
+		return nil
+	}
+	list := commandLine("swath", "list", "--one-file-system")
+	return []step{{"to import it", "list the folder again kept to one filesystem (" + list + ")"}}
 }
 
 func oneFilesystemStep(slug string) []step {
@@ -782,10 +797,20 @@ var memberFlags = map[string]string{
 // unquoted member name.
 var bareRefusals = []string{"is ", "must ", "needs "}
 
+// gcsLocationRefusals are the refusals of a GCS location type, after its
+// member, that name the location by its member too; the command line names
+// it by its flag.
+var gcsLocationRefusals = []string{
+	`is needed with "settings.location": region, dual-region or multi-region`,
+	`needs "settings.location"`,
+}
+
 // memberAsFlag is message with the member field it starts with named as
 // the command's flag for it, as cli.yaml's INVALID_REQUEST says: the
-// member quoted, or unquoted and followed by one of bareRefusals. A
-// member the command has no flag for is left as the server named it.
+// member quoted, or unquoted and followed by one of bareRefusals. In
+// gcsLocationRefusals the location is named as its flag too; nothing else
+// in the rest, which can echo a value as typed, is rewritten. A member the
+// command has no flag for is left as the server named it.
 func (s *session) memberAsFlag(field, message string) string {
 	flag := memberFlags[field]
 	if flag == "" {
@@ -796,6 +821,9 @@ func (s *session) memberAsFlag(field, message string) string {
 	}
 
 	if rest, found := strings.CutPrefix(message, `"`+field+`" `); found {
+		if s.storageProvider == apiv1.StorageProtocolGcs && field == "settings.location_type" && slices.Contains(gcsLocationRefusals, rest) {
+			rest = strings.Replace(rest, `"settings.location"`, "--gcs-location", 1)
+		}
 		return "--" + flag + " " + rest
 	}
 	if rest, found := strings.CutPrefix(message, field+" "); found {

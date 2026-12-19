@@ -245,6 +245,23 @@ func TestReservedSlugsAreRefused(t *testing.T) {
 	if created, _ := addBucket(t, service, explicit); created.Slug != "new-data" {
 		t.Fatalf("a reserved name under another slug = %+v", created)
 	}
+
+	// A single letter is refused as the slug of a storage or a machine,
+	// and the refusal says why: a target reads it before a colon. A cloud
+	// account's slug, which no target reads so, is only reserved.
+	_, err := service.AddFilesystem(context.Background(), storage.NewFilesystem{Folder: t.TempDir(), Slug: stringPointer("g")})
+	var refused *apierr.Error
+	if want := `"slug" "g" is reserved: a single letter before a colon reads as a Windows drive`; !errors.As(err, &refused) || refused.Message() != want {
+		t.Errorf("adding a Filesystem with slug g = %v, want %q", err, want)
+	}
+	_, err = service.UpdateRecordMachine(context.Background(), storage.MachineUpdate{Slug: stringPointer("g")})
+	if want := `"slug" is reserved: a single letter before a colon reads as a Windows drive`; !errors.As(err, &refused) || refused.Message() != want {
+		t.Errorf("naming the machine g = %v, want %q", err, want)
+	}
+	_, _, err = service.AddCloudAccount(context.Background(), storage.NewCloudAccount{Name: "lab", Slug: stringPointer("g"), Provider: storage.CloudProviderAWS})
+	if want := `slug is reserved`; !errors.As(err, &refused) || refused.Message() != want {
+		t.Errorf("adding a cloud account with slug g = %v, want %q", err, want)
+	}
 }
 
 func TestBucketSlugIsItsNameUnchanged(t *testing.T) {

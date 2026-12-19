@@ -123,7 +123,7 @@ func TestStorageAddMountAndRegistrationReceipts(t *testing.T) {
 
 			got := runAgainst(t, server, "storage", "add", tc.word, "--no-refresh")
 			headline, registration, _ := strings.Cut(tc.want, "\n")
-			want := headline + "\n" + filesystemReceiptDetails(tc.address, "", tc.uri, "devbox (this machine)", tc.shownPath) + registration
+			want := headline + "\n" + filesystemReceiptDetails(tc.address, "", tc.uri, "devbox (the server's machine)", tc.shownPath) + registration
 			if got.exit != 0 || got.stdout != want || got.stderr != "" {
 				t.Errorf("exit %d, stdout %q, stderr %q; want exit 0, stdout %q, empty stderr", got.exit, got.stdout, got.stderr, want)
 			}
@@ -175,7 +175,7 @@ func TestStorageAddSuppressesRegistrationStepsWhenMachineLookupFails(t *testing.
 	server, _ := serveRoutes(t, routes)
 
 	got := runAgainst(t, server, "storage", "add", disk.Address.String(), "--mount-only")
-	if got.exit != 0 || got.stdout != "Added Filesystem "+id+"\n"+filesystemReceiptDetails("devbox:"+shown, "", shownURI, "devbox (this machine)", shown) {
+	if got.exit != 0 || got.stdout != "Added Filesystem "+id+"\n"+filesystemReceiptDetails("devbox:"+shown, "", shownURI, "devbox (the server's machine)", shown) {
 		t.Fatalf("exit %d, stdout %q; want exit 0 and the Filesystem ID receipt", got.exit, got.stdout)
 	}
 	if want := "note: no paths registered yet\n"; got.stderr != want {

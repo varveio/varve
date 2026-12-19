@@ -920,7 +920,7 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 	}{
 		{name: "file", usage: file, args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a file (4.0 KiB on disk), not a folder" + inFolder}},
 		{name: "file in json", usage: file, args: []string{"summary", "work:data/a", "-o", "json"}, want: commandRun{exit: 1, stderr: "{\n  \"error\": {\n    \"code\": \"INVALID_PATH\",\n    \"details\": {},\n    \"message\": \"work:data/a is a file (4.0 KiB on disk), not a folder\",\n    \"request_id\": null\n  }\n}\n"}},
-		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is not a folder" + inFolder}},
+		{name: "symbolic link", usage: usage(standInInventoryID, `"kind":"symlink"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is a symbolic link, and Varve does not follow links" + inFolder}},
 		{name: "folder on another disk", usage: usage(standInInventoryID, `"kind":"directory","issue":"nested_mount"`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: work:data/a is on another disk\n  to add that disk: varve storage add /mnt/work/data/a\n"}},
 		{name: "missing from a complete listing", usage: usage(standInInventoryID, `"kind":null`), args: []string{"summary", "work:data/a"}, want: commandRun{exit: 1, stderr: "error: no such path in this inventory: work:data/a\n  to see what is there: varve ls work:data\n"}},
 		{name: "another inventory", usage: usage(other, `"kind":"file"`), args: []string{"summary", "work:data/a", "-o", "tsv"}, want: commandRun{stdout: header}},

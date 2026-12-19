@@ -87,6 +87,7 @@ Usage:
 
 Examples:
   varve storage add /mnt/work/atlas --slug work
+  varve storage add D:/Projects/Atlas --slug work
   varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
   varve storage add az://mediastore/images --slug media
   varve storage add gs://example-public --anonymous --slug open-data

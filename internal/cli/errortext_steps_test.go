@@ -82,6 +82,27 @@ func TestContractSteps(t *testing.T) {
 			want:     "error: --s3-region is in another AWS partition, where the name is another bucket\n",
 		},
 		{
+			name:     "a GCS location without its type",
+			provider: apiv1.StorageProtocolGcs,
+			command:  commandAt(t, "storage add", map[string]string{"gcs-location": "us", "gcs-location-type": ""}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.location_type" is needed with "settings.location": region, dual-region or multi-region`, map[string]any{"field": "settings.location_type"}),
+			want:     "error: --gcs-location-type is needed with --gcs-location: region, dual-region or multi-region\n",
+		},
+		{
+			name:     "a GCS location type without its location",
+			provider: apiv1.StorageProtocolGcs,
+			command:  commandAt(t, "storage add", map[string]string{"gcs-location-type": "region"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"settings.location_type" needs "settings.location"`, map[string]any{"field": "settings.location_type"}),
+			want:     "error: --gcs-location-type needs --gcs-location\n",
+		},
+		{
+			name:     "a value that is the name of a member",
+			provider: apiv1.StorageProtocolGcs,
+			command:  commandAt(t, "storage add", map[string]string{"slug": "settings.location", "gcs-location": "us"}),
+			failure:  apierr.New(apierr.CodeInvalidRequest, `"slug" "settings.location" is invalid`, map[string]any{"field": "slug"}),
+			want:     "error: --slug \"settings.location\" is invalid\n",
+		},
+		{
 			name:    "a folder storage edit moves to",
 			command: commandAt(t, "storage edit", map[string]string{"path": "/mnt/work"}),
 			failure: apierr.New(apierr.CodeInvalidRequest, `"settings.path" is reached through a symbolic link`, map[string]any{"field": "settings.path"}),

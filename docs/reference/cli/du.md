@@ -51,7 +51,7 @@ varve du TARGET
 | `--by WHAT` | Use class to show totals by Bucket storage class. Choose --by or --depth. One of `class`. |
 | `-d, --depth N` | Show N levels below TARGET (default 1). Use 0 for TARGET alone. |
 | `--live` | Answer from storage now and save nothing. |
-| `--max-duration DURATION` | Stop a live listing after this long. |
+| `--max-duration DURATION` | Stop a live listing after this long, at least 1s. |
 | `-q, --query QUERY` | Count only the files that meet a query: ext:bam modified:<now-90d. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |

@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/pathquery"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // measuredAfterNamed is how many of the registered paths measured after an
@@ -80,7 +81,9 @@ func (s *session) measuredAfterNote(ctx context.Context, storage apiv1.Storage, 
 // writes what it found into the inventory in use. A path scope (under_path) is given
 // storage. Any other filter keeps its scope, which decides whether Varve's
 // own paths match (PathFilter.include_varve), and the paths it matches in
-// other storages are read and passed over.
+// other storages are read and passed over. So are Varve's own folders
+// (ownFolder), which it registers itself: an inventory's own folder is
+// registered as the inventory ends, newer than its listing.
 func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filter apiv1.PathFilter, listed time.Time) (int, []string, error) {
 	id := storage.ID
 	if filter.UnderPath != nil && filter.StorageIds == nil {
@@ -107,7 +110,7 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 			return 0, nil, err
 		}
 		for _, item := range answer.Items {
-			if item.StorageID != id || ofInventory(item.Observation, storage.InventoryID) {
+			if item.StorageID != id || ofInventory(item.Observation, storage.InventoryID) || ownFolder(item.Tags) {
 				continue
 			}
 			count++
@@ -127,6 +130,18 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 // refresh of a folder.
 func ofInventory(observation *apiv1.Observation, inventory *apiv1.InventoryID) bool {
 	return observation != nil && inventory != nil && observation.InventoryID != nil && *observation.InventoryID == *inventory
+}
+
+// ownFolder reports whether a registered path with tags of its own is one
+// of the folders Varve registered in its home: only Varve writes a key in
+// its namespace, so a path a person registered under them has none.
+func ownFolder(tags apiv1.Tags) bool {
+	for key := range tags {
+		if strings.HasPrefix(key, storage.ReservedKeyPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // measuredAfterName is a path the note names: relative to scope when it is

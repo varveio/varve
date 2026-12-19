@@ -67,7 +67,7 @@ On standard error, report `error: slug:path is a file (SIZE), not a folder`.
 SIZE is `entry.size_bytes` as a size or `—` when null. For a Filesystem, use `entry.allocated_bytes` with ` on disk` after it (`4.0 KiB on disk`, `— on disk`).
 Give the step `to see it in its folder: varve ls ` and the folder above it as a TARGET.
 Remove the last path component. For a one-component path, use `slug:` alone.
-For a `symlink` or `other` the sentence is `slug:path is not a folder`, with the same step.
+For a `symlink` the sentence is `slug:path is a symbolic link, and Varve does not follow links`, and for `other` it is `slug:path is not a folder`, each with the same step.
 A `file` or `object` has the same kind whatever the coverage: the listing has the entry itself.
 
 A TARGET whose `issue` is `nested_mount`, a folder on another disk, is not added up either: exit 1, with the sentence and step of [*Other disks*](../output-coverage.md#other-disks).
@@ -234,6 +234,8 @@ The [note of the estimate](../output-cost.md#cost-rendering) is printed whenever
 With `table` and `wide`, consider registered paths in the scope of an answer read from the inventory in use.
 Count paths whose stored observation is newer than the end of that inventory's listing.
 Exclude a path if that observation names the inventory (`Observation.inventory_id`).
+Leave out a path that carries a tag of its own (`Path.tags`) whose key starts with `varve.`, a key only Varve writes ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
+A path below one of them that carries no such tag of its own counts, though it inherits one.
 When the count is positive, print one note after the table and after every other note.
 
 | Count of qualifying registered paths for this inventory note | Note |

@@ -370,7 +370,9 @@ func duRefusal(at resolved, usage apiv1.PathUsage, wire bool) error {
 			figure = onDiskText(allocated)
 		}
 		return newFailure(apierr.CodeInvalidPath, nil, target+" is a file ("+figure+"), not a folder", inFolder)
-	case apiv1.EntryKindSymlink, apiv1.EntryKindOther:
+	case apiv1.EntryKindSymlink:
+		return newFailure(apierr.CodeInvalidPath, nil, target+" is a symbolic link, and Varve does not follow links", inFolder)
+	case apiv1.EntryKindOther:
 		return newFailure(apierr.CodeInvalidPath, nil, target+" is not a folder", inFolder)
 	}
 

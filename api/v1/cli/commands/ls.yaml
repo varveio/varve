@@ -49,7 +49,7 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for the listing with --live or --anonymous
+        help: Set a time limit for the listing with --live or --anonymous, at least 1s
       - name: s3-region
         value: REGION
         needs: anonymous

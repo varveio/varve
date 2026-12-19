@@ -182,6 +182,8 @@ For `inventory use`, this step applies when the reason is `not_one_filesystem`.
 For `inventory import`, it applies when `use_error` carries that reason.
 Print `to use it: list SLUG again kept to one filesystem (swath list --one-file-system)`.
 
+For `inventory import` refused with `INVALID_INVENTORY` whose `cause` is `not_one_filesystem`, print `to import it: list the folder again kept to one filesystem (swath list --one-file-system)`.
+
 ## The live read outside the inventory prefix
 
 For `ls`, `du` or `summary` with reason `outside_prefix`, offer the same command with `--live` for a local Filesystem that allows live listing.

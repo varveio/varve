@@ -56,6 +56,12 @@ checkout seen inside a container, is mapped with VARVE_PATH_MAP:
 
 Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
 entries are separated by commas. See: varve help environment
+
+In PowerShell on Windows:
+
+  $env:VARVE_PATH_MAP = 'D:\Work\proj=laptop:E:\Projects\proj'
+
+Then .\runs in D:\Work\proj is laptop:E:\Projects\proj\runs.
 ```
 
 ---

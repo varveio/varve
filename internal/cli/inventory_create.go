@@ -294,7 +294,7 @@ func hideTypedLocation(err error, typed, sent string) error {
 		hidden = hidden.WithRequestID(*id)
 	}
 
-	return explained(hidden, failureText{sentence: sentence})
+	return explained(hidden, failureText{sentence: sentence, steps: importAgainSteps(details)})
 }
 
 // importNetworkPathWithPassword recognizes the scheme-less location

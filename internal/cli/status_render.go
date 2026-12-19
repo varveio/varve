@@ -32,6 +32,9 @@ func (s *session) writeStatus(record *apiv1.Record, where string) error {
 	machine := "none yet"
 	if record.OwnMachine != nil {
 		machine = printable(string(record.OwnMachine.Slug))
+		if s.endpoint != "" {
+			machine += s.ownMachineWords()
+		}
 	}
 
 	out := s.command.OutOrStdout()

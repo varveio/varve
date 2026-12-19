@@ -283,7 +283,7 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for the listing with --live or --anonymous
+        help: Set a time limit for the listing with --live or --anonymous, at least 1s
       - name: s3-region
         value: REGION
         needs: anonymous
@@ -721,7 +721,7 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Stop a live listing after this long
+        help: Stop a live listing after this long, at least 1s
       - name: depth
         short: d
         value: N
@@ -838,7 +838,7 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Stop a live listing after this long
+        help: Stop a live listing after this long, at least 1s
       - name: read-large
         sends: 'read_large: true'
         help: Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds
@@ -1170,7 +1170,7 @@ commands:
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Set a time limit for a live read of a registered path below the root, such as 1s
+        help: Set a time limit for a live read of a registered path below the root, at least 1s
       - name: require-full
         sends: 'require_full: true'
         help: Leave the record as it is if the read is incomplete. Use below the root
@@ -1341,6 +1341,7 @@ commands:
     exit_1_when: '`marker.outcome` is `failed`'
     examples:
       - varve storage add /mnt/work/atlas --slug work
+      - varve storage add D:/Projects/Atlas --slug work
       - varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
       - varve storage add az://mediastore/images --slug media
       - varve storage add gs://example-public --anonymous --slug open-data
@@ -2706,6 +2707,12 @@ topics:
 
     Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
     entries are separated by commas. See: varve help environment
+
+    In PowerShell on Windows:
+
+      $env:VARVE_PATH_MAP = 'D:\Work\proj=laptop:E:\Projects\proj'
+
+    Then .\runs in D:\Work\proj is laptop:E:\Projects\proj\runs.
   output: |
     -o, --output chooses how a result is printed:
 
@@ -2792,8 +2799,8 @@ topics:
 
     An inventory is a saved listing. varve inventory create STORAGE starts
     a listing, and varve inventory show INVENTORY shows its status.
-    varve inventory use INVENTORY chooses the completed whole-storage
-    listing for ls, du and summary. With no inventory in use, these
+    varve inventory use INVENTORY chooses the completed listing for ls,
+    du and summary. With no inventory in use, these
     commands read a local disk or supported Bucket live if live listing is on.
     varve show TARGET gives the registered path's stored observation,
     which can describe another date.
@@ -3169,6 +3176,8 @@ errors:
   - code: INVALID_INVENTORY
     sentence: the message
     message: 'Names the location and says what was found there, by the `reason`.'
+    steps:
+      - 'With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'
   - code: UNAUTHORIZED
     sentence: 'Say whether the server needs a token or rejected the token it received. [Rules](spec/cli/errors.md#the-token-refusal-sentence).'
     steps:
