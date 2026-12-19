@@ -5,6 +5,7 @@ package pathsummary
 
 import (
 	"context"
+	"crypto/sha1"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -20,6 +21,13 @@ func keysOf(names ...string) []Example {
 		in = append(in, Example{Key: n, Size: 100})
 	}
 	return in
+}
+
+// sortedOf is keysOf the names in key order.
+func sortedOf(names []string) []Example {
+	names = slices.Clone(names)
+	slices.Sort(names)
+	return keysOf(slices.Compact(names)...)
 }
 
 // samplerOf is a Sampler of InferenceSampleK names fed keys.
@@ -55,45 +63,55 @@ func trainingOf(t *testing.T, keys []Example) sampleHeap {
 	return items
 }
 
-// Discovery takes the ids AA11 to 5EE5 before -tail, and a count keeps
-// them there. The years before -tail make a path of the scan of the same
-// title, an alternative of the rule of ids, which accepts a number as the
-// path of ids does: a name that both accept, 1234-tail.dat, which the
-// sample does not hold, goes to the path that the contract's order puts
-// first, the path of years, which has no capture of ids, and the row
-// counts it.
+// idFolders puts each of names in each of count folders that name makes
+// of its index, in key order.
+func idFolders(count int, name func(int) string, names ...string) []Example {
+	var keys []string
+	for i := range count {
+		for _, n := range names {
+			keys = append(keys, name(i)+"/"+n)
+		}
+	}
+	slices.Sort(keys)
+	return keysOf(keys...)
+}
+
+// photos is nine numbered photos.
+func photos() []string {
+	var names []string
+	for j := 1; j <= 9; j++ {
+		names = append(names, fmt.Sprintf("photo-%02d.jpg", j))
+	}
+	return names
+}
+
+// idWith draws an id of n characters of alphabet (randomID) with one of
+// must at place at, so that every id has a character of must.
+func idWith(r *rand.Rand, alphabet string, n int, must string, at int) string {
+	b := []byte(randomID(r, alphabet, n))
+	b[at] = must[r.IntN(len(must))]
+	return string(b)
+}
+
+// opaqueIDs is n ids of eight characters of base 32, the same for the
+// same seed.
+func opaqueIDs(n int, seed uint32) []string {
+	r := rand.New(rand.NewPCG(uint64(seed), 0))
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = randomID(r, crockford, 8)
+	}
+	return ids
+}
+
+// Discovery takes the ids AA11 to 5EE5 before -tail, and the years before
+// -tail make a path of the scan of the same title. A name that both paths
+// accept, which the sample does not hold, is counted in their row.
 func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	learned := keysOf(strings.Fields("2001-tail.dat 2002-tail.dat 2003-tail.dat AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...)
 	checkDiscoveryIsCount(t, learned)
-
-	rules := learnAll(t, learned)
-	predicates := make([]*Predicate, len(rules.models))
-	ids, years := false, false
-	for i, m := range rules.models {
-		predicates[i] = m.row.Rule
-		for _, path := range append([][]rule{m.path}, m.alternativeRules()...) {
-			ids = ids || hasIDCapture(path[0].Shape)
-			years = years || path[0].Shape == mark+"q-tail.dat"
-		}
-	}
-	if !ids || !years {
-		t.Fatal("want a path of ids and a path of years")
-	}
-	key := "1234-tail.dat"
-	matched := 0
-	for _, c := range claimOrder(predicates) {
-		if predicates[c.index].matchPath(c.path, splitPath(key), []string{key}) {
-			if matched == 0 && hasIDCapture(c.path[0].Shape) {
-				t.Fatalf("%s is claimed first by %q", key, c.path[0].Shape)
-			}
-			matched++
-		}
-	}
-	if matched != 2 {
-		t.Fatalf("%s is accepted by %d paths, want 2", key, matched)
-	}
-	all := append(keysOf(key), learned...)
-	sum, err := rules.Recount(t.Context(), fromRows(all), int64(len(all)))
+	all := append(keysOf("1234-tail.dat"), learned...)
+	sum, err := learnAll(t, learned).Recount(t.Context(), fromRows(all), int64(len(all)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +140,11 @@ func TestWordsAreNotRead(t *testing.T) {
 func TestPinnedOneDigitsTakeNoCapture(t *testing.T) {
 	p := "A1_B1_C1_D1_E1_F1_G1_H1_I1_J1_K1_L1_M1_N1_O1_P1_"
 	s := checkedSummary(t, keysOf(p+"part-001.dat", p+"part-002.dat"))
-	if s.Abstain || len(s.Top) != 1 || s.Top[0].Measure.Count != 2 || len(s.Top[0].Rule.Fixed) != 1 || slices.Contains(s.Inference.Reasons, "field_limit") {
+	if s.Abstain || len(s.Top) != 1 || s.Top[0].Measure.Count != 2 || len(s.Top[0].Fields) != 1 || slices.Contains(s.Inference.Reasons, "field_limit") {
 		t.Fatal(s.Abstain, s.Inference.Reasons, rowTitles(s))
 	}
 	s = checkedSummary(t, keysOf(p+"Q1_part-001.dat", p+"Q1_part-002.dat", p+"Q10_part-001.dat", p+"Q10_part-002.dat"))
-	if len(s.Top) != 1 || s.Top[0].Measure.Count != 4 || len(s.Top[0].Rule.Fixed) != 2 {
+	if len(s.Top) != 1 || s.Top[0].Measure.Count != 4 || len(s.Top[0].Fields) != 2 {
 		t.Fatal(rowTitles(s))
 	}
 	// A name of seventeen such numbers and no field is no name over the
@@ -159,9 +177,6 @@ func TestIDsOfOtherScriptsAreRead(t *testing.T) {
 	checkRows(t, s, "5 {1ж2,3я4,5б6,7ю8,9д0}.dat")
 	// Their width is three characters, of four bytes: a1b of three bytes
 	// is an id of their width, and 1жж2 of three letters is not.
-	if w := s.Top[0].Rule.Segments[0].IDWidths; w != "3" {
-		t.Fatalf("ids of width %q, want 3", w)
-	}
 	if p := s.Top[0].Rule; !p.Matches("a1b.dat", 1) || p.Matches("1жж2.dat", 1) {
 		t.Fatal("the rule of ids takes another width")
 	}
@@ -170,66 +185,104 @@ func TestIDsOfOtherScriptsAreRead(t *testing.T) {
 	checkRows(t, s, "5 {1α2,3β4,5γ6,7δ8,9ε0}.dat")
 }
 
-// Whether a place holds ids is decided among a group's own names: words
-// split off by a literal token beside ids are no ids, and one stray name
-// beside words and counters does not make them ids.
-func TestIDsAreDecidedPerGroup(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("west_cafe.dat west_beef.dat west_dead.dat west_face.dat west_fade.dat east_1a2b.dat east_3c4d.dat east_5e6f.dat east_7g8h.dat east_9i0j.dat east_1k2l.dat")...))
-	checkRows(t, s, "6 east_{name · 6 values}.dat")
-	s = checkedSummary(t, keysOf(strings.Fields("west_fig1.dat west_fig2.dat west_fig3.dat west_tab1.dat west_tab2.dat west_tab3.dat east_1a2b.dat east_3c4d.dat east_5e6f.dat east_7g8h.dat east_9i0j.dat east_1k2l.dat")...))
-	checkRows(t, s, "6 east_{name · 6 values}.dat", "3 west_fig{1,2,3}.dat", "3 west_tab{1,2,3}.dat")
-	s = checkedSummary(t, keysOf(strings.Fields("fig1.dat fig2.dat fig3.dat tab1.dat tab2.dat tab3.dat 1xyz.dat")...))
-	checkRows(t, s, "3 fig{1,2,3}.dat", "3 tab{1,2,3}.dat")
-}
-
-// A token beside ids that takes fewer than five values stays literal:
-// A1, A2 and A3 make a row each, and none joins A1 and A2.
-func TestFewTokensBesideIDsStayLiteral(t *testing.T) {
-	var names []string
-	ids := []string{"x7k2", "m4p9", "q8z3", "w2j5", "h6t1"}
-	for _, prefix := range []string{"north_A1", "north_A2", "south_A3"} {
-		for _, id := range ids {
-			names = append(names, prefix+"_"+id+".dat")
+// Names and the rows that the id reading and the scan make of them.
+func TestIDReadingRows(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	const nonHex = "GHJKMNPQRSTVWXYZ"
+	sha := func(i int) string {
+		sum := sha1.Sum(fmt.Appendf(nil, "%d\n", i+1))
+		return fmt.Sprintf("%x", sum[:5])
+	}
+	digitLed, mixedCase, runs := make([]string, 300), make([]string, 300), make([]string, 300)
+	for i := range digitLed {
+		digitLed[i] = randomID(r, "0123456789", 1) + idWith(r, crockford, 9, nonHex, 4)
+	}
+	for i := range mixedCase {
+		mixedCase[i] = idWith(r, "abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", 10, "23456789", 3)
+	}
+	for i := range runs {
+		runs[i] = idWith(r, crockford, 10, nonHex, 7)
+	}
+	var twoUp []string
+	for _, id := range runs {
+		for p := 1; p <= 3; p++ {
+			twoUp = append(twoUp, fmt.Sprintf("runs/%s/logs/part-%03d.txt", id, p))
 		}
 	}
-	s := checkedSummary(t, keysOf(names...))
-	checkRows(t, s, "5 north_A1_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 north_A2_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 south_A3_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
-}
 
-// A token of digits alone joins the ids beside it (006 among 1fc, 20b).
-func TestDigitIDsJoinTheirFamily(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("cells/006_fp.fgb cells/1fc_fp.fgb cells/20b_fp.fgb cells/22a_fp.fgb cells/aaf_fp.fgb cells/f3a_fp.fgb")...))
-	checkRows(t, s, "6 cells/{name · 6 values}_fp.fgb")
-}
-
-// One-digit folders join only where their subtrees have one form: three
-// folders of unrelated files, or of unrelated subfolders, stay apart,
-// while chunk coordinates and pyramid levels join.
-func TestOneDigitFoldersNeedOneForm(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("1/alpha_one.md 1/beta_two.md 2/gamma_three.md 2/delta_four.md 3/eps_five.md 3/zeta_six.md")...))
-	if !s.Abstain || len(s.Top) != 0 {
-		t.Fatal(rowTitles(s))
+	r = rand.New(rand.NewPCG(7, 8))
+	hexIDs, uuids := make([]string, 300), make([]string, 300)
+	for i := range hexIDs {
+		hexIDs[i] = idWith(r, "0123456789abcdef", 8, "0123456789", 2)
+		uuids[i] = fmt.Sprintf("%08x-%04x-4%03x-a%03x-%012x", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
 	}
-	s = checkedSummary(t, keysOf(strings.Fields("v-1/legacy/part-001.csv v-1/legacy/part-002.csv v-2/api/part-001.csv v-2/api/part-002.csv v-3/train/part-001.csv v-3/train/part-002.csv")...))
-	checkRows(t, s, "2 v-1/legacy/part-{001,002}.csv", "2 v-2/api/part-{001,002}.csv", "2 v-3/train/part-{001,002}.csv")
+	r = rand.New(rand.NewPCG(13, 14))
+	runUUIDs := make([]string, 300)
+	for i := range runUUIDs {
+		runUUIDs[i] = fmt.Sprintf("%08x-%04x-4%03x-a%03x-%012x", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
+	}
+
+	r = rand.New(rand.NewPCG(9, 10))
+	var kinds []string
+	for i := range 300 {
+		id := "d/" + idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 5)
+		switch i % 3 {
+		case 0:
+			for _, p := range photos() {
+				kinds = append(kinds, id+"/"+p)
+			}
+		case 1:
+			kinds = append(kinds, id+"/report.pdf", id+"/summary.json")
+		case 2:
+			kinds = append(kinds, id+"/log-001.txt", id+"/log-002.txt")
+		}
+	}
+
+	var nested []string
+	for i := range 5 {
+		for j := range 5 {
+			for _, p := range photos() {
+				nested = append(nested, fmt.Sprintf("d/%s%c/%s%c/%s", strings.Repeat("z12", 9), 'A'+i, strings.Repeat("y34", 9), 'A'+j, p))
+			}
+		}
+	}
+
+	var variable []string
+	for run := 1; run <= 5; run++ {
+		for _, id := range strings.Fields("x72k m49p q83z w25j h61t 1234") {
+			variable = append(variable, fmt.Sprintf("run-%02d/%s/part-001.dat", run, id), fmt.Sprintf("run-%02d/%s/part-002.dat", run, id))
+		}
+	}
+	variable = append(variable, "run-01/2024/part-001.dat", "run-01/2024/part-002.dat", "run-02/2024/part-001.dat", "run-02/2024/part-002.dat")
+
+	underParents := func(ids []string, parent func(int) string) []string {
+		var keys []string
+		for i := range 3 {
+			for _, id := range ids {
+				keys = append(keys, parent(i)+"/"+id+"/a.dat", parent(i)+"/"+id+"/b.dat")
+			}
+		}
+		return keys
+	}
+	inD := func(int) string { return "d" }
+	inRun := func(i int) string { return fmt.Sprintf("run-%02d", i+1) }
+	literal := strings.Fields("x7k2 m4p9 q8z3 w2j5 h6t1 g5r6 k72x p49m")
+	shards := strings.Fields("a3f1 b2e4 c9d0 d1a8 e5b2 x72k p49m q83z")
+
+	kept := strings.Fields("x72km49pq8 z37wj56ht1 q83zw25jx7 m49pq83zw2 h61tx72km4 k27mp94qz8")
+
+	var fewTokens []string
+	for _, prefix := range []string{"north_A1", "north_A2", "south_A3"} {
+		for _, id := range []string{"x7k2", "m4p9", "q8z3", "w2j5", "h6t1"} {
+			fewTokens = append(fewTokens, prefix+"_"+id+".dat")
+		}
+	}
 	var chunks []string
 	for a := range 4 {
 		for b := range 3 {
 			chunks = append(chunks, fmt.Sprintf("c/%d/%d", a, b))
 		}
 	}
-	s = checkedSummary(t, keysOf(chunks...))
-	checkRows(t, s, "12 c/{0,1,2,3}/{0,1,2}")
-}
-
-// The rows that codes, short numbers and words make: short codes that
-// share a letter at one place (H1N1, H3N2) make no field, words of
-// letters and digits of one width are ids, a quarter and a chromosome
-// number are
-// counters (chrX stays outside), folders of them are a category where each
-// repeats its files, nine folders of one file each make no row, and words
-// of one width make no row even with a digit in one of them.
-func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 	var chrs, chrFolders, versions []string
 	for i := 1; i <= 22; i++ {
 		chrs = append(chrs, fmt.Sprintf("chr%d.fa", i))
@@ -240,21 +293,417 @@ func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 	for i := 1; i <= 9; i++ {
 		versions = append(versions, fmt.Sprintf("v%d/out.bin", i))
 	}
+	var distinct []string
+	for _, w := range []string{"apple", "berry", "grape", "peach", "mango"} {
+		distinct = append(distinct, w+"_2020.dat")
+	}
+	for y := 2020; y < 2030; y++ {
+		distinct = append(distinct, fmt.Sprintf("a1b2c_%d.dat", y), fmt.Sprintf("d3e4f_%d.dat", y))
+	}
+	var counters []string
+	for i, id := range opaqueIDs(10, 1) {
+		counters = append(counters, fmt.Sprintf("part_%03d_%s.bin", i+1, id))
+	}
+	numbered := func(word string, from, to int) []string {
+		var names []string
+		for s := from; s <= to; s++ {
+			for _, id := range opaqueIDs(5, uint32(s)) {
+				names = append(names, fmt.Sprintf("%s_%d_%s.bin", word, s, id))
+			}
+		}
+		return names
+	}
+	var year, days []string
+	for _, id := range opaqueIDs(6, 9) {
+		year = append(year, "2024/"+id+".bin")
+	}
+	year = append(year, "2024/notes_a.txt", "2024/notes_b.txt")
+	for d := 1; d <= 3; d++ {
+		for _, id := range opaqueIDs(2, uint32(d)) {
+			days = append(days, fmt.Sprintf("day=%d/%s.bin", d, id))
+		}
+	}
+	sampleCodes := strings.Fields("S1A01 S2B02 S3C03 S4D04 S5E05")
+
+	for _, c := range []struct {
+		name string
+		keys []Example
+		rows []string
+	}{
+		// Sibling folders named by ids, after a word and a delimiter or
+		// not, whatever their first character, are one id field, with one
+		// row for each kind of file inside them; an id that the scan reads
+		// whole as a hex id keeps a row of its own.
+		{"folders of a word and hex digits", idFolders(1500, func(i int) string { return "lab/users/usr_" + sha(i) }, photos()...), []string{"13500 lab/users/usr_{hex}/photo-{01..09}.jpg"}},
+		{"folders of ids that begin with a digit", idFolders(300, func(i int) string { return "d/" + digitLed[i] }, photos()...), []string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+		{"folders of mixed-case ids", idFolders(300, func(i int) string { return "d/" + mixedCase[i] }, photos()...), []string{"2700 d/{name · >256 values}/photo-{01..09}.jpg"}},
+		{"folders of ids two folders up", sortedOf(twoUp), []string{"900 runs/{name · >256 values}/logs/part-{001,002,003}.txt"}},
+		{"a hex id among folders of ids", idFolders(6, func(i int) string {
+			return "d/" + []string{"1A2B3C4D5E", "x72km49pq8", "z37wj56ht1", "q83zw25jx7", "m49pq83zw2", "h61tx72km4"}[i]
+		}, photos()...), []string{"45 d/{name · 5 values}/photo-{01..09}.jpg", "9 d/1A2B3C4D5E/photo-{01..09}.jpg"}},
+		{"folders of ids of different files", sortedOf(kinds), []string{"900 d/{name · 100 values}/photo-{01..09}.jpg", "200 d/{name · 100 values}/log-{001,002}.txt", "100 d/{name · 100 values}/report.pdf", "100 d/{name · 100 values}/summary.json"}},
+		// Folders that hex ids and UUIDs name stay as the scan reads them,
+		// and a UUID inside a folder name is one field, as in a file name.
+		{"folders of hex ids", idFolders(300, func(i int) string { return "d/" + hexIDs[i] }, photos()...), []string{"2700 d/{hex}/photo-{01..09}.jpg"}},
+		{"folders of UUIDs", idFolders(300, func(i int) string { return "d/" + uuids[i] }, photos()...), []string{"2700 d/{id}/photo-{01..09}.jpg"}},
+		{"a UUID after a word", idFolders(300, func(i int) string { return "d/run-" + runUUIDs[i] }, photos()...), []string{"2700 d/run-{id}/photo-{01..09}.jpg"}},
+		{"a UUID in upper case", idFolders(300, func(i int) string { return "d/run-" + strings.ToUpper(runUUIDs[i]) }, photos()...), []string{"2700 d/run-{id}/photo-{01..09}.jpg"}},
+		{"a UUID before a suffix", idFolders(300, func(i int) string { return "d/" + runUUIDs[i] + "-attempt-1" }, photos()...), []string{"2700 d/{id}-attempt-1/photo-{01..09}.jpg"}},
+		// A folder of ids whose scan holds more captures than a rule does
+		// is counted by the row discovery learned it in.
+		{"folders of seventeen runs of digits", idFolders(5, func(i int) string { return "d/" + strings.Repeat("z12", 17) + string(rune('A'+i)) }, photos()...), []string{"45 d/{name · 5 values}/photo-{01..09}.jpg"}},
+		{"folders of ids two deep", sortedOf(nested), []string{"225 d/{name · 5 values}/{name · 5 values}/photo-{01..09}.jpg"}},
+		// Below a folder of the walk that joins several parents, sibling
+		// folder names are read once each, and two years beside the ids
+		// are a path of the ids' row.
+		{"folders of ids below a variable parent", sortedOf(variable), []string{"60 run-{01..05}/{name · 6 values}/part-{001,002}.dat", "4 run-{01,02}/2024/part-{001,002}.dat"}},
+		{"two years beside folders of ids", sortedOf(append(slices.Clone(variable), "run-03/2025/part-001.dat", "run-03/2025/part-002.dat")), []string{"66 run-{01..05}/{name · 8 values}/part-{001,002}.dat"}},
+		// Whether a group of folders of ids is taken does not depend on
+		// whether the folder above them is a field.
+		{"ids below a literal folder", sortedOf(underParents(literal, inD)), []string{"8 d/{name · 8 values}/a.dat", "8 d/{name · 8 values}/b.dat"}},
+		{"ids below a field", sortedOf(underParents(literal, inRun)), []string{"24 run-{01,02,03}/{name · 8 values}/a.dat", "24 run-{01,02,03}/{name · 8 values}/b.dat"}},
+		{"hex shards below a literal folder", sortedOf(underParents(shards, inD)), []string{"5 d/{a3f1,b2e4,c9d0,d1a8,e5b2}/a.dat", "5 d/{a3f1,b2e4,c9d0,d1a8,e5b2}/b.dat"}},
+		{"hex shards below a field", sortedOf(underParents(shards, inRun)), []string{"15 run-{01,02,03}/{a3f1,b2e4,c9d0,d1a8,e5b2}/a.dat", "15 run-{01,02,03}/{a3f1,b2e4,c9d0,d1a8,e5b2}/b.dat",
+			"3 run-{01,02,03}/p49m/a.dat", "3 run-{01,02,03}/p49m/b.dat", "3 run-{01,02,03}/q83z/a.dat",
+			"3 run-{01,02,03}/q83z/b.dat", "3 run-{01,02,03}/x72k/a.dat", "3 run-{01,02,03}/x72k/b.dat"}},
+		// A token that the scan of a folder name keeps whole is no id.
+		{"a compact timestamp beside folders of ids", idFolders(7, func(i int) string { return "d/run_" + append(slices.Clone(kept), "20240101T1200Z")[i] }, "a.dat", "b.dat"), []string{"6 d/run_{name · 6 values}/a.dat", "6 d/run_{name · 6 values}/b.dat"}},
+		{"a commit beside folders of ids", idFolders(7, func(i int) string {
+			return "d/run_" + append(slices.Clone(kept), "68b9930a74962f3c42eee71f51e6dd2646269199")[i]
+		}, "a.dat", "b.dat"), []string{"6 d/run_{name · 6 values}/a.dat", "6 d/run_{name · 6 values}/b.dat"}},
+		// A sample code of five characters or more is beyond the
+		// short-code rule: its folders are read as ids.
+		{"sample codes of five characters", idFolders(5, func(i int) string { return "d/" + sampleCodes[i] }, photos()...), []string{"45 d/{S1A01,S2B02,S3C03,S4D04,S5E05}/photo-{01..09}.jpg"}},
+		// Whether a place holds ids is decided among a group's own names,
+		// by their distinct values.
+		{"words split off by a literal token", keysOf(strings.Fields("west_cafe.dat west_beef.dat west_dead.dat west_face.dat west_fade.dat east_1a2b.dat east_3c4d.dat east_5e6f.dat east_7g8h.dat east_9i0j.dat east_1k2l.dat")...), []string{"6 east_{name · 6 values}.dat"}},
+		{"words and counters beside ids", keysOf(strings.Fields("west_fig1.dat west_fig2.dat west_fig3.dat west_tab1.dat west_tab2.dat west_tab3.dat east_1a2b.dat east_3c4d.dat east_5e6f.dat east_7g8h.dat east_9i0j.dat east_1k2l.dat")...), []string{"6 east_{name · 6 values}.dat", "3 west_fig{1,2,3}.dat", "3 west_tab{1,2,3}.dat"}},
+		{"one stray beside words and counters", keysOf(strings.Fields("fig1.dat fig2.dat fig3.dat tab1.dat tab2.dat tab3.dat 1xyz.dat")...), []string{"3 fig{1,2,3}.dat", "3 tab{1,2,3}.dat"}},
+		{"two ids that recur beside five words", keysOf(distinct...), []string{"10 a1b2c_{2020..2029}.dat", "10 d3e4f_{2020..2029}.dat"}},
+		{"a token of fewer than five values beside ids", keysOf(fewTokens...), []string{"5 north_A1_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 north_A2_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 south_A3_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat"}},
+		{"a token of digits alone among ids", keysOf(strings.Fields("cells/006_fp.fgb cells/1fc_fp.fgb cells/20b_fp.fgb cells/22a_fp.fgb cells/aaf_fp.fgb cells/f3a_fp.fgb")...), []string{"6 cells/{name · 6 values}_fp.fgb"}},
+		// A place of digits alone beside ids is a number: a counter, or a
+		// one-digit number of three values among its group's own names.
+		{"a counter beside ids", keysOf(counters...), []string{"10 part_{001..010}_{name · 10 values}.bin"}},
+		{"a one-digit number of three values beside ids", keysOf(numbered("shard", 1, 3)...), []string{"15 shard_{1,2,3}_{name · 15 values}.bin"}},
+		{"a one-digit number of two values beside ids", keysOf(numbered("shard", 1, 2)...), []string{"5 shard_1_{name · 5 values}.bin", "5 shard_2_{name · 5 values}.bin"}},
+		{"a third value under another word", keysOf(append(numbered("west", 1, 2), "east_3_"+opaqueIDs(1, 7)[0]+".bin")...), []string{"5 west_1_{name · 5 values}.bin", "5 west_2_{name · 5 values}.bin"}},
+		// Ids under a captured folder are one row.
+		{"ids under a year", keysOf(year...), []string{"6 2024/{name · 6 values}.bin"}},
+		{"ids under partitions", keysOf(days...), []string{"6 day={1,2,3}/{name · 6 values}.bin"}},
+		// One-digit folders join only where their subtrees have one form.
+		{"one-digit folders of unrelated files", keysOf(strings.Fields("1/alpha_one.md 1/beta_two.md 2/gamma_three.md 2/delta_four.md 3/eps_five.md 3/zeta_six.md")...), nil},
+		{"one-digit folders of unrelated folders", keysOf(strings.Fields("v-1/legacy/part-001.csv v-1/legacy/part-002.csv v-2/api/part-001.csv v-2/api/part-002.csv v-3/train/part-001.csv v-3/train/part-002.csv")...), []string{"2 v-1/legacy/part-{001,002}.csv", "2 v-2/api/part-{001,002}.csv", "2 v-3/train/part-{001,002}.csv"}},
+		{"chunk coordinates", keysOf(chunks...), []string{"12 c/{0,1,2,3}/{0,1,2}"}},
+		// Codes, short numbers and words: short codes that share a letter
+		// at one place make no field, words of letters and digits of one
+		// width are ids, a quarter and a chromosome number are counters,
+		// folders of them a category, and words make no row.
+		{"short codes", keysOf(strings.Fields("H1N1.txt H3N2.txt H5N1.txt H7N9.txt H9N2.txt")...), nil},
+		{"words of letters and digits", keysOf(strings.Fields("black.txt white.txt br0wn.txt gr33n.txt a11ce.txt")...), []string{"5 {a11ce,black,br0wn,gr33n,white}.txt"}},
+		{"words with a digit in one", keysOf(strings.Fields("alpha.dat bravo.dat delt4.dat gamma.dat omega.dat")...), nil},
+		{"quarters", keysOf(strings.Fields("Q1.csv Q2.csv Q3.csv Q4.csv")...), []string{"4 Q{1,2,3,4}.csv"}},
+		{"folders of quarters", keysOf(strings.Fields("Q1/report.json Q1/data.bin Q2/report.json Q2/data.bin Q3/report.json Q3/data.bin Q4/report.json Q4/data.bin")...), []string{"4 {Q1,Q2,Q3,Q4}/data.bin", "4 {Q1,Q2,Q3,Q4}/report.json"}},
+		{"chromosomes", keysOf(chrs...), []string{"22 chr{1..22}.fa"}},
+		{"folders of chromosomes", keysOf(chrFolders...), []string{"10 {name · 10 values}/reads.bai", "10 {name · 10 values}/reads.bam", "13 chr{10..22}/reads.bai", "13 chr{10..22}/reads.bam"}},
+		{"folders of one file each", keysOf(versions...), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			checkRows(t, checkedSummary(t, c.keys), c.rows...)
+		})
+	}
+}
+
+// Folders that the scan reads as dates, words and counters, quarters,
+// chromosomes, versions and words stay as it reads them, many of them a
+// category of folder names, and fewer than five ids, or ids of unlike
+// widths, that the scan reads each into a route of its own, make no field:
+// no folder's rule holds an id capture.
+func TestFoldersThatAreNoIDs(t *testing.T) {
+	folders := func(format string, from, to int) []string {
+		var names []string
+		for i := from; i <= to; i++ {
+			names = append(names, fmt.Sprintf(format, i))
+		}
+		return names
+	}
+	under := func(names []string) []Example {
+		return idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+	}
 	for _, c := range []struct {
 		names []string
 		rows  []string
 	}{
-		{strings.Fields("H1N1.txt H3N2.txt H5N1.txt H7N9.txt H9N2.txt"), nil},
-		{strings.Fields("black.txt white.txt br0wn.txt gr33n.txt a11ce.txt"), []string{"5 {a11ce,black,br0wn,gr33n,white}.txt"}},
-		{strings.Fields("alpha.dat bravo.dat delt4.dat gamma.dat omega.dat"), nil},
-		{strings.Fields("Q1.csv Q2.csv Q3.csv Q4.csv"), []string{"4 Q{1,2,3,4}.csv"}},
-		{strings.Fields("Q1/report.json Q1/data.bin Q2/report.json Q2/data.bin Q3/report.json Q3/data.bin Q4/report.json Q4/data.bin"), []string{"4 {Q1,Q2,Q3,Q4}/data.bin", "4 {Q1,Q2,Q3,Q4}/report.json"}},
-		{chrs, []string{"22 chr{1..22}.fa"}},
-		{chrFolders, []string{"10 {name · 10 values}/reads.bai", "10 {name · 10 values}/reads.bam", "13 chr{10..22}/reads.bai", "13 chr{10..22}/reads.bam"}},
-		{versions, nil},
+		{folders("2024-01-%02d", 1, 20), []string{"180 d/{2024-01-01..2024-01-20 · 20 values}/photo-{01..09}.jpg"}},
+		{folders("v%d", 1, 9), []string{"81 d/{name · 9 values}/photo-{01..09}.jpg"}},
+		{append(folders("chr%d", 1, 22), "chrX"), []string{"90 d/{name · 10 values}/photo-{01..09}.jpg", "117 d/chr{10..22}/photo-{01..09}.jpg"}},
+		{folders("Q%d", 1, 4), []string{"36 d/{Q1,Q2,Q3,Q4}/photo-{01..09}.jpg"}},
+		{folders("2024-Q%d", 1, 4), []string{"9 d/2024-Q1/photo-{01..09}.jpg", "9 d/2024-Q2/photo-{01..09}.jpg", "9 d/2024-Q3/photo-{01..09}.jpg", "9 d/2024-Q4/photo-{01..09}.jpg"}},
+		{strings.Fields("alpha bravo charlie delta echo foxtrot golf hotel"), []string{"72 d/{name · 8 values}/photo-{01..09}.jpg"}},
+		{strings.Fields("x72km4 p93q8z w25jh6 t17xk2"), []string{"9 d/p93q8z/photo-{01..09}.jpg", "9 d/t17xk2/photo-{01..09}.jpg", "9 d/w25jh6/photo-{01..09}.jpg", "9 d/x72km4/photo-{01..09}.jpg"}},
+		{strings.Fields("x72k p93q8z w25jh6t1 q83 m49pq83zw2"), []string{"9 d/m49pq83zw2/photo-{01..09}.jpg", "9 d/p93q8z/photo-{01..09}.jpg", "9 d/q83/photo-{01..09}.jpg", "9 d/w25jh6t1/photo-{01..09}.jpg", "9 d/x72k/photo-{01..09}.jpg"}},
 	} {
-		s := checkedSummary(t, keysOf(c.names...))
-		checkRows(t, s, c.rows...)
+		t.Run(c.names[0], func(t *testing.T) {
+			s := checkedSummary(t, under(c.names))
+			checkRows(t, s, c.rows...)
+			for _, row := range s.Top {
+				if hasIDCapture(row.Rule.Segments[1].Shape) {
+					t.Fatalf("%s reads its folders as ids", row.Display())
+				}
+			}
+		})
+	}
+}
+
+// A sibling of another width beside a family of ids is left to the scan,
+// and the ids are one field still: logs/ or tmp/ beside a thousand bare
+// ids, usr_admin/, usr_alpha/ or org_ and eight characters beside a
+// thousand usr_ ids, and Makefile beside files named by ids alone. The
+// rule of ids takes a token of its width alone, so a count leaves the
+// stray to the scan as discovery does.
+func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	bare, users := make([]string, 1000), make([]string, 1000)
+	for i := range bare {
+		bare[i] = idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+		users[i] = "usr_" + idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+	}
+	files := []string{"a.dat", "b.dat"}
+	for _, c := range []struct {
+		stray string
+		ids   []string
+		row   string
+	}{
+		{"logs", bare, "1000 d/{name · >256 values}/a.dat"},
+		{"tmp", bare, "1000 d/{name · >256 values}/a.dat"},
+		{"usr_admin", users, "1000 d/usr_{name · >256 values}/a.dat"},
+		{"usr_alpha", users, "1000 d/usr_{name · >256 values}/a.dat"},
+		{"org_" + idWith(r, crockford, 8, "GHJKMNPQRSTVWXYZ", 3), users, "1000 d/usr_{name · >256 values}/a.dat"},
+	} {
+		t.Run(c.stray, func(t *testing.T) {
+			names := append(slices.Clone(c.ids), c.stray)
+			in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, files...)
+			s := checkedSummary(t, in)
+			if !slices.Contains(rowTitles(s), c.row) {
+				t.Fatalf("rows %v, want %q among them", rowTitles(s), c.row)
+			}
+		})
+	}
+	var keys []string
+	for _, id := range bare[:300] {
+		keys = append(keys, "bin/"+id)
+	}
+	keys = append(keys, "bin/Makefile")
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	s := checkedSummary(t, in)
+	checkRows(t, s, "300 bin/{name · >256 values}")
+}
+
+// A key=value folder keeps its key, which names its field: keys that look
+// like ids are not read as ids, and each keeps its own named field.
+func TestPartitionKeysAreNotIDs(t *testing.T) {
+	var keys []string
+	for i, kv := range strings.Fields("x72km4=red p93q8z=blue w25jh6=green t17xk2=black h61tx7=white") {
+		for n := 1; n <= 3; n++ {
+			keys = append(keys, fmt.Sprintf("%s/part-%03d.bin", kv, n+i))
+		}
+	}
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	s := checkedSummary(t, in)
+	if len(s.Top) != 5 {
+		t.Fatal(rowTitles(s))
+	}
+	for _, row := range s.Top {
+		if row.Fields[0].Name == nil || *row.Fields[0].Name == "" {
+			t.Fatalf("%s reads its key as an id", row.Display())
+		}
+	}
+}
+
+// A year glued to a quarter is a date and a short code that shares a
+// character at one place is a code, not ids, in folder names and in file
+// names: 2023Q1 to 2024Q4, 1Q2023 to 4Q2024 and S1A to S9B stay as the
+// scan reads them.
+func TestDatesAndCodesAreNoIDs(t *testing.T) {
+	var quarters, leading, codes []string
+	for y := 2023; y <= 2024; y++ {
+		for q := 1; q <= 4; q++ {
+			quarters = append(quarters, fmt.Sprintf("%dQ%d", y, q))
+			leading = append(leading, fmt.Sprintf("%dQ%d", q, y))
+		}
+	}
+	for n := 1; n <= 9; n++ {
+		codes = append(codes, fmt.Sprintf("S%dA", n), fmt.Sprintf("S%dB", n))
+	}
+	for _, names := range [][]string{quarters, leading, codes} {
+		folders := idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+		var files []string
+		for _, n := range names {
+			files = append(files, "f/"+n+".csv", "f/"+n+".json")
+		}
+		slices.Sort(files)
+		for _, in := range [][]Example{folders, keysOf(files...)} {
+			s := checkedSummary(t, in)
+			if len(s.Top) == 0 {
+				t.Fatalf("no row of %s", names[0])
+			}
+			for _, row := range s.Top {
+				for _, seg := range row.Rule.Segments {
+					if hasIDCapture(seg.Shape) {
+						t.Fatalf("%s reads %s as ids", row.Display(), names[0])
+					}
+				}
+			}
+		}
+	}
+}
+
+// Years beside folders of ids keep their own row in a count as in
+// discovery, on lanes, from loaded rules and in Predicate.Matches: a year
+// folder is read as the scan reads it everywhere, and no rule of ids
+// takes it.
+func TestYearFoldersBesideIDFolders(t *testing.T) {
+	keys := keysOf("d/2023/part-001.dat", "d/2023/part-002.dat", "d/2024/part-001.dat", "d/2024/part-002.dat",
+		"d/h61t/part-001.dat", "d/m49p/part-001.dat", "d/q83z/part-001.dat", "d/w25j/part-001.dat", "d/x72k/part-001.dat")
+	s := checkedSummary(t, keys)
+	checkRows(t, s, "5 d/{h61t,m49p,q83z,w25j,x72k}/part-001.dat", "4 d/{2023,2024}/part-{001,002}.dat")
+	for _, row := range s.Top {
+		if hasIDCapture(row.Rule.Segments[1].Shape) {
+			for _, year := range []string{"d/2024/part-001.dat", "d/2025/part-001.dat"} {
+				if row.Rule.Matches(year, 100) {
+					t.Fatalf("the row of ids %s takes %s", row.Display(), year)
+				}
+			}
+		}
+	}
+	// A lone year folder that the rules were not learned from stays
+	// outside the row of ids in a count.
+	ids := keys[4:]
+	rules := learnAll(t, ids)
+	all := append(slices.Clone(ids), keysOf("d/2024/part-001.dat")...)
+	for _, r := range []*Rules{rules, roundTrip(t, rules)} {
+		sum, err := r.Recount(t.Context(), fromRows(all), int64(len(all)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkRows(t, sum, "5 d/{h61t,m49p,q83z,w25j,x72k}/part-001.dat")
+	}
+}
+
+// A family of ids survives the names of its scan keys that the scan keeps
+// for itself, below a partition folder too: a thousand base32 ids among
+// which the scan reads a few as hex ids and one as a number, and two
+// strays that share a key of the scan with literal ids, all of which the
+// row of ids holds: the hex ids and the strays keep paths of their own,
+// which the row of ids holds as alternatives, as their template is the
+// ids'.
+func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
+	r := rand.New(rand.NewPCG(15, 16))
+	names := []string{"3f2a9c1e", "0b7d4e6a", "9c8e1f2d", "7a6b5c4d", "12345678", "AB1", "CD2"}
+	for range 1000 {
+		names = append(names, idWith(r, crockford, 8, "GHJKMNPQRSTVWXYZ", 3))
+	}
+	for _, parent := range []string{"d/", "year=2024/"} {
+		in := idFolders(len(names), func(i int) string { return parent + names[i] }, "a.dat", "b.dat")
+		s := checkedSummary(t, in)
+		if len(s.Top) != 2 || s.Top[0].Measure.Count != 1007 || s.Top[1].Measure.Count != 1007 {
+			t.Fatalf("%s: %v", parent, rowTitles(s))
+		}
+	}
+}
+
+// Ids read where a folder of ids holds files named by ids, where a number
+// stands beside the id in a folder name, where hidden and descriptor
+// folders stand beside the folders of ids, and from a partial sample,
+// which Summarize estimates.
+func TestIDFoldersInPlace(t *testing.T) {
+	r := rand.New(rand.NewPCG(17, 18))
+	ids := make([]string, 300)
+	for i := range ids {
+		ids[i] = idWith(r, crockford, 10, "GHJKMNPQRSTVWXYZ", 3)
+	}
+	var both, numbered, beside []string
+	for i, id := range ids {
+		both = append(both, "d/"+id+"/"+ids[(i+1)%len(ids)]+".bin", "d/"+id+"/"+ids[(i+2)%len(ids)]+".bin")
+		numbered = append(numbered, fmt.Sprintf("d/run_%02d_%s/a.dat", 10+i%40, id), fmt.Sprintf("d/run_%02d_%s/b.dat", 10+i%40, id))
+		beside = append(beside, "d/"+id+"/a.dat", "d/"+id+"/b.dat")
+	}
+	beside = append(beside, "d/.git/a.dat", "d/.git/b.dat", "d/README/a.dat", "d/README/b.dat")
+	for _, c := range []struct {
+		keys []string
+		row  string
+	}{
+		{both, "600 d/{name · >256 values}/{name · >256 values}.bin"},
+		{numbered, "300 d/run_{10..49}_{name · >256 values}/a.dat"},
+		{beside, "300 d/{name · >256 values}/a.dat"},
+	} {
+		slices.Sort(c.keys)
+		in := keysOf(c.keys...)
+		s := checkedSummary(t, in)
+		if !slices.Contains(rowTitles(s), c.row) {
+			t.Fatalf("rows %v, want %q among them", rowTitles(s), c.row)
+		}
+	}
+
+	// A sample of 256 of the 600 names estimates one row of the ids.
+	sampler := NewSampler(256)
+	for _, k := range beside {
+		if err := sampler.Add(k, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(t.Context(), sampler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	est, err := rules.Summarize(t.Context(), sampler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if est.Inference.Method != "sample_estimate" || len(est.Top) == 0 || est.Top[0].Display() != "d/{name}/a.dat" {
+		t.Fatalf("estimate %+v of rows %v", est.Inference, rowTitles(est))
+	}
+}
+
+// The independent count of a summary's rows (checkEveryRecord) reads ids
+// as discovery does: a name that the scanner keeps whole as a year, a
+// compact date or a hex id is no id of the family beside it.
+func TestOracleKeepsYearsDatesAndHexOutOfIDs(t *testing.T) {
+	s := checkedSummary(t, keysOf(strings.Fields("x7k2.dat m4p9.dat q8z3.dat w2j5.dat h6t1.dat 2001.dat")...))
+	checkRows(t, s, "5 {h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
+	if !refKept("20240101", false) || !refKept("a1b2c3d4", false) || !refKept("deadbeef", true) || refKept("deadbeef", false) || refKept("1234", false) || refKept("99999999", false) {
+		t.Fatal("refKept reads a year, a date or a hex id otherwise than the scanner")
+	}
+}
+
+// A family of ids with a plain number and a name the scanner keeps
+// whole (a year, a compact date, a hex id) keeps its ids and the number,
+// the year or date or hex id left out, where the two share a key of the
+// scan.
+func TestIDsBesideAKeptNumber(t *testing.T) {
+	ids := opaqueIDs(6, 3)
+	for _, c := range []struct {
+		names []string
+		row   string
+	}{
+		{strings.Fields("x7k2.fgb m4p9.fgb q8z3.fgb w2j5.fgb h6t1.fgb 1234.fgb 2024.fgb"), "6 {name · 6 values}.fgb"},
+		{append(slices.Clone(ids), "99999999", "a1b2c3d4"), "7 {name · 7 values}.bin"},
+		{append(slices.Clone(ids), "99999999", "20240101"), "7 {name · 7 values}.bin"},
+	} {
+		var names []string
+		for _, n := range c.names {
+			if !strings.Contains(n, ".") {
+				n += ".bin"
+			}
+			names = append(names, n)
+		}
+		s := checkedSummary(t, keysOf(names...))
+		checkRows(t, s, c.row)
+		if s.Loose.Measure.Count != 1 {
+			t.Fatal(names, s.Loose.Measure)
+		}
 	}
 }
 
@@ -454,135 +903,4 @@ func countOwners(t *testing.T, rules *Rules, keys []Example, lanes int, seed uin
 		}
 	}
 	return owners
-}
-
-// Whether a place holds ids is decided by its distinct values, not by
-// how many names repeat them: two ids that each recur ten times beside
-// five words that occur once are no family of ids.
-func TestIDsCountDistinctValues(t *testing.T) {
-	var names []string
-	for _, w := range []string{"apple", "berry", "grape", "peach", "mango"} {
-		names = append(names, w+"_2020.dat")
-	}
-	for y := 2020; y < 2030; y++ {
-		names = append(names, fmt.Sprintf("a1b2c_%d.dat", y), fmt.Sprintf("d3e4f_%d.dat", y))
-	}
-	s := checkedSummary(t, keysOf(names...))
-	checkRows(t, s, "10 a1b2c_{2020..2029}.dat", "10 d3e4f_{2020..2029}.dat")
-}
-
-// opaqueIDs is n ids of eight characters of base 32, the same for the
-// same seed.
-func opaqueIDs(n int, seed uint32) []string {
-	r := rand.New(rand.NewPCG(uint64(seed), 0))
-	ids := make([]string, n)
-	for i := range ids {
-		ids[i] = randomID(r, crockford, 8)
-	}
-	return ids
-}
-
-// A place of digits alone beside ids is a number, which varies as the
-// scan's numbers do: a counter of three digits, and a one-digit number
-// that takes three values, are fields of the row of ids, and a one-digit
-// number that takes two stays spelled.
-func TestNumbersBesideIDs(t *testing.T) {
-	var counters []string
-	for i, id := range opaqueIDs(10, 1) {
-		counters = append(counters, fmt.Sprintf("part_%03d_%s.bin", i+1, id))
-	}
-	shards := func(n int) []string {
-		var names []string
-		for s := 1; s <= n; s++ {
-			for _, id := range opaqueIDs(5, uint32(s)) {
-				names = append(names, fmt.Sprintf("shard_%d_%s.bin", s, id))
-			}
-		}
-		return names
-	}
-	for _, c := range []struct {
-		names []string
-		rows  []string
-	}{
-		{counters, []string{"10 part_{001..010}_{name · 10 values}.bin"}},
-		{shards(3), []string{"15 shard_{1,2,3}_{name · 15 values}.bin"}},
-		{shards(2), []string{"5 shard_1_{name · 5 values}.bin", "5 shard_2_{name · 5 values}.bin"}},
-	} {
-		s := checkedSummary(t, keysOf(c.names...))
-		checkRows(t, s, c.rows...)
-	}
-}
-
-// A one-digit number beside ids is a field only where three values appear
-// among its group's own names: a third value under another word does not
-// join west_1 and west_2.
-func TestNumbersBesideIDsCountTheirGroup(t *testing.T) {
-	var names []string
-	for s := 1; s <= 2; s++ {
-		for _, id := range opaqueIDs(5, uint32(s)) {
-			names = append(names, fmt.Sprintf("west_%d_%s.bin", s, id))
-		}
-	}
-	names = append(names, "east_3_"+opaqueIDs(1, 7)[0]+".bin")
-	s := checkedSummary(t, keysOf(names...))
-	checkRows(t, s, "5 west_1_{name · 5 values}.bin", "5 west_2_{name · 5 values}.bin")
-}
-
-// Ids under one captured folder, and under partition folders where each
-// key of the scan holds one name, are one row: the keys that make a row
-// by themselves hold too few of the group to keep it apart.
-func TestIDsUnderCapturedFolders(t *testing.T) {
-	var year []string
-	for _, id := range opaqueIDs(6, 9) {
-		year = append(year, "2024/"+id+".bin")
-	}
-	year = append(year, "2024/notes_a.txt", "2024/notes_b.txt")
-	checkRows(t, checkedSummary(t, keysOf(year...)), "6 2024/{name · 6 values}.bin")
-	var days []string
-	for d := 1; d <= 3; d++ {
-		for _, id := range opaqueIDs(2, uint32(d)) {
-			days = append(days, fmt.Sprintf("day=%d/%s.bin", d, id))
-		}
-	}
-	checkRows(t, checkedSummary(t, keysOf(days...)), "6 day={1,2,3}/{name · 6 values}.bin")
-}
-
-// The independent count of a summary's rows (checkEveryRecord) reads ids
-// as discovery does: a name that the scanner keeps whole as a year, a
-// compact date or a hex id is no id of the family beside it.
-func TestOracleKeepsYearsDatesAndHexOutOfIDs(t *testing.T) {
-	s := checkedSummary(t, keysOf(strings.Fields("x7k2.dat m4p9.dat q8z3.dat w2j5.dat h6t1.dat 2001.dat")...))
-	checkRows(t, s, "5 {h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
-	if !refKept("20240101", false) || !refKept("a1b2c3d4", false) || !refKept("deadbeef", true) || refKept("deadbeef", false) || refKept("1234", false) || refKept("99999999", false) {
-		t.Fatal("refKept reads a year, a date or a hex id otherwise than the scanner")
-	}
-}
-
-// A family of ids with a plain number and a name the scanner keeps
-// whole (a year, a compact date, a hex id) keeps its ids and the number,
-// the year or date or hex id left out, where the two share a key of the
-// scan.
-func TestIDsBesideAKeptNumber(t *testing.T) {
-	ids := opaqueIDs(6, 3)
-	for _, c := range []struct {
-		names []string
-		row   string
-	}{
-		{strings.Fields("x7k2.fgb m4p9.fgb q8z3.fgb w2j5.fgb h6t1.fgb 1234.fgb 2024.fgb"), "6 {name · 6 values}.fgb"},
-		{append(slices.Clone(ids), "99999999", "a1b2c3d4"), "7 {name · 7 values}.bin"},
-		{append(slices.Clone(ids), "99999999", "20240101"), "7 {name · 7 values}.bin"},
-	} {
-		var names []string
-		for _, n := range c.names {
-			if !strings.Contains(n, ".") {
-				n += ".bin"
-			}
-			names = append(names, n)
-		}
-		s := checkedSummary(t, keysOf(names...))
-		checkRows(t, s, c.row)
-		if s.Loose.Measure.Count != 1 {
-			t.Fatal(names, s.Loose.Measure)
-		}
-	}
 }

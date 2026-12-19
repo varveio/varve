@@ -119,7 +119,7 @@ rows first. A field of ids that are all hex shows `{hex}` and type
 [discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
 [idValueType](../../internal/pathsummary/evidence.go) ·
 [claimOrder, folderSegment and folderPart](../../internal/pathsummary/rules.go) ·
-[TestIDFoldersAreOneField](../../internal/pathsummary/folder_ids_test.go) ·
+[TestIDReadingRows](../../internal/pathsummary/id_reading_test.go) ·
 [TestOneOwnerPerNameEverywhere](../../internal/pathsummary/ownership_test.go) ·
 [getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
 [TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
