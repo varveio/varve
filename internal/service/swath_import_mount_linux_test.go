@@ -6,11 +6,15 @@
 package service
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/swath/command"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
 	"golang.org/x/sys/unix"
 )
 
@@ -114,6 +118,37 @@ func TestListingFilesOnAnotherDeviceThanTheirFolderAreRead(t *testing.T) {
 			t.Fatalf("the run folder on the overlay = (%+v, %v), want full", read, err)
 		}
 	})
+}
+
+// A listing of a folder not kept to one filesystem, with a row on another
+// device than the folder's, is refused as scoped with no cause: a listing
+// kept to one filesystem still lists that row, so listing again with
+// --one-file-system would not mend it (importScopeDevices). The file in
+// the overlay's folder reports another device, as the top of a nested
+// mount does.
+func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
+	overlay := splitDeviceOverlay(t)
+	record := openV1Record(t)
+	folder := filepath.Join(overlay, "lab")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "a"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disk := record.addFilesystem(t, overlay)
+	dataset := filepath.Join(t.TempDir(), "listing")
+	if _, err := command.List(t.Context(), command.ListOptions{
+		Source: folder, Output: dataset, Metadata: filesystemListingTier(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := record.importInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset, Use: new(false)})
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "scoped" || refusal.Details()["cause"] != nil {
+		t.Fatalf("import error = %v, want INVALID_INVENTORY scoped with no cause", err)
+	}
 }
 
 // A folder that is Varve's own by its identity is refused as in Varve's

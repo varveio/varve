@@ -43,6 +43,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 		{name: "root with prefix", wholeDevice: true},
 		{name: "both patterns", folderRelative: true, bothPatterns: true, wholeDevice: true, refusal: "scoped"},
 		{name: "no device filter", folderRelative: true, refusal: "scoped", cause: "not_one_filesystem"},
+		{name: "root with prefix, no device filter", refusal: "scoped", cause: "not_one_filesystem"},
 		{name: "both patterns, no device filter", folderRelative: true, bothPatterns: true, refusal: "scoped"},
 		{name: "empty folder root", folderRelative: true, wholeDevice: true, refusal: "other_storage"},
 	} {
