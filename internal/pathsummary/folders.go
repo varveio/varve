@@ -464,29 +464,32 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 	// answer shows, at most folderModelLimit of them, so that it does not
 	// take a candidate's place or claim files only to leave them outside;
 	// of those with one template, which an answer could not tell apart,
-	// the first ranked stays and ambiguous_title says so. The others claim
-	// nothing and are not counted as found.
+	// only the first ranked can stay, and ambiguous_title says so where it
+	// does. The others claim nothing and are not counted as found.
 	slices.SortStableFunc(folders, func(a, b *model) int {
 		if c := order(a, b, "blended"); c != 0 {
 			return c
 		}
 		return strings.Compare(folderKey(a.folder), folderKey(b.folder))
 	})
-	titles := map[string]bool{}
+	titles := map[string]bool{} // whether the first of the template stays
 	var shown []*model
 	for _, f := range folders {
-		if titles[f.row.Template] {
-			reasons["ambiguous_title"] = true
+		if stays, ok := titles[f.row.Template]; ok {
+			if stays {
+				reasons["ambiguous_title"] = true
+			}
 			continue
 		}
-		titles[f.row.Template] = true
 		ahead := len(shown)
 		for _, m := range leaves {
 			if preferModel(m, f, "blended") {
 				ahead++
 			}
 		}
-		if ahead < TemplateMaxRows && len(shown) < folderModelLimit {
+		stays := ahead < TemplateMaxRows && len(shown) < folderModelLimit
+		titles[f.row.Template] = stays
+		if stays {
 			shown = append(shown, f)
 		}
 	}

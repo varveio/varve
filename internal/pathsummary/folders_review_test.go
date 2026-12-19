@@ -404,6 +404,39 @@ func TestKeyValueMembersKeepTheirKey(t *testing.T) {
 // D. Two repeated folders with one template are no silent loss: the
 // summary says that layouts could not be told apart (ambiguous_title).
 func TestFolderTitleCollisionIsAmbiguous(t *testing.T) {
+	keys := collidingFolders()
+	s, err := Compute(context.Background(), fromRows(keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFolderSummary(t, keys, s)
+	if !slices.Contains(s.Inference.Reasons, "ambiguous_title") {
+		t.Fatalf("two repeated folders of one template, reasons %v, rows %v", s.Inference.Reasons, templates(s.Top))
+	}
+}
+
+// Two repeated folders of one template that both rank below the rows an
+// answer shows leave no row of the answer ambiguous: it has no repeated
+// folder and says nothing of their template.
+func TestFolderTitleCollisionLeftOutIsNotAmbiguous(t *testing.T) {
+	var keys []Example
+	for k := range TemplateMaxRows {
+		for i := range 200 {
+			keys = append(keys, Example{Key: fmt.Sprintf("%s%d.csv", strings.Repeat("v-", k+1), i), Size: 1000})
+		}
+	}
+	keys = append(keys, collidingFolders()...)
+	s, err := Compute(context.Background(), fromRows(keys))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folderRows(s)) != 0 || slices.Contains(s.Inference.Reasons, "ambiguous_title") {
+		t.Fatalf("reasons %v, rows %v", s.Inference.Reasons, templates(s.Top))
+	}
+}
+
+// collidingFolders holds two repeated folders of one template.
+func collidingFolders() []Example {
 	var keys []Example
 	for _, member := range []string{"lane-a", "lane-b"} {
 		for i := range 60 {
@@ -415,14 +448,7 @@ func TestFolderTitleCollisionIsAmbiguous(t *testing.T) {
 			keys = append(keys, Example{Key: member + "/" + word(1000+i) + "." + word(1300+i), Size: 10})
 		}
 	}
-	s, err := Compute(context.Background(), fromRows(keys))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFolderSummary(t, keys, s)
-	if !slices.Contains(s.Inference.Reasons, "ambiguous_title") {
-		t.Fatalf("two repeated folders of one template, reasons %v, rows %v", s.Inference.Reasons, templates(s.Top))
-	}
+	return keys
 }
 
 // publicListing has a repeated folder whose relative paths each spell the
