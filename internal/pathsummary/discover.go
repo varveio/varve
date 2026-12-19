@@ -10,12 +10,10 @@ import (
 	"strings"
 )
 
-// numberDistinct is the number of distinct values a one-digit number must
-// take at one place, in a file name or a folder name, before it is read as
-// a field without a wider value beside it: three versions, levels or chunk
-// coordinates, where two may be a pair of unrelated names. Folders must
-// also hold one form: numberDistinct of them share a relative shape, as
-// chunk coordinates and pyramid levels do and unrelated subtrees do not.
+// numberDistinct is the distinct values that a one-digit number must take
+// at one place before it is a field without a wider value beside it, where
+// two may be unrelated names. numberDistinct one-digit folders must also
+// hold one relative shape, as chunk coordinates and pyramid levels do.
 const numberDistinct = 3
 
 // The entire deterministic discovery sample is available here. Inspect all
@@ -125,8 +123,7 @@ func (e *digitEvidence) seeForm(pos position, v, tail string) {
 
 // varied reports whether the one-digit number at pos is a field: it takes
 // numberDistinct values, and in a folder name numberDistinct of those
-// folders hold one relative shape, as chunk coordinates and pyramid levels
-// do and unrelated subtrees do not.
+// folders hold one relative shape.
 func (e *digitEvidence) varied(pos position) bool {
 	if len(e.values[pos]) < numberDistinct {
 		return false
@@ -220,15 +217,10 @@ func groupKey(path []rule, pins []string) string {
 	return key
 }
 
-// siblings is what the names at one place of the walk show of each
-// other: the leaves and the folder names, each folder name once however
-// many parents of the walk hold it, as the scan reads them, the folder
-// name of each name of the walk (folderOf, -1 for a leaf), the places
-// where a sibling shows a wider number in a folder
-// name (wide) or a file name (leafWide), the short fields that matching
-// sibling vocabularies open, one-digit evidence, the widths of hex folder
-// names that are shards (mask), and the literal folder names with the
-// counts of their classes.
+// siblings is what the names at one place of the walk show of each other:
+// the leaves and the folder names, each folder once, the folder of each
+// name (folderOf, -1 for a leaf), and the evidence that decides which of
+// their captures are fields and which folder names make a category.
 type siblings struct {
 	leaves, dirs     []leafEntry
 	folderOf         []int
@@ -388,10 +380,9 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 }
 
 // observeFolder reads a name under folder d of the siblings, at cursor c,
-// whose relative path begins at next: where the folder's one-digit
-// numbers are pinned until siblings vary them (numeric), its wide numbers,
-// its one-digit numbers and the relative shape under them; and where it
-// is literal, one more name of it.
+// whose relative path begins at next: with numeric the folder's wide and
+// one-digit numbers and the relative shape under them, and where the
+// folder is literal one more name of it.
 func (w *sampleWalk) observeFolder(sb *siblings, d int, numeric bool, c cursor, next int) {
 	dir := &sb.dirs[d]
 	if numeric {
@@ -494,11 +485,9 @@ func (sb *siblings) dirKey(l *leafEntry, fanout int) branchKey {
 	return key
 }
 
-// leafKey sets the key of leaf l as the scan reads it: its route, with
-// the one-digit numbers and short codes that do not vary among its
-// siblings pinned. A pinned oneDigit capture is spelled in the rule, so
-// that it takes no place among a rule's captures; matching reads it back
-// (tokenReader.project).
+// leafKey sets the key of leaf l: its route, with the one-digit numbers and
+// short codes that do not vary among its siblings pinned. A pinned oneDigit
+// capture is spelled in the rule, which takes no capture for it.
 func (sb *siblings) leafKey(l *leafEntry) {
 	p, route := l.scan, l.route
 	key := branchKey{leaf: true}
@@ -568,10 +557,8 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 				ps[i] = folderParts[i]
 				continue
 			}
-			// Each segment's rule is the one discovery made of its scan, or
-			// of its id reading, spelling only values that every name of
-			// its key shares; so the segment fits it, and ok is always
-			// true.
+			// Each segment's rule is the one discovery made of it, so the
+			// segment fits it.
 			if i < last {
 				seg := folderSegment(s)
 				ps[i], _ = reader.folderPart(&seg, rules[i])

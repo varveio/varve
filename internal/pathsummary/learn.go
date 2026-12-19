@@ -14,15 +14,10 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// countVersion names the way rules are learned and counted: the
-// algorithm_version of a count's answer and of stored rules, which load
-// only where it is this one. estimateVersion names an estimate from the
-// same rules. Another name is due for any change to what a count makes of
-// the same stored rules, since rules of the old name would load and count
-// otherwise: a change to how the scan reads a name (a UUID inside a folder
-// name), to how a rule reads a segment (the id reading of file and folder
-// names, tokenReader.fit and folderPart), to claimOrder, or to the type or
-// evidence of a field (a field of hex ids).
+// countVersion names the way rules are learned and counted, the
+// algorithm_version of an answer and of stored rules, which load only
+// under it; estimateVersion names an estimate from the same rules. Any
+// change to what a count makes of the same stored rules needs a new name.
 const (
 	countVersion    = "sample-frozen-10"
 	estimateVersion = "sample-estimate-3"
@@ -81,16 +76,11 @@ func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 		return nil, err
 	}
 
-	// The rows with repeated folders are the final rules: the sample is
-	// counted against them again (claimSample), as a count would count it,
-	// so that each row holds what a count gives it. A repeated-folder row
-	// that holds a sample file that a row of file names beside it accepts
-	// too is left out and the search made again without it, and where
-	// that leaves another, the answer has no repeated folders: the sample
-	// is in memory, so this reads nothing. The count is made whatever the
-	// comparison budget of the searches left (folderWork): it is one
-	// lookup of each sampled name, as the recount makes, and the rows it
-	// leaves are the ones a count gives.
+	// The rows with repeated folders are counted against the sample again
+	// (claimSample), uncharged to folderWork, so that each holds what a
+	// count gives it. A repeated-folder row that shares a sample name with a
+	// row of file names is excluded and the search made again; where that
+	// leaves another, the answer has no repeated folders.
 	r := &Rules{
 		prefix:       prefix,
 		models:       leaves,
@@ -143,17 +133,11 @@ func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 // sample (discoverRules).
 const claimRounds = 3
 
-// discoverRules discovers the rows of file names of the sample and their
-// rules, with the limits they meet and how many candidates they had.
-// The sample is then counted against the rules as a count would count it
-// (claimSample): each name goes to the rule that claims it first, so that
-// discovery and a count give a name one row. A group of ids whose rules
-// then own too few ids is refused and the rows discovered again, at most
-// claimRounds times. In the last, the paths of such groups are left out of
-// their rows and the sample counted again until every rule of ids owns
-// ids: their names go to the rows that claim them next, or to none. The
-// rows hold the names the count gives them, and a row given none is left
-// out.
+// discoverRules discovers the rows of file names of the sample, with the
+// limits they meet and their number of candidates, and counts the sample
+// against them as a count would (claimSample). A group of ids whose rules own
+// too few ids is refused and the rows discovered again, at most claimRounds
+// times; after the last, settle leaves such groups out.
 func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]bool) ([]*model, int, map[string]bool, error) {
 	refused := map[string]bool{}
 	for round := 1; ; round++ {
@@ -181,13 +165,9 @@ func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]boo
 	}
 }
 
-// settle leaves out of models, the rows the sample was counted against
-// (claimSample), the paths of rules of ids that few says own too few ids,
-// and counts the sample again, until every rule of ids owns ids: their
-// names go to the rows that claim them next, or to none. Each count
-// leaves out a path at least, so it counts the sample at most once for
-// each path of models that ends in a group of ids. It returns the rows
-// that hold names, or the context's error.
+// settle leaves out of models the paths of the groups of ids in few and
+// counts the sample again, until every rule of ids owns ids. Each count
+// leaves out a path, so it ends. It returns the rows that hold names.
 func settle(ctx context.Context, items sampleHeap, models []*model, few map[string]bool) ([]*model, error) {
 	for len(few) > 0 {
 		for _, m := range models {
@@ -221,10 +201,9 @@ func (m *model) pathAt(i int) learnedPath {
 	return m.alternatives[i-1]
 }
 
-// groupKey names the group of ids that segment s of path i of m's rule
-// (pathAt) ends: the path to it and the values of the captures above it
-// that the walk pinned on that path, as the walk names it
-// (sampleWalk.refused).
+// groupKey names the group of ids that segment s of path i of m's rule ends
+// in: the path to it and the values that the walk pinned above it, as the
+// walk names it (sampleWalk.refused).
 func (m *model) groupKey(i, s int) string {
 	path := m.pathAt(i)
 	n := 0
@@ -269,18 +248,12 @@ func (m *model) leaveOut(few map[string]bool) {
 	m.row.Rule = &p
 }
 
-// claimSample counts the sample against models as a count does: a name
-// that a repeated-folder row accepts goes to the first that does, and any
-// other to the row of file names that claims it first (dirCache.lookup,
-// in claimOrder). Each model holds the sampled names it is given, and
-// each row of file names the row that a tally of them makes, its rule
-// kept; a repeated-folder row holds its row, the tally of the same names.
-// It returns the groups of ids, the paths that end in a rule of ids below
-// the captures their rows pin (groupKey), whose ids, among the names the
-// count gives their rows, are too few to be ids (idCount.ids), none
-// included, and the repeated-folder rows, by folderKey, that hold a name
-// a row of file names accepts too. It stops with the context's error
-// where the context ends, which it checks every 1,024 names.
+// claimSample counts the sample against models as a count does: a
+// repeated-folder row takes a name first, then the row of file names that
+// claims it first (claimOrder). Each model gets its names and each row of
+// file names the row its tally makes. It returns the groups of ids that own
+// too few ids, and by folderKey the repeated-folder rows that share a name
+// with a row of file names, or the context's error.
 func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, overlaps map[string]bool, err error) {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
@@ -321,11 +294,10 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 	return ids.few(), overlaps, nil
 }
 
-// idEvidence is the ids that a count of the sample gives each group of
-// ids (groupKey): the group that each segment of each claim's path ends
-// in, "" where the segment's rule has no id capture, and the distinct
-// values of each id capture of each group, none at first, so that a rule
-// of ids that owns no name has too few.
+// idEvidence counts the ids that a count of the sample gives each group of
+// ids (groupKey): paths names the group that each segment of each claim's
+// path ends in, "" for none. A group starts with no ids, so a rule of ids
+// that owns no name has too few.
 type idEvidence struct {
 	paths [][]string
 	ids   map[string][]idCount
@@ -391,11 +363,9 @@ func (e *idEvidence) few() map[string]bool {
 	return few
 }
 
-// folderOwner is the index of the first repeated-folder row of models,
-// which come before the rows of file names, that accepts key, with the
-// member folder key is under and its relative path after the inner
-// components (FolderRule.match), or -1. Discovery and a count give a name
-// to a repeated-folder row so, before any row of file names.
+// folderOwner is the index of the first repeated-folder row of models that
+// accepts key, with its member folder and relative path (FolderRule.match),
+// or -1. The repeated-folder rows come first in models.
 func folderOwner(models []*model, key string) (int, string, string) {
 	for i, m := range models {
 		f := m.row.Rule.Folder

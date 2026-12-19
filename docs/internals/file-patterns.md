@@ -80,109 +80,40 @@ whole folder.
 
 The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
 `key=value` folders as fields and leaves the rest of a name literal. A
-number of two digits or more is a field. In a file name, digits that end
-a word after one to five lowercase letters (`v1`, `chr1`) are a counter,
-a field as wider numbers are, and so is a one-digit number of a pair
-joined by an underscore or a hyphen (`1_1.bin`, `__7_15`) or one after a
-space or a dot between digits (`Track 1`, `1.5`), however few values
-appear. Another one-digit number in a file name, at its start
-(`1_a.bin`), after a delimiter (`part-1`), or as the one run of digits in
-a word (`M1`, `res1km`), is a field where a sibling shows a wider number
-at its place or three values appear there (`numberDistinct`); one after a
-delimiter at the end of the stem also opens where the siblings of every
-folder vary it alike, as a short code does (`siblingCodes`). Until then
-the rule spells it, or fixes its value. In a word of several runs of
-digits, a run of one digit stays literal and a wider run is a number
-(`r1i12p1f1` reads `12`). A one-digit folder name (a bare
-number, a dotted version or a trailing counter) is a field where a
-sibling folder shows a wider number at its place (`1/` beside `10/`), or
-three such folders hold one relative shape (`digitEvidence`), at most
-`formLimit` shapes at a place.
+number of two digits or more is a field, and so are digits that end a
+short word (`v1`, `chr1`) and one number of a pair (`1_1.bin`). Another
+one-digit number is spelled in its rule until a sibling shows a wider
+number at its place or three values appear there (`numberDistinct`). A
+one-digit folder name also needs three such folders to hold one relative
+shape (`digitEvidence`).
 
-The id reading reads each run of letters, marks and ASCII digits in a
-file name's stem, or in a whole folder name, a token, as one capture of
-kind `k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` beside `006`
-share a shape, and so do the folders `usr_58a5427674/` and
-`usr_f30e9199bd/`. Captures the scanner reads whole and that are not
-plain numbers or short codes stay: dates, years, timestamps, UUIDs, hex
-ids and commits, where in a folder name the scanner reads a year, a
-compact date or a hex id only as the whole name. Hidden files and folders,
-descriptors and the key of a `key=value` folder are not read so. A family
-is the file names, or the names of sibling folders, each once however
-many parents hold it, of one route in this reading, its numbers and dates
-taken alike. At each token place, the family's distinct values decide
-what a token is:
+The id reading reads each token of a file name's stem, a run of letters,
+marks and ASCII digits, or a whole folder name, as one capture of kind
+`k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` share a shape, as do
+the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Dates, timestamps,
+UUIDs and hex ids that the scanner reads whole stay. At each place of a
+family, the names of one route in this reading, digits alone are a
+number, five values or more of one width with a digit in half of them
+may be ids, and anything else is spelled. A group is taken where its own
+values are ids and no short code (`S1A` to `S9B`), and where it joins
+two keys of the scan and no key that would make a row by itself holds
+half of it (`idFamilies`). Its
+rule records the width of each id (`id_widths`), so ids of two widths
+are two rules, and `logs/` beside folders of ids stays with the scan.
 
-- digits alone at every name: a number, a field where a value is wider
-  than one digit or three values appear, spelled otherwise;
-- five values or more of its width in characters, at least half with a
-  digit: an id, a field;
-- anything else: spelled, so that names that differ there fall into
-  different groups.
-
-A group is taken only where, among its own distinct values, each id
-place again has five values or more, at least half with a digit, at
-least two and a quarter of them are neither digits alone, a word and a
-counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`), and they
-are no short code: fewer than five characters that all have one
-character at one place (`S1A` to `S9B`, `H1N1` beside `H3N2`). The rule
-stops there: a code of five characters or more, such as `S1A01` to
-`S5E05`, is read as ids. A group leaves to the scan the names of a
-scanner key it holds less than half of, as `ua100m` beside `ua10m` and
-`ua1000m`; it must then join two scanner keys or more, and no key that
-would make a row by itself, other than a category of folder names, may
-hold half of it. Where that key makes a row whose rule has as many free
-and pinned captures as the group's, such as `ua{1}m`, it claims those
-names first in a count, as it has fewer captures of ids; where it makes
-none, or its rule has more free captures, such as `ua{1}m{2}` beside
-`ua10m20`, a name of the group's width goes to the group's rule. Ids of
-one width make a group, and its rule records the width of each id
-(`id_widths`): an id capture takes a token of that width alone, so ids
-of two widths are two rules, and `logs/` or `run12/` beside folders of
-four-character ids stays with the scan. Rules of two groups that share a
-template are one row, the second an alternative path. Families of words
-are not read.
-
-Discovery then decides which row owns each sampled name as a count does:
-after the rows of file names are found and their sibling fields widened
-(`widenSiblingFields`), it counts the sample against their rules in
-`claimOrder`, each name going to the first rule that accepts it, and
-each row is the tally of the names that count gives it, its rule as
-discovery made it (`claimSample`); a row given none is left out. The ids
-of a group are those of every row whose path takes the same rules to the
-group's rule, below folders pinned alike (`groupKey`), so that the rows
-of the kinds of file in folders of ids are weighed together. A group
-whose ids so counted are too few (`idCount.ids`), none included, is
-refused, its names go back to their keys of the scan, and the rows are
-found again, at most `claimRounds` times. In the last, the paths of the
-groups that still own too few ids leave their rows and the sample is
-counted again until none does: their names go to the rules that claim
-them next, or to none. Where the search for repeated folders
-(`withFolders`, step 1 of the [summary
+Discovery gives each sampled name one row, as a count does: it counts
+the sample against the rules in `claimOrder` (`claimSample`), and each
+row is the tally of the names it gets. A group of ids whose rows then
+own too few ids is refused and the rows found again, at most
+`claimRounds` times; after that, its paths leave their rows. Where the
+search for repeated folders (`withFolders`, step 1 of the [summary
 operation](../../api/v1/spec/api/getPathPatterns.md)) admits some, the
-sample is counted once more against those final rules, the
-repeated-folder rows first, and groups of ids are weighed again on what
-they then own. So discovery and a count give each name one row: a file
-goes to the repeated-folder row that accepts it, or else to the rule
-with the fewest free captures that accepts it, then the one with the
-most pinned captures, then the one with fewer captures of ids
-(`claimOrder`). A group of folders is one folder of the walk, whose
-files make rows as any folder's do: each kind of file inside makes its
-own row, which counts only the folders that hold that kind. The scan
-reads a run of two digits or more inside a folder name as a number and
-the rest literally, so without this reading each such id would be a
-folder of its own.
-
-A field of ids takes the type its values share: a value of eight hex
-digits or more (`hexID`) is a hex id, one of letters alone a word, and
-any other a name. Ids that are all hex show `{hex}` and type `HEX_ID`, as
-a bare hex folder does, and other ids show `{name · N values}`.
-Discovery, a count and `Predicate.Matches` make a folder's segment in one
-place (`folderSegment`), which keeps the scan of a year and spells a
-short hex name with a letter whole, and read it against its rule in one
-place (`tokenReader.folderPart`); a file name is read by its scan, or by
-`tokenReader.fit` where its rule reads ids or spells a one-digit number.
-A count reads each folder of a directory once for all its rules.
+sample is counted once more against the final rules, the repeated-folder
+rows first. A field of ids that are all hex shows `{hex}` and type
+`HEX_ID`; other ids show `{name · N values}`. Discovery, a count and
+`Predicate.Matches` read a folder against its rule in one place
+(`tokenReader.folderPart`) and a file name by its scan or by
+`tokenReader.fit`.
 [numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
 [idFamilies, idPlace, idCount and tokenReader.fit](../../internal/pathsummary/token_reading.go) ·
 [discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
@@ -365,18 +296,13 @@ ranges and as a read of the inventory does.
 
 ## Measuring a change
 
-`BenchmarkLearnAndRecount` measures the cost of learning rules from a
-sample of 4,096 names of a listing and counting the listing against
-them, in time and allocations per run. `mixed` is about 26,000 files of
-every kind of name discovery reads, ids and one-digit numbers among
-them. `ordinary` is about 21,000 files of dates, counters, hex ids,
-UUIDs and partitions, in which discovery reads no id and no one-digit
-number, so that it shows what those readings cost where they find
-nothing. Both hold a family of repeated folders. `idfolders` is 2,000
-folders named by ids, each holding the same 15 kinds of file, `prefixes`
-676 groups of six short ids in one folder, and `alternatives` folders of
-ids of 50 widths that each hold the same 50 kinds of file, whose rows
-have many paths.
+`BenchmarkLearnAndRecount` measures learning rules from a sample of
+4,096 names and counting the listing against them, in time and
+allocations. `mixed` holds every kind of name discovery reads, ids and
+one-digit numbers among them; `ordinary` holds none of those, so it
+shows what the readings cost where they find nothing. `idfolders`,
+`prefixes` and `alternatives` stress folders of ids, groups of short
+ids and rows of many paths.
 [BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 `TestCorpusEvaluate` measures discovery over a corpus of cached folder

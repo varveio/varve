@@ -12,17 +12,10 @@ import (
 	"unicode/utf8"
 )
 
-// A token is a run of letters, marks and ASCII digits in a file name's
-// stem or a folder name, bounded by any other character. The scanner
-// reads numbers, dates, hex ids and codes inside tokens; what it leaves
-// literal, or reads in pieces, can still be
-// one id that varies along a family of names: an id in an alphabet that is
-// not hexadecimal (9VXXA7HFT3RT5S69), a tile (01GDM), a short hex id (39f,
-// bef, 391). The id reading, kind 'k', reads each token whole as one
-// capture, so that such siblings share a shape. Discovery takes a family
-// in it only where the values are ids (idFamilies); a row learned in it
-// matches a name read the same way and projected on it, in discovery and
-// in a count alike (tokenReader.fit).
+// idKind is the kind of a capture of the id reading, which reads each
+// token of a name whole, so that ids that the scan leaves literal or reads
+// in pieces (9VXXA7HFT3RT5S69, 01GDM, 39f) share a shape. Discovery takes a
+// family in it only where its values are ids (idFamilies).
 const idKind = 'k'
 
 // tokenBytes appends to dst, for each byte of s, whether it is in a
@@ -73,14 +66,9 @@ type captureSpan struct {
 func numberKind(kind byte) bool { return kind == 'n' || kind == 'i' || kind == oneDigit }
 
 // tokenReader reads names in the id reading (read) and projects them on
-// rules (project), keeping its buffers from one name to the next. A name
-// may be borrowed: each call first clears the strings that the buffers
-// hold of the name before, so that they do not keep its memory alive, as
-// tokenBuffer.scanTokens does. A part either call returns holds the
-// reader's buffers until its next call of the same method, and the last
-// shape it made, so that consecutive names of one shape share it: a
-// caller that keeps the values clones them. The zero value is ready to
-// use.
+// rules (project), reusing its buffers from one name to the next. A part
+// that either method returns holds those buffers until its next call, so a
+// caller that keeps its values clones them. The zero value is ready to use.
 type tokenReader struct {
 	inToken []bool
 	spans   []captureSpan
@@ -95,15 +83,11 @@ type tokenReader struct {
 	projectedShape string
 }
 
-// read is the id reading of s, a file name, or with dir a folder name,
-// whose scan is p: each token of the stem, all of a folder name, becomes
-// one 'k' capture, letters, digits or both, unless the scan reads it
-// whole as captures other than plain numbers and short codes ('e'): a
-// date, a year or a hex id stays. A capture of p that spans more than one
-// token (a date, a UUID) stays, and the reading reads around it. A
-// key=value folder is not read so: its key names its field. Where no
-// token changes it returns p. It reads s and p only, so a name has one
-// reading in every sample and count.
+// read is the id reading of s, a file name or with dir a folder name,
+// whose scan is p: each token becomes one id capture, unless the scan reads
+// it whole as captures other than plain numbers and short codes, and a
+// capture that spans tokens stays. A hidden name, a descriptor, a key=value
+// folder and a name whose tokens all stay keep p.
 func (r *tokenReader) read(s string, p part, dir bool) part {
 	if !readable(s) {
 		return p
@@ -258,10 +242,9 @@ func (c *idCount) add(v string) (int, bool) {
 
 // count counts v, a value not yet counted, and returns its width.
 func (c *idCount) count(v string) int {
-	// One pass over v: its width in characters, which a token holds whole
-	// (tokenBytes), whether it has a digit, and whether it has a letter,
-	// and one after a digit, so that it is neither digits alone nor a word
-	// and a counter: letters then digits (fig1), or letters alone.
+	// The width of v in characters, which a token holds whole (tokenBytes),
+	// whether it has a digit, and whether it has a letter, and one after a
+	// digit: then it is neither digits alone nor a word and a counter (fig1).
 	w := 0
 	withDigit, letters, afterDigit := false, false, false
 	for i := range len(v) {
@@ -357,10 +340,9 @@ func (c *idCount) counter() bool {
 }
 
 // project reads t, the id reading of a name or its scan, against shape,
-// the shape of a rule: a capture of t where shape spells it literally (an
-// id place that did not vary, a pinned oneDigit) must be that text, and
-// becomes literal. It reports false where they disagree. The result's
-// shape has the rule's route where it reports true.
+// the shape of a rule: a capture of t that shape spells must be that text.
+// It reports false where they disagree, and otherwise returns a part with
+// the rule's route.
 func (r *tokenReader) project(t part, shape string) (part, bool) {
 	clear(r.projected)
 	values := r.projected[:0]
@@ -464,16 +446,11 @@ type segment struct {
 	fitted, fitOK bool
 }
 
-// fit is the reading of seg that a rule of shape asks for: the id reading
-// projected on it where the shape is one learned in that reading, the
-// scan projected on it where the scan has a oneDigit capture the rule may
-// spell, and the scan otherwise. A projection reports false where the
-// segment does not fit the rule, and otherwise has the rule's route; the
-// scan need not. Every reading of a segment against a rule, in discovery
-// and in a count, is made here. A projection holds the reader's buffers
-// until its next projection. A folder's id reading is kept for every rule
-// of its folder, so it owns its values; a file name's holds the reader's
-// buffers until it reads another name.
+// fit reads seg for rule rl: the id reading projected on rl where rl has id
+// captures, the scan projected on it where the scan has a oneDigit capture,
+// and the scan otherwise. Every reading of a segment against a rule, in
+// discovery and in a count, is made here. A folder's id reading owns its
+// values; a file name's holds the reader's buffers.
 func (r *tokenReader) fit(seg *segment, rl rule) (part, bool) {
 	shape := rl.Shape
 	if hasIDCapture(shape) {
@@ -546,11 +523,9 @@ type scanKey struct {
 	varies bool
 }
 
-// idPlace counts the distinct values of one place of a family: all of
-// them, which tell whether the place is a number, and those of each width
-// in characters, which tell whether a value of that width may be an id.
-// So a value of another width, such as logs/ beside folders of ids, is
-// left to the scan without taking the ids with it.
+// idPlace counts the distinct values of one place of a family: all of them,
+// which tell whether the place is a number, and those of each width, which
+// tell whether a value of that width may be an id.
 type idPlace struct {
 	all    idCount
 	widths map[int]*idCount
@@ -593,26 +568,12 @@ func (p *idPlace) mayHoldIDs() bool {
 	return false
 }
 
-// idFamilies takes leaves into groups of the id reading, setting their
-// keys. A family is the names of one route in the reading. A token is an
-// id where the family's distinct values of its width at its place may be
-// ids (idPlace); a place of digits alone is a number, a field where it is
-// a counter (idCount.counter) across the family and among the group's own
-// names; elsewhere the name keeps its token literally, and names that
-// differ there are in different groups. Ids of other widths are other
-// groups, as an id rule takes a token of its width alone.
-// A group first leaves to the scan the names of each key of the scan that
-// it holds less than half of. It is taken only where every id place holds
-// ids among the group's own names (idCount.ids); where it joins two keys
-// of the scan or more; where no key of two names or more that would make
-// a row by itself, its names varying or the folders above holding
-// captures, holds half of it, unless it is a category of folder names,
-// which is a field of names as a field of ids is; and where refused does
-// not refuse its rule, as it does a rule that owned too few ids in a
-// count of the sample (claimSample).
-// pathFields is the captures of the folders above; a group with more
-// captures than a rule holds is not taken. With dir the names are folder
-// names, read whole, and a group's key is a folder's.
+// idFamilies takes leaves into groups of the id reading and sets their
+// keys; with dir the leaves are folder names. A group is taken where every
+// id place holds ids among its names, it joins two keys of the scan or
+// more, no key that would make a row by itself holds half of it, and
+// refused does not refuse its rule. pathFields is the captures of the
+// folders above.
 func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule) bool) {
 	if !mayHoldIDs(leaves) {
 		return
@@ -647,12 +608,10 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule)
 	}
 }
 
-// mayHoldIDs reports whether discovery may take a group of leaves: they
-// are tokenDistinct names or more, two of them readable with a digit
-// before a letter, the least that an id place needs (idCount.ids) to
-// hold two values that are neither digits alone nor a word and a
-// counter. It reads the names alone, so that most folders are not read
-// in the id reading.
+// mayHoldIDs reports whether discovery may take a group of leaves: they are
+// tokenDistinct names or more, two of them readable with a digit before a
+// letter, as an id place needs (idCount.ids). It reads the names alone, so
+// that most folders are not read in the id reading.
 func mayHoldIDs(leaves []leafEntry) bool {
 	if len(leaves) < tokenDistinct {
 		return false
@@ -733,12 +692,11 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, []*idFamily) {
 	return readings, of
 }
 
-// idGroups groups the leaves that have a reading by their shape with each
-// id place that does not vary in their family spelled, leaving out those
-// with no id place that varies. A place of digits alone is a number: a
-// field where it is a counter across the family and among the names of
-// its group, spelled where it is not, which splits the group by it. It
-// returns the groups in the order of their first leaf.
+// idGroups groups the leaves that have a reading by their shape, with each
+// place that does not vary in their family spelled. A place of digits alone
+// is a field where it is a counter across the family and its group, and is
+// spelled otherwise, which splits the group. It returns the groups in the
+// order of their first leaf.
 func idGroups(leaves []leafEntry, readings []part, families []*idFamily) []*idGroup {
 	spelled := make([][]bool, len(readings))
 	for {

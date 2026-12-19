@@ -39,15 +39,11 @@ type Predicate struct {
 	Folder *FolderRule `json:"folder,omitempty"`
 }
 
-// wellFormed reports whether a count can apply p: a predicate of segments
-// whose paths each hold one capture for each entry of Fixed, at most
-// TemplateMaxFields, every capture mark followed by a kind, and whose
-// alternatives, at most FrozenRouteLimit, have the captures of Segments,
-// segment by segment, at most TemplateDepthLimit segments of them, its
-// template, as a row of their files shows it, and its partitions, whose
-// values Fixed leaves free; or a repeated folder that fits Fixed, none of
-// whose entries pins a value. Discovery makes only such predicates;
-// stored rules that hold another are refused when loaded.
+// wellFormed reports whether a count can apply p: a repeated folder whose
+// Fixed pins nothing, or segments whose paths each hold one capture of a
+// segment kind for each entry of Fixed, within the limits on fields, depth
+// and alternatives, and render one template and one set of partitions.
+// Loading refuses any other.
 func (p *Predicate) wellFormed() bool {
 	if len(p.Fixed) > TemplateMaxFields {
 		return false
@@ -137,10 +133,8 @@ func (r rule) idWidthsWellFormed() bool {
 }
 
 // shapeCaptures is the number of captures of a segment rule's shape, or
-// false where a capture mark is not followed by a kind that a segment
-// rule holds: a route ('q' for numbers, dates and hex ids) or another
-// kind of the scan, not the relative path or member name of a repeated
-// folder ('r', 'f').
+// false where a mark is not followed by a kind that a segment rule holds
+// (segmentKind).
 func shapeCaptures(shape string) (int, bool) {
 	n, rest := 0, shape
 	for _, c := range captures(shape) {
@@ -234,17 +228,10 @@ type claim struct {
 }
 
 // claimOrder lists every path of each predicate in the order the paths claim
-// a file: each file belongs to the first path that matches it. A path with
-// fewer free captures comes first, then one with more pinned captures, then
-// one with fewer captures of ids, which take any token of their width and
-// so are the broadest, then the lesser JSON encoding of the path, then the
-// lesser pinned values in capture order, then the lesser JSON encoding of
-// the whole predicate. So a rule that pins a folder, such as
-// results-{1}/1/out.bin, keeps its files beside a broader rule such as
-// results-{1}/{2}/out.bin, whichever ranks higher, and a rule of the scan
-// such as ua{1}m keeps its names beside a rule of ids of their width. The
-// order is total over distinct predicates, so it does not depend on the
-// order they are given in.
+// a file: fewer free captures first, then more pinned ones, then fewer
+// captures of ids, which are the broadest, then by the JSON encodings of the
+// path, the pinned values and the predicate. The order is total, so it does
+// not depend on the order of predicates.
 func claimOrder(predicates []*Predicate) []claim {
 	var claims []claim
 	for i, p := range predicates {
@@ -377,11 +364,8 @@ func folderSegment(s string) segment {
 }
 
 // folderPart reads folder segment seg, made by folderSegment, against rl,
-// the rule of its place in a path: a hex shard, a category of folder
-// names, a folder of ids, whose reading fit makes, or a route of the
-// scan. It returns the part the rule takes, which owns its values, or
-// false where the rule does not take the folder. Discovery and a count
-// read every folder so.
+// the rule of its place in a path, as discovery and a count both do. It
+// returns the part rl takes, which owns its values, or false.
 func (r *tokenReader) folderPart(seg *segment, rl rule) (part, bool) {
 	s, p := seg.name, seg.scan
 	switch {

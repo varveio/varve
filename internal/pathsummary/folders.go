@@ -93,16 +93,11 @@ func (f *FolderRule) match(key string) (member, tail string, ok bool) {
 	return member, tail, true
 }
 
-// wellFormed reports whether the rule is one a count can apply with
-// captures fields: a folder or no parent, literal inner components or
-// ownName, literal member names that each spell Key= and a value where
-// there is a key, relative shapes that each begin with the inner
-// components and hold a component after them, at most TemplateDepthLimit
-// components in its path, and one capture for the member, one for each
-// ownName and one for the rest. The parent, the key and the member names
-// are names as a listing spells them, which may hold ownName but no
-// capture mark; an inner component is read as a shape, in which ownName
-// stands for the member.
+// wellFormed reports whether a count can apply the rule with captures
+// fields: a folder or no parent, literal names that spell Key= and a value
+// where there is a key, inner components that are literal or ownName, tails
+// that each go on past them, at most TemplateDepthLimit components, and one
+// capture for the member, each ownName and the rest.
 func (f *FolderRule) wellFormed(captures int) bool {
 	literal := func(s string) bool { return !strings.Contains(s, mark) }
 	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 || len(f.Tails) == 0 {
@@ -495,11 +490,9 @@ func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
 }
 
 // shownFolders is the repeated folders that stay: those that would rank
-// among the rows an answer shows, at most folderModelLimit of them, so
-// that one does not take a candidate's place or claim files only to leave
-// them outside. Of those with one template, which an answer could not
-// tell apart, only the first ranked can stay, and ambiguous_title says so
-// where it does. The others claim nothing and are not counted as found.
+// among the rows an answer shows, at most folderModelLimit of them, and of
+// those with one template only the first ranked, which ambiguous_title
+// then reports. The others claim nothing and are not counted as found.
 func shownFolders(folders, leaves []*model, reasons map[string]bool) []*model {
 	slices.SortStableFunc(folders, func(a, b *model) int {
 		if c := order(a, b, "blended"); c != 0 {
@@ -661,15 +654,10 @@ func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
 	return out
 }
 
-// admit turns a cluster into a repeated-folder model, or nil: it weighs
-// the cluster once (weigh) and admits it (admitAs). Where groups of rows
-// of file names that hold names outside the cluster's folders, but fewer
-// than inside them, keep their names from the rule, it also admits the
-// rule that takes those names instead, displacing the groups' rows, and
-// keeps that one where it holds more of the sample than the first rule
-// and the groups it displaces would in an answer (displacing). So a
-// repeated folder stays one row where more groups than an answer shows
-// would take its names, and stays apart from groups an answer shows.
+// admit turns a cluster into a repeated-folder model, or nil. Where groups
+// of rows of file names could be displaced, it also admits the rule that
+// displaces them, and keeps that one where it holds more of the sample than
+// the first rule and the groups it displaces would in an answer.
 func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	c := s.weigh(members, parent)
 	if c == nil {
@@ -699,12 +687,10 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	return taken
 }
 
-// displacing reports whether a rule that holds taken sample names, and
-// displaces groups of rows of file names that hold the given names each,
-// is kept instead of a rule that holds held names (kept), or of none: it
-// is where taken is more than held and the names of the groups that an
-// answer would show beside the rule kept, the most first, at most
-// TemplateMaxRows less the rule kept's own row.
+// displacing reports whether a rule that holds taken sample names and
+// displaces groups that hold the given names each is kept instead of one
+// that holds held names (kept), or of none: taken must be more than held
+// and the names of the largest groups an answer would show beside it.
 func displacing(taken, held int, kept bool, groups []int) bool {
 	shown := TemplateMaxRows
 	if kept {
@@ -726,19 +712,18 @@ func sumLargest[T int | int64](values []T, k int) T {
 }
 
 // leafGroup is a group of rows of file names (TableGroups) as a cluster
-// holds it: its sample names whose relative shapes two members or more
-// share, and their bytes; what it repeats inside the cluster's folders;
-// its names inside those folders and elsewhere; and its rows.
+// holds it: its names whose relative shapes two members or more share and
+// their bytes, what it repeats, its names inside the cluster's folders and
+// elsewhere, and its rows.
 type leafGroup struct {
 	files, bytes, repeats int64
 	inside, outside       int64
 	leaves                []int32
 }
 
-// clusterWeight is what admission learns of a cluster before it decides
-// which groups keep their names: how many members have each relative
-// shape, the names whose shape two members or more share and their
-// bytes, and the groups of rows of file names that hold the names.
+// clusterWeight is what admission learns of a cluster: how many members
+// have each relative shape, the names whose shape two members or more share
+// and their bytes, and the groups of rows of file names that hold them.
 type clusterWeight struct {
 	members            []*sibling
 	parent             string
@@ -760,10 +745,9 @@ func (c *clusterWeight) displaceable(g *leafGroup) bool {
 	return !c.large(g) && g.outside > 0 && g.outside < g.inside
 }
 
-// weigh weighs a cluster where it has two members or more and the work
-// left allows it, and where the groups of rows of file names that an
-// answer would show fail to sum it up, in files and in bytes; otherwise
-// it returns nil.
+// weigh weighs a cluster of two members or more, where the work left allows
+// it and the groups that an answer would show fail to sum it up in files and
+// in bytes; otherwise it returns nil.
 func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	items, leaves, owner := s.items, s.leaves, s.owner
 	files := 0
@@ -855,12 +839,11 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	return c
 }
 
-// admitAs turns a weighed cluster into a repeated-folder model, or nil
-// where too little is left: its groups keep their names or are displaced
-// (classify), its members must fit the rule (fitMembers), and a member
-// that does not leaves the cluster, which is weighed again. With displace
-// a group that clusterWeight.displaceable says may be displaced is. It
-// reports whether a cluster it weighed had such a group.
+// admitAs turns a weighed cluster into a repeated-folder model, or nil:
+// it classifies the groups, with displace displacing those it may, and
+// weighs the cluster again without the members that do not fit the rule
+// until all do. It reports whether a cluster it weighed had a group it may
+// displace (clusterWeight.displaceable).
 func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (m *model, displaceable bool) {
 	for {
 		displaceable = displaceable || slices.ContainsFunc(c.groups, c.displaceable)
@@ -878,12 +861,10 @@ func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (m *model, displ
 	}
 }
 
-// classify decides what each group does with its names. A group keeps
-// them, and their relative paths leave the rule, where it is large or
-// holds names outside the cluster's folders too, so that the rule does
-// not split it; with displace, a displaceable group is displaced instead,
-// its rows by group. It returns the rows that keep their names, the rows
-// displaced, and what each group the rule replaces repeats.
+// classify returns the rows that keep their names, which the rule leaves
+// out, the rows that are displaced, by group, and what each group the rule
+// replaces repeats. A large group keeps its names, and so does one that
+// holds names elsewhere too, unless displace displaces it.
 func (c *clusterWeight) classify(displace bool) (keep map[int32]bool, displaced [][]int32, replaced []int64) {
 	keep = map[int32]bool{}
 	for _, g := range c.groups {
@@ -901,11 +882,10 @@ func (c *clusterWeight) classify(displace bool) (keep map[int32]bool, displaced 
 	return keep, displaced, replaced
 }
 
-// fitMembers returns the relative shapes of the rule, those two members
-// or more share that no row in keep holds, in order, and the members in
-// which the shapes every member shares hold at least half of the names
-// the rule may take, two at least; or false where the work left does not
-// allow it.
+// fitMembers returns, in order, the relative shapes that two members or
+// more share and no row in keep holds, and the members in which the shapes
+// every member shares hold half of those, two at least; or false where the
+// work left does not allow it.
 func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]string, []*sibling, bool) {
 	removed := map[string]bool{}
 	for _, m := range c.members {
@@ -925,10 +905,8 @@ func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]stri
 	}
 	slices.Sort(tails)
 	// This check and the claim count of folderModel each visit every
-	// member's shapes once; a shape every member has is one that each of
-	// them added to its support. The passes over the cluster's files, here
-	// and in the tally of the rule, are the work charged when it was
-	// weighed, four units a file.
+	// member's shapes once. The passes over the cluster's files are the
+	// work charged when it was weighed, four units a file.
 	cost := 0
 	for _, m := range c.members {
 		cost += 2 * len(m.tails)
@@ -955,11 +933,9 @@ func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]stri
 	return tails, fit, true
 }
 
-// folderModel is the model of the rule of c that takes tails, or nil
-// where the rule describes no more than the groups it replaces would: it
-// has folderLeafGroups shapes or fewer, or repeats no more than the
-// groups, whose repeats are replaced, as many of them as an answer holds;
-// or where excluded names it. displaced is the rows it displaces.
+// folderModel is the model of the rule of c that takes tails and displaces
+// displaced, or nil where it has folderLeafGroups shapes or fewer, repeats
+// no more than the groups it replaces (replaced), or excluded names it.
 func (s *folderSearch) folderModel(c *clusterWeight, tails []string, displaced [][]int32, replaced []int64) *model {
 	leafRepeats := sumLargest(replaced, TemplateMaxRows)
 	tailSet := make(map[string]bool, len(tails))
