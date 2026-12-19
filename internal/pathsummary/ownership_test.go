@@ -172,3 +172,16 @@ func randomFolder(r *rand.Rand) []Example {
 	keys = slices.Compact(keys)
 	return keysOf(keys...)
 }
+
+// Ids of two widths that each make a group are two rules, which a count
+// keeps apart by width: their row holds both, one path an alternative.
+func TestIDsOfTwoWidths(t *testing.T) {
+	names := strings.Fields("h61t m49p q83z w25j x72k h61tx7 m49pq8 q83zw2 w25jx7 x72km4")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, photos()...)
+	s := checkedSummary(t, in)
+	checkRows(t, s, "90 d/{name · 10 values}/photo-{01..09}.jpg")
+	p := s.Top[0].Rule
+	if len(p.Alternatives) != 1 || !hasIDCapture(p.Segments[1].Shape) || !hasIDCapture(p.Alternatives[0][1].Shape) || p.Segments[1].IDWidths == p.Alternatives[0][1].IDWidths {
+		t.Fatalf("rule %+v", p)
+	}
+}
