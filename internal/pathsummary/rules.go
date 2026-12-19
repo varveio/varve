@@ -43,9 +43,11 @@ type Predicate struct {
 // whose paths each hold one capture for each entry of Fixed, at most
 // TemplateMaxFields, every capture mark followed by a kind, and whose
 // alternatives, at most FrozenRouteLimit, have the captures of Segments,
-// segment by segment, at most TemplateDepthLimit segments of them; or a repeated folder that fits
-// Fixed, none of whose entries pins a value. Discovery makes only such
-// predicates; stored rules that hold another are refused when loaded.
+// segment by segment, at most TemplateDepthLimit segments of them, and
+// its template, as a row of their files shows it; or a repeated folder
+// that fits Fixed, none of whose entries pins a value. Discovery makes
+// only such predicates; stored rules that hold another are refused when
+// loaded.
 func (p *Predicate) wellFormed() bool {
 	if len(p.Fixed) > TemplateMaxFields {
 		return false
@@ -73,7 +75,26 @@ func (p *Predicate) wellFormed() bool {
 			return false
 		}
 	}
+	if len(p.Alternatives) > 0 {
+		template := p.template(p.Segments)
+		for _, path := range p.Alternatives {
+			if p.template(path) != template {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+// template is the template that path renders to with p's fixed values,
+// as a row renders it: each fixed capture spelled, each free one a field.
+// path holds one capture for each entry of Fixed.
+func (p *Predicate) template(path []SegmentRule) string {
+	g := tally{fields: make([]Evidence, len(p.Fixed))}
+	for i, v := range p.Fixed {
+		g.fields[i] = Evidence{Complete: v != "", Min: v, Max: v, Multiple: v == ""}
+	}
+	return renderRow(path, &g).Template
 }
 
 // idWidthsWellFormed reports whether r has one width, a positive number,
