@@ -187,7 +187,7 @@ The row counts every file it accepts.
 
 No row of repeated folders and row of file names in one answer accept one file, and no two rows of repeated folders do.
 Two patterns of file names may accept one file, with or without repeated folders.
-Count it against the accepting pattern with the fewest free captures, then the most pinned captures, then the fewest captures of identifiers, which take any run of letters and digits of one width, then the least JSON encoding of its path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
+Count it against the accepting pattern with the fewest free captures, then the most pinned captures, then the fewest captures of identifiers, each of which takes a name's run of letters and digits that is read as an identifier rather than as a number, date or other varying part, of the width it was learned with, then the least JSON encoding of its path, then the least pinned values in capture order, then the least JSON encoding of the whole predicate.
 A pattern whose files all go to other patterns has no row.
 Where a row of repeated folders accepts one of the names learned that a row of file names beside it accepts too, look for the candidates again without that row of repeated folders.
 Where that leaves another such row, the answer has none.
