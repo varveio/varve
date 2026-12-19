@@ -64,7 +64,8 @@ func mountedVolumeName(parent int, name string) (string, error) {
 
 // mountPointTarget is the substitute name of a mount point reparse buffer:
 // the tag, two lengths, then the offsets and lengths of the substitute and
-// print names in the path buffer that follows them.
+// print names in the path buffer that follows them. An empty substitute
+// name is no target.
 func mountPointTarget(data []byte) (string, bool) {
 	const pathBuffer = 16
 	if len(data) < pathBuffer || binary.LittleEndian.Uint32(data) != windows.IO_REPARSE_TAG_MOUNT_POINT {
@@ -73,7 +74,7 @@ func mountPointTarget(data []byte) (string, bool) {
 	offset := int(binary.LittleEndian.Uint16(data[8:]))
 	length := int(binary.LittleEndian.Uint16(data[10:]))
 	start := pathBuffer + offset
-	if offset%2 != 0 || length%2 != 0 || start+length > len(data) {
+	if offset%2 != 0 || length%2 != 0 || length == 0 || start+length > len(data) {
 		return "", false
 	}
 	return windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&data[start])), length/2)), true

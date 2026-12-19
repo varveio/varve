@@ -90,7 +90,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = storage.UsageLimits{Rows: 30, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
 	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
-	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
+	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
 	previous := readOnlyUsage
 	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"})
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

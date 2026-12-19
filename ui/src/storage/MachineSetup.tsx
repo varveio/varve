@@ -924,6 +924,6 @@ function technicalLine(item: Mount): ReactNode {
   if (item.omitted_mount_count > 0) notes.push(`its scan skips ${count(item.omitted_mount_count, "nested mount")}`);
   if (item.omitted_reason === "sealed_system") notes.push("macOS's sealed system volume is not included");
   const space = item.space;
-  if (space) notes.push(`${formatBytes(space.available_bytes)} free of ${formatBytes(space.total_bytes)}`);
+  if (space) notes.push(`${formatBytes(space.available_bytes)} available of ${formatBytes(space.total_bytes)}`);
   return notes.map((note, index) => <span key={index}>{index > 0 && " · "}{note}</span>);
 }

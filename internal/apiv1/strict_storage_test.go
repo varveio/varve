@@ -149,11 +149,17 @@ func TestStoragePatchKeepsAbsentNullAndValueApart(t *testing.T) {
 	}
 }
 
-// TestStorageDecodesKnownSettingsAndKeepsOpaqueSettings verifies that decoding rejects malformed settings for known providers and preserves opaque settings for unknown providers.
+// TestStorageDecodesKnownSettingsAndKeepsOpaqueSettings verifies that decoding rejects malformed or null settings for known providers and preserves opaque settings for unknown providers.
 func TestStorageDecodesKnownSettingsAndKeepsOpaqueSettings(t *testing.T) {
 	var storage Storage
-	if err := json.Unmarshal([]byte(`{"kind":"bucket","protocol":"s3","settings":{"region":5}}`), &storage); err == nil {
-		t.Fatal("decoded a numeric S3 region")
+	for _, body := range []string{
+		`{"kind":"bucket","protocol":"s3","settings":{"region":5}}`,
+		`{"kind":"bucket","protocol":"s3","settings":null}`,
+		`{"kind":"filesystem","settings":null}`,
+	} {
+		if err := json.Unmarshal([]byte(body), &storage); err == nil {
+			t.Fatalf("decoded %s", body)
+		}
 	}
 	if err := json.Unmarshal([]byte(`{"kind":"bucket","protocol":"future","settings":{"region":5}}`), &storage); err != nil {
 		t.Fatal(err)

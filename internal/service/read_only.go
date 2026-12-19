@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/extid"
@@ -21,8 +22,9 @@ import (
 // writes or reads past the record (server.Backend.ReadOnly), settles no
 // inventory and registers none of Varve's own folders. A home with no
 // record is served over an empty one of its own, as OpenReadBackend
-// serves it. The caller calls Close once, on every path out.
-func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp) (*Server, error) {
+// serves it. logger, when not nil, receives the record's diagnostics, as
+// OpenStampedServer's does. The caller calls Close once, on every path out.
+func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
 	store, exists, err := sqlite.OpenReadOnly(ctx, home.DatabasePath())
 	if err != nil {
 		return nil, err
@@ -35,7 +37,7 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp)
 		return readOnlyServer(build, backend, closeRecord), nil
 	}
 
-	record := composeReadOnly(store, home, build.Version)
+	record := composeReadOnly(store, home, build.Version, logger)
 	backend := server.Backend{Service: record.service, Store: record.store, Home: string(home), ListingHome: string(record.listingFiles.home)}
 	return readOnlyServer(build, backend, record.close), nil
 }
@@ -47,8 +49,8 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp)
 // its disks and their mounts included; and it reads every storage with
 // live listing off (noLiveListing). It keeps less of each inventory it
 // opens (readOnlyReads).
-func composeReadOnly(store *sqlite.Store, home Home, version string) composition {
-	record := composeOver(store, noLiveListing{store}, storage.Machine{}, home, version, nil)
+func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
+	record := composeOver(store, noLiveListing{store}, storage.Machine{}, home, version, logger)
 	record.bucketChildren.inventories.localOnly = true
 	record.bucketChildren.openLive = refuseLive
 	record.bucketChildren.inventories.reads = readOnlyReads

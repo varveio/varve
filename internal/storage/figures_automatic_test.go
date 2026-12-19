@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -203,6 +204,7 @@ func TestAnalyzeInventoryRefusesFoldersItDidNotKeep(t *testing.T) {
 
 // On a truncated listing a build registers and unregisters nothing, and
 // looks for no folders: a lower bound shows no folder smaller, nor gone.
+// The figures it stores of each path are truncated too.
 func TestAnalyzeInventoryRegistersNothingFromATruncatedListing(t *testing.T) {
 	_, repository, listing, id := automaticService(t, 0)
 	repository.source.Coverage = InventoryCoverageTruncated
@@ -217,6 +219,14 @@ func TestAnalyzeInventoryRegistersNothingFromATruncatedListing(t *testing.T) {
 	}
 	if automatic := build.Automatic; automatic == nil || *automatic != (AutomaticRegistrations{MinObjects: 100, Kept: 1, Truncated: true}) {
 		t.Errorf("automatic = %+v", automatic)
+	}
+	if len(published.Read.Found) == 0 {
+		t.Fatal("the build stored the figures of no path")
+	}
+	for path, found := range published.Read.Found {
+		if found.Coverage != observation.CoverageTruncated {
+			t.Errorf("stored coverage of %q = %s, want truncated", path, found.Coverage)
+		}
 	}
 }
 

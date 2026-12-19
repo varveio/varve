@@ -50,7 +50,7 @@ func TestTagThroughAReadOnlyServer(t *testing.T) {
 		t.Fatalf("storage add exited %d: %s", status, stderr)
 	}
 
-	selected, err := service.OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"})
+	selected, err := service.OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestReadAStorageWithNoInventoryThroughAReadOnlyServer(t *testing.T) {
 		t.Fatalf("storage add exited %d: %s", status, stderr)
 	}
 
-	selected, err := service.OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"})
+	selected, err := service.OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
