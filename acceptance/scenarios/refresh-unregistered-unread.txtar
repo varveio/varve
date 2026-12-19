@@ -20,8 +20,12 @@ env PATH=$HOSTPATH
 varve machine edit --slug devbox
 varve storage add lab --slug work
 varve inventory create work
+varve du lab/sub -o json
+stdin stdout
+exec jq -e '.coverage == "full"'
 
 deny lab/sub/locked
+stdout '\Aclosed\n\z'
 varve refresh lab/sub
 stdout '\ARefreshed work:.*lab/sub \(2 files, (—|[0-9.]+ (B|KiB|MiB)) on disk\)\nno registered path under it\n\z'
 stderr '\Anote: 1 entry could not be read \(permission denied\)\n\z'

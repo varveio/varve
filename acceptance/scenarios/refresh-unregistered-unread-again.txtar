@@ -26,9 +26,11 @@ varve inventory create work
 varve show lab -o json
 stdin stdout
 exec jq -r '.observation.coverage'
+stdout '\Afull\n\z'
 cp stdout lab-coverage-before.txt
 
 deny lab/sub/locked
+stdout '\Aclosed\n\z'
 varve refresh lab/sub
 allow lab/sub/locked
 varve show lab -o json

@@ -27,8 +27,12 @@ varve show lab/sub/locked/inner -o json
 stdin stdout
 exec jq -r '.observation.observed_at'
 cp stdout inner-before.txt
+varve du lab/sub -o json
+stdin stdout
+exec jq -e '.coverage == "full"'
 
 deny lab/sub/locked
+stdout '\Aclosed\n\z'
 varve refresh lab/sub -o json
 allow lab/sub/locked
 stdin stdout

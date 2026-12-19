@@ -24,8 +24,12 @@ varve inventory list work -o json
 stdin stdout
 exec jq -r '.items[] | select(.in_use) | .result.manifest_digest'
 cp stdout digest-before.txt
+varve du lab/sub -o json
+stdin stdout
+exec jq -e '.coverage == "full"'
 
 deny lab/sub/locked
+stdout '\Aclosed\n\z'
 ! varve refresh lab/sub --require-full
 status 1
 empty stdout

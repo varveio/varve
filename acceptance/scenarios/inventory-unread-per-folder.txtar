@@ -24,6 +24,7 @@ varve storage add lab --slug work
 varve register lab/sub --no-refresh
 varve register lab/sub/open --no-refresh
 deny lab/sub/locked
+stdout '\Aclosed\n\z'
 varve inventory create work
 allow lab/sub/locked
 
