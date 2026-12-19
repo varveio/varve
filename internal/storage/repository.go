@@ -623,5 +623,5 @@ type FilesystemRegistration struct {
 // FilesystemInspector validates Filesystem creation without scanning descendants.
 type FilesystemInspector interface {
 	InspectFilesystem(string) (FilesystemRegistration, error)
-	SameDirectory(FilesystemRegistration, string) (bool, error)
+	SameDirectory(FilesystemRegistration, string) bool
 }
