@@ -197,11 +197,11 @@ type model struct {
 
 	// folder is the predicate of a repeated-folder row, nil for a row of
 	// file names. While the search for repeated folders runs, members are
-	// its folders in the sample and displaced the rows of file names that
-	// leave the answer where it stays (folderSearch.admit).
+	// its folders in the sample and displaced the rows of file names, by
+	// group, that leave the answer where it stays (folderSearch.admit).
 	folder    *FolderRule
 	members   []*sibling
-	displaced []int32
+	displaced [][]int32
 }
 
 // alternativeRules is the rules of m's alternatives, or nil where it has

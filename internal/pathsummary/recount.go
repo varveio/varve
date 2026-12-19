@@ -203,12 +203,7 @@ func (d *dirCache) record(k string, x Example, m Measure, models []*model, talli
 		}
 		t.checkEquality(r.parts, leaf.values, p.Fixed)
 		t.countFields([]part{leaf}, r.fields, p.Fixed, d.scopeNames, 1)
-		if r.matches == 0 {
-			observeFields(t, r.parts, 0)
-		}
-		r.matches++
-		observeFields(t, []part{leaf}, r.fields)
-		addM(&t.m, m)
+		r.observe(t, leaf, m)
 		t.examples = example(t.examples, k)
 		t.bag.addMatched(x)
 		if under := routes(); under != nil {
@@ -217,6 +212,21 @@ func (d *dirCache) record(k string, x Example, m Measure, models []*model, talli
 		return true
 	}
 	return false
+}
+
+// observe counts in t a file that r takes, of measure m: the captures of
+// its name, leaf, and where it is the row's first in its directory those
+// of the row's folders, which a directory's files share. It reports
+// whether it is the first.
+func (r *directoryRow) observe(t *tally, leaf part, m Measure) bool {
+	first := r.matches == 0
+	if first {
+		observeFields(t, r.parts, 0)
+	}
+	r.matches++
+	observeFields(t, []part{leaf}, r.fields)
+	addM(&t.m, m)
+	return first
 }
 
 // flush counts each constant directory capture once with its matched path multiplicity.

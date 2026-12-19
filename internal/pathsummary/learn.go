@@ -287,36 +287,7 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 	tallies := make([]tally, len(models))
 	var d dirCache
 	d.order(models)
-	// The paths that end in each rule of ids of each claim, by segment,
-	// and the ids each holds: none yet, so that a rule of ids that owns
-	// no name is too few too.
-	paths := make([][]string, len(d.claims))
-	ids := map[string][]idCount{}
-	for ci, c := range d.claims {
-		for s, seg := range c.path {
-			if !hasIDCapture(seg.Shape) {
-				continue
-			}
-			if paths[ci] == nil {
-				paths[ci] = make([]string, len(c.path))
-			}
-			key := models[c.index].groupKey(c.alternative, s)
-			paths[ci][s] = key
-			if ids[key] == nil {
-				ids[key] = make([]idCount, strings.Count(seg.Shape, idMark))
-			}
-		}
-	}
-	addIDs := func(key string, p part) {
-		counts := ids[key]
-		n := 0
-		for k, c := range captures(p.shape) {
-			if c.kind == idKind {
-				counts[n].add(p.values[k])
-				n++
-			}
-		}
-	}
+	ids := newIDEvidence(models, d.claims)
 	overlaps = map[string]bool{}
 	for i, it := range items {
 		if i%1024 == 0 {
@@ -336,25 +307,8 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 			continue
 		}
 		owned[r.index] = append(owned[r.index], int32(i))
-		t := &tallies[r.index]
-		addM(&t.m, it.measure())
-		// The folders of a directory are read once for each row, as a
-		// count reads them (dirCache.record).
-		first := r.matches == 0
-		r.matches++
-		if first {
-			observeFields(t, r.parts, 0)
-		}
-		observeFields(t, []part{leaf}, r.fields)
-		for s, key := range paths[r.claim] {
-			switch {
-			case key == "":
-			case s == len(r.parts):
-				addIDs(key, leaf)
-			case first:
-				addIDs(key, r.parts[s])
-			}
-		}
+		first := r.observe(&tallies[r.index], leaf, it.measure())
+		ids.add(r, leaf, first)
 	}
 	for i, m := range models {
 		m.items = owned[i]
@@ -365,15 +319,77 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 			m.guards = tallies[i].fields
 		}
 	}
-	few = map[string]bool{}
-	for key, counts := range ids {
+	return ids.few(), overlaps, nil
+}
+
+// idEvidence is the ids that a count of the sample gives each group of
+// ids (groupKey): the group that each segment of each claim's path ends
+// in, "" where the segment's rule has no id capture, and the distinct
+// values of each id capture of each group, none at first, so that a rule
+// of ids that owns no name has too few.
+type idEvidence struct {
+	paths [][]string
+	ids   map[string][]idCount
+}
+
+func newIDEvidence(models []*model, claims []claim) *idEvidence {
+	e := &idEvidence{paths: make([][]string, len(claims)), ids: map[string][]idCount{}}
+	for ci, c := range claims {
+		for s, seg := range c.path {
+			if !hasIDCapture(seg.Shape) {
+				continue
+			}
+			if e.paths[ci] == nil {
+				e.paths[ci] = make([]string, len(c.path))
+			}
+			key := models[c.index].groupKey(c.alternative, s)
+			e.paths[ci][s] = key
+			if e.ids[key] == nil {
+				e.ids[key] = make([]idCount, strings.Count(seg.Shape, idMark))
+			}
+		}
+	}
+	return e
+}
+
+// add counts the ids of a name that row r takes, its file name leaf, and
+// where it is the row's first in its directory (first) those of the
+// row's folders.
+func (e *idEvidence) add(r *directoryRow, leaf part, first bool) {
+	for s, key := range e.paths[r.claim] {
+		switch {
+		case key == "":
+		case s == len(r.parts):
+			e.count(key, leaf)
+		case first:
+			e.count(key, r.parts[s])
+		}
+	}
+}
+
+// count counts the values of the id captures of p in group key.
+func (e *idEvidence) count(key string, p part) {
+	counts := e.ids[key]
+	n := 0
+	for k, c := range captures(p.shape) {
+		if c.kind == idKind {
+			counts[n].add(p.values[k])
+			n++
+		}
+	}
+}
+
+// few is the groups whose ids are too few to be ids (idCount.ids).
+func (e *idEvidence) few() map[string]bool {
+	few := map[string]bool{}
+	for key, counts := range e.ids {
 		for _, c := range counts {
 			if !c.ids() {
 				few[key] = true
 			}
 		}
 	}
-	return few, overlaps, nil
+	return few
 }
 
 // folderOwner is the index of the first repeated-folder row of models,

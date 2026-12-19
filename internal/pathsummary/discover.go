@@ -306,9 +306,8 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16, pins []stri
 
 // siblings reads the names at set.
 func (w *sampleWalk) siblings(set []cursor) *siblings {
-	items, reasons := w.items, w.reasons
+	items := w.items
 	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, oneDigits: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
-	var hexCount, letters [5]int
 	enums := map[position]siblingCodes{}
 	// The entries of the file names are large: they are made at once.
 	files := 0
@@ -324,45 +323,12 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 	sb.folderOf = make([]int, len(set))
 	folders := map[string]int{}
 	var lastDir string
-	var dir part
 	d, numeric := -1, false
 	for ci, c := range set {
 		s, next := segmentAt(items[c.index].x.Key, c.pos)
 		sb.folderOf[ci] = -1
 		if next < 0 {
-			p := scanSegment(s, false)
-			shape := routeShape(p.shape)
-			sb.leaves = append(sb.leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
-			for i, cp := range captures(p.shape) {
-				v := p.values[i]
-				switch cp.kind {
-				case 'n', 'y', 'D', 'h':
-					// The ordinary numeric route already admits this position.
-					sb.leafWide[place{shape, i}] = true
-				case oneDigit:
-					sb.oneDigits.see(position{shape, i, 'i'}, v)
-				case 'i':
-					sb.oneDigits.see(position{shape, i, 'i'}, v)
-					// Only open a one-digit counter at the end of the basename.
-					if cp.rest != suffix(s) {
-						break
-					}
-					fallthrough
-				case 'e':
-					if reasons["sample_limit"] {
-						break
-					}
-					key := position{shape, i, cp.kind}
-					if enums[key] == nil {
-						enums[key] = siblingCodes{}
-					}
-					parent := items[c.index].x.Key[:c.pos]
-					if enums[key][parent] == nil {
-						enums[key][parent] = map[string]int{}
-					}
-					enums[key][parent][v]++
-				}
-			}
+			w.observeFile(sb, enums, c, s)
 			continue
 		}
 		if d < 0 || s != lastDir {
@@ -373,45 +339,100 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 				p := folderSegment(s).scan
 				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: p, route: routeShape(p.shape)})
 			}
-			lastDir, dir, numeric = s, sb.dirs[d].scan, numericDirectory(s)
+			lastDir, numeric = s, numericDirectory(s)
 		}
 		sb.folderOf[ci] = d
-		p := dir
-		if numeric {
-			shape := sb.dirs[d].route
-			var tail string
-			formed := false
-			for i, v := range p.values {
-				if len(v) > 1 {
-					sb.wide[place{shape, i}] = true
-					continue
-				}
-				sb.oneDigits.see(position{shape, i, 'd'}, v)
-				if tail == "" {
-					tail, formed = w.below.shape(c.index, next)
-				}
-				if formed {
-					sb.oneDigits.seeForm(position{shape, i, 'd'}, v, tail)
-				}
+		w.observeFolder(sb, d, numeric, c, next)
+	}
+	sb.finish(enums)
+	return sb
+}
+
+// observeFile reads file name s, at cursor c: the places where it shows a
+// wide number, its one-digit numbers, and the values of its short fields
+// in its parent, in enums, where the sample is complete.
+func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, c cursor, s string) {
+	p := scanSegment(s, false)
+	shape := routeShape(p.shape)
+	sb.leaves = append(sb.leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
+	for i, cp := range captures(p.shape) {
+		v := p.values[i]
+		switch cp.kind {
+		case 'n', 'y', 'D', 'h':
+			// The ordinary numeric route already admits this position.
+			sb.leafWide[place{shape, i}] = true
+		case oneDigit:
+			sb.oneDigits.see(position{shape, i, 'i'}, v)
+		case 'i':
+			sb.oneDigits.see(position{shape, i, 'i'}, v)
+			// Only open a one-digit counter at the end of the basename.
+			if cp.rest != suffix(s) {
+				break
+			}
+			fallthrough
+		case 'e':
+			if w.reasons["sample_limit"] {
+				break
+			}
+			key := position{shape, i, cp.kind}
+			if enums[key] == nil {
+				enums[key] = siblingCodes{}
+			}
+			parent := w.items[c.index].x.Key[:c.pos]
+			if enums[key][parent] == nil {
+				enums[key][parent] = map[string]int{}
+			}
+			enums[key][parent][v]++
+		}
+	}
+}
+
+// observeFolder reads a name under folder d of the siblings, at cursor c,
+// whose relative path begins at next: where the folder's one-digit
+// numbers are pinned until siblings vary them (numeric), its wide numbers,
+// its one-digit numbers and the relative shape under them; and where it
+// is literal, one more name of it.
+func (w *sampleWalk) observeFolder(sb *siblings, d int, numeric bool, c cursor, next int) {
+	dir := &sb.dirs[d]
+	if numeric {
+		var tail string
+		formed := false
+		for i, v := range dir.scan.values {
+			if len(v) > 1 {
+				sb.wide[place{dir.route, i}] = true
+				continue
+			}
+			sb.oneDigits.see(position{dir.route, i, 'd'}, v)
+			if tail == "" {
+				tail, formed = w.below.shape(c.index, next)
+			}
+			if formed {
+				sb.oneDigits.seeForm(position{dir.route, i, 'd'}, v, tail)
 			}
 		}
-		if !shortHex(s) && len(p.values) != 0 {
-			continue
-		}
-		sb.literal[s]++
-		if sb.literal[s] > 1 {
-			continue
-		}
+	}
+	if shortHex(dir.name) || len(dir.scan.values) == 0 {
+		sb.literal[dir.name]++
+	}
+}
+
+// finish settles what the names read show: the short fields that
+// matching sibling vocabularies open, the widths of hex folder names that
+// are shards, and the classes of the literal folder names that may make a
+// category.
+func (sb *siblings) finish(enums map[position]siblingCodes) {
+	// Vary a short field only with matching sibling vocabularies in a complete sample.
+	for pos, parents := range enums {
+		sb.openEnum[pos] = parents.corroborated(pos.kind)
+	}
+	var hexCount, letters [5]int
+	for s := range sb.literal {
 		if shortHex(s) {
 			hexCount[len(s)]++
 			if !digits(s) {
 				letters[len(s)]++
 			}
 		}
-	}
-	// Vary a short field only with matching sibling vocabularies in a complete sample.
-	for pos, parents := range enums {
-		sb.openEnum[pos] = parents.corroborated(pos.kind)
 	}
 	for width, n := range hexCount {
 		if letters[width] > 0 && (n >= 4 || width >= 2 && n > letters[width]) {
@@ -429,7 +450,6 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			sb.repeated[class]++
 		}
 	}
-	return sb
 }
 
 // dirRule is the rule of folder name s, whose scan's route is route, among
