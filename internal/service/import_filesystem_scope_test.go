@@ -34,14 +34,16 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 	for _, test := range []struct {
 		name           string
 		folderRelative bool
+		bothPatterns   bool
 		wholeDevice    bool
 		refusal        string
 		cause          any
 	}{
 		{name: "folder root", folderRelative: true, wholeDevice: true},
 		{name: "root with prefix", wholeDevice: true},
-		{name: "both patterns", folderRelative: true, wholeDevice: true, refusal: "scoped"},
+		{name: "both patterns", folderRelative: true, bothPatterns: true, wholeDevice: true, refusal: "scoped"},
 		{name: "no device filter", folderRelative: true, refusal: "scoped", cause: "not_one_filesystem"},
+		{name: "both patterns, no device filter", folderRelative: true, bothPatterns: true, refusal: "scoped"},
 		{name: "empty folder root", folderRelative: true, wholeDevice: true, refusal: "other_storage"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -58,7 +60,7 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 			}
 			disk := record.addFilesystem(t, root)
 			listed := root
-			if test.folderRelative && test.name != "both patterns" {
+			if test.folderRelative && !test.bothPatterns {
 				listed = folder
 			}
 			dataset := filepath.Join(t.TempDir(), "listing")
@@ -67,10 +69,10 @@ func TestImportFilesystemFolderScope(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if !test.folderRelative || test.name == "both patterns" {
+			if !test.folderRelative || test.bothPatterns {
 				editManifest(t, dataset, func(manifest map[string]any) {
 					swath := swathExtension(manifest)
-					if test.name == "both patterns" {
+					if test.bothPatterns {
 						swath["source"].(map[string]any)["uri"] = folder
 					}
 					swath["scope"] = map[string]any{"kind": "prefix", "prefix": "lab/"}

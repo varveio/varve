@@ -143,7 +143,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		read.Whole = false
 		read.OfStorage = fsScope.ofStorage
 		read.ScopePrefix = fsScope.prefix
-		read.NotOneFilesystem = !stopsAtMounts(metadata)
+		read.NotOneFilesystem = fsScope.notOneFilesystem
 	}
 	if read.OfStorage && !madeHere && !filesystem {
 		read.ScopePrefix = source.bucketScope(metadata)

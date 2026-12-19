@@ -22,12 +22,15 @@ import (
 
 // filesystemImportScope distinguishes a folder-relative listing from a
 // Filesystem-relative prefix. ofStorage also holds for an invalid scope
-// declared at the Filesystem's root.
+// declared at the Filesystem's root. notOneFilesystem holds when the
+// listing's folder is refused only because the listing was not kept to
+// one filesystem: one that was would be admitted.
 type filesystemImportScope struct {
-	prefix         string
-	rootAlias      string
-	folderRelative bool
-	ofStorage      bool
+	prefix           string
+	rootAlias        string
+	folderRelative   bool
+	ofStorage        bool
+	notOneFilesystem bool
 }
 
 func (source inventorySource) filesystemScope(metadata reader.Metadata) filesystemImportScope {
@@ -199,8 +202,12 @@ func admitFilesystemImportScope(ctx context.Context, dataset *reader.Dataset, so
 	if scope.folderRelative {
 		scope.ofStorage = matched
 	}
-	if !scope.ofStorage || other || !stopsAtMounts(metadata) ||
+	if !scope.ofStorage || other ||
 		scope.folderRelative && !wholeScope(metadata.Scope) || source.acceptCoverage(metadata) != nil {
+		return scope, nil
+	}
+	if !stopsAtMounts(metadata) {
+		scope.notOneFilesystem = true
 		return scope, nil
 	}
 	scope.prefix = prefix

@@ -70,8 +70,9 @@ type ImportedListing struct {
 	// ScopePrefix is the admitted folder or key prefix of a scoped listing.
 	ScopePrefix string
 
-	// NotOneFilesystem is true for a listing of part of a Filesystem that
-	// was not kept to one filesystem, which no folder is admitted for.
+	// NotOneFilesystem is true for a listing of part of a Filesystem
+	// refused only because it was not kept to one filesystem: a listing of
+	// the same folder that was would be admitted.
 	NotOneFilesystem bool
 
 	// ListingStartedAt and ListingFinishedAt are when the listing began
