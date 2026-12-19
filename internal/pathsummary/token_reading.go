@@ -203,8 +203,9 @@ func (r *tokenReader) read(s string, p part, dir bool) part {
 	return part{shape: r.readShape, values: values}
 }
 
-// readable reports whether the id reading reads file name s: not a hidden
-// file (.gitignore, .zattrs), nor a descriptor (README, LICENSE).
+// readable reports whether the id reading reads name s, of a file or a
+// folder: not a hidden one (.gitignore, .zattrs), nor a descriptor
+// (README, LICENSE).
 func readable(s string) bool {
 	return !strings.HasPrefix(s, ".") && !isDesc(s)
 }
@@ -601,13 +602,15 @@ func (p *idPlace) mayHoldIDs() bool {
 // names; elsewhere the name keeps its token literally, and names that
 // differ there are in different groups. Ids of other widths are other
 // groups, as an id rule takes a token of its width alone.
-// A group is taken only where every id place holds ids among the group's
-// own names (idCount.ids); where it joins two keys of the scan or more;
-// where no key of two names or more that would make a row by itself, its
-// names varying or the folders above holding captures, holds half of it,
-// unless it is a category of folder names, which is a field of names as a
-// field of ids is; and where refused does not refuse its rule, as it does
-// a rule that owned too few ids in a count of the sample (claimSample).
+// A group first leaves to the scan the names of each key of the scan that
+// it holds less than half of. It is taken only where every id place holds
+// ids among the group's own names (idCount.ids); where it joins two keys
+// of the scan or more; where no key of two names or more that would make
+// a row by itself, its names varying or the folders above holding
+// captures, holds half of it, unless it is a category of folder names,
+// which is a field of names as a field of ids is; and where refused does
+// not refuse its rule, as it does a rule that owned too few ids in a
+// count of the sample (claimSample).
 // pathFields is the captures of the folders above; a group with more
 // captures than a rule holds is not taken. With dir the names are folder
 // names, read whole, and a group's key is a folder's.
