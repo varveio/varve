@@ -218,17 +218,28 @@ func setOf(list []string) map[string]bool {
 // key order, against the rules: the exact count, as Compute's second pass
 // makes it. Scan gives whole keys, each in the rules' scope, and sizes
 // nonnegative or UnknownLength: at most files of them, a bound such as the
-// files of the whole listing (Rules.Count). Rules learned here or loaded
-// count alike.
+// files of the whole listing (Rules.Count), or UnknownCount when the total
+// file count is not known ahead of time (which keeps rangeChunks as the
+// memory ceiling and may report exact Missing counts on sparse gaps that a
+// bounded count leaves nil). Passing files < UnknownCount or exceeding a
+// nonnegative bound fails. Rules learned here or loaded count alike.
 func (r *Rules) Recount(ctx context.Context, scan Scan, files int64) (Summary, error) {
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
+	if files < UnknownCount {
+		return Summary{}, fmt.Errorf("invalid file bound %d", files)
+	}
+	var seen int64
 	return r.recount(ctx, func(tally *usage.Tally, emit func(string, int64, int64) error) error {
 		return scan(func(key string, size int64) error {
 			key, ok := strings.CutPrefix(key, r.prefix)
 			if !ok {
 				return fmt.Errorf("key %q is outside the scope %q", key, r.prefix)
+			}
+			seen++
+			if files >= 0 && seen > files {
+				return fmt.Errorf("a recount of at most %d files read %d", files, seen)
 			}
 			if tally != nil {
 				if err := tally.AddObject([]byte(key), size); err != nil {
@@ -237,5 +248,5 @@ func (r *Rules) Recount(ctx context.Context, scan Scan, files int64) (Summary, e
 			}
 			return emit(key, size, 0)
 		})
-	}, false, nil, uint64(max(files, 0)))
+	}, false, nil, scopeBound(files))
 }

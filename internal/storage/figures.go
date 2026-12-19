@@ -6,7 +6,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"math"
 	"runtime"
 	"time"
 
@@ -296,7 +295,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	}
 	// A count's bound is the objects of the listing it reads: those the
 	// inventory records, or those the first read counted.
-	files := int64(math.MaxInt64)
+	files := pathsummary.UnknownCount
 	if source.Objects != nil {
 		files = *source.Objects
 	}
