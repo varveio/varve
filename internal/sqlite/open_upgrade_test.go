@@ -223,7 +223,6 @@ func TestOpenUpgradesAPopulatedSchemaTwoRecord(t *testing.T) {
 				"INSERT INTO paths (registration_pk, storage_pk, path, refresh_generation, updated_at, registered_at, kind, coverage, subtree_file_count, subtree_allocated_bytes, subtree_size_bytes, subtree_last_modified_at, observed_at, permission_denied_count, nested_mount_count, symlink_count, over_budget_count, io_error_count, observation_inventory_id, observation_source, observation_run) VALUES (10, 1, 'data/proj/with space', 2, "+at+", "+at+", 'directory', 'full', 1, 4096, 6, "+at+", "+at+", 0, 0, 0, 0, 0, X'B10000000000000000000000', 'inventory', "+manifest+")",
 				"INSERT INTO path_tags (storage_pk, path, key, value) VALUES (1, 'home/db', 'varve.contents', 'database'), (1, 'data/proj', 'team', 'imaging'), (1, 'data/proj', 'stage', 'raw'), (1, 'data/proj/with space', 'odd', 'yes')",
 				`INSERT INTO path_attributes (storage_pk, path, key, value_json) VALUES (1, 'data/proj', 'owner', '"alice"'), (1, 'data/proj', 'seed', '7')`,
-				"PRAGMA journal_mode = DELETE",
 			)
 			columns := tableColumns(t, db)
 			before := tableRows(t, db, columns)
