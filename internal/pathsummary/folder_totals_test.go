@@ -249,3 +249,34 @@ func TestCappedFoldersWithAnUnnamedMarker(t *testing.T) {
 		t.Fatalf("capped %v, reasons %v", s.FoldersCapped, s.Inference.Reasons)
 	}
 }
+
+// A stored answer of capped folders, counted exactly, has the overlap cap
+// only where its algorithm_version is not this release's: an earlier
+// analysis, sample-frozen-9 among them, is served under the name it was
+// stored with and gives no remainder of its folders.
+func TestStoredFoldersOfAnotherRelease(t *testing.T) {
+	var rows []Example
+	for i := range folderCap + 1 {
+		rows = append(rows, Example{Key: fmt.Sprintf("d%02d/item", i), Size: 10})
+	}
+	s, err := Compute(t.Context(), fromRows(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := EncodeStored(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.FoldersCapped || slices.Contains(s.Inference.Reasons, folderOverlap) || !strings.Contains(string(data), countVersion) {
+		t.Fatalf("capped %v, reasons %v", s.FoldersCapped, s.Inference.Reasons)
+	}
+	for version, overlap := range map[string]bool{countVersion: false, "sample-frozen-9": true, "sample-frozen-8": true} {
+		loaded, err := DecodeStored([]byte(strings.Replace(string(data), countVersion, version, 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(loaded.Inference.Reasons, folderOverlap) != overlap || loaded.Version != version {
+			t.Errorf("%s: version %s, reasons %v", version, loaded.Version, loaded.Inference.Reasons)
+		}
+	}
+}
