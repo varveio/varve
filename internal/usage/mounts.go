@@ -22,6 +22,11 @@ type Mount struct {
 	// RootAllocatedBytes is the listing root directory's own saved allocation,
 	// or nil when the listing did not record it.
 	RootAllocatedBytes *int64
+
+	// BelowRoot says that the listing starts at a folder below Path, which
+	// Objects supplies, as Run.BelowRoot says of a run: the entry at Path is
+	// then of no listing, and no figure counts it.
+	BelowRoot bool
 }
 
 // Mounted scans several listings as one run, each at its Mount's place, as
@@ -29,7 +34,8 @@ type Mount struct {
 // place: a listing's keys at it, the mount point's entry or a file of that
 // name, and below it are left out and that mount's are counted there
 // instead. Each mount root is represented even when the listing has no
-// rows. Compute supplies the combined root at the empty path. Hard-linked
+// rows, but for one whose listing starts below it (BelowRoot). Compute
+// supplies the combined root at the empty path. Hard-linked
 // files are identified within each listing. No two mounts may share a place.
 func Mounted(mounts []Mount) *MountedObjects {
 	return &MountedObjects{mounts: mounts, yielded: make([]atomic.Bool, len(mounts))}
@@ -86,7 +92,7 @@ func (objects *MountedObjects) ScanBatches(ctx context.Context, prefix []byte, w
 			return err
 		}
 		// The engine accounts for the combined root itself.
-		if mount.Path != "" && len(mount.Path) >= len(scope) {
+		if mount.Path != "" && !mount.BelowRoot && len(mount.Path) >= len(scope) {
 			if err := fn(directoryBatch{key: []byte(mount.Path), mountRoot: true, allocated: mount.RootAllocatedBytes}); err != nil {
 				return err
 			}

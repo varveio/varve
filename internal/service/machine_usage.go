@@ -65,7 +65,7 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 		listing := listings[index]
 		placed = append(placed, usage.Mount{
 			Path: mount.KeyPrefix(), Objects: listing.run.Objects,
-			RootAllocatedBytes: listing.run.RootAllocatedBytes,
+			RootAllocatedBytes: listing.run.RootAllocatedBytes, BelowRoot: listing.run.BelowRoot,
 		})
 		read = append(read, listing)
 		reached = append(reached, index)
@@ -111,12 +111,12 @@ func (source *listingSource) openMountListing(ctx context.Context, mount storage
 // listing, then from the oldest actual contributor if the time changes.
 func (source *listingSource) computeMounted(ctx context.Context, placed []usage.Mount, read []usageListing, mounts []storage.UsageMount, reached []int, request usage.Request, panelPath func(string) string) (usage.Result, []int, int, error) {
 	objects := &mountedUsageScan{MountedObjects: usage.Mounted(placed), panelPath: panelPath}
-	// With no Filesystem at the machine's root, its own entry is of no
-	// listing, and no figure counts it.
+	// The machine's root entry is of no listing, and no figure counts it,
+	// unless a Filesystem there lists it.
 	run := usage.Run{Objects: objects, BelowRoot: true}
 	for _, mount := range placed {
 		if mount.Path == "" {
-			run.RootAllocatedBytes, run.BelowRoot = mount.RootAllocatedBytes, false
+			run.RootAllocatedBytes, run.BelowRoot = mount.RootAllocatedBytes, mount.BelowRoot
 			break
 		}
 	}
