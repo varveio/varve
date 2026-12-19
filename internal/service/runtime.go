@@ -128,7 +128,8 @@ func checkHome(home Home) (Home, error) {
 		return "", err
 	}
 	if flatExists {
-		return "", fmt.Errorf("varve database found at %s, but the varve database is %s: stop varve and move varve.db and the files beside it from %s into %s", flat, home.DatabasePath(), home, databaseDirectory)
+		message := fmt.Sprintf("varve database found at %s, but the varve database is %s: stop varve and move varve.db and the files beside it from %s into %s", flat, home.DatabasePath(), home, databaseDirectory)
+		return "", apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 
 	return home, nil

@@ -83,6 +83,17 @@ func volumeOf(t *testing.T, root string) string {
 	return windows.UTF16ToString(name)
 }
 
+// TestMountPointTargetRefusesAnEmptySubstituteName reads a mount point
+// buffer whose substitute name is empty and ends the buffer: it is no
+// target, and reading it does not index past the buffer.
+func TestMountPointTargetRefusesAnEmptySubstituteName(t *testing.T) {
+	data := make([]byte, 16)
+	*(*uint32)(unsafe.Pointer(&data[0])) = windows.IO_REPARSE_TAG_MOUNT_POINT
+	if target, ok := mountPointTarget(data); ok {
+		t.Fatalf("mount point target = %q, want none", target)
+	}
+}
+
 func TestOpenDirectoryCrossesAVolumeMountedInAFolder(t *testing.T) {
 	base := t.TempDir()
 	drive := filepath.VolumeName(base) + `\`

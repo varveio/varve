@@ -5,7 +5,6 @@ package pathsummary
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,6 +24,7 @@ func checkedSummary(t *testing.T, in []Example) Summary {
 		t.Fatal(err)
 	}
 	checkEveryRecord(t, in, s)
+	checkDiscoveryIsCount(t, in)
 	return s
 }
 
@@ -191,30 +191,65 @@ func TestRulesThatPinDifferentCaptures(t *testing.T) {
 	verifyOracle(t, in)
 }
 
-// The claim order is a total order over the predicates: any order of the
-// same predicates gives the same paths in the same order.
-func TestClaimOrderIgnoresInputOrder(t *testing.T) {
+// Paths claim a file in a total order: fewer free captures first, then
+// more pinned ones, then fewer captures of ids, then the lesser path, the
+// lesser pinned values and the lesser predicate. Each case is decided by
+// one of them, the ones before it equal and the ones after it, where they
+// differ, the other way. Any order of the same predicates gives the same
+// paths in the same order.
+func TestClaimOrder(t *testing.T) {
 	pinned := func(fixed ...string) *Predicate {
 		return &Predicate{Segments: []SegmentRule{{Shape: mark + "q"}, {Shape: mark + "g." + mark + "q.x"}, {Shape: "out-" + mark + "q.bin"}}, Fixed: fixed}
 	}
-	predicates := []*Predicate{pinned("1", "", "", ""), pinned("", "", "5", ""), pinned("1", "", "5", ""), pinned("", "", "", ""), pinned("", "", "5", "11")}
-	order := func(ps []*Predicate) []string {
-		var out []string
-		for _, c := range claimOrder(ps) {
-			whole, _ := json.Marshal(ps[c.index])
-			out = append(out, string(whole)+c.encoded)
-		}
-		return out
+	ids := []SegmentRule{{Shape: "d"}, {Shape: idMark + ".dat", IDWidths: "4"}}
+	scan := []SegmentRule{{Shape: "d"}, {Shape: mark + "q.dat"}}
+	other := []SegmentRule{{Shape: "e"}, {Shape: mark + "q.dat"}}
+	deeper := []SegmentRule{{Shape: "e"}, {Shape: mark + "q"}, {Shape: mark + "q.dat"}}
+	cases := []struct {
+		predicates []*Predicate
+		// want is each claim's predicate and path, as index.alternative.
+		want []string
+	}{
+		{[]*Predicate{pinned("1", "", "", ""), pinned("", "", "5", ""), pinned("1", "", "5", ""), pinned("", "", "", ""), pinned("", "", "5", "11")}, []string{"4.0", "2.0", "1.0", "0.0", "3.0"}},
+		{[]*Predicate{{Segments: ids, Fixed: []string{""}}, {Segments: scan, Fixed: []string{""}}}, []string{"1.0", "0.0"}},
+		{[]*Predicate{{Segments: ids, Alternatives: [][]SegmentRule{scan}, Fixed: []string{""}}}, []string{"0.1", "0.0"}},
+		// Free: the path of one free capture claims before the one of two,
+		// though that one is pinned twice.
+		{[]*Predicate{{Segments: deeper, Fixed: []string{"", "", "7", "8"}}, {Segments: scan, Fixed: []string{""}}}, []string{"1.0", "0.0"}},
+		// Pinned: the path pinned once claims before the lesser path.
+		{[]*Predicate{{Segments: scan, Fixed: []string{""}}, {Segments: deeper, Fixed: []string{"7", ""}}}, []string{"1.0", "0.0"}},
+		// Path: the lesser path claims before the lesser pinned value.
+		{[]*Predicate{{Segments: other, Fixed: []string{"1"}}, {Segments: scan, Fixed: []string{"2"}}}, []string{"1.0", "0.0"}},
+		// Pinned values: two predicates share a path, and the lesser value
+		// claims it before the predicate that has another path.
+		{[]*Predicate{
+			{Segments: scan, Alternatives: [][]SegmentRule{{{Shape: "d"}, {Shape: mark + "q.bin"}}}, Fixed: []string{"2"}},
+			{Segments: scan, Fixed: []string{"1"}},
+		}, []string{"0.1", "1.0", "0.0"}},
+		// Predicate: two predicates share a path, and the one whose other
+		// path is the lesser claims it first.
+		{[]*Predicate{
+			{Segments: scan, Alternatives: [][]SegmentRule{{{Shape: "d"}, {Shape: mark + "q.csv"}}}, Fixed: []string{""}},
+			{Segments: scan, Alternatives: [][]SegmentRule{{{Shape: "d"}, {Shape: mark + "q.bin"}}}, Fixed: []string{""}},
+		}, []string{"1.1", "0.1", "1.0", "0.0"}},
 	}
-	want := order(predicates)
-	for shift := range predicates {
-		for _, reverse := range []bool{false, true} {
-			ps := append(slices.Clone(predicates[shift:]), predicates[:shift]...)
-			if reverse {
-				slices.Reverse(ps)
+	for _, c := range cases {
+		order := func(ps []*Predicate) []string {
+			var out []string
+			for _, cl := range claimOrder(ps) {
+				out = append(out, fmt.Sprintf("%d.%d", slices.Index(c.predicates, ps[cl.index]), cl.alternative))
 			}
-			if got := order(ps); !slices.Equal(got, want) {
-				t.Fatalf("shift %d reverse %v: %q, want %q", shift, reverse, got, want)
+			return out
+		}
+		for shift := range c.predicates {
+			for _, reverse := range []bool{false, true} {
+				ps := append(slices.Clone(c.predicates[shift:]), c.predicates[:shift]...)
+				if reverse {
+					slices.Reverse(ps)
+				}
+				if got := order(ps); !slices.Equal(got, c.want) {
+					t.Fatalf("shift %d reverse %v: %q, want %q", shift, reverse, got, c.want)
+				}
 			}
 		}
 	}
@@ -246,9 +281,9 @@ func TestCommitFoldersBesideADatedFamily(t *testing.T) {
 	verifyOracle(t, in)
 }
 
-// Commit folders are pooled, so one-digit counters that differ between two
-// commits are pinned and their files count outside, where each commit had
-// a row of its own before (a known limit).
+// Commit folders are pooled, and the one-digit counters that differ
+// between two commits take three values or more among them, so the
+// counters vary and the six files are one row.
 func TestCommitFoldersWithDisjointShards(t *testing.T) {
 	var in []Example
 	for n := 1; n <= 6; n++ {
@@ -259,7 +294,7 @@ func TestCommitFoldersWithDisjointShards(t *testing.T) {
 		in = append(in, Example{Key: fmt.Sprintf("results-%s/part-%d.dat", commit, n), Size: 10})
 	}
 	s := checkedSummary(t, in)
-	checkRows(t, s)
+	checkRows(t, s, "6 results-{hex}/part-{1..6}.dat")
 	verifyOracle(t, in)
 }
 

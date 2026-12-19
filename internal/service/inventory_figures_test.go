@@ -141,7 +141,7 @@ func TestAnalyzeInventoryRefusals(t *testing.T) {
 	status, answer = serve(http.MethodPost, "/api/v1/storage/"+filesystem.String()+"/analysis", "")
 	wantError(t, "analyzeInventory of a Filesystem", status, answer, http.StatusNotImplemented, "NOT_IMPLEMENTED", map[string]any{"storage_id": filesystem.String(), "kind": "filesystem"})
 
-	readOnly, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"})
+	readOnly, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

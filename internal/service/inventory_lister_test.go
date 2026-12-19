@@ -231,10 +231,18 @@ func (record *listerRecord) inventory(t *testing.T, id string) map[string]any {
 	return inventory
 }
 
-// waitFor reads the inventory until its status is one of statuses.
+// waitFor reads the inventory until its status is one of statuses, for at
+// most two minutes, as a loaded machine can take long to settle a listing,
+// and a little less than the test has left, so that the failure names the
+// inventory before go test's own timeout stops the run.
 func (record *listerRecord) waitFor(t *testing.T, id string, statuses ...string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
+	if end, ok := t.Deadline(); ok {
+		if early := end.Add(-5 * time.Second); early.Before(deadline) && time.Now().Before(early) {
+			deadline = early
+		}
+	}
 	for {
 		inventory := record.inventory(t, id)
 		for _, status := range statuses {

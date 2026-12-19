@@ -49,7 +49,7 @@ func TestAReadOnlyServerSettlesNothing(t *testing.T) {
 	}
 	before := homeFiles(t, record.home)
 
-	selected, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"})
+	selected, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func newRemoteServer(t *testing.T, readOnly bool) remoteServer {
 	unopened := remote.requestCount()
 	var backend server.Backend
 	if readOnly {
-		selected, err := OpenReadOnlyServer(ctx, home, server.BuildStamp{Version: "test"})
+		selected, err := OpenReadOnlyServer(ctx, home, server.BuildStamp{Version: "test"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -388,7 +388,7 @@ func TestAReadOnlyServerGroupsNoFilesystemFromAnObjectStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	selected, err := OpenReadOnlyServer(ctx, home, server.BuildStamp{Version: "test"})
+	selected, err := OpenReadOnlyServer(ctx, home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestAReadOnlyBrowserAsksNoObjectStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeReadOnly(store, home, "test")
+	record := composeReadOnly(store, home, "test", nil)
 	defer func() { _ = record.close() }()
 	browser := record.bucketChildren.inventories
 	handle, attached, err := browser.handle(ctx, id)
@@ -627,7 +627,7 @@ func newLocalReadOnly(t *testing.T) (served, *heldPages) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeReadOnly(store, home, "test")
+	record := composeReadOnly(store, home, "test", nil)
 	held := &heldPages{release: make(chan struct{})}
 	record.bucketChildren.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
@@ -816,7 +816,7 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := composeReadOnly(store, home, "test")
+	record := composeReadOnly(store, home, "test", nil)
 	defer func() { _ = record.close() }()
 	opens := 0
 	openLive := record.bucketChildren.openLive
@@ -882,7 +882,7 @@ func TestAReadOnlyServerShowsNoHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	selected, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"})
+	selected, err := OpenReadOnlyServer(t.Context(), record.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -990,7 +990,7 @@ func TestAReadOnlyServerOpensNoRecordItWouldChange(t *testing.T) {
 	}
 	before := homeFiles(t, home)
 
-	selected, err := OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"})
+	selected, err := OpenReadOnlyServer(t.Context(), home, server.BuildStamp{Version: "test"}, nil)
 	if err == nil {
 		_ = selected.Close()
 		t.Fatal("a read-only server opened a record at schema version 0")

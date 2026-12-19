@@ -1,0 +1,6 @@
+short-hex-ids  48 files · 2.3 MiB · inventory of fixture
+  1 pattern holds 48 files (100%) · 2.3 MiB (100%) · from 48 sampled names
+      FILES        SIZE  PATTERN
+         48     2.3 MiB  cells/{name · 48 values}_footprints.fgb
+                         e.g. cells/006_footprints.fgb
+  Outside the pattern: 0 files · 0 B

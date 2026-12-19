@@ -51,8 +51,9 @@ func rankRows(models []*model, total Measure) []int {
 		return preferModel(models[order[i]], models[order[j]], "blended")
 	})
 	if len(order) > TemplateMaxRows {
+		// Rows of one template and share keep the order of their paths.
 		rest := order[countFirst:]
-		sort.Slice(rest, func(i, j int) bool {
+		sort.SliceStable(rest, func(i, j int) bool {
 			a, b := models[rest[i]].row, models[rest[j]].row
 			return preferShare(a.Measure, b.Measure, a.Template, b.Template, total)
 		})

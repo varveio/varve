@@ -3,10 +3,14 @@
 
 package apiv1
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"errors"
+)
 
-// UnmarshalJSON checks the settings of known storage kinds and protocols.
-// Settings for unfamiliar protocols remain opaque to the client.
+// UnmarshalJSON checks the settings of known storage kinds and protocols,
+// and refuses null settings for them. Settings for unfamiliar protocols
+// remain opaque to the client.
 func (storage *Storage) UnmarshalJSON(data []byte) error {
 	type plain Storage
 	var decoded plain
@@ -15,7 +19,7 @@ func (storage *Storage) UnmarshalJSON(data []byte) error {
 	}
 
 	raw := decoded.Settings.union
-	if len(raw) != 0 && !isJSONNull(raw) {
+	if len(raw) != 0 {
 		var target any
 		switch {
 		case decoded.Kind == StorageKindFilesystem:
@@ -31,6 +35,9 @@ func (storage *Storage) UnmarshalJSON(data []byte) error {
 			}
 		}
 		if target != nil {
+			if isJSONNull(raw) {
+				return errors.New(`required member "settings" is null`)
+			}
 			if err := json.Unmarshal(raw, target); err != nil {
 				return err
 			}

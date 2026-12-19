@@ -1,0 +1,7 @@
+mixed  48 files · 99.9 MiB · inventory of fixture
+  2 patterns hold 32 files (67%) · 96.4 MiB (97%) · from 48 sampled names
+      FILES        SIZE  PATTERN
+         20    95.7 MiB  daily/obs_{2024-04-01..2024-04-20 · 20 values}.parquet
+                         e.g. daily/obs_2024-04-01.parquet
+         12   695.2 KiB  blobs/{hex}.bin
+  Outside all 2 patterns: 16 files · 3.5 MiB
