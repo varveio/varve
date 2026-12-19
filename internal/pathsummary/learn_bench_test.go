@@ -208,7 +208,8 @@ func prefixListing() []Example {
 
 // alternativeListing is folders named by five ids of each width from 4 to
 // 53 characters, each holding the same 50 kinds of file, 12,500 files in
-// key order: rows of 50 paths each, one for each width of ids.
+// key order: learned whole, one repeated folder beside rows of file names
+// of 50 paths each, one for each width of ids.
 func alternativeListing() []Example {
 	r := rand.New(rand.NewPCG(7, 8))
 	var kinds []string
@@ -218,8 +219,11 @@ func alternativeListing() []Example {
 	var keys []string
 	for width := 4; width <= 53; width++ {
 		for range 5 {
-			id := idWith(r, crockford, width, "GHJKMNPQRSTVWXYZ", 1)
-			id = id[:width-1] + string(rune('0'+r.IntN(10)))
+			// Two digits, which the scan reads as a number, so that no
+			// id is a literal folder name of a category, then a letter
+			// that no hex id has.
+			id := idWith(r, crockford, width, "GHJKMNPQRSTVWXYZ", 2)
+			id = fmt.Sprintf("%02d", r.IntN(100)) + id[2:]
 			for _, k := range kinds {
 				keys = append(keys, "runs/"+id+"/"+k)
 			}
@@ -242,7 +246,7 @@ func alternativeListing() []Example {
 // nothing.
 func BenchmarkLearnAndRecount(b *testing.B) {
 	b.Run("mixed", func(b *testing.B) {
-		learnAndRecount(b, mixedListing(), []string{
+		learnAndRecount(b, mixedListing(), 4096, []string{
 			"6000 objects/{name · >256 values}.bin",
 			"2116 cells/{name · >256 values}_fp.fgb",
 			"1600 tiles/{name · >256 values}/part-{01,02,03,04}.parquet",
@@ -252,19 +256,40 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 		})
 	})
 	b.Run("idfolders", func(b *testing.B) {
-		learnAndRecount(b, idFolderListing(), []string{
+		learnAndRecount(b, idFolderListing(), 4096, []string{
 			"2000 users/usr_{name · >256 values}/report.pdf",
 			"2000 users/usr_{name · >256 values}/config.yaml",
 		})
 	})
 	b.Run("prefixes", func(b *testing.B) {
-		learnAndRecount(b, prefixListing(), nil)
+		learnAndRecount(b, prefixListing(), 4096, nil)
 	})
 	b.Run("alternatives", func(b *testing.B) {
-		learnAndRecount(b, alternativeListing(), nil)
+		listing := alternativeListing()
+		s := NewSampler(len(listing))
+		for _, x := range listing {
+			if err := s.Add(x.Key, x.Size); err != nil {
+				b.Fatal(err)
+			}
+		}
+		rules, err := Learn(context.Background(), s, "")
+		if err != nil {
+			b.Fatal(err)
+		}
+		// The folders are one repeated folder, and its rows of file names
+		// beside it, which a count counts too, are those of many paths.
+		for _, m := range rules.baseline {
+			if len(m.alternatives) != 49 {
+				b.Fatalf("row %s has %d paths, want 50", m.row.Template, 1+len(m.alternatives))
+			}
+		}
+		if len(rules.baseline) != 50 {
+			b.Fatalf("%d rows of file names, want one for each kind of file", len(rules.baseline))
+		}
+		learnAndRecount(b, listing, len(listing), nil)
 	})
 	b.Run("ordinary", func(b *testing.B) {
-		learnAndRecount(b, ordinaryListing(), []string{
+		learnAndRecount(b, ordinaryListing(), 4096, []string{
 			"3360 logs/{2024-01-01..2024-01-28}/report_{001..120}.csv",
 			"4000 shards/{hex}/{hex}.json",
 			"3000 photos/IMG_{1000..3999}.jpg",
@@ -273,13 +298,13 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 	})
 }
 
-// learnAndRecount measures learning rules from a sample of 4,096 names of
+// learnAndRecount measures learning rules from a sample of limit names of
 // listing and counting the whole listing against them, once it has
 // checked that the count makes the rows want.
-func learnAndRecount(b *testing.B, listing []Example, want []string) {
+func learnAndRecount(b *testing.B, listing []Example, limit int, want []string) {
 	ctx := context.Background()
 	run := func() (*Rules, Summary) {
-		s := NewSampler(4096)
+		s := NewSampler(limit)
 		for _, x := range listing {
 			if err := s.Add(x.Key, x.Size); err != nil {
 				b.Fatal(err)
