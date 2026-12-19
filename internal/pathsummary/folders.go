@@ -98,9 +98,12 @@ func (f *FolderRule) match(key string) (member, tail string, ok bool) {
 // there is a key, relative shapes that each begin with the inner
 // components and hold a component after them, at most TemplateDepthLimit
 // components in its path, and one capture for the member, one for each
-// ownName and one for the rest.
+// ownName and one for the rest. The parent, the key and the member names
+// are names as a listing spells them, which may hold ownName but no
+// capture mark; an inner component is read as a shape, in which ownName
+// stands for the member.
 func (f *FolderRule) wellFormed(captures int) bool {
-	literal := func(s string) bool { return !strings.ContainsAny(s, mark+ownName) }
+	literal := func(s string) bool { return !strings.Contains(s, mark) }
 	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 || len(f.Tails) == 0 {
 		return false
 	}
@@ -118,7 +121,7 @@ func (f *FolderRule) wellFormed(captures int) bool {
 		switch {
 		case c == ownName:
 			own++
-		case c == "" || !literal(c) || strings.Contains(c, "/"):
+		case c == "" || strings.ContainsAny(c, mark+ownName+"/"):
 			return false
 		}
 	}

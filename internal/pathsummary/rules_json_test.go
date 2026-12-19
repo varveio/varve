@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,13 @@ func TestLoadedRulesCountAlike(t *testing.T) {
 			files = append(files, file{x.Key, x.Size})
 		}
 		scopes = append(scopes, scope{name, "", sortedFiles(files)})
+	}
+	// Repeated folders whose parents, keys, member names and files hold
+	// control characters, the member's own mark of a relative shape
+	// (ownName) among them.
+	for seed := range uint64(20) {
+		files := repeatedFolders(rand.New(rand.NewPCG(seed, 5)), "ab\x01\x02\x1f\x7fz9")
+		scopes = append(scopes, scope{fmt.Sprintf("control %d", seed), "", files})
 	}
 
 	ctx := context.Background()
@@ -240,6 +248,8 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"a member name with a mark", []string{folderRow(`{"parent":"","names":["x\u0000q","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
 		{"captures that the folder does not fit", []string{folderRow(`{"parent":"","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `""`, 1)}, []string{file}, false},
 		{"a parent with a mark", []string{folderRow(`{"parent":"p\u0000q/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, false},
+		{"a parent, a key and names with the member's own mark, as a listing may spell them", []string{folderRow(`{"parent":"\u0001/","key":"k\u0001","names":["k\u0001=\u0001","k\u0001=y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
+		{"an inner component that holds the member's own mark", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["in\u0001"],"tails":["in\u0001/a.txt"]}`, `"",""`, 2)}, []string{file}, false},
 		{"an inner component with a mark", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["\u0000q"],"tails":["\u0000q/a.txt"]}`, `"",""`, 2)}, []string{file}, false},
 		{"no relative shape", []string{folderRow(`{"parent":"","names":["x","y"],"inner":[],"tails":[]}`, `"",""`, 2)}, []string{file}, false},
 		{"a relative shape the inner components do not begin", []string{folderRow(`{"parent":"","names":["x","y"],"inner":["wrong"],"tails":["real/a.txt"]}`, `"",""`, 2)}, []string{file}, false},

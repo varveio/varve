@@ -366,3 +366,45 @@ func TestScanKeepsAKeyTheIDsLeave(t *testing.T) {
 	s := checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
 	checkRows(t, s, "3 d/ua{10,100,1000}m/a.dat", "5 d/{name · 5 values}/a.dat")
 }
+
+// repeatedFolders makes a listing of sibling folders below a parent that
+// each hold several kinds of file, which discovery may sum up as repeated
+// folders, beside a few files of their own. Names are drawn from
+// alphabet, which may hold control characters; the member folders may
+// spell a key and a value.
+func repeatedFolders(r *rand.Rand, alphabet string) []file {
+	word := func() string { return randomID(r, alphabet, 2+r.IntN(4)) }
+	parent := ""
+	for range r.IntN(3) {
+		parent += word() + "/"
+	}
+	key := ""
+	if r.IntN(3) == 0 {
+		key = word() + "="
+	}
+	var kinds []string
+	for range 5 + r.IntN(4) {
+		switch r.IntN(3) {
+		case 0:
+			kinds = append(kinds, word()+".txt")
+		case 1:
+			kinds = append(kinds, word()+"/"+word()+".json")
+		default:
+			kinds = append(kinds, fmt.Sprintf("%s-%03d.log", word(), 1+r.IntN(20)))
+		}
+	}
+	var files []file
+	for range 2 + r.IntN(6) {
+		member := parent + key + word() + "/"
+		for _, k := range kinds {
+			if r.IntN(4) > 0 {
+				files = append(files, file{member + k, 100 + r.Int64N(1000)})
+			}
+		}
+	}
+	for range r.IntN(4) {
+		files = append(files, file{parent + word() + ".dat", 100 + r.Int64N(1000)})
+	}
+	files = sortedFiles(files)
+	return slices.CompactFunc(files, func(a, b file) bool { return a.key == b.key })
+}
