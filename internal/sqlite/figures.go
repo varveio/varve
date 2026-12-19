@@ -448,13 +448,19 @@ func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := queries.DeleteStorageOwnClasses(ctx, storagePK); err != nil {
 		return classify(err)
 	}
+	if err := deleteProfiles(ctx, queries, storagePK); err != nil {
+		return err
+	}
+	return classify(queries.ClearHandleFigures(ctx, storagePK))
+}
+
+// deleteProfiles deletes every stored profile of a storage, and the
+// manifest its handle names for them.
+func deleteProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) error {
 	if err := queries.DeleteStorageProfiles(ctx, storagePK); err != nil {
 		return classify(err)
 	}
-	if err := queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{StoragePk: storagePK}); err != nil {
-		return classify(err)
-	}
-	return classify(queries.ClearHandleFigures(ctx, storagePK))
+	return classify(queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{StoragePk: storagePK}))
 }
 
 // clearVersionFigures clears what a new version of the inventory in use
@@ -483,22 +489,31 @@ func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err != nil {
 		return classify(err)
 	}
-	if err := carryProfiles(ctx, queries, storagePK, update); err != nil {
+	carried, err := carryProfiles(ctx, queries, storagePK, update)
+	if err != nil {
 		return err
+	}
+	if carried != 1 {
+		// Profiles not at the version replaced cannot be carried, and none
+		// is kept.
+		if err := deleteProfiles(ctx, queries, storagePK); err != nil {
+			return err
+		}
 	}
 	return classify(queries.ClearHandleFigures(ctx, storagePK))
 }
 
 // carryProfiles carries the stored profiles of the version update replaces
 // to update's manifest, in the transaction that publishes it and moves the
-// handle's manifest_sha256 to it; the caller has deleted those whose keys
-// it changed. It writes the one handle row: profiles at another manifest
-// stay there, no longer valid.
-func carryProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
-	err := queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
+// handle's manifest_sha256 to it, and returns how many handle rows it
+// changed: one where the profiles were at the version replaced, and none
+// otherwise, which carries nothing. The caller deletes those whose keys
+// the version changed.
+func carryProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) (int64, error) {
+	carried, err := queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
 		ManifestSha256:         nullString(update.ManifestSHA256),
 		StoragePk:              storagePK,
 		ExpectedManifestSha256: nullString(update.Expected.ManifestSHA256),
 	})
-	return classify(err)
+	return carried, classify(err)
 }

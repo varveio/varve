@@ -1,8 +1,9 @@
 -- name: GetFiguresStamp :one
 -- What stored totals of a storage are counted for and checked against:
 -- its registration generation, its inventory in use with that inventory's
--- current manifest on its row and on its handle, and the manifest and
--- generation its figures were counted for.
+-- current manifest on its row and on its handle, the manifest and
+-- generation its figures were counted for, and the manifest its profiles
+-- are at.
 SELECT
   s.registration_generation,
   s.inventory_id,
@@ -12,7 +13,8 @@ SELECT
   i.object_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
-  h.figures_registration_generation
+  h.figures_registration_generation,
+  h.profiles_manifest_sha256
 FROM storage_resources AS s
 LEFT JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -141,7 +143,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
       AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
--- name: CarryProfilesToVersion :exec
+-- name: CarryProfilesToVersion :execrows
 -- The stored profiles at expected_manifest_sha256 that a new version
 -- left, which hold none of the keys it replaced, are now at its manifest:
 -- one row, however many profiles.

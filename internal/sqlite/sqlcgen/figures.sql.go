@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const carryProfilesToVersion = `-- name: CarryProfilesToVersion :exec
+const carryProfilesToVersion = `-- name: CarryProfilesToVersion :execrows
 UPDATE inventory_handles
 SET
   profiles_manifest_sha256 = ?1
@@ -28,9 +28,12 @@ type CarryProfilesToVersionParams struct {
 // The stored profiles at expected_manifest_sha256 that a new version
 // left, which hold none of the keys it replaced, are now at its manifest:
 // one row, however many profiles.
-func (q *Queries) CarryProfilesToVersion(ctx context.Context, arg CarryProfilesToVersionParams) error {
-	_, err := q.db.ExecContext(ctx, carryProfilesToVersion, arg.ManifestSha256, arg.StoragePk, arg.ExpectedManifestSha256)
-	return err
+func (q *Queries) CarryProfilesToVersion(ctx context.Context, arg CarryProfilesToVersionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, carryProfilesToVersion, arg.ManifestSha256, arg.StoragePk, arg.ExpectedManifestSha256)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const clearHandleFigures = `-- name: ClearHandleFigures :exec
@@ -285,7 +288,8 @@ SELECT
   i.object_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
-  h.figures_registration_generation
+  h.figures_registration_generation,
+  h.profiles_manifest_sha256
 FROM storage_resources AS s
 LEFT JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -305,12 +309,14 @@ type GetFiguresStampRow struct {
 	HandleManifestSha256          sql.NullString `db:"handle_manifest_sha256"`
 	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
+	ProfilesManifestSha256        sql.NullString `db:"profiles_manifest_sha256"`
 }
 
 // What stored totals of a storage are counted for and checked against:
 // its registration generation, its inventory in use with that inventory's
-// current manifest on its row and on its handle, and the manifest and
-// generation its figures were counted for.
+// current manifest on its row and on its handle, the manifest and
+// generation its figures were counted for, and the manifest its profiles
+// are at.
 func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFiguresStampRow, error) {
 	row := q.db.QueryRowContext(ctx, getFiguresStamp, storagePk)
 	var i GetFiguresStampRow
@@ -324,6 +330,7 @@ func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFigu
 		&i.HandleManifestSha256,
 		&i.FiguresManifestSha256,
 		&i.FiguresRegistrationGeneration,
+		&i.ProfilesManifestSha256,
 	)
 	return i, err
 }

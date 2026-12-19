@@ -318,6 +318,23 @@ func TestProfilesStayGoneWhenTheManifestReturns(t *testing.T) {
 	wantServed(t, record, "x/", firstManifest, true, "", "x/")
 }
 
+// Figures whose handle names no manifest for the profiles are not
+// complete, and serve no profile; a version then carries none of them,
+// and deletes them.
+func TestFiguresNeedTheProfilesAtTheManifest(t *testing.T) {
+	record := newFiguresRecord(t)
+	record.publish(t)
+	execAll(t, record.store.db, "UPDATE inventory_handles SET profiles_manifest_sha256 = NULL")
+	wantServed(t, record, "x/", firstManifest, false)
+
+	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, record.version(firstManifest, secondManifest, true)); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryLines(t, record.store.db, "SELECT path FROM path_profiles"); len(got) != 0 {
+		t.Errorf("profiles of %q are left, want none", got)
+	}
+}
+
 // wantServed reads the stored figures of path and checks that they are of
 // manifest, complete or not, with the profiles of paths, those of path
 // and the paths above it that are served.
