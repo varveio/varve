@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 
@@ -124,7 +123,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		scopes++
 	}
 	limit := patternLimit(scopes)
-	read := newPatternRead(limit, true, nil, math.MaxInt64)
+	read := newPatternRead(limit, true, nil, pathsummary.UnknownCount)
 	read.request(&request)
 	figures, err := s.readRegistration(ctx, id, source, path, path, request)
 	if err != nil || figures == nil {

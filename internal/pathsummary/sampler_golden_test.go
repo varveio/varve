@@ -211,7 +211,7 @@ func goldenOf(t *testing.T) goldenRecord {
 		t.Fatal(err)
 	}
 	r := goldenRecord{Uniform: state.Uniform, Heavy: state.Heavy, Rest: state.Rest, Rejected: state.Rejected, Partial: state.Partial,
-		Files: state.Files, Eligible: state.Eligible, Unnamed: state.Unnamed, Reasons: state.Reasons, Largest: state.Largest}
+		Files: state.Files, Eligible: state.Eligible, Unnamed: state.Unnamed, Reasons: state.Reasons, Largest: largestExamples(state.Largest)}
 	if r.Rules, err = json.Marshal(rules); err != nil {
 		t.Fatal(err)
 	}

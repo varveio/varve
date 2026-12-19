@@ -281,6 +281,12 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 			"2000 samples/{name · 8 values}/qc/{250 paths}",
 		})
 	})
+	b.Run("identical_512x20", func(b *testing.B) {
+		listing := repeatedFolderFixture("", 512, 20)
+		learnAndRecount(b, listing, len(listing), []string{
+			"10240 runs/{name · >256 values}/{20 paths}",
+		})
+	})
 }
 
 // learnAndRecount measures learning rules from a sample of limit names of

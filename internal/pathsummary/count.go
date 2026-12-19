@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -55,14 +56,35 @@ type CountLane struct {
 	count *Count
 }
 
+// UnknownCount may be passed to Rules.Count or Rules.Recount when the total
+// number of files in a stream is not known ahead of time. Numeric range
+// evidence remains bounded by rangeChunks rather than an upfront file bound.
+const UnknownCount int64 = -1
+
+// unboundedScopeNames is the largest scopeNames bound that does not overflow
+// when rangeChunkSize is added, disabling the upfront file-count span cutoff
+// while preserving rangeChunks as the memory ceiling.
+const unboundedScopeNames uint64 = math.MaxUint64 - rangeChunkSize
+
+func scopeBound(files int64) uint64 {
+	if files == UnknownCount {
+		return unboundedScopeNames
+	}
+	return uint64(max(files, 0))
+}
+
 // Count returns an empty count against the rules of a listing of at most
 // files files under the scope, such as the files of the whole listing: the
 // bound lets a numeric field give up the evidence of a continuous range as
 // soon as two of its values are further apart than any range of that many
-// files can be. A count that reads more files fails.
+// files can be. A count with files >= 0 that reads more files fails, and
+// values below UnknownCount fail. Passing UnknownCount removes the upfront
+// file bound while keeping rangeChunks as the memory ceiling (which can
+// report an exact Missing count for sparse gaps fitting in rangeChunks that
+// a bounded Count or Compute would leave nil).
 func (r *Rules) Count(files int64) *Count {
 	models, baseline := r.fresh()
-	return &Count{rules: r, models: models, baseline: baseline, files: max(files, 0)}
+	return &Count{rules: r, models: models, baseline: baseline, files: files}
 }
 
 // Lane returns a lane of its own for one goroutine.
@@ -79,7 +101,7 @@ func (c *Count) newLane() *CountLane {
 		state := lane(rows)
 		state.matched = map[string]*routeMeasures{}
 		state.matchedCap = countedFolders
-		state.directory.scopeNames = uint64(c.files)
+		state.directory.scopeNames = scopeBound(c.files)
 		return state
 	}
 	state := open(len(c.models))
@@ -157,7 +179,10 @@ func (c *Count) Summary(ctx context.Context, scope ScopeFigures) (Summary, error
 		c.merged = c.newLane()
 	}
 	state := c.merged.state
-	if state.recorded > c.files {
+	if c.files < UnknownCount {
+		return Summary{}, fmt.Errorf("invalid file bound %d", c.files)
+	}
+	if c.files >= 0 && state.recorded > c.files {
 		return Summary{}, fmt.Errorf("a count of at most %d files read %d", c.files, state.recorded)
 	}
 
@@ -195,7 +220,7 @@ func (l *laneState) merge(o *laneState) {
 		l.descs.add(*x, DescriptorCap)
 	}
 	for _, x := range o.largest {
-		l.largest = topEx(l.largest, x, 4, bySize)
+		l.largest = topLargest(l.largest, x, 4)
 	}
 	for i := range l.models {
 		l.models[i].merge(&o.models[i])
