@@ -24,10 +24,11 @@ type rootCheck struct {
 // gone, refuses nothing: the listing is started and ends as its child
 // finds the root.
 //
-// The swath child opens the root by its path again, following links, so a
-// root or a folder above it replaced by a link between this check and that
-// open is not caught: the pinned swath lists a path, never a folder held
-// open.
+// The swath child opens the root by its path again, one component at a
+// time without following a symbolic link, as this check does
+// (localfs.OpenDirectory), and lists the folder it holds open: a root or a
+// folder above it replaced by a link between this check and that open
+// fails the listing.
 //
 // A root whose path is not valid UTF-8 is refused with INVALID_REQUEST: a
 // manifest records its source as JSON text, which cannot carry the path, so

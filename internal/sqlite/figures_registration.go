@@ -18,12 +18,14 @@ import (
 
 // figuresComplete reports whether the stored totals of a storage are
 // complete by its stamp: counted for its inventory in use at the manifest
-// of its handle, and at its registration generation (record.md).
+// of its handle, with its profiles at that manifest, and at its
+// registration generation (record.md).
 func figuresComplete(stamp sqlcgen.GetFiguresStampRow) bool {
 	manifest := stamp.HandleManifestSha256
 	return stamp.InventoryID != nil && manifest.Valid &&
 		stamp.InventoryManifestSha256.Valid && stamp.InventoryManifestSha256.String == manifest.String &&
 		stamp.FiguresManifestSha256.Valid && stamp.FiguresManifestSha256.String == manifest.String &&
+		stamp.ProfilesManifestSha256.Valid && stamp.ProfilesManifestSha256.String == manifest.String &&
 		stamp.FiguresRegistrationGeneration.Valid && stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
 }
 
@@ -205,7 +207,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if err := writeOwnFigures(ctx, queries, storagePK, path, own, coverage); err != nil {
 		return 0, err
 	}
-	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.ManifestSHA256, prepared.Profile, prepared.Patterns); err != nil {
+	if err := insertProfile(ctx, queries, storagePK, path, prepared.InventoryID, prepared.Profile, prepared.Patterns); err != nil {
 		return 0, err
 	}
 	if err := insertRules(ctx, queries, storagePK, path, prepared.RulesFormat, prepared.Rules); err != nil {
@@ -478,25 +480,37 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		}
 	}
 
-	coverage := storage.InventoryCoverage(before.Coverage.String)
 	gains := maps.Clone(figures.Own)
+	var holder *string
+	var holderOwn usage.OwnFigures
 	if _, counted := figures.Old[prefix]; !counted {
-		holder, held, err := nearestCounted(ctx, queries, storagePK, prefix)
+		var held usage.OwnFigures
+		var change usage.OwnChange
+		holder, held, err = nearestCounted(ctx, queries, storagePK, prefix)
 		if err != nil || holder == nil {
 			return false, err
 		}
-		own, change := usage.ReplaceOwn(held, figures.OldRest, figures.Rest)
+		holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, figures.Rest)
 		if change == usage.OwnUnknown {
-			own, change = usage.ReplaceOwn(held, figures.OldRest, withheldGains(figures, gains))
+			holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, withheldGains(figures, gains))
 		}
 		if change != usage.OwnExact {
 			return false, nil
 		}
-		if err := replaceOwnFigures(ctx, queries, storagePK, *holder, own, coverage); err != nil {
+	}
+
+	// The profiles move to the new version first, and only from the
+	// version replaced: where they are not at it, nothing is written.
+	carried, err := carryProfiles(ctx, queries, storagePK, update)
+	if err != nil || carried != 1 {
+		return false, err
+	}
+	coverage := storage.InventoryCoverage(before.Coverage.String)
+	if holder != nil {
+		if err := replaceOwnFigures(ctx, queries, storagePK, *holder, holderOwn, coverage); err != nil {
 			return false, err
 		}
 	}
-
 	err = queries.DeleteProfilesAround(ctx, sqlcgen.DeleteProfilesAroundParams{StoragePk: storagePK, ReplacedPath: prefix})
 	if err != nil {
 		return false, classify(err)
@@ -505,7 +519,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := replaceOwnFigures(ctx, queries, storagePK, path, gains[path], coverage); err != nil {
 			return false, err
 		}
-		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.ManifestSHA256, figures.Profiles[path], figures.Patterns[path]); err != nil {
+		if err := insertProfile(ctx, queries, storagePK, path, figures.InventoryID, figures.Profiles[path], figures.Patterns[path]); err != nil {
 			return false, err
 		}
 		if _, folder := figures.Patterns[path]; !folder {
@@ -517,15 +531,6 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		if err := insertRules(ctx, queries, storagePK, path, figures.RulesFormat, figures.Rules[path]); err != nil {
 			return false, err
 		}
-	}
-	err = queries.CarryProfilesToVersion(ctx, sqlcgen.CarryProfilesToVersionParams{
-		ManifestSha256:         update.ManifestSHA256,
-		StoragePk:              storagePK,
-		InventoryID:            update.Expected.InventoryID[:],
-		ExpectedManifestSha256: update.Expected.ManifestSHA256,
-	})
-	if err != nil {
-		return false, classify(err)
 	}
 	return true, keepFiguresComplete(ctx, queries, storagePK, update.ManifestSHA256)
 }
@@ -561,12 +566,12 @@ func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFi
 
 // insertProfile encodes a path's profile with its patterns, nil for none,
 // and stores them (insertEncodedProfile).
-func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, manifest string, profile usage.Profile, layouts []byte) error {
+func insertProfile(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, inventory extid.Payload, profile usage.Profile, layouts []byte) error {
 	encodedProfile, encodedPatterns, err := encodeProfile(profile, layouts)
 	if err != nil {
 		return err
 	}
-	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, manifest, encodedProfile, encodedPatterns)
+	return insertEncodedProfile(ctx, queries, storagePK, path, inventory, encodedProfile, encodedPatterns)
 }
 
 // insertRules encodes a path's rules, nil for none, and stores them

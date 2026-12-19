@@ -99,6 +99,7 @@ type InventoryHandle struct {
 	FilesystemMeasuredAt          sql.NullString `db:"filesystem_measured_at"`
 	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
+	ProfilesManifestSha256        sql.NullString `db:"profiles_manifest_sha256"`
 }
 
 type Machine struct {
@@ -182,7 +183,6 @@ type PathProfile struct {
 	StoragePk      int64  `db:"storage_pk"`
 	Path           string `db:"path"`
 	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
