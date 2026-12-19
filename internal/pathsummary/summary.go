@@ -68,6 +68,13 @@ func (m Measure) Partial() bool { return m.Unsized > 0 }
 // Size is no figure.
 func (m Measure) Sizeless() bool { return m.Unsized > 0 && m.Unsized == max(m.Count, m.Entries) }
 
+// filesHoldBytes reports whether the files of total hold bytes, or may, a
+// size being unknown: total holds more than others, the own blocks of a
+// Filesystem's folders and other entries in it, which a Bucket has none of.
+func filesHoldBytes(total, others Measure) bool {
+	return total.Size > others.Size || total.Unsized > others.Unsized
+}
+
 // Evidence describes a capture in path order. Complete means that both extrema were retained. Statistics.Range reports integer continuity.
 type Evidence struct {
 	Statistics *FieldStatistics `json:"statistics,omitempty"`

@@ -764,6 +764,12 @@ type Folder struct {
 	// the folder: its folders, and the files and other entries whose
 	// parent it is. It is 0 otherwise.
 	Entries int64
+
+	// NonFiles is, in a tally without a filter, the own blocks of the
+	// Filesystem directories, symlinks and other entries in Measure, the
+	// folder's own among them, as Result.NonFiles is of the total. It is
+	// empty for a folder of stored figures.
+	NonFiles Measure
 }
 
 // SoleObject reports whether a Bucket folder holds only the object whose

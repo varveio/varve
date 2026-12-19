@@ -50,6 +50,8 @@ func (r *routeMeasures) renumber(to []int) {
 }
 
 // BranchHint reports exact coverage of an immediate child by the displayed rows.
+// UnexplainedBytes is the bytes of its files that the rows leave out, which on
+// a Filesystem leaves out the folders' own blocks that Total holds.
 type BranchHint struct {
 	Name             string  `json:"name"`
 	Total            Measure `json:"total"`
@@ -59,11 +61,13 @@ type BranchHint struct {
 	ByteShare float64 `json:"covered_byte_share"`
 }
 
-// branchTally is one branch's measure, the usage tally's, and its files by
-// the row that holds them.
+// branchTally is one branch's measure, the usage tally's, the part of its
+// size that is no file's (a Filesystem's own blocks of its folders and
+// other entries), and its files by the row that holds them.
 type branchTally struct {
-	total   Measure
-	matched routeMeasures
+	total    Measure
+	nonFiles int64
+	matched  routeMeasures
 }
 
 // At least five percent, using integer arithmetic at the boundary.
@@ -71,8 +75,8 @@ func (b *branchTally) notable(scopeBytes int64) bool {
 	return scopeBytes > 0 && b.total.Size >= 1+(scopeBytes-1)/branchSlots
 }
 
-// branchHints names the branches that the shown rows leave a twentieth or
-// more of total's size unexplained. On a Bucket a total with a file of
+// branchHints names the branches whose files outside the shown rows hold a
+// twentieth or more of total's size. On a Bucket a total with a file of
 // unknown size gives none. On a Filesystem the share is of the space on disk
 // that is recorded, and a branch is named only when all of its files have it.
 func branchHints(total Measure, branches map[string]*branchTally, shown []int, onDisk bool) []BranchHint {
@@ -88,7 +92,7 @@ func branchHints(total Measure, branches map[string]*branchTally, shown []int, o
 		for _, i := range shown {
 			addM(&covered, b.matched.of(i))
 		}
-		gap := b.total.Size - covered.Size
+		gap := b.total.Size - b.nonFiles - covered.Size
 		if gap < 1+(total.Size-1)/branchSlots {
 			continue
 		}

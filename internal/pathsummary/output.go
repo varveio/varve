@@ -130,7 +130,7 @@ func WriteTable(w io.Writer, s Summary, label, observed string, options TableOpt
 
 	groups := tableGroups(s.Top)
 	selected, rest := budgetGroups(groups, s.Total)
-	layouts := !s.Abstain && sumsUp(selected, s.Total)
+	layouts := !s.Abstain && sumsUp(selected, s.Total, s.Others)
 	switch {
 	case options.View == ViewFolders:
 		layouts = false
@@ -227,9 +227,9 @@ func budgetGroups(groups []group, total Measure) (selected, rest []group) {
 // sumsUp reports whether the groups printed hold at least half of the
 // files and a quarter of the bytes of total, the engine's two thresholds
 // applied to what is printed.
-func sumsUp(groups []group, total Measure) bool {
+func sumsUp(groups []group, total, others Measure) bool {
 	m := sum(groups)
-	return atLeast(m.Count, total.Count, 2) && (!knownBytes(total) || atLeast(m.Size, total.Size, 4))
+	return atLeast(m.Count, total.Count, 2) && (!knownBytes(total) || !filesHoldBytes(total, others) || atLeast(m.Size, total.Size, 4))
 }
 
 // atLeast reports whether part is at least whole/parts, rounded up, for a
