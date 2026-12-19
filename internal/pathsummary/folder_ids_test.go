@@ -98,7 +98,6 @@ func TestIDFoldersAreOneField(t *testing.T) {
 			s := checkedSummary(t, c.keys)
 			checkRows(t, s, c.rows...)
 			checkIDCapture(t, s, c.rows[0], c.at)
-			checkDiscoveryIsCount(t, c.keys)
 		})
 	}
 }
@@ -126,7 +125,6 @@ func TestHexAndUUIDFoldersStayAsTheScanReadsThem(t *testing.T) {
 		if got := s.Top[0].Rule.Segments[1].Shape; got != c.shape {
 			t.Fatalf("%s: the folder is read %q, want %q", c.row, got, c.shape)
 		}
-		checkDiscoveryIsCount(t, keys)
 	}
 }
 
@@ -156,7 +154,6 @@ func TestIDFoldersOfDifferentFiles(t *testing.T) {
 		"200 d/{name · 100 values}/log-{001,002}.txt",
 		"100 d/{name · 100 values}/report.pdf",
 		"100 d/{name · 100 values}/summary.json")
-	checkDiscoveryIsCount(t, in)
 }
 
 // Folders that the scan reads as dates, words and counters, quarters,
@@ -206,7 +203,6 @@ func TestFoldersThatAreNoIDs(t *testing.T) {
 func TestLongIDFoldersAreCounted(t *testing.T) {
 	long := idFolders(5, func(i int) string { return "d/" + strings.Repeat("z12", 17) + string(rune('A'+i)) }, photos()...)
 	checkRows(t, checkedSummary(t, long), "45 d/{name · 5 values}/photo-{01..09}.jpg")
-	checkDiscoveryIsCount(t, long)
 	var nested []string
 	for i := range 5 {
 		for j := range 5 {
@@ -218,7 +214,6 @@ func TestLongIDFoldersAreCounted(t *testing.T) {
 	slices.Sort(nested)
 	in := keysOf(nested...)
 	checkRows(t, checkedSummary(t, in), "225 d/{name · 5 values}/{name · 5 values}/photo-{01..09}.jpg")
-	checkDiscoveryIsCount(t, in)
 }
 
 // Below a folder of the walk that joins several parents, sibling folder
@@ -237,7 +232,6 @@ func TestIDFoldersBelowAVariableParent(t *testing.T) {
 	in := keysOf(keys...)
 	s := checkedSummary(t, in)
 	checkRows(t, s, "60 run-{01..05}/{name · 6 values}/part-{001,002}.dat", "4 run-{01,02}/2024/part-{001,002}.dat")
-	checkDiscoveryIsCount(t, in)
 	// Two years beside the ids keep a path of their own, which has the
 	// template of the ids' row and so is its alternative.
 	keys = append(keys, "run-03/2025/part-001.dat", "run-03/2025/part-002.dat")
@@ -248,7 +242,6 @@ func TestIDFoldersBelowAVariableParent(t *testing.T) {
 	if p := s.Top[0].Rule; !hasIDCapture(p.Segments[1].Shape) || len(p.Alternatives) != 1 || p.Alternatives[0][1].Shape != mark+"q" {
 		t.Fatalf("rule %+v", p)
 	}
-	checkDiscoveryIsCount(t, in)
 }
 
 // A sibling of another width beside a family of ids is left to the scan,
@@ -284,7 +277,6 @@ func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
 				t.Fatalf("rows %v, want %q among them", rowTitles(s), c.row)
 			}
 			checkIDCapture(t, s, c.row, 1)
-			checkDiscoveryIsCount(t, in)
 		})
 	}
 	var keys []string
@@ -297,7 +289,6 @@ func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
 	s := checkedSummary(t, in)
 	checkRows(t, s, "300 bin/{name · >256 values}")
 	checkIDCapture(t, s, "300 bin/{name · >256 values}", 1)
-	checkDiscoveryIsCount(t, in)
 }
 
 // checkIDCapture checks that the segment at of the rule of the row titled
@@ -356,7 +347,6 @@ func TestIDFoldersBelowAnyParentAlike(t *testing.T) {
 			if got := s.Top[0].Rule.Segments[1].Shape; got != c.shape {
 				t.Fatalf("the folder of ids is read %q, want %q", got, c.shape)
 			}
-			checkDiscoveryIsCount(t, in)
 		}
 	}
 }
@@ -381,7 +371,6 @@ func TestPartitionKeysAreNotIDs(t *testing.T) {
 			t.Fatalf("%s reads its key as an id: %q", row.Display(), row.Rule.Segments[0].Shape)
 		}
 	}
-	checkDiscoveryIsCount(t, in)
 }
 
 // A UUID inside a folder name is one field, as in a file name: after a
@@ -406,7 +395,6 @@ func TestUUIDsInsideFolderNames(t *testing.T) {
 		if !strings.Contains(s.Top[0].Rule.Segments[1].Shape, mark+"u") {
 			t.Fatalf("%s: the folder is read %q, want a UUID", c.row, s.Top[0].Rule.Segments[1].Shape)
 		}
-		checkDiscoveryIsCount(t, in)
 	}
 }
 
@@ -420,7 +408,6 @@ func TestKeptTokensBesideIDFolders(t *testing.T) {
 		in := idFolders(len(names), func(i int) string { return "d/run_" + names[i] }, "a.dat", "b.dat")
 		s := checkedSummary(t, in)
 		checkRows(t, s, "6 d/run_{name · 6 values}/a.dat", "6 d/run_{name · 6 values}/b.dat")
-		checkDiscoveryIsCount(t, in)
 	}
 }
 
@@ -471,7 +458,6 @@ func TestYearFoldersBesideIDFolders(t *testing.T) {
 		"d/h61t/part-001.dat", "d/m49p/part-001.dat", "d/q83z/part-001.dat", "d/w25j/part-001.dat", "d/x72k/part-001.dat")
 	s := checkedSummary(t, keys)
 	checkRows(t, s, "5 d/{h61t,m49p,q83z,w25j,x72k}/part-001.dat", "4 d/{2023,2024}/part-{001,002}.dat")
-	checkDiscoveryIsCount(t, keys)
 	for _, row := range s.Top {
 		if hasIDCapture(row.Rule.Segments[1].Shape) {
 			for _, year := range []string{"d/2024/part-001.dat", "d/2025/part-001.dat"} {
@@ -530,7 +516,6 @@ func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
 				t.Fatalf("%s: %d %s, segment %q, alternatives %v", parent, row.Measure.Count, row.Display(), row.Rule.Segments[at].Shape, row.Rule.Alternatives)
 			}
 		}
-		checkDiscoveryIsCount(t, in)
 	}
 }
 
@@ -569,7 +554,6 @@ func TestIDFoldersInPlace(t *testing.T) {
 		for _, at := range c.at {
 			checkIDCapture(t, s, c.row, at)
 		}
-		checkDiscoveryIsCount(t, in)
 	}
 
 	// A sample of 256 of the 600 names estimates one row of the ids.

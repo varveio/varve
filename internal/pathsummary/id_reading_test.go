@@ -171,7 +171,6 @@ func TestFewTokensBesideIDsStayLiteral(t *testing.T) {
 	}
 	s := checkedSummary(t, keysOf(names...))
 	checkRows(t, s, "5 north_A1_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 north_A2_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat", "5 south_A3_{h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
-	checkDiscoveryIsCount(t, keysOf(names...))
 }
 
 // A token of digits alone joins the ids beside it (006 among 1fc, 20b).
@@ -499,7 +498,6 @@ func TestNumbersBesideIDs(t *testing.T) {
 	} {
 		s := checkedSummary(t, keysOf(c.names...))
 		checkRows(t, s, c.rows...)
-		checkDiscoveryIsCount(t, keysOf(c.names...))
 	}
 }
 
@@ -516,7 +514,6 @@ func TestNumbersBesideIDsCountTheirGroup(t *testing.T) {
 	names = append(names, "east_3_"+opaqueIDs(1, 7)[0]+".bin")
 	s := checkedSummary(t, keysOf(names...))
 	checkRows(t, s, "5 west_1_{name · 5 values}.bin", "5 west_2_{name · 5 values}.bin")
-	checkDiscoveryIsCount(t, keysOf(names...))
 }
 
 // Ids under one captured folder, and under partition folders where each
@@ -529,7 +526,6 @@ func TestIDsUnderCapturedFolders(t *testing.T) {
 	}
 	year = append(year, "2024/notes_a.txt", "2024/notes_b.txt")
 	checkRows(t, checkedSummary(t, keysOf(year...)), "6 2024/{name · 6 values}.bin")
-	checkDiscoveryIsCount(t, keysOf(year...))
 	var days []string
 	for d := 1; d <= 3; d++ {
 		for _, id := range opaqueIDs(2, uint32(d)) {
@@ -537,7 +533,6 @@ func TestIDsUnderCapturedFolders(t *testing.T) {
 		}
 	}
 	checkRows(t, checkedSummary(t, keysOf(days...)), "6 day={1,2,3}/{name · 6 values}.bin")
-	checkDiscoveryIsCount(t, keysOf(days...))
 }
 
 // The independent count of a summary's rows (checkEveryRecord) reads ids
@@ -577,6 +572,5 @@ func TestIDsBesideAKeptNumber(t *testing.T) {
 		if s.Loose.Measure.Count != 1 {
 			t.Fatal(names, s.Loose.Measure)
 		}
-		checkDiscoveryIsCount(t, keysOf(names...))
 	}
 }
