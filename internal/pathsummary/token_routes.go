@@ -61,8 +61,12 @@ func routeShape(s string) string {
 }
 
 // ISO log timestamps sort by instant; spelling breaks ties between offsets.
+// Checking fixed delimiter positions rejects single-digit hours that Go's
+// time.RFC3339Nano accepts at lengths >= 20 (e.g. "2024-01-01T1:00:00.5Z").
 func timestampSpelling(s string) bool {
-	return len(s) >= 20 && s[10] == 'T' || (len(s) == 14 || len(s) == 16) && s[8] == 'T' || len(s) == 15 && s[8] == '-'
+	return len(s) >= 20 && s[4] == '-' && s[7] == '-' && s[10] == 'T' && s[13] == ':' && s[16] == ':' ||
+		(len(s) == 14 || len(s) == 16) && s[8] == 'T' ||
+		len(s) == 15 && s[8] == '-'
 }
 
 func parsedTimestamp(s string) (time.Time, bool) {
@@ -87,20 +91,39 @@ func parsedTimestamp(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// lessValue orders numbers before timestamps and timestamps before text.
-// A field spanning those classes needs byte order across all its values.
-func mixedValues(first, last string) bool {
-	if digits(first) {
-		return !digits(last)
+type valueKind uint8
+
+const (
+	valueNumber valueKind = iota
+	valueTimestamp
+	valueText
+)
+
+func spelledTimestamp(s string) (time.Time, bool) {
+	if !timestampSpelling(s) {
+		return time.Time{}, false
 	}
-	if timestampSpelling(first) {
-		_, a := parsedTimestamp(first)
-		_, b := parsedTimestamp(last)
-		return a && !b
-	}
-	return false
+	return parsedTimestamp(s)
 }
 
+func classOf(s string) valueKind {
+	if digits(s) {
+		return valueNumber
+	}
+	if _, ok := spelledTimestamp(s); ok {
+		return valueTimestamp
+	}
+	return valueText
+}
+
+// mixedValues reports whether first and last fall in different value classes,
+// so a field spanning them must fall back to byte order across all its values.
+func mixedValues(first, last string) bool {
+	return classOf(first) != classOf(last)
+}
+
+// lessValue defines a strict total order on field values: numbers before
+// timestamps, and timestamps before raw text, with byte order breaking ties.
 func lessValue(a, b string) bool {
 	an, bn := digits(a), digits(b)
 	if an != bn {
@@ -114,16 +137,15 @@ func lessValue(a, b string) bool {
 		if av != bv {
 			return av < bv
 		}
+		return a < b
 	}
-	if timestampSpelling(a) || timestampSpelling(b) {
-		ta, ea := parsedTimestamp(a)
-		tb, eb := parsedTimestamp(b)
-		if ea != eb {
-			return ea
-		}
-		if ea && !ta.Equal(tb) {
-			return ta.Before(tb)
-		}
+	ta, ea := spelledTimestamp(a)
+	tb, eb := spelledTimestamp(b)
+	if ea != eb {
+		return ea
+	}
+	if ea && !ta.Equal(tb) {
+		return ta.Before(tb)
 	}
 	return a < b
 }

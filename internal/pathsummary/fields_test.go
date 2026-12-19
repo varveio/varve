@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -180,4 +181,88 @@ func TestMissingNumbersAreCountedExactly(t *testing.T) {
 	if stats := count(values); stats.MoreThan == 0 || stats.Range != "incomplete" || stats.Missing == nil || *stats.Missing != 3 {
 		t.Errorf("0..9999 but three: %+v, want 3 missing", stats)
 	}
+}
+
+func TestFieldCounterMergeAdoptsAnchor(t *testing.T) {
+	// Merging a populated counter into an empty receiver adopts the source
+	// anchor so any post-merge add near those numbers does not trigger a false
+	// gap overflow against anchor 0.
+	const base = 20260101000000
+	var lane fieldCounter
+	for i := range 5 {
+		lane.add(strconv.Itoa(base+i), true, 100, 1)
+	}
+
+	var merged fieldCounter
+	merged.merge(lane)
+	merged.add(strconv.Itoa(base+5), true, 100, 1)
+
+	stats := merged.summary(Evidence{
+		Type:     "COUNTER",
+		Complete: true,
+		Min:      strconv.Itoa(base),
+		Max:      strconv.Itoa(base + 5),
+	})
+	if merged.unchecked || stats.Range != "complete" {
+		t.Fatalf("merged counter unexpectedly unchecked=%v, stats=%+v", merged.unchecked, stats)
+	}
+}
+
+func TestParseUint64ResidueMatchesBigInt(t *testing.T) {
+	mod := new(big.Int).Lsh(big.NewInt(1), 64)
+	cases := []string{
+		"0",
+		"000000",
+		"42",
+		"18446744073709551615",
+		"18446744073709551616",
+		"18446744073709551658",
+		"36893488147419103231",
+		strings.Repeat("9", 200),
+		strings.Repeat("0", 128) + "18446744073709551616",
+	}
+	for _, s := range cases {
+		got, ok := parseUint64Residue(s)
+		if !ok {
+			t.Fatalf("parseUint64Residue(%q) returned !ok", s)
+		}
+		bigVal, _ := new(big.Int).SetString(s, 10)
+		want := new(big.Int).Mod(bigVal, mod).Uint64()
+		if got != want {
+			t.Fatalf("parseUint64Residue(%q) = %d, want %d", s, got, want)
+		}
+	}
+	for _, bad := range []string{"", "-1", "+1", "12a", " 1"} {
+		if _, ok := parseUint64Residue(bad); ok {
+			t.Fatalf("parseUint64Residue(%q) = ok, want false", bad)
+		}
+	}
+}
+
+func FuzzParseUint64Residue(f *testing.F) {
+	f.Add("0")
+	f.Add("18446744073709551615")
+	f.Add("18446744073709551616")
+	f.Add(strings.Repeat("9", 64))
+	f.Add("-1")
+
+	mod := new(big.Int).Lsh(big.NewInt(1), 64)
+	f.Fuzz(func(t *testing.T, s string) {
+		got, ok := parseUint64Residue(s)
+		wantOK := digits(s)
+		if ok != wantOK {
+			t.Fatalf("parseUint64Residue(%q) ok=%v, want %v", s, ok, wantOK)
+		}
+		if !ok {
+			return
+		}
+		bigVal, parsed := new(big.Int).SetString(s, 10)
+		if !parsed {
+			t.Fatalf("big.Int failed to parse digit string %q", s)
+		}
+		want := new(big.Int).Mod(bigVal, mod).Uint64()
+		if got != want {
+			t.Fatalf("parseUint64Residue(%q) = %d, want %d", s, got, want)
+		}
+	})
 }

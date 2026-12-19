@@ -5,7 +5,10 @@ package pathsummary
 
 import (
 	"context"
+	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -336,21 +339,70 @@ type folderSearch struct {
 	excluded map[string]bool
 }
 
+type folderWorkStage string
+
+const (
+	workStageRead   folderWorkStage = "read"
+	workStageSeed   folderWorkStage = "seed"
+	workStageExtend folderWorkStage = "extend"
+	workStageWeigh  folderWorkStage = "weigh"
+	workStageFit    folderWorkStage = "fit"
+)
+
 // folderWork is the comparison budget that one request has spent on
 // repeated folders (folderWorkLimit), over every search of its sample,
 // and the context that ends it.
 type folderWork struct {
-	ctx  context.Context
-	done int
+	ctx         context.Context
+	done        int
+	limit       int // 0 uses folderWorkLimit; < 0 is unbounded (tests/bench only)
+	exhausted   bool
+	exhaustedAt folderWorkStage
 }
 
-// afford charges n units of work to the request, or reports that they
-// would take it past folderWorkLimit, or that its context ended; then no
+type folderWorkStats struct {
+	Done        int
+	Limit       int
+	Exhausted   bool
+	ExhaustedAt folderWorkStage
+}
+
+func (w *folderWork) budget() int {
+	switch {
+	case w.limit < 0:
+		return math.MaxInt
+	case w.limit > 0:
+		return w.limit
+	default:
+		return folderWorkLimit
+	}
+}
+
+func (w *folderWork) stats() folderWorkStats {
+	return folderWorkStats{
+		Done:        w.done,
+		Limit:       w.budget(),
+		Exhausted:   w.exhausted,
+		ExhaustedAt: w.exhaustedAt,
+	}
+}
+
+// affordAt charges n units of work at stage to the request, or reports that
+// they would take it past its budget, or that its context ended; then no
 // other step is taken. The cost of a step is known before it is taken, so
 // that where the work stops does not depend on map order.
-func (w *folderWork) afford(n int) bool {
-	if w.done+n > folderWorkLimit || w.ctx.Err() != nil {
-		w.done = folderWorkLimit
+func (w *folderWork) affordAt(stage folderWorkStage, n int) bool {
+	limit := w.budget()
+	if w.ctx.Err() != nil {
+		w.done = limit
+		return false
+	}
+	if n > limit-w.done {
+		if !w.exhausted {
+			w.exhausted = true
+			w.exhaustedAt = stage
+		}
+		w.done = limit
 		return false
 	}
 	w.done += n
@@ -426,7 +478,7 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 // nothing is walked once the work is spent, since no folder could then be
 // admitted.
 func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
-	if s.done >= folderWorkLimit || s.ctx.Err() != nil {
+	if s.done >= s.budget() || s.ctx.Err() != nil {
 		return found
 	}
 	items := s.items
@@ -466,7 +518,7 @@ func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
 	for _, k := range candidates {
 		files += k.hi - k.lo
 	}
-	if len(candidates) >= 2 && s.afford(files) {
+	if len(candidates) >= 2 && s.affordAt(workStageRead, files) {
 		for _, k := range candidates {
 			k.read(items, at)
 		}
@@ -560,97 +612,226 @@ func order(a, b *model, by string) int {
 	return 0
 }
 
+// sigGroup collects siblings with the same sampled file count and identical
+// shape-count maps. Because every member of a group has the same counts and
+// shapes, they pass or fail another seed's core check together; seeding still
+// walks candidates in order so a failed seed group can retry after another
+// cluster assigns candidates.
+type sigGroup struct {
+	rep      *sibling // first candidate in this group
+	files    int      // sampled files in each member (hi - lo)
+	members  []int    // candidate indices in ascending order
+	eligible bool     // true iff total valid tails >= 2 and >= half of files
+}
+
+// sigKey builds a collision-free canonical key for a sibling's sampled file
+// count and relative shape-count map.
+func sigKey(files int, tails map[string]int, keys []string, buf *strings.Builder) (string, []string) {
+	keys = keys[:0]
+	for t := range tails {
+		keys = append(keys, t)
+	}
+	slices.Sort(keys)
+	buf.Reset()
+	buf.WriteString(strconv.Itoa(files))
+	for _, t := range keys {
+		buf.WriteByte(':')
+		buf.WriteString(strconv.Itoa(len(t)))
+		buf.WriteByte(':')
+		buf.WriteString(t)
+		buf.WriteByte('=')
+		buf.WriteString(strconv.Itoa(tails[t]))
+	}
+	return buf.String(), keys
+}
+
 // clusters groups siblings whose subtrees repeat one another. Each cluster
 // has a core, the relative paths that every member has, and the core holds
 // at least half of each member's sampled files. A sibling joins a cluster
 // only against that one core, so two folders that share nothing are never
-// put together through a third. Each step is charged before it is taken:
-// a seed by the siblings that share its paths, a sibling by its paths for
-// each member it is checked against.
+// put together through a third.
+//
+// Siblings with the same sampled file count and identical relative shape
+// counts are grouped first so identical repeated folders are seeded and
+// extended once per distinct shape rather than once per sibling; near-identical
+// siblings that differ in even one shape remain separate groups and take the
+// general pairwise path. Each step is charged before it is taken: reading the
+// shapes is already charged by the caller, a seed is charged by the eligible
+// groups that share its paths, and a group checked against a cluster is
+// charged by its paths for each member group it is checked against.
 func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
-	byTail := map[string][]int{}
+	if len(candidates) < 2 {
+		return nil
+	}
+	buckets := make(map[string]int, len(candidates))
+	groups := make([]sigGroup, 0, len(candidates))
+	groupOf := make([]int, len(candidates))
+	var keyBuf strings.Builder
+	var tailKeys []string
+
 	for i, k := range candidates {
-		for t := range k.tails {
-			byTail[t] = append(byTail[t], i)
+		files := k.hi - k.lo
+		sum := 0
+		for _, n := range k.tails {
+			sum += n
+		}
+		key, nextKeys := sigKey(files, k.tails, tailKeys, &keyBuf)
+		tailKeys = nextKeys
+		gi, ok := buckets[key]
+		if !ok {
+			gi = len(groups)
+			groups = append(groups, sigGroup{
+				rep:      k,
+				files:    files,
+				members:  []int{i},
+				eligible: 2*sum >= files && sum >= 2,
+			})
+			buckets[key] = gi
+		} else {
+			groups[gi].members = append(groups[gi].members, i)
+		}
+		groupOf[i] = gi
+	}
+
+	// Ineligible groups (see sigGroup.eligible) can never pass as a seed or as
+	// a member of any cluster because a member's count inside the core is at
+	// most its total valid tails, so omitting them from byTail is exact and
+	// shrinks every seed scan.
+	byTail := map[string][]int{}
+	for gi := range groups {
+		if !groups[gi].eligible {
+			continue
+		}
+		for t := range groups[gi].rep.tails {
+			byTail[t] = append(byTail[t], gi)
 		}
 	}
-	files := func(k *sibling) int { return k.hi - k.lo }
 
-	assigned := make([]bool, len(candidates))
+	assigned := make([]bool, len(groups))
+	// failedAt[g] is -1 for permanent precheck failures, or epoch+1 when g
+	// failed to form a cluster at epoch. Because nothing changes while epoch
+	// is unchanged, later copies of g skip redundant seeding until some
+	// cluster is accepted and increments epoch.
+	failedAt := make([]int, len(groups))
+	overlap := make([]int, len(groups))
+	touched := make([]int, 0, len(groups))
+	core := map[string]bool{}
+	var otherGroups, memberGroups, next, restIdx []int
+	epoch := 0
 	var out [][]*sibling
-	for i, seed := range candidates {
-		if assigned[i] {
+
+	for seedIdx := range candidates {
+		gi := groupOf[seedIdx]
+		if assigned[gi] || failedAt[gi] < 0 || failedAt[gi] == epoch+1 {
 			continue
 		}
-		cost := len(seed.tails)
-		for t := range seed.tails {
+		seedG := &groups[gi]
+		if !seedG.eligible || len(seedG.rep.tails) < 2 {
+			failedAt[gi] = -1
+			continue
+		}
+		cost := len(seedG.rep.tails)
+		for t := range seedG.rep.tails {
 			cost += len(byTail[t])
 		}
-		if !s.afford(cost) {
+		if !s.affordAt(workStageSeed, cost) {
 			return out
 		}
-		overlap := map[int]int{}
-		for t := range seed.tails {
-			for _, o := range byTail[t] {
-				if o != i && !assigned[o] {
-					overlap[o] += candidates[o].tails[t]
-				}
-			}
-		}
-		var others []int
-		for o, n := range overlap {
-			if 2*n >= files(candidates[o]) {
-				others = append(others, o)
-			}
-		}
-		if len(others) == 0 {
-			continue
-		}
-		slices.Sort(others)
-
-		core := map[string]bool{}
-		for t := range seed.tails {
-			core[t] = true
-		}
-		members := []*sibling{seed}
-		for _, o := range others {
-			c := candidates[o]
-			if !s.afford(len(c.tails) * (len(members) + 1)) {
-				return out
-			}
-			next := make([]int, len(members))
-			in := 0
-			var common []string
-			for t, n := range c.tails {
-				if !core[t] {
+		touched = touched[:0]
+		for t := range seedG.rep.tails {
+			for _, og := range byTail[t] {
+				if og == gi || assigned[og] {
 					continue
 				}
-				common = append(common, t)
-				in += n
-				for j, m := range members {
-					next[j] += m.tails[t]
+				if overlap[og] == 0 {
+					touched = append(touched, og)
 				}
+				overlap[og] += groups[og].rep.tails[t]
 			}
-			ok := 2*in >= files(c) && in >= 2
-			for j, m := range members {
-				ok = ok && 2*next[j] >= files(m) && next[j] >= 2
-			}
-			if !ok {
-				continue
-			}
-			core = make(map[string]bool, len(common))
-			for _, t := range common {
-				core[t] = true
-			}
-			members = append(members, c)
 		}
-		if len(members) < 2 || len(core) < 2 {
+		otherGroups = otherGroups[:0]
+		for _, og := range touched {
+			if 2*overlap[og] >= groups[og].files {
+				otherGroups = append(otherGroups, og)
+			}
+			overlap[og] = 0
+		}
+		if len(otherGroups) == 0 && len(seedG.members) < 2 {
+			failedAt[gi] = epoch + 1
 			continue
 		}
-		assigned[i] = true
-		for _, m := range members[1:] {
-			assigned[slices.Index(candidates, m)] = true
+
+		memberGroups = append(memberGroups[:0], gi)
+		totalMembers := len(seedG.members)
+		if len(otherGroups) > 0 {
+			slices.Sort(otherGroups)
+			clear(core)
+			for t := range seedG.rep.tails {
+				core[t] = true
+			}
+			for _, og := range otherGroups {
+				c := groups[og].rep
+				if !s.affordAt(workStageExtend, len(c.tails)*(len(memberGroups)+1)) {
+					return out
+				}
+				next = slices.Grow(next[:0], len(memberGroups))[:len(memberGroups)]
+				clear(next)
+				in := 0
+				for t, n := range c.tails {
+					if !core[t] {
+						continue
+					}
+					in += n
+					for j, mg := range memberGroups {
+						next[j] += groups[mg].rep.tails[t]
+					}
+				}
+				ok := 2*in >= groups[og].files && in >= 2
+				for j, mg := range memberGroups {
+					ok = ok && 2*next[j] >= groups[mg].files && next[j] >= 2
+				}
+				if !ok {
+					continue
+				}
+				maps.DeleteFunc(core, func(t string, _ bool) bool {
+					_, has := c.tails[t]
+					return !has
+				})
+				memberGroups = append(memberGroups, og)
+				totalMembers += len(groups[og].members)
+			}
+			if totalMembers < 2 || len(core) < 2 {
+				failedAt[gi] = epoch + 1
+				continue
+			}
 		}
+
+		members := make([]*sibling, 1, totalMembers)
+		members[0] = candidates[seedIdx]
+		if len(memberGroups) == 1 {
+			for _, idx := range seedG.members {
+				if idx != seedIdx {
+					members = append(members, candidates[idx])
+				}
+			}
+		} else {
+			restIdx = restIdx[:0]
+			for _, mg := range memberGroups {
+				for _, idx := range groups[mg].members {
+					if idx != seedIdx {
+						restIdx = append(restIdx, idx)
+					}
+				}
+			}
+			slices.Sort(restIdx)
+			for _, idx := range restIdx {
+				members = append(members, candidates[idx])
+			}
+		}
+		for _, mg := range memberGroups {
+			assigned[mg] = true
+		}
+		epoch++
 		out = append(out, members)
 	}
 	return out
@@ -756,7 +937,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	for _, m := range members {
 		files += m.hi - m.lo
 	}
-	if len(members) < 2 || !s.afford(4*files) {
+	if len(members) < 2 || !s.affordAt(workStageWeigh, 4*files) {
 		return nil
 	}
 	c := &clusterWeight{members: members, parent: parent, support: map[string]int{}}
@@ -913,7 +1094,7 @@ func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]stri
 	for _, m := range c.members {
 		cost += 2 * len(m.tails)
 	}
-	if !s.afford(cost) {
+	if !s.affordAt(workStageFit, cost) {
 		return nil, nil, false
 	}
 	var fit []*sibling

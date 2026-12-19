@@ -55,25 +55,30 @@ type Rules struct {
 // prefix is a folder, ending in a slash, or empty for the root. An error
 // is the context's, a prefix that is no folder or a key outside the scope.
 func Learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
-	if prefix != "" && !strings.HasSuffix(prefix, "/") {
-		return nil, fmt.Errorf("scope %q is not a folder", prefix)
-	}
 	return learn(ctx, s, prefix)
 }
 
 // learn learns the rules of the scope prefix from s. An error is the
 // context's, where it ends before the rules are learned, or the sample's.
 func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
+	r, _, err := learnWithWork(ctx, s, prefix, 0, false)
+	return r, err
+}
+
+func learnWithWork(ctx context.Context, s *Sampler, prefix string, workLimit int, disableFolders bool) (*Rules, folderWorkStats, error) {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		return nil, folderWorkStats{}, fmt.Errorf("scope %q is not a folder", prefix)
+	}
 	reasons := map[string]bool{}
 	items, eligible, charge, err := s.training(prefix, reasons)
 	if err != nil {
-		return nil, err
+		return nil, folderWorkStats{}, err
 	}
 
 	// The rows of file names are learned once and frozen: the baseline.
 	leaves, leafDistinct, leafReasons, err := discoverRules(ctx, items, reasons)
 	if err != nil {
-		return nil, err
+		return nil, folderWorkStats{}, err
 	}
 
 	// The rows with repeated folders are counted against the sample again
@@ -94,7 +99,13 @@ func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 		sampler:      s.id,
 		version:      s.version,
 	}
-	work := &folderWork{ctx: ctx}
+	if disableFolders {
+		if err := ctx.Err(); err != nil {
+			return nil, folderWorkStats{}, err
+		}
+		return r, folderWorkStats{}, nil
+	}
+	work := &folderWork{ctx: ctx, limit: workLimit}
 	var excluded map[string]bool
 	for {
 		found := maps.Clone(leafReasons)
@@ -106,11 +117,11 @@ func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 		with = frozen(with)
 		few, overlaps, err := claimSample(ctx, items, with)
 		if err != nil {
-			return nil, err
+			return nil, folderWorkStats{}, err
 		}
 		if len(overlaps) == 0 {
 			if with, err = settle(ctx, items, with, few); err != nil {
-				return nil, err
+				return nil, folderWorkStats{}, err
 			}
 			r.models, r.reasons, r.distinct, r.baseline = with, found, n, leaves
 			break
@@ -123,9 +134,9 @@ func learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	// The search for repeated folders stops at the context's end; rules
 	// it cut short are no answer.
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, folderWorkStats{}, err
 	}
-	return r, nil
+	return r, work.stats(), nil
 }
 
 // claimRounds bounds the discoveries of the rows of file names that

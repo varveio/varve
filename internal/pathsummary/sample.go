@@ -57,7 +57,8 @@ var samplers atomic.Uint64
 // scope, and the estimate's limits say so; an exact summary replays every
 // file and judges it relative to the scope, as Compute does.
 //
-// A Sampler holds at most limit + 32 names. Each costs about 92 bytes of
+// A Sampler holds at most limit + 32 names, plus up to four keys of about
+// 4 KiB for the largest files. Each name costs about 92 bytes of
 // heap besides the name itself (measured on 64-bit Linux), so 4,096 names
 // of 100 bytes take about 0.8 MB; an empty Sampler takes about 290 bytes.
 // A read that feeds one Sampler per scope on each of several lanes holds
@@ -91,7 +92,7 @@ type Sampler struct {
 	files, eligible Measure
 	unnamed         int64
 	reasons         map[string]bool
-	largest         []Example
+	largest         []largestEntry
 }
 
 // NewSampler returns an empty Sampler whose uniform sample holds at most
@@ -315,14 +316,8 @@ func heavyLess(a, b sampleItem) bool {
 // sidebars do; an unnamed file, and one whose key is longer than a
 // Sampler keeps, is kept without its name.
 func (s *Sampler) observeLargest(x Example, why string) {
-	if len(s.largest) == 4 && x.Size < s.largest[3].Size {
-		return
-	}
-	if why == "unnamed" || len(x.Key) > storedKeyBytes {
-		x.omitted = digest(x.Key)
-		x.Key = ""
-	}
-	s.largest = topEx(s.largest, x, 4, bySize)
+	omit := why == "unnamed" || len(x.Key) > storedKeyBytes
+	s.largest = observeLargestCandidate(s.largest, x, omit)
 }
 
 // Merge adds to s what other was fed, other being fed files that s was
@@ -348,7 +343,7 @@ func (s *Sampler) Merge(other *Sampler) error {
 		s.reason(why)
 	}
 	for _, x := range other.largest {
-		s.largest = topEx(s.largest, x, 4, bySize)
+		s.largest = topLargest(s.largest, x, 4)
 	}
 	if other.partial || s.files.Count > int64(s.limit) {
 		s.drop()

@@ -1024,6 +1024,10 @@ func TestSampleCheckIsMadePastTheBudget(t *testing.T) {
 		for i := range 40 {
 			keys = append(keys, Example{Key: fmt.Sprintf("snapshots/snapshot-%04d/quality-%s.txt", n, word(i)), Size: 1})
 		}
+		// Give each snapshot one distinct literal shape so the 512 snapshots do
+		// not collapse into one identical signature group and still exhaust the
+		// folder work budget.
+		keys = append(keys, Example{Key: fmt.Sprintf("snapshots/snapshot-%04d/extra-%s.bin", n, word(n)), Size: 1})
 	}
 	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
 	items := make(sampleHeap, len(keys))

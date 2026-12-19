@@ -257,24 +257,37 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 // largest returns the Sampler's largest files with keys relative to the
 // scope, as a summary shows them: a key that is empty there, or longer
 // than an eligible one, without its name. Among files of one size the
-// estimate may show others than a count would where some have no name.
+// estimate may show others than a count would where some have no name
+// (a Sampler bounds omitted order keys at storedKeyBytes+1 full-key bytes
+// before stripping r.prefix, whereas a count bounds relative keys).
 func (r *Rules) largest(s *Sampler) ([]Example, error) {
-	out := []Example{}
+	out := make([]largestEntry, 0, len(s.largest))
 	for _, x := range s.largest {
-		if x.Key != "" {
-			key, ok := strings.CutPrefix(x.Key, r.prefix)
+		if x.example.Key != "" {
+			key, ok := strings.CutPrefix(x.example.Key, r.prefix)
 			if !ok {
-				return nil, fmt.Errorf("sampled key %q is outside the scope %q", x.Key, r.prefix)
+				return nil, fmt.Errorf("sampled key %q is outside the scope %q", x.example.Key, r.prefix)
 			}
-			x.Key = key
+			x.example.Key = key
 			if key == "" || len(key) > TemplateKeyBytes {
-				x.Key, x.omitted = "", digest(key)
+				x.example.Key, x.orderKey, x.example.omitted = "", omitOrderKey(key), digest(key)
 			}
+		} else if r.prefix != "" {
+			key, ok := strings.CutPrefix(x.orderKey, r.prefix)
+			if !ok {
+				// Only a key truncated inside r.prefix itself (at the full
+				// omitOrderKey bound) can be in scope without carrying r.prefix.
+				if len(x.orderKey) < storedKeyBytes+1 || !strings.HasPrefix(r.prefix, x.orderKey) {
+					return nil, fmt.Errorf("sampled key is outside the scope %q", r.prefix)
+				}
+				key = ""
+			}
+			x.orderKey = key
 		}
 		out = append(out, x)
 	}
-	slices.SortFunc(out, bySize)
-	return out, nil
+	slices.SortFunc(out, byLargestSize)
+	return largestExamples(out), nil
 }
 
 // MarshalJSON encodes a summary. An estimate (Inference.Estimate) gives
