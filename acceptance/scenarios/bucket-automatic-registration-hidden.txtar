@@ -7,8 +7,9 @@
 # refuses it and leaves it, ls does not mark it and gives it no
 # registration, and find --group-by in it counts what it did before it was
 # registered. Asked for, the automatic registration is listed, shown and
-# marked. Unregistered, it goes and the registered path under it stays.
-# Registered by hand, it becomes a manual registration.
+# marked. Unregistered, it goes and the registered path under it stays,
+# and the same analysis registers it automatically again. Registered by
+# hand, it becomes a manual registration.
 #
 # The bucket is example-lake, served by provider.py from bucket.json, which
 # lake.py writes: the base of 1,058 objects, of which reg/mid/f/ holds
@@ -81,6 +82,10 @@ stdout '\AUnregistered lake:reg/mid/\n\z'
 varve paths lake:reg/ --include-automatic
 stdout '^lake:reg/mid/f/ '
 ! stdout 'lake:reg/mid/ '
+varve inventory analyze lake --no-register-min-objects
+stdout '1 automatic registration'
+varve show lake:reg/mid/ --include-automatic -o json
+stdout '"registration_method": "parent"'
 
 varve register lake:reg/mid/
 stdout '^Registered lake:reg/mid/ '
