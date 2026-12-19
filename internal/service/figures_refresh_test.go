@@ -70,7 +70,7 @@ func (record bucketRecord) storedRows(t *testing.T) map[string]string {
 		}
 		return "class " + path + " " + class, fmt.Sprint(values)
 	})
-	read(`SELECT p.path, p.manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.patterns, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
+	read(`SELECT p.path, h.profiles_manifest_sha256 = h.manifest_sha256, p.profile, coalesce(p.patterns, x'') FROM path_profiles AS p JOIN inventory_handles AS h USING (storage_pk)`, func(r *sql.Rows) (string, string) {
 		var path string
 		var current bool
 		var profile, layouts []byte

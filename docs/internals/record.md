@@ -140,12 +140,23 @@ are complete, read in one snapshot that:
 
 - the storage has an inventory in use, and its handle's `manifest_sha256`
   equals the inventory's;
-- the handle's `figures_manifest_sha256` equals its `manifest_sha256`;
+- the handle's `figures_manifest_sha256` and `profiles_manifest_sha256`
+  equal its `manifest_sha256`;
 - the handle's `figures_registration_generation` equals the storage's
   `registration_generation`.
 
-A profile's `inventory_id` and `manifest_sha256` then name the inventory in
-use and its manifest. Billable bytes, in `path_own_classes` and in a
+Every profile's `inventory_id` then names the inventory in use. The
+handle's `profiles_manifest_sha256`, not the profile's row, names the
+manifest whose keys every stored profile of the storage holds: a reader
+serves a profile, complete or not, only while it names the inventory in
+use and that column equals the handle's `manifest_sha256`. Every writer
+stores a profile at the handle's manifest. A new version carries the
+profiles it leaves by moving that column with the handle's
+`manifest_sha256`, one row in the transaction that publishes the version,
+whatever the number of profiles, and only from the version it replaces:
+otherwise it deletes them. Every other change of the inventory in use or
+of its version deletes them and sets the column to null, and only a
+build, which replaces them all, sets it otherwise. Billable bytes, in `path_own_classes` and in a
 profile's classes, hold at the `minimum_bytes` beside them: price them only
 when it equals the class minimum of the Bucket's current price list, which
 a change of its settings can move without clearing anything.

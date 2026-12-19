@@ -11,32 +11,29 @@ import (
 	"strings"
 )
 
-const carryProfilesToVersion = `-- name: CarryProfilesToVersion :exec
-UPDATE path_profiles
+const carryProfilesToVersion = `-- name: CarryProfilesToVersion :execrows
+UPDATE inventory_handles
 SET
-  manifest_sha256 = ?1
+  profiles_manifest_sha256 = ?1
 WHERE storage_pk = ?2
-  AND inventory_id = ?3
-  AND manifest_sha256 = ?4
+  AND profiles_manifest_sha256 = ?3
 `
 
 type CarryProfilesToVersionParams struct {
-	ManifestSha256         string `db:"manifest_sha256"`
-	StoragePk              int64  `db:"storage_pk"`
-	InventoryID            []byte `db:"inventory_id"`
-	ExpectedManifestSha256 string `db:"expected_manifest_sha256"`
+	ManifestSha256         sql.NullString `db:"manifest_sha256"`
+	StoragePk              int64          `db:"storage_pk"`
+	ExpectedManifestSha256 sql.NullString `db:"expected_manifest_sha256"`
 }
 
-// The profiles of the inventory at expected_manifest_sha256 that a new
-// version left, which hold none of the keys it replaced, now name it.
-func (q *Queries) CarryProfilesToVersion(ctx context.Context, arg CarryProfilesToVersionParams) error {
-	_, err := q.db.ExecContext(ctx, carryProfilesToVersion,
-		arg.ManifestSha256,
-		arg.StoragePk,
-		arg.InventoryID,
-		arg.ExpectedManifestSha256,
-	)
-	return err
+// The stored profiles at expected_manifest_sha256 that a new version
+// left, which hold none of the keys it replaced, are now at its manifest:
+// one row, however many profiles.
+func (q *Queries) CarryProfilesToVersion(ctx context.Context, arg CarryProfilesToVersionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, carryProfilesToVersion, arg.ManifestSha256, arg.StoragePk, arg.ExpectedManifestSha256)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const clearHandleFigures = `-- name: ClearHandleFigures :exec
@@ -291,7 +288,8 @@ SELECT
   i.object_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
-  h.figures_registration_generation
+  h.figures_registration_generation,
+  h.profiles_manifest_sha256
 FROM storage_resources AS s
 LEFT JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -311,12 +309,14 @@ type GetFiguresStampRow struct {
 	HandleManifestSha256          sql.NullString `db:"handle_manifest_sha256"`
 	FiguresManifestSha256         sql.NullString `db:"figures_manifest_sha256"`
 	FiguresRegistrationGeneration sql.NullInt64  `db:"figures_registration_generation"`
+	ProfilesManifestSha256        sql.NullString `db:"profiles_manifest_sha256"`
 }
 
 // What stored totals of a storage are counted for and checked against:
 // its registration generation, its inventory in use with that inventory's
-// current manifest on its row and on its handle, and the manifest and
-// generation its figures were counted for.
+// current manifest on its row and on its handle, the manifest and
+// generation its figures were counted for, and the manifest its profiles
+// are at.
 func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFiguresStampRow, error) {
 	row := q.db.QueryRowContext(ctx, getFiguresStamp, storagePk)
 	var i GetFiguresStampRow
@@ -330,6 +330,7 @@ func (q *Queries) GetFiguresStamp(ctx context.Context, storagePk int64) (GetFigu
 		&i.HandleManifestSha256,
 		&i.FiguresManifestSha256,
 		&i.FiguresRegistrationGeneration,
+		&i.ProfilesManifestSha256,
 	)
 	return i, err
 }
@@ -411,23 +412,26 @@ func (q *Queries) GetPathOwnFigures(ctx context.Context, arg GetPathOwnFiguresPa
 }
 
 const getPathPatterns = `-- name: GetPathPatterns :one
-SELECT patterns
-FROM path_profiles
-WHERE storage_pk = ?1
-  AND path = ?2
-  AND inventory_id = ?3
-  AND manifest_sha256 = ?4
+SELECT p.patterns
+FROM path_profiles AS p
+JOIN inventory_handles AS h
+  ON h.storage_pk = p.storage_pk
+WHERE p.storage_pk = ?1
+  AND p.path = ?2
+  AND p.inventory_id = ?3
+  AND h.profiles_manifest_sha256 = ?4
 `
 
 type GetPathPatternsParams struct {
-	StoragePk      int64  `db:"storage_pk"`
-	Path           string `db:"path"`
-	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
+	StoragePk      int64          `db:"storage_pk"`
+	Path           string         `db:"path"`
+	InventoryID    []byte         `db:"inventory_id"`
+	ManifestSha256 sql.NullString `db:"manifest_sha256"`
 }
 
 // The stored patterns beside the profile of a path counted from an
-// inventory at a manifest, null where the build stored none.
+// inventory, where the storage's profiles hold its keys at a manifest,
+// null where the build stored none.
 func (q *Queries) GetPathPatterns(ctx context.Context, arg GetPathPatternsParams) ([]byte, error) {
 	row := q.db.QueryRowContext(ctx, getPathPatterns,
 		arg.StoragePk,
@@ -555,13 +559,11 @@ INSERT INTO path_profiles (
   storage_pk,
   path,
   inventory_id,
-  manifest_sha256,
   profile_version,
   producer,
   profile,
   patterns
 ) VALUES (
-  ?,
   ?,
   ?,
   ?,
@@ -576,7 +578,6 @@ type InsertPathProfileParams struct {
 	StoragePk      int64  `db:"storage_pk"`
 	Path           string `db:"path"`
 	InventoryID    []byte `db:"inventory_id"`
-	ManifestSha256 string `db:"manifest_sha256"`
 	ProfileVersion int64  `db:"profile_version"`
 	Producer       string `db:"producer"`
 	Profile        []byte `db:"profile"`
@@ -588,7 +589,6 @@ func (q *Queries) InsertPathProfile(ctx context.Context, arg InsertPathProfilePa
 		arg.StoragePk,
 		arg.Path,
 		arg.InventoryID,
-		arg.ManifestSha256,
 		arg.ProfileVersion,
 		arg.Producer,
 		arg.Profile,
@@ -863,22 +863,24 @@ func (q *Queries) ListPathOwnClasses(ctx context.Context, arg ListPathOwnClasses
 
 const listPathProfilesAt = `-- name: ListPathProfilesAt :many
 SELECT
-  path,
-  profile_version,
-  producer,
-  profile
-FROM path_profiles
-WHERE storage_pk = ?1
-  AND inventory_id = ?2
-  AND manifest_sha256 = ?3
-  AND path IN (/*SLICE:paths*/?)
+  p.path,
+  p.profile_version,
+  p.producer,
+  p.profile
+FROM path_profiles AS p
+JOIN inventory_handles AS h
+  ON h.storage_pk = p.storage_pk
+WHERE p.storage_pk = ?1
+  AND p.inventory_id = ?2
+  AND h.profiles_manifest_sha256 = ?3
+  AND p.path IN (/*SLICE:paths*/?)
 `
 
 type ListPathProfilesAtParams struct {
-	StoragePk      int64    `db:"storage_pk"`
-	InventoryID    []byte   `db:"inventory_id"`
-	ManifestSha256 string   `db:"manifest_sha256"`
-	Paths          []string `db:"paths"`
+	StoragePk      int64          `db:"storage_pk"`
+	InventoryID    []byte         `db:"inventory_id"`
+	ManifestSha256 sql.NullString `db:"manifest_sha256"`
+	Paths          []string       `db:"paths"`
 }
 
 type ListPathProfilesAtRow struct {
@@ -888,7 +890,8 @@ type ListPathProfilesAtRow struct {
 	Profile        []byte `db:"profile"`
 }
 
-// The profiles of paths counted from an inventory at a manifest.
+// The profiles of paths counted from an inventory, where the storage's
+// profiles hold its keys at a manifest.
 func (q *Queries) ListPathProfilesAt(ctx context.Context, arg ListPathProfilesAtParams) ([]ListPathProfilesAtRow, error) {
 	query := listPathProfilesAt
 	var queryParams []interface{}
@@ -1020,6 +1023,25 @@ func (q *Queries) SetHandleFigures(ctx context.Context, arg SetHandleFiguresPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setHandleProfiles = `-- name: SetHandleProfiles :exec
+UPDATE inventory_handles
+SET
+  profiles_manifest_sha256 = ?1
+WHERE storage_pk = ?2
+`
+
+type SetHandleProfilesParams struct {
+	ProfilesManifestSha256 sql.NullString `db:"profiles_manifest_sha256"`
+	StoragePk              int64          `db:"storage_pk"`
+}
+
+// The manifest whose keys every stored profile of the storage holds, set
+// by a writer that replaces them all, null where it deletes them all.
+func (q *Queries) SetHandleProfiles(ctx context.Context, arg SetHandleProfilesParams) error {
+	_, err := q.db.ExecContext(ctx, setHandleProfiles, arg.ProfilesManifestSha256, arg.StoragePk)
+	return err
 }
 
 const setPathOwnFigures = `-- name: SetPathOwnFigures :execrows

@@ -31,7 +31,8 @@ ON CONFLICT(storage_pk) DO UPDATE SET
   filesystem_total_bytes = excluded.filesystem_total_bytes,
   filesystem_free_bytes = excluded.filesystem_free_bytes,
   filesystem_available_bytes = excluded.filesystem_available_bytes,
-  filesystem_measured_at = excluded.filesystem_measured_at
+  filesystem_measured_at = excluded.filesystem_measured_at,
+  profiles_manifest_sha256 = NULL
 RETURNING
   refresh_from;
 

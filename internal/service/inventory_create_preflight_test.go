@@ -186,8 +186,6 @@ func TestCreateInventoryStartsTheListingOfAMissingRoot(t *testing.T) {
 // to another tree, and lets the child go on. The inventory must list only
 // the tree that was checked, or fail without being put in use.
 func TestCreateInventoryListsTheRootItChecked(t *testing.T) {
-	t.Skip("pending end-to-end revalidation of the child's no-follow open for a fresh Filesystem listing")
-
 	for _, replaced := range []string{"root", "ancestor"} {
 		t.Run(replaced, func(t *testing.T) {
 			signals := t.TempDir()
@@ -245,13 +243,6 @@ func TestCreateInventoryListsTheRootItChecked(t *testing.T) {
 	}
 }
 
-// markerUnmountedWindow is why TestCreateInventoryListsTheMarkedVolumeItChecked
-// is skipped: the replacement at the original path can be a real folder.
-const markerUnmountedWindow = "the volume can change between the marker check and listing: " +
-	"the check reads the root's marker by its path, and the child opens the root by its path again, " +
-	"so a marker written after the check and its volume then unmounted leaves the child listing the " +
-	"folder under the mount point, without the marker the record now expects"
-
 // TestCreateInventoryListsTheMarkedVolumeItChecked holds the child of a
 // listing after createInventory's check of the root and before it opens
 // the root, writes work's marker, so that the record expects it, and then
@@ -259,8 +250,6 @@ const markerUnmountedWindow = "the volume can change between the marker check an
 // and lets the child go on. The inventory must not be put in use listing
 // a folder without the marker the record expects.
 func TestCreateInventoryListsTheMarkedVolumeItChecked(t *testing.T) {
-	t.Skip(markerUnmountedWindow)
-
 	signals := t.TempDir()
 	ready := filepath.Join(signals, "ready")
 	release := filepath.Join(signals, "release")
