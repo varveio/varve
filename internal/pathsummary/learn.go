@@ -187,11 +187,7 @@ func claimSample(items sampleHeap, models []*model) map[string]bool {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
 	var d dirCache
-	predicates := make([]*Predicate, len(models))
-	for i, m := range models {
-		predicates[i] = m.row.Rule
-	}
-	d.claims = claimOrder(predicates)
+	d.order(models)
 	// The paths that end in each rule of ids of each claim, by segment,
 	// and the ids each holds: none yet, so that a rule of ids that owns
 	// no name is too few too.

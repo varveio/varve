@@ -3,7 +3,10 @@
 
 package pathsummary
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type directoryRow struct {
 	leafShape string
@@ -39,8 +42,53 @@ type dirCache struct {
 	arena []part
 
 	// claims holds the rules' paths in claimOrder, so that a file two
-	// rules match is counted by the first.
-	claims []claim
+	// rules match is counted by the first. folders gives each claim's
+	// reading of the folders of a directory, which claims of the same
+	// folder rules and fixed values share (dirCache.order), and reads
+	// holds those of the directory prepared.
+	claims  []claim
+	folders []int
+	reads   []folderRead
+}
+
+// folderRead is how the claims of one reading of folders read those of a
+// directory: the parts and their values, or ok false where they do not
+// match.
+type folderRead struct {
+	done, ok bool
+	parts    []part
+	fields   int
+}
+
+// order sets the claims of models in claimOrder and the reading of folders
+// that each shares with the claims of the same folder rules and the same
+// fixed values of their captures.
+func (d *dirCache) order(models []*model) {
+	predicates := make([]*Predicate, len(models))
+	for i, m := range models {
+		predicates[i] = m.row.Rule
+	}
+	d.claims = claimOrder(predicates)
+	d.folders = make([]int, len(d.claims))
+	reads := map[string]int{}
+	for ci, c := range d.claims {
+		last := max(len(c.path)-1, 0)
+		n := 0
+		for _, r := range c.path[:last] {
+			n += strings.Count(r.Shape, mark)
+		}
+		key, _ := json.Marshal(struct {
+			Path  []rule
+			Fixed []string
+		}{c.path[:last], c.fixed[:min(n, len(c.fixed))]})
+		i, ok := reads[string(key)]
+		if !ok {
+			i = len(reads)
+			reads[string(key)] = i
+		}
+		d.folders[ci] = i
+	}
+	d.reads = make([]folderRead, len(reads))
 }
 
 func (d *dirCache) prepare(prefix string, models []*model) {
@@ -64,26 +112,26 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		d.fields += len(parts[i].values)
 	}
 	if d.claims == nil && len(models) > 0 {
-		predicates := make([]*Predicate, len(models))
-		for i, m := range models {
-			predicates[i] = m.row.Rule
-		}
-		d.claims = claimOrder(predicates)
+		d.order(models)
 	}
+	clear(d.reads)
 	for ci, c := range d.claims {
 		if models[c.index].row.Rule.Folder != nil {
 			continue
 		}
 		last := len(c.path) - 1
-		matched, ok := matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader, &d.arena)
-		if !ok {
+		read := &d.reads[d.folders[ci]]
+		if !read.done {
+			read.done = true
+			read.parts, read.ok = matchSegments(c.path[:last], models[c.index].row.Rule.Fixed, parts, d.segs, &d.reader, &d.arena)
+			for _, p := range read.parts {
+				read.fields += len(p.values)
+			}
+		}
+		if !read.ok {
 			continue
 		}
-		n := 0
-		for _, p := range matched {
-			n += len(p.values)
-		}
-		d.rows = append(d.rows, directoryRow{index: c.index, claim: ci, fields: n, parts: matched, leaf: c.path[last], leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
+		d.rows = append(d.rows, directoryRow{index: c.index, claim: ci, fields: read.fields, parts: read.parts, leaf: c.path[last], leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
 	}
 }
 
