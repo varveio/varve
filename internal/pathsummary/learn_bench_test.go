@@ -186,11 +186,32 @@ func idFolderListing() []Example {
 	return listing
 }
 
+// prefixListing is folders of six short ids after each of 676 prefixes, AA_
+// to ZZ_, two files in each, 8,112 files in key order: many groups of ids
+// in one folder, among one category of literal names.
+func prefixListing() []Example {
+	var keys []string
+	for a := 'A'; a <= 'Z'; a++ {
+		for b := 'A'; b <= 'Z'; b++ {
+			for _, id := range strings.Fields("x1a2 m4p9 q8z3 w2j5 h6t1 k72x") {
+				keys = append(keys, fmt.Sprintf("%c%c_%s/a.dat", a, b, id), fmt.Sprintf("%c%c_%s/b.dat", a, b, id))
+			}
+		}
+	}
+	slices.Sort(keys)
+	listing := make([]Example, len(keys))
+	for i, k := range keys {
+		listing[i] = Example{Key: k, Size: int64(100 + i%1000)}
+	}
+	return listing
+}
+
 // BenchmarkLearnAndRecount learns rules from a sample of 4,096 names of a
 // listing, the most a stored path keeps, and counts the whole listing
 // against them, as a stored path's count does: the mixed listing, one of
-// folders named by ids, and the ordinary one, where the id reading and
-// one-digit evidence find nothing.
+// folders named by ids, one of many groups of ids in one folder, and the
+// ordinary one, where the id reading and one-digit evidence find
+// nothing.
 func BenchmarkLearnAndRecount(b *testing.B) {
 	b.Run("mixed", func(b *testing.B) {
 		learnAndRecount(b, mixedListing(), []string{
@@ -207,6 +228,9 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 			"2000 users/usr_{name · >256 values}/report.pdf",
 			"2000 users/usr_{name · >256 values}/config.yaml",
 		})
+	})
+	b.Run("prefixes", func(b *testing.B) {
+		learnAndRecount(b, prefixListing(), nil)
 	})
 	b.Run("ordinary", func(b *testing.B) {
 		learnAndRecount(b, ordinaryListing(), []string{
