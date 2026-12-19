@@ -16,8 +16,8 @@
 -- manifest; a new version that keeps the keys of the profiles it leaves
 -- moves this with manifest_sha256, in the transaction that publishes it,
 -- and every other change of the inventory in use or of its version
--- deletes the profiles. Only a writer that replaces every profile of the
--- storage sets it otherwise.
+-- deletes the profiles and sets this to null. Only a writer that replaces
+-- every profile of the storage sets it otherwise.
 ALTER TABLE inventory_handles ADD COLUMN profiles_manifest_sha256 TEXT CHECK (
   profiles_manifest_sha256 IS NULL
   OR length(profiles_manifest_sha256) = 64

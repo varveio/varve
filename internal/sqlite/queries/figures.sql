@@ -153,7 +153,7 @@ WHERE storage_pk = sqlc.arg(storage_pk)
 
 -- name: SetHandleProfiles :exec
 -- The manifest whose keys every stored profile of the storage holds, set
--- by a writer that replaces them all.
+-- by a writer that replaces them all, null where it deletes them all.
 UPDATE inventory_handles
 SET
   profiles_manifest_sha256 = sqlc.arg(profiles_manifest_sha256)

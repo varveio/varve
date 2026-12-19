@@ -295,6 +295,29 @@ func TestARefusedVersionLeavesTheProfiles(t *testing.T) {
 	wantServed(t, record, "x/", firstManifest, true, "", "x/")
 }
 
+// A version that keeps no other figure deletes every profile and leaves
+// the handle naming no manifest for them, so that a later version back to
+// the manifest they were counted at serves none until a build.
+func TestProfilesStayGoneWhenTheManifestReturns(t *testing.T) {
+	record := newFiguresRecord(t)
+	record.publish(t)
+	for _, update := range []storage.InventoryVersionUpdate{
+		record.version(firstManifest, secondManifest, false),
+		record.version(secondManifest, firstManifest, true),
+	} {
+		if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, update); err != nil {
+			t.Fatal(err)
+		}
+		if got := queryLines(t, record.store.db, "SELECT coalesce(profiles_manifest_sha256, 'null') FROM inventory_handles"); !slices.Equal(got, []string{"null"}) {
+			t.Errorf("after %.8s to %.8s the profiles are at %.8q, want no manifest", update.Expected.ManifestSHA256, update.ManifestSHA256, got)
+		}
+	}
+	wantServed(t, record, "x/", firstManifest, false)
+
+	record.publish(t)
+	wantServed(t, record, "x/", firstManifest, true, "", "x/")
+}
+
 // wantServed reads the stored figures of path and checks that they are of
 // manifest, complete or not, with the profiles of paths, those of path
 // and the paths above it that are served.

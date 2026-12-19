@@ -1031,7 +1031,7 @@ type SetHandleProfilesParams struct {
 }
 
 // The manifest whose keys every stored profile of the storage holds, set
-// by a writer that replaces them all.
+// by a writer that replaces them all, null where it deletes them all.
 func (q *Queries) SetHandleProfiles(ctx context.Context, arg SetHandleProfilesParams) error {
 	_, err := q.db.ExecContext(ctx, setHandleProfiles, arg.ProfilesManifestSha256, arg.StoragePk)
 	return err

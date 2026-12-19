@@ -438,8 +438,9 @@ func insertEncodedRules(ctx context.Context, queries *sqlcgen.Queries, storagePK
 }
 
 // clearStorageFigures clears every stored total of a storage: its paths'
-// own totals, class rows and profiles, and its handle's stamp. Putting
-// another inventory in use, or none, does it in the same transaction.
+// own totals, class rows and profiles, the manifest its handle names for
+// the profiles, and its handle's stamp. Putting another inventory in use,
+// or none, does it in the same transaction.
 func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) error {
 	if err := queries.ClearStorageOwnFigures(ctx, storagePK); err != nil {
 		return classify(err)
@@ -448,6 +449,9 @@ func clearStorageFigures(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return classify(err)
 	}
 	if err := queries.DeleteStorageProfiles(ctx, storagePK); err != nil {
+		return classify(err)
+	}
+	if err := queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{StoragePk: storagePK}); err != nil {
 		return classify(err)
 	}
 	return classify(queries.ClearHandleFigures(ctx, storagePK))

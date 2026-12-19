@@ -152,8 +152,9 @@ only while both hold. Every writer stores a profile at the handle's
 manifest. A new version carries the profiles it leaves by moving that
 column with the handle's `manifest_sha256`, one row in the transaction
 that publishes the version, whatever the number of profiles; every other
-change of the inventory in use or of its version deletes them, and only
-a build, which replaces them all, sets it otherwise. Billable bytes, in `path_own_classes` and in a
+change of the inventory in use or of its version deletes them and sets
+the column to null, and only a build, which replaces them all, sets it
+otherwise. Billable bytes, in `path_own_classes` and in a
 profile's classes, hold at the `minimum_bytes` beside them: price them only
 when it equals the class minimum of the Bucket's current price list, which
 a change of its settings can move without clearing anything.
