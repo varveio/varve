@@ -249,9 +249,10 @@ func literalPrefix(shape string) string {
 	return shape
 }
 
-// literalSuffix is the literal text of shape after its last capture.
+// literalSuffix is the literal text of shape after its last capture, or
+// shape where it ends in a bare mark, which no rule's shape does.
 func literalSuffix(shape string) string {
-	if i := strings.LastIndexByte(shape, 0); i >= 0 {
+	if i := strings.LastIndexByte(shape, 0); i >= 0 && i+1 < len(shape) {
 		return shape[i+2:]
 	}
 	return shape

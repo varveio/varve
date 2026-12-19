@@ -221,7 +221,7 @@ func (m *model) groupKey(i, s int) string {
 
 // leaveOut leaves out of m's rule the paths that begin with a group of
 // ids that few holds (groupKey). Where it leaves out every path, m has no
-// path and its rule is unchanged.
+// path, pins nothing, and its rule is unchanged.
 func (m *model) leaveOut(few map[string]bool) {
 	var paths []learnedPath
 	for i := range 1 + len(m.alternatives) {
@@ -234,8 +234,11 @@ func (m *model) leaveOut(few map[string]bool) {
 			paths = append(paths, path)
 		}
 	}
-	if len(paths) == 0 {
-		m.path, m.alternatives = nil, nil
+	switch len(paths) {
+	case 1 + len(m.alternatives):
+		return
+	case 0:
+		m.path, m.pinned, m.alternatives = nil, 0, nil
 		return
 	}
 	m.path, m.pinned = paths[0].rules, paths[0].pinned

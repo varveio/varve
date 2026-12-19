@@ -84,11 +84,12 @@ number of two digits or more is a field, and so are digits that end a
 short word (`v1`, `chr1`) and one number of a pair (`1_1.bin`). Another
 one-digit number is spelled in its rule until a sibling shows a wider
 number at its place or three values appear there (`numberDistinct`). A
-one-digit folder name also needs three such folders to hold one relative
-shape (`digitEvidence`).
+one-digit folder name is a field where a sibling folder shows a wider
+number at its place (`1/` beside `10/`) or three such folders hold one
+relative shape (`digitEvidence`).
 
-The id reading reads each token of a file name's stem, a run of letters,
-marks and ASCII digits, or a whole folder name, as one capture of kind
+The id reading reads each token of a file name's stem or of a folder
+name, a run of letters, marks and ASCII digits, as one capture of kind
 `k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` share a shape, as do
 the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Dates, timestamps,
 UUIDs and hex ids that the scanner reads whole stay. At each place of a
@@ -96,8 +97,8 @@ family, the names of one route in this reading, digits alone are a
 number, five values or more of one width with a digit in half of them
 may be ids, and anything else is spelled. A group is taken where its own
 values are ids and no short code (`S1A` to `S9B`), and where it joins
-two keys of the scan and no key that would make a row by itself holds
-half of it (`idFamilies`). Its
+two keys of the scan and no key that would make a row by itself, other
+than a category of folder names, holds half of it (`idFamilies`). Its
 rule records the width of each id (`id_widths`), so ids of two widths
 are two rules, and `logs/` beside folders of ids stays with the scan.
 

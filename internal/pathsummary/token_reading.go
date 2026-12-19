@@ -744,12 +744,12 @@ func groupReadings(leaves []leafEntry, readings []part, families []*idFamily, sp
 			shape = append(shape, c.literal...)
 			tail = c.rest
 			if kind == idKind {
-				c := &families[j].places[i]
+				place := &families[j].places[i]
 				switch {
-				case c.all.counter() && (spelled[j] == nil || !spelled[j][i]):
+				case place.all.counter() && (spelled[j] == nil || !spelled[j][i]):
 					kind = 'n'
 					numbers = append(numbers, len(values))
-				case c.all.number() || !c.shaped(v):
+				case place.all.number() || !place.shaped(v):
 					shape = append(shape, v...)
 					continue
 				default:
