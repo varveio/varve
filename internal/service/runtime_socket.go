@@ -19,7 +19,10 @@ const shutdownTimeout = 5 * time.Second
 type SocketFolderError struct {
 	// Folder is the folder of the socket path.
 	Folder string
-	err    error
+	// Link is Folder, or the folder that holds it, when that is a symbolic
+	// link, and empty otherwise.
+	Link string
+	err  error
 }
 
 func (e *SocketFolderError) Error() string {
@@ -31,13 +34,16 @@ func (e *SocketFolderError) Unwrap() error {
 }
 
 // OpenToOthers reports a folder of this account's that other accounts can
-// open, which its owner can close to them. Any other is not this account's
-// own folder: another account's, a symbolic link, or not a folder.
+// open, which its owner can close to them. Any other is a symbolic link
+// (Link) or not this account's own folder: another account's, or not a
+// folder.
 func (e *SocketFolderError) OpenToOthers() bool {
 	return errors.Is(e.err, errSocketDirectoryOpenToOthers)
 }
 
 var errSocketDirectoryOpenToOthers = errors.New("socket directory must be accessible only by its owner")
+
+var errSocketDirectoryLink = errors.New("socket directory and its parent must not be symbolic links")
 
 // SocketPathTooLongError is a socket path longer than a Unix socket
 // address holds on this system, which no client could connect to.

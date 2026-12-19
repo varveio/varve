@@ -79,8 +79,8 @@ type StartRefusal struct {
 }
 
 // StartStep is a step under a StartRefusal: its label, then Command, a
-// command line whose words are quoted for the shell, or Text when Command
-// is empty.
+// command line of its first element as it is and each other word quoted
+// for the shell, or Text when Command is empty.
 type StartStep struct {
 	Label   string
 	Command []string

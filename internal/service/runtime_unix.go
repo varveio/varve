@@ -86,11 +86,7 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: limit}
 	}
 
-	folder := filepath.Dir(socketPath)
-	directory, err := openSocketDirectory(folder)
-	if errors.Is(err, errNotOwnedSocketDirectory) || errors.Is(err, errSocketDirectoryOpenToOthers) {
-		return nil, socketEntry{}, &SocketFolderError{Folder: folder, err: err}
-	}
+	directory, err := openSocketDirectory(filepath.Dir(socketPath))
 	if err != nil {
 		return nil, socketEntry{}, err
 	}
@@ -168,13 +164,17 @@ var errSocketDirectoryChanged = errors.New("socket directory changed while the s
 // openSocketDirectory creates directory if it is absent and opens it
 // without following a symlink. The open descriptor, not the name, is
 // checked: a directory owned by the effective user and closed to others.
+// A directory or parent that fails a check is a *SocketFolderError.
 func openSocketDirectory(directory string) (int, error) {
 	parent := filepath.Dir(directory)
 	parentInfo, err := os.Lstat(parent)
 	if err != nil {
 		return -1, fmt.Errorf("inspect socket directory parent: %w", err)
 	}
-	if parentInfo.Mode()&os.ModeSymlink != 0 || !parentInfo.IsDir() {
+	if parentInfo.Mode()&os.ModeSymlink != 0 {
+		return -1, &SocketFolderError{Folder: directory, Link: parent, err: errSocketDirectoryLink}
+	}
+	if !parentInfo.IsDir() {
 		return -1, errors.New("socket directory parent must be a directory, not a symlink")
 	}
 
@@ -183,18 +183,31 @@ func openSocketDirectory(directory string) (int, error) {
 	}
 
 	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
-		return -1, errNotOwnedSocketDirectory
-	}
+	var info os.FileInfo
 	if err != nil {
+		info, _ = os.Lstat(directory)
+	}
+	switch {
+	case info != nil && info.Mode()&os.ModeSymlink != 0:
+		return -1, &SocketFolderError{Folder: directory, Link: directory, err: errSocketDirectoryLink}
+	case errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.EACCES) && info != nil && !ownedByCurrentUser(info):
+		return -1, &SocketFolderError{Folder: directory, err: errNotOwnedSocketDirectory}
+	case err != nil:
 		return -1, fmt.Errorf("open socket directory: %w", err)
 	}
 	if err := checkSocketDirectory(fd); err != nil {
 		unix.Close(fd)
-		return -1, err
+		return -1, &SocketFolderError{Folder: directory, err: err}
 	}
 
 	return fd, nil
+}
+
+// ownedByCurrentUser reports whether info, of a file not followed if it is
+// a symlink, belongs to the effective user.
+func ownedByCurrentUser(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Geteuid()
 }
 
 var errNotOwnedSocketDirectory = errors.New("socket directory must be an owner-controlled directory")

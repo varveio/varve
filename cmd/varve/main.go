@@ -144,7 +144,7 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 			return newLocalStartupError("open local database", err)
 		}
 	}
-	serveSocket, closeSocket, bound, err := bindServeListeners(socketPath, options.Socket != "", listenConfig)
+	serveSocket, closeSocket, bound, err := bindServeListeners(socketPath, listenConfig)
 	if err != nil {
 		if record != nil {
 			_ = record.Close()
@@ -185,10 +185,10 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 // bindServeListeners binds the socket and, when config is not nil, the TCP
 // address. On success the caller closes the socket and, unless it is given
 // a token, the address.
-func bindServeListeners(socketPath string, socketGiven bool, config *loopback.Config) (serveSocket func(context.Context, http.Handler) error, closeSocket func(), bound *loopback.Bound, err error) {
+func bindServeListeners(socketPath string, config *loopback.Config) (serveSocket func(context.Context, http.Handler) error, closeSocket func(), bound *loopback.Bound, err error) {
 	serveSocket, closeSocket, err = service.OpenSocket(socketPath)
 	if err != nil {
-		return nil, nil, nil, openSocketError(socketPath, socketGiven, err)
+		return nil, nil, nil, openSocketError(socketPath, err)
 	}
 	if config != nil {
 		bound, err = config.Bind()
@@ -287,24 +287,11 @@ func serveListeners(ctx context.Context, serveSocket func(context.Context) error
 
 // openSocketError reports a socket that could not be bound. A folder that
 // is not this account's alone and a path too long to connect to are
-// refusals that say what to do; socketGiven is whether --socket named the
-// path, so that leaving it out is a way to the default socket.
-func openSocketError(socketPath string, socketGiven bool, err error) error {
-	defaultStep := cli.StartStep{Label: "to use the default socket", Text: "leave out --socket"}
-
+// refusals that say what to do.
+func openSocketError(socketPath string, err error) error {
 	var folder *service.SocketFolderError
 	if errors.As(err, &folder) {
-		refusal := &cli.StartRefusal{Sentence: fmt.Sprintf("socket folder %s is not a folder of your own; varve serve needs one only you can open", folder.Folder)}
-		if folder.OpenToOthers() {
-			refusal.Sentence = fmt.Sprintf("socket folder %s can be opened by other accounts; varve serve needs one only you can open", folder.Folder)
-			refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to close it to others", Command: []string{"chmod 700", folder.Folder}})
-		}
-		if socketGiven {
-			refusal.Steps = append(refusal.Steps, defaultStep)
-		} else if !folder.OpenToOthers() {
-			refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use another socket", Text: "give --socket a path in a folder only you can open"})
-		}
-		return refusal
+		return socketFolderRefusal(folder)
 	}
 
 	var long *service.SocketPathTooLongError
@@ -316,6 +303,32 @@ func openSocketError(socketPath string, socketGiven bool, err error) error {
 	}
 
 	return socketError(socketPath, err)
+}
+
+// socketFolderRefusal says what is wrong with a socket folder and how to
+// serve anyway: in another folder of the user's own, or, for a folder that
+// is not the default socket's, by leaving out --socket.
+func socketFolderRefusal(folder *service.SocketFolderError) *cli.StartRefusal {
+	refusal := &cli.StartRefusal{}
+	switch {
+	case folder.Link == folder.Folder:
+		refusal.Sentence = fmt.Sprintf("socket folder %s is a symbolic link; varve serve needs a folder of your own, not a link", folder.Folder)
+	case folder.Link != "":
+		refusal.Sentence = fmt.Sprintf("socket folder %s is inside %s, which is a symbolic link; varve serve needs a folder whose parent is not a link", folder.Folder, folder.Link)
+	case folder.OpenToOthers():
+		refusal.Sentence = fmt.Sprintf("socket folder %s can be opened by other accounts; varve serve needs one only you can open", folder.Folder)
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to close it to others", Command: []string{"chmod 700", folder.Folder}})
+	default:
+		refusal.Sentence = fmt.Sprintf("socket folder %s is not a folder of your own; varve serve needs one only you can open", folder.Folder)
+	}
+	if !folder.OpenToOthers() {
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use another folder", Text: "give --socket a path in a folder of your own that only you can open"})
+	}
+	if filepath.Clean(folder.Folder) != filepath.Dir(service.SocketPath()) {
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use the default socket", Text: "leave out --socket"})
+	}
+
+	return refusal
 }
 
 func socketError(socketPath string, err error) error {

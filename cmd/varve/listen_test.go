@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -446,4 +447,74 @@ func fileTree(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return tree.String()
+}
+
+// TestServeRefusesASocketFolderNotItsOwn serves on a socket whose folder,
+// or the folder that holds it, is a symbolic link, and on one in a folder
+// of another account that it cannot open: each error names what is wrong
+// and offers another folder of the user's own, and leaving out --socket
+// only when the folder is not the default socket's.
+func TestServeRefusesASocketFolderNotItsOwn(t *testing.T) {
+	skipUnixSocket(t)
+	const another = "  to use another folder: give --socket a path in a folder of your own that only you can open\n"
+	const leaveOut = "  to use the default socket: leave out --socket\n"
+	for _, tc := range []struct {
+		name string
+		// arrange makes the folders under root and returns the arguments
+		// and the error serve must print.
+		arrange func(t *testing.T, root string) ([]string, string)
+	}{
+		{"symbolic link", func(t *testing.T, root string) ([]string, string) {
+			link := filepath.Join(root, "link")
+			symlink(t, filepath.Join(root, "real"), link)
+			return []string{"serve", "--socket", filepath.Join(link, "s")},
+				"error: socket folder " + link + " is a symbolic link; varve serve needs a folder of your own, not a link\n" + another + leaveOut
+		}},
+		{"in a symbolic link", func(t *testing.T, root string) ([]string, string) {
+			link := filepath.Join(root, "link")
+			symlink(t, filepath.Join(root, "real"), link)
+			folder := filepath.Join(link, "sub")
+			return []string{"serve", "--socket", filepath.Join(folder, "s")},
+				"error: socket folder " + folder + " is inside " + link + ", which is a symbolic link; varve serve needs a folder whose parent is not a link\n" + another + leaveOut
+		}},
+		{"default folder a symbolic link", func(t *testing.T, root string) ([]string, string) {
+			folder := filepath.Dir(service.SocketPath())
+			symlink(t, filepath.Join(root, "real"), folder)
+			return []string{"serve"},
+				"error: socket folder " + folder + " is a symbolic link; varve serve needs a folder of your own, not a link\n" + another
+		}},
+		{"another account's", func(t *testing.T, root string) ([]string, string) {
+			if _, err := os.ReadDir("/root"); os.Geteuid() == 0 || !errors.Is(err, os.ErrPermission) {
+				t.Skip("no folder of another account that this one cannot open")
+			}
+			return []string{"serve", "--socket", "/root/s"},
+				"error: socket folder /root is not a folder of your own; varve serve needs one only you can open\n" + another + leaveOut
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateEndpointEnvironment(t)
+			root := testtemp.SocketDirectory(t)
+			for _, name := range []string{"real", "run", "tmp"} {
+				if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
+			t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
+			args, want := tc.arrange(t, root)
+
+			var stderr bytes.Buffer
+			status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), args)
+			if status != 1 || stderr.String() != want {
+				t.Fatalf("exit %d, stderr:\n%s\nwant:\n%s", status, stderr.String(), want)
+			}
+		})
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
 }
