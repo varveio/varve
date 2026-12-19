@@ -273,6 +273,8 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"ids with too few widths", []string{row(`{"shape":"\u0000k_\u0000k","id_widths":"10"},{"shape":"a.dat"}`, "", 2)}, nil, false},
 		{"ids of no width", []string{row(`{"shape":"\u0000k","id_widths":"0"},{"shape":"a.dat"}`, "", 1)}, nil, false},
 		{"a width spelled otherwise", []string{row(`{"shape":"\u0000k","id_widths":"04"},{"shape":"a.dat"}`, "", 1)}, nil, false},
+		{"more widths than ids", []string{row(`{"shape":"\u0000k_\u0000k","id_widths":"10,4,2"},{"shape":"a.dat"}`, "", 2)}, nil, false},
+		{"a negative width", []string{row(`{"shape":"\u0000k","id_widths":"-4"},{"shape":"a.dat"}`, "", 1)}, nil, false},
 		{"widths with no ids", []string{row(`{"shape":"run-\u0000q","id_widths":"4"},{"shape":"out.csv"}`, "", 1)}, nil, false},
 	} {
 		var loaded Rules
