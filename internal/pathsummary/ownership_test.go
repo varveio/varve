@@ -97,14 +97,10 @@ func TestIDFoldersBesideACategory(t *testing.T) {
 	names = append(names, "org_alpha")
 	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat", "b.dat")
 	s := checkedSummary(t, in)
-	var owned int64
-	for _, row := range s.Top {
-		if hasIDCapture(row.Rule.Segments[1].Shape) {
-			owned += row.Measure.Count
-		}
-	}
-	if owned < 1900 {
-		t.Fatalf("rows of ids hold %d files of 2,002: %v", owned, rowTitles(s))
+	checkRows(t, s, "1000 d/usr_{name · >256 values}/a.dat", "1000 d/usr_{name · >256 values}/b.dat")
+	checkIDCapture(t, s, "1000 d/usr_{name · >256 values}/a.dat", 1)
+	if s.Loose.Measure.Count != 2 {
+		t.Fatalf("%d files outside, want org_alpha's 2", s.Loose.Measure.Count)
 	}
 }
 
@@ -217,6 +213,11 @@ func TestIDsOfTwoWidths(t *testing.T) {
 	if len(p.Alternatives) != 1 || !hasIDCapture(p.Segments[1].Shape) || !hasIDCapture(p.Alternatives[0][1].Shape) || p.Segments[1].IDWidths == p.Alternatives[0][1].IDWidths {
 		t.Fatalf("rule %+v", p)
 	}
+
+	// An id of a third width is in neither path.
+	if p.Matches("d/h61tx7q/photo-01.jpg", 100) {
+		t.Fatal("the rule matches an id of seven characters")
+	}
 }
 
 // Codes of a variable and a level, whose levels have several widths, are
@@ -231,6 +232,9 @@ func TestLevelCodesOfSeveralWidths(t *testing.T) {
 	}
 	in := idFolders(len(names), func(i int) string { return "mon/" + names[i] }, "a.nc", "b.nc")
 	s := checkedSummary(t, in)
+	if len(s.Top) != 10 || s.Loose.Measure.Count != 0 {
+		t.Fatalf("rows %v and %d files outside, want each code and file its row", rowTitles(s), s.Loose.Measure.Count)
+	}
 	for _, row := range s.Top {
 		if hasIDCapture(row.Rule.Segments[1].Shape) {
 			t.Fatalf("%s reads the codes as ids", row.Display())

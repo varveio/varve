@@ -448,6 +448,9 @@ func TestDatesAndCodesAreNoIDs(t *testing.T) {
 		slices.Sort(files)
 		for _, in := range [][]Example{folders, keysOf(files...)} {
 			s := checkedSummary(t, in)
+			if len(s.Top) == 0 {
+				t.Fatalf("no row of %s", names[0])
+			}
 			for _, row := range s.Top {
 				for _, seg := range row.Rule.Segments {
 					if hasIDCapture(seg.Shape) {
