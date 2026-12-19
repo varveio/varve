@@ -158,7 +158,7 @@ found again, at most `claimRounds` times. In the last, the paths of the
 groups that still own too few ids leave their rows and the sample is
 counted again until none does: their names go to the rules that claim
 them next, or to none. Where the search for repeated folders
-(`withFolders`, step 2 of the [summary
+(`withFolders`, step 1 of the [summary
 operation](../../api/v1/spec/api/getPathPatterns.md)) admits some, the
 sample is counted once more against those final rules, the
 repeated-folder rows first, and groups of ids are weighed again on what
