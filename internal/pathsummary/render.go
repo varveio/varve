@@ -271,39 +271,26 @@ func lexicalExt(leaf string) string {
 	return leaf[i:]
 }
 
-// foldedTitle factors a single lexical extension or crawl product from a
-// rendered row display, returning the folded header, suffix label, and whether
-// it matched a crawl product.
-func foldedTitle(display string) (header, label string, product bool) {
+// foldedTitle factors a single lexical extension from a rendered row display,
+// returning the folded header and suffix label.
+func foldedTitle(display string) (header, label string) {
 	dir, leaf := "", display
 	if i := strings.LastIndexByte(display, '/'); i >= 0 {
 		dir, leaf = display[:i+1], display[i+1:]
 	}
-	for _, prod := range vocabulary.products {
-		ext := ".warc.gz"
-		if prod != "warc" {
-			ext = ".warc." + prod + ".gz"
-		}
-		parent := strings.TrimSuffix(dir, "/")
-		if (parent == prod || strings.HasSuffix(parent, "/"+prod)) && strings.HasSuffix(leaf, ext) {
-			return strings.TrimSuffix(parent, prod) + "{product}/" + strings.TrimSuffix(leaf, ext) + "{suffix}", prod + " " + ext, true
-		}
-	}
 	if ext := lexicalExt(leaf); ext != "" {
 		// Only a lexical extension can enter the table's list of measured members.
-		return dir + leaf[:len(leaf)-len(ext)] + "{suffix}", ext, false
+		return dir + leaf[:len(leaf)-len(ext)] + "{suffix}", ext
 	}
-	return "", "", false
+	return "", ""
 }
 
-// FoldedTitle factors a single lexical extension or crawl product while
-// preserving each member's measure. A crawl product occupies both the
-// directory and the filename suffix. Sidecar rows (such as foo.mp4.srt beside
-// foo.mp4 or foo.cram.crai beside foo.cram) are paired with their base row by
+// FoldedTitle factors a single lexical extension while preserving each
+// member's measure. Sidecar rows (such as foo.mp4.srt beside foo.mp4 or
+// foo.cram.crai beside foo.cram) are paired with their base row by
 // TableGroups and formatted by groupFolded.
 func (row Row) FoldedTitle() (string, string) {
-	header, label, _ := foldedTitle(row.Display())
-	return header, label
+	return foldedTitle(row.Display())
 }
 
 // groupFolded returns the shared folded header and per-member suffix labels
@@ -315,44 +302,22 @@ func groupFolded(rows []Row) (string, []string) {
 	}
 	displays := make([]string, len(rows))
 	header := ""
-	productGroup := false
 	for i, row := range rows {
 		d := row.Display()
 		displays[i] = d
-		t, _, prod := foldedTitle(d)
-		if t == "" {
-			continue
-		}
-		if prod {
-			productGroup = true
-			if header == "" {
-				header = t
-			}
-			continue
-		}
-		if !productGroup && (header == "" || len(t) < len(header)) {
+		t, _ := foldedTitle(d)
+		if t != "" && (header == "" || len(t) < len(header)) {
 			header = t
 		}
 	}
 	if header == "" {
 		return "", nil
 	}
-	if productGroup {
-		labels := make([]string, len(rows))
-		for i, d := range displays {
-			t, label, prod := foldedTitle(d)
-			if !prod || t != header {
-				return "", nil
-			}
-			labels[i] = label
-		}
-		return header, labels
-	}
 	prefix := strings.TrimSuffix(header, "{suffix}")
 	for !allHaveDotPrefix(displays, prefix) {
 		dot := strings.LastIndexByte(prefix, '.')
-		slash := strings.LastIndexByte(prefix, '/')
-		if dot <= slash+1 {
+		bound := max(strings.LastIndexByte(prefix, '/')+1, strings.LastIndexByte(prefix, '}'))
+		if dot <= bound {
 			break
 		}
 		prefix = prefix[:dot]
@@ -382,28 +347,22 @@ func allHaveDotPrefix(displays []string, prefix string) bool {
 // row's display is another row's display plus a lexical extension, and the
 // sidecar has no sidecars of its own) join the same group.
 func TableGroups(rows []Row) [][]int {
-	type groupKey struct {
-		title   string
-		product bool
-	}
 	byDisplay := make(map[string]string, len(rows))
 	titles := make([]string, len(rows))
-	products := make([]bool, len(rows))
 	displays := make([]string, len(rows))
 	for i, row := range rows {
 		d := row.Display()
 		displays[i] = d
-		title, _, prod := foldedTitle(d)
+		title, _ := foldedTitle(d)
 		titles[i] = title
-		products[i] = prod
-		if title != "" && row.Measure.Count > 1 && !prod {
+		if title != "" && row.Measure.Count > 1 {
 			byDisplay[d] = title
 		}
 	}
 	hasChild := make(map[string]bool)
 	for i, row := range rows {
 		title := titles[i]
-		if title == "" || row.Measure.Count <= 1 || products[i] {
+		if title == "" || row.Measure.Count <= 1 {
 			continue
 		}
 		if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
@@ -413,25 +372,23 @@ func TableGroups(rows []Row) [][]int {
 		}
 	}
 	var groups [][]int
-	byTitle := make(map[groupKey]int, len(rows))
+	byTitle := make(map[string]int, len(rows))
 	for i, row := range rows {
 		title := titles[i]
-		prod := products[i]
-		if title != "" && row.Measure.Count > 1 && !prod && !hasChild[displays[i]] {
+		if title != "" && row.Measure.Count > 1 && !hasChild[displays[i]] {
 			if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
 				if parentTitle, found := byDisplay[base]; found {
 					title = parentTitle
 				}
 			}
 		}
-		key := groupKey{title: title, product: prod}
-		if group, ok := byTitle[key]; ok && len(groups[group]) < 4 && row.Measure.Count > 1 &&
+		if group, ok := byTitle[title]; ok && len(groups[group]) < 4 && row.Measure.Count > 1 &&
 			!slices.ContainsFunc(groups[group], func(member int) bool { return displays[member] == displays[i] }) {
 			groups[group] = append(groups[group], i)
 			continue
 		}
 		if title != "" && row.Measure.Count > 1 {
-			byTitle[key] = len(groups)
+			byTitle[title] = len(groups)
 		}
 		groups = append(groups, []int{i})
 	}

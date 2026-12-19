@@ -27,11 +27,10 @@ properties:
     description: >-
       The group the row is shown in. Rows of one group, four at
       most, have patterns that differ only in an ending of the
-      name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the
-      product of a web crawl (`warc`, `wat` and `wet`), and a
-      client may show them as one line. Groups are numbered from
-      1 in the order of their first rows, without a gap; a row
-      alone in its group has a number of its own.
+      name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may
+      show them as one line. Groups are numbered from 1 in the
+      order of their first rows, without a gap; a row alone in
+      its group has a number of its own.
   matched:
     allOf:
       - $ref: 'Measure.yaml'

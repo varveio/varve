@@ -3667,7 +3667,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-11` in this version, or `sample-estimate-4` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-12` in this version, or `sample-estimate-5` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -3751,7 +3751,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-11",
+         *       "algorithm_version": "sample-frozen-12",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -4115,7 +4115,7 @@ export interface components {
         PathPatternRow: {
             /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a pattern is always a placeholder's. */
             pattern: string;
-            /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
+            /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
             group: number;
             /** @description The files that match the pattern. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given. */
             matched: components["schemas"]["Measure"];

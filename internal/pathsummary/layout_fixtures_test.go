@@ -301,7 +301,7 @@ var layoutFixtures = []layoutFixture{
 		}
 		return keys
 	}},
-	{"lists", "the cases the built-in word lists cover: compressed and codec extensions, sidecar files, descriptor files, reserved folders beside data folders, crawl products", func(r *rand.Rand) []Example {
+	{"lists", "the cases the built-in word lists and generic sidecar rules cover: compressed and codec extensions, sidecar files, descriptor files, reserved folders beside data folders, and web crawl segments", func(r *rand.Rand) []Example {
 		var keys []Example
 		for i := range 8 {
 			keys = append(keys, sized(r, 9_000_000, fmt.Sprintf("tables/batch-%03d.csv.gz", i), fmt.Sprintf("tables/batch-%03d.tsv.gz", i))...)

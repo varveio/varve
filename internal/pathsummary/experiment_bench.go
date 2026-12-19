@@ -69,7 +69,6 @@ func (c ExperimentConfig) withPriors(fn func() error) error {
 		vocabulary.reserved = nil
 		vocabulary.parquet = nil
 		vocabulary.compression = nil
-		vocabulary.products = nil
 	}
 	defer func() {
 		vocabulary = savedVocab

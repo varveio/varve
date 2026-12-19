@@ -83,12 +83,35 @@ it("shows rows of one group as one pattern with its endings, and a pattern of on
   const groups = patternGroups([
     row("bam/{1}.bam", 1, 30, 9000, [sample()]),
     row("bam/{1}.bam.bai", 1, 30, 90, [sample()]),
-    row("notes/{1}.txt", 2, 1, 5, [field(1, "var", { distinct: 1, top_values: top(["a note of some length that is not short", 1]) })], ["notes/README.txt"]),
+    row("clips/ep-{1}.mp4", 2, 8, 8000, [field(1, "counter", { min: "01", max: "08", distinct: 8, range_status: "complete" })]),
+    row("clips/ep-{1}.mp4.srt", 2, 8, 80, [field(1, "counter", { min: "01", max: "08", distinct: 8, range_status: "complete" })]),
+    row("releases/app-{1}.tar.gz", 3, 8, 4000, [field(1, "counter", { min: "01", max: "08", distinct: 8, range_status: "complete" })]),
+    row("releases/app-{1}.tar.gz.sha256", 3, 8, 40, [field(1, "counter", { min: "01", max: "08", distinct: 8, range_status: "complete" })]),
+    row("notes/{1}.txt", 4, 1, 5, [field(1, "var", { distinct: 1, top_values: top(["a note of some length that is not short", 1]) })], ["notes/README.txt"]),
   ], false);
 
-  expect(groups.map((group) => group.title)).toEqual(["per suffix: bam/{name · 30 values}{.bam,.bam.bai}", "notes/README.txt"]);
+  expect(groups.map((group) => group.title)).toEqual([
+    "per suffix: bam/{name · 30 values}{.bam,.bam.bai}",
+    "per suffix: clips/ep-{01..08}{.mp4,.mp4.srt}",
+    "per suffix: releases/app-{01..08}.tar{.gz,.gz.sha256}",
+    "notes/README.txt",
+  ]);
   expect(groups[0].amount).toEqual({ files: 60, bytes: 9090 });
   expect(groups[0].members).toEqual([{ suffix: ".bam", amount: { files: 30, bytes: 9000 } }, { suffix: ".bam.bai", amount: { files: 30, bytes: 90 } }]);
+  expect(groups[1].members).toEqual([{ suffix: ".mp4", amount: { files: 8, bytes: 8000 } }, { suffix: ".mp4.srt", amount: { files: 8, bytes: 80 } }]);
+  expect(groups[2].members).toEqual([{ suffix: ".gz", amount: { files: 8, bytes: 4000 } }, { suffix: ".gz.sha256", amount: { files: 8, bytes: 40 } }]);
+
+  // Legacy stored summaries with warc/wat/wet in one group fall back to separate rows with exact measures.
+  const legacy = patternGroups([
+    row("crawl/wet/part-{1}.warc.wet.gz", 1, 3, 300),
+    row("crawl/wat/part-{1}.warc.wat.gz", 1, 3, 200),
+    row("crawl/warc/part-{1}.warc.gz", 1, 3, 100),
+  ], false);
+  expect(legacy.map((g) => ({ title: g.title, amount: g.amount, members: g.members }))).toEqual([
+    { title: "crawl/wet/part-{1}.warc.wet.gz", amount: { files: 3, bytes: 300 }, members: [] },
+    { title: "crawl/wat/part-{1}.warc.wat.gz", amount: { files: 3, bytes: 200 }, members: [] },
+    { title: "crawl/warc/part-{1}.warc.gz", amount: { files: 3, bytes: 100 }, members: [] },
+  ]);
 });
 
 it("distinguishes zero bytes from unknown sizes for both suffix groups and smaller patterns", () => {

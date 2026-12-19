@@ -65,7 +65,7 @@ func cmdRun(args []string) error {
 	disableFolders := fs.Bool("disable-folders", false, "disable repeated-folder search")
 	workLimit := fs.Int("folder-work-limit", 0, "override folderWorkLimit (0=default, -1=unbounded)")
 	noGenomics := fs.Bool("no-genomics", false, "disable genomics accession/population/sidecar priors")
-	noFormatVocab := fs.Bool("no-format-vocab", false, "disable format/descriptor/reserved/product vocabularies")
+	noFormatVocab := fs.Bool("no-format-vocab", false, "disable format/descriptor/reserved vocabularies")
 	noPriors := fs.Bool("no-priors", false, "shorthand for --no-genomics --no-format-vocab")
 	lanes := fs.Int("lanes", 4, "concurrent CountLane count for verification (must be >= 1 with --verify)")
 	verify := fs.Bool("verify", true, "run Rules JSON, storedSummary, WriteTable, and concurrent CountLane checks")

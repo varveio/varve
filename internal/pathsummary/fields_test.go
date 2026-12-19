@@ -102,14 +102,14 @@ func TestNamedVocabulary(t *testing.T) {
 	}
 }
 
-func TestCrawlProductPairs(t *testing.T) {
+func TestCrawlProductDirectoriesStaySeparate(t *testing.T) {
 	rows := []Row{
 		{Template: "segments/warc/file.warc.gz", Measure: Measure{Count: 19}},
 		{Template: "segments/wet/file.warc.wet.gz", Measure: Measure{Count: 20}},
 		{Template: "segments/wet/file.warc.gz", Measure: Measure{Count: 2}},
 	}
 	groups := TableGroups(rows)
-	if len(groups) != 2 || !slices.Equal(groups[0], []int{0, 1}) || !slices.Equal(groups[1], []int{2}) {
+	if len(groups) != 3 || !slices.Equal(groups[0], []int{0}) || !slices.Equal(groups[1], []int{1}) || !slices.Equal(groups[2], []int{2}) {
 		t.Fatal(groups)
 	}
 }
