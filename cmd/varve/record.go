@@ -53,7 +53,7 @@ func connectHome(ctx context.Context, open openRecord, note func(string)) (*apiv
 }
 
 // upgradedSentence says that an open upgraded the record from schema
-// version from to version to.
+// version from to version to, which earlier releases cannot open.
 func upgradedSentence(from, to int64) string {
-	return fmt.Sprintf("record upgraded from schema %d to %d", from, to)
+	return fmt.Sprintf("record upgraded from schema %d to %d; earlier releases of Varve can no longer open it", from, to)
 }

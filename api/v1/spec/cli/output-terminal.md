@@ -118,7 +118,8 @@ Where the list's `total` is null, the note is `note: 100 shown, and there are mo
 
 | Format and message | What the CLI prints |
 |---|---|
-| `-o json`, any note or warning | Omit it. |
+| Any format, the note that opening the record upgraded it | Keep the note. It says that earlier releases can no longer open the record. |
+| `-o json`, any other note or warning | Omit it. |
 | `-o tsv`, note for a key whose values `--group-limit` cut ([`find`](commands/find.md)) or for a cut list | Keep the note. |
 | `tsv`, any other note or warning | Omit it. |
 

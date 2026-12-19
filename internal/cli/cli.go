@@ -27,9 +27,9 @@ const programName = "varve"
 
 // Connect opens the client a command calls and returns the function that
 // releases what the client holds. It calls note with a sentence the
-// command writes as a note, such as one saying it upgraded the record. A
-// command connects when it runs, so help and mistakes of the command line
-// open nothing.
+// command writes as a note in every output format, such as one saying it
+// upgraded the record. A command connects when it runs, so help and
+// mistakes of the command line open nothing.
 type Connect func(ctx context.Context, note func(sentence string)) (*apiv1.ClientWithResponses, func() error, error)
 
 // Runners connects foreground commands to the executable's process lifecycle.
@@ -421,7 +421,9 @@ func (a *app) connect(ctx context.Context, command *cobra.Command, mode access) 
 		release func() error
 		err     error
 	)
-	note := func(sentence string) { a.note(command, sentence) }
+	// A script reading JSON or TSV learns of the upgrade too: earlier
+	// releases can no longer open the record.
+	note := func(sentence string) { writeMessage(command.ErrOrStderr(), "note", sentence, nil) }
 	switch {
 	case a.endpointValue(command) != "":
 		client, release, err = a.connectEndpoint(ctx, command)
