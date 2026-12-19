@@ -333,10 +333,9 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 			p := scanSegment(s, false)
 			shape := routeShape(p.shape)
 			sb.leaves = append(sb.leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
-			tail := p.shape
-			for i, v := range p.values {
-				at := strings.IndexByte(tail, 0)
-				switch tail[at+1] {
+			for i, cp := range captures(p.shape) {
+				v := p.values[i]
+				switch cp.kind {
 				case 'n', 'y', 'D', 'h':
 					// The ordinary numeric route already admits this position.
 					sb.leafWide[place{shape, i}] = true
@@ -345,7 +344,7 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 				case 'i':
 					sb.oneDigits.see(position{shape, i, 'i'}, v)
 					// Only open a one-digit counter at the end of the basename.
-					if tail[at+2:] != suffix(s) {
+					if cp.rest != suffix(s) {
 						break
 					}
 					fallthrough
@@ -353,7 +352,7 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 					if reasons["sample_limit"] {
 						break
 					}
-					key := position{shape, i, tail[at+1]}
+					key := position{shape, i, cp.kind}
 					if enums[key] == nil {
 						enums[key] = siblingCodes{}
 					}
@@ -363,7 +362,6 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 					}
 					enums[key][parent][v]++
 				}
-				tail = tail[at+2:]
 			}
 			continue
 		}
@@ -487,11 +485,10 @@ func (sb *siblings) leafKey(l *leafEntry) {
 	var shape strings.Builder
 	kept := 0
 	tail := p.shape
-	for i, v := range p.values {
-		at := strings.IndexByte(tail, 0)
-		kind := tail[at+1]
-		shape.WriteString(tail[:at])
-		tail = tail[at+2:]
+	for i, c := range captures(p.shape) {
+		v, kind := p.values[i], c.kind
+		shape.WriteString(c.literal)
+		tail = c.rest
 		open := sb.openEnum[position{route, i, kind}]
 		pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'}))
 		if pin && kind == oneDigit {

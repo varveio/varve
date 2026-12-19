@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"iter"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,32 @@ import (
 
 // Internal shapes use NUL followed by a type byte. Add rejects literal NUL.
 const mark = "\x00"
+
+// capture is one capture of a shape: the literal text before it, its
+// kind, and the shape after it.
+type capture struct {
+	literal string
+	kind    byte
+	rest    string
+}
+
+// captures yields the captures of shape in order, with their index. A
+// mark that ends the shape, with no kind, ends the captures.
+func captures(shape string) iter.Seq2[int, capture] {
+	return func(yield func(int, capture) bool) {
+		for k := 0; ; k++ {
+			at := strings.IndexByte(shape, 0)
+			if at < 0 || at+1 == len(shape) {
+				return
+			}
+			c := capture{shape[:at], shape[at+1], shape[at+2:]}
+			if !yield(k, c) {
+				return
+			}
+			shape = c.rest
+		}
+	}
+}
 
 type part struct {
 	shape  string

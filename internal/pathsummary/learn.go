@@ -309,17 +309,12 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 	}
 	addIDs := func(key string, p part) {
 		counts := ids[key]
-		n, k := 0, 0
-		for at := 0; at+1 < len(p.shape); at++ {
-			if p.shape[at] != 0 {
-				continue
-			}
-			if p.shape[at+1] == idKind {
+		n := 0
+		for k, c := range captures(p.shape) {
+			if c.kind == idKind {
 				counts[n].add(p.values[k])
 				n++
 			}
-			k++
-			at++
 		}
 	}
 	overlaps = map[string]bool{}

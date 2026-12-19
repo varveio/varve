@@ -218,21 +218,19 @@ func spellOneDigits(p part) string {
 		return p.shape
 	}
 	var b strings.Builder
-	shape := p.shape
-	for k := 0; ; k++ {
-		i := strings.IndexByte(shape, 0)
-		if i < 0 {
-			b.WriteString(shape)
-			return b.String()
-		}
-		b.WriteString(shape[:i])
-		if shape[i+1] == oneDigit {
+	rest := p.shape
+	for k, c := range captures(p.shape) {
+		b.WriteString(c.literal)
+		if c.kind == oneDigit {
 			b.WriteString(p.values[k])
 		} else {
-			b.WriteString(shape[i : i+2])
+			b.WriteByte(0)
+			b.WriteByte(c.kind)
 		}
-		shape = shape[i+2:]
+		rest = c.rest
 	}
+	b.WriteString(rest)
+	return b.String()
 }
 
 // maskName replaces each occurrence of name in s that no letter or digit

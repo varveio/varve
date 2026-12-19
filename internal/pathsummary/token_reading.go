@@ -117,17 +117,12 @@ func (r *tokenReader) read(s string, p part, dir bool) part {
 	r.inToken = tokenBytes(r.inToken[:0], s)
 	in := r.inToken
 	spans := r.spans[:0]
-	at, k := 0, 0
-	for i := 0; i < len(p.shape); i++ {
-		if p.shape[i] != 0 {
-			at++
-			continue
-		}
+	at := 0
+	for k, c := range captures(p.shape) {
+		at += len(c.literal)
 		v := p.values[k]
-		spans = append(spans, captureSpan{at, at + len(v), p.shape[i+1], v, slices.Contains(in[at:at+len(v)], false)})
+		spans = append(spans, captureSpan{at, at + len(v), c.kind, v, slices.Contains(in[at:at+len(v)], false)})
 		at += len(v)
-		k++
-		i++
 	}
 	r.spans = spans
 	end := len(s)
@@ -418,20 +413,15 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 // rule, has the width in characters that the rule's widths, comma
 // separated, give it in order.
 func idWidthsFit(p part, widths string) bool {
-	k := 0
-	for i := 0; i+1 < len(p.shape); i++ {
-		if p.shape[i] != 0 {
+	for k, c := range captures(p.shape) {
+		if c.kind != idKind {
 			continue
 		}
-		if p.shape[i+1] == idKind {
-			var w string
-			w, widths, _ = strings.Cut(widths, ",")
-			if n, err := strconv.Atoi(w); err != nil || n != utf8.RuneCountInString(p.values[k]) {
-				return false
-			}
+		var w string
+		w, widths, _ = strings.Cut(widths, ",")
+		if n, err := strconv.Atoi(w); err != nil || n != utf8.RuneCountInString(p.values[k]) {
+			return false
 		}
-		k++
-		i++
 	}
 	return true
 }
@@ -728,16 +718,10 @@ func idReadings(leaves []leafEntry, dir bool) ([]part, [][]idPlace) {
 			}
 		}
 		readings[j], places[j] = t, f
-		i := 0
-		for at := 0; at+1 < len(t.shape); at++ {
-			if t.shape[at] != 0 {
-				continue
-			}
-			if t.shape[at+1] == idKind {
+		for i, c := range captures(t.shape) {
+			if c.kind == idKind {
 				f[i].add(t.values[i])
 			}
-			i++
-			at++
 		}
 	}
 	return readings, places
@@ -796,11 +780,10 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 		shape, tokens, ids, numbers = shape[:0], tokens[:0], ids[:0], numbers[:0]
 		var values []string
 		tail := t.shape
-		for i, v := range t.values {
-			at := strings.IndexByte(tail, 0)
-			kind := tail[at+1]
-			shape = append(shape, tail[:at]...)
-			tail = tail[at+2:]
+		for i, c := range captures(t.shape) {
+			v, kind := t.values[i], c.kind
+			shape = append(shape, c.literal...)
+			tail = c.rest
 			if kind == idKind {
 				c := &places[j][i]
 				switch {

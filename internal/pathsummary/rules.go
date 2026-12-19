@@ -99,11 +99,8 @@ func (p *Predicate) wellFormed() bool {
 func partitions(path []SegmentRule) []bool {
 	var named []bool
 	for _, r := range path {
-		for i := 0; i+1 < len(r.Shape); i++ {
-			if r.Shape[i] == 0 {
-				named = append(named, r.Shape[i+1] == 'p')
-				i++
-			}
+		for _, c := range captures(r.Shape) {
+			named = append(named, c.kind == 'p')
 		}
 	}
 	return named
@@ -145,16 +142,16 @@ func (r rule) idWidthsWellFormed() bool {
 // kind of the scan, not the relative path or member name of a repeated
 // folder ('r', 'f').
 func shapeCaptures(shape string) (int, bool) {
-	n := 0
-	for i := 0; i < len(shape); i++ {
-		if shape[i] != 0 {
-			continue
-		}
-		if i+1 == len(shape) || !segmentKind(shape[i+1]) {
+	n, rest := 0, shape
+	for _, c := range captures(shape) {
+		if !segmentKind(c.kind) {
 			return 0, false
 		}
-		n++
-		i++
+		n, rest = n+1, c.rest
+	}
+	if strings.Contains(rest, mark) {
+		// A mark with no kind.
+		return 0, false
 	}
 	return n, true
 }
