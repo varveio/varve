@@ -89,19 +89,20 @@ func (s *Service) registrationSource(ctx context.Context, id extid.StorageID) (*
 
 // registrationFigures reads, from the inventory in use, the figures that
 // registering path in a Bucket publishes (RegistrationFigures), counting
-// earlier, paths that the same write registers before path, as registered
-// too. It reads only the keys at or under path, in key order, and its cost
+// the paths of earlier, the figures the same write publishes before path,
+// as registered too. It reads only the keys at or under path, in key order, and its cost
 // follows the objects there; it honors ctx and returns its error, so that
 // a registration canceled while it reads writes nothing. Where the newest
 // time that the nearest registered path above path with own totals keeps
 // cannot be told from its figures and path's (usage.SubtractOwn), and that
 // path holds at most ScanFileLimit objects, it reads the keys at or under
-// that path instead (RegistrationFigures.Holder). It is nil, and the
+// that path instead (RegistrationFigures.Holder): its figures as earlier
+// leaves them, which the write takes path's objects from. It is nil, and the
 // registration records path with no figures, where source is nil, for the
 // root and a path registered already, and where the listing cannot be read
 // here: a remote one this server does not read, one replaced since the
 // snapshot, or one that does not read as recorded.
-func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, source *FiguresSource, path string, earlier []string) (*RegistrationFigures, error) {
+func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, source *FiguresSource, path string, earlier []*RegistrationFigures) (*RegistrationFigures, error) {
 	if source == nil || path == "" {
 		return nil, nil
 	}
@@ -122,7 +123,11 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 	limit := patternLimit(scopes)
 	read := newPatternRead(limit, true, nil, math.MaxInt64)
 	read.request(&request)
-	figures, err := s.readRegistration(ctx, id, source, path, path, earlier, request)
+	var earlierPaths []string
+	for _, figures := range earlier {
+		earlierPaths = append(earlierPaths, figures.Path)
+	}
+	figures, err := s.readRegistration(ctx, id, source, path, path, earlierPaths, request)
 	if err != nil || figures == nil {
 		return nil, err
 	}
@@ -150,15 +155,17 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 			prepared.Own[registered] = counted.Own
 		}
 	}
-	return prepared, s.readHolder(ctx, id, source, prepared, earlier, request)
+	return prepared, s.readHolder(ctx, id, source, prepared, earlier, earlierPaths, request)
 }
 
 // readHolder reads, for prepared, the keys at or under the nearest
 // registered path above its path that has own totals, where what that
 // path keeps of them cannot be told otherwise and it holds at most
 // ScanFileLimit objects, each of its classes counted at the minimum the
-// read counts it at; and leaves prepared as it is otherwise.
-func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *FiguresSource, prepared *RegistrationFigures, earlier []string, request usage.FiguresRequest) error {
+// read counts it at; and leaves prepared as it is otherwise. What that
+// path keeps is told from its figures as the writes of earlier, those of
+// the same write before prepared, leave them.
+func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *FiguresSource, prepared *RegistrationFigures, earlier []*RegistrationFigures, earlierPaths []string, request usage.FiguresRequest) error {
 	reader, ok := s.repository.(HolderFiguresReader)
 	if !ok {
 		return nil
@@ -173,8 +180,10 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 	if !found || files > ScanFileLimit {
 		return nil
 	}
-	if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {
-		return nil
+	if held, told := heldAfter(held, source, holder, prepared.Path, earlier); told {
+		if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {
+			return nil
+		}
 	}
 	for _, class := range held.Classes {
 		if class.Minimum != request.ClassMinimums[class.Label] {
@@ -182,7 +191,7 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 		}
 	}
 	request.Sample, request.Observe = nil, nil
-	figures, err := s.readRegistration(ctx, id, source, holder, prepared.Path, earlier, request)
+	figures, err := s.readRegistration(ctx, id, source, holder, prepared.Path, earlierPaths, request)
 	if err != nil || figures == nil {
 		return err
 	}
@@ -193,6 +202,53 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 		}
 	}
 	return nil
+}
+
+// heldAfter is held, the own figures of holder, as the writes of earlier
+// leave them for path: each of earlier that holder holds takes its own
+// objects from them, and one that read holder leaves holder its read's
+// figures. told is false where one of earlier is above path, whose own
+// figures path's objects are then taken from, or leaves what holder keeps
+// not told exactly.
+func heldAfter(held usage.OwnFigures, source *FiguresSource, holder, path string, earlier []*RegistrationFigures) (usage.OwnFigures, bool) {
+	// holder holds a path under it where no folder between them is a
+	// registered path with own totals or one of earlier.
+	published := map[string]bool{}
+	for _, figures := range earlier {
+		published[figures.Path] = true
+	}
+	holds := func(other string) bool {
+		if !strings.HasPrefix(other, holder) {
+			return false
+		}
+		for end := len(holder); end < len(other)-1; end++ {
+			if other[end] != '/' {
+				continue
+			}
+			folder := other[:end+1]
+			_, registered := slices.BinarySearch(source.Paths, folder)
+			if registered && !source.Uncounted[folder] || published[folder] {
+				return false
+			}
+		}
+		return true
+	}
+	for _, figures := range earlier {
+		change := usage.OwnExact
+		switch {
+		case !holds(figures.Path):
+		case strings.HasPrefix(path, figures.Path):
+			return usage.OwnFigures{}, false
+		case figures.Holder != nil && *figures.Holder == holder:
+			held = figures.Own[holder]
+		default:
+			held, change = usage.SubtractOwn(held, figures.Own[figures.Path])
+		}
+		if change != usage.OwnExact {
+			return usage.OwnFigures{}, false
+		}
+	}
+	return held, true
 }
 
 // readRegistration counts the keys at or under scope, path or a

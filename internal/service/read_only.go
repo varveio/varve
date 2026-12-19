@@ -5,8 +5,10 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -20,19 +22,16 @@ import (
 // has none of the writers, so the handler refuses every operation that
 // writes or reads past the record (server.Backend.ReadOnly), settles no
 // inventory and registers none of Varve's own folders. A home with no
-// record is served over an empty one of its own, as OpenReadBackend
-// serves it. The caller calls Close once, on every path out.
+// record is refused, so that a mistyped home is not served as an empty
+// record. The caller calls Close once, on every path out.
 func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp) (*Server, error) {
 	store, exists, err := sqlite.OpenReadOnly(ctx, home.DatabasePath())
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
-		backend, closeRecord, err := openEmptyBackend(ctx, home, build.Version)
-		if err != nil {
-			return nil, err
-		}
-		return readOnlyServer(build, backend, closeRecord), nil
+		message := fmt.Sprintf("there is no record in %s, and a read-only server creates none: check VARVE_HOME, or open the home once without --read-only to create its record", home)
+		return nil, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 
 	record := composeReadOnly(store, home, build.Version)

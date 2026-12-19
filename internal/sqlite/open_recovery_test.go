@@ -46,11 +46,9 @@ func TestOpenRecoversAFirstOpenCutShort(t *testing.T) {
 		name  string
 		leave func(t *testing.T, path string)
 	}{
-		{name: "empty file", leave: leaveEmptyFile},
 		{name: "database with no tables", leave: leaveDatabaseWithNoTables},
 		{name: "version table without schema", leave: leaveVersionTableOnly},
 		{name: "lock file of a dead process", leave: leaveLockFile},
-		{name: "empty write-ahead files beside an empty file", leave: leaveEmptyWriteAheadFiles},
 		{name: "write-ahead log holding the version table", leave: leaveWriteAheadLog},
 	}
 
@@ -84,7 +82,9 @@ func TestOpenRecoversAFirstOpenCutShort(t *testing.T) {
 }
 
 // TestOpenRefusesADatabaseItCannotRecover covers files that are not a first
-// open cut short: each is refused and left byte for byte as it was.
+// open cut short, and an empty file, which one can leave but so can a
+// record truncated or replaced: each is refused and left byte for byte as
+// it was.
 func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 	refused := []struct {
 		name      string
@@ -93,6 +93,8 @@ func TestOpenRefusesADatabaseItCannotRecover(t *testing.T) {
 		namesFile bool
 		sidecar   string
 	}{
+		{name: "empty file", leave: leaveEmptyFile, refusal: "is empty, so it holds no record", namesFile: true},
+		{name: "empty file beside empty write-ahead files", leave: leaveEmptyWriteAheadFiles, refusal: "is empty, so it holds no record", namesFile: true, sidecar: "-wal"},
 		{name: "not a SQLite database", leave: leaveTextFile, refusal: "is not a readable Varve record; set VARVE_HOME to another record folder", namesFile: true},
 		{name: "damaged record", leave: leaveDamagedRecord, refusal: "may be damaged. To restore the record from a backup, see https://varve.io/docs/guide/restore", namesFile: true},
 		{name: "unrelated table named goose_db_version", leave: leaveUnrelatedVersionTable, refusal: "Set VARVE_HOME", namesFile: true},
@@ -175,9 +177,9 @@ func TestOpenWithHeldWriter(t *testing.T) {
 	defer store.Close()
 }
 
-func TestOpenReadMigratesEmptyFileAndReturnsReadOnly(t *testing.T) {
+func TestOpenReadMigratesAFirstOpenCutShortAndReturnsReadOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "varve.db")
-	leaveEmptyFile(t, path)
+	leaveDatabaseWithNoTables(t, path)
 
 	store, exists, err := OpenRead(context.Background(), path)
 	if err != nil || !exists || store == nil {
@@ -259,7 +261,7 @@ func leaveVersionTableOnly(t *testing.T, path string) {
 func leaveLockFile(t *testing.T, path string) {
 	t.Helper()
 
-	leaveEmptyFile(t, path)
+	leaveDatabaseWithNoTables(t, path)
 	if err := os.WriteFile(path+".migrate.lock", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -604,19 +606,21 @@ func schemaOf(t *testing.T, path string) []string {
 	return objects
 }
 
-// TestOpenReadOnlyRefusesARecordItWouldMigrate opens an empty file, which
-// OpenRead would migrate: OpenReadOnly refuses it, leaves it empty and
-// takes no migration lock. A current record opens, for reading only.
+// TestOpenReadOnlyRefusesARecordItWouldMigrate opens a database with no
+// tables, which OpenRead would migrate: OpenReadOnly refuses it, leaves it
+// as it was and takes no migration lock. A current record opens, for
+// reading only.
 func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "varve.db")
-	leaveEmptyFile(t, path)
+	leaveDatabaseWithNoTables(t, path)
+	before := readFixtureFile(t, path)
 
 	store, exists, err := OpenReadOnly(context.Background(), path)
 	if err == nil || !exists || store != nil {
 		t.Fatalf("OpenReadOnly = (%v, %v, %v), want a refusal of version 0", store, exists, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Size() != 0 {
-		t.Fatalf("record after refusal = %v, %v; want it empty", info, err)
+	if after := readFixtureFile(t, path); !bytes.Equal(after, before) {
+		t.Fatal("refusal changed the record")
 	}
 	if _, err := os.Lstat(path + ".migrate.lock"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("migration lock = %v, want none", err)
@@ -633,13 +637,13 @@ func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 	}
 }
 
-// TestOpenReadOnlySaysWhatARecordNeeds opens read-only an empty record,
-// which no open has finished, and a record whose folder it cannot write
+// TestOpenReadOnlySaysWhatARecordNeeds opens read-only a record with no
+// tables, which no open has finished, and a record whose folder it cannot write
 // and that has no -wal or -shm file beside it: each refusal says why in
 // terms of a read-only open.
 func TestOpenReadOnlySaysWhatARecordNeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "varve.db")
-	leaveEmptyFile(t, path)
+	leaveDatabaseWithNoTables(t, path)
 	store, _, err := OpenReadOnly(context.Background(), path)
 	if store != nil {
 		t.Cleanup(func() { _ = store.Close() })

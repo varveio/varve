@@ -361,7 +361,7 @@ func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared
 	if err != nil || source == nil {
 		return err
 	}
-	var earlier []string
+	var earlier []*RegistrationFigures
 	for at, index := range indexes {
 		if prepared[index].state.Registration != nil {
 			continue
@@ -370,7 +370,7 @@ func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared
 			return err
 		}
 		if writes[at].Figures != nil {
-			earlier = append(earlier, writes[at].Path)
+			earlier = append(earlier, writes[at].Figures)
 		}
 	}
 	return nil

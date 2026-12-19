@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/fileuri"
 )
 
@@ -223,6 +224,27 @@ func openRecordFile(path string) (*os.File, bool, error) {
 	}
 
 	return file, true, nil
+}
+
+// refuseEmptyRecord refuses a record at path that has no bytes, which no
+// open leaves once it has set the record's journal mode: one truncated or
+// replaced by an empty file would otherwise be opened as a new empty
+// record. A writable open checks it under the migration lock before it
+// creates the record, and a read under that lock before it completes one,
+// so that a record another process is creating is not mistaken for it; a
+// read-only open, which finishes no record, refuses it before it reads.
+func refuseEmptyRecord(path string) error {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("inspect database: %w", err)
+	case info.Mode().IsRegular() && info.Size() == 0:
+		message := fmt.Sprintf("database %s is empty, so it holds no record, and varve leaves it as it is. Restore the record from a backup, or remove the file to start a new record", path)
+		return apierr.New(apierr.CodeUnavailable, message, nil)
+	}
+	return nil
 }
 
 // databaseExists reports whether the record is at path. It first refuses a

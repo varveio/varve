@@ -391,9 +391,6 @@ var knownGaps = map[figureCell]string{}
 type figureCell struct{ fixture, path, reader string }
 
 func init() {
-	for _, fixture := range []string{"nested tree", "only a symbolic link", "no files", "hard links", "unreadable folder"} {
-		knownGaps[figureCell{fixture, "", "getMachineUsage of the machine"}] = "known, no issue yet: machine usage counts the root's unmeasured entry twice"
-	}
 	knownGaps[figureCell{"unreadable folder", "locked", "listEntries of parent"}] = "found by this harness, no issue yet: an unreadable folder's entry has a null subtree"
 }
 
