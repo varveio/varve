@@ -1,0 +1,10 @@
+capabilities  100 files · 3.6 MiB · inventory of fixture
+  5 patterns hold 100 files (100%) · 3.6 MiB (100%) · from 100 sampled names
+      FILES        SIZE  PATTERN
+         30    28.4 KiB  logs/app-{2024-01-01T00:00:00Z..2024-01-28T03:00:00Z}.log
+                         e.g. logs/app-2024-01-01T00:00:00Z.log
+         25     2.7 MiB  year=2024/month={12 values}/part-{00000..00024}.parquet
+         20   135.4 KiB  daily/report_{20240201..20240220 · 20 values}.csv
+         15   445.1 KiB  objects/{hex}.blob
+         10   288.7 KiB  runs/{id}/out.json
+  Outside all 5 patterns: 0 files · 0 B

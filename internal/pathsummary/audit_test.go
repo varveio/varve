@@ -30,7 +30,7 @@ func (s Summary) audit(scan measuredScan) error {
 		ps := splitPath(k)
 		raw := strings.Split(k, "/")
 		for _, c := range claims {
-			if _, ok := predicates[c.index].matchPath(c.path, ps, raw); ok {
+			if predicates[c.index].matchPath(c.path, ps, raw) {
 				if c.index >= len(s.Top) {
 					return -1, nil
 				}

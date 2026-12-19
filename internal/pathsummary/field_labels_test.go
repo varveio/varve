@@ -5,6 +5,7 @@ package pathsummary
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -77,6 +78,46 @@ func TestMixedFieldAfterDistinctCap(t *testing.T) {
 			if f.Min != "0000000a" || f.Max != "99999999" || f.Statistics.MoreThan != distinctCap {
 				t.Errorf("%d lanes, seed %d: %s..%s, want 0000000a..99999999", lanes, seed, f.Min, f.Max)
 			}
+		}
+	}
+}
+
+// A folder of ids, a fifth of them digits alone, below one-digit folders:
+// the ids are a field of the id reading and the digit a oneDigit field.
+// On any split into lanes, each past the distinct cap, the count gives
+// what one lane gives, and the ids keep their byte extremes, which no
+// ordering that puts digits first gives.
+func TestIDAndOneDigitFieldsOnLanes(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	id := func(n int) string {
+		if n%5 == 0 {
+			return randomID(random, crockford[:10], 20)
+		}
+		return randomID(random, crockford, 20)
+	}
+	files := []file{{"set-0/000AB3K7Q9M2X5T8W1ZC/part-0.bin", 1}, {"set-1/99999999999999999999/part-0.bin", 1}}
+	for n := range 8 * (distinctCap + 1) {
+		files = append(files, file{fmt.Sprintf("set-%d/%s/part-%d.bin", n%4, id(n), n%7), 1})
+	}
+	files = sortedFiles(files)
+	s := NewSampler(InferenceSampleK)
+	feed(t, s, files)
+	rules, err := Learn(t.Context(), s, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := countOnLanes(t, rules, files, 1, 0)
+	if len(one.Top) != 1 || one.Top[0].Display() != "set-{0,1,2,3}/{name · >256 values}/part-{0..6}.bin" {
+		t.Fatalf("rows %v", one.Top)
+	}
+	digit, ids := one.Top[0].Fields[0], one.Top[0].Fields[1]
+	if digit.Type != "COUNTER" || digit.Min != "0" || digit.Max != "3" || ids.Type != "VAR" || ids.Min != "000AB3K7Q9M2X5T8W1ZC" || ids.Max < "Z" {
+		t.Fatalf("fields %+v and %+v", digit, ids)
+	}
+	want := everything(t, one)
+	for seed, lanes := range []int{2, 3, 4, 8} {
+		if got := everything(t, countOnLanes(t, rules, files, lanes, uint64(seed))); got != want {
+			t.Fatalf("on %d lanes:\n%s\n%s", lanes, got, want)
 		}
 	}
 }

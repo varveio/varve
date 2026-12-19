@@ -1,0 +1,14 @@
+lists  67 files · 16.3 GiB · inventory of fixture
+  7 patterns hold 59 files (88%) · 16.3 GiB (>99%) · from 67 sampled names
+      FILES        SIZE  PATTERN
+         16     7.4 GiB  per suffix: align/SM{00100..00107}{.bam,.bam.bai}
+                .bam 8 files · 7.4 GiB | .bam.bai 8 files · 78.3 KiB
+                         e.g. align/SM00100.bam
+          8    80.0 MiB  tables/batch-{000..007}.csv.gz
+          8    73.8 MiB  parquet/part-{00000..00007}.snappy.parquet
+          8    60.4 MiB  tables/batch-{000..007}.tsv.gz
+          5     6.2 KiB  sections/{alpha,beta,delta,epsilon,gamma}/table.csv
+          5     4.4 KiB  sections/{alpha,beta,delta,epsilon,gamma}/index.json
+          9     8.6 GiB  per suffix: crawl/segments/{1700000000,1700000001,1700000002}/{product}/part-{00000,00001,00002}{wet .warc.wet.gz,wat .warc.wat.gz,warc .warc.gz}
+                wet .warc.wet.gz 3 files · 3.9 GiB | wat .warc.wat.gz 3 files · 2.7 GiB | warc .warc.gz 3 files · 2.1 GiB
+  Outside all 7 patterns: 8 files · 10.6 KiB

@@ -205,28 +205,20 @@ func (l *laneState) count(k, why string, ok bool, x Example, m Measure, models [
 // recordFolder counts a file in the repeated-folder row that accepts it;
 // no two of them accept one file. Where a row of file names beside them
 // accepts it too, two rows of the answer would accept one file: overlap
-// says so, and the answer is the baseline (compute).
+// says so, and the answer is the baseline (Rules.answer).
 func (l *laneState) recordFolder(k string, x Example, m Measure, models []*model, routes func() *routeMeasures) bool {
-	for i, model := range models {
-		f := model.row.Rule.Folder
-		if f == nil {
-			// The repeated-folder rows come first.
-			return false
-		}
-		member, tail, ok := f.match(k)
-		if !ok {
-			continue
-		}
-		if r, _, _ := l.directory.lookup(k, models, l.models); r != nil {
-			l.overlap = true
-		}
-		l.models[i].addFolder(f, k, member, tail, x, m, l.directory.scopeNames)
-		if under := routes(); under != nil {
-			under.add(i, m)
-		}
-		return true
+	i, member, tail := folderOwner(models, k)
+	if i < 0 {
+		return false
 	}
-	return false
+	if r, _, _ := l.directory.lookup(k, models, l.models); r != nil {
+		l.overlap = true
+	}
+	l.models[i].addFolder(models[i].row.Rule.Folder, k, member, tail, x, m, l.directory.scopeNames)
+	if under := routes(); under != nil {
+		under.add(i, m)
+	}
+	return true
 }
 
 func (l *laneState) sidebars(why string, x Example, m Measure) {
@@ -283,7 +275,7 @@ func ComputeFilesystem(ctx context.Context, scan FilesystemScan) (Summary, error
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
-	return compute(ctx, scan, true, true)
+	return compute(ctx, scan, true)
 }
 
 // Compute learns recurring layouts and recounts their coverage in a pinned inventory.
@@ -291,11 +283,6 @@ func ComputeFilesystem(ctx context.Context, scan FilesystemScan) (Summary, error
 // nonnegative or UnknownLength, and propagate callback errors. When ctx ends
 // first and the scan returns its error, the error is a *Stopped.
 func Compute(ctx context.Context, scan Scan) (Summary, error) {
-	return computeBucket(ctx, scan, true)
-}
-
-// computeBucket is Compute, with the search for repeated folders on or off.
-func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error) {
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
@@ -308,7 +295,7 @@ func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error
 			}
 			return emit(key, size, 0)
 		})
-	}, false, folders)
+	}, false)
 }
 
 // compute decides by the first size of each file and carries the second,
@@ -316,8 +303,8 @@ func computeBucket(ctx context.Context, scan Scan, folders bool) (Summary, error
 // first size is the space on disk (Summary.OnDisk). It samples every file
 // in one pass, learns the scope's rules from the sample and recounts every
 // file in a second pass, whose usage tally is the one measure of the scope,
-// its folders and branches. folders turns the search for repeated folders on.
-func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Summary, error) {
+// its folders and branches.
+func compute(ctx context.Context, scan FilesystemScan, onDisk bool) (Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return Summary{}, err
 	}
@@ -337,7 +324,7 @@ func compute(ctx context.Context, scan FilesystemScan, onDisk, folders bool) (Su
 	if err := stopped(ctx, err, first.entries); err != nil {
 		return Summary{}, err
 	}
-	rules, err := learn(ctx, sample, "", folders)
+	rules, err := learn(ctx, sample, "")
 	if err != nil {
 		return Summary{}, err
 	}
@@ -394,26 +381,16 @@ func (f *fingerprint) add(key string, m Measure) {
 	f.entries++
 }
 
-// frozen returns models for a recount beside the baseline's: each row of
-// file names a copy with its own predicate, so that what one answer
-// makes of a row after the recount leaves the other's as it was.
+// frozen returns models for a recount beside the baseline's: each a copy
+// with its own predicate, so that what one answer makes of a row after
+// the recount leaves the other's as it was.
 func frozen(models []*model) []*model {
-	out := make([]*model, len(models))
-	for i, m := range models {
+	for _, m := range models {
 		if m.folder != nil {
 			m.row.Rule = m.predicate()
-			out[i] = m
-			continue
 		}
-		c := *m
-		p := *m.row.Rule
-		p.Fixed = slices.Clone(p.Fixed)
-		p.Alternatives = slices.Clone(p.Alternatives)
-		c.row.Rule = &p
-		c.alternatives = slices.Clone(m.alternatives)
-		out[i] = &c
 	}
-	return out
+	return cloneModels(models)
 }
 
 // immediateFolders sets the folders of the usage tally's children that

@@ -1,0 +1,8 @@
+word-family  47 files · 93.5 MiB · inventory of fixture
+  No pattern sums this prefix up. Default shows 0 pattern groups.
+  No pattern repeats here.
+      FILES        SIZE  FOLDER
+         24    73.3 MiB  regions/
+         22    20.2 MiB  places/
+  1 file directly in this folder · 2.2 KiB
+  Largest files: regions/POL.parquet (4.3 MiB), regions/LVA.parquet (4.2 MiB)

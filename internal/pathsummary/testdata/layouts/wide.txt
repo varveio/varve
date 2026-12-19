@@ -1,0 +1,6 @@
+wide  120 files · 11.8 MiB · inventory of fixture
+  1 pattern holds 120 files (100%) · 11.8 MiB (100%) · from 120 sampled names
+      FILES        SIZE  PATTERN
+        120    11.8 MiB  sites/site-{003..276 · 40 values}/{2024-03-01,2024-03-02,2024-03-03}.csv
+                         e.g. sites/site-003/2024-03-01.csv
+  Outside the pattern: 0 files · 0 B

@@ -15,12 +15,14 @@ import (
 	"math/big"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -33,12 +35,24 @@ type refEntry struct {
 type refRule struct {
 	kind, text      string
 	Width, excluded int
+	// widths is the widths of the id captures of text, comma separated.
+	widths string
 }
 
 func (r refRule) apply(s string, leaf bool) (part, bool) {
 	p := scanSegment(s, !leaf)
 	if leaf {
-		return p, routeShape(p.shape) == r.text
+		if routeShape(p.shape) == r.text {
+			return p, true
+		}
+		if !strings.Contains(r.text, mark+string(rune(idKind))) && !strings.Contains(p.shape, mark+string(rune(oneDigit))) {
+			return p, false
+		}
+		// A rule learned in a reading of tokens, or one that spells a
+		// pinned one-digit number, read here without the production
+		// readings (refRead).
+		values, ok := refRead(s, r.text, r.widths, false)
+		return part{shape: r.text, values: values}, ok
 	}
 	switch r.kind {
 	case "hex":
@@ -46,6 +60,11 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 	case "Category":
 		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && s != "docs" && s != "metadata" && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || digits(s)))
 	default:
+		if strings.Contains(r.text, mark+string(rune(idKind))) {
+			// A folder of a group of ids.
+			values, ok := refRead(s, r.text, r.widths, true)
+			return part{shape: r.text, values: values}, ok
+		}
 		if shortHex(s) && r.excluded&(1<<len(s)) != 0 {
 			return part{}, false
 		}
@@ -170,11 +189,17 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			for j := range open {
 				counts := map[string]int{}
 				parents := map[string]map[string]bool{}
+				ones := map[string]bool{}
 				for _, e := range cohort {
 					p := e.parts[depth]
 					k := strings.Split(p.shape, mark)[j+1][0]
 					if strings.ContainsRune("nyDh", rune(k)) {
 						open[j] = true
+					}
+					// Three one-digit values at a place make it vary.
+					if k == 'i' || k == oneDigit {
+						ones[p.values[j]] = true
+						open[j] = open[j] || len(ones) >= 3
 					}
 					if k == 'e' || k == 'i' && strings.HasSuffix(p.shape, mark+"i"+suffix(e.raw[depth])) && j == len(p.values)-1 {
 						counts[p.values[j]]++
@@ -203,16 +228,24 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				p := e.parts[depth]
 				for j, v := range p.values {
 					k := strings.Split(p.shape, mark)[j+1][0]
-					if !open[j] && (k == 'e' || k == 'i') {
+					if !open[j] && (k == 'e' || k == 'i' || k == oneDigit) {
 						parts = append(parts, fmt.Sprintf("%d=%s", j, v))
 					}
 				}
 				key := strings.Join(parts, "/")
 				byGuard[key] = append(byGuard[key], e)
 			}
+			// A pinned one-digit number of kind oneDigit is spelled in the
+			// rule and takes no place among its captures.
+			spelled := 0
+			for j := range open {
+				if !open[j] && strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0] == oneDigit {
+					spelled++
+				}
+			}
 			for _, es := range byGuard {
 				g := refSummarize(es, append(slices.Clone(path), refRule{text: s}), false)
-				if len(g.row.Fields) > 0 && len(g.values) <= TemplateMaxFields {
+				if len(g.row.Fields) > 0 && len(g.values)-spelled <= TemplateMaxFields {
 					routes = append(routes, g)
 				}
 			}
@@ -250,6 +283,10 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			constants string
 		}
 		wide := map[string]map[int]bool{}
+		ones := map[string]map[int]map[string]bool{}
+		// forms: by place, the relative shapes under one-digit folders and
+		// the digits whose folders hold each.
+		forms := map[string]map[int]map[string]map[string]bool{}
 		for _, e := range rows {
 			if depth+1 == len(e.parts) {
 				continue
@@ -262,10 +299,41 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			shape := routeShape(p.shape)
 			if wide[shape] == nil {
 				wide[shape] = map[int]bool{}
+				ones[shape] = map[int]map[string]bool{}
+				forms[shape] = map[int]map[string]map[string]bool{}
 			}
+			var below []string
+			for k := depth + 1; k < len(e.raw); k++ {
+				below = append(below, routeShape(refLiteralOnes(scanSegment(e.raw[k], k+1 < len(e.raw)))))
+			}
+			tail := strings.Join(below, "/")
 			for i, v := range p.values {
 				if len(v) > 1 {
 					wide[shape][i] = true
+					continue
+				}
+				if ones[shape][i] == nil {
+					ones[shape][i] = map[string]bool{}
+					forms[shape][i] = map[string]map[string]bool{}
+				}
+				ones[shape][i][v] = true
+				if forms[shape][i][tail] == nil {
+					forms[shape][i][tail] = map[string]bool{}
+				}
+				forms[shape][i][tail][v] = true
+			}
+		}
+		// Three one-digit folders at a place make it vary where three of
+		// them hold one relative shape.
+		for shape, places := range ones {
+			for i, values := range places {
+				if len(values) < 3 {
+					continue
+				}
+				for _, digits := range forms[shape][i] {
+					if len(digits) >= 3 {
+						wide[shape][i] = true
+					}
 				}
 			}
 		}
@@ -958,4 +1026,154 @@ func referenceStats(values []string, f Evidence) *FieldStatistics {
 		r.Missing = &missing
 	}
 	return r
+}
+
+// refRead reads file name s, or with dir folder name s, against a rule's
+// shape as a pattern, independently of the production readings: an id
+// place ('k') is a whole run of letters and digits, of a name that is no
+// hidden file or descriptor, that the scanner does not keep whole as a
+// year, a compact date or a hex id (refKept), which in a folder name it
+// does only where the run is the whole name; a number place ('q') is
+// ASCII digits; any other place is a text that the scanner reads whole as
+// one capture of its kind; literal text is itself. It returns the values
+// in order.
+func refRead(s, shape, widths string, dir bool) ([]string, bool) {
+	if strings.Contains(shape, mark+string(rune(idKind))) && (strings.HasPrefix(s, ".") || isDesc(s)) {
+		return nil, false
+	}
+	var b strings.Builder
+	var kinds []byte
+	b.WriteString("^")
+	for i := 0; i < len(shape); {
+		if shape[i] != 0 {
+			j := strings.IndexByte(shape[i:], 0)
+			if j < 0 {
+				j = len(shape) - i
+			}
+			b.WriteString(regexp.QuoteMeta(shape[i : i+j]))
+			i += j
+			continue
+		}
+		kind := shape[i+1]
+		kinds = append(kinds, kind)
+		switch kind {
+		case 'k':
+			b.WriteString(`([\p{L}\p{M}0-9]+)`)
+		case 'q':
+			b.WriteString(`([0-9]+)`)
+		default:
+			b.WriteString(`(.+?)`)
+		}
+		i += 2
+	}
+	b.WriteString("$")
+	re, err := regexp.Compile(b.String())
+	if err != nil {
+		return nil, false
+	}
+	m := re.FindStringSubmatchIndex(s)
+	if m == nil {
+		return nil, false
+	}
+	isLetter := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
+	before := func(at int) rune {
+		if at == 0 {
+			return ' '
+		}
+		r, _ := utf8.DecodeLastRuneInString(s[:at])
+		return r
+	}
+	after := func(at int) rune {
+		if at == len(s) {
+			return ' '
+		}
+		r, _ := utf8.DecodeRuneInString(s[at:])
+		return r
+	}
+	var values []string
+	for g, kind := range kinds {
+		lo, hi := m[2+2*g], m[3+2*g]
+		v := s[lo:hi]
+		switch kind {
+		case 'k':
+			kept := refKept(v, hi == len(s)-len(suffix(s)))
+			if dir {
+				kept = lo == 0 && hi == len(s) && refKept(v, false) || refCommit(v, s)
+			}
+			kept = kept || refCompactTime(v)
+			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || kept {
+				return nil, false
+			}
+			// An id place takes a value of its width alone.
+			var w string
+			w, widths, _ = strings.Cut(widths, ",")
+			if strconv.Itoa(utf8.RuneCountInString(v)) != w {
+				return nil, false
+			}
+		case 'q':
+		default:
+			if routeShape(scanSegment(v, false).shape) != mark+string(rune(kind)) {
+				return nil, false
+			}
+		}
+		values = append(values, v)
+	}
+	return values, true
+}
+
+// refKept reports whether the scanner keeps token v whole as a capture
+// that is no plain number: four digits from 1900 to 2099, a year; eight
+// digits that spell a day from 1900 to 2099, a compact date; or eight hex
+// digits or more, not digits alone, with a digit or right before the
+// extension (atExtension), a hex id.
+func refKept(v string, atExtension bool) bool {
+	allDigits := regexp.MustCompile(`^[0-9]+$`).MatchString(v)
+	switch {
+	case allDigits && len(v) == 4:
+		return v >= "1900" && v <= "2099"
+	case allDigits && len(v) == 8:
+		return regexp.MustCompile(`^(19|20)[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$`).MatchString(v)
+	case allDigits:
+		return false
+	}
+	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && (atExtension || strings.ContainsAny(v, "0123456789"))
+}
+
+// refCompactTime reports whether the scanner keeps token v whole as a
+// compact timestamp: a day, T, hours and minutes, seconds or not, and Z.
+func refCompactTime(v string) bool {
+	for _, layout := range []string{"20060102T1504Z", "20060102T150405Z"} {
+		if _, err := time.Parse(layout, v); err == nil && len(v) == len(layout) {
+			return true
+		}
+	}
+	return false
+}
+
+// refCommit reports whether the scanner of folder name s keeps token v
+// whole as a commit: 40 or 64 hex digits, where the name holds two digits
+// in a row, which the scanner reads as a field without the commit.
+func refCommit(v, s string) bool {
+	return (len(v) == 40 || len(v) == 64) && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && regexp.MustCompile(`[0-9]{2}`).MatchString(s)
+}
+
+// refLiteralOnes is the shape of p with its oneDigit captures spelled, as
+// relative paths read them.
+func refLiteralOnes(p part) string {
+	var b strings.Builder
+	k := 0
+	for i := 0; i < len(p.shape); i++ {
+		if p.shape[i] != 0 {
+			b.WriteByte(p.shape[i])
+			continue
+		}
+		if p.shape[i+1] == oneDigit {
+			b.WriteString(p.values[k])
+		} else {
+			b.WriteString(p.shape[i : i+2])
+		}
+		k++
+		i++
+	}
+	return b.String()
 }
