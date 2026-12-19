@@ -252,9 +252,11 @@ leaves an upgraded record that still says the old version, and the next open
 applies the migration again, which is why each migration must be safe to apply
 again.
 
-A server of an earlier release still running on the record keeps answering and
-writing once the record is upgraded, without knowing the new columns, tables and
-triggers. Stop it before the first open of the new release.
+A server of an earlier release still running on the record keeps answering once
+the record is upgraded, and its writes do not follow the new schema's rules: its
+registration of a path that an analysis registered automatically leaves the path
+automatic, so a later analysis can remove it. Stop it before the first open of
+the new release.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
 order. [Schema checks](../../internal/sqlite/open_schema.go) ·
