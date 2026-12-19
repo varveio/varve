@@ -88,25 +88,28 @@ func (s *Service) registrationSource(ctx context.Context, id extid.StorageID) (*
 }
 
 // registrationFigures reads, from the inventory in use, the figures that
-// registering path in a Bucket publishes (RegistrationFigures), counting
-// the paths of earlier, the figures the same write publishes before path,
-// as registered too. It reads only the keys at or under path, in key order, and its cost
-// follows the objects there; it honors ctx and returns its error, so that
-// a registration canceled while it reads writes nothing. Where the newest
-// time that the nearest registered path above path with own totals keeps
-// cannot be told from its figures and path's (usage.SubtractOwn), and that
-// path holds at most ScanFileLimit objects, it reads the keys at or under
-// that path instead (RegistrationFigures.Holder): its figures as earlier
-// leaves them, which the write takes path's objects from. It is nil, and the
-// registration records path with no figures, where source is nil, for the
-// root and a path registered already, and where the listing cannot be read
+// registering path in a Bucket publishes (RegistrationFigures), against the
+// registered paths of source and their own totals. beyond is how many more
+// paths than source has are registered when path is, path aside: the paths
+// a batch registers before it, or, less, those it registered after it,
+// which source has with no own totals; the count samples names with the
+// limit that many paths set. It reads only the keys at or under path, in
+// key order, and its cost follows the objects there; it honors ctx and
+// returns its error, so that a registration canceled while it reads writes
+// nothing. Where the newest time that the nearest registered path above
+// path with own totals keeps cannot be told from its figures and path's
+// (usage.SubtractOwn), and that path holds at most ScanFileLimit objects,
+// it reads the keys at or under that path instead
+// (RegistrationFigures.Holder). It is nil, and the registration records
+// path with no figures, where source is nil, for the root and a path
+// registered already with own totals, and where the listing cannot be read
 // here: a remote one this server does not read, one replaced since the
 // snapshot, or one that does not read as recorded.
-func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, source *FiguresSource, path string, earlier []*RegistrationFigures) (*RegistrationFigures, error) {
+func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, source *FiguresSource, path string, beyond int) (*RegistrationFigures, error) {
 	if source == nil || path == "" {
 		return nil, nil
 	}
-	if _, registered := slices.BinarySearch(source.Paths, path); registered {
+	if _, registered := slices.BinarySearch(source.Paths, path); registered && !source.Uncounted[path] {
 		return nil, nil
 	}
 	request, err := figuresRequest(source)
@@ -114,20 +117,16 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		return nil, nil
 	}
 	// A count samples each path's names with the limit its paths set
-	// (patternRead.adopt): those registered now, the root among them, and
-	// this one and earlier, none of them registered or repeated.
-	scopes := len(source.Paths) + len(earlier) + 1
+	// (patternRead.adopt): those registered, the root among them, and this
+	// one.
+	scopes := len(source.Paths) + beyond + 1
 	if _, rooted := slices.BinarySearch(source.Paths, ""); !rooted {
 		scopes++
 	}
 	limit := patternLimit(scopes)
 	read := newPatternRead(limit, true, nil, math.MaxInt64)
 	read.request(&request)
-	var earlierPaths []string
-	for _, figures := range earlier {
-		earlierPaths = append(earlierPaths, figures.Path)
-	}
-	figures, err := s.readRegistration(ctx, id, source, path, path, earlierPaths, request)
+	figures, err := s.readRegistration(ctx, id, source, path, path, request)
 	if err != nil || figures == nil {
 		return nil, err
 	}
@@ -155,17 +154,15 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 			prepared.Own[registered] = counted.Own
 		}
 	}
-	return prepared, s.readHolder(ctx, id, source, prepared, earlier, earlierPaths, request)
+	return prepared, s.readHolder(ctx, id, source, prepared, request)
 }
 
 // readHolder reads, for prepared, the keys at or under the nearest
 // registered path above its path that has own totals, where what that
 // path keeps of them cannot be told otherwise and it holds at most
 // ScanFileLimit objects, each of its classes counted at the minimum the
-// read counts it at; and leaves prepared as it is otherwise. What that
-// path keeps is told from its figures as the writes of earlier, those of
-// the same write before prepared, leave them.
-func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *FiguresSource, prepared *RegistrationFigures, earlier []*RegistrationFigures, earlierPaths []string, request usage.FiguresRequest) error {
+// read counts it at; and leaves prepared as it is otherwise.
+func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *FiguresSource, prepared *RegistrationFigures, request usage.FiguresRequest) error {
 	reader, ok := s.repository.(HolderFiguresReader)
 	if !ok {
 		return nil
@@ -180,10 +177,8 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 	if !found || files > ScanFileLimit {
 		return nil
 	}
-	if held, told := heldAfter(held, source, holder, prepared.Path, earlier); told {
-		if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {
-			return nil
-		}
+	if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {
+		return nil
 	}
 	for _, class := range held.Classes {
 		if class.Minimum != request.ClassMinimums[class.Label] {
@@ -191,7 +186,7 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 		}
 	}
 	request.Sample, request.Observe = nil, nil
-	figures, err := s.readRegistration(ctx, id, source, holder, prepared.Path, earlierPaths, request)
+	figures, err := s.readRegistration(ctx, id, source, holder, prepared.Path, request)
 	if err != nil || figures == nil {
 		return err
 	}
@@ -204,62 +199,14 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 	return nil
 }
 
-// heldAfter is held, the own figures of holder, as the writes of earlier
-// leave them for path: each of earlier that holder holds takes its own
-// objects from them, and one that read holder leaves holder its read's
-// figures. told is false where one of earlier is above path, whose own
-// figures path's objects are then taken from, or leaves what holder keeps
-// not told exactly.
-func heldAfter(held usage.OwnFigures, source *FiguresSource, holder, path string, earlier []*RegistrationFigures) (usage.OwnFigures, bool) {
-	// holder holds a path under it where no folder between them is a
-	// registered path with own totals or one of earlier.
-	published := map[string]bool{}
-	for _, figures := range earlier {
-		published[figures.Path] = true
-	}
-	holds := func(other string) bool {
-		if !strings.HasPrefix(other, holder) {
-			return false
-		}
-		for end := len(holder); end < len(other)-1; end++ {
-			if other[end] != '/' {
-				continue
-			}
-			folder := other[:end+1]
-			_, registered := slices.BinarySearch(source.Paths, folder)
-			if registered && !source.Uncounted[folder] || published[folder] {
-				return false
-			}
-		}
-		return true
-	}
-	for _, figures := range earlier {
-		change := usage.OwnExact
-		switch {
-		case !holds(figures.Path):
-		case strings.HasPrefix(path, figures.Path):
-			return usage.OwnFigures{}, false
-		case figures.Holder != nil && *figures.Holder == holder:
-			held = figures.Own[holder]
-		default:
-			held, change = usage.SubtractOwn(held, figures.Own[figures.Path])
-		}
-		if change != usage.OwnExact {
-			return usage.OwnFigures{}, false
-		}
-	}
-	return held, true
-}
-
 // readRegistration counts the keys at or under scope, path or a
-// registered path above it, with path, the registered paths under scope
-// that have own totals, and those of earlier under it as registered. It
-// is nil where the listing cannot be read here, and the context's error
-// where it ended.
-func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, source *FiguresSource, scope, path string, earlier []string, request usage.FiguresRequest) (*usage.Figures, error) {
+// registered path above it, with path and the registered paths under scope
+// that have own totals as registered. It is nil where the listing cannot
+// be read here, and the context's error where it ended.
+func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, source *FiguresSource, scope, path string, request usage.FiguresRequest) (*usage.Figures, error) {
 	request.Paths = []string{scope, path}
 	if scope == "" || strings.HasSuffix(scope, "/") {
-		for _, registered := range slices.Concat(pathsUnder(source.Paths, scope), earlier) {
+		for _, registered := range pathsUnder(source.Paths, scope) {
 			if registered != scope && strings.HasPrefix(registered, scope) && !source.Uncounted[registered] {
 				request.Paths = append(request.Paths, registered)
 			}
@@ -310,6 +257,16 @@ func pathsUnder(sorted []string, prefix string) []string {
 		end++
 	}
 	return sorted[start:end]
+}
+
+// RegistrationFiguresPublisher gives a path registered with no own totals
+// the figures read for it since (RegistrationFigures), in a write of its
+// own, as registering it with them does: where the stored totals are
+// complete and the path is still registered with none. Where the record
+// and the read disagree on the same objects, the stored totals of the
+// storage are no longer complete.
+type RegistrationFiguresPublisher interface {
+	PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures RegistrationFigures) error
 }
 
 // HolderFiguresReader reads the nearest registered path above path of a

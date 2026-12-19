@@ -7,17 +7,22 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 type rule = SegmentRule
 
 // SegmentRule uses the versioned scanner shape. NUL followed by a type byte marks a capture.
+// IDWidths, for a shape with id captures, is the width in characters of
+// each id capture in order, comma separated: an id capture takes only a
+// token of its width, the width of the ids it was learned from.
 type SegmentRule struct {
 	Shape    string `json:"shape"`
 	Category string `json:"category,omitempty"`
 	Width    int    `json:"hex_width,omitempty"`
 	HexMask  int    `json:"excluded_hex_widths,omitempty"`
+	IDWidths string `json:"id_widths,omitempty"`
 }
 
 // Predicate matches each segment independently. Nonempty Fixed entries constrain scanner captures in path order.
@@ -34,11 +39,128 @@ type Predicate struct {
 	Folder *FolderRule `json:"folder,omitempty"`
 }
 
+// wellFormed reports whether a count can apply p: a repeated folder whose
+// Fixed pins nothing, or segments whose paths each hold one capture of a
+// segment kind for each entry of Fixed, within the limits on fields, depth
+// and alternatives, and render one template and one set of partitions.
+// Loading refuses any other.
+func (p *Predicate) wellFormed() bool {
+	if len(p.Fixed) > TemplateMaxFields {
+		return false
+	}
+	if p.Folder != nil {
+		return len(p.Segments) == 0 && len(p.Alternatives) == 0 && !slices.ContainsFunc(p.Fixed, func(v string) bool { return v != "" }) && p.Folder.wellFormed(len(p.Fixed))
+	}
+	if len(p.Fixed) == 0 || len(p.Segments) == 0 || len(p.Segments) > TemplateDepthLimit || len(p.Alternatives) > FrozenRouteLimit {
+		return false
+	}
+	for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
+		if len(path) != len(p.Segments) {
+			return false
+		}
+		n := 0
+		for i, r := range path {
+			c, ok := shapeCaptures(r.Shape)
+			want, _ := shapeCaptures(p.Segments[i].Shape)
+			if !ok || c != want || r.Width < 0 || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" || !r.idWidthsWellFormed() {
+				return false
+			}
+			n += c
+		}
+		if n != len(p.Fixed) {
+			return false
+		}
+	}
+	// A partition's capture is a field named by its key, which no value
+	// pins, at the same place in every path.
+	named := partitions(p.Segments)
+	for i, v := range p.Fixed {
+		if named[i] && v != "" {
+			return false
+		}
+	}
+	if len(p.Alternatives) > 0 {
+		template := p.template(p.Segments)
+		for _, path := range p.Alternatives {
+			if p.template(path) != template || !slices.Equal(partitions(path), named) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// partitions reports, for each capture of path in order, whether it is a
+// partition's value, a field named by its key.
+func partitions(path []SegmentRule) []bool {
+	var named []bool
+	for _, r := range path {
+		for _, c := range captures(r.Shape) {
+			named = append(named, c.kind == 'p')
+		}
+	}
+	return named
+}
+
+// template is the template that path renders to with p's fixed values,
+// as a row renders it: each fixed capture spelled, each free one a field.
+// path holds one capture for each entry of Fixed.
+func (p *Predicate) template(path []SegmentRule) string {
+	g := tally{fields: make([]Evidence, len(p.Fixed))}
+	for i, v := range p.Fixed {
+		g.fields[i] = Evidence{Complete: v != "", Min: v, Max: v, Multiple: v == ""}
+	}
+	return renderRow(path, &g).Template
+}
+
+// idWidthsWellFormed reports whether r has one width, a positive number,
+// for each id capture of its shape, and none where it has none.
+func (r rule) idWidthsWellFormed() bool {
+	n := strings.Count(r.Shape, idMark)
+	if n == 0 {
+		return r.IDWidths == ""
+	}
+	widths := strings.Split(r.IDWidths, ",")
+	if len(widths) != n {
+		return false
+	}
+	for _, w := range widths {
+		if v, err := strconv.Atoi(w); err != nil || v < 1 || strconv.Itoa(v) != w {
+			return false
+		}
+	}
+	return true
+}
+
+// shapeCaptures is the number of captures of a segment rule's shape, or
+// false where a mark is not followed by a kind that a segment rule holds
+// (segmentKind).
+func shapeCaptures(shape string) (int, bool) {
+	n, rest := 0, shape
+	for _, c := range captures(shape) {
+		if !segmentKind(c.kind) {
+			return 0, false
+		}
+		n, rest = n+1, c.rest
+	}
+	if strings.Contains(rest, mark) {
+		// A mark with no kind.
+		return 0, false
+	}
+	return n, true
+}
+
+// segmentKind reports whether a segment rule's capture may have kind k:
+// a kind of the scan or the id reading that routeKind keeps.
+func segmentKind(k byte) bool {
+	return k == 'q' || types[k] != "" && routeKind(k) == k && k != 'r' && k != 'f'
+}
+
 func (m *model) predicate() *Predicate {
 	if m.folder != nil {
 		return &Predicate{Folder: m.folder, Fixed: make([]string, len(m.guards))}
 	}
-	p := &Predicate{Segments: m.path, Alternatives: m.alternatives, Fixed: make([]string, len(m.guards))}
+	p := &Predicate{Segments: m.path, Alternatives: m.alternativeRules(), Fixed: make([]string, len(m.guards))}
 	for i, g := range m.guards {
 		if g.Complete && !g.Multiple && g.Name == nil {
 			p.Fixed[i] = g.Min
@@ -47,23 +169,46 @@ func (m *model) predicate() *Predicate {
 	return p
 }
 
+// learnedPath is a path of a model's rule and the captures of it that the
+// walk of the sample pinned; loaded rules pin none.
+type learnedPath struct {
+	rules  []rule
+	pinned uint16
+}
+
 type model struct {
+	// pinned is the captures of path that the walk of the sample pinned.
 	pinned       uint16
-	alternatives [][]rule
+	alternatives []learnedPath
 	path         []rule
 	guards       []Evidence
 	group        tally
 	row          Row
 
-	// items are the sample entries discovery counted in the model, by
-	// their index in the sample.
+	// items are the sampled names that a count of the sample gives the
+	// model (claimSample), by their index in the sample.
 	items []int32
 
 	// folder is the predicate of a repeated-folder row, nil for a row of
-	// file names; members are its folders in the sample while the search
-	// for repeated folders runs.
-	folder  *FolderRule
-	members []*sibling
+	// file names. While the search for repeated folders runs, members are
+	// its folders in the sample and displaced the rows of file names, by
+	// group, that leave the answer where it stays (folderSearch.admit).
+	folder    *FolderRule
+	members   []*sibling
+	displaced [][]int32
+}
+
+// alternativeRules is the rules of m's alternatives, or nil where it has
+// none.
+func (m *model) alternativeRules() [][]rule {
+	if len(m.alternatives) == 0 {
+		return nil
+	}
+	paths := make([][]rule, len(m.alternatives))
+	for i, a := range m.alternatives {
+		paths[i] = a.rules
+	}
+	return paths
 }
 
 // A claim is one path of a rule's predicate, ranked for the files that more
@@ -73,19 +218,20 @@ type claim struct {
 	path         []SegmentRule
 	fixed        []string
 	free, pinned int
-	encoded      string
-	predicate    string
+	// alternative is the path's place among the predicate's paths: 0 for
+	// Segments, i for Alternatives[i-1].
+	alternative int
+	// ids is the captures of ids of the path.
+	ids       int
+	encoded   string
+	predicate string
 }
 
 // claimOrder lists every path of each predicate in the order the paths claim
-// a file: each file belongs to the first path that matches it. A path with
-// fewer free captures comes first, then one with more pinned captures, then
-// the lesser JSON encoding of the path, then the lesser pinned values in
-// capture order, then the lesser JSON encoding of the whole predicate. So a
-// rule that pins a folder, such as results-{1}/1/out.bin, keeps its files
-// beside a broader rule such as results-{1}/{2}/out.bin, whichever ranks
-// higher. The order is total over distinct predicates, so it does not depend
-// on the order they are given in.
+// a file: fewer free captures first, then more pinned ones, then fewer
+// captures of ids, which are the broadest, then by the JSON encodings of the
+// path, the pinned values and the predicate. The order is total, so it does
+// not depend on the order of predicates.
 func claimOrder(predicates []*Predicate) []claim {
 	var claims []claim
 	for i, p := range predicates {
@@ -96,15 +242,19 @@ func claimOrder(predicates []*Predicate) []claim {
 			}
 		}
 		whole, _ := json.Marshal(p)
-		for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
-			encoded, _ := json.Marshal(path)
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, encoded: string(encoded), predicate: string(whole)})
+		for a, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
+			ids := 0
+			for _, r := range path {
+				ids += strings.Count(r.Shape, idMark)
+			}
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, alternative: a, ids: ids, encoded: pathKey(path), predicate: string(whole)})
 		}
 	}
 	slices.SortStableFunc(claims, func(a, b claim) int {
 		return cmp.Or(
 			cmp.Compare(a.free, b.free),
 			cmp.Compare(b.pinned, a.pinned),
+			cmp.Compare(a.ids, b.ids),
 			strings.Compare(a.encoded, b.encoded),
 			slices.Compare(a.fixed, b.fixed),
 			strings.Compare(a.predicate, b.predicate),
@@ -118,8 +268,7 @@ func (p *Predicate) Matches(key string, size int64) bool {
 	if _, ok := eligible(key, size); !ok {
 		return false
 	}
-	_, ok := p.match(splitPath(key), strings.Split(key, "/"))
-	return ok
+	return p.match(splitPath(key), strings.Split(key, "/"))
 }
 
 func (p *Predicate) acceptsLeaf(ruleShape, shape string, values []string, offset int) bool {
@@ -134,46 +283,39 @@ func (p *Predicate) acceptsLeaf(ruleShape, shape string, values []string, offset
 	return true
 }
 
-func (p *Predicate) match(parts []part, raw []string) ([]part, bool) {
+// match reports whether p accepts the key whose segments are raw, and
+// their scans parts (splitPath).
+func (p *Predicate) match(parts []part, raw []string) bool {
 	if p == nil {
-		return nil, false
+		return false
 	}
 	if p.Folder != nil {
-		member, tail, ok := p.Folder.match(strings.Join(raw, "/"))
-		if !ok {
-			return nil, false
-		}
-		return p.Folder.parts(member, tail), true
+		_, _, ok := p.Folder.match(strings.Join(raw, "/"))
+		return ok
 	}
-	if result, ok := p.matchPath(p.Segments, parts, raw); ok {
-		return result, true
-	}
-	for _, path := range p.Alternatives {
-		if result, ok := p.matchPath(path, parts, raw); ok {
-			return result, true
-		}
-	}
-	return nil, false
+	return p.matchPath(p.Segments, parts, raw) || slices.ContainsFunc(p.Alternatives, func(path []rule) bool { return p.matchPath(path, parts, raw) })
 }
 
-func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, bool) {
+func (p *Predicate) matchPath(path []rule, parts []part, raw []string) bool {
 	if len(parts) == 0 || len(parts) != len(path) {
-		return nil, false
+		return false
 	}
+	segs := make([]segment, len(parts))
+	for i := range parts {
+		segs[i] = segment{name: raw[i], scan: parts[i], dir: i+1 < len(parts)}
+	}
+	var reader tokenReader
 	last := len(parts) - 1
-	dirs, ok := matchSegments(path[:last], p.Fixed, parts[:last], raw[:last], false)
+	dirs, ok := matchSegments(path[:last], p.Fixed, segs[:last], &reader, nil)
 	if !ok {
-		return nil, false
+		return false
 	}
 	offset := 0
 	for _, d := range dirs {
 		offset += len(d.values)
 	}
-	leaf := parts[last]
-	if !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
-		return nil, false
-	}
-	return parts, true
+	leaf, ok := reader.fit(&segs[last], path[last])
+	return ok && p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset)
 }
 
 // categoryName excludes names already assigned to shards or reserved as literal folders.
@@ -182,58 +324,83 @@ func categoryName(s string, hexMask int) bool {
 		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
 }
 
-func matchSegments(segments []rule, fixedValues []string, parts []part, raw []string, leaf bool) ([]part, bool) {
-	if len(parts) != len(segments) {
-		return nil, false
+// matchSegments reads the folder segments segs against the rules of a
+// path's folders (tokenReader.folderPart), and the values they capture
+// against fixedValues. It appends to arena the part that each rule takes,
+// which owns its values, and returns arena, or arena as it was and false,
+// with the parts it appended cleared, so that the capacity past it holds
+// no part of a read that failed. A caller that reads many paths reuses
+// arena.
+func matchSegments(segments []rule, fixedValues []string, segs []segment, reader *tokenReader, arena []part) ([]part, bool) {
+	n := len(arena)
+	if len(segs) != len(segments) {
+		return arena, false
 	}
-	var matched []part
 	idx := 0
 	for i, r := range segments {
-		p := parts[i]
-		s := raw[i]
-		switch {
-		case r.Width != 0:
-			if len(s) != r.Width || !shortHex(s) {
-				return nil, false
-			}
-			p = part{r.Shape, []string{s}}
-		case r.Category != "":
-			if len(p.values) != 0 || classify(s) != r.Category || !categoryName(s, r.HexMask) {
-				return nil, false
-			}
-			p = part{r.Shape, []string{s}}
-		default:
-			if !matchesRoute(p.shape, r.Shape) {
-				if leaf && i+1 == len(parts) || r.HexMask&(1<<len(s)) != 0 || !shortHex(s) || !digits(s) {
-					return nil, false
-				}
-				p = scanSegment(s, true)
-				if !matchesRoute(p.shape, r.Shape) {
-					return nil, false
-				}
-			}
+		p, ok := reader.folderPart(&segs[i], r)
+		if !ok {
+			clear(arena[n:])
+			return arena[:n], false
 		}
 		for _, v := range p.values {
-			if idx >= len(fixedValues) {
-				return nil, false
+			if idx >= len(fixedValues) || fixedValues[idx] != "" && fixedValues[idx] != v {
+				clear(arena[n:])
+				return arena[:n], false
 			}
-			fixed := fixedValues[idx]
 			idx++
-			if fixed != "" && fixed != v {
-				return nil, false
-			}
 		}
-		if matched == nil && (r.Width != 0 || r.Category != "" || p.shape != parts[i].shape) {
-			matched = slices.Clone(parts)
-		}
-		if matched != nil {
-			matched[i] = p
-		}
+		arena = append(arena, p)
 	}
-	if matched == nil {
-		return parts, true
+	return arena, true
+}
+
+// folderSegment is folder name s as every rule and every reading reads
+// it: its scan, but a short hex name with a letter whole, as siblings keys
+// it (dirRule). A short hex name of digits alone, such as a year, keeps
+// its scan.
+func folderSegment(s string) segment {
+	p := scanSegment(s, true)
+	if shortHex(s) && !digits(s) {
+		p = part{shape: s}
 	}
-	return matched, true
+	return segment{name: s, scan: p, dir: true}
+}
+
+// folderPart reads folder segment seg, made by folderSegment, against rl,
+// the rule of its place in a path, as discovery and a count both do. It
+// returns the part rl takes, which owns its values, or false.
+func (r *tokenReader) folderPart(seg *segment, rl rule) (part, bool) {
+	s, p := seg.name, seg.scan
+	switch {
+	case rl.Width != 0:
+		if len(s) != rl.Width || !shortHex(s) {
+			return part{}, false
+		}
+		return part{rl.Shape, []string{s}}, true
+	case rl.Category != "":
+		if len(p.values) != 0 || classify(s) != rl.Category || !categoryName(s, rl.HexMask) {
+			return part{}, false
+		}
+		return part{rl.Shape, []string{s}}, true
+	case hasIDCapture(rl.Shape):
+		// A name without the rule's literal ends does not fit it.
+		if !strings.HasPrefix(s, literalPrefix(rl.Shape)) || !strings.HasSuffix(s, literalSuffix(rl.Shape)) {
+			return part{}, false
+		}
+		// Rows of one folder of ids share its rule: the projection on
+		// the last rule asked for is kept.
+		if !seg.fitted || seg.fitRule != rl {
+			f, ok := r.fit(seg, rl)
+			seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
+			seg.fitRule, seg.fitted = rl, true
+		}
+		return seg.fit, seg.fitOK
+	}
+	if shortHex(s) && rl.HexMask&(1<<len(s)) != 0 || !matchesRoute(p.shape, rl.Shape) {
+		return part{}, false
+	}
+	return p, true
 }
 
 // Recount genomic sidecars and other siblings against the same stem.

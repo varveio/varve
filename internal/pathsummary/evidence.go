@@ -153,7 +153,21 @@ func (t *tally) merge(b *tally) {
 	}
 }
 
-var types = [256]string{'e': "SHORT_CODE", 'i': "COUNTER", 'c': "SHORT_CODE", 't': "ISO_TIMESTAMP", 'l': "LOCAL_TIMESTAMP", 'n': "COUNTER", 's': "HEX_SHARD", 'h': "HEX_ID", 'g': "HEX_ID", 'u': "UUID", 'y': "YEAR", 'd': "DATE_ISO", 'D': "DATE_COMPACT", 'p': "VAR", 'w': "CATEGORICAL", 'f': "VAR", 'r': "RELATIVE_PATH"}
+var types = [256]string{'e': "SHORT_CODE", 'i': "COUNTER", oneDigit: "COUNTER", 'c': "SHORT_CODE", 't': "ISO_TIMESTAMP", 'l': "LOCAL_TIMESTAMP", 'n': "COUNTER", 's': "HEX_SHARD", 'h': "HEX_ID", 'g': "HEX_ID", 'u': "UUID", 'y': "YEAR", 'd': "DATE_ISO", 'D': "DATE_COMPACT", 'p': "VAR", 'w': "CATEGORICAL", 'f': "VAR", 'r': "RELATIVE_PATH", idKind: "VAR"}
+
+// idValueType is the type of a value of an id capture, as the scan would
+// type it whole: a hex id where it is one (hexID), a word where it has no
+// digit, and a name otherwise. A field of ids takes the type its values
+// share (widen), so that ids that are all hex show as hex ids do.
+func idValueType(v string) string {
+	switch {
+	case hexID(v):
+		return "HEX_ID"
+	case !strings.ContainsAny(v, "0123456789"):
+		return "CATEGORICAL"
+	}
+	return "VAR"
+}
 
 func observeFields(t *tally, parts []part, idx int) {
 	for _, p := range parts {
@@ -161,6 +175,9 @@ func observeFields(t *tally, parts []part, idx int) {
 		for _, v := range p.values {
 			i := strings.IndexByte(shape, 0)
 			typ := types[shape[i+1]]
+			if shape[i+1] == idKind {
+				typ = idValueType(v)
+			}
 			if idx < len(t.fields) && shape[i+1] == 'n' && (t.stats == nil || t.stats[idx].byteMin == nil) {
 				f := &t.fields[idx]
 				if f.Complete && typ == f.Type && len(v) == len(f.Min) && len(v) == len(f.Max) {

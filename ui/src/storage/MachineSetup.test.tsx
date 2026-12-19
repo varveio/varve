@@ -310,7 +310,7 @@ describe("MachineSetupPage", () => {
     expect(within(rowOf("app/node_modules")).getByText("Recommended")).toBeTruthy();
     expect(within(rowOf("app/node_modules")).getByText(/scanned separately/)).toBeTruthy();
     await openRow("/media/usb");
-    expect(within(rowOf("/media/usb")).getByText(/16 GiB free of 64 GiB/)).toBeTruthy();
+    expect(within(rowOf("/media/usb")).getByText(/16 GiB available of 64 GiB/)).toBeTruthy();
     await openRow("/data/resident");
     expect(checkbox(".auth").checked).toBe(false);
     expect(checkbox(".packages").checked).toBe(false);

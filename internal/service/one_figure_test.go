@@ -79,7 +79,7 @@ var bucketObjects = map[string]int64{"top": 5, "data/a": 100, "data/sub/b": 200,
 
 var figureFixtures = []figureFixture{
 	{name: "nested tree", files: map[string]int64{"a": 2, "one/x": 5000, "one/deep/y": 1, "one/deep/deeper/z": 20000, "two/w": 12000}, targets: []string{"", "one", "one/deep"}},
-	{name: "folder-rooted import", files: map[string]int64{"a/lab/file": 4, "a/lab/nested/file": 4}, scope: "a/lab", targets: []string{"a", "a/lab", "a/lab/nested"}},
+	{name: "folder-rooted import", files: map[string]int64{"a/lab/file": 4, "a/lab/nested/file": 4}, scope: "a/lab", targets: []string{"", "a", "a/lab", "a/lab/nested"}},
 	{name: "only a symbolic link", symlink: "link", zeroGap: true, targets: []string{""}},
 	{name: "folder of a symbolic link", symlink: "a/s/link", scope: "a/s", zeroGap: true, targets: []string{"a/s"}},
 	{name: "no files", dirs: []string{"empty", "hollow/x", "hollow/y"}, targets: []string{"", "empty", "hollow"}},

@@ -888,3 +888,43 @@ func TestRegisteringStoresThePatternsOfACount(t *testing.T) {
 		t.Errorf("big/ has patterns %q and rules %q, want both", got.layouts["big/"], got.rules["big/"])
 	}
 }
+
+// failingPublisher is a record whose publication of the figures of one
+// path, read after a batch was written, fails.
+type failingPublisher struct {
+	*storesqlite.Store
+	path string
+}
+
+func (record failingPublisher) PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures storage.RegistrationFigures) error {
+	if figures.Path == record.path {
+		return errors.New("publication refused")
+	}
+	return record.Store.PublishRegistrationFigures(ctx, id, figures)
+}
+
+// TestABatchPublishesPastAFailedPath registers k, a/x.dat and top.bin by
+// one batch: the root holds all three, so the last two are published once
+// the batch is written. Publishing a/x.dat fails, and top.bin still gets
+// its own totals, as registering it alone after k does.
+func TestABatchPublishesPastAFailedPath(t *testing.T) {
+	lake := focusLake()
+	record := newLakeRecord(t, lake)
+	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
+	record.service = storage.New(failingPublisher{Store: record.store, path: "a/x.dat"}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
+	record.count(t)
+
+	outcomes, err := record.service.ApplyPathBatch(t.Context(), record.id, storage.PathBatch{Items: []storage.PathBatchItem{{Path: "k"}, {Path: "a/x.dat"}, {Path: "top.bin"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, outcome := range outcomes {
+		if outcome.Status != storage.PathBatchCreated {
+			t.Fatalf("item %d = %+v, want it created", index, outcome)
+		}
+	}
+	got := record.figures(t)
+	if counted := got.counted(); !got.complete || !slices.Equal(counted, []string{"", "k", "top.bin"}) {
+		t.Errorf("complete %t, paths with own totals %q, want complete with the root, k and top.bin", got.complete, counted)
+	}
+}

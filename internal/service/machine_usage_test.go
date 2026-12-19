@@ -624,6 +624,23 @@ func TestMachineUsageOfListingOfOnePrefixIsTruncated(t *testing.T) {
 	if got.Coverage != apiv1.CoverageTruncated || got.UnreadEntriesOnly != nil {
 		t.Fatalf("coverage = %s, unread_entries_only = %v, want truncated without unread_entries_only", got.Coverage, got.UnreadEntriesOnly)
 	}
+
+	// Placed at the machine's root, as a Filesystem at / is, the listing
+	// counts no entry for that root, as the Filesystem's own usage does not.
+	own, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newListingSource(record.backend.Store)
+	t.Cleanup(func() { _ = source.Close() })
+	atRoot, err := source.MachineUsage(t.Context(), []storage.UsageMount{machineTestMount(t, record, disk, "")},
+		usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing := atRoot.Result.Scoped.Allocation.Missing; missing != own.Subtree.UnmeasuredEntries {
+		t.Fatalf("unmeasured entries at the machine's root = %d, want the Filesystem's own %d", missing, own.Subtree.UnmeasuredEntries)
+	}
 }
 
 type emptyMachineScanner struct{}

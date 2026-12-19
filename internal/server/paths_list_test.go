@@ -327,7 +327,7 @@ func ptr[T any](value T) *T {
 func TestListPathsSortBeforePaging(t *testing.T) {
 	record := newQueryRecord(t)
 	writeTree(t, record.root, map[string]string{
-		"sc%ope/a": "x", "sc%ope/b": "longer", "sc%ope/c/child": "longer",
+		"sc%ope/a": "x", "sc%ope/b": strings.Repeat("longer", 4096), "sc%ope/c/child": "longer", "sc%ope/c/empty": "",
 		"sc%ope-old/outside": "outside",
 	})
 	record.register(t, "work", "sc%ope", `,"tags":{"owner":"zoe"},"refresh":false`)
@@ -340,6 +340,7 @@ func TestListPathsSortBeforePaging(t *testing.T) {
 
 	for _, tc := range []struct{ sort, direction, want string }{
 		{"file_size", "desc", "b,c,a,d"},
+		{"files", "desc", "c,a,b,d"},
 		{"kind", "desc", "c,a,b,d"},
 		{"tags", "asc", "a,b,c,d"},
 		{"tags", "desc", "b,c,d,a"},

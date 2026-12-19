@@ -88,6 +88,19 @@ minimum, also leaves the stamp behind.
 [publishRegistration and foldOwn](../../internal/sqlite/figures_registration.go) ·
 [TestGroupsCountAPathWithNoFiguresAboveIt](../../internal/service/figures_refresh_test.go)
 
+A batch gives each new path the figures that registering its items one at
+a time, in order, gives. A new path whose read an earlier new path of the
+batch changes, because that path is above or under it or under the path
+above it with own totals, is written with no own totals. Once the batch is
+written, its figures are read against the stored totals the paths before
+it left, with the later new paths, still without own totals, left out, and
+published in a write of their own, in the batch's order. Every other new
+path is read before the batch, against the totals no earlier path of it
+changes. A path whose read or publication fails keeps no own totals, as a
+registration does.
+[batchFigures and publishFiguresAfter](../../internal/storage/path_batch.go) ·
+[TestStepsKeepFiguresOfAFreshCount](../../internal/service/figures_sequence_test.go)
+
 Replacing the handle, or clearing it, clears every stored total of the
 storage. A new version of the inventory in use that a refresh of a
 Bucket's folder wrote keeps them complete: the refresh asks the version's
@@ -255,9 +268,7 @@ Check the application ID (`0x56525631`) and supported schema version before writ
 existing record. Goose records the migration version in `goose_db_version`. An open
 that is not read-only applies the migrations an older record lacks, under the
 migration lock, and the command reports the upgrade. Refuse a newer version, and
-in a read-only open any other version. Refuse an empty file, which a record
-truncated or replaced can leave, rather than take it for a new record.
-Preserve the existing file on refusal.
+in a read-only open any other version. Preserve the existing file on refusal.
 
 A migration marked `NO TRANSACTION` commits its changes in one transaction of its
 own, and goose writes the version row after that commit. A crash between the two
@@ -265,8 +276,11 @@ leaves an upgraded record that still says the old version, and the next open
 applies the migration again, which is why each migration must be safe to apply
 again.
 
-A server of an earlier release still running on the record fails once the record
-is upgraded, so stop it before the first open of the new release.
+A server of an earlier release still running on the record keeps answering once
+the record is upgraded, and its writes do not follow the new schema's rules: its
+registration of a path that an analysis registered automatically leaves the path
+automatic, so a later analysis can remove it. Stop it before the first open of
+the new release.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
 order. [Schema checks](../../internal/sqlite/open_schema.go) ·

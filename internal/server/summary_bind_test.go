@@ -49,7 +49,7 @@ func TestSummaryReportWire(t *testing.T) {
 		if got, want := string(wire["uncovered_branches"]), `[{"covered":{"allocated_bytes":null,"file_count":0,"size_bytes":0,"unmeasured_entries":0,"unsized_files":0},"name":"notes","subtree":{"allocated_bytes":null,"file_count":1,"size_bytes":1,"unmeasured_entries":0,"unsized_files":0},"unexplained_bytes":1}]`; got != want {
 			t.Errorf("uncovered_branches = %s, want %s", got, want)
 		}
-		if got, want := string(wire["algorithm_version"]), `"sample-frozen-9"`; got != want {
+		if got, want := string(wire["algorithm_version"]), `"sample-frozen-10"`; got != want {
 			t.Errorf("algorithm_version = %s, want %s", got, want)
 		}
 		if got, want := string(wire["candidate_count"]), `1`; got != want {

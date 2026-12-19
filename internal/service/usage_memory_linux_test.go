@@ -119,7 +119,7 @@ func readManyFolders(t *testing.T, home, shape string) {
 	previous := readOnlyUsage
 	readOnlyUsage = storage.UsageLimits{Rows: storage.DefaultUsageReadLimit, Folders: 10_000_000}
 	t.Cleanup(func() { readOnlyUsage = previous })
-	readOnly, err := OpenReadOnlyServer(t.Context(), Home(filepath.Join(home, "home")), server.BuildStamp{Version: "test"})
+	readOnly, err := OpenReadOnlyServer(t.Context(), Home(filepath.Join(home, "home")), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

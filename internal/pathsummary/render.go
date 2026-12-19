@@ -173,8 +173,10 @@ func displayValue(f Evidence, v string) string {
 	return v
 }
 
-// Bare integer ranges need proof of continuity. Dates use calendar days;
-// timestamps use labeled endpoints when the vocabulary is small or unknown.
+// rangeQualifier labels a range by its count of values. A range of more
+// than four values has no label where its whole numbers are proved
+// complete or its type is neither a number nor a date. A range of no
+// known count is labeled endpoints.
 func rangeQualifier(f Evidence) string {
 	st := f.Statistics
 	if st == nil {
@@ -278,7 +280,7 @@ func (row Row) FoldedTitle() (string, string) {
 	if i := strings.LastIndexByte(base, '.'); i > 0 && i+1 < len(base) && base[i+1] >= 'a' && base[i+1] <= 'z' {
 		// Only a lexical extension can enter the table's list of measured members.
 		for j := i + 2; j < len(base); j++ {
-			if !letter(base[j]) && !digit(base[j]) {
+			if !alnum(base[j]) {
 				return "", ""
 			}
 		}

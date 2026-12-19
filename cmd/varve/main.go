@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	version   = "0.3.0-dev"
+	version   = "0.4.0-dev"
 	commit    = "unknown"
 	buildDate = "unknown"
 )
@@ -75,7 +75,11 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if err != nil {
 		return err
 	}
-	record, err := openServer(ctx, home, options.ReadOnly, nil)
+	var logger *slog.Logger
+	if verbose {
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+	record, err := openServer(ctx, home, options.ReadOnly, logger)
 	if err != nil {
 		return err
 	}
@@ -97,7 +101,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 // when readOnly is set.
 func openServer(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger) (*service.Server, error) {
 	if readOnly {
-		return service.OpenReadOnlyServer(ctx, home, releaseStamp())
+		return service.OpenReadOnlyServer(ctx, home, releaseStamp(), logger)
 	}
 	return service.OpenStampedServer(ctx, home, releaseStamp(), logger)
 }
@@ -259,7 +263,15 @@ func serviceError(message string, details map[string]any, cause error) error {
 	return fmt.Errorf("%w: %s", portable, strconv.QuoteToGraphic(cause.Error()))
 }
 
+// newLocalStartupError reports a server that could not start. A refusal
+// that is already Varve's own sentence, such as a read-only server's of a
+// home with no record, is reported as it is, as varve ui reports it; any
+// other cause follows message, quoted.
 func newLocalStartupError(message string, cause error) error {
+	var refusal *apierr.Error
+	if errors.As(cause, &refusal) {
+		return cause
+	}
 	portable := apierr.Wrap(apierr.CodeUnavailable, message, nil, cause)
 
 	return fmt.Errorf("%w: %s", portable, strconv.QuoteToGraphic(cause.Error()))

@@ -119,7 +119,7 @@ Columns of `classes`:
 
 ## Exit code
 
-It exits 1 when the answer's `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer's `coverage` is `full`, as well as for an error ([exit codes](../exit-codes.md)).
+It exits 1 when the answer's `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer's `coverage` is `full`; or the answer's `issue` is `nested_mount`, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 

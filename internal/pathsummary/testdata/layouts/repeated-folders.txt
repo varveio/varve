@@ -1,0 +1,6 @@
+repeated-folders  74 files · 4.5 MiB · inventory of fixture
+  1 pattern holds 72 files (97%) · 2.6 MiB (58%) · from 74 sampled names
+      FILES        SIZE  PATTERN
+         72     2.6 MiB  samples/{name · 6 values}/{12 paths}
+                         e.g. samples/case_b/coverage/depth.tsv
+  Outside the pattern: 2 files · 1.9 MiB · largest share in aggregate/ (1.9 MiB)

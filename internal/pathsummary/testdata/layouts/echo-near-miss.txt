@@ -1,0 +1,6 @@
+echo-near-miss  70 files · 2.0 GiB · inventory of fixture
+  1 pattern holds 70 files (100%) · 2.0 GiB (100%) · from 70 sampled names
+      FILES        SIZE  PATTERN
+         70     2.0 GiB  daily/{name · 7 values}/obs_day_{2015..2024}.nc
+                         e.g. daily/huss/obs_day_2015.nc
+  Outside the pattern: 0 files · 0 B

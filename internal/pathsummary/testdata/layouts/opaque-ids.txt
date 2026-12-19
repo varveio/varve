@@ -1,0 +1,9 @@
+opaque-ids  87 files · 119.4 MiB · inventory of fixture
+  4 patterns hold 84 files (97%) · 119.4 MiB (>99%) · from 87 sampled names
+      FILES        SIZE  PATTERN
+         60   119.2 MiB  chunks/{name · 60 values}
+                         e.g. chunks/0JZ6VKM8X4914MJ3HY98
+          8    66.3 KiB  transactions/{name · 8 values}
+          8    64.6 KiB  snapshots/{name · 8 values}
+          8    61.7 KiB  manifests/{name · 8 values}
+  Outside all 4 patterns: 3 files · 1.0 KiB

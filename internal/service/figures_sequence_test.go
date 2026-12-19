@@ -15,8 +15,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/varveio/varve/internal/storage"
 )
 
 // sequenceOptions are what one sequence of steps on a counted Bucket does:
@@ -40,16 +38,21 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // runSequence makes a Bucket of random objects, folder markers among
 // them, with random folders and object keys registered, counts it, and
 // takes the steps options asks for, each the same on a second record of
-// the same objects, which a fresh count then counts (kept and fresh).
-// After each step it checks the stored totals of kept against the
-// objects and fresh's (wantKept): each path's own totals, every field
-// and class, are those of its objects or it has none, and a path the step
-// touched has fresh's profile, patterns and rules, and a path above a
-// refreshed folder no current profile. A refresh may clear the figures
-// instead, and a query then counts every path as uncounted (wantCleared);
-// no other step may. At the end it compares the answers of queryPaths,
-// grouped and summarized, with and without a filter, with fresh's. It adds
-// the steps by kind to tally.
+// the same objects, which a fresh count then counts (kept and fresh), and
+// on a third, which takes the items of a batch as registrations one at a
+// time, in the batch's order (single). A batch names paths above and
+// under one another in any order, in some batches a path registered
+// already, and in some, which are then not atomic, an item that is
+// refused. After each step it checks the
+// stored totals of kept against the objects and fresh's (wantKept): each
+// path's own totals, every field and class, are those of its objects or
+// it has none, and a path the step touched has fresh's profile, patterns
+// and rules, and a path above a refreshed folder no current profile;
+// after a batch, every stored total of kept is single's. A refresh may
+// clear the figures instead, and a query then counts every path as
+// uncounted (wantCleared); no other step may. At the end it compares the
+// answers of queryPaths, grouped and summarized, with and without a
+// filter, with fresh's. It adds the steps by kind to tally.
 func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceOptions, tally map[string]int) {
 	t.Helper()
 	classes := []string{"STANDARD", "STANDARD_IA", "GLACIER_IR"}
@@ -82,12 +85,14 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			manual = append(manual, path)
 		}
 	}
-	kept, fresh := newBucketRecordOn(t, store, manual...), newBucketRecordOn(t, store, manual...)
+	kept, fresh, single := newBucketRecordOn(t, store, manual...), newBucketRecordOn(t, store, manual...), newBucketRecordOn(t, store, manual...)
 	if options.automatic {
 		kept.build(t, `{"register_parents": true, "register_min_objects": 3}`)
 		fresh.build(t, `{"register_parents": true, "register_min_objects": 3}`)
+		single.build(t, `{"register_parents": true, "register_min_objects": 3}`)
 	} else {
 		kept.count(t)
+		single.count(t)
 	}
 	methods, _ := kept.methods(t)
 	registered := map[string]bool{}
@@ -96,16 +101,16 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 	}
 	delete(registered, "")
 
-	both := func(step, method, target, body string, statuses ...int) {
+	every := func(step, method, target, body string, statuses ...int) {
 		t.Helper()
-		for _, record := range []bucketRecord{kept, fresh} {
+		for _, record := range []bucketRecord{kept, fresh, single} {
 			if status, answer := record.lister.serve(method, target, body); !slices.Contains(statuses, status) {
 				t.Fatalf("%s: %s %s = %d %v", step, method, target, status, answer)
 			}
 		}
 	}
 	relink := func(step, path, to string) {
-		both(step, http.MethodPost, "/api/v1/storage/lake/path/relink?path="+path, fmt.Sprintf(`{"to_path": %q}`, to), http.StatusOK)
+		every(step, http.MethodPost, "/api/v1/storage/lake/path/relink?path="+path, fmt.Sprintf(`{"to_path": %q}`, to), http.StatusOK)
 		for _, moved := range slices.Sorted(maps.Keys(registered)) {
 			if strings.HasPrefix(moved, path) {
 				if !registered[moved] {
@@ -158,7 +163,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 				}
 			}
 			label += ": refresh " + folder
-			both(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
+			every(label, http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+folder, `{}`, http.StatusOK, http.StatusAccepted)
 			refreshed = folder
 		case "unregister":
 			// An automatic registration is refused as not registered.
@@ -168,7 +173,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			}
 			path := paths[random.IntN(len(paths))]
 			label += ": unregister " + path
-			both(label, http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", "", http.StatusOK)
+			every(label, http.MethodDelete, "/api/v1/storage/lake/path?path="+path+"&force=true", "", http.StatusOK)
 			delete(registered, path)
 		case "relink":
 			paths := slices.Sorted(maps.Keys(registered))
@@ -187,30 +192,85 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			if len(paths) == 0 {
 				continue
 			}
-			count := 1
-			if kind == "batch" {
-				count = 2 + random.IntN(2)
+			touched = append(touched, paths[random.IntN(len(paths))])
+			if kind == "register" {
+				label += ": register " + touched[0]
+				every(label, http.MethodPost, "/api/v1/storage/lake/paths", fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}, "refresh": false}`, touched[0]), http.StatusCreated)
+				registered[touched[0]] = false
+				break
 			}
-			// No path of a batch is above another.
-			var items []string
-			for range count {
-				path := paths[random.IntN(len(paths))]
-				nested := slices.ContainsFunc(touched, func(other string) bool {
-					return slices.Contains(storage.PathAndAbove(kept.id, path), other) || slices.Contains(storage.PathAndAbove(kept.id, other), path)
+			// A batch names a path above or under one it names, where there
+			// is one, and others, in any order.
+			for range 1 + random.IntN(3) {
+				nested := slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+					return slices.Contains(touched, path) || !slices.ContainsFunc(touched, func(other string) bool { return holds(path, other) || holds(other, path) })
 				})
-				if !nested {
+				if len(nested) > 0 && random.IntN(2) == 0 {
+					touched = append(touched, nested[random.IntN(len(nested))])
+				} else if path := paths[random.IntN(len(paths))]; !slices.Contains(touched, path) {
 					touched = append(touched, path)
-					items = append(items, fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, path))
 				}
 			}
-			label += ": " + kind + " " + strings.Join(touched, " ")
-			if kind == "batch" {
-				both(label, http.MethodPost, "/api/v1/storage/lake/paths/batch", `{"items": [`+strings.Join(items, ", ")+`]}`, http.StatusOK)
-			} else {
-				both(label, http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(items[0], "}")+`, "refresh": false}`, http.StatusCreated)
+			random.Shuffle(len(touched), func(i, j int) { touched[i], touched[j] = touched[j], touched[i] })
+			var items []string
+			for _, path := range touched {
+				items = append(items, fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, path))
+			}
+			// A path registered already, by hand or by a count, anywhere.
+			existing := ""
+			if others := slices.Sorted(maps.Keys(registered)); len(others) > 0 && random.IntN(3) == 0 {
+				existing = others[random.IntN(len(others))]
+				items = slices.Insert(items, random.IntN(len(items)+1), fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, existing))
+			}
+			// An item refused for its tag, before the last.
+			refused := random.IntN(3) == 0
+			if refused {
+				items = slices.Insert(items, random.IntN(len(items)), `{"path": "refused/", "tags": {"varve.team": "keep"}}`)
+			}
+			atomic := !refused && random.IntN(2) == 0
+			label += fmt.Sprintf(": batch %s (registered %q, atomic %t, refused item %t)", strings.Join(touched, " "), existing, atomic, refused)
+			for _, record := range []bucketRecord{kept, fresh} {
+				if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [%s], "atomic": %t}`, strings.Join(items, ", "), atomic)); status != http.StatusOK {
+					t.Fatalf("%s: batch = %d %v", label, status, answer)
+				}
+			}
+			for _, item := range items {
+				want := []int{http.StatusCreated}
+				switch {
+				case strings.Contains(item, "varve.team"):
+					want = []int{http.StatusBadRequest}
+				case existing != "" && item == fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, existing):
+					want = []int{http.StatusOK, http.StatusCreated}
+				}
+				if status, answer := single.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(item, "}")+`, "refresh": false}`); !slices.Contains(want, status) {
+					t.Fatalf("%s: register %s alone = %d %v", label, item, status, answer)
+				}
+			}
+			if slices.ContainsFunc(touched, func(path string) bool {
+				return slices.ContainsFunc(touched, func(other string) bool { return other != path && holds(path, other) })
+			}) {
+				tally["batches naming a path under another"]++
+			}
+			if refused {
+				tally["batches with an item refused"]++
+			}
+			if existing != "" {
+				tally["batches naming a registered path"]++
+				registered[existing] = false
 			}
 			for _, path := range touched {
 				registered[path] = false
+			}
+			got, alone := kept.storedRows(t), single.storedRows(t)
+			for _, key := range slices.Sorted(maps.Keys(got)) {
+				if value, ok := alone[key]; !ok || value != got[key] {
+					t.Errorf("%s: %s = %q; registered one at a time, %q", label, key, got[key], value)
+				}
+			}
+			for _, key := range slices.Sorted(maps.Keys(alone)) {
+				if _, ok := got[key]; !ok {
+					t.Errorf("%s: %s is not stored; registered one at a time, %q", label, key, alone[key])
+				}
 			}
 		}
 		tally[strings.Fields(strings.SplitN(label, ": ", 2)[1])[0]]++
@@ -223,6 +283,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			tally["refreshes that cleared the figures"]++
 			wantCleared(t, label, kept, got)
 			kept.count(t)
+			single.count(t)
 			continue
 		}
 		fresh.count(t)
@@ -232,6 +293,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 		}
 		if options.recount {
 			kept.count(t)
+			single.count(t)
 		}
 	}
 
@@ -566,6 +628,9 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	if tally["registered paths whose own totals were checked"] == 0 {
 		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
+	if tally["batches naming a path under another"] == 0 || tally["batches with an item refused"] == 0 || tally["batches naming a registered path"] == 0 {
+		t.Fatal("no batch named a path under another, had an item refused or named a registered path")
+	}
 }
 
 // TestABatchRegistersWhereTheFirstTookTheNewest registers, by one batch,
@@ -573,19 +638,21 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 // newest object of the root, and then b.dat, which holds the newest the
 // root has left. Each registration alone stores the path's figures, the
 // root's newest time being told by a read of its keys (analyzeInventory,
-// *When stored totals are cleared*), and so should the batch: it prepares
-// b.dat against the root's figures as c.dat's write leaves them.
+// *When stored totals are cleared*), and so should the batch: it reads
+// b.dat's figures once c.dat's are published.
 func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
 	store := newObjectStore(t, "example-lake")
 	for _, key := range []string{"a.dat", "b.dat", "c.dat"} {
 		store.put(key, 10, "STANDARD")
 	}
-	record := newBucketRecordOn(t, store)
-	record.count(t)
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", `{"items": [{"path": "c.dat"}, {"path": "b.dat"}]}`); status != http.StatusOK {
-		t.Fatalf("batch = %d %v", status, answer)
-	}
-	if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {
-		t.Errorf("own totals %v, want each of the root, b.dat and c.dat with one object", own)
+	for _, atomic := range []bool{false, true} {
+		record := newBucketRecordOn(t, store)
+		record.count(t)
+		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [{"path": "c.dat"}, {"path": "b.dat"}], "atomic": %t}`, atomic)); status != http.StatusOK {
+			t.Fatalf("batch, atomic %t = %d %v", atomic, status, answer)
+		}
+		if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {
+			t.Errorf("atomic %t: own totals %v, want each of the root, b.dat and c.dat with one object", atomic, own)
+		}
 	}
 }

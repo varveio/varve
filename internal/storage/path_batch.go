@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
@@ -304,7 +305,9 @@ func hasWritableKey[V any](values map[string]V) bool {
 // writePathBatch writes the valid items of a batch and reports each item's
 // outcome. An atomic batch writes in one transaction: a write that fails
 // rolls back every write, that item is invalid or failed, and the others
-// are skipped.
+// are skipped. The figures of a new path of a Bucket that another path of
+// the batch changes are published once the batch is written
+// (publishFiguresAfter).
 func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepared preparedBatch, atomic bool) ([]PathBatchOutcome, error) {
 	writes := make([]RegistrationWrite, 0, len(prepared))
 	indexes := make([]int, 0, len(prepared))
@@ -319,12 +322,12 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	if len(writes) == 0 {
 		return outcomes, nil
 	}
-	if err := s.batchFigures(ctx, id, prepared, indexes, writes); err != nil {
+	added, deferred, err := s.batchFigures(ctx, id, prepared, indexes, writes)
+	if err != nil {
 		return nil, err
 	}
 
 	var results []RegistrationWriteResult
-	var err error
 	if atomic {
 		results, err = s.repository.ApplyRegistrationsAtomically(ctx, id, writes, s.now().UTC())
 	} else {
@@ -347,33 +350,110 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 		}
 		outcomes[index] = writtenItem(writes[writeIndex].Path, result)
 	}
+	s.publishFiguresAfter(ctx, id, writes, results, added, deferred)
 
 	return outcomes, nil
 }
 
 // batchFigures reads the figures that each write of a batch that
-// registers a new path of a Bucket publishes (registrationFigures),
-// counting the paths the batch registers before it with figures as
-// registered too: a path registered after one below it then keeps the
-// figures that one's registration left.
-func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared preparedBatch, indexes []int, writes []RegistrationWrite) error {
+// registers a new path of a Bucket publishes (registrationFigures), as
+// registering the batch's paths one at a time, in its order, publishes
+// them. added are the positions in writes of those writes. deferred are
+// those of a path that a new path before it changes the figures of: one
+// above or under it, or under the nearest registered path above it with
+// own totals, its holder, which that path takes objects from. Each of
+// those is read once the batch is written (publishFiguresAfter). Every
+// other is read now, against the stored totals before the batch, which
+// the writes before it leave as they are for it.
+func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared preparedBatch, indexes []int, writes []RegistrationWrite) (added, deferred []int, err error) {
 	source, err := s.registrationSource(ctx, id)
 	if err != nil || source == nil {
-		return err
+		return nil, nil, err
 	}
-	var earlier []*RegistrationFigures
+	var earlier []string
 	for at, index := range indexes {
 		if prepared[index].state.Registration != nil {
 			continue
 		}
-		if writes[at].Figures, err = s.registrationFigures(ctx, id, source, writes[at].Path, earlier); err != nil {
-			return err
+		path := writes[at].Path
+		if changedByEarlier(id, source, path, earlier) {
+			deferred = append(deferred, at)
+		} else if writes[at].Figures, err = s.registrationFigures(ctx, id, source, path, len(earlier)); err != nil {
+			return nil, nil, err
 		}
-		if writes[at].Figures != nil {
-			earlier = append(earlier, writes[at].Figures)
+		added = append(added, at)
+		earlier = append(earlier, path)
+	}
+	return added, deferred, nil
+}
+
+// changedByEarlier reports whether registering earlier, new paths of the
+// same batch, changes what registering path reads: one of them is above
+// or under path, or under its holder in source, the snapshot path's
+// figures are read against (batchFigures): the nearest registered path
+// above it with own totals, or the root where none has them.
+func changedByEarlier(id extid.StorageID, source *FiguresSource, path string, earlier []string) bool {
+	if len(earlier) == 0 {
+		return false
+	}
+	holder := ""
+	ancestors := AncestorsFor(id.Type, path)
+	ancestors.Next() // the path itself
+	for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
+		if _, registered := slices.BinarySearch(source.Paths, ancestor); registered && !source.Uncounted[ancestor] {
+			holder = ancestor
+			break
 		}
 	}
-	return nil
+	return slices.ContainsFunc(earlier, func(other string) bool {
+		return AtOrUnder(id, holder, other) || AtOrUnder(id, other, path)
+	})
+}
+
+// publishFiguresAfter reads and publishes, once the batch is written, the
+// figures of the writes at deferred, in the batch's order, each against
+// the stored totals the writes before it left, as registering it alone
+// then would (RegistrationFiguresPublisher): its own row, which has no own
+// totals yet, and those of the new paths after it, which have none
+// either, are not yet registered to that read. added are the positions of
+// the writes of new paths (batchFigures). A write that failed or
+// registered no path is passed over. A path whose figures cannot be read,
+// published or kept exact keeps none, as a registration does, and the
+// next is read. Cancellation, or stored totals no longer complete, leave
+// it and those after it with none, the batch being written.
+func (s *Service) publishFiguresAfter(ctx context.Context, id extid.StorageID, writes []RegistrationWrite, results []RegistrationWriteResult, added, deferred []int) {
+	publisher, ok := s.repository.(RegistrationFiguresPublisher)
+	if !ok {
+		return
+	}
+	registered := func(at int) bool { return at < len(results) && results[at].Err == nil && results[at].Created }
+	for _, at := range deferred {
+		if ctx.Err() != nil {
+			return
+		}
+		if !registered(at) {
+			continue
+		}
+		later := 0
+		for _, after := range added {
+			if after > at && registered(after) {
+				later++
+			}
+		}
+		source, err := s.registrationSource(ctx, id)
+		if err != nil {
+			continue
+		}
+		if source == nil {
+			return
+		}
+		figures, err := s.registrationFigures(ctx, id, source, writes[at].Path, -1-later)
+		if err != nil || figures == nil {
+			continue
+		}
+		// A path whose publication fails keeps no own totals.
+		_ = publisher.PublishRegistrationFigures(ctx, id, *figures)
+	}
 }
 
 // writtenItem is the outcome of an item the batch wrote.

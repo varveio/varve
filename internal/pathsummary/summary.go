@@ -87,8 +87,7 @@ type Evidence struct {
 
 // Row pairs a frozen membership predicate with its exact recount and real
 // examples. Where two learned rules match one file, the file is the row's
-// whose path comes first in claim order: fewer free captures, then more
-// pinned ones, then the lesser JSON encoding of the path.
+// whose path comes first in claimOrder.
 type Row struct {
 	Rule     *Predicate `json:"rule,omitempty"`
 	Template string     `json:"template"`

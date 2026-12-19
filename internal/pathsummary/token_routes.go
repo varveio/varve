@@ -17,7 +17,7 @@ import (
 // a family of numbered folders does not turn their numbers into hex.
 func routeKind(c byte) byte {
 	switch c {
-	case 'i', 'n', 'y', 'D', 'h':
+	case 'i', oneDigit, 'n', 'y', 'D', 'h':
 		return 'q'
 	}
 	return c
@@ -66,6 +66,13 @@ func timestampSpelling(s string) bool {
 }
 
 func parsedTimestamp(s string) (time.Time, bool) {
+	// Each layout begins with a year, which time.Parse reads as four
+	// characters: a digit or a sign, then three digits. A string that does
+	// not begin so is refused before parsing, whose error allocates; an id
+	// compared as a value (lessValue) seldom does.
+	if len(s) < 4 || !digit(s[0]) && s[0] != '+' && s[0] != '-' || !digits(s[1:4]) {
+		return time.Time{}, false
+	}
 	layout := time.RFC3339Nano
 	if len(s) == 14 {
 		layout = "20060102T1504Z"
@@ -137,7 +144,7 @@ func shortHex(s string) bool {
 func classify(s string) string {
 	// Climate variable names and media titles can mix cases, digits and words.
 	if len(s) > 0 && letter(s[0]) && strings.IndexFunc(s, func(r rune) bool {
-		return r > 127 || !letter(byte(r)) && !digit(byte(r)) && r != ' ' && r != '_' && r != '(' && r != ')'
+		return r > 127 || !alnum(byte(r)) && r != ' ' && r != '_' && r != '(' && r != ')'
 	}) < 0 {
 		return "words"
 	}
@@ -147,7 +154,7 @@ func classify(s string) string {
 	word := false
 	for i := range len(s) {
 		c := s[i]
-		if letter(c) || digit(c) {
+		if alnum(c) {
 			if !word {
 				b.WriteByte('w')
 			}
@@ -179,11 +186,11 @@ func splitPath(k string) []part {
 	var p []part
 	for {
 		s, tail, ok := strings.Cut(k, "/")
-		d := scanSegment(s, ok)
-		if ok && shortHex(s) {
-			d = part{shape: s}
+		if ok {
+			p = append(p, folderSegment(s).scan)
+		} else {
+			p = append(p, scanSegment(s, false))
 		}
-		p = append(p, d)
 		if !ok {
 			return p
 		}
