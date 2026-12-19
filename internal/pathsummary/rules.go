@@ -347,6 +347,10 @@ func (t *tokenReader) folderPart(seg *segment, r rule) (part, bool) {
 		}
 		return part{r.Shape, []string{s}}, true
 	case hasIDCapture(r.Shape):
+		// A name without the rule's literal ends does not fit it.
+		if !strings.HasPrefix(s, literalPrefix(r.Shape)) || !strings.HasSuffix(s, literalSuffix(r.Shape)) {
+			return part{}, false
+		}
 		// Rows of one folder of ids share its rule: the projection on
 		// the last rule asked for is kept.
 		if !seg.fitted || seg.fitRule != r {
