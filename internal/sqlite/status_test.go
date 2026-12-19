@@ -120,8 +120,8 @@ func TestHostedLocatorDoesNotSupplyBootPlacement(t *testing.T) {
 
 // TestStatusLeavesOutAnAddressThatIsNotUTF8 reads the status of a path in
 // a Filesystem with no slug mounted at a folder whose name is not valid
-// UTF-8: it is placed, and has no machine address, which JSON would print
-// as another path.
+// UTF-8: it is placed, and neither it nor its nearest registered path, the
+// root, has a machine address, which JSON would print as another path.
 func TestStatusLeavesOutAnAddressThatIsNotUTF8(t *testing.T) {
 	if storagepath.NativeWindows {
 		t.Skip("this fixture uses a POSIX locator")
@@ -140,5 +140,8 @@ func TestStatusLeavesOutAnAddressThatIsNotUTF8(t *testing.T) {
 	snapshot, err := store.ReadStatus(ctx, StatusRequest{Machine: scope})
 	if want := (&StatusPlace{StorageID: id, Path: "run"}); err != nil || !reflect.DeepEqual(snapshot.Place, want) || snapshot.PlaceAddress != nil {
 		t.Fatalf("status = (place %+v, address %v, %v), want place %+v and no address", snapshot.Place, snapshot.PlaceAddress, err, want)
+	}
+	if snapshot.Nearest == nil || snapshot.Nearest.Path != "" || snapshot.NearestAddress != nil {
+		t.Errorf("status nearest = (%+v, address %v), want the root and no address", snapshot.Nearest, snapshot.NearestAddress)
 	}
 }
