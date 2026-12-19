@@ -108,7 +108,7 @@ func TestStorageShowInventoryUseReceipt(t *testing.T) {
 	}
 }
 
-func TestMachineListAndFilesystemShowMarkThisMachine(t *testing.T) {
+func TestMachineListAndFilesystemShowMarkTheServersMachine(t *testing.T) {
 	const ownID = "mch_d6jc2rofctc5g3p2m7f0"
 	const otherID = "mch_d6jc2rofctc5g3p2m7g0"
 	const otherMachine = `{"id":"` + otherID + `","slug":"other"}`
@@ -123,15 +123,15 @@ func TestMachineListAndFilesystemShowMarkThisMachine(t *testing.T) {
 		"GET /api/v1/storage/remote":      {ok(remote)},
 	})
 	got := runAgainst(t, server, "machine", "list")
-	if got.exit != 0 || got.stderr != "" || !strings.Contains(got.stdout, "devbox (this machine)") ||
-		!strings.Contains(got.stdout, "\nother ") || strings.Count(got.stdout, " (this machine)") != 1 {
+	if got.exit != 0 || got.stderr != "" || !strings.Contains(got.stdout, "devbox (the server's machine)") ||
+		!strings.Contains(got.stdout, "\nother ") || strings.Count(got.stdout, " (the server's machine)") != 1 {
 		t.Errorf("machine list must mark only its own machine: %+v", got)
 	}
 	runAgainst(t, server, "machine", "list", "-o", "tsv").check(t, commandRun{
 		stdout: "slug\tfilesystem_count\tdescription\tid\ttags\ndevbox\t0\t\\N\t" + ownID + "\t\\N\nother\t0\t\\N\t" + otherID + "\t\\N\n",
 	})
 	for _, test := range []struct{ storage, machine string }{
-		{"work", "devbox (this machine)"},
+		{"work", "devbox (the server's machine)"},
 		{"remote", "other"},
 	} {
 		got := runAgainst(t, server, "storage", "show", test.storage)

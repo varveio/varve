@@ -451,7 +451,7 @@ func storageDetails(ctx context.Context, s *session, storage apiv1.Storage, ownM
 		if filesystem.MarkerRequired {
 			marker = "required"
 		}
-		machine := markOwnMachine(s.machineSlug(ctx, filesystem.MachineID), filesystem.MachineID, ownMachineID)
+		machine := s.markOwnMachine(s.machineSlug(ctx, filesystem.MachineID), filesystem.MachineID, ownMachineID)
 		lines = append(lines,
 			field{"Machine", printable(machine)},
 			field{"Path", printablePath(filesystem.Path)},

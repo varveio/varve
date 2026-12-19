@@ -71,7 +71,7 @@ func (a *app) newMachineList() *cobra.Command {
 				if ownID := s.ownMachineID(ctx); ownID != "" {
 					stream.columns = slices.Clone(machineColumns)
 					stream.columns[0].text = func(m apiv1.Machine) string {
-						return markOwnMachine(m.Slug, string(m.ID), ownID)
+						return s.markOwnMachine(m.Slug, string(m.ID), ownID)
 					}
 				}
 			}
@@ -96,9 +96,20 @@ func (s *session) ownMachineID(ctx context.Context) string {
 	return ""
 }
 
-func markOwnMachine(slug, id, ownID string) string {
+// markOwnMachine is slug with the words that say it is the record's own
+// machine when id is ownID: this machine, or through a server the
+// server's machine, which need not be the one the command runs on.
+func (s *session) markOwnMachine(slug, id, ownID string) string {
 	if ownID != "" && id == ownID {
-		return slug + " (this machine)"
+		return slug + s.ownMachineWords()
 	}
 	return slug
+}
+
+// ownMachineWords are the words after the record's own machine's slug.
+func (s *session) ownMachineWords() string {
+	if s.endpoint != "" {
+		return " (the server's machine)"
+	}
+	return " (this machine)"
 }

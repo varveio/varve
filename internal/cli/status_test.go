@@ -48,7 +48,7 @@ func TestStatusFirstCommandHint(t *testing.T) {
 			"GET /api/v1/record": {ok(recorded)},
 		})
 		runAgainst(t, server, "status").check(t, commandRun{stdout: "Record:   /record at " + server.URL + "\n" +
-			"Machine:  devbox\n" +
+			"Machine:  devbox (the server's machine)\n" +
 			"Here:     not in a recorded Filesystem\n"})
 	})
 }
@@ -66,7 +66,7 @@ func TestStatusOlderServer(t *testing.T) {
 	})
 
 	runAgainst(t, server, "status").check(t, commandRun{stdout: "Record:   /record at " + server.URL + "\n" +
-		"Machine:  devbox\n" +
+		"Machine:  devbox (the server's machine)\n" +
 		"Here:     " + id + ":atlas/runs\n" +
 		"ID:       " + id + "\n" +
 		"Nearest registered path:  " + id + ":atlas\n" +
