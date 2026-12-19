@@ -81,7 +81,7 @@ type laneState struct {
 	recorded, unnamed int64
 	descs             names
 	child             string
-	largest           []Example
+	largest           []largestEntry
 	models            []tally
 
 	// A recount with repeated-folder rows counts a second answer in the
@@ -223,15 +223,14 @@ func (l *laneState) recordFolder(k string, x Example, m Measure, models []*model
 
 func (l *laneState) sidebars(why string, x Example, m Measure) {
 	k := x.Key
-	winner := x
-	if len(k) > TemplateKeyBytes || why == "unnamed" {
-		winner.Key = ""
-		winner.omitted = digest(k)
-	}
-	l.largest = topEx(l.largest, winner, 4, bySize)
+	omit := len(k) > TemplateKeyBytes || why == "unnamed"
+	l.largest = observeLargestCandidate(l.largest, x, omit)
 
 	if why != "unnamed" {
-		nearest := winner.Key
+		nearest := k
+		if omit {
+			nearest = ""
+		}
 		if isDesc(k) {
 			addM(&l.descriptor, m)
 			base := k[strings.LastIndexByte(k, '/')+1:]
@@ -562,7 +561,7 @@ func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[st
 
 	r.Descriptors = state.descriptor
 	r.DescriptorFiles = state.descs.list(8, "name")
-	r.Largest = append([]Example{}, state.largest...)
+	r.Largest = largestExamples(state.largest)
 	if r.Total.Count > 0 {
 		r.Covered.Count = float64(covered.Count) / float64(r.Total.Count)
 	}

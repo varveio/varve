@@ -8,7 +8,6 @@ import (
 	"math/big"
 	"math/bits"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -118,6 +117,23 @@ func (s *fieldCounter) mark(chunk uint64, word int, mask uint64) {
 	c[word] |= mask
 }
 
+// parseUint64Residue returns v mod 2^64 for a nonempty ASCII decimal integer.
+// Only residues are needed: a span reaching 2^64 exceeds every possible path count.
+func parseUint64Residue(v string) (uint64, bool) {
+	if len(v) == 0 {
+		return 0, false
+	}
+	var n uint64
+	for i := range len(v) {
+		c := v[i]
+		if !digit(c) {
+			return 0, false
+		}
+		n = n*10 + uint64(c-'0')
+	}
+	return n, true
+}
+
 func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int64) {
 	// An empty value has width 0, so the first value is known by the
 	// observations and not by the width.
@@ -147,14 +163,9 @@ func (s *fieldCounter) add(v string, numeric bool, scopeNames uint64, count int6
 	if !numeric || seen || s.unchecked {
 		return
 	}
-	n, err := strconv.ParseUint(v, 10, 64)
-	if err != nil {
-		// Only residues are needed. A span reaching 2^64 exceeds every possible path count.
-		wide, ok := new(big.Int).SetString(v, 10)
-		if !ok {
-			return
-		}
-		n = wide.Uint64()
+	n, ok := parseUint64Residue(v)
+	if !ok {
+		return
 	}
 	if s.chunks == nil {
 		s.anchor = n
@@ -187,10 +198,18 @@ func (s *fieldCounter) merge(b fieldCounter) {
 	for v, n := range b.counts {
 		s.count(v, *n)
 	}
+	// Preserve invariants if a caller adds to s after merging (current callers
+	// fold lanes only after all adds complete).
+	if s.capped {
+		s.lastCount = nil
+	}
 	if s.unchecked || b.unchecked {
 		s.unchecked = true
 		s.chunks = nil
 		return
+	}
+	if s.chunks == nil && b.chunks != nil {
+		s.anchor = b.anchor
 	}
 	for k, c := range b.chunks {
 		for i, m := range c {

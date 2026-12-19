@@ -67,7 +67,7 @@ type samplerState struct {
 	Files, Eligible      Measure
 	Unnamed              int64
 	Reasons              map[string]bool
-	Largest              []Example
+	Largest              []largestEntry
 }
 
 func stateOf(s *Sampler) samplerState {
