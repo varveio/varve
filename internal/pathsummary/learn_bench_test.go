@@ -290,7 +290,7 @@ func BenchmarkLearnAndRecount(b *testing.B) {
 	})
 	b.Run("ordinary", func(b *testing.B) {
 		learnAndRecount(b, ordinaryListing(), 4096, []string{
-			"3360 logs/{2024-01-01..2024-01-28}/report_{001..120}.csv",
+			"3360 logs/{2024-01-01..2024-01-28 · 28 values}/report_{001..120}.csv",
 			"4000 shards/{hex}/{hex}.json",
 			"3000 photos/IMG_{1000..3999}.jpg",
 			"2000 samples/{name · 8 values}/qc/{250 paths}",
