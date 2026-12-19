@@ -379,6 +379,24 @@ func TestRefusedGroupsOfTooFewIDsGiveTheirNamesBack(t *testing.T) {
 	}
 }
 
+// Codes of 9, 10 and 6 characters are three groups of ids, one row of
+// three paths. In each count of the sample one group owns too few ids
+// and is refused: of 9 characters, then of 10, then of 6. The last is
+// refused after the last round of discovery, so its path leaves the row
+// and the row goes. Three keys of four codes keep their rows; the codes
+// of the groups refused whose keys make no row lie outside.
+func TestGroupsOfIDsRefusedInTheLastRoundLeaveTheirRows(t *testing.T) {
+	names := strings.Fields("SG63BM SG94069BM SG6549BM SG66346BM ZU994657QV ZU20QV ZU809395QV ZU47QV GD69673UC TS667160GB GL612651JF GL03294JF GL17566JF GL642553JF GT54ZT AX54YQ AX53YQ")
+	s := checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
+	checkRows(t, s,
+		"4 d/GL{03294,17566,612651,642553}JF/a.dat",
+		"4 d/SG{63,6549,66346,94069}BM/a.dat",
+		"4 d/ZU{20,47,809395,994657}QV/a.dat")
+	if s.Loose.Measure.Count != 5 {
+		t.Fatalf("outside %+v", s.Loose.Measure)
+	}
+}
+
 // A group of ids leaves to the scan the names of a key that it holds less
 // than half of, and the scan's row of that key claims them first in a
 // count too where it has no more free captures than the rule of ids: of
