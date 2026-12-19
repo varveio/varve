@@ -41,8 +41,9 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 // the same objects, which a fresh count then counts (kept and fresh), and
 // on a third, which takes the items of a batch as registrations one at a
 // time, in the batch's order (single). A batch names paths above and
-// under one another in any order, and in some batches, which are then
-// not atomic, an item that is refused. After each step it checks the
+// under one another in any order, in some batches a path registered
+// already, and in some, which are then not atomic, an item that is
+// refused. After each step it checks the
 // stored totals of kept against the objects and fresh's (wantKept): each
 // path's own totals, every field and class, are those of its objects or
 // it has none, and a path the step touched has fresh's profile, patterns
@@ -215,24 +216,33 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			for _, path := range touched {
 				items = append(items, fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, path))
 			}
+			// A path registered already, by hand or by a count, anywhere.
+			existing := ""
+			if others := slices.Sorted(maps.Keys(registered)); len(others) > 0 && random.IntN(3) == 0 {
+				existing = others[random.IntN(len(others))]
+				items = slices.Insert(items, random.IntN(len(items)+1), fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, existing))
+			}
 			// An item refused for its tag, before the last.
 			refused := random.IntN(3) == 0
 			if refused {
 				items = slices.Insert(items, random.IntN(len(items)), `{"path": "refused/", "tags": {"varve.team": "keep"}}`)
 			}
 			atomic := !refused && random.IntN(2) == 0
-			label += fmt.Sprintf(": batch %s (atomic %t, refused item %t)", strings.Join(touched, " "), atomic, refused)
+			label += fmt.Sprintf(": batch %s (registered %q, atomic %t, refused item %t)", strings.Join(touched, " "), existing, atomic, refused)
 			for _, record := range []bucketRecord{kept, fresh} {
 				if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [%s], "atomic": %t}`, strings.Join(items, ", "), atomic)); status != http.StatusOK {
 					t.Fatalf("%s: batch = %d %v", label, status, answer)
 				}
 			}
 			for _, item := range items {
-				want := http.StatusCreated
-				if strings.Contains(item, "varve.team") {
-					want = http.StatusBadRequest
+				want := []int{http.StatusCreated}
+				switch {
+				case strings.Contains(item, "varve.team"):
+					want = []int{http.StatusBadRequest}
+				case existing != "" && item == fmt.Sprintf(`{"path": %q, "tags": {"team": "keep"}}`, existing):
+					want = []int{http.StatusOK, http.StatusCreated}
 				}
-				if status, answer := single.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(item, "}")+`, "refresh": false}`); status != want {
+				if status, answer := single.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths", strings.TrimSuffix(item, "}")+`, "refresh": false}`); !slices.Contains(want, status) {
 					t.Fatalf("%s: register %s alone = %d %v", label, item, status, answer)
 				}
 			}
@@ -243,6 +253,10 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			}
 			if refused {
 				tally["batches with an item refused"]++
+			}
+			if existing != "" {
+				tally["batches naming a registered path"]++
+				registered[existing] = false
 			}
 			for _, path := range touched {
 				registered[path] = false
@@ -614,8 +628,8 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 	if tally["registered paths whose own totals were checked"] == 0 {
 		t.Fatal("no registered path had own totals: the steps checked the root alone")
 	}
-	if tally["batches naming a path under another"] == 0 || tally["batches with an item refused"] == 0 {
-		t.Fatal("no batch named a path under another, or had an item refused")
+	if tally["batches naming a path under another"] == 0 || tally["batches with an item refused"] == 0 || tally["batches naming a registered path"] == 0 {
+		t.Fatal("no batch named a path under another, had an item refused or named a registered path")
 	}
 }
 
@@ -631,12 +645,14 @@ func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
 	for _, key := range []string{"a.dat", "b.dat", "c.dat"} {
 		store.put(key, 10, "STANDARD")
 	}
-	record := newBucketRecordOn(t, store)
-	record.count(t)
-	if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", `{"items": [{"path": "c.dat"}, {"path": "b.dat"}]}`); status != http.StatusOK {
-		t.Fatalf("batch = %d %v", status, answer)
-	}
-	if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {
-		t.Errorf("own totals %v, want each of the root, b.dat and c.dat with one object", own)
+	for _, atomic := range []bool{false, true} {
+		record := newBucketRecordOn(t, store)
+		record.count(t)
+		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/paths/batch", fmt.Sprintf(`{"items": [{"path": "c.dat"}, {"path": "b.dat"}], "atomic": %t}`, atomic)); status != http.StatusOK {
+			t.Fatalf("batch, atomic %t = %d %v", atomic, status, answer)
+		}
+		if own := ownCounts(record.storedRows(t)); own["b.dat"] != [2]int64{1, 10} || own["c.dat"] != [2]int64{1, 10} || own[""] != [2]int64{1, 10} {
+			t.Errorf("atomic %t: own totals %v, want each of the root, b.dat and c.dat with one object", atomic, own)
+		}
 	}
 }
