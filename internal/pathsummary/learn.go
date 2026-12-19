@@ -273,10 +273,6 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 	tallies := make([]tally, len(models))
 	var d dirCache
 	d.order(models)
-	folders := 0
-	for folders < len(models) && models[folders].folder != nil {
-		folders++
-	}
 	// The paths that end in each rule of ids of each claim, by segment,
 	// and the ids each holds: none yet, so that a rule of ids that owns
 	// no name is too few too.
@@ -319,7 +315,7 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 				return nil, nil, err
 			}
 		}
-		if o := folderOwner(models[:folders], it.x.Key); o >= 0 {
+		if o, _, _ := folderOwner(models, it.x.Key); o >= 0 {
 			owned[o] = append(owned[o], int32(i))
 			if r, _, _ := d.lookup(it.x.Key, models, nil); r != nil {
 				overlaps[folderKey(models[o].folder)] = true
@@ -371,15 +367,22 @@ func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, o
 	return few, overlaps, nil
 }
 
-// folderOwner is the index of the first of folders, repeated-folder rows,
-// that accepts key, or -1.
-func folderOwner(folders []*model, key string) int {
-	for i, m := range folders {
-		if _, _, ok := m.folder.match(key); ok {
-			return i
+// folderOwner is the index of the first repeated-folder row of models,
+// which come before the rows of file names, that accepts key, with the
+// member folder key is under and its relative path after the inner
+// components (FolderRule.match), or -1. Discovery and a count give a name
+// to a repeated-folder row so, before any row of file names.
+func folderOwner(models []*model, key string) (int, string, string) {
+	for i, m := range models {
+		f := m.row.Rule.Folder
+		if f == nil {
+			break
+		}
+		if member, tail, ok := f.match(key); ok {
+			return i, member, tail
 		}
 	}
-	return -1
+	return -1, "", ""
 }
 
 // fresh returns copies of the rules' models and baseline for one count,

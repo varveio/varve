@@ -205,26 +205,18 @@ func (l *laneState) count(k, why string, ok bool, x Example, m Measure, models [
 // accepts it too, two rows of the answer would accept one file: overlap
 // says so, and the answer is the baseline (Rules.answer).
 func (l *laneState) recordFolder(k string, x Example, m Measure, models []*model, routes func() *routeMeasures) bool {
-	for i, model := range models {
-		f := model.row.Rule.Folder
-		if f == nil {
-			// The repeated-folder rows come first.
-			return false
-		}
-		member, tail, ok := f.match(k)
-		if !ok {
-			continue
-		}
-		if r, _, _ := l.directory.lookup(k, models, l.models); r != nil {
-			l.overlap = true
-		}
-		l.models[i].addFolder(f, k, member, tail, x, m, l.directory.scopeNames)
-		if under := routes(); under != nil {
-			under.add(i, m)
-		}
-		return true
+	i, member, tail := folderOwner(models, k)
+	if i < 0 {
+		return false
 	}
-	return false
+	if r, _, _ := l.directory.lookup(k, models, l.models); r != nil {
+		l.overlap = true
+	}
+	l.models[i].addFolder(models[i].row.Rule.Folder, k, member, tail, x, m, l.directory.scopeNames)
+	if under := routes(); under != nil {
+		under.add(i, m)
+	}
+	return true
 }
 
 func (l *laneState) sidebars(why string, x Example, m Measure) {
