@@ -88,18 +88,12 @@ func TestMixedFieldAfterDistinctCap(t *testing.T) {
 // what one lane gives, and the ids keep their byte extremes, which no
 // ordering that puts digits first gives.
 func TestIDAndOneDigitFieldsOnLanes(t *testing.T) {
-	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 	random := rand.New(rand.NewPCG(1, 2))
 	id := func(n int) string {
-		b := make([]byte, 20)
-		for i := range b {
-			if n%5 == 0 {
-				b[i] = alphabet[random.IntN(10)]
-			} else {
-				b[i] = alphabet[random.IntN(len(alphabet))]
-			}
+		if n%5 == 0 {
+			return randomID(random, crockford[:10], 20)
 		}
-		return string(b)
+		return randomID(random, crockford, 20)
 	}
 	files := []file{{"set-0/000AB3K7Q9M2X5T8W1ZC/part-0.bin", 1}, {"set-1/99999999999999999999/part-0.bin", 1}}
 	for n := range 8 * (distinctCap + 1) {

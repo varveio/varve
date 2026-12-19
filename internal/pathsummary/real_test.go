@@ -250,7 +250,7 @@ func independentRoutes(t *testing.T, s Summary) []replayRule {
 		}
 		predicates = append(predicates, &p)
 	}
-	for _, c := range refClaimOrder(predicates) {
+	for _, c := range claimOrder(predicates) {
 		if predicates[c.index].Folder != nil {
 			continue
 		}

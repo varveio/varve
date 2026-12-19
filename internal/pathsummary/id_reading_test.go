@@ -22,6 +22,39 @@ func keysOf(names ...string) []Example {
 	return in
 }
 
+// samplerOf is a Sampler of InferenceSampleK names fed keys.
+func samplerOf(t *testing.T, keys []Example) *Sampler {
+	t.Helper()
+	s := NewSampler(InferenceSampleK)
+	for _, x := range keys {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+// learnAll learns the rules of the root from a Sampler fed keys.
+func learnAll(t *testing.T, keys []Example) *Rules {
+	t.Helper()
+	rules, err := Learn(t.Context(), samplerOf(t, keys), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules
+}
+
+// trainingOf is the names that discovery learns from in a Sampler fed
+// keys.
+func trainingOf(t *testing.T, keys []Example) sampleHeap {
+	t.Helper()
+	items, _, _, err := samplerOf(t, keys).training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
 // Discovery takes the ids AA11 to 5EE5 before -tail, and a count keeps
 // them there. The years before -tail make a path of the scan of the same
 // title, an alternative of the rule of ids, which accepts a number as the
@@ -33,17 +66,7 @@ func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	learned := keysOf(strings.Fields("2001-tail.dat 2002-tail.dat 2003-tail.dat AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...)
 	checkDiscoveryIsCount(t, learned)
 
-	ctx := context.Background()
-	s := NewSampler(InferenceSampleK)
-	for _, x := range learned {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules, err := Learn(ctx, s, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := learnAll(t, learned)
 	predicates := make([]*Predicate, len(rules.models))
 	ids, years := false, false
 	for i, m := range rules.models {
@@ -70,7 +93,7 @@ func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 		t.Fatalf("%s is accepted by %d paths, want 2", key, matched)
 	}
 	all := append(keysOf(key), learned...)
-	sum, err := rules.Recount(ctx, fromRows(all), int64(len(all)))
+	sum, err := rules.Recount(t.Context(), fromRows(all), int64(len(all)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,12 +272,7 @@ func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 func checkDiscoveryIsCount(t *testing.T, keys []Example) *Rules {
 	t.Helper()
 	ctx := context.Background()
-	s := NewSampler(InferenceSampleK)
-	for _, x := range keys {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s := samplerOf(t, keys)
 	rules, err := Learn(ctx, s, "")
 	if err != nil {
 		t.Fatal(err)
@@ -456,16 +474,10 @@ func TestIDsCountDistinctValues(t *testing.T) {
 // opaqueIDs is n ids of eight characters of base 32, the same for the
 // same seed.
 func opaqueIDs(n int, seed uint32) []string {
-	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	x := seed*7919 + 17
+	r := rand.New(rand.NewPCG(uint64(seed), 0))
 	ids := make([]string, n)
 	for i := range ids {
-		b := make([]byte, 8)
-		for j := range b {
-			x = x*1664525 + 1013904223
-			b[j] = alphabet[(x>>24)%32]
-		}
-		ids[i] = string(b)
+		ids[i] = randomID(r, crockford, 8)
 	}
 	return ids
 }

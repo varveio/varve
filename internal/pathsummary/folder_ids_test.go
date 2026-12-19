@@ -470,16 +470,7 @@ func TestYearFoldersBesideIDFolders(t *testing.T) {
 	// A lone year folder that the rules were not learned from stays
 	// outside the row of ids in a count.
 	ids := keys[4:]
-	sampler := NewSampler(InferenceSampleK)
-	for _, x := range ids {
-		if err := sampler.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules, err := Learn(t.Context(), sampler, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := learnAll(t, ids)
 	all := append(slices.Clone(ids), keysOf("d/2024/part-001.dat")...)
 	for _, r := range []*Rules{rules, roundTrip(t, rules)} {
 		sum, err := r.Recount(t.Context(), fromRows(all), int64(len(all)))

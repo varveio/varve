@@ -300,16 +300,7 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 // when loaded, whatever they hold, so that rules learned by a build that
 // read names otherwise are learned again.
 func TestRulesOfAnotherAlgorithmAreRefused(t *testing.T) {
-	s := NewSampler(InferenceSampleK)
-	for _, k := range []string{"runs/run-1/out.csv", "runs/run-2/out.csv", "runs/run-3/out.csv"} {
-		if err := s.Add(k, 10); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules, err := Learn(context.Background(), s, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := learnAll(t, keysOf("runs/run-1/out.csv", "runs/run-2/out.csv", "runs/run-3/out.csv"))
 	data, err := json.Marshal(rules)
 	if err != nil {
 		t.Fatal(err)

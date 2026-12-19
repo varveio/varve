@@ -295,16 +295,7 @@ func TestDiscoveryIsDeterministic(t *testing.T) {
 // of each rule included, and the summary that Compute gives.
 func learnedBytes(t *testing.T, in []Example) string {
 	t.Helper()
-	s := NewSampler(InferenceSampleK)
-	for _, x := range in {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rules, err := Learn(context.Background(), s, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := learnAll(t, in)
 	type learned struct {
 		Row   Row
 		Items []int32
@@ -342,16 +333,7 @@ func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
 		}
 	}
 	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
-	s := NewSampler(InferenceSampleK)
-	for _, x := range in {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	items, _, _, err := s.training("", map[string]bool{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	items := trainingOf(t, in)
 	models, _ := discoverRefusing(items, map[string]bool{}, nil)
 	for _, m := range models {
 		m.row.Rule = m.predicate()
@@ -385,16 +367,7 @@ func TestRefusedGroupsOfTooFewIDsGiveTheirNamesBack(t *testing.T) {
 	}
 	names = append(names, "RS12TU", "RS34TU", "RS56TU", "RS1234TU")
 	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
-	s := NewSampler(InferenceSampleK)
-	for _, x := range in {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	items, _, _, err := s.training("", map[string]bool{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	items := trainingOf(t, in)
 	models, _, _, _ := discoverRules(context.Background(), items, map[string]bool{})
 	var got []string
 	for _, m := range models {
@@ -436,41 +409,35 @@ func TestScanKeepsAKeyTheIDsLeave(t *testing.T) {
 	checkRows(t, s, "2 d/ua{100,1000}m{200,2000}/a.dat", "6 d/{name · 6 values}/a.dat")
 }
 
-// wordOf is the n-th word of letters, no two of which a row of the scan
-// reads as one.
-func wordOf(n int) string {
-	return strings.Repeat(string(rune('a'+n%26)), 1+n/26) + "x"
-}
-
 // repeatedFolders makes a listing of sibling folders below a parent that
 // each hold several kinds of file, which discovery may sum up as repeated
 // folders, beside a few files of their own. Names are drawn from
 // alphabet, which may hold control characters; the member folders may
 // spell a key and a value.
 func repeatedFolders(r *rand.Rand, alphabet string) []file {
-	word := func() string { return randomID(r, alphabet, 2+r.IntN(4)) }
+	name := func() string { return randomID(r, alphabet, 2+r.IntN(4)) }
 	parent := ""
 	for range r.IntN(3) {
-		parent += word() + "/"
+		parent += name() + "/"
 	}
 	key := ""
 	if r.IntN(3) == 0 {
-		key = word() + "="
+		key = name() + "="
 	}
 	var kinds []string
 	for range 5 + r.IntN(4) {
 		switch r.IntN(3) {
 		case 0:
-			kinds = append(kinds, word()+".txt")
+			kinds = append(kinds, name()+".txt")
 		case 1:
-			kinds = append(kinds, word()+"/"+word()+".json")
+			kinds = append(kinds, name()+"/"+name()+".json")
 		default:
-			kinds = append(kinds, fmt.Sprintf("%s-%03d.log", word(), 1+r.IntN(20)))
+			kinds = append(kinds, fmt.Sprintf("%s-%03d.log", name(), 1+r.IntN(20)))
 		}
 	}
 	var files []file
 	for range 2 + r.IntN(6) {
-		member := parent + key + word() + "/"
+		member := parent + key + name() + "/"
 		for _, k := range kinds {
 			if r.IntN(4) > 0 {
 				files = append(files, file{member + k, 100 + r.Int64N(1000)})
@@ -478,13 +445,13 @@ func repeatedFolders(r *rand.Rand, alphabet string) []file {
 		}
 	}
 	for range r.IntN(4) {
-		files = append(files, file{parent + word() + ".dat", 100 + r.Int64N(1000)})
+		files = append(files, file{parent + name() + ".dat", 100 + r.Int64N(1000)})
 	}
 	// Kinds of file outside the members too, whose rows a repeated folder
 	// may displace, and many families of names, whose rows the rows of
 	// repeated folders may leave out past the rows a count keeps.
 	for range r.IntN(3) {
-		other := parent + word() + "-" + fmt.Sprint(r.IntN(10)) + "/"
+		other := parent + name() + "-" + fmt.Sprint(r.IntN(10)) + "/"
 		for _, k := range kinds {
 			if r.IntN(3) == 0 {
 				files = append(files, file{other + k, 100 + r.Int64N(1000)})
@@ -494,7 +461,7 @@ func repeatedFolders(r *rand.Rand, alphabet string) []file {
 	if r.IntN(3) == 0 {
 		for f := range FrozenRouteLimit + r.IntN(10) {
 			for n := range 2 + r.IntN(2) {
-				files = append(files, file{fmt.Sprintf("z/%s_%02d.dat", wordOf(f), n+1), 10 + r.Int64N(10)})
+				files = append(files, file{fmt.Sprintf("z/%s_%02d.dat", word(f), n+1), 10 + r.Int64N(10)})
 			}
 		}
 	}
@@ -614,16 +581,7 @@ func TestGroupsOfIDsAreNamedByTheirOwnPath(t *testing.T) {
 		keys = append(keys, word+"/10/g.dat")
 	}
 	slices.Sort(keys)
-	s := NewSampler(InferenceSampleK)
-	for _, x := range keysOf(keys...) {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	items, _, _, err := s.training("", map[string]bool{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	items := trainingOf(t, keysOf(keys...))
 	models, _ := discoverRefusing(items, map[string]bool{}, nil)
 	at := slices.IndexFunc(models, func(m *model) bool { return len(m.alternatives) == 1 })
 	if at < 0 {
@@ -661,16 +619,7 @@ func TestCountsOfTheSampleStopWithTheirContext(t *testing.T) {
 	}
 	names = append(names, "RS12TU", "RS34TU", "RS56TU", "RS1234TU")
 	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
-	s := NewSampler(InferenceSampleK)
-	for _, x := range in {
-		if err := s.Add(x.Key, x.Size); err != nil {
-			t.Fatal(err)
-		}
-	}
-	items, _, _, err := s.training("", map[string]bool{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	items := trainingOf(t, in)
 	models, _ := discoverRefusing(items, map[string]bool{}, nil)
 	for _, m := range models {
 		m.row.Rule = m.predicate()
@@ -691,7 +640,7 @@ func TestCountsOfTheSampleStopWithTheirContext(t *testing.T) {
 	if _, err := settle(canceled, items, models, few); !errors.Is(err, context.Canceled) {
 		t.Errorf("leaving out groups of too few ids: %v", err)
 	}
-	if _, err := Learn(canceled, s, ""); !errors.Is(err, context.Canceled) {
+	if _, err := Learn(canceled, samplerOf(t, in), ""); !errors.Is(err, context.Canceled) {
 		t.Errorf("learning: %v", err)
 	}
 	if _, err := Compute(canceled, fromRows(nil)); !errors.Is(err, context.Canceled) {

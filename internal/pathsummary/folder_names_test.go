@@ -5,7 +5,6 @@ package pathsummary
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -192,30 +191,42 @@ func TestRulesThatPinDifferentCaptures(t *testing.T) {
 	verifyOracle(t, in)
 }
 
-// The claim order is a total order over the predicates: any order of the
-// same predicates gives the same paths in the same order.
-func TestClaimOrderIgnoresInputOrder(t *testing.T) {
+// Paths claim a file in a total order: fewer free captures first, then
+// more pinned ones, then fewer captures of ids, then the lesser path and
+// pinned values. Any order of the same predicates gives the same paths in
+// the same order.
+func TestClaimOrder(t *testing.T) {
 	pinned := func(fixed ...string) *Predicate {
 		return &Predicate{Segments: []SegmentRule{{Shape: mark + "q"}, {Shape: mark + "g." + mark + "q.x"}, {Shape: "out-" + mark + "q.bin"}}, Fixed: fixed}
 	}
-	predicates := []*Predicate{pinned("1", "", "", ""), pinned("", "", "5", ""), pinned("1", "", "5", ""), pinned("", "", "", ""), pinned("", "", "5", "11")}
-	order := func(ps []*Predicate) []string {
-		var out []string
-		for _, c := range claimOrder(ps) {
-			whole, _ := json.Marshal(ps[c.index])
-			out = append(out, string(whole)+c.encoded)
-		}
-		return out
+	ids := []SegmentRule{{Shape: "d"}, {Shape: idMark + ".dat", IDWidths: "4"}}
+	scan := []SegmentRule{{Shape: "d"}, {Shape: mark + "q.dat"}}
+	cases := []struct {
+		predicates []*Predicate
+		// want is each claim's predicate and path, as index.alternative.
+		want []string
+	}{
+		{[]*Predicate{pinned("1", "", "", ""), pinned("", "", "5", ""), pinned("1", "", "5", ""), pinned("", "", "", ""), pinned("", "", "5", "11")}, []string{"4.0", "2.0", "1.0", "0.0", "3.0"}},
+		{[]*Predicate{{Segments: ids, Fixed: []string{""}}, {Segments: scan, Fixed: []string{""}}}, []string{"1.0", "0.0"}},
+		{[]*Predicate{{Segments: ids, Alternatives: [][]SegmentRule{scan}, Fixed: []string{""}}}, []string{"0.1", "0.0"}},
 	}
-	want := order(predicates)
-	for shift := range predicates {
-		for _, reverse := range []bool{false, true} {
-			ps := append(slices.Clone(predicates[shift:]), predicates[:shift]...)
-			if reverse {
-				slices.Reverse(ps)
+	for _, c := range cases {
+		order := func(ps []*Predicate) []string {
+			var out []string
+			for _, cl := range claimOrder(ps) {
+				out = append(out, fmt.Sprintf("%d.%d", slices.Index(c.predicates, ps[cl.index]), cl.alternative))
 			}
-			if got := order(ps); !slices.Equal(got, want) {
-				t.Fatalf("shift %d reverse %v: %q, want %q", shift, reverse, got, want)
+			return out
+		}
+		for shift := range c.predicates {
+			for _, reverse := range []bool{false, true} {
+				ps := append(slices.Clone(c.predicates[shift:]), c.predicates[:shift]...)
+				if reverse {
+					slices.Reverse(ps)
+				}
+				if got := order(ps); !slices.Equal(got, c.want) {
+					t.Fatalf("shift %d reverse %v: %q, want %q", shift, reverse, got, c.want)
+				}
 			}
 		}
 	}

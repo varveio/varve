@@ -17,7 +17,7 @@ import (
 func qcReport(n int) []string {
 	rel := []string{"genome_results.txt", "qualimapReport.html", "css/agogo.css", "css/basic.css", "css/jquery.js", "css/doctools.js"}
 	for i := 0; len(rel) < n; i++ {
-		rel = append(rel, fmt.Sprintf("images_qualimapReport/genome_%s_histogram.png", strings.Repeat(string(rune('a'+i%26)), 1+i/26)))
+		rel = append(rel, "images_qualimapReport/genome_"+word(i)+"_histogram.png")
 	}
 	return rel
 }

@@ -1157,58 +1157,6 @@ func refCommit(v, s string) bool {
 	return (len(v) == 40 || len(v) == 64) && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && regexp.MustCompile(`[0-9]{2}`).MatchString(s)
 }
 
-// refClaimOrder orders the paths of predicates as the contract says a file
-// is claimed, independently of claimOrder: fewest free captures, then most
-// pinned, then fewest captures of ids, then the least JSON of the path,
-// then the least pinned values in capture order, then the least JSON of
-// the whole predicate.
-func refClaimOrder(predicates []*Predicate) []claim {
-	var claims []claim
-	for i, p := range predicates {
-		free := 0
-		for _, f := range p.Fixed {
-			if f == "" {
-				free++
-			}
-		}
-		whole, _ := json.Marshal(p)
-		paths := append([][]SegmentRule{p.Segments}, p.Alternatives...)
-		for _, path := range paths {
-			encoded, _ := json.Marshal(path)
-			ids := 0
-			for _, r := range path {
-				ids += strings.Count(r.Shape, mark+"k")
-			}
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: string(encoded), predicate: string(whole)})
-		}
-	}
-	sort.SliceStable(claims, func(x, y int) bool {
-		a, b := claims[x], claims[y]
-		if a.free != b.free {
-			return a.free < b.free
-		}
-		if a.pinned != b.pinned {
-			return a.pinned > b.pinned
-		}
-		if a.ids != b.ids {
-			return a.ids < b.ids
-		}
-		if a.encoded != b.encoded {
-			return a.encoded < b.encoded
-		}
-		for k := range min(len(a.fixed), len(b.fixed)) {
-			if a.fixed[k] != b.fixed[k] {
-				return a.fixed[k] < b.fixed[k]
-			}
-		}
-		if len(a.fixed) != len(b.fixed) {
-			return len(a.fixed) < len(b.fixed)
-		}
-		return a.predicate < b.predicate
-	})
-	return claims
-}
-
 // refLiteralOnes is the shape of p with its oneDigit captures spelled, as
 // relative paths read them.
 func refLiteralOnes(p part) string {

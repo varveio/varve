@@ -20,22 +20,14 @@ import (
 // repeated folders.
 func mixedListing() []Example {
 	r := rand.New(rand.NewPCG(1, 2))
-	token := func(alphabet string, n int) string {
-		b := make([]byte, n)
-		for i := range b {
-			b[i] = alphabet[r.IntN(len(alphabet))]
-		}
-		return string(b)
-	}
-	const base32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 	const hex = "0123456789abcdef"
 	var keys []string
 	add := func(format string, args ...any) { keys = append(keys, fmt.Sprintf(format, args...)) }
 	for range 6000 {
-		add("objects/%s.bin", token(base32, 16))
+		add("objects/%s.bin", randomID(r, crockford, 16))
 	}
 	for range 400 {
-		tile := token(base32, 5)
+		tile := randomID(r, crockford, 5)
 		for p := 1; p <= 4; p++ {
 			add("tiles/%s/part-%02d.parquet", tile, p)
 		}
@@ -56,10 +48,10 @@ func mixedListing() []Example {
 		}
 	}
 	for range 3000 {
-		add("cells/%s_fp.fgb", token(hex, 3))
+		add("cells/%s_fp.fgb", randomID(r, hex, 3))
 	}
 	for range 4000 {
-		add("shards/%s/%s.json", token(hex, 2), token(hex, 12))
+		add("shards/%s/%s.json", randomID(r, hex, 2), randomID(r, hex, 12))
 	}
 	for range 2000 {
 		add("events/%08x-%04x-4%03x-a%03x-%012x.json", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
@@ -110,13 +102,6 @@ func mixedListing() []Example {
 // one-digit evidence cost where they find nothing.
 func ordinaryListing() []Example {
 	r := rand.New(rand.NewPCG(3, 4))
-	token := func(alphabet string, n int) string {
-		b := make([]byte, n)
-		for i := range b {
-			b[i] = alphabet[r.IntN(len(alphabet))]
-		}
-		return string(b)
-	}
 	const hex = "0123456789abcdef"
 	var keys []string
 	add := func(format string, args ...any) { keys = append(keys, fmt.Sprintf(format, args...)) }
@@ -126,7 +111,7 @@ func ordinaryListing() []Example {
 		}
 	}
 	for range 4000 {
-		add("shards/%s/%s.json", token(hex, 2), token(hex, 12))
+		add("shards/%s/%s.json", randomID(r, hex, 2), randomID(r, hex, 12))
 	}
 	for range 3000 {
 		add("events/%08x-%04x-4%03x-a%03x-%012x.json", r.Uint32(), r.IntN(1<<16), r.IntN(1<<12), r.IntN(1<<12), r.Uint64()>>16)
@@ -145,7 +130,7 @@ func ordinaryListing() []Example {
 		add("photos/IMG_%04d.jpg", 1000+i)
 	}
 	for range 3000 {
-		add("objects/%s.bin", token(hex, 40))
+		add("objects/%s.bin", randomID(r, hex, 40))
 	}
 	for _, sample := range []string{"amber", "basil", "cedar", "delta", "ember", "fjord", "grove", "heath"} {
 		for _, report := range []string{"align", "bases", "cover", "depth", "flags", "gains", "inset", "reads", "trims", "yield"} {
@@ -214,7 +199,7 @@ func alternativeListing() []Example {
 	r := rand.New(rand.NewPCG(7, 8))
 	var kinds []string
 	for k := range 50 {
-		kinds = append(kinds, strings.Repeat(string(rune('a'+k%26)), 1+k/26)+"_file.dat")
+		kinds = append(kinds, word(k)+"_file.dat")
 	}
 	var keys []string
 	for width := 4; width <= 53; width++ {
