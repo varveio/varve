@@ -5,12 +5,14 @@ package pathsummary
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,71 +103,28 @@ func checkJoinedRules(t *testing.T, prev, got json.RawMessage) {
 }
 
 // checkJoinedAnswer checks that got is the previous release's answer prev
-// with its seven rows set-N/part-{1}.csv joined into set-{1}/part-{2}.csv:
-// their files, sizes and estimated shares added, the folder digit a field
-// of the values 0 to 6 with each one's files, and the part number the
-// range of theirs. The rest of the answer is the same.
+// with its seven rows set-N/part-{1}.csv joined into set-{1}/part-{2}.csv
+// (joinedRow). The rest of the answer is the same.
 func checkJoinedAnswer(t *testing.T, name string, prev, got json.RawMessage) {
 	t.Helper()
 	p, g := decodeAny(t, prev), decodeAny(t, got)
+	want := joinedRow(t, name, p["top"].([]any))
 	top := g["top"].([]any)
 	if len(top) != 1 {
 		t.Fatalf("%s: %d rows", name, len(top))
 	}
-	row := top[0].(map[string]any)
-	fields := row["fields"].([]any)
-	if row["template"] != "set-{1}/part-{2}.csv" || len(fields) != 2 {
-		t.Fatalf("%s: row %v", name, row)
+	// The share and the estimate's covered share are sums of the rows'
+	// shares, which a sum in another order rounds otherwise.
+	share, _ := want["estimated_file_share"].(float64)
+	if got, ok := top[0].(map[string]any)["estimated_file_share"].(float64); ok && math.Abs(got-share) < 1e-9 {
+		want["estimated_file_share"] = got
 	}
-	digit, part := fields[0].(map[string]any), fields[1].(map[string]any)
-
-	var files, size, share float64
-	var lo, hi string
-	for _, r := range p["top"].([]any) {
-		r := r.(map[string]any)
-		var n int
-		if _, err := fmt.Sscanf(r["template"].(string), "set-%d/part-{1}.csv", &n); err != nil {
-			t.Fatalf("%s: previous row %v", name, r["template"])
-		}
-		f := r["fields"].([]any)[0].(map[string]any)
-		if f["type"] != part["type"] || f["complete"] != part["complete"] {
-			t.Errorf("%s: part number %v, previously %v", name, part, f)
-		}
-		if share0, ok := r["estimated_file_share"].(float64); ok {
-			share += share0
-		}
-		if m, ok := r["measure"].(map[string]any); ok {
-			files += m["file_count"].(float64)
-			size += m["size_bytes"].(float64)
-			// The digit's most common values give each one's files.
-			for _, v := range digit["statistics"].(map[string]any)["top"].([]any) {
-				if v := v.(map[string]any); v["value"] == strconv.Itoa(n) && v["paths"] != m["file_count"] {
-					t.Errorf("%s: set-%d holds %v files, previously %v", name, n, v["paths"], m["file_count"])
-				}
-			}
-		}
-		if min, ok := f["min"].(string); ok && (lo == "" || min < lo) {
-			lo = min
-		}
-		if max, ok := f["max"].(string); ok && max > hi {
-			hi = max
-		}
-	}
-	if m, ok := row["measure"].(map[string]any); ok && (m["file_count"] != files || m["size_bytes"] != size) {
-		t.Errorf("%s: measure %v, previously %v files of %v bytes", name, m, files, size)
-	}
-	if got, _ := row["estimated_file_share"].(float64); math.Abs(got-share) > 1e-9 {
-		t.Errorf("%s: share %v, previously %v", name, got, share)
-	}
-	if digit["type"] != "COUNTER" || digit["complete"] == true && (digit["min"] != "0" || digit["max"] != "6") {
-		t.Errorf("%s: folder digit %v", name, digit)
-	}
-	if part["min"] != nilIfEmpty(lo) || part["max"] != nilIfEmpty(hi) {
-		t.Errorf("%s: part number %v..%v, previously %s..%s", name, part["min"], part["max"], lo, hi)
+	if !reflect.DeepEqual(top[0], want) {
+		gotRow, _ := json.MarshalIndent(top[0], "", "  ")
+		wantRow, _ := json.MarshalIndent(want, "", "  ")
+		t.Errorf("%s: row\n%s\nis not the previous rows joined:\n%s", name, gotRow, wantRow)
 	}
 
-	// The estimate's covered share is the sum of the rows' shares, which
-	// a sum in another order rounds otherwise.
 	pc, gc := coveredShare(p), coveredShare(g)
 	if pc != nil && gc != nil && math.Abs(pc["covered_file_share"].(float64)-gc["covered_file_share"].(float64)) < 1e-9 {
 		pc["covered_file_share"] = gc["covered_file_share"]
@@ -178,19 +137,131 @@ func checkJoinedAnswer(t *testing.T, name string, prev, got json.RawMessage) {
 	}
 }
 
+// joinedRow is the row an answer of this release gives for the previous
+// release's seven rows set-N/part-{1}.csv: one rule that pins no folder,
+// their files, sizes and estimated shares added, their three first
+// examples, the folder digit a field of the values 0 to 6 with each one's
+// files, and the part number a field over all of theirs.
+func joinedRow(t *testing.T, name string, rows []any) map[string]any {
+	t.Helper()
+	if len(rows) != 7 {
+		t.Fatalf("%s: %d previous rows", name, len(rows))
+	}
+	var (
+		rule, field     map[string]any
+		files, size     float64
+		share           float64
+		measured, est   bool
+		examples        []string
+		digits          []any
+		distinct        float64
+		lo, hi          string
+		multiple, whole = false, true
+	)
+	for _, r := range rows {
+		r := r.(map[string]any)
+		var n int
+		if _, err := fmt.Sscanf(r["template"].(string), "set-%d/part-{1}.csv", &n); err != nil {
+			t.Fatalf("%s: previous row %v", name, r["template"])
+		}
+		rr := r["rule"].(map[string]any)
+		rr["fixed"].([]any)[0] = ""
+		if rule != nil && !reflect.DeepEqual(rr, rule) {
+			t.Fatalf("%s: previous rules differ beyond their folder: %v and %v", name, rr, rule)
+		}
+		rule = rr
+		for _, x := range r["examples"].([]any) {
+			examples = append(examples, x.(string))
+		}
+		if s, ok := r["estimated_file_share"].(float64); ok {
+			share, est = share+s, true
+		}
+		if m, ok := r["measure"].(map[string]any); ok {
+			files += m["file_count"].(float64)
+			size += m["size_bytes"].(float64)
+			measured = true
+			digits = append(digits, map[string]any{"value": strconv.Itoa(n), "paths": m["file_count"]})
+		}
+
+		f := r["fields"].([]any)[0].(map[string]any)
+		if field != nil && (f["type"] != field["type"] || f["name"] != field["name"]) {
+			t.Fatalf("%s: previous part numbers %v and %v", name, f, field)
+		}
+		field = f
+		if st, ok := f["statistics"].(map[string]any); ok {
+			distinct += st["distinct"].(float64)
+			if st["fixed_width"] != 5.0 {
+				t.Fatalf("%s: previous part number %v", name, f)
+			}
+		}
+		multiple = multiple || f["multiple"] == true
+		whole = whole && f["complete"] == true
+		if min, ok := f["min"].(string); ok && (lo == "" || min < lo) {
+			lo = min
+		}
+		if max, ok := f["max"].(string); ok && max > hi {
+			hi = max
+		}
+	}
+	slices.Sort(examples)
+
+	// The folder digit was fixed in each previous row, which gave it no
+	// field: its type and name are stated, not joined.
+	digit := map[string]any{"position": 0.0, "name": nil, "type": "COUNTER"}
+	part := map[string]any{"position": 1.0, "name": field["name"], "type": field["type"]}
+	row := map[string]any{
+		"rule":     rule,
+		"template": "set-{1}/part-{2}.csv",
+		"group":    1.0, // The only row is the first.
+		"fields":   []any{digit, part},
+		"examples": []any{examples[0], examples[1], examples[2]},
+	}
+	if est {
+		row["estimated_file_share"] = share
+	}
+	if !measured {
+		return row
+	}
+
+	row["measure"] = map[string]any{"file_count": files, "size_bytes": size}
+	// The previous rows give the folders 0 to 6 (checkJoinedRules), one
+	// digit each, so the digit's range is complete.
+	slices.SortFunc(digits, func(a, b any) int {
+		a0, b0 := a.(map[string]any), b.(map[string]any)
+		return cmp.Or(cmp.Compare(b0["paths"].(float64), a0["paths"].(float64)), strings.Compare(a0["value"].(string), b0["value"].(string)))
+	})
+	digit["min"], digit["max"], digit["multiple"], digit["complete"] = "0", "6", true, true
+	digit["statistics"] = map[string]any{
+		"fixed_width":   1.0,
+		"distinct":      float64(len(digits)),
+		"top":           digits[:5],
+		"integer_span":  float64(len(digits)),
+		"range_status":  "complete",
+		"missing_count": 0.0,
+	}
+	if distinct <= distinctCap {
+		t.Fatalf("%s: %v part numbers, which joinedRow does not count", name, distinct)
+	}
+	from, _ := strconv.Atoi(lo)
+	to, _ := strconv.Atoi(hi)
+	span := float64(to - from + 1)
+	part["min"], part["max"], part["multiple"], part["complete"] = lo, hi, multiple, whole
+	// No two files share a part number, so the rows' numbers add up.
+	part["statistics"] = map[string]any{
+		"fixed_width":        5.0,
+		"distinct_more_than": float64(distinctCap),
+		"integer_span":       span,
+		"range_status":       "incomplete",
+		"missing_count":      span - distinct,
+	}
+	return row
+}
+
 // coveredShare is the estimate of an answer's inference, or nil.
 func coveredShare(answer map[string]any) map[string]any {
 	inference, _ := answer["inference"].(map[string]any)
 	estimate, _ := inference["estimate"].(map[string]any)
 	return estimate
-}
-
-// nilIfEmpty is s as JSON decodes it into an any: nil where it is empty.
-func nilIfEmpty(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
 }
 
 // goldenListing holds names in folders, file names with a brace, file
