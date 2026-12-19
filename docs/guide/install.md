@@ -12,7 +12,21 @@ On macOS and Linux, install `varve` and its shell completions with Homebrew:
 brew install varveio/tap/varve
 ```
 
-### Release archive (without Homebrew, or on Windows)
+The `varve` package on PyPI is unrelated. Do not install it with `pip`.
+
+### Shell installer (Linux and macOS, without Homebrew)
+
+This downloads the latest release archive and `SHA256SUMS`, verifies the checksum, tests the binary, and installs `varve` into `~/.local/bin` without `sudo`.
+It replaces any existing `~/.local/bin/varve`.
+
+```bash
+curl -fsSL https://varve.io/install.sh | sh
+```
+
+To install a specific release or choose another directory, set `VARVE_VERSION` or `VARVE_INSTALL_DIR` on `sh` (for example `curl -fsSL https://varve.io/install.sh | VARVE_VERSION=v0.4.0 sh`).
+Add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file (`~/.zshrc` or `~/.bashrc`) if `~/.local/bin` is not already on your `PATH`.
+
+### Release archive (manual download, or Windows)
 
 Download the archive for your operating system and CPU from [Varve releases](https://github.com/varveio/varve/releases).
 To build with the embedded browser UI from source instead, see [Contributing](../../CONTRIBUTING.md#build).
@@ -22,25 +36,6 @@ To build with the embedded browser UI from source instead, see [Contributing](..
 | Linux | `varve_linux_amd64.tar.gz` | `varve_linux_arm64.tar.gz` |
 | macOS | `varve_darwin_amd64.tar.gz` | `varve_darwin_arm64.tar.gz` |
 | Windows | `varve_windows_amd64.zip` | `varve_windows_arm64.zip` |
-
-On Linux or macOS, this downloads the latest release and installs `varve` into `~/.local/bin`.
-It replaces any existing `~/.local/bin/varve` and skips checksum verification.
-
-```bash
-(
-  set -euo pipefail
-  os=$(uname -s | tr '[:upper:]' '[:lower:]')
-  arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
-  curl -fL "https://github.com/varveio/varve/releases/latest/download/varve_${os}_${arch}.tar.gz" -o "$tmp/varve.tar.gz"
-  tar -xzf "$tmp/varve.tar.gz" -C "$tmp" varve
-  mkdir -p "$HOME/.local/bin"
-  install -m 755 "$tmp/varve" "$HOME/.local/bin/varve"
-) && export PATH="$HOME/.local/bin:$PATH"
-```
-
-Add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file (`~/.zshrc` or `~/.bashrc`) for future sessions.
 
 On Windows (PowerShell), this downloads the latest release and extracts it into `%USERPROFILE%\varve`.
 It overwrites existing files in that folder and skips checksum verification.

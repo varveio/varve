@@ -8,9 +8,9 @@ folder sizes, estimated monthly storage cost per bucket prefix, and totals group
 by any `key=value` tags you set (`owner`, `team`, `project`, `retention`, `kind`).
 Attach free-text descriptions and inheritable tags to any path to record what it is
 for and who owns it; they live in a separate local SQLite record and survive
-re-listing. See everything untagged in its own row, or run `varve summary` to
-collapse tens of thousands of repetitive file names into readable patterns. Varve
-never modifies your buckets or files, and never reads file contents.
+re-listing. See everything untagged in its own row. `varve summary` collapses
+repetitive file names into readable path patterns with counts and sizes, no regex
+needed. Varve never modifies your buckets or files, and never reads file contents.
 
 ![varve du 1000genomes: adaptive prefix tree with sizes, share bars, newest dates, monthly cost estimates, and registered paths for the 697 TiB public 1000 Genomes bucket](docs/guide/images/du-1000genomes.png)
 
@@ -23,7 +23,15 @@ offline with monthly cost estimates and registered paths.*
 brew install varveio/tap/varve
 ```
 
-Or download the archive for your platform from [the release](https://github.com/varveio/varve/releases),
+Or install the latest Linux or macOS release with checksum verification (no `sudo`, installs to `~/.local/bin`):
+
+```bash
+curl -fsSL https://varve.io/install.sh | sh
+```
+
+The `varve` package on PyPI is unrelated. Do not install it with `pip`.
+
+You can also download an archive directly from [the release](https://github.com/varveio/varve/releases),
 check it against `SHA256SUMS` and put `varve` on your `PATH`.
 [Install Varve](https://varve.io/docs/guide/install) covers Linux, macOS, and Windows (amd64 and arm64).
 See [tested platforms](docs/guide/known-limits.md#windows-arm64-lacks-a-native-ci-run)
@@ -34,6 +42,7 @@ Once installed, pick an example below (replace `./code` with an existing folder 
 | Start here | Run in order |
 | --- | --- |
 | Read a public bucket once, with sizes and estimated costs, no setup and nothing saved | `varve du s3://1000genomes/ --anonymous` |
+| [Summarize recurring file-name patterns](docs/guide/summarize-file-patterns.md) on a public S3 prefix in one command | `varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous` |
 | Inspect a folder live, without cloud access or an inventory | `varve storage add ./code` <br> `varve du ./code -d 1` |
 | [Save an inventory of that bucket](#try-it-on-a-public-bucket) for offline repeat queries and tag totals | `varve storage add s3://1000genomes --s3-region us-east-1 --anonymous` <br> `varve inventory create 1000genomes` <br> `varve du 1000genomes: -d 1 --sort cost` |
 | [Open one folder in the browser](docs/guide/open-the-browser.md). Adding it measures only that folder. | `varve storage add ./code` <br> `varve ui` |
@@ -157,7 +166,8 @@ Inventory as of 2026-12-04 21:23 UTC · 1d ago
 ```
 
 Patterns describe the names that were sampled; they are not selection globs
-([how patterns are chosen](docs/internals/file-patterns.md)).
+([Summarize file-name patterns](docs/guide/summarize-file-patterns.md),
+[how patterns are chosen](docs/internals/file-patterns.md)).
 
 ### What a listing costs
 
