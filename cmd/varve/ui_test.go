@@ -143,9 +143,10 @@ func assertRemoteUI(t *testing.T, ctx context.Context, launch string) {
 	}
 }
 
-// TestUIVerboseLogsInventoryReads serves the local record with ui -v and
-// reads a Filesystem's contents from its inventory in use: the read's
-// diagnostic reaches standard error, as it does under serve -v.
+// TestUIVerboseLogsInventoryReads serves the local record with ui -v,
+// writable and read-only, and reads a Filesystem's contents from its
+// inventory in use: the read's diagnostic reaches standard error, as it
+// does under serve -v.
 func TestUIVerboseLogsInventoryReads(t *testing.T) {
 	scratch := t.TempDir()
 	home := filepath.Join(scratch, "home")
@@ -166,46 +167,50 @@ func TestUIVerboseLogsInventoryReads(t *testing.T) {
 	t.Setenv("VARVE_TOKEN", "")
 	t.Setenv("VARVE_TOKEN_FILE", "")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	stderr := &logOutput{launch: make(chan string, 1)}
-	done := make(chan error, 1)
-	go func() {
-		root := newRoot(io.Discard, stderr, cancel)
-		root.SetArgs([]string{"ui", "-v", "--listen", "127.0.0.1:0", "--no-open", "--insecure-no-auth"})
-		done <- root.ExecuteContext(ctx)
-	}()
-	var launch string
-	select {
-	case launch = <-stderr.launch:
-	case err := <-done:
-		t.Fatalf("UI exited before serving: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	for _, mode := range [][]string{nil, {"--read-only"}} {
+		t.Run(strings.Join(append([]string{"ui"}, mode...), " "), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			stderr := &logOutput{launch: make(chan string, 1)}
+			done := make(chan error, 1)
+			go func() {
+				root := newRoot(io.Discard, stderr, cancel)
+				root.SetArgs(append([]string{"ui", "-v", "--listen", "127.0.0.1:0", "--no-open", "--insecure-no-auth"}, mode...))
+				done <- root.ExecuteContext(ctx)
+			}()
+			var launch string
+			select {
+			case launch = <-stderr.launch:
+			case err := <-done:
+				t.Fatalf("UI exited before serving: %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 
-	origin := strings.TrimSuffix(launch, "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/v1/storage/work/entries", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Origin", origin)
-	req.Header.Set("X-Varve-UI-Session", "browser-session")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(res.Body)
-	res.Body.Close()
-	cancel()
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"source":"inventory"`) {
-		t.Fatalf("GET entries: status %d, body %s", res.StatusCode, body)
-	}
-	if logged := stderr.String(); !strings.Contains(logged, `msg="Swath listing"`) {
-		t.Errorf("ui -v standard error has no diagnostic of the inventory read:\n%s", logged)
+			origin := strings.TrimSuffix(launch, "/")
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/api/v1/storage/work/entries", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Origin", origin)
+			req.Header.Set("X-Varve-UI-Session", "browser-session")
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			cancel()
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+			if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"source":"inventory"`) {
+				t.Fatalf("GET entries: status %d, body %s", res.StatusCode, body)
+			}
+			if logged := stderr.String(); !strings.Contains(logged, `msg="Swath listing"`) {
+				t.Errorf("standard error has no diagnostic of the inventory read:\n%s", logged)
+			}
+		})
 	}
 }
 

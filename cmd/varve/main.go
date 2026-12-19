@@ -101,7 +101,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 // when readOnly is set.
 func openServer(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger) (*service.Server, error) {
 	if readOnly {
-		return service.OpenReadOnlyServer(ctx, home, releaseStamp())
+		return service.OpenReadOnlyServer(ctx, home, releaseStamp(), logger)
 	}
 	return service.OpenStampedServer(ctx, home, releaseStamp(), logger)
 }
