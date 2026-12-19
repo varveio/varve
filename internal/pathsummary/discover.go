@@ -310,6 +310,14 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 	sb := &siblings{wide: map[place]bool{}, leafWide: map[place]bool{}, openEnum: map[position]bool{}, oneDigits: newDigitEvidence(), literal: map[string]int{}, counts: map[string]int{}, repeated: map[string]int{}}
 	var hexCount, letters [5]int
 	enums := map[position]siblingCodes{}
+	// The entries of the file names are large: they are made at once.
+	files := 0
+	for _, c := range set {
+		if strings.IndexByte(items[c.index].x.Key[c.pos:], '/') < 0 {
+			files++
+		}
+	}
+	sb.leaves = make([]leafEntry, 0, files)
 	// The folder names read, and the last, which the next name mostly
 	// shares, as the names are in key order; below a folder of the walk
 	// that joins several parents, a folder name may come back.
