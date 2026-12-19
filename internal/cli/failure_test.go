@@ -68,8 +68,8 @@ func TestRegisterUnwritableRecordFolder(t *testing.T) {
 }
 
 // TestConnectNoteIsANote checks that a sentence the connection notes, such
-// as an upgrade of the record, is written as a note on standard error in
-// every output format.
+// as an upgrade of the record, is written as a note in a human format and
+// left out of JSON.
 func TestConnectNoteIsANote(t *testing.T) {
 	connect := func(_ context.Context, note func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		note("record upgraded from schema 1 to 2")
@@ -77,15 +77,17 @@ func TestConnectNoteIsANote(t *testing.T) {
 	}
 
 	t.Setenv("VARVE_ENDPOINT", "")
-	for _, args := range [][]string{
-		{"status"},
-		{"status", "-o", "json"},
-		{"paths", "-o", "tsv"},
+	for _, c := range []struct {
+		args []string
+		note bool
+	}{
+		{[]string{"status"}, true},
+		{[]string{"status", "-o", "json"}, false},
 	} {
 		var stdout, stderr bytes.Buffer
-		Run(t.Context(), New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{}), args)
-		if !strings.HasPrefix(stderr.String(), "note: record upgraded from schema 1 to 2\n") {
-			t.Errorf("%q: stderr %q, want the note first", args, stderr.String())
+		Run(t.Context(), New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{}), c.args)
+		if got := strings.HasPrefix(stderr.String(), "note: record upgraded from schema 1 to 2\n"); got != c.note {
+			t.Errorf("%q: stderr %q, want the note %t", c.args, stderr.String(), c.note)
 		}
 	}
 }

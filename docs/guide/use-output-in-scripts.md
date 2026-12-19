@@ -110,8 +110,7 @@ stderr> }
 
 Branch on `error.code` and show `error.message` to the reader. Capture
 standard error separately from the result, and leave `--verbose` off
-when you parse it. The first command of a release that upgrades your
-record also writes one `note:` line there, before any error object. See [Errors](../reference/errors.md) and [Exit codes](../reference/exit-codes.md).
+when you parse it. See [Errors](../reference/errors.md) and [Exit codes](../reference/exit-codes.md).
 
 ## Next
 
