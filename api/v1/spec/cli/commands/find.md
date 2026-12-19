@@ -104,8 +104,8 @@ When N exceeds 1,000, the most `--group-limit` takes, the note ends at `shown`.
 With --group-by in `table` or `wide`, consider the `storages` of groups with a printed value.
 Select those read from the inventory in use: their `basis` is `partition`.
 Count matching paths whose stored observation is newer than the end of that inventory's listing and does not name that inventory (`Observation.inventory_id`).
-Leave out a path with a `varve.` tag of its own: a folder inside Varve's record that Varve registered ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
-A path a person registered under one of them still counts.
+Leave out a path that carries a tag of its own (`Path.tags`) whose key starts with `varve.`, a key only Varve writes ([*Varve's own paths*](../../api/wire-rules.md#varves-own-paths)).
+Where the query reaches the paths below them (a storage or path TARGET, or --include-varve), a path that carries no such tag of its own counts, though it inherits one.
 
 Print one note for each storage with such paths, in storage ID order, after the table and after every other note.
 Print `note: N registered paths here were measured after this inventory (P1, P2, P3, …); it does not have their newer figures`, with N as a count.
