@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"iter"
 	"slices"
 	"strings"
 	"time"
@@ -11,6 +12,32 @@ import (
 
 // Internal shapes use NUL followed by a type byte. Add rejects literal NUL.
 const mark = "\x00"
+
+// capture is one capture of a shape: the literal text before it, its
+// kind, and the shape after it.
+type capture struct {
+	literal string
+	kind    byte
+	rest    string
+}
+
+// captures yields the captures of shape in order, with their index. A
+// mark that ends the shape, with no kind, ends the captures.
+func captures(shape string) iter.Seq2[int, capture] {
+	return func(yield func(int, capture) bool) {
+		for k := 0; ; k++ {
+			at := strings.IndexByte(shape, 0)
+			if at < 0 || at+1 == len(shape) {
+				return
+			}
+			c := capture{shape[:at], shape[at+1], shape[at+2:]}
+			if !yield(k, c) {
+				return
+			}
+			shape = c.rest
+		}
+	}
+}
 
 type part struct {
 	shape  string
@@ -20,6 +47,8 @@ type part struct {
 func digit(c byte) bool { return c >= '0' && c <= '9' }
 
 func letter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func alnum(c byte) bool { return letter(c) || digit(c) }
 
 func hex(c byte) bool { return digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
@@ -118,7 +147,7 @@ func suffix(s string) string {
 			return ""
 		}
 		for j := i + 1; j < len(s); j++ {
-			if !letter(s[j]) && !digit(s[j]) {
+			if !alnum(s[j]) {
 				return ""
 			}
 		}
@@ -187,7 +216,8 @@ func scanSegment(s string, dir bool) part {
 	return scratch.scan(s, dir)
 }
 
-// Hive part filenames contain a whole UUID between other tokens.
+// File and folder names, such as Hive part files and run folders, may
+// hold a whole UUID between other tokens.
 func uuidToken(s string, start, end int) bool {
 	stop := start + 36
 	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
@@ -205,7 +235,7 @@ func partition(s string) (part, bool) {
 		return part{}, false
 	}
 	for i := 1; i < len(k); i++ {
-		if !letter(k[i]) && !digit(k[i]) && k[i] != '_' && k[i] != '-' {
+		if !alnum(k[i]) && k[i] != '_' && k[i] != '-' {
 			return part{}, false
 		}
 	}
@@ -284,7 +314,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			i++
 			continue
 		}
-		if !dir && uuidToken(s, i, end) {
+		if uuidToken(s, i, end) {
 			emit(i, i+36, 'u')
 			i += 36
 			continue
@@ -304,7 +334,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 		j := i
 		valid := true
 		for j < end && !delimiter(s[j]) {
-			valid = valid && (letter(s[j]) || digit(s[j]))
+			valid = valid && alnum(s[j])
 			j++
 		}
 		if !valid {
@@ -410,6 +440,10 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 				return j, 'n'
 			case i > 0 && (!dir && delimiter(s[i-1]) || trailingDirectoryCounter(s, i, j, dir)):
 				return j, 'i'
+			case !dir:
+				// A one-digit name, or one that begins a file name: a
+				// counter that discovery pins until siblings vary it.
+				return j, oneDigit
 			}
 			return j, 0
 		}
@@ -437,8 +471,31 @@ func populationCode(s string, i, j, end int, dir, previous bool) bool {
 	return !dir && len(tok) == 3 && uppercase(tok) && i > 0 && s[i-1] == '.' && j < end && s[j] == '.' && previous
 }
 
+// oneDigit is the kind of a one-digit number at the start of a file name
+// or as the one run of digits in a word. Discovery spells it in a rule
+// until siblings vary it or show a wider number at its place, and the
+// relative shapes of repeated folders read it literally (tailShape).
+const oneDigit = 'j'
+
+// oneDigitRun reports whether tok holds one run of digits. It stops at
+// the second.
+func oneDigitRun(tok string) bool {
+	runs := 0
+	for i := range len(tok) {
+		if digit(tok[i]) && (i == 0 || !digit(tok[i-1])) {
+			runs++
+			if runs > 1 {
+				return false
+			}
+		}
+	}
+	return runs == 1
+}
+
 // Checkpoints and chromosome filenames attach counters to short stems.
 func embeddedCounters(s string, i, j int, dir bool, emit func(int, int, byte)) {
+	// Whether the word holds one run of digits, read once.
+	single := !dir && oneDigitRun(s[i:j])
 	for h := i; h < j; {
 		if !digit(s[h]) {
 			h++
@@ -452,6 +509,11 @@ func embeddedCounters(s string, i, j int, dir bool, emit func(int, int, byte)) {
 		shortCounter := !dir && k == j && h > i && h-i <= 5 && strings.IndexFunc(s[i:h], func(r rune) bool { return r < 'a' || r > 'z' }) < 0
 		if k-h >= 2 || shortCounter {
 			emit(h, k, 'n')
+		} else if single {
+			// One digit in a word (M1, R8, IW2, res1km): a counter that
+			// discovery pins until siblings vary it or show it wider. A
+			// word of several runs of digits (r1i1p1f1) stays literal.
+			emit(h, k, oneDigit)
 		}
 		h = k
 	}

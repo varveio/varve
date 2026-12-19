@@ -1,0 +1,11 @@
+# five unrelated scripts and five unrelated documents, each a word and one extension: five names of one shape are no naming convention, so no row
+22502	office/agenda.txt
+22300	office/budget.txt
+59114	office/invoice.txt
+52979	office/minutes.txt
+59076	office/proposal.txt
+4358	scripts/build.sh
+3655	scripts/clean.sh
+5153	scripts/deploy.sh
+5729	scripts/lint.sh
+3329	scripts/serve.sh

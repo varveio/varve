@@ -167,7 +167,7 @@ func (f *replayFolder) accept(key string) bool {
 	}
 	components := strings.Split(string(masked), "/")
 	for i, c := range components {
-		components[i] = routeShape(scanSegment(c, i+1 < len(components)).shape)
+		components[i] = routeShape(refLiteralOnes(scanSegment(c, i+1 < len(components))))
 	}
 	return f.tails[strings.Join(components, "/")]
 }
@@ -198,7 +198,7 @@ func auditFolderSummary(s Summary, scan Scan) error {
 		}
 		parts, raw := splitPath(k), strings.Split(k, "/")
 		for _, c := range claims {
-			if _, ok := predicates[c.index].matchPath(c.path, parts, raw); ok {
+			if predicates[c.index].matchPath(c.path, parts, raw) {
 				if folder >= 0 {
 					return -1, fmt.Errorf("overlapping folder and file-name routes for %q", k)
 				}
@@ -260,7 +260,7 @@ func independentRoutes(t *testing.T, s Summary) []replayRule {
 		}
 		r := replayRule{row: row, fixed: map[int]string{}}
 		for _, seg := range c.path {
-			part := refRule{text: seg.Shape, excluded: seg.HexMask}
+			part := refRule{text: seg.Shape, excluded: seg.HexMask, widths: seg.IDWidths}
 			switch {
 			case seg.Width > 0:
 				part.kind = "hex"

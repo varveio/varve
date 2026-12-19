@@ -44,7 +44,8 @@ func TestLayoutTokens(t *testing.T) {
 		{"results-68b9930", true, "results-@nb@n"},
 		{"backup-a1b2c3d4", true, "backup-a1b2c3d4"},
 		{"batch-cafe1234", true, "batch-cafe@n"},
-		{"run-550e8400-e29b-41d4-a716-446655440000", true, "run-@ne@n-e@nb-@nd4-a@n-@n"},
+		{"run-550e8400-e29b-41d4-a716-446655440000", true, "run-@u"},
+		{"run-550E8400-E29B-41D4-A716-446655440000-attempt-1", true, "run-@u-attempt-@i"},
 		{"results-" + strings.Repeat("0123456789abcdef", 4), true, "results-@g"},
 		{"results-" + strings.Repeat("0123456789", 4), true, "results-@n"},
 		{"log." + strings.Repeat("0123456789abcdef", 4) + ".gz", false, "log.@h.gz"},
@@ -134,7 +135,7 @@ func TestSiblingWideningBeforeRecount(t *testing.T) {
 	for _, name := range []string{"part-01-20240301.csv", "part-02-20240302.csv", "part-01-20240301.json", "part-02-20240301.json"} {
 		sample = append(sample, sampleItem{x: Example{Key: name, Size: 1}})
 	}
-	models, _ := discoverSample(sample, map[string]bool{})
+	models, _ := discoverRefusing(sample, map[string]bool{}, nil)
 	if len(models) != 2 {
 		t.Fatal(len(models))
 	}

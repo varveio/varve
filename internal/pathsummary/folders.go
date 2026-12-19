@@ -21,10 +21,11 @@ const (
 	// of the sample, the largest first.
 	folderSiblingLimit = 512
 	// folderWorkLimit is the comparison budget of one request: it bounds
-	// the relative paths read and compared for siblings, in admission and
-	// in the check of the sample's overlaps. Past it, no other repeated
-	// folder is looked for. Walking the sample's folders is not charged;
-	// the sample, the depth and the key length bound it.
+	// the relative paths read and compared for siblings in admission.
+	// Past it, no other repeated folder is looked for. Walking the
+	// sample's folders, and counting it against the rules found
+	// (claimSample), is not charged; the sample, the depth and the key
+	// length bound it.
 	folderWorkLimit = 1 << 22
 	// folderLeafGroups is the number of rows of file names that may sum a
 	// repeated folder up before a repeated-folder row replaces them.
@@ -90,6 +91,42 @@ func (f *FolderRule) match(key string) (member, tail string, ok bool) {
 		_, tail, _ = strings.Cut(tail, "/")
 	}
 	return member, tail, true
+}
+
+// wellFormed reports whether a count can apply the rule with captures
+// fields: a folder or no parent, literal names that spell Key= and a value
+// where there is a key, inner components that are literal or ownName, tails
+// that each go on past them, at most TemplateDepthLimit components, and one
+// capture for the member, each ownName and the rest.
+func (f *FolderRule) wellFormed(captures int) bool {
+	literal := func(s string) bool { return !strings.Contains(s, mark) }
+	if f.Parent != "" && !strings.HasSuffix(f.Parent, "/") || !literal(f.Parent) || !literal(f.Key) || strings.ContainsAny(f.Key, "=/") || len(f.Names) == 0 || len(f.Tails) == 0 {
+		return false
+	}
+	inner := ""
+	if len(f.Inner) > 0 {
+		inner = strings.Join(f.Inner, "/") + "/"
+	}
+	for _, t := range f.Tails {
+		if rest, ok := strings.CutPrefix(t, inner); !ok || rest == "" {
+			return false
+		}
+	}
+	own := 0
+	for _, c := range f.Inner {
+		switch {
+		case c == ownName:
+			own++
+		case c == "" || strings.ContainsAny(c, mark+ownName+"/"):
+			return false
+		}
+	}
+	for _, name := range f.Names {
+		if !literal(name) || strings.Contains(name, "/") || f.Key != "" && (!strings.HasPrefix(name, f.Key+"=") || name == f.Key+"=") {
+			return false
+		}
+	}
+	return captures == 2+own && len(f.path()) <= TemplateDepthLimit
 }
 
 // member is the capture of a member folder's name: its value after Key=,
@@ -160,13 +197,35 @@ func tailShape(inside, name string) (string, bool) {
 	var b strings.Builder
 	for {
 		c, rest, dir := strings.Cut(masked, "/")
-		b.WriteString(routeShape(scanSegment(c, dir).shape))
+		b.WriteString(routeShape(spellOneDigits(scanSegment(c, dir))))
 		if !dir {
 			return b.String(), true
 		}
 		b.WriteByte('/')
 		masked = rest
 	}
+}
+
+// spellOneDigits is the shape of p with each oneDigit capture spelled as its
+// value: a relative path reads those numbers literally.
+func spellOneDigits(p part) string {
+	if !strings.Contains(p.shape, oneDigitMark) {
+		return p.shape
+	}
+	var b strings.Builder
+	rest := p.shape
+	for k, c := range captures(p.shape) {
+		b.WriteString(c.literal)
+		if c.kind == oneDigit {
+			b.WriteString(p.values[k])
+		} else {
+			b.WriteByte(0)
+			b.WriteByte(c.kind)
+		}
+		rest = c.rest
+	}
+	b.WriteString(rest)
+	return b.String()
 }
 
 // maskName replaces each occurrence of name in s that no letter or digit
@@ -198,8 +257,6 @@ func maskName(s, name string) string {
 	b.WriteString(s[at:])
 	return b.String()
 }
-
-func alnum(c byte) bool { return letter(c) || digit(c) }
 
 // addFolder counts one file of a repeated-folder row.
 func (t *tally) addFolder(f *FolderRule, key, member, tail string, x Example, m Measure, scopeNames uint64) {
@@ -250,6 +307,22 @@ type sibling struct {
 	name   string
 	lo, hi int
 	tails  map[string]int
+	// shapes is the relative shape of each sample name, by its index
+	// less lo, "" where it has none.
+	shapes []string
+}
+
+// read reads the relative shape of each of the folder's sample names,
+// whose folder ends at at, and counts its names by shape.
+func (k *sibling) read(items sampleHeap, at int) {
+	k.tails = map[string]int{}
+	k.shapes = make([]string, k.hi-k.lo)
+	for i := k.lo; i < k.hi; i++ {
+		if shape, ok := tailShape(items[i].x.Key[at+len(k.name)+1:], k.name); ok {
+			k.shapes[i-k.lo] = shape
+			k.tails[shape]++
+		}
+	}
 }
 
 // folderSearch is one search for repeated folders in the sample: the
@@ -264,9 +337,8 @@ type folderSearch struct {
 }
 
 // folderWork is the comparison budget that one request has spent on
-// repeated folders (folderWorkLimit), over every search of its sample and
-// the check of the sample's overlaps (sampleOverlaps), and the context
-// that ends it.
+// repeated folders (folderWorkLimit), over every search of its sample,
+// and the context that ends it.
 type folderWork struct {
 	ctx  context.Context
 	done int
@@ -298,7 +370,6 @@ func folderKey(f *FolderRule) string {
 // FrozenRouteLimit in all. When its context ends, or no repeated folder
 // is admitted, it returns the leaf models.
 func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct int, reasons map[string]bool, excluded map[string]bool) ([]*model, int) {
-	ctx := work.ctx
 	s := &folderSearch{folderWork: work, items: items, leaves: leaves, owner: make([]int32, len(items)), excluded: excluded}
 	for i := range s.owner {
 		s.owner[i] = -1
@@ -308,118 +379,22 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 			s.owner[it] = int32(mi)
 		}
 	}
-	var folders []*model
-
-	var walk func(lo, hi, at int)
-	walk = func(lo, hi, at int) {
-		if ctx.Err() != nil {
-			return
-		}
-		var kids []*sibling
-		for i := lo; i < hi; {
-			key := items[i].x.Key
-			j := strings.IndexByte(key[at:], '/')
-			if j < 0 {
-				i++
-				continue
-			}
-			prefix := key[:at+j+1]
-			end := i + 1
-			for end < hi && strings.HasPrefix(items[end].x.Key, prefix) {
-				end++
-			}
-			kids = append(kids, &sibling{name: key[at : at+j], lo: i, hi: end})
-			i = end
-		}
-
-		var candidates []*sibling
-		for _, k := range kids {
-			if k.hi-k.lo >= 2 {
-				candidates = append(candidates, k)
-			}
-		}
-		slices.SortStableFunc(candidates, func(a, b *sibling) int {
-			if n, m := a.hi-a.lo, b.hi-b.lo; n != m {
-				return m - n
-			}
-			return strings.Compare(a.name, b.name)
-		})
-		candidates = candidates[:min(len(candidates), folderSiblingLimit)]
-
-		admitted := map[*sibling]bool{}
-		files := 0
-		for _, k := range candidates {
-			files += k.hi - k.lo
-		}
-		if len(candidates) >= 2 && s.afford(files) {
-			for _, k := range candidates {
-				k.tails = map[string]int{}
-				for i := k.lo; i < k.hi; i++ {
-					if shape, ok := tailShape(items[i].x.Key[at+len(k.name)+1:], k.name); ok {
-						k.tails[shape]++
-					}
-				}
-			}
-			for _, members := range s.clusters(candidates) {
-				parent := items[members[0].lo].x.Key[:at]
-				if m := s.admit(members, parent); m != nil {
-					folders = append(folders, m)
-					for _, k := range m.members {
-						admitted[k] = true
-					}
-				}
-			}
-			for _, k := range candidates {
-				k.tails = nil
-			}
-		}
-		for _, k := range kids {
-			if !admitted[k] {
-				walk(k.lo, k.hi, at+len(k.name)+1)
-			}
-		}
-	}
-	walk(0, len(items), 0)
-	if len(folders) == 0 || ctx.Err() != nil {
+	folders := s.walk(nil, 0, len(items), 0)
+	if len(folders) == 0 || work.ctx.Err() != nil {
 		return leaves, distinct
 	}
-
-	// A repeated folder stays only where it would rank among the rows an
-	// answer shows, at most folderModelLimit of them, so that it does not
-	// take a candidate's place or claim files only to leave them outside;
-	// of those with one template, which an answer could not tell apart,
-	// the first ranked stays and ambiguous_title says so. The others claim
-	// nothing and are not counted as found.
-	slices.SortStableFunc(folders, func(a, b *model) int {
-		if c := order(a, b, "blended"); c != 0 {
-			return c
-		}
-		return strings.Compare(folderKey(a.folder), folderKey(b.folder))
-	})
-	titles := map[string]bool{}
-	var shown []*model
-	for _, f := range folders {
-		if titles[f.row.Template] {
-			reasons["ambiguous_title"] = true
-			continue
-		}
-		titles[f.row.Template] = true
-		ahead := len(shown)
-		for _, m := range leaves {
-			if preferModel(m, f, "blended") {
-				ahead++
-			}
-		}
-		if ahead < TemplateMaxRows && len(shown) < folderModelLimit {
-			shown = append(shown, f)
-		}
-	}
-	folders = shown
+	folders = shownFolders(folders, leaves, reasons)
 	if len(folders) == 0 {
 		return leaves, distinct
 	}
+	displaced := map[int32]bool{}
 	for _, m := range folders {
-		m.members = nil
+		for _, g := range m.displaced {
+			for _, o := range g {
+				displaced[o] = true
+			}
+		}
+		m.members, m.displaced = nil, nil
 	}
 	distinct += len(folders)
 	if distinct > FrozenRouteLimit {
@@ -433,8 +408,8 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 	}
 
 	var kept []*model
-	for _, m := range leaves {
-		if slices.ContainsFunc(m.items, func(i int32) bool { return !claimed[i] }) {
+	for o, m := range leaves {
+		if !displaced[int32(o)] && slices.ContainsFunc(m.items, func(i int32) bool { return !claimed[i] }) {
 			kept = append(kept, m)
 		}
 	}
@@ -445,47 +420,114 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 	return append(folders, kept...), distinct
 }
 
-// sampleOverlaps are the repeated-folder rows of models, by folderKey,
-// that hold a sample file that a row of file names beside them accepts
-// too, whichever row of file names accepts it first. The check is charged
-// to work by the files those rows hold before it is made. Where the work
-// left does not cover it, or the context ends, it finds none, and the
-// recount alone looks for such a file. Where it is made and the listing
-// is all in the sample, the listing has no other such file.
-func sampleOverlaps(work *folderWork, items sampleHeap, models []*model) map[string]bool {
-	held := 0
-	for _, m := range models {
-		if m.folder != nil {
-			held += len(m.items)
+// walk appends to found the repeated folders admitted among the folders
+// of the sample names lo to hi, which share their first at bytes, and
+// below them, and returns it. A folder admitted is not walked into, and
+// nothing is walked once the work is spent, since no folder could then be
+// admitted.
+func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
+	if s.done >= folderWorkLimit || s.ctx.Err() != nil {
+		return found
+	}
+	items := s.items
+	var kids []*sibling
+	for i := lo; i < hi; {
+		key := items[i].x.Key
+		j := strings.IndexByte(key[at:], '/')
+		if j < 0 {
+			i++
+			continue
+		}
+		prefix := key[:at+j+1]
+		end := i + 1
+		for end < hi && strings.HasPrefix(items[end].x.Key, prefix) {
+			end++
+		}
+		kids = append(kids, &sibling{name: key[at : at+j], lo: i, hi: end})
+		i = end
+	}
+
+	var candidates []*sibling
+	for _, k := range kids {
+		if k.hi-k.lo >= 2 {
+			candidates = append(candidates, k)
 		}
 	}
-	if held == 0 || !work.afford(held) {
-		return nil
-	}
-	var overlaps map[string]bool
-	var beside dirCache
-	for _, m := range models {
-		if m.folder == nil {
-			break
+	slices.SortStableFunc(candidates, func(a, b *sibling) int {
+		if n, m := a.hi-a.lo, b.hi-b.lo; n != m {
+			return m - n
 		}
-		for n, i := range m.items {
-			if n%1024 == 0 && work.ctx.Err() != nil {
-				return nil
-			}
-			if r, _, _ := beside.lookup(items[i].x.Key, models, nil); r != nil {
-				if overlaps == nil {
-					overlaps = map[string]bool{}
+		return strings.Compare(a.name, b.name)
+	})
+	candidates = candidates[:min(len(candidates), folderSiblingLimit)]
+
+	admitted := map[*sibling]bool{}
+	files := 0
+	for _, k := range candidates {
+		files += k.hi - k.lo
+	}
+	if len(candidates) >= 2 && s.afford(files) {
+		for _, k := range candidates {
+			k.read(items, at)
+		}
+		for _, members := range s.clusters(candidates) {
+			parent := items[members[0].lo].x.Key[:at]
+			if m := s.admit(members, parent); m != nil {
+				found = append(found, m)
+				for _, k := range m.members {
+					admitted[k] = true
 				}
-				overlaps[folderKey(m.folder)] = true
-				break
 			}
 		}
+		for _, k := range candidates {
+			k.tails, k.shapes = nil, nil
+		}
 	}
-	return overlaps
+	for _, k := range kids {
+		if !admitted[k] {
+			found = s.walk(found, k.lo, k.hi, at+len(k.name)+1)
+		}
+	}
+	return found
+}
+
+// shownFolders is the repeated folders that stay: those that would rank
+// among the rows an answer shows, at most folderModelLimit of them, and of
+// those with one template only the first ranked, which ambiguous_title
+// then reports. The others claim nothing and are not counted as found.
+func shownFolders(folders, leaves []*model, reasons map[string]bool) []*model {
+	slices.SortStableFunc(folders, func(a, b *model) int {
+		if c := order(a, b, "blended"); c != 0 {
+			return c
+		}
+		return strings.Compare(folderKey(a.folder), folderKey(b.folder))
+	})
+	titles := map[string]bool{} // whether the first of the template stays
+	var shown []*model
+	for _, f := range folders {
+		if stays, ok := titles[f.row.Template]; ok {
+			if stays {
+				reasons["ambiguous_title"] = true
+			}
+			continue
+		}
+		ahead := len(shown)
+		for _, m := range leaves {
+			if preferModel(m, f, "blended") {
+				ahead++
+			}
+		}
+		stays := ahead < TemplateMaxRows && len(shown) < folderModelLimit
+		titles[f.row.Template] = stays
+		if stays {
+			shown = append(shown, f)
+		}
+	}
+	return shown
 }
 
 // trimLeaves leaves out n leaf models, those last by files among the ones
-// that are not among the 12 with the most bytes, which discoverSample keeps
+// that are not among the 12 with the most bytes, which discoverRefusing keeps
 // for their bytes.
 func trimLeaves(leaves []*model, n int) []*model {
 	byBytes := slices.Clone(leaves)
@@ -614,14 +656,101 @@ func (s *folderSearch) clusters(candidates []*sibling) [][]*sibling {
 	return out
 }
 
-// admit turns a cluster into a repeated-folder model where the groups of
-// rows of file names that an answer would show fail to sum it up, in files
-// and in bytes. Its rule supports the relative paths that two members or
-// more share and that no useful group of rows of file names holds, and
-// those that every member shares hold at least half of what the rule may
-// take in each member; a member that falls short leaves the cluster. It
-// returns nil where too little is left.
+// admit turns a cluster into a repeated-folder model, or nil. Where groups
+// of rows of file names could be displaced, it also admits the rule that
+// displaces them, and keeps that one where it holds more of the sample than
+// the first rule and the groups it displaces would in an answer.
 func (s *folderSearch) admit(members []*sibling, parent string) *model {
+	c := s.weigh(members, parent)
+	if c == nil {
+		return nil
+	}
+	kept, displaceable := s.admitAs(c, false)
+	if !displaceable {
+		return kept
+	}
+	taken, _ := s.admitAs(c, true)
+	if taken == nil {
+		return kept
+	}
+	held := 0
+	if kept != nil {
+		held = len(kept.items)
+	}
+	groups := make([]int, len(taken.displaced))
+	for i, g := range taken.displaced {
+		for _, o := range g {
+			groups[i] += len(s.leaves[o].items)
+		}
+	}
+	if !displacing(len(taken.items), held, kept != nil, groups) {
+		return kept
+	}
+	return taken
+}
+
+// displacing reports whether a rule that holds taken sample names and
+// displaces groups that hold the given names each is kept instead of one
+// that holds held names (kept), or of none: taken must be more than held
+// and the names of the largest groups an answer would show beside it.
+func displacing(taken, held int, kept bool, groups []int) bool {
+	shown := TemplateMaxRows
+	if kept {
+		shown--
+	}
+	return taken > held+sumLargest(groups, shown)
+}
+
+// sumLargest is the sum of the k largest of values.
+func sumLargest[T int | int64](values []T, k int) T {
+	values = slices.Clone(values)
+	slices.Sort(values)
+	slices.Reverse(values)
+	var n T
+	for _, v := range values[:min(len(values), k)] {
+		n += v
+	}
+	return n
+}
+
+// leafGroup is a group of rows of file names (TableGroups) as a cluster
+// holds it: its names whose relative shapes two members or more share and
+// their bytes, what it repeats, its names inside the cluster's folders and
+// elsewhere, and its rows.
+type leafGroup struct {
+	files, bytes, repeats int64
+	inside, outside       int64
+	leaves                []int32
+}
+
+// clusterWeight is what admission learns of a cluster: how many members
+// have each relative shape, the names whose shape two members or more share
+// and their bytes, and the groups of rows of file names that hold them.
+type clusterWeight struct {
+	members            []*sibling
+	parent             string
+	support            map[string]int
+	sharedFiles, bytes int64
+	byBytes            bool
+	groups             []*leafGroup
+}
+
+// large reports whether a group holds a quarter of the cluster's shared
+// files, or of their bytes.
+func (c *clusterWeight) large(g *leafGroup) bool {
+	return atLeast(g.files, c.sharedFiles, 4) || c.byBytes && atLeast(g.bytes, c.bytes, 4)
+}
+
+// displaceable reports whether a group that is not large holds names
+// outside the cluster's folders, but fewer than inside them.
+func (c *clusterWeight) displaceable(g *leafGroup) bool {
+	return !c.large(g) && g.outside > 0 && g.outside < g.inside
+}
+
+// weigh weighs a cluster of two members or more, where the work left allows
+// it and the groups that an answer would show fail to sum it up in files and
+// in bytes; otherwise it returns nil.
+func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 	items, leaves, owner := s.items, s.leaves, s.owner
 	files := 0
 	for _, m := range members {
@@ -630,24 +759,16 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	if len(members) < 2 || !s.afford(4*files) {
 		return nil
 	}
-	support := map[string]int{}
+	c := &clusterWeight{members: members, parent: parent, support: map[string]int{}}
 	for _, m := range members {
 		for t := range m.tails {
-			support[t]++
+			c.support[t]++
 		}
-	}
-	shape := func(m *sibling, i int) (string, bool) {
-		return tailShape(items[i].x.Key[len(parent)+len(m.name)+1:], m.name)
-	}
-	shared := func(m *sibling, i int) (string, bool) {
-		t, ok := shape(m, i)
-		return t, ok && support[t] >= 2
 	}
 
 	// What the rows of file names hold of the cluster, and of its folders.
 	type held struct{ files, bytes, inside int64 }
 	byLeaf := map[int32]*held{}
-	var sharedFiles, bytes int64
 	sized := true
 	for _, m := range members {
 		for i := m.lo; i < m.hi; i++ {
@@ -657,13 +778,13 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 				}
 				byLeaf[o].inside++
 			}
-			if _, ok := shared(m, i); !ok {
+			if t := m.shapes[i-m.lo]; t == "" || c.support[t] < 2 {
 				continue
 			}
 			size := items[i].x.Size
 			sized = sized && size >= 0
-			sharedFiles++
-			bytes += max(size, 0)
+			c.sharedFiles++
+			c.bytes += max(size, 0)
 			if o := owner[i]; o >= 0 {
 				byLeaf[o].files++
 				byLeaf[o].bytes += max(size, 0)
@@ -672,10 +793,14 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	}
 
 	// The groups an answer would show those rows in: rows whose titles
-	// differ only by their suffix are one group (TableGroups).
+	// differ only by their suffix are one group (TableGroups). A row that
+	// holds none of the cluster's shared names is in none: the rule takes
+	// none of its names, so it neither keeps nor gives up any.
 	var heldBy []int32
-	for o := range byLeaf {
-		heldBy = append(heldBy, o)
+	for o, h := range byLeaf {
+		if h.files > 0 {
+			heldBy = append(heldBy, o)
+		}
 	}
 	slices.SortFunc(heldBy, func(a, b int32) int {
 		if c := order(leaves[a], leaves[b], "blended"); c != 0 {
@@ -687,12 +812,6 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 	for j, o := range heldBy {
 		rows[j] = leaves[o].row
 	}
-	type leafGroup struct {
-		files, bytes, repeats int64
-		outside               bool
-		leaves                []int32
-	}
-	var groups []*leafGroup
 	for _, js := range TableGroups(rows) {
 		g := new(leafGroup)
 		for _, j := range js {
@@ -700,85 +819,112 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 			h := byLeaf[o]
 			g.files += h.files
 			g.bytes += h.bytes
-			g.repeats += h.inside - 1
-			g.outside = g.outside || int64(len(leaves[o].items)) > h.inside
+			g.repeats += h.files - 1
+			g.inside += h.inside
+			g.outside += int64(len(leaves[o].items)) - h.inside
 			g.leaves = append(g.leaves, o)
 		}
-		groups = append(groups, g)
+		c.groups = append(c.groups, g)
 	}
-	top := func(by func(*leafGroup) int64) (n int64) {
-		v := make([]int64, 0, len(groups))
-		for _, g := range groups {
+	top := func(by func(*leafGroup) int64) int64 {
+		v := make([]int64, 0, len(c.groups))
+		for _, g := range c.groups {
 			v = append(v, by(g))
 		}
-		slices.Sort(v)
-		slices.Reverse(v)
-		for _, x := range v[:min(len(v), folderLeafGroups)] {
-			n += x
-		}
-		return n
+		return sumLargest(v, folderLeafGroups)
 	}
-	byBytes := sized && bytes > 0
-	if atLeast(top(func(g *leafGroup) int64 { return g.files }), sharedFiles, 2) ||
-		byBytes && atLeast(top(func(g *leafGroup) int64 { return g.bytes }), bytes, 2) {
+	c.byBytes = sized && c.bytes > 0
+	if atLeast(top(func(g *leafGroup) int64 { return g.files }), c.sharedFiles, 2) ||
+		c.byBytes && atLeast(top(func(g *leafGroup) int64 { return g.bytes }), c.bytes, 2) {
 		return nil
 	}
+	return c
+}
 
-	// A group keeps its files, and their relative paths leave the rule,
-	// where it holds a quarter of the cluster's files or bytes, or holds
-	// files outside the cluster's folders too, so that the rule does not
-	// split it.
-	keep := map[int32]bool{}
-	var replaced []int64
-	for _, g := range groups {
-		if atLeast(g.files, sharedFiles, 4) || byBytes && atLeast(g.bytes, bytes, 4) || g.outside {
+// admitAs turns a weighed cluster into a repeated-folder model, or nil:
+// it classifies the groups, with displace displacing those it may, and
+// weighs the cluster again without the members that do not fit the rule
+// until all do. It reports whether a cluster it weighed had a group it may
+// displace (clusterWeight.displaceable).
+func (s *folderSearch) admitAs(c *clusterWeight, displace bool) (m *model, displaceable bool) {
+	for {
+		displaceable = displaceable || slices.ContainsFunc(c.groups, c.displaceable)
+		keep, displaced, replaced := c.classify(displace)
+		tails, fit, ok := s.fitMembers(c, keep)
+		if !ok {
+			return nil, displaceable
+		}
+		if len(fit) == len(c.members) {
+			return s.folderModel(c, tails, displaced, replaced), displaceable
+		}
+		if c = s.weigh(fit, c.parent); c == nil {
+			return nil, displaceable
+		}
+	}
+}
+
+// classify returns the rows that keep their names, which the rule leaves
+// out, the rows that are displaced, by group, and what each group the rule
+// replaces repeats. A large group keeps its names, and so does one that
+// holds names elsewhere too, unless displace displaces it.
+func (c *clusterWeight) classify(displace bool) (keep map[int32]bool, displaced [][]int32, replaced []int64) {
+	keep = map[int32]bool{}
+	for _, g := range c.groups {
+		switch {
+		case c.large(g) || g.outside > 0 && !(displace && c.displaceable(g)):
 			for _, o := range g.leaves {
 				keep[o] = true
 			}
-		} else {
-			replaced = append(replaced, g.repeats)
+			continue
+		case g.outside > 0:
+			displaced = append(displaced, g.leaves)
 		}
+		replaced = append(replaced, g.repeats)
 	}
+	return keep, displaced, replaced
+}
+
+// fitMembers returns, in order, the relative shapes that two members or
+// more share and no row in keep holds, and the members in which the shapes
+// every member shares hold half of those, two at least; or false where the
+// work left does not allow it.
+func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]string, []*sibling, bool) {
 	removed := map[string]bool{}
-	for _, m := range members {
+	for _, m := range c.members {
 		for i := m.lo; i < m.hi; i++ {
-			if o := owner[i]; o >= 0 && keep[o] {
-				if t, ok := shape(m, i); ok {
+			if o := s.owner[i]; o >= 0 && keep[o] {
+				if t := m.shapes[i-m.lo]; t != "" {
 					removed[t] = true
 				}
 			}
 		}
 	}
-
-	// The rule takes the shapes two members or more share and no kept
-	// group holds. In each member, those that every member shares hold at
-	// least half of the files the rule may take there.
 	var tails []string
-	for t, n := range support {
+	for t, n := range c.support {
 		if n >= 2 && !removed[t] {
 			tails = append(tails, t)
 		}
 	}
 	slices.Sort(tails)
-	// This check and the claim count below each visit every member's
-	// shapes once; a shape every member has is one that each of them
-	// added to its support.
+	// This check and the claim count of folderModel each visit every
+	// member's shapes once. The passes over the cluster's files are the
+	// work charged when it was weighed, four units a file.
 	cost := 0
-	for _, m := range members {
+	for _, m := range c.members {
 		cost += 2 * len(m.tails)
 	}
 	if !s.afford(cost) {
-		return nil
+		return nil, nil, false
 	}
 	var fit []*sibling
-	for _, m := range members {
+	for _, m := range c.members {
 		claimable, core := 0, 0
 		for t, n := range m.tails {
-			if removed[t] || support[t] < 2 {
+			if removed[t] || c.support[t] < 2 {
 				continue
 			}
 			claimable += n
-			if support[t] == len(members) {
+			if c.support[t] == len(c.members) {
 				core += n
 			}
 		}
@@ -786,45 +932,36 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 			fit = append(fit, m)
 		}
 	}
-	if len(fit) < len(members) {
-		return s.admit(fit, parent)
-	}
+	return tails, fit, true
+}
 
-	// The groups the rule replaces repeat their files less one a row, as
-	// many of them as an answer holds.
-	slices.Sort(replaced)
-	slices.Reverse(replaced)
-	var leafRepeats int64
-	for _, n := range replaced[:min(len(replaced), TemplateMaxRows)] {
-		leafRepeats += n
-	}
+// folderModel is the model of the rule of c that takes tails and displaces
+// displaced, or nil where it has folderLeafGroups shapes or fewer, repeats
+// no more than the groups it replaces (replaced), or excluded names it.
+func (s *folderSearch) folderModel(c *clusterWeight, tails []string, displaced [][]int32, replaced []int64) *model {
+	leafRepeats := sumLargest(replaced, TemplateMaxRows)
 	tailSet := make(map[string]bool, len(tails))
 	for _, t := range tails {
 		tailSet[t] = true
 	}
-	holding := 0
+	// Every member holds names of the rule: two or more of its core.
 	var claim, largest int64
-	for _, m := range members {
+	for _, m := range c.members {
 		var n int64
-		for t, c := range m.tails {
+		for t, k := range m.tails {
 			if tailSet[t] {
-				n += int64(c)
+				n += int64(k)
 			}
-		}
-		if n > 0 {
-			holding++
 		}
 		claim += n
 		largest = max(largest, n)
 	}
-	// Four groups could describe four shapes or fewer, and the rule must
-	// repeat more than the groups it replaces (repeats).
-	if len(tails) <= folderLeafGroups || holding < 2 || claim-largest <= leafRepeats {
+	if len(tails) <= folderLeafGroups || claim-largest <= leafRepeats {
 		return nil
 	}
 
-	f := &FolderRule{Parent: parent, Inner: innerPrefix(tails), Tails: tails}
-	for _, m := range members {
+	f := &FolderRule{Parent: c.parent, Inner: innerPrefix(tails), Tails: tails}
+	for _, m := range c.members {
 		f.Names = append(f.Names, m.name)
 	}
 	slices.Sort(f.Names)
@@ -836,19 +973,19 @@ func (s *folderSearch) admit(members []*sibling, parent string) *model {
 
 	var g tally
 	var claimed []int32
-	for _, m := range members {
+	for _, m := range c.members {
 		for i := m.lo; i < m.hi; i++ {
-			it := items[i]
+			it := s.items[i]
 			member, tail, ok := f.match(it.x.Key)
 			if !ok {
 				continue
 			}
 			claimed = append(claimed, int32(i))
-			g.addFolder(f, it.x.Key, member, tail, it.x, it.measure(), uint64(len(items)))
+			g.addFolder(f, it.x.Key, member, tail, it.x, it.measure(), uint64(len(s.items)))
 		}
 	}
 	row := renderRow(path, &g)
-	return &model{path: path, guards: g.fields, row: row, folder: f, items: claimed, members: members}
+	return &model{path: path, guards: g.fields, row: row, folder: f, items: claimed, members: c.members, displaced: displaced}
 }
 
 // innerPrefix is the components that every tail begins with before its

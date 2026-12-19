@@ -1,0 +1,6 @@
+words-near-miss  28 files · 22.5 MiB · inventory of fixture
+  1 pattern holds 20 files (71%) · 22.3 MiB (99%) · from 28 sampled names
+      FILES        SIZE  PATTERN
+         20    22.3 MiB  data/part-{00000..00019}.parquet
+                         e.g. data/part-00000.parquet
+  Outside the pattern: 8 files · 255.5 KiB

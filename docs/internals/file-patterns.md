@@ -72,11 +72,58 @@ can change which patterns are found.
 Pass 2 uses the fixed candidates and credits each file to at most
 one row. Field profiles and examples come from this count over the
 whole folder.
-[discoverSample](../../internal/pathsummary/discover.go) ·
+[discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
 [Rules.recount](../../internal/pathsummary/learn.go) ·
 [dirCache.record](../../internal/pathsummary/recount.go) ·
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
 [TestFilesystemPathPatterns, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+
+The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
+`key=value` folders as fields and leaves the rest of a name literal. A
+number of two digits or more is a field, and so are digits that end a
+short word (`v1`, `chr1`) and one number of a pair (`1_1.bin`). Another
+one-digit number is spelled in its rule until a sibling shows a wider
+number at its place or three values appear there (`numberDistinct`). A
+one-digit folder name is a field where a sibling folder shows a wider
+number at its place (`1/` beside `10/`) or three such folders hold one
+relative shape (`digitEvidence`).
+
+The id reading reads each token of a file name's stem or of a folder
+name, a run of letters, marks and ASCII digits, as one capture of kind
+`k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` share a shape, as do
+the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Dates, timestamps,
+UUIDs and hex ids that the scanner reads whole stay. At each place of a
+family, the names of one route in this reading, digits alone are a
+number, five values or more of one width with a digit in half of them
+may be ids, and anything else is spelled. A group is taken where its own
+values are ids and no short code (`S1A` to `S9B`), and where it joins
+two keys of the scan and no key that would make a row by itself, other
+than a category of folder names, holds half of it (`idFamilies`). Its
+rule records the width of each id (`id_widths`), so ids of two widths
+are two rules, and `logs/` beside folders of ids stays with the scan.
+
+Discovery gives each sampled name one row, as a count does: it counts
+the sample against the rules in `claimOrder` (`claimSample`), and each
+row is the tally of the names it gets. A group of ids whose rows then
+own too few ids is refused and the rows found again, at most
+`claimRounds` times; after that, its paths leave their rows. Where the
+search for repeated folders (`withFolders`, step 1 of the [summary
+operation](../../api/v1/spec/api/getPathPatterns.md)) admits some, the
+sample is counted once more against the final rules, the repeated-folder
+rows first. A field of ids that are all hex shows `{hex}` and type
+`HEX_ID`; other ids show `{name · N values}`. Discovery, a count and
+`Predicate.Matches` read a folder against its rule in one place
+(`tokenReader.folderPart`) and a file name by its scan or by
+`tokenReader.fit`.
+[numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
+[idFamilies, idPlace, idCount and tokenReader.fit](../../internal/pathsummary/token_reading.go) ·
+[discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
+[idValueType](../../internal/pathsummary/evidence.go) ·
+[claimOrder, folderSegment and folderPart](../../internal/pathsummary/rules.go) ·
+[TestIDReadingRows](../../internal/pathsummary/id_reading_test.go) ·
+[TestOneOwnerPerNameEverywhere](../../internal/pathsummary/ownership_test.go) ·
+[getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
+[TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
 
 Files from dropped rows go to `outside`.
 The rows add up to `covered`. Adding `outside` gives `subtree` in
@@ -103,7 +150,7 @@ in `allocated_bytes` for measures and file examples.
 - The second pass counts up to 50 candidates (`FrozenRouteLimit`) and
   the answer keeps up to 15 groups (`TemplateMaxRows`).
   [FrozenRouteLimit and TemplateMaxRows](../../internal/pathsummary/summary.go) ·
-  [discoverSample](../../internal/pathsummary/discover.go) ·
+  [discoverRefusing](../../internal/pathsummary/discover.go) ·
   [publishRows](../../internal/pathsummary/scanner.go) ·
   [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
   [TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
@@ -185,12 +232,19 @@ profiles.
 [TestSummarizeFromSample](../../internal/pathsummary/summarize_test.go) ·
 [TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
-Rules also encode as versioned JSON. Loaded rules count a later listing
-exactly with `Rules.Recount` on one lane, or `Rules.Count` on several,
-whose lanes merge into the same summary.
-[RulesFormat and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
+Rules also encode as versioned JSON, with `RulesFormat` and the
+algorithm name `sample-frozen-10`. Rules of another format or algorithm,
+or whose predicates a count could not apply or would misread, such as a
+rule of ids without one width for each id or an alternative path of
+another template, are refused when loaded and learned again; a stored
+summary keeps the algorithm name it was made with. Loaded rules count a
+later listing exactly with `Rules.Recount` on one lane, or `Rules.Count`
+on several, whose lanes merge into the same summary.
+[RulesFormat, Rules.wellFormed and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
+[Predicate.wellFormed](../../internal/pathsummary/rules.go) ·
+[FolderRule.wellFormed](../../internal/pathsummary/folders.go) ·
 [Count](../../internal/pathsummary/count.go) ·
-[TestLoadedRulesCountAlike](../../internal/pathsummary/rules_json_test.go) ·
+[TestLoadedRulesCountAlike and TestMalformedRulesAreRefused](../../internal/pathsummary/rules_json_test.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
 
 `inventory analyze` uses these pieces to store every registered path's
@@ -240,6 +294,17 @@ from, so that counting the same files gives the same answer on any
 ranges and as a read of the inventory does.
 [Count on lanes](../../internal/pathsummary/count.go) ·
 [TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
+
+## Measuring a change
+
+`BenchmarkLearnAndRecount` measures learning rules from a sample of
+4,096 names and counting the listing against them, in time and
+allocations. `mixed` holds every kind of name discovery reads, ids and
+one-digit numbers among them; `ordinary` holds none of those, so it
+shows what the readings cost where they find nothing. `idfolders`,
+`prefixes` and `alternatives` stress folders of ids, groups of short
+ids and rows of many paths.
+[BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 ## Not built
 
