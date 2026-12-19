@@ -260,7 +260,7 @@ func independentRoutes(t *testing.T, s Summary) []replayRule {
 		}
 		r := replayRule{row: row, fixed: map[int]string{}}
 		for _, seg := range c.path {
-			part := refRule{text: seg.Shape, excluded: seg.HexMask}
+			part := refRule{text: seg.Shape, excluded: seg.HexMask, widths: seg.IDWidths}
 			switch {
 			case seg.Width > 0:
 				part.kind = "hex"

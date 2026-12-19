@@ -173,13 +173,13 @@ func (c *componentShapes) shape(index, at int) (string, bool) {
 	return shapes, true
 }
 
-func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
+func visitSample(items sampleHeap, reasons map[string]bool, refused map[string]bool, emit func(*model)) {
 	// A small category needs complete discovery and repeated observations of every name.
 	fanout := TemplateFanoutK
 	if !reasons["sample_limit"] {
 		fanout = 2
 	}
-	w := &sampleWalk{items: items, reasons: reasons, emit: emit, fanout: fanout, below: componentShapes{items: items, shapes: map[int]string{}}}
+	w := &sampleWalk{items: items, reasons: reasons, refused: refused, emit: emit, fanout: fanout, below: componentShapes{items: items, shapes: map[int]string{}}}
 	set := make([]cursor, len(items))
 	for i := range set {
 		set[i].index = i
@@ -194,9 +194,18 @@ func visitSample(items sampleHeap, reasons map[string]bool, emit func(*model)) {
 type sampleWalk struct {
 	items   sampleHeap
 	reasons map[string]bool
+	// refused holds the rules of groups of ids not to take, by the path
+	// that ends in them (pathKey).
+	refused map[string]bool
 	emit    func(*model)
 	fanout  int
 	below   componentShapes
+}
+
+// pathKey names a path of rules, or the beginning of one.
+func pathKey(path []rule) string {
+	data, _ := json.Marshal(path)
+	return string(data)
 }
 
 // siblings is what the names at one place of the walk show of each
@@ -233,14 +242,19 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 	for _, r := range path {
 		pathFields += strings.Count(r.Shape, mark)
 	}
-	idFamilies(sb.leaves, pathFields, false)
+	// A group of ids that owned too few ids in a count of the sample is
+	// refused here (claimSample).
+	refused := func(r rule) bool {
+		return len(w.refused) > 0 && w.refused[pathKey(append(path[:len(path):len(path)], r))]
+	}
+	idFamilies(sb.leaves, pathFields, false, refused)
 	for _, l := range sb.leaves {
 		groups[l.key] = append(groups[l.key], l.cursor)
 	}
 	for j := range sb.dirs {
 		sb.dirs[j].key = sb.dirKey(&sb.dirs[j], w.fanout)
 	}
-	idFamilies(sb.dirs, pathFields, true)
+	idFamilies(sb.dirs, pathFields, true, refused)
 	for i, c := range set {
 		if d := sb.folderOf[i]; d >= 0 {
 			groups[sb.dirs[d].key] = append(groups[sb.dirs[d].key], c)
@@ -505,7 +519,7 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 				ps[i], _ = reader.folderPart(&seg, rules[i])
 			} else {
 				seg := segment{name: s, scan: scanSegment(s, false)}
-				ps[i], _ = reader.fit(&seg, rules[i].Shape)
+				ps[i], _ = reader.fit(&seg, rules[i])
 			}
 			if i < last {
 				folders = append(folders[:i], s)
@@ -538,7 +552,15 @@ func preferModel(a, b *model, by string) bool {
 	return string(x) < string(y)
 }
 
+// discoverSample discovers the rows of file names of the sample, taking
+// every group of ids that the walk finds.
 func discoverSample(items sampleHeap, reasons map[string]bool) ([]*model, int) {
+	return discoverRefusing(items, reasons, nil)
+}
+
+// discoverRefusing discovers the rows of file names of the sample, taking
+// no group of ids whose path refused holds (sampleWalk.refused).
+func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[string]bool) ([]*model, int) {
 	counts := map[string]int{}
 	var models, large []*model
 	limit := FrozenRouteLimit
@@ -564,7 +586,7 @@ func discoverSample(items sampleHeap, reasons map[string]bool) ([]*model, int) {
 		large = retain(large, m, "bytes")
 	}
 
-	visitSample(items, reasons, func(m *model) {
+	visitSample(items, reasons, refused, func(m *model) {
 		counts[m.row.Template]++
 		admit(m)
 	})
@@ -592,7 +614,7 @@ func discoverSample(items sampleHeap, reasons map[string]bool) ([]*model, int) {
 		}
 	}
 	if len(collisions) > 0 {
-		visitSample(items, reasons, func(other *model) {
+		visitSample(items, reasons, refused, func(other *model) {
 			primary := collisions[other.row.Template]
 			if primary == nil || slices.Equal(primary.path, other.path) {
 				return

@@ -251,12 +251,12 @@ func TestIDFoldersBelowAVariableParent(t *testing.T) {
 	checkDiscoveryIsCount(t, in)
 }
 
-// A sibling of another width beside a family of ids is left to the scan
-// in discovery, and the ids are one field still: logs/ or tmp/ beside a
-// thousand bare ids, usr_admin/ or org_ and eight characters beside a
+// A sibling of another width beside a family of ids is left to the scan,
+// and the ids are one field still: logs/ or tmp/ beside a thousand bare
+// ids, usr_admin/, usr_alpha/ or org_ and eight characters beside a
 // thousand usr_ ids, and Makefile beside files named by ids alone. The
-// stray alone makes no row, and a count takes it into the row of ids
-// where that row's rule fits it, as it would any name of one token.
+// rule of ids takes a token of its width alone, so a count leaves the
+// stray to the scan as discovery does.
 func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 12))
 	bare, users := make([]string, 1000), make([]string, 1000)
@@ -270,9 +270,10 @@ func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
 		ids   []string
 		row   string
 	}{
-		{"logs", bare, "1001 d/{name · >256 values}/a.dat"},
-		{"tmp", bare, "1001 d/{name · >256 values}/a.dat"},
-		{"usr_admin", users, "1001 d/usr_{name · >256 values}/a.dat"},
+		{"logs", bare, "1000 d/{name · >256 values}/a.dat"},
+		{"tmp", bare, "1000 d/{name · >256 values}/a.dat"},
+		{"usr_admin", users, "1000 d/usr_{name · >256 values}/a.dat"},
+		{"usr_alpha", users, "1000 d/usr_{name · >256 values}/a.dat"},
 		{"org_" + idWith(r, crockford, 8, "GHJKMNPQRSTVWXYZ", 3), users, "1000 d/usr_{name · >256 values}/a.dat"},
 	} {
 		t.Run(c.stray, func(t *testing.T) {
@@ -294,8 +295,8 @@ func TestAStrayBesideIDsLeavesThemOneField(t *testing.T) {
 	slices.Sort(keys)
 	in := keysOf(keys...)
 	s := checkedSummary(t, in)
-	checkRows(t, s, "301 bin/{name · >256 values}")
-	checkIDCapture(t, s, "301 bin/{name · >256 values}", 1)
+	checkRows(t, s, "300 bin/{name · >256 values}")
+	checkIDCapture(t, s, "300 bin/{name · >256 values}", 1)
 	checkDiscoveryIsCount(t, in)
 }
 
@@ -503,9 +504,10 @@ func TestYearFoldersBesideIDFolders(t *testing.T) {
 // A family of ids survives the names of its scan keys that the scan keeps
 // for itself, below a partition folder too: a thousand base32 ids among
 // which the scan reads a few as hex ids and one as a number, and two
-// strays of the ids' letters that share the ids' key, which the row of ids
-// takes as a count would. The hex ids keep a path of their own, which the
-// row of ids holds as an alternative, as their template is the ids'.
+// strays that share a key of the scan with literal ids, all of which the
+// row of ids holds: the hex ids and the strays keep paths of their own,
+// which the row of ids holds as alternatives, as their template is the
+// ids'.
 func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
 	r := rand.New(rand.NewPCG(15, 16))
 	names := []string{"3f2a9c1e", "0b7d4e6a", "9c8e1f2d", "7a6b5c4d", "12345678", "AB1", "CD2"}
@@ -520,7 +522,8 @@ func TestIDFoldersBesideNamesTheScanKeeps(t *testing.T) {
 			t.Fatalf("%s: %v", parent, rowTitles(s))
 		}
 		for _, row := range s.Top {
-			if row.Measure.Count != 1007 || !hasIDCapture(row.Rule.Segments[at].Shape) || len(row.Rule.Alternatives) != 1 || row.Rule.Alternatives[0][at].Shape != mark+"q" {
+			hexes := slices.ContainsFunc(row.Rule.Alternatives, func(path []SegmentRule) bool { return path[at].Shape == mark+"q" })
+			if row.Measure.Count != 1007 || !hasIDCapture(row.Rule.Segments[at].Shape) || !hexes {
 				t.Fatalf("%s: %d %s, segment %q, alternatives %v", parent, row.Measure.Count, row.Display(), row.Rule.Segments[at].Shape, row.Rule.Alternatives)
 			}
 		}

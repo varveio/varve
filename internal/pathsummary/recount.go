@@ -7,6 +7,8 @@ import "strings"
 
 type directoryRow struct {
 	leafShape string
+	// leaf is the rule of the file name, whose shape is leafShape.
+	leaf rule
 	// ids reports a row learned in the id reading (hasIDCapture).
 	ids bool
 	// prefix and suffix are the literal text before the first capture of
@@ -15,6 +17,8 @@ type directoryRow struct {
 	index, fields  int
 	parts          []part
 	matches        int64
+	// claim is the index of the row's path in the claims.
+	claim int
 }
 
 type dirCache struct {
@@ -61,7 +65,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		}
 		d.claims = claimOrder(predicates)
 	}
-	for _, c := range d.claims {
+	for ci, c := range d.claims {
 		if models[c.index].row.Rule.Folder != nil {
 			continue
 		}
@@ -74,7 +78,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 		for _, p := range matched {
 			n += len(p.values)
 		}
-		d.rows = append(d.rows, directoryRow{index: c.index, fields: n, parts: matched, leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
+		d.rows = append(d.rows, directoryRow{index: c.index, claim: ci, fields: n, parts: matched, leaf: c.path[last], leafShape: c.path[last].Shape, ids: hasIDCapture(c.path[last].Shape), prefix: literalPrefix(c.path[last].Shape), suffix: literalSuffix(c.path[last].Shape)})
 	}
 }
 
@@ -112,7 +116,7 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 		if !strings.HasPrefix(base.name, r.prefix) || !strings.HasSuffix(base.name, r.suffix) {
 			continue
 		}
-		if p, ok := d.reader.fit(&base, r.leafShape); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
+		if p, ok := d.reader.fit(&base, r.leaf); ok && rule.acceptsLeaf(r.leafShape, r.leafShape, p.values, r.fields) {
 			return r, p, false
 		}
 	}

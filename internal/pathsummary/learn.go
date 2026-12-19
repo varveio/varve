@@ -71,13 +71,7 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	}
 
 	// The rows of file names are learned once and frozen: the baseline.
-	leafReasons := maps.Clone(reasons)
-	leaves, leafDistinct := discoverSample(items, leafReasons)
-	for _, m := range leaves {
-		m.row.Rule = m.predicate()
-	}
-
-	widenSiblingFields(leaves)
+	leaves, leafDistinct, leafReasons := discoverRules(items, reasons)
 
 	// A repeated-folder row that
 	// holds a sample file that a row of file names beside it accepts too
@@ -120,6 +114,131 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 		excluded = overlaps
 	}
 	return r, nil
+}
+
+// claimRounds bounds the discoveries of the rows of file names that
+// refuse groups of ids whose rows owned too few ids in a count of the
+// sample (discoverRules).
+const claimRounds = 3
+
+// discoverRules discovers the rows of file names of the sample and their
+// rules, with the limits they meet and how many candidates they had.
+// Where a rule reads ids, the sample is counted against the rules as a
+// count would count it (claimSample): each name goes to the rule that
+// claims it first, so that discovery and a count give a name one row. A
+// group of ids whose rules then own too few ids is refused and the rows
+// discovered again, at most claimRounds times; the rows then hold the
+// names the count gives them, and a row given none is left out.
+func discoverRules(items sampleHeap, reasons map[string]bool) ([]*model, int, map[string]bool) {
+	refused := map[string]bool{}
+	for round := 1; ; round++ {
+		found := maps.Clone(reasons)
+		models, distinct := discoverRefusing(items, found, refused)
+		for _, m := range models {
+			m.row.Rule = m.predicate()
+		}
+		widenSiblingFields(models)
+		if !slices.ContainsFunc(models, func(m *model) bool {
+			return slices.ContainsFunc(m.path, func(r rule) bool { return hasIDCapture(r.Shape) })
+		}) {
+			return models, distinct, found
+		}
+		owners, few := claimSample(items, models)
+		more := false
+		for key := range few {
+			more = more || !refused[key]
+			refused[key] = true
+		}
+		if !more || round == claimRounds {
+			return ownSample(items, models, owners), distinct, found
+		}
+	}
+}
+
+// claimSample counts the sample against models as a count does
+// (dirCache.lookup, in claimOrder). It returns the index of the model that
+// owns each sampled name, -1 for none, and the paths that end in a rule
+// of ids (pathKey) whose ids, among the names the count gives their rows,
+// are too few to be ids (idCount.ids).
+func claimSample(items sampleHeap, models []*model) ([]int, map[string]bool) {
+	owners := make([]int, len(items))
+	var d dirCache
+	d.scopeNames = uint64(len(items))
+	// The paths ending in each rule of ids of a claim, by segment, and
+	// the ids each holds.
+	paths := map[int][]string{}
+	ids := map[string][]idCount{}
+	for i, it := range items {
+		owners[i] = -1
+		r, leaf, _ := d.lookup(it.x.Key, models, nil)
+		if r == nil {
+			continue
+		}
+		owners[i] = r.index
+		keys, ok := paths[r.claim]
+		if !ok {
+			path := d.claims[r.claim].path
+			keys = make([]string, len(path))
+			for s, seg := range path {
+				if hasIDCapture(seg.Shape) {
+					keys[s] = pathKey(path[:s+1])
+				}
+			}
+			paths[r.claim] = keys
+		}
+		for s, key := range keys {
+			if key == "" {
+				continue
+			}
+			p := leaf
+			if s < len(r.parts) {
+				p = r.parts[s]
+			}
+			counts := ids[key]
+			if counts == nil {
+				counts = make([]idCount, strings.Count(p.shape, idMark))
+				ids[key] = counts
+			}
+			n, k := 0, 0
+			for at := 0; at+1 < len(p.shape); at++ {
+				if p.shape[at] != 0 {
+					continue
+				}
+				if p.shape[at+1] == idKind && n < len(counts) {
+					counts[n].add(p.values[k])
+					n++
+				}
+				k++
+				at++
+			}
+		}
+	}
+	few := map[string]bool{}
+	for key, counts := range ids {
+		for _, c := range counts {
+			if !c.ids() {
+				few[key] = true
+			}
+		}
+	}
+	return owners, few
+}
+
+// ownSample gives each model the sampled names that owners, from
+// claimSample, give it, and their measure, and leaves out the models given
+// none.
+func ownSample(items sampleHeap, models []*model, owners []int) []*model {
+	for _, m := range models {
+		m.items, m.row.Measure = nil, Measure{}
+	}
+	for i, o := range owners {
+		if o >= 0 {
+			m := models[o]
+			m.items = append(m.items, int32(i))
+			addM(&m.row.Measure, items[i].measure())
+		}
+	}
+	return slices.DeleteFunc(models, func(m *model) bool { return len(m.items) == 0 })
 }
 
 // fresh returns copies of the rules' models and baseline for one count,

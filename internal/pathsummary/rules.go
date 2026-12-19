@@ -7,17 +7,22 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 type rule = SegmentRule
 
 // SegmentRule uses the versioned scanner shape. NUL followed by a type byte marks a capture.
+// IDWidths, for a shape with id captures, is the width in characters of
+// each id capture in order, comma separated: an id capture takes only a
+// token of its width, the width of the ids it was learned from.
 type SegmentRule struct {
 	Shape    string `json:"shape"`
 	Category string `json:"category,omitempty"`
 	Width    int    `json:"hex_width,omitempty"`
 	HexMask  int    `json:"excluded_hex_widths,omitempty"`
+	IDWidths string `json:"id_widths,omitempty"`
 }
 
 // Predicate matches each segment independently. Nonempty Fixed entries constrain scanner captures in path order.
@@ -59,12 +64,31 @@ func (p *Predicate) wellFormed() bool {
 		for i, r := range path {
 			c, ok := shapeCaptures(r.Shape)
 			want, _ := shapeCaptures(p.Segments[i].Shape)
-			if !ok || c != want || r.Width < 0 || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" {
+			if !ok || c != want || r.Width < 0 || r.Width != 0 && r.Shape != mark+"s" || r.Category != "" && r.Shape != mark+"w" || !r.idWidthsWellFormed() {
 				return false
 			}
 			n += c
 		}
 		if n != len(p.Fixed) {
+			return false
+		}
+	}
+	return true
+}
+
+// idWidthsWellFormed reports whether r has one width, a positive number,
+// for each id capture of its shape, and none where it has none.
+func (r rule) idWidthsWellFormed() bool {
+	n := strings.Count(r.Shape, idMark)
+	if n == 0 {
+		return r.IDWidths == ""
+	}
+	widths := strings.Split(r.IDWidths, ",")
+	if len(widths) != n {
+		return false
+	}
+	for _, w := range widths {
+		if v, err := strconv.Atoi(w); err != nil || v < 1 || strconv.Itoa(v) != w {
 			return false
 		}
 	}
@@ -239,7 +263,7 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) ([]part, 
 	for _, d := range dirs {
 		offset += len(d.values)
 	}
-	leaf, ok := reader.fit(&segs[last], path[last].Shape)
+	leaf, ok := reader.fit(&segs[last], path[last])
 	if !ok || !p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset) {
 		return nil, false
 	}
@@ -325,10 +349,10 @@ func (t *tokenReader) folderPart(seg *segment, r rule) (part, bool) {
 	case hasIDCapture(r.Shape):
 		// Rows of one folder of ids share its rule: the projection on
 		// the last rule asked for is kept.
-		if !seg.fitted || seg.fitShape != r.Shape {
-			f, ok := t.fit(seg, r.Shape)
+		if !seg.fitted || seg.fitRule != r {
+			f, ok := t.fit(seg, r)
 			seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
-			seg.fitShape, seg.fitted = r.Shape, true
+			seg.fitRule, seg.fitted = r, true
 		}
 		return seg.fit, seg.fitOK
 	}

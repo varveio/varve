@@ -4,8 +4,8 @@
 package pathsummary
 
 import (
-	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -411,6 +411,41 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 	return part{shape: shape, values: values}, true
 }
 
+// idWidthsFit reports whether each id capture of p, a part projected on a
+// rule, has the width in characters that the rule's widths, comma
+// separated, give it in order.
+func idWidthsFit(p part, widths string) bool {
+	k := 0
+	for i := 0; i+1 < len(p.shape); i++ {
+		if p.shape[i] != 0 {
+			continue
+		}
+		if p.shape[i+1] == idKind {
+			var w string
+			w, widths, _ = strings.Cut(widths, ",")
+			if n, err := strconv.Atoi(w); err != nil || n != utf8.RuneCountInString(p.values[k]) {
+				return false
+			}
+		}
+		k++
+		i++
+	}
+	return true
+}
+
+// idWidths is the widths in characters of the values at places ids, in
+// order, comma separated: an id rule's widths.
+func idWidths(values []string, ids []int) string {
+	var b strings.Builder
+	for n, i := range ids {
+		if n > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(utf8.RuneCountInString(values[i])))
+	}
+	return b.String()
+}
+
 // segment is a component of a key as rules read it: its text, its scan,
 // whether it is a folder name, and its id reading, read once, when the
 // first rule learned in that reading asks for it.
@@ -421,10 +456,10 @@ type segment struct {
 	reading part
 	read    bool
 
-	// fit is a folder's part as the rule of shape fitShape takes it, or
-	// fitOK false where it does not (tokenReader.folderPart).
+	// fit is a folder's part as rule fitRule takes it, or fitOK false
+	// where it does not (tokenReader.folderPart).
 	fit           part
-	fitShape      string
+	fitRule       rule
 	fitted, fitOK bool
 }
 
@@ -438,7 +473,8 @@ type segment struct {
 // until its next projection. A folder's id reading is kept for every rule
 // of its folder, so it owns its values; a file name's holds the reader's
 // buffers until it reads another name.
-func (r *tokenReader) fit(seg *segment, shape string) (part, bool) {
+func (r *tokenReader) fit(seg *segment, rl rule) (part, bool) {
+	shape := rl.Shape
 	if hasIDCapture(shape) {
 		if !seg.read {
 			seg.reading, seg.read = r.read(seg.name, seg.scan, seg.dir), true
@@ -446,7 +482,8 @@ func (r *tokenReader) fit(seg *segment, shape string) (part, bool) {
 				seg.reading.values = slices.Clone(seg.reading.values)
 			}
 		}
-		return r.project(seg.reading, shape)
+		p, ok := r.project(seg.reading, shape)
+		return p, ok && idWidthsFit(p, rl.IDWidths)
 	}
 	if !hasOneDigit(seg.scan.shape) {
 		return seg.scan, true
@@ -490,6 +527,7 @@ type leafEntry struct {
 // indexes of the id places and of the number places among the captures,
 // and the names of each key of the scan among them.
 type idGroup struct {
+	rule         rule
 	members      []int
 	values       [][]string
 	tokens       []int
@@ -502,7 +540,6 @@ type idGroup struct {
 // where the key's rule captures the whole name, as a hex shard's does.
 type scanKey struct {
 	n      int
-	names  []int
 	first  []string
 	name   string
 	varies bool
@@ -561,21 +598,19 @@ func (p *idPlace) mayHoldIDs() bool {
 // ids (idPlace); a place of digits alone is a number, a field where it is
 // a counter (idCount.counter) across the family and among the group's own
 // names; elsewhere the name keeps its token literally, and names that
-// differ there are in different groups.
+// differ there are in different groups. Ids of other widths are other
+// groups, as an id rule takes a token of its width alone.
 // A group is taken only where every id place holds ids among the group's
 // own names (idCount.ids); where it joins two keys of the scan or more;
 // where no key of two names or more that would make a row by itself, its
 // names varying or the folders above holding captures, holds half of it,
 // unless it is a category of folder names, which is a field of names as a
-// field of ids is; and where a count would keep its names in its row
-// (idGroup.taken): it takes each name of a key it touches that its rule
-// fits, such as logs/ beside folders of ids, and leaves to the scan the
-// names its rule does not fit, such as 2024.fgb or hex ids beside the ids
-// x7k2.fgb and 1234.fgb, only where the key's rule claims after the
-// group's (claimsFirst). pathFields is the captures of the folders above;
-// a group with more captures than a rule holds is not taken. With dir the
-// names are folder names, read whole, and a group's key is a folder's.
-func idFamilies(leaves []leafEntry, pathFields int, dir bool) {
+// field of ids is; and where refused does not refuse its rule, as it does
+// a rule that owned too few ids in a count of the sample (claimSample).
+// pathFields is the captures of the folders above; a group with more
+// captures than a rule holds is not taken. With dir the names are folder
+// names, read whole, and a group's key is a folder's.
+func idFamilies(leaves []leafEntry, pathFields int, dir bool, refused func(rule) bool) {
 	if !mayHoldIDs(leaves) {
 		return
 	}
@@ -606,22 +641,21 @@ func idFamilies(leaves []leafEntry, pathFields int, dir bool) {
 		return
 	}
 	scans := map[branchKey]*scanKey{}
-	for j, l := range leaves {
+	for _, l := range leaves {
 		k := scans[l.key]
 		if k == nil {
 			k = &scanKey{first: l.scan.values, name: l.name}
 			scans[l.key] = k
 		}
 		k.n++
-		k.names = append(k.names, j)
 		k.varies = k.varies || !slices.Equal(k.first, l.scan.values) || l.key.rule.Width != 0 && l.name != k.name
 	}
-	for _, shape := range order {
-		g := groups[shape]
-		if !g.taken(shape, leaves, scans, pathFields, dir) {
+	for _, name := range order {
+		g := groups[name]
+		if !g.taken(scans, pathFields) || refused(g.rule) {
 			continue
 		}
-		key := branchKey{leaf: !dir, rule: rule{Shape: shape}}
+		key := branchKey{leaf: !dir, rule: g.rule}
 		for _, j := range g.members {
 			leaves[j].key = key
 		}
@@ -783,10 +817,14 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 			continue
 		}
 		shape = append(shape, tail...)
+		// Ids of other widths are other groups, of other rules.
+		widths := idWidths(values, ids)
+		at := len(shape)
+		shape = append(append(shape, 0, ','), widths...)
 		g := groups[string(shape)]
 		if g == nil {
 			key := string(shape)
-			g = &idGroup{tokens: slices.Clone(tokens), ids: slices.Clone(ids), numbers: slices.Clone(numbers), keys: map[branchKey]int{}}
+			g = &idGroup{rule: rule{Shape: key[:at], IDWidths: widths}, tokens: slices.Clone(tokens), ids: slices.Clone(ids), numbers: slices.Clone(numbers), keys: map[branchKey]int{}}
 			groups[key] = g
 			order = append(order, key)
 		}
@@ -797,13 +835,8 @@ func groupReadings(leaves []leafEntry, readings []part, places [][]idPlace, spel
 	return groups, order
 }
 
-// taken reports whether discovery takes the group of shape (idFamilies),
-// and takes into it each name of a key it touches that its rule fits, as
-// a count would, where such names are fewer than a quarter of its own. The names of such a key that its rule does not fit stay
-// with the scan, where the key's rule claims a name after the group's
-// rule does (claimsFirst), so that a count puts the group's names in its
-// row.
-func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*scanKey, pathFields int, dir bool) bool {
+// taken reports whether discovery takes the group (idFamilies).
+func (g *idGroup) taken(scans map[branchKey]*scanKey, pathFields int) bool {
 	if pathFields+len(g.values[0]) > TemplateMaxFields || len(g.keys) < 2 {
 		return false
 	}
@@ -816,38 +849,6 @@ func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*s
 			return false
 		}
 	}
-	in := make(map[int]bool, len(g.members))
-	for _, j := range g.members {
-		in[j] = true
-	}
-	own := len(g.members)
-	var reader tokenReader
-	for k, n := range g.keys {
-		s := scans[k]
-		if n == s.n {
-			continue
-		}
-		for _, j := range s.names {
-			if in[j] {
-				continue
-			}
-			seg := segment{name: leaves[j].name, scan: leaves[j].scan, dir: dir}
-			if _, ok := reader.fit(&seg, shape); ok {
-				in[j] = true
-				g.members = append(g.members, j)
-				g.keys[k]++
-				continue
-			}
-			if !claimsFirst(shape, k) {
-				return false
-			}
-		}
-	}
-	// The names taken so are strays: fewer than a quarter of the group's
-	// own, as the values that are no ids among ids are (idCount.ids).
-	if 4*(len(g.members)-own) >= own {
-		return false
-	}
 	largest := 0
 	for k, n := range g.keys {
 		s := scans[k]
@@ -858,20 +859,4 @@ func (g *idGroup) taken(shape string, leaves []leafEntry, scans map[branchKey]*s
 		}
 	}
 	return 2*largest < len(g.members)
-}
-
-// claimsFirst reports whether a count offers a name to a rule of shape, a
-// group's, before the rule of scan key k, as claimOrder ranks the paths of
-// a row of each that differ only there: fewer captures first, then the
-// lesser encoding. A key that pins a value claims first.
-func claimsFirst(shape string, k branchKey) bool {
-	if k.mask != 0 {
-		return false
-	}
-	if a, b := strings.Count(shape, mark), strings.Count(k.rule.Shape, mark); a != b {
-		return a < b
-	}
-	x, _ := json.Marshal(rule{Shape: shape})
-	y, _ := json.Marshal(k.rule)
-	return string(x) < string(y)
 }

@@ -35,6 +35,8 @@ type refEntry struct {
 type refRule struct {
 	kind, text      string
 	Width, excluded int
+	// widths is the widths of the id captures of text, comma separated.
+	widths string
 }
 
 func (r refRule) apply(s string, leaf bool) (part, bool) {
@@ -49,7 +51,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 		// A rule learned in a reading of tokens, or one that spells a
 		// pinned one-digit number, read here without the production
 		// readings (refRead).
-		values, ok := refRead(s, r.text, false)
+		values, ok := refRead(s, r.text, r.widths, false)
 		return part{shape: r.text, values: values}, ok
 	}
 	switch r.kind {
@@ -60,7 +62,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 	default:
 		if strings.Contains(r.text, mark+string(rune(idKind))) {
 			// A folder of a group of ids.
-			values, ok := refRead(s, r.text, true)
+			values, ok := refRead(s, r.text, r.widths, true)
 			return part{shape: r.text, values: values}, ok
 		}
 		if shortHex(s) && r.excluded&(1<<len(s)) != 0 {
@@ -1035,7 +1037,7 @@ func referenceStats(values []string, f Evidence) *FieldStatistics {
 // ASCII digits; any other place is a text that the scanner reads whole as
 // one capture of its kind; literal text is itself. It returns the values
 // in order.
-func refRead(s, shape string, dir bool) ([]string, bool) {
+func refRead(s, shape, widths string, dir bool) ([]string, bool) {
 	if strings.Contains(shape, mark+string(rune(idKind))) && (strings.HasPrefix(s, ".") || isDesc(s)) {
 		return nil, false
 	}
@@ -1100,6 +1102,12 @@ func refRead(s, shape string, dir bool) ([]string, bool) {
 			}
 			kept = kept || refCompactTime(v)
 			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || kept {
+				return nil, false
+			}
+			// An id place takes a value of its width alone.
+			var w string
+			w, widths, _ = strings.Cut(widths, ",")
+			if strconv.Itoa(utf8.RuneCountInString(v)) != w {
 				return nil, false
 			}
 		case 'q':
