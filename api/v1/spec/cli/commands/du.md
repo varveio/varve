@@ -67,7 +67,7 @@ On standard error, report `error: slug:path is a file (SIZE), not a folder`.
 SIZE is `entry.size_bytes` as a size or `—` when null. For a Filesystem, use `entry.allocated_bytes` with ` on disk` after it (`4.0 KiB on disk`, `— on disk`).
 Give the step `to see it in its folder: varve ls ` and the folder above it as a TARGET.
 Remove the last path component. For a one-component path, use `slug:` alone.
-For a `symlink` or `other` the sentence is `slug:path is not a folder`, with the same step.
+For a `symlink` the sentence is `slug:path is a symbolic link, and Varve does not follow links`, and for `other` it is `slug:path is not a folder`, each with the same step.
 A `file` or `object` has the same kind whatever the coverage: the listing has the entry itself.
 
 When `kind` is null and `coverage` is `full`, exit 1 with no row.
