@@ -186,12 +186,29 @@ func owning(models []*model) []*model {
 	return models
 }
 
-// leaveOut leaves out of m's rule the paths that begin with a path of
-// few (pathKey), and reports whether a path is left.
+// groupKey names the group of ids that segment s of path, a path of m's
+// rule, ends: the path to it and the values of the captures above it
+// that m pins, as the walk of the sample names it (sampleWalk.refused).
+func (m *model) groupKey(path []rule, s int) string {
+	n := 0
+	for _, r := range path[:s] {
+		n += strings.Count(r.Shape, mark)
+	}
+	pins := make([]string, n)
+	for i := range pins {
+		if m.pinned&(1<<i) != 0 && i < len(m.row.Rule.Fixed) {
+			pins[i] = m.row.Rule.Fixed[i]
+		}
+	}
+	return groupKey(path[:s+1], pins)
+}
+
+// leaveOut leaves out of m's rule the paths that begin with a group of
+// ids that few holds (groupKey), and reports whether a path is left.
 func (m *model) leaveOut(few map[string]bool) bool {
 	paths := slices.DeleteFunc(append([][]rule{m.path}, m.alternatives...), func(path []rule) bool {
 		for s := range path {
-			if few[pathKey(path[:s+1])] {
+			if few[m.groupKey(path, s)] {
 				return true
 			}
 		}
@@ -216,10 +233,11 @@ func (m *model) leaveOut(few map[string]bool) bool {
 // in claimOrder). Each model holds the sampled names it is given, and
 // each row of file names the row that a tally of them makes, its rule
 // kept; a repeated-folder row holds its row, the tally of the same names.
-// It returns the paths that end in a rule of ids (pathKey) whose ids,
-// among the names the count gives their rows, are too few to be ids
-// (idCount.ids), none included, and the repeated-folder rows, by
-// folderKey, that hold a name a row of file names accepts too.
+// It returns the groups of ids, the paths that end in a rule of ids below
+// the captures their rows pin (groupKey), whose ids, among the names the
+// count gives their rows, are too few to be ids (idCount.ids), none
+// included, and the repeated-folder rows, by folderKey, that hold a name
+// a row of file names accepts too.
 func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bool) {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
@@ -242,7 +260,7 @@ func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bo
 			if paths[ci] == nil {
 				paths[ci] = make([]string, len(c.path))
 			}
-			key := pathKey(c.path[:s+1])
+			key := models[c.index].groupKey(c.path, s)
 			paths[ci][s] = key
 			if ids[key] == nil {
 				ids[key] = make([]idCount, strings.Count(seg.Shape, idMark))

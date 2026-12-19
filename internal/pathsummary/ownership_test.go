@@ -534,3 +534,33 @@ func TestNoRowsAreNil(t *testing.T) {
 		t.Fatalf("rows %v, want none", got)
 	}
 }
+
+// Ids under run-2/ do not vouch for a rule of ids under run-1/, whose
+// parent the walk pins apart: there the rule owns three codes of RS, too
+// few, and is refused, so that the four codes of RS make their row.
+func TestIDsOfAnotherPinnedParentDoNotCount(t *testing.T) {
+	var keys []string
+	for _, code := range strings.Fields("GH:JK MN:PQ XY:ZW") {
+		before, after, _ := strings.Cut(code, ":")
+		for _, n := range strings.Fields("12 34 56 1234 5678") {
+			keys = append(keys, "run-1/"+before+n+after+"/a.dat")
+		}
+	}
+	for _, n := range strings.Fields("12 34 56 1234") {
+		keys = append(keys, "run-1/RS"+n+"TU/a.dat")
+	}
+	for _, id := range strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x") {
+		keys = append(keys, "run-2/"+id+"/a.dat")
+	}
+	slices.Sort(keys)
+	s := checkedSummary(t, keysOf(keys...))
+	for _, row := range s.Top {
+		if strings.Contains(row.Template, "RS") {
+			if row.Measure.Count != 4 {
+				t.Fatalf("%d files in %s, want the four codes of RS", row.Measure.Count, row.Display())
+			}
+			return
+		}
+	}
+	t.Fatalf("no row of the codes of RS: %v", rowTitles(s))
+}

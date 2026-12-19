@@ -184,7 +184,7 @@ func visitSample(items sampleHeap, reasons map[string]bool, refused map[string]b
 	for i := range set {
 		set[i].index = i
 	}
-	w.visit(set, nil, 0)
+	w.visit(set, nil, 0, nil)
 }
 
 // sampleWalk is one walk of the sample's folders (visitSample): the
@@ -195,7 +195,7 @@ type sampleWalk struct {
 	items   sampleHeap
 	reasons map[string]bool
 	// refused holds the rules of groups of ids not to take, by the path
-	// that ends in them (pathKey).
+	// that ends in them and the pinned captures above them (groupKey).
 	refused map[string]bool
 	emit    func(*model)
 	fanout  int
@@ -206,6 +206,18 @@ type sampleWalk struct {
 func pathKey(path []rule) string {
 	data, _ := json.Marshal(path)
 	return string(data)
+}
+
+// groupKey names the group of ids that path ends in, below folders whose
+// pinned captures hold pins, by capture ("" for one not pinned): groups
+// of one path below folders pinned apart are groups of their own.
+func groupKey(path []rule, pins []string) string {
+	key := pathKey(path)
+	if slices.ContainsFunc(pins, func(v string) bool { return v != "" }) {
+		data, _ := json.Marshal(pins)
+		key += string(data)
+	}
+	return key
 }
 
 // siblings is what the names at one place of the walk show of each
@@ -230,8 +242,9 @@ type siblings struct {
 
 // visit groups the names at set, which share path, by the rule of their
 // segment here, emits the rows of file names, and walks on into folders.
-// pinned is the captures of path that are pinned.
-func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
+// pinned is the captures of path that are pinned, and pins their values,
+// by capture.
+func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16, pins []string) {
 	items := w.items
 	sb := w.siblings(set)
 	groups := map[branchKey][]cursor{}
@@ -245,7 +258,7 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 	// A group of ids that owned too few ids in a count of the sample is
 	// refused here (claimSample).
 	refused := func(r rule) bool {
-		return len(w.refused) > 0 && w.refused[pathKey(append(path[:len(path):len(path)], r))]
+		return len(w.refused) > 0 && w.refused[groupKey(append(path[:len(path):len(path)], r), pins)]
 	}
 	idFamilies(sb.leaves, pathFields, false, refused)
 	for _, l := range sb.leaves {
@@ -269,10 +282,22 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16) {
 			mask |= key.mask << pathFields
 		}
 		if !leaf {
+			// The values of the folder's pinned captures, which every
+			// folder of the group shares: captures of its scan, which is
+			// its rule's route where it pins any (sibling.dirKey).
+			below := append(slices.Clone(pins), make([]string, strings.Count(edge.Shape, mark))...)
+			if key.mask != 0 {
+				name, _ := segmentAt(items[rows[0].index].x.Key, rows[0].pos)
+				for i, v := range folderSegment(name).scan.values {
+					if key.mask&(1<<i) != 0 {
+						below[len(pins)+i] = v
+					}
+				}
+			}
 			for i, c := range rows {
 				_, rows[i].pos = segmentAt(items[c.index].x.Key, c.pos)
 			}
-			w.visit(rows, append(path, edge), mask)
+			w.visit(rows, append(path, edge), mask, below)
 			continue
 		}
 		w.emitLeaves(append(slices.Clone(path), edge), rows, mask, pathFields, &reader)
