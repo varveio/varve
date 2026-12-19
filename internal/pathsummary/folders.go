@@ -263,8 +263,6 @@ func maskName(s, name string) string {
 	return b.String()
 }
 
-func alnum(c byte) bool { return letter(c) || digit(c) }
-
 // addFolder counts one file of a repeated-folder row.
 func (t *tally) addFolder(f *FolderRule, key, member, tail string, x Example, m Measure, scopeNames uint64) {
 	ps := f.parts(member, tail)
@@ -712,13 +710,19 @@ func displacing(taken, held int, kept bool, groups []int) bool {
 	if kept {
 		shown--
 	}
-	groups = slices.Clone(groups)
-	slices.Sort(groups)
-	slices.Reverse(groups)
-	for _, n := range groups[:min(len(groups), shown)] {
-		held += n
+	return taken > held+sumLargest(groups, shown)
+}
+
+// sumLargest is the sum of the k largest of values.
+func sumLargest[T int | int64](values []T, k int) T {
+	values = slices.Clone(values)
+	slices.Sort(values)
+	slices.Reverse(values)
+	var n T
+	for _, v := range values[:min(len(values), k)] {
+		n += v
 	}
-	return taken > held
+	return n
 }
 
 // leafGroup is a group of rows of file names (TableGroups) as a cluster
@@ -836,17 +840,12 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 		}
 		c.groups = append(c.groups, g)
 	}
-	top := func(by func(*leafGroup) int64) (n int64) {
+	top := func(by func(*leafGroup) int64) int64 {
 		v := make([]int64, 0, len(c.groups))
 		for _, g := range c.groups {
 			v = append(v, by(g))
 		}
-		slices.Sort(v)
-		slices.Reverse(v)
-		for _, x := range v[:min(len(v), folderLeafGroups)] {
-			n += x
-		}
-		return n
+		return sumLargest(v, folderLeafGroups)
 	}
 	c.byBytes = sized && c.bytes > 0
 	if atLeast(top(func(g *leafGroup) int64 { return g.files }), c.sharedFiles, 2) ||
@@ -962,12 +961,7 @@ func (s *folderSearch) fitMembers(c *clusterWeight, keep map[int32]bool) ([]stri
 // groups, whose repeats are replaced, as many of them as an answer holds;
 // or where excluded names it. displaced is the rows it displaces.
 func (s *folderSearch) folderModel(c *clusterWeight, tails []string, displaced [][]int32, replaced []int64) *model {
-	slices.Sort(replaced)
-	slices.Reverse(replaced)
-	var leafRepeats int64
-	for _, n := range replaced[:min(len(replaced), TemplateMaxRows)] {
-		leafRepeats += n
-	}
+	leafRepeats := sumLargest(replaced, TemplateMaxRows)
 	tailSet := make(map[string]bool, len(tails))
 	for _, t := range tails {
 		tailSet[t] = true

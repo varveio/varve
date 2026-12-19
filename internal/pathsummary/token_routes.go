@@ -144,7 +144,7 @@ func shortHex(s string) bool {
 func classify(s string) string {
 	// Climate variable names and media titles can mix cases, digits and words.
 	if len(s) > 0 && letter(s[0]) && strings.IndexFunc(s, func(r rune) bool {
-		return r > 127 || !letter(byte(r)) && !digit(byte(r)) && r != ' ' && r != '_' && r != '(' && r != ')'
+		return r > 127 || !alnum(byte(r)) && r != ' ' && r != '_' && r != '(' && r != ')'
 	}) < 0 {
 		return "words"
 	}
@@ -154,7 +154,7 @@ func classify(s string) string {
 	word := false
 	for i := range len(s) {
 		c := s[i]
-		if letter(c) || digit(c) {
+		if alnum(c) {
 			if !word {
 				b.WriteByte('w')
 			}

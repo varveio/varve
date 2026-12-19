@@ -280,7 +280,7 @@ func (row Row) FoldedTitle() (string, string) {
 	if i := strings.LastIndexByte(base, '.'); i > 0 && i+1 < len(base) && base[i+1] >= 'a' && base[i+1] <= 'z' {
 		// Only a lexical extension can enter the table's list of measured members.
 		for j := i + 2; j < len(base); j++ {
-			if !letter(base[j]) && !digit(base[j]) {
+			if !alnum(base[j]) {
 				return "", ""
 			}
 		}

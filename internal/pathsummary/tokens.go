@@ -48,6 +48,8 @@ func digit(c byte) bool { return c >= '0' && c <= '9' }
 
 func letter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
+func alnum(c byte) bool { return letter(c) || digit(c) }
+
 func hex(c byte) bool { return digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
 func digits(s string) bool {
@@ -145,7 +147,7 @@ func suffix(s string) string {
 			return ""
 		}
 		for j := i + 1; j < len(s); j++ {
-			if !letter(s[j]) && !digit(s[j]) {
+			if !alnum(s[j]) {
 				return ""
 			}
 		}
@@ -233,7 +235,7 @@ func partition(s string) (part, bool) {
 		return part{}, false
 	}
 	for i := 1; i < len(k); i++ {
-		if !letter(k[i]) && !digit(k[i]) && k[i] != '_' && k[i] != '-' {
+		if !alnum(k[i]) && k[i] != '_' && k[i] != '-' {
 			return part{}, false
 		}
 	}
@@ -332,7 +334,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 		j := i
 		valid := true
 		for j < end && !delimiter(s[j]) {
-			valid = valid && (letter(s[j]) || digit(s[j]))
+			valid = valid && alnum(s[j])
 			j++
 		}
 		if !valid {

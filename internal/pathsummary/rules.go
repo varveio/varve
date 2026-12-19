@@ -376,40 +376,40 @@ func folderSegment(s string) segment {
 	return segment{name: s, scan: p, dir: true}
 }
 
-// folderPart reads folder segment seg, made by folderSegment, against r,
+// folderPart reads folder segment seg, made by folderSegment, against rl,
 // the rule of its place in a path: a hex shard, a category of folder
 // names, a folder of ids, whose reading fit makes, or a route of the
 // scan. It returns the part the rule takes, which owns its values, or
 // false where the rule does not take the folder. Discovery and a count
 // read every folder so.
-func (t *tokenReader) folderPart(seg *segment, r rule) (part, bool) {
+func (r *tokenReader) folderPart(seg *segment, rl rule) (part, bool) {
 	s, p := seg.name, seg.scan
 	switch {
-	case r.Width != 0:
-		if len(s) != r.Width || !shortHex(s) {
+	case rl.Width != 0:
+		if len(s) != rl.Width || !shortHex(s) {
 			return part{}, false
 		}
-		return part{r.Shape, []string{s}}, true
-	case r.Category != "":
-		if len(p.values) != 0 || classify(s) != r.Category || !categoryName(s, r.HexMask) {
+		return part{rl.Shape, []string{s}}, true
+	case rl.Category != "":
+		if len(p.values) != 0 || classify(s) != rl.Category || !categoryName(s, rl.HexMask) {
 			return part{}, false
 		}
-		return part{r.Shape, []string{s}}, true
-	case hasIDCapture(r.Shape):
+		return part{rl.Shape, []string{s}}, true
+	case hasIDCapture(rl.Shape):
 		// A name without the rule's literal ends does not fit it.
-		if !strings.HasPrefix(s, literalPrefix(r.Shape)) || !strings.HasSuffix(s, literalSuffix(r.Shape)) {
+		if !strings.HasPrefix(s, literalPrefix(rl.Shape)) || !strings.HasSuffix(s, literalSuffix(rl.Shape)) {
 			return part{}, false
 		}
 		// Rows of one folder of ids share its rule: the projection on
 		// the last rule asked for is kept.
-		if !seg.fitted || seg.fitRule != r {
-			f, ok := t.fit(seg, r)
+		if !seg.fitted || seg.fitRule != rl {
+			f, ok := r.fit(seg, rl)
 			seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
-			seg.fitRule, seg.fitted = r, true
+			seg.fitRule, seg.fitted = rl, true
 		}
 		return seg.fit, seg.fitOK
 	}
-	if shortHex(s) && r.HexMask&(1<<len(s)) != 0 || !matchesRoute(p.shape, r.Shape) {
+	if shortHex(s) && rl.HexMask&(1<<len(s)) != 0 || !matchesRoute(p.shape, rl.Shape) {
 		return part{}, false
 	}
 	return p, true

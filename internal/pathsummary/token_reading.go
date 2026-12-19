@@ -54,7 +54,7 @@ func tokenBytes(dst []bool, s string) []bool {
 // letter.
 var asciiToken = func() (t [utf8.RuneSelf]bool) {
 	for c := range byte(utf8.RuneSelf) {
-		t[c] = digit(c) || letter(c)
+		t[c] = alnum(c)
 	}
 	return t
 }()
@@ -230,10 +230,18 @@ type idCount struct {
 	// of more than one character.
 	mixedWidths, wide bool
 	// first is the first value, and same the places at which every value
-	// of its width has its character (shortCode).
+	// of its width has its character (shortCode), one bit each, for a
+	// width less than samePlaces.
 	first string
 	same  uint32
 }
+
+// samePlaces is the bits of idCount.same.
+const samePlaces = 32
+
+// shortCodeWidth is the width in characters that a short code is
+// narrower than.
+const shortCodeWidth = 5
 
 // add counts v where it is a value not yet counted, and reports its
 // width in characters and whether it was not yet counted.
@@ -257,7 +265,7 @@ func (c *idCount) count(v string) int {
 	w := 0
 	withDigit, letters, afterDigit := false, false, false
 	for i := range len(v) {
-		if v[i]&0xC0 != 0x80 {
+		if utf8.RuneStart(v[i]) {
 			w++
 		}
 		if digit(v[i]) {
@@ -269,7 +277,7 @@ func (c *idCount) count(v string) int {
 	}
 	if c.n == 0 {
 		c.width, c.first = w, v
-		if w < 32 {
+		if w < samePlaces {
 			c.same = 1<<w - 1
 		}
 	}
@@ -313,10 +321,10 @@ func yearQuarter(v string) bool {
 }
 
 // shortCode reports whether the values are a short code rather than ids:
-// shorter than tokenDistinct characters, with a character that every
-// value has at one place, as S in S1A to S9B.
+// narrower than shortCodeWidth, with a character that every value has at
+// one place, as S in S1A to S9B.
 func (c *idCount) shortCode() bool {
-	return c.width < tokenDistinct && c.same != 0
+	return c.width < shortCodeWidth && c.same != 0
 }
 
 // shaped reports whether the values may be ids: tokenDistinct of them or
