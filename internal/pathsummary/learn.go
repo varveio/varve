@@ -71,7 +71,7 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	}
 
 	// The rows of file names are learned once and frozen: the baseline.
-	leaves, leafDistinct, leafReasons := discoverRules(items, reasons)
+	leaves, leafDistinct, leafReasons := discoverRules(items, reasons, claimRounds)
 
 	// A repeated-folder row that
 	// holds a sample file that a row of file names beside it accepts too
@@ -125,11 +125,14 @@ const claimRounds = 3
 // rules, with the limits they meet and how many candidates they had.
 // The sample is then counted against the rules as a count would count it
 // (claimSample): each name goes to the rule that claims it first, so that
-// discovery and a count give a name one row. A
-// group of ids whose rules then own too few ids is refused and the rows
-// discovered again, at most claimRounds times; the rows then hold the
-// names the count gives them, and a row given none is left out.
-func discoverRules(items sampleHeap, reasons map[string]bool) ([]*model, int, map[string]bool) {
+// discovery and a count give a name one row. A group of ids whose rules
+// then own too few ids is refused and the rows discovered again, at most
+// rounds times. In the last, the paths of such groups are left out of
+// their rows and the sample counted again until every rule of ids owns
+// ids: their names go to the rows that claim them next, or to none. The
+// rows hold the names the count gives them, and a row given none is left
+// out.
+func discoverRules(items sampleHeap, reasons map[string]bool, rounds int) ([]*model, int, map[string]bool) {
 	refused := map[string]bool{}
 	for round := 1; ; round++ {
 		found := maps.Clone(reasons)
@@ -139,15 +142,39 @@ func discoverRules(items sampleHeap, reasons map[string]bool) ([]*model, int, ma
 		}
 		widenSiblingFields(models)
 		few := claimSample(items, models)
-		more := false
-		for key := range few {
-			more = more || !refused[key]
-			refused[key] = true
+		for round == rounds && len(few) > 0 {
+			models = slices.DeleteFunc(models, func(m *model) bool { return !m.leaveOut(few) })
+			few = claimSample(items, models)
 		}
-		if !more || round == claimRounds {
+		if len(few) == 0 {
 			return slices.DeleteFunc(models, func(m *model) bool { return len(m.items) == 0 }), distinct, found
 		}
+		maps.Copy(refused, few)
 	}
+}
+
+// leaveOut leaves out of m's rule the paths that begin with a path of
+// few (pathKey), and reports whether a path is left.
+func (m *model) leaveOut(few map[string]bool) bool {
+	paths := slices.DeleteFunc(append([][]rule{m.path}, m.alternatives...), func(path []rule) bool {
+		for s := range path {
+			if few[pathKey(path[:s+1])] {
+				return true
+			}
+		}
+		return false
+	})
+	if len(paths) == 0 {
+		return false
+	}
+	m.path, m.alternatives = paths[0], slices.Clip(paths[1:])
+	p := *m.row.Rule
+	p.Segments, p.Alternatives = m.path, m.alternatives
+	if len(p.Alternatives) == 0 {
+		m.alternatives, p.Alternatives = nil, nil
+	}
+	m.row.Rule = &p
+	return true
 }
 
 // claimSample counts the sample against models as a count does

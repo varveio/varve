@@ -301,3 +301,57 @@ func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
 		"5 d/MN{12,34,56,1234,5678}PQ/a.dat",
 		"5 d/XY{12,34,56,1234,5678}ZW/a.dat")
 }
+
+// The rows found in the last round that refuses groups of ids are the
+// answer even where a group in it owns too few ids: the group is left
+// out, and the names it took off their keys of the scan are in no row.
+// Here a key of four codes, RS12TU to RS1234TU, gives three to the group
+// of six characters and makes no row of the fourth; the group then owns
+// those three alone. A round more gives them back to their key's row.
+func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
+	var names []string
+	for _, code := range strings.Fields("GH:JK MN:PQ XY:ZW") {
+		before, after, _ := strings.Cut(code, ":")
+		for _, n := range strings.Fields("12 34 56 1234 5678") {
+			names = append(names, before+n+after)
+		}
+	}
+	names = append(names, "RS12TU", "RS34TU", "RS56TU", "RS1234TU")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
+	s := NewSampler(InferenceSampleK)
+	for _, x := range in {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, _, _, err := s.training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := func(rounds int) []string {
+		models, _, _ := discoverRules(items, map[string]bool{}, rounds)
+		var got []string
+		for _, m := range models {
+			got = append(got, fmt.Sprintf("%d %s", len(m.items), m.row.Template))
+		}
+		// The rows are what a count of the sample gives them, and every
+		// rule of ids owns ids.
+		few := claimSample(items, models)
+		for i, m := range models {
+			if again := fmt.Sprintf("%d %s", len(m.items), m.row.Template); again != got[i] {
+				t.Fatalf("after %d rounds a count of the sample makes %q %q", rounds, got[i], again)
+			}
+		}
+		if len(few) > 0 {
+			t.Fatalf("after %d rounds rules own too few ids: %v", rounds, few)
+		}
+		slices.Sort(got)
+		return got
+	}
+	if got, want := rows(1), []string{"5 d/GH{1}JK/a.dat", "5 d/MN{1}PQ/a.dat", "5 d/XY{1}ZW/a.dat"}; !slices.Equal(got, want) {
+		t.Fatalf("one round: %v, want %v", got, want)
+	}
+	if got, want := rows(claimRounds), []string{"4 d/RS{1}TU/a.dat", "5 d/GH{1}JK/a.dat", "5 d/MN{1}PQ/a.dat", "5 d/XY{1}ZW/a.dat"}; !slices.Equal(got, want) {
+		t.Fatalf("%d rounds: %v, want %v", claimRounds, got, want)
+	}
+}
