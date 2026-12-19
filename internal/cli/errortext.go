@@ -127,10 +127,7 @@ func (s *session) describeWithDetails(ctx context.Context, failure *apierr.Error
 	case apierr.Code(apiv1.ErrorCodeINVENTORYNOTUSABLE):
 		return s.describeNotUsable(ctx, details)
 	case apierr.CodeInvalidInventory:
-		if details.text("cause") == "not_one_filesystem" {
-			list := commandLine("swath", "list", "--one-file-system")
-			message.steps = []step{{"to import it", "list the folder again kept to one filesystem (" + list + ")"}}
-		}
+		message.steps = importAgainSteps(details)
 		return message
 	case apierr.Code(apiv1.ErrorCodeINCOMPLETECOVERAGE):
 		text := failureText{sentence: printableTarget(s.pathTarget(ctx, details)) + " could not be read in full; nothing was written"}
@@ -430,6 +427,17 @@ func (s *session) folderNoteSteps(ctx context.Context, at resolved, register ste
 		return []step{steps[0], register}
 	}
 	return []step{register}
+}
+
+// importAgainSteps are the steps of an INVALID_INVENTORY refusal: with
+// cause not_one_filesystem, how to list the folder again so that it is
+// imported; none otherwise.
+func importAgainSteps(details failureDetails) []step {
+	if details.text("cause") != "not_one_filesystem" {
+		return nil
+	}
+	list := commandLine("swath", "list", "--one-file-system")
+	return []step{{"to import it", "list the folder again kept to one filesystem (" + list + ")"}}
 }
 
 func oneFilesystemStep(slug string) []step {
