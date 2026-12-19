@@ -70,6 +70,8 @@ Remove the last path component. For a one-component path, use `slug:` alone.
 For a `symlink` the sentence is `slug:path is a symbolic link, and Varve does not follow links`, and for `other` it is `slug:path is not a folder`, each with the same step.
 A `file` or `object` has the same kind whatever the coverage: the listing has the entry itself.
 
+A TARGET whose `issue` is `nested_mount`, a folder on another disk, is not added up either: exit 1, with the sentence and step of [*Other disks*](../output-coverage.md#other-disks).
+
 When `kind` is null and `coverage` is `full`, exit 1 with no row.
 
 | Missing TARGET in a full answer | Error text |

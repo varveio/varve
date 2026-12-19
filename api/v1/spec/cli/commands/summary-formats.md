@@ -5,6 +5,7 @@ Summary offers two machine formats. In the table report, notes explain missing m
 ## Read the JSON answer
 
 `-o json` prints the answer of `getPathPatterns` whole ([*JSON is the wire shape*](../output-formats.md#json-is-the-wire-shape)).
+A Filesystem TARGET that is no folder is refused instead, with nothing on standard output and the failure on standard error ([*Refuse a TARGET that is no folder*](summary-inventory.md#refuse-a-target-that-is-no-folder)).
 It includes `rows` when `abstained` is true.
 It includes every field of every row with its field details, with `--fields` and without it.
 Its patterns keep their numbered placeholders, `{1}` and `{2}`.

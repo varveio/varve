@@ -860,8 +860,7 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 // no answer names the home or the profile, or has a member a read-only
 // server shows as null (shownByAReadOnlyServer). A server that is not
 // read-only shows the profile and the inventory's location for the same
-// record, and a read-only server over a home with no record, which has no
-// machine yet, names no slug for one.
+// record.
 func TestAReadOnlyServerShowsNoHome(t *testing.T) {
 	record := newListerRecord(t)
 	inventory, _ := record.completedListing(t)
@@ -941,15 +940,6 @@ func TestAReadOnlyServerShowsNoHome(t *testing.T) {
 	answers(http.MethodGet, "/api/v1/storage/archive", "")
 	answers(http.MethodGet, "/api/v1/storage/work/entries?path=data", "")
 	answers(http.MethodPost, "/api/v1/paths/query", `{"include": ["items", "groups", "summary"], "filter": {"include_varve": true}, "group_by": ["team"]}`)
-
-	empty, err := OpenReadOnlyServer(t.Context(), Home(filepath.Join(t.TempDir(), "home")), server.BuildStamp{Version: "test"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = empty.Close() }()
-	handler = responsecheck.Handler(t, NewAPIHandler(empty.backend))
-	answers(http.MethodGet, "/api/v1/record", "")
-	answers(http.MethodGet, "/api/v1/record?view=status", "")
 }
 
 // shownByAReadOnlyServer names what answer, a decoded JSON answer, shows

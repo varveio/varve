@@ -55,7 +55,7 @@ func newVersionRecord(t *testing.T) versionRecord {
 // putExternalInUse imports a listing of id, which ended at listed, as
 // inventory at manifest, and puts it in use with a read that captured no
 // path.
-func putExternalInUse(t *testing.T, store *Store, id extid.StorageID, inventory extid.Payload, manifest string, listed time.Time) {
+func putExternalInUse(t testing.TB, store *Store, id extid.StorageID, inventory extid.Payload, manifest string, listed time.Time) {
 	t.Helper()
 	files, bytes := int64(10), int64(100)
 	row := storage.ExternalInventory{

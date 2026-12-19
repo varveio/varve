@@ -79,7 +79,7 @@ var bucketObjects = map[string]int64{"top": 5, "data/a": 100, "data/sub/b": 200,
 
 var figureFixtures = []figureFixture{
 	{name: "nested tree", files: map[string]int64{"a": 2, "one/x": 5000, "one/deep/y": 1, "one/deep/deeper/z": 20000, "two/w": 12000}, targets: []string{"", "one", "one/deep"}},
-	{name: "folder-rooted import", files: map[string]int64{"a/lab/file": 4, "a/lab/nested/file": 4}, scope: "a/lab", targets: []string{"a", "a/lab", "a/lab/nested"}},
+	{name: "folder-rooted import", files: map[string]int64{"a/lab/file": 4, "a/lab/nested/file": 4}, scope: "a/lab", targets: []string{"", "a", "a/lab", "a/lab/nested"}},
 	{name: "only a symbolic link", symlink: "link", zeroGap: true, targets: []string{""}},
 	{name: "folder of a symbolic link", symlink: "a/s/link", scope: "a/s", zeroGap: true, targets: []string{"a/s"}},
 	{name: "no files", dirs: []string{"empty", "hollow/x", "hollow/y"}, targets: []string{"", "empty", "hollow"}},
@@ -391,9 +391,6 @@ var knownGaps = map[figureCell]string{}
 type figureCell struct{ fixture, path, reader string }
 
 func init() {
-	for _, fixture := range []string{"nested tree", "only a symbolic link", "no files", "hard links", "unreadable folder"} {
-		knownGaps[figureCell{fixture, "", "getMachineUsage of the machine"}] = "known, no issue yet: machine usage counts the root's unmeasured entry twice"
-	}
 	knownGaps[figureCell{"unreadable folder", "locked", "listEntries of parent"}] = "found by this harness, no issue yet: an unreadable folder's entry has a null subtree"
 }
 

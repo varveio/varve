@@ -1,8 +1,9 @@
 -- name: GetFiguresStamp :one
 -- What stored totals of a storage are counted for and checked against:
 -- its registration generation, its inventory in use with that inventory's
--- current manifest on its row and on its handle, and the manifest and
--- generation its figures were counted for.
+-- current manifest on its row and on its handle, the manifest and
+-- generation its figures were counted for, and the manifest its profiles
+-- are at.
 SELECT
   s.registration_generation,
   s.inventory_id,
@@ -12,7 +13,8 @@ SELECT
   i.object_count,
   h.manifest_sha256 AS handle_manifest_sha256,
   h.figures_manifest_sha256,
-  h.figures_registration_generation
+  h.figures_registration_generation,
+  h.profiles_manifest_sha256
 FROM storage_resources AS s
 LEFT JOIN inventories AS i
   ON i.storage_pk = s.storage_pk
@@ -141,15 +143,23 @@ WHERE storage_pk = sqlc.arg(storage_pk)
       AND substr(sqlc.arg(replaced_path), 1, length(path)) = path
   );
 
--- name: CarryProfilesToVersion :exec
--- The profiles of the inventory at expected_manifest_sha256 that a new
--- version left, which hold none of the keys it replaced, now name it.
-UPDATE path_profiles
+-- name: CarryProfilesToVersion :execrows
+-- The stored profiles at expected_manifest_sha256 that a new version
+-- left, which hold none of the keys it replaced, are now at its manifest:
+-- one row, however many profiles.
+UPDATE inventory_handles
 SET
-  manifest_sha256 = sqlc.arg(manifest_sha256)
+  profiles_manifest_sha256 = sqlc.arg(manifest_sha256)
 WHERE storage_pk = sqlc.arg(storage_pk)
-  AND inventory_id = sqlc.arg(inventory_id)
-  AND manifest_sha256 = sqlc.arg(expected_manifest_sha256);
+  AND profiles_manifest_sha256 = sqlc.arg(expected_manifest_sha256);
+
+-- name: SetHandleProfiles :exec
+-- The manifest whose keys every stored profile of the storage holds, set
+-- by a writer that replaces them all, null where it deletes them all.
+UPDATE inventory_handles
+SET
+  profiles_manifest_sha256 = sqlc.arg(profiles_manifest_sha256)
+WHERE storage_pk = sqlc.arg(storage_pk);
 
 -- name: SetPathOwnFigures :execrows
 UPDATE paths
@@ -191,7 +201,6 @@ INSERT INTO path_profiles (
   storage_pk,
   path,
   inventory_id,
-  manifest_sha256,
   profile_version,
   producer,
   profile,
@@ -203,19 +212,21 @@ INSERT INTO path_profiles (
   ?,
   ?,
   ?,
-  ?,
   ?
 );
 
 -- name: GetPathPatterns :one
 -- The stored patterns beside the profile of a path counted from an
--- inventory at a manifest, null where the build stored none.
-SELECT patterns
-FROM path_profiles
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND path = sqlc.arg(path)
-  AND inventory_id = sqlc.arg(inventory_id)
-  AND manifest_sha256 = sqlc.arg(manifest_sha256);
+-- inventory, where the storage's profiles hold its keys at a manifest,
+-- null where the build stored none.
+SELECT p.patterns
+FROM path_profiles AS p
+JOIN inventory_handles AS h
+  ON h.storage_pk = p.storage_pk
+WHERE p.storage_pk = sqlc.arg(storage_pk)
+  AND p.path = sqlc.arg(path)
+  AND p.inventory_id = sqlc.arg(inventory_id)
+  AND h.profiles_manifest_sha256 = sqlc.arg(manifest_sha256);
 
 -- name: ListPatternRules :many
 -- Every stored rule set of a storage's paths.
@@ -275,17 +286,20 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND total_bytes IS NULL;
 
 -- name: ListPathProfilesAt :many
--- The profiles of paths counted from an inventory at a manifest.
+-- The profiles of paths counted from an inventory, where the storage's
+-- profiles hold its keys at a manifest.
 SELECT
-  path,
-  profile_version,
-  producer,
-  profile
-FROM path_profiles
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND inventory_id = sqlc.arg(inventory_id)
-  AND manifest_sha256 = sqlc.arg(manifest_sha256)
-  AND path IN (sqlc.slice(paths));
+  p.path,
+  p.profile_version,
+  p.producer,
+  p.profile
+FROM path_profiles AS p
+JOIN inventory_handles AS h
+  ON h.storage_pk = p.storage_pk
+WHERE p.storage_pk = sqlc.arg(storage_pk)
+  AND p.inventory_id = sqlc.arg(inventory_id)
+  AND h.profiles_manifest_sha256 = sqlc.arg(manifest_sha256)
+  AND p.path IN (sqlc.slice(paths));
 
 -- name: ListOwnFiguresUnder :many
 -- The own totals of every registered path from lower_path up to before

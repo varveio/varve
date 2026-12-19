@@ -67,7 +67,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		batch, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 			StoragePk:      storagePK,
 			InventoryID:    stamp.InventoryID,
-			ManifestSha256: manifest,
+			ManifestSha256: nullString(manifest),
 			Paths:          above[start:min(start+pathReadBatchSize, len(above))],
 		})
 		if err != nil {
@@ -231,7 +231,7 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 	rows, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 		StoragePk:      storagePK,
 		InventoryID:    stamp.InventoryID,
-		ManifestSha256: manifest,
+		ManifestSha256: nullString(manifest),
 		Paths:          []string{path},
 	})
 	if err != nil {
@@ -280,7 +280,7 @@ func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path
 		StoragePk:      storagePK,
 		Path:           path,
 		InventoryID:    stamp.InventoryID,
-		ManifestSha256: manifest,
+		ManifestSha256: nullString(manifest),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return layouts, nil

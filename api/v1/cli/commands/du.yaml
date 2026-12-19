@@ -90,10 +90,10 @@
       folders:
         - [PATH, 'storage_id, path', 'The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. [Rules](spec/cli/commands/du.md#the-path-column).']
         - [FILES, file_count, 'Number of files in the folder or prefix and everything below it. [Rules](spec/cli/commands/du-columns.md#the-files-column).']
-        - [SIZE, size_bytes, 'Space on disk for a Filesystem folder, or total file length for a Bucket prefix. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
+        - [SIZE, size_bytes, 'Space on disk for a Filesystem folder, headed ON DISK, or total file length for a Bucket prefix. TSV gives total file length. [Rules](spec/cli/commands/du-columns.md#the-size-column).']
         - [COST/MO, monthly_usd, 'When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. [Rules](spec/cli/commands/du-columns.md#the-costmo-column).']
         - [OBSERVED, observed_at, 'When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. [Rules](spec/cli/commands/du-columns.md#the-observed-column).']
-        - [ALLOCATED, allocated_bytes, 'Wide output also shows total file length for Filesystems. TSV gives space on disk. [Rules](spec/cli/commands/du-columns.md#the-allocated-column).']
+        - [ALLOCATED, allocated_bytes, 'Wide output also shows total file length for Filesystems, headed SIZE. TSV gives space on disk. [Rules](spec/cli/commands/du-columns.md#the-allocated-column).']
         - [COVERAGE, coverage, 'In wide output, show how completely Varve measured the requested folder or prefix. [Rules](spec/cli/commands/du-columns.md#the-coverage-column).']
         - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and total size of files without a price. [Rules](spec/cli/commands/du-columns.md#the-unpriced-column).']
         - [PRICE BASIS, price_basis, 'In TSV, show whether the estimate uses the provider''s prices or an assumed price list. [Rules](spec/cli/commands/du-columns.md#the-price-basis-column).']
@@ -107,7 +107,7 @@
         - [UNPRICED, 'unpriced_objects, unpriced_bytes', 'In wide output and TSV, show the number and size of files in this class without a price. [Rules](spec/cli/commands/du-columns.md#the-class-unpriced-column).']
         - [PRICE BASIS, price_basis, 'In TSV, show whether the class estimate uses provider prices or assumed prices. [Rules](spec/cli/commands/du-columns.md#the-class-price-basis-column).']
         - [UNSIZED, unsized_files, 'In TSV, show the number of files in this class with no recorded length. [Rules](spec/cli/commands/du-columns.md#the-class-unsized-column).']
-    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`'
+    exit_1_when: 'the answer''s `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer''s `coverage` is `full`; or the answer''s `issue` is `nested_mount`'
     examples:
       - varve du s3://1000genomes/phase3/ --anonymous
       - 'varve du archive:'

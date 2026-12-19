@@ -88,6 +88,19 @@ minimum, also leaves the stamp behind.
 [publishRegistration and foldOwn](../../internal/sqlite/figures_registration.go) ·
 [TestGroupsCountAPathWithNoFiguresAboveIt](../../internal/service/figures_refresh_test.go)
 
+A batch gives each new path the figures that registering its items one at
+a time, in order, gives. A new path whose read an earlier new path of the
+batch changes, because that path is above or under it or under the path
+above it with own totals, is written with no own totals. Once the batch is
+written, its figures are read against the stored totals the paths before
+it left, with the later new paths, still without own totals, left out, and
+published in a write of their own, in the batch's order. Every other new
+path is read before the batch, against the totals no earlier path of it
+changes. A path whose read or publication fails keeps no own totals, as a
+registration does.
+[batchFigures and publishFiguresAfter](../../internal/storage/path_batch.go) ·
+[TestStepsKeepFiguresOfAFreshCount](../../internal/service/figures_sequence_test.go)
+
 Replacing the handle, or clearing it, clears every stored total of the
 storage. A new version of the inventory in use that a refresh of a
 Bucket's folder wrote keeps them complete: the refresh asks the version's
@@ -140,12 +153,23 @@ are complete, read in one snapshot that:
 
 - the storage has an inventory in use, and its handle's `manifest_sha256`
   equals the inventory's;
-- the handle's `figures_manifest_sha256` equals its `manifest_sha256`;
+- the handle's `figures_manifest_sha256` and `profiles_manifest_sha256`
+  equal its `manifest_sha256`;
 - the handle's `figures_registration_generation` equals the storage's
   `registration_generation`.
 
-A profile's `inventory_id` and `manifest_sha256` then name the inventory in
-use and its manifest. Billable bytes, in `path_own_classes` and in a
+Every profile's `inventory_id` then names the inventory in use. The
+handle's `profiles_manifest_sha256`, not the profile's row, names the
+manifest whose keys every stored profile of the storage holds: a reader
+serves a profile, complete or not, only while it names the inventory in
+use and that column equals the handle's `manifest_sha256`. Every writer
+stores a profile at the handle's manifest. A new version carries the
+profiles it leaves by moving that column with the handle's
+`manifest_sha256`, one row in the transaction that publishes the version,
+whatever the number of profiles, and only from the version it replaces:
+otherwise it deletes them. Every other change of the inventory in use or
+of its version deletes them and sets the column to null, and only a
+build, which replaces them all, sets it otherwise. Billable bytes, in `path_own_classes` and in a
 profile's classes, hold at the `minimum_bytes` beside them: price them only
 when it equals the class minimum of the Bucket's current price list, which
 a change of its settings can move without clearing anything.

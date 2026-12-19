@@ -95,10 +95,10 @@ Columns of `folders`:
 |---|---|---|
 | PATH | `storage_id, path` | The first row shows TARGET as `slug:path`. The rows below it show paths relative to TARGET. |
 | FILES | `file_count` | Number of files in the folder or prefix and everything below it. |
-| SIZE | `size_bytes` | Space on disk for a Filesystem folder, or total file length for a Bucket prefix. |
+| SIZE | `size_bytes` | Space on disk for a Filesystem folder, headed ON DISK, or total file length for a Bucket prefix. TSV gives total file length. |
 | COST/MO | `monthly_usd` | When any row has an amount, show estimated monthly cost in the table. TSV always includes the cost column. |
 | OBSERVED | `observed_at` | When any row’s time differs from the answer’s, show each age in the table. TSV always gives the time. |
-| ALLOCATED | `allocated_bytes` | Wide output also shows total file length for Filesystems. TSV gives space on disk. |
+| ALLOCATED | `allocated_bytes` | Wide output also shows total file length for Filesystems, headed SIZE. TSV gives space on disk. |
 | COVERAGE | `coverage` | In wide output, show how completely Varve measured the requested folder or prefix. |
 | UNPRICED | `unpriced_objects, unpriced_bytes` | In wide output and TSV, show the number and total size of files without a price. |
 | PRICE BASIS | `price_basis` | In TSV, show whether the estimate uses the provider's prices or an assumed price list. |
@@ -119,7 +119,7 @@ Columns of `classes`:
 
 ## Exit code
 
-It exits 1 when the answer's `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer's `coverage` is `full`, as well as for an error ([exit codes](../exit-codes.md)).
+It exits 1 when the answer's `kind` is `file`, `object`, `symlink` or `other`; or it is null and the answer's `coverage` is `full`; or the answer's `issue` is `nested_mount`, as well as for an error ([exit codes](../exit-codes.md)).
 
 ## Examples
 
