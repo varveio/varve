@@ -327,8 +327,10 @@ func categoryName(s string, hexMask int) bool {
 // matchSegments reads the folder segments segs against the rules of a
 // path's folders (tokenReader.folderPart), and the values they capture
 // against fixedValues. It appends to arena the part that each rule takes,
-// which owns its values, and returns arena, or arena as it was and false.
-// A caller that reads many paths reuses arena.
+// which owns its values, and returns arena, or arena as it was and false,
+// with the parts it appended cleared, so that the capacity past it holds
+// no part of a read that failed. A caller that reads many paths reuses
+// arena.
 func matchSegments(segments []rule, fixedValues []string, segs []segment, reader *tokenReader, arena []part) ([]part, bool) {
 	n := len(arena)
 	if len(segs) != len(segments) {
@@ -338,10 +340,12 @@ func matchSegments(segments []rule, fixedValues []string, segs []segment, reader
 	for i, r := range segments {
 		p, ok := reader.folderPart(&segs[i], r)
 		if !ok {
+			clear(arena[n:])
 			return arena[:n], false
 		}
 		for _, v := range p.values {
 			if idx >= len(fixedValues) || fixedValues[idx] != "" && fixedValues[idx] != v {
+				clear(arena[n:])
 				return arena[:n], false
 			}
 			idx++
