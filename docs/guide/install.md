@@ -86,7 +86,8 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $want) { thr
 
 If an earlier release wrote your record, the first command of this release that opens it, other than a read-only server, upgrades it in place.
 Earlier releases cannot open it after that, so [back up the record](backup.md) first if you might go back.
-Stop any `varve ui` or `varve serve` of the earlier release before you run this one, since that server fails once the record is upgraded.
+Stop any `varve ui` or `varve serve` of the earlier release before you run this one.
+Such a server keeps answering after the upgrade, but it does not know what this release adds to the record.
 
 Check the build you are running and which record it opened.
 
