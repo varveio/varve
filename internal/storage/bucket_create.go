@@ -102,7 +102,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	if explicit {
 		slug = *bucket.Slug
 		if reason := slugRefusal(slug); reason != "" {
-			return Resource{}, false, false, invalidBucketMember("slug", fmt.Sprintf("%q is %s", slug, reason))
+			return Resource{}, false, false, invalidBucketMember("slug", slugProblem(slug, reason))
 		}
 	}
 	if err := s.checkNewBucketCloudAccount(ctx, &record); err != nil {
@@ -188,6 +188,16 @@ func slugRefusal(slug string) string {
 	default:
 		return ""
 	}
+}
+
+// slugProblem is how a refusal of slug for reason is worded after the
+// member: a single letter says why it is reserved.
+func slugProblem(slug, reason string) string {
+	problem := fmt.Sprintf("%q is %s", slug, reason)
+	if reason == "reserved" && len(slug) == 1 {
+		problem += ": a single letter before a colon reads as a Windows drive"
+	}
+	return problem
 }
 
 // defaultSlugRefusal is SLUG_REQUIRED for a new Bucket that states no slug
@@ -340,8 +350,11 @@ func (bucket NewBucket) gcsBinding() (BucketRecord, error) {
 		Name:         bucket.Name,
 		CloudAccount: cloneValue(bucket.CloudAccount),
 	}
-	if (bucket.Region == nil) != (bucket.LocationType == nil) {
-		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "is given exactly when --gcs-location is")
+	if bucket.Region != nil && bucket.LocationType == nil {
+		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "is needed with --gcs-location: region, dual-region or multi-region")
+	}
+	if bucket.Region == nil && bucket.LocationType != nil {
+		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "needs --gcs-location")
 	}
 	if bucket.Region == nil {
 		if bucket.DataLocations != nil {

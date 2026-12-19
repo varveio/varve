@@ -245,6 +245,13 @@ func TestReservedSlugsAreRefused(t *testing.T) {
 	if created, _ := addBucket(t, service, explicit); created.Slug != "new-data" {
 		t.Fatalf("a reserved name under another slug = %+v", created)
 	}
+
+	// A single letter is refused, and the refusal says why.
+	_, err := service.AddFilesystem(context.Background(), storage.NewFilesystem{Folder: t.TempDir(), Slug: stringPointer("g")})
+	var refused *apierr.Error
+	if want := `"slug" "g" is reserved: a single letter before a colon reads as a Windows drive`; !errors.As(err, &refused) || refused.Message() != want {
+		t.Errorf("adding a Filesystem with slug g = %v, want %q", err, want)
+	}
 }
 
 func TestBucketSlugIsItsNameUnchanged(t *testing.T) {

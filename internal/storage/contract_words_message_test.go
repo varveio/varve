@@ -38,7 +38,12 @@ func TestBucketMessagesNameTheFlag(t *testing.T) {
 	}{
 		"a GCS location without its type": {
 			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", Region: new("us")},
-			message: "--gcs-location-type is given exactly when --gcs-location is",
+			message: "--gcs-location-type is needed with --gcs-location: region, dual-region or multi-region",
+			field:   "settings.location_type",
+		},
+		"a GCS location type without its location": {
+			bucket:  NewBucket{Provider: BucketProviderGCS, Name: "results", LocationType: new("region")},
+			message: "--gcs-location-type needs --gcs-location",
 			field:   "settings.location_type",
 		},
 		"an Azure region alone": {
