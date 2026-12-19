@@ -133,6 +133,11 @@ func (a *app) newSummary() *cobra.Command {
 			if !summaryHasCounts(response.JSON200) {
 				return errors.New("summary response contains a null file count")
 			}
+			if source == nil && at.public == nil && *response.JSON200.Subtree.FileCount == 0 {
+				if err := s.summaryTargetRefusal(ctx, at, a.format == formatTSV); err != nil {
+					return err
+				}
+			}
 			writer := command.OutOrStdout()
 			switch a.format {
 			case formatJSON:
@@ -161,6 +166,19 @@ func (a *app) newSummary() *cobra.Command {
 		})
 	}
 	return command
+}
+
+// summaryTargetRefusal is du's refusal of the TARGET of a summary from an
+// inventory that counts no file there (duRefusal): a file, another entry
+// that is no folder, or a path that a complete listing does not have,
+// which getPathPatterns answers with counts of 0. It reads getUsage of
+// the path alone to learn which it is, and is nil for a folder.
+func (s *session) summaryTargetRefusal(ctx context.Context, at resolved, wire bool) error {
+	response, err := s.duUsage(ctx, at, apiv1.GetUsageParams{Path: &at.path, Depth: new(0)})
+	if err != nil {
+		return err
+	}
+	return duRefusal(at, *response.JSON200, wire)
 }
 
 // summaryLargeText is PATH_PATTERNS_READ_LIMIT for people where it has a

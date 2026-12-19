@@ -35,6 +35,13 @@ Print no part of a report.
 For storage without an inventory in use, `summary` requests a live read under the [source selection rules](../the-inventory-first-and-live-by-name.md#choose-the-source).
 Without `--live`, an unreadable inventory in use gives `INVENTORY_NOT_USABLE`, with the sentence and steps of a read, as for `du`.
 
+## Refuse a TARGET that is no folder
+
+`getPathPatterns` answers a file, and a path that the inventory does not have, with counts of 0.
+Where an answer from the inventory in use counts no file, read `getUsage` of TARGET at depth 0 and refuse TARGET as `du` does ([*The note of `kind`*](du.md#the-note-of-kind)).
+A file, another entry that is no folder, a folder on another disk and a path that a complete listing does not have each fail with exit 1, `du`'s sentence and step, and nothing on standard output; with `-o json`, the error is printed as JSON on standard error.
+A folder, and a path that an incomplete listing does not have, are summarized.
+
 ## Check an imported listing of one prefix
 
 Without `--live`, these checks apply when the inventory in use is an imported listing of one Filesystem folder or one Bucket key prefix.
