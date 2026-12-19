@@ -215,13 +215,10 @@ type idCount struct {
 	mixedWidths, wide bool
 	// first is the first value, and same the places at which every value
 	// of its width has its character (shortCode), one bit each, for a
-	// width less than samePlaces.
+	// width less than shortCodeWidth.
 	first string
-	same  uint32
+	same  uint8
 }
-
-// samePlaces is the bits of idCount.same.
-const samePlaces = 32
 
 // shortCodeWidth is the width in characters that a short code is
 // narrower than.
@@ -260,7 +257,7 @@ func (c *idCount) count(v string) int {
 	}
 	if c.n == 0 {
 		c.width, c.first = w, v
-		if w < samePlaces {
+		if w < shortCodeWidth {
 			c.same = 1<<w - 1
 		}
 	}
