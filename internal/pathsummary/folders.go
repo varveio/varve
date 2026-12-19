@@ -422,9 +422,11 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 
 // walk appends to found the repeated folders admitted among the folders
 // of the sample names lo to hi, which share their first at bytes, and
-// below them, and returns it. A folder admitted is not walked into.
+// below them, and returns it. A folder admitted is not walked into, and
+// nothing is walked once the work is spent, since no folder could then be
+// admitted.
 func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
-	if s.ctx.Err() != nil {
+	if s.done >= folderWorkLimit || s.ctx.Err() != nil {
 		return found
 	}
 	items := s.items
