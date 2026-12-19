@@ -425,12 +425,11 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 	branches := map[string]*branchTally{}
 	var soleObject bool
 	for _, child := range children {
-		soleObject = soleObject || child.SoleObject()
-
 		name := strings.TrimSuffix(child.Label, "/")
 		if len(name) > TemplateKeyBytes || !utf8.ValidString(name) {
 			continue
 		}
+		soleObject = soleObject || child.SoleObject()
 		m := measured(child.Measure, r.OnDisk)
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
 		branch := &branchTally{total: m}
@@ -447,8 +446,9 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 	r.Folders = folders.list(folderCap, "blended")
 	r.FoldersCapped = r.FoldersCapped || state.matchedCapped
 
-	// A stored Bucket count may give only some children, but each
-	// knows whether its sole key also counts as direct.
+	// Direct counts the object of a folder that holds only the object at
+	// its own key. Where folders are capped, a remainder that subtracts
+	// direct and the folders shown would count it twice.
 	if r.FoldersCapped && soleObject {
 		reasons[folderOverlap] = true
 	}

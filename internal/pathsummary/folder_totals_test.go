@@ -233,3 +233,19 @@ func TestEarlierStoredFoldersGiveNoRemainder(t *testing.T) {
 		}
 	}
 }
+
+// A folder whose name a summary cannot show is named nowhere, so the
+// object at its own key that direct counts overlaps no folder listed.
+func TestCappedFoldersWithAnUnnamedMarker(t *testing.T) {
+	rows := []Example{{Key: "\xff/", Size: 0}}
+	for i := range folderCap + 1 {
+		rows = append(rows, Example{Key: fmt.Sprintf("d%02d/item", i), Size: 10})
+	}
+	s, err := Compute(t.Context(), fromRows(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.FoldersCapped || slices.Contains(s.Inference.Reasons, folderOverlap) {
+		t.Fatalf("capped %v, reasons %v", s.FoldersCapped, s.Inference.Reasons)
+	}
+}

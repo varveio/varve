@@ -511,3 +511,53 @@ func TestPatternCountsAcrossAnalyses(t *testing.T) {
 		})
 	}
 }
+
+// A count keeps no folder that holds only the object at its own key among
+// the folders it gives: direct counts that object alone, so the capped
+// folders need no overlap and the remainder subtracts each file once.
+func TestCountedFoldersBesideAMarker(t *testing.T) {
+	files := []patternObject{{"a/", 0}}
+	for i := range 33 {
+		files = append(files, patternObjects(fmt.Sprintf("d%02d/part-%%05d.bin", i), 200)...)
+	}
+	ctx := t.Context()
+	analyze := func(read *patternRead) usage.Figures {
+		t.Helper()
+		request := usage.FiguresRequest{Workers: 2}
+		read.request(&request)
+		figures, err := usage.AnalyzeInventory(ctx, keyListing(files), request)
+		if err == nil {
+			err = read.finish()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		read.adopt(figures)
+		return figures
+	}
+	read := newPatternRead(patternLimitLeast, true, nil, int64(len(files)))
+	figures := analyze(read)
+	rules, err := read.learnedRules(ctx, figures, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := newPatternRead(patternLimitLeast, false, rules, int64(len(files)))
+	analyze(counted)
+	out, err := read.outcome(ctx, figures, counted, rules, PatternCountsFresh, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pathsummary.DecodeStored(out.Patterns[""])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table strings.Builder
+	if err := pathsummary.WriteTable(&table, got, "archive:", "now", pathsummary.TableOptions{View: pathsummary.ViewFolders, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	report := table.String()
+	if out.Counted != 1 || !got.FoldersCapped || slices.Contains(got.Inference.Reasons, "folder_overlap") || got.Direct.Count != 1 ||
+		!strings.Contains(report, "+ other folders · 200 files") || !strings.Contains(report, "1 file directly in this folder") {
+		t.Errorf("counted %d, capped %v, caps %v, direct %+v, report:\n%s", out.Counted, got.FoldersCapped, got.Inference.Reasons, got.Direct, report)
+	}
+}
