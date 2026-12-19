@@ -112,10 +112,12 @@ func openServer(ctx context.Context, home service.Home, readOnly bool, logger *s
 }
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP
-// listener over one opened record, both serving the v1 handler. The
-// listen address is validated, and both listeners are bound, before the
-// record is opened: a start refused for either leaves the record as it
-// was.
+// listener over one opened record, both serving the v1 handler. The listen
+// address is validated before anything else. A server that can write binds
+// both listeners before it opens the record, so that a start refused for
+// either leaves the record as it was. A read-only server, which changes no
+// record, opens it first, so that a start refused for the record creates
+// nothing, not even the socket's folder.
 func serve(ctx context.Context, options cli.ServeOptions) error {
 	socketPath := options.Socket
 	if socketPath == "" {
@@ -135,25 +137,29 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	if err != nil {
 		return newLocalStartupError("resolve local database", err)
 	}
-	serveSocket, closeSocket, err := service.OpenSocket(socketPath)
+	var record *service.Server
+	if options.ReadOnly {
+		record, err = openServer(ctx, home, true, options.Logger)
+		if err != nil {
+			return newLocalStartupError("open local database", err)
+		}
+	}
+	serveSocket, closeSocket, bound, err := bindServeListeners(socketPath, options.Socket != "", listenConfig)
 	if err != nil {
-		return openSocketError(socketPath, options.Socket != "", err)
+		if record != nil {
+			_ = record.Close()
+		}
+		return err
 	}
 	defer closeSocket()
-
-	var bound *loopback.Bound
-	if listenConfig != nil {
-		bound, err = listenConfig.Bind()
+	if record == nil {
+		record, err = openServer(ctx, home, false, options.Logger)
 		if err != nil {
-			return newLocalStartupError("listen on loopback", err)
+			if bound != nil {
+				_ = bound.Close()
+			}
+			return newLocalStartupError("open local database", err)
 		}
-	}
-	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
-	if err != nil {
-		if bound != nil {
-			_ = bound.Close()
-		}
-		return newLocalStartupError("open local database", err)
 	}
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
@@ -170,6 +176,25 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	}
 
 	return nil
+}
+
+// bindServeListeners binds the socket and, when config is not nil, the TCP
+// address. On success the caller closes the socket and, unless it is given
+// a token, the address.
+func bindServeListeners(socketPath string, socketGiven bool, config *loopback.Config) (serveSocket func(context.Context, http.Handler) error, closeSocket func(), bound *loopback.Bound, err error) {
+	serveSocket, closeSocket, err = service.OpenSocket(socketPath)
+	if err != nil {
+		return nil, nil, nil, openSocketError(socketPath, socketGiven, err)
+	}
+	if config != nil {
+		bound, err = config.Bind()
+		if err != nil {
+			closeSocket()
+			return nil, nil, nil, newLocalStartupError("listen on loopback", err)
+		}
+	}
+
+	return serveSocket, closeSocket, bound, nil
 }
 
 // readOnlyTokenFolder is where a read-only server's TCP listener keeps its

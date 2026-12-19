@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -382,4 +383,67 @@ func names(entries []os.DirEntry) string {
 		names = append(names, entry.Name())
 	}
 	return strings.Join(names, " ")
+}
+
+// TestARefusedReadOnlyStartCreatesNothing starts serve and ui read-only on
+// a home that does not exist, which they refuse: the file tree that holds
+// the home and the default socket's folder is left exactly as it was, with
+// the default socket, a socket inside the home, and a TCP listener.
+func TestARefusedReadOnlyStartCreatesNothing(t *testing.T) {
+	skipUnixSocket(t)
+	for _, tc := range []struct {
+		name string
+		args func(root string) []string
+	}{
+		{"serve, default socket", func(string) []string { return []string{"serve", "--read-only"} }},
+		{"serve, socket inside the home", func(root string) []string {
+			return []string{"serve", "--read-only", "--socket", filepath.Join(root, "home", "s")}
+		}},
+		{"serve, TCP listener", func(string) []string { return []string{"serve", "--read-only", "--listen", "127.0.0.1:0"} }},
+		{"ui", func(string) []string { return []string{"ui", "--read-only", "--no-open", "--listen", "127.0.0.1:0"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateEndpointEnvironment(t)
+			root := testtemp.SocketDirectory(t)
+			for _, name := range []string{"run", "tmp"} {
+				if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("VARVE_HOME", filepath.Join(root, "home"))
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
+			t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
+			before := fileTree(t, root)
+
+			var stderr bytes.Buffer
+			status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), tc.args(root))
+			if status != 1 || !strings.Contains(stderr.String(), "there is no record in") {
+				t.Fatalf("exit %d, stderr %q; want the refusal of a home with no record", status, stderr.String())
+			}
+			if after := fileTree(t, root); after != before {
+				t.Errorf("file tree after the refusal:\n%s\nwant:\n%s", after, before)
+			}
+		})
+	}
+}
+
+// fileTree lists every path under root with its mode, one per line.
+func fileTree(t *testing.T, root string) string {
+	t.Helper()
+	var tree strings.Builder
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&tree, "%s %v\n", path, info.Mode())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree.String()
 }
