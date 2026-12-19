@@ -54,7 +54,7 @@ func (r *Rules) MarshalJSON() ([]byte, error) {
 		out := make([]ruleJSON, len(models))
 		for i, m := range models {
 			if !slices.Equal(m.path, modelPath(m.row.Rule)) ||
-				len(m.alternatives) != len(m.row.Rule.Alternatives) {
+				!slices.EqualFunc(m.alternatives, m.row.Rule.Alternatives, func(a learnedPath, b []rule) bool { return slices.Equal(a.rules, b) }) {
 				return nil, fmt.Errorf("rule %d does not follow from its predicate", i)
 			}
 			out[i] = ruleJSON{Rule: m.row.Rule, Captures: make([]*string, len(m.guards))}
