@@ -17,7 +17,7 @@ import (
 
 // RulesFormat is the version of the encoding of Rules. A change to the
 // encoding, or to what a count makes of the same rules, takes another.
-const RulesFormat = 2
+const RulesFormat = 3
 
 // frozenAlgorithm names the way rules are learned and counted: the
 // algorithm_version of a count's answer and of stored rules, which load
@@ -27,7 +27,7 @@ const RulesFormat = 2
 // inside a folder name), to how a rule reads a segment (the id reading of
 // file and folder names, tokenReader.fit and folderPart), to claimOrder,
 // or to the type or evidence of a field (a field of hex ids).
-const frozenAlgorithm = "sample-frozen-9"
+const frozenAlgorithm = "sample-frozen-10"
 
 // rulesJSON is the encoding of Rules: what a count needs of them, and
 // nothing of the sample they were learned from.

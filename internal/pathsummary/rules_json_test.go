@@ -158,12 +158,12 @@ func TestRulesEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"format":2,"algorithm_version":"sample-frozen-9","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+	const want = `{"format":3,"algorithm_version":"sample-frozen-10","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
 	if string(data) != want {
 		t.Fatalf("encoding changed:\n%s", data)
 	}
 	for _, bad := range []string{
-		strings.Replace(want, `"format":2`, `"format":1`, 1),
+		strings.Replace(want, `"format":3`, `"format":1`, 1),
 		strings.Replace(want, `"prefix":"runs/"`, `"prefix":"runs"`, 1),
 		strings.Replace(want, `"captures":[null]`, `"captures":[]`, 1),
 	} {
@@ -209,7 +209,7 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		if baseline != nil {
 			b = "[" + strings.Join(baseline, ",") + "]"
 		}
-		return `{"format":2,"algorithm_version":"sample-frozen-9","prefix":"","rows":[` + strings.Join(rows, ",") + `],"baseline":` + b + `,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+		return `{"format":3,"algorithm_version":"sample-frozen-10","prefix":"","rows":[` + strings.Join(rows, ",") + `],"baseline":` + b + `,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
 	}
 	deep := strings.TrimSuffix(strings.Repeat(`{"shape":"a"},`, TemplateDepthLimit), ",") + `,{"shape":"\u0000q"}`
 	many := make([]string, FrozenRouteLimit+1)
@@ -256,6 +256,12 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		{"a parent with an empty component, as a key may have", []string{folderRow(`{"parent":"a//b/","names":["x","y"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
 		{"an empty member name, as a key may have", []string{folderRow(`{"parent":"reports/","names":["","live"],"inner":[],"tails":["a.txt"]}`, `"",""`, 2)}, []string{file}, true},
 		{"more rows than a count keeps", many, nil, false},
+		{"ids with their widths", []string{row(`{"shape":"usr_\u0000k_\u0000k","id_widths":"10,4"},{"shape":"a.dat"}`, "", 2)}, nil, true},
+		{"ids with no widths", []string{row(`{"shape":"usr_\u0000k"},{"shape":"a.dat"}`, "", 1)}, nil, false},
+		{"ids with too few widths", []string{row(`{"shape":"\u0000k_\u0000k","id_widths":"10"},{"shape":"a.dat"}`, "", 2)}, nil, false},
+		{"ids of no width", []string{row(`{"shape":"\u0000k","id_widths":"0"},{"shape":"a.dat"}`, "", 1)}, nil, false},
+		{"a width spelled otherwise", []string{row(`{"shape":"\u0000k","id_widths":"04"},{"shape":"a.dat"}`, "", 1)}, nil, false},
+		{"widths with no ids", []string{row(`{"shape":"run-\u0000q","id_widths":"4"},{"shape":"out.csv"}`, "", 1)}, nil, false},
 	} {
 		var loaded Rules
 		err := json.Unmarshal([]byte(blob(c.rows, c.baseline)), &loaded)
@@ -291,7 +297,7 @@ func TestRulesOfAnotherAlgorithmAreRefused(t *testing.T) {
 	if !strings.Contains(string(data), stored) {
 		t.Fatalf("no %s in %s", stored, data)
 	}
-	for _, other := range []string{`"algorithm_version":"sample-frozen-8"`, `"algorithm_version":"sample-frozen-10"`, `"algorithm_version":""`} {
+	for _, other := range []string{`"algorithm_version":"sample-frozen-9"`, `"algorithm_version":"sample-frozen-11"`, `"algorithm_version":""`} {
 		if err := json.Unmarshal([]byte(strings.Replace(string(data), stored, other, 1)), &loaded); err == nil {
 			t.Fatalf("rules of %s load", other)
 		}

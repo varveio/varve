@@ -266,7 +266,7 @@ profiles.
 [TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
 Rules also encode as versioned JSON, with `RulesFormat` and the
-algorithm name `sample-frozen-9`. Rules of another format or algorithm,
+algorithm name `sample-frozen-10`. Rules of another format or algorithm,
 or whose predicates a count could not apply, are refused when loaded and
 learned again; a stored summary keeps the algorithm name it was made
 with. Loaded rules count a later listing exactly with `Rules.Recount` on
