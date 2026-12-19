@@ -270,13 +270,14 @@ func TestOpenUpgradesAPopulatedSchemaTwoRecord(t *testing.T) {
 	}
 }
 
-// tableColumns lists the columns of each table of db but goose's.
+// tableColumns lists every column of each table of db but goose's,
+// generated ones included.
 func tableColumns(t *testing.T, db *sql.DB) map[string][]string {
 	t.Helper()
 
 	columns := map[string][]string{}
 	for _, table := range queryLines(t, db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT IN ('"+versionTable+"', 'sqlite_sequence')") {
-		columns[table] = queryLines(t, db, "SELECT name FROM pragma_table_info('"+table+"') ORDER BY cid")
+		columns[table] = queryLines(t, db, "SELECT name FROM pragma_table_xinfo('"+table+"') ORDER BY cid")
 	}
 	return columns
 }
