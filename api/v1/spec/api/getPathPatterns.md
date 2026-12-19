@@ -161,7 +161,7 @@ Otherwise both steps go by files alone, and in step 2 by names outside the folde
 1. Keep it only when the four groups that hold the most of its files hold fewer than half of them, and the four that hold the most of their bytes hold fewer than half of the bytes.
 2. A group that holds a quarter or more of those files, or a quarter or more of their bytes, or that also holds names outside those folders, keeps its own names. The candidate leaves out their forms.
    Where a group keeps its names only for those outside the folders, and holds fewer names outside than inside them, weigh too the candidate that takes the forms of every such group, applying steps 3 and 4 to both.
-   That candidate leaves the rows of those groups out of the answer, and their names outside the folders are counted in `outside`.
+   That candidate leaves the rows of those groups out of the answer, and their names outside the folders are counted in the row of file names that accepts them next, or in `outside`.
    Keep it instead of the first where it takes more of the names learned than the first takes together with the groups it leaves out.
    Count only as many of those groups as an answer shows beside the first: fifteen, or fourteen where the first candidate is kept, since it shows a row of its own; the groups that hold the most names learned count first.
 3. The forms that every sibling still has must then hold at least half of the names the candidate may take under each, and at least two of them.
@@ -192,8 +192,8 @@ A pattern whose files all go to other patterns has no row.
 Where a row of repeated folders accepts one of the names learned that a row of file names beside it accepts too, look for the candidates again without that row of repeated folders.
 Where that leaves another such row, the answer has none.
 The names learned are held, so nothing is read for this check.
-The check is charged to the same budget, and one that the budget does not cover is not made.
-Where the check is made and the names learned are every file under the path, no other file can be accepted by both.
+The check is charged to the same budget; where the budget does not cover it, the answer has no rows of repeated folders.
+Where the names learned are every file under the path, no other file can be accepted by both.
 
 ### Which answer is given
 

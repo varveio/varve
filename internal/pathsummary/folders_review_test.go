@@ -736,11 +736,12 @@ func TestReplacedRowDoesNotHideAnOverlap(t *testing.T) {
 	}
 }
 
-// The check of the sample's overlaps is charged to the work of the
-// request before it is made, by the files the repeated-folder rows hold,
-// and is not made where the work left does not cover it. Here the search
-// admits runs/, whose row holds 24,000 files, and spends the rest of the
-// work on the 512 snapshots, so the check is left to the recount.
+// The check of the names in repeated folders, which a row of file names
+// beside them must not accept, is charged to the work of the request by
+// the files the repeated-folder rows hold, and where the work left does
+// not cover it the answer has no repeated folders. Here the search admits
+// runs/, whose row holds 24,000 files, and spends the rest of the work on
+// the 512 snapshots, so the answer is that of the rows of file names.
 func TestSampleOverlapCheckIsCharged(t *testing.T) {
 	var keys []Example
 	for _, member := range []string{"replicate_beta", "run-alpha"} {
@@ -767,30 +768,18 @@ func TestSampleOverlapCheckIsCharged(t *testing.T) {
 		if m.folder != nil {
 			held += len(m.items)
 		}
-		m.row.Rule = m.predicate()
 	}
 	if held != 24000 || work.done+held <= folderWorkLimit {
 		t.Fatalf("the rows hold %d files and the search left %d units; the fixture no longer runs short", held, folderWorkLimit-work.done)
 	}
-	if overlaps := sampleOverlaps(work, items, models); overlaps != nil || work.done != folderWorkLimit {
-		t.Fatalf("a check past the work left: overlaps %v, work %d of %d", overlaps, work.done, folderWorkLimit)
-	}
-
-	// With the work to cover it, the check is charged its files.
-	work = &folderWork{ctx: context.Background(), done: folderWorkLimit - held}
-	if sampleOverlaps(work, items, models); work.done != folderWorkLimit {
-		t.Fatalf("the check charged %d units, want %d", work.done-(folderWorkLimit-held), held)
-	}
-	work = &folderWork{ctx: context.Background(), done: folderWorkLimit - held + 1}
-	if sampleOverlaps(work, items, models); work.done != folderWorkLimit {
-		t.Fatal("a check one unit past the work left was made")
-	}
 
 	s, reads := summaryAndReads(t, keys)
-	if reads != 2 || len(folderRows(s)) == 0 {
+	if reads != 2 || len(folderRows(s)) != 0 {
 		t.Fatalf("%d reads, rows %v", reads, templates(s.Top))
 	}
-	checkFolderSummary(t, keys, s)
+	if before := withoutFolders(t, keys); !reflect.DeepEqual(before, s) {
+		t.Fatalf("want the answer of the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
+	}
 }
 
 // B1. Where a repeated-folder row leaves the answer short of the bytes

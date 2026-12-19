@@ -346,8 +346,8 @@ type folderSearch struct {
 
 // folderWork is the comparison budget that one request has spent on
 // repeated folders (folderWorkLimit), over every search of its sample and
-// the check of the sample's overlaps (sampleOverlaps), and the context
-// that ends it.
+// the check of the names in the repeated folders found (learn), and the
+// context that ends it.
 type folderWork struct {
 	ctx  context.Context
 	done int
@@ -523,45 +523,6 @@ func withFolders(work *folderWork, items sampleHeap, leaves []*model, distinct i
 		reasons["model_limit"] = true
 	}
 	return append(folders, kept...), distinct
-}
-
-// sampleOverlaps are the repeated-folder rows of models, by folderKey,
-// that hold a sample file that a row of file names beside them accepts
-// too, whichever row of file names accepts it first. The check is charged
-// to work by the files those rows hold before it is made. Where the work
-// left does not cover it, or the context ends, it finds none, and the
-// recount alone looks for such a file. Where it is made and the listing
-// is all in the sample, the listing has no other such file.
-func sampleOverlaps(work *folderWork, items sampleHeap, models []*model) map[string]bool {
-	held := 0
-	for _, m := range models {
-		if m.folder != nil {
-			held += len(m.items)
-		}
-	}
-	if held == 0 || !work.afford(held) {
-		return nil
-	}
-	var overlaps map[string]bool
-	var beside dirCache
-	for _, m := range models {
-		if m.folder == nil {
-			break
-		}
-		for n, i := range m.items {
-			if n%1024 == 0 && work.ctx.Err() != nil {
-				return nil
-			}
-			if r, _, _ := beside.lookup(items[i].x.Key, models, nil); r != nil {
-				if overlaps == nil {
-					overlaps = map[string]bool{}
-				}
-				overlaps[folderKey(m.folder)] = true
-				break
-			}
-		}
-	}
-	return overlaps
 }
 
 // trimLeaves leaves out n leaf models, those last by files among the ones

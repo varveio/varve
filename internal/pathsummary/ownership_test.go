@@ -136,19 +136,51 @@ func TestOneOwnerPerNameEverywhere(t *testing.T) {
 	for seed := range uint64(runs) {
 		check(fmt.Sprint(seed), randomFolder(rand.New(rand.NewPCG(seed, 21))))
 	}
-	folders := 0
+	// Some listings have repeated folders, some of whose answers leave
+	// out rows of file names that hold names outside them, displaced or
+	// past the rows a count keeps.
+	folders, dropped, trimmed := 0, 0, 0
 	for seed := range uint64(runs / 3) {
 		var in []Example
 		for _, f := range repeatedFolders(rand.New(rand.NewPCG(seed, 22)), crockford) {
 			in = append(in, Example{Key: f.key, Size: f.size})
 		}
-		if rules := check(fmt.Sprint("folders ", seed), in); rules != nil && slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
-			folders++
+		rules := check(fmt.Sprint("folders ", seed), in)
+		if rules == nil || !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
+			continue
+		}
+		folders++
+		if n := droppedRows(rules); n > 0 {
+			dropped++
+			if len(rules.models) == FrozenRouteLimit {
+				trimmed++
+			}
 		}
 	}
-	if folders == 0 {
-		t.Fatal("no listing has a repeated-folder row")
+	if folders == 0 || dropped == 0 || trimmed == 0 {
+		t.Fatalf("%d listings have repeated folders, %d leave out rows of names outside them, %d at the rows a count keeps", folders, dropped, trimmed)
 	}
+}
+
+// droppedRows is the rows of file names of the baseline that the answer
+// with repeated folders leaves out though they hold names outside them.
+func droppedRows(rules *Rules) int {
+	inFolder := map[int32]bool{}
+	for _, m := range rules.models {
+		if m.folder != nil {
+			for _, i := range m.items {
+				inFolder[i] = true
+			}
+		}
+	}
+	n := 0
+	for _, b := range rules.baseline {
+		kept := slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder == nil && slices.Equal(m.path, b.path) })
+		if !kept && slices.ContainsFunc(b.items, func(i int32) bool { return !inFolder[i] }) {
+			n++
+		}
+	}
+	return n
 }
 
 // randomFolder makes a listing of one folder of mixed names, as folders
@@ -323,7 +355,7 @@ func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
 	for _, m := range models {
 		m.row.Rule = m.predicate()
 	}
-	few := claimSample(items, models)
+	few, _ := claimSample(items, models)
 	group := slices.IndexFunc(models, func(m *model) bool { return hasIDCapture(m.path[1].Shape) })
 	if group < 0 {
 		t.Fatal("no group of ids is taken")
@@ -371,7 +403,7 @@ func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
 		}
 		// The rows are what a count of the sample gives them, and every
 		// rule of ids owns ids.
-		few := claimSample(items, models)
+		few, _ := claimSample(items, models)
 		for i, m := range models {
 			if again := fmt.Sprintf("%d %s", len(m.items), m.row.Template); again != got[i] {
 				t.Fatalf("after %d rounds a count of the sample makes %q %q", rounds, got[i], again)
@@ -400,6 +432,12 @@ func TestScanKeepsAKeyTheIDsLeave(t *testing.T) {
 	names := strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x ua10m ua100m ua1000m")
 	s := checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
 	checkRows(t, s, "3 d/ua{10,100,1000}m/a.dat", "5 d/{name · 5 values}/a.dat")
+}
+
+// wordOf is the n-th word of letters, no two of which a row of the scan
+// reads as one.
+func wordOf(n int) string {
+	return strings.Repeat(string(rune('a'+n%26)), 1+n/26) + "x"
 }
 
 // repeatedFolders makes a listing of sibling folders below a parent that
@@ -440,6 +478,59 @@ func repeatedFolders(r *rand.Rand, alphabet string) []file {
 	for range r.IntN(4) {
 		files = append(files, file{parent + word() + ".dat", 100 + r.Int64N(1000)})
 	}
+	// Kinds of file outside the members too, whose rows a repeated folder
+	// may displace, and many families of names, whose rows the rows of
+	// repeated folders may leave out past the rows a count keeps.
+	for range r.IntN(3) {
+		other := parent + word() + "-" + fmt.Sprint(r.IntN(10)) + "/"
+		for _, k := range kinds {
+			if r.IntN(3) == 0 {
+				files = append(files, file{other + k, 100 + r.Int64N(1000)})
+			}
+		}
+	}
+	if r.IntN(3) == 0 {
+		for f := range FrozenRouteLimit + r.IntN(10) {
+			for n := range 2 + r.IntN(2) {
+				files = append(files, file{fmt.Sprintf("z/%s_%02d.dat", wordOf(f), n+1), 10 + r.Int64N(10)})
+			}
+		}
+	}
 	files = sortedFiles(files)
 	return slices.CompactFunc(files, func(a, b file) bool { return a.key == b.key })
+}
+
+// A repeated folder of twenty kinds of file under five ids displaces the
+// rows of the kinds, which held a code of the scan each too: ua10m20 and
+// its kin beside ua100m200 and ua1000m2000. The names of the rows it
+// displaces outside its folders go to the row that claims them next, in
+// discovery as in a count.
+func TestDisplacedNamesGoWhereACountPutsThem(t *testing.T) {
+	var keys []string
+	for i := range 20 {
+		kind := string(rune('a'+i)) + ".dat"
+		for _, id := range strings.Fields("x72k9pq m49p8qw q83z2we w25j7hr h61t3xy") {
+			keys = append(keys, "d/"+id+"/"+kind)
+		}
+		n, m := 10+i, 20+i
+		keys = append(keys, fmt.Sprintf("d/ua%dm%d/%s", n, m, kind), fmt.Sprintf("d/ua%d0m%d0/%s", n, m, kind), fmt.Sprintf("d/ua%d00m%d00/%s", n, m, kind))
+	}
+	slices.Sort(keys)
+	in := keysOf(keys...)
+	for i := range in {
+		in[i].Size = 1
+	}
+	rules := checkDiscoveryIsCount(t, in)
+	if !slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
+		t.Fatal("no repeated folder is admitted")
+	}
+}
+
+// Rows that a count of the sample leaves with no name are no rows: none
+// left is no rows at all, so that rules whose rows of file names all
+// go encode no baseline and compare equal to rules that had none.
+func TestNoRowsAreNil(t *testing.T) {
+	if got := owning([]*model{{}, {}}); got != nil {
+		t.Fatalf("rows %v, want none", got)
+	}
 }

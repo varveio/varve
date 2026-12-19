@@ -357,13 +357,10 @@ func learnedOwners(t *testing.T, items sampleHeap, keys []Example, models []*mod
 			t.Fatalf("row %q counts %d names and holds %d", m.row.Template, m.row.Measure.Count, len(m.items))
 		}
 		for _, at := range m.items {
-			switch o := owner[at]; {
-			case o >= 0 && models[o].folder != nil:
-			case o >= 0:
+			if o := owner[at]; o >= 0 {
 				t.Fatalf("%s learned in %q and %q", items[at].x.Key, models[o].row.Template, m.row.Template)
-			default:
-				owner[at] = i
 			}
+			owner[at] = i
 		}
 	}
 	byKey := map[string]int{}

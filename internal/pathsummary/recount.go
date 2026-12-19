@@ -208,6 +208,10 @@ func (d *dirCache) record(k string, x Example, m Measure, models []*model, talli
 
 // flush counts each constant directory capture once with its matched path multiplicity.
 func (d *dirCache) flush(models []*model, tallies []tally) {
+	if tallies == nil {
+		// A lookup alone counts nothing.
+		return
+	}
 	for _, row := range d.rows {
 		if row.matches > 0 {
 			tallies[row.index].countFields(row.parts, 0, models[row.index].row.Rule.Fixed, d.scopeNames, row.matches)

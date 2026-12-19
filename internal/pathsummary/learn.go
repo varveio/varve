@@ -73,13 +73,16 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	// The rows of file names are learned once and frozen: the baseline.
 	leaves, leafDistinct, leafReasons := discoverRules(items, reasons, claimRounds)
 
-	// A repeated-folder row that
-	// holds a sample file that a row of file names beside it accepts too
-	// is left out and the search made again without it, and where that
-	// leaves another, the answer has no repeated folders: the sample is
-	// in memory, so this reads nothing. The searches and the checks share
-	// the comparison budget of one request (folderWork); a check that the
-	// budget left does not cover is left to the recount.
+	// The rows with repeated folders are the final rules: the sample is
+	// counted against them again (claimSample), as a count would count it,
+	// so that each row holds what a count gives it. A repeated-folder row
+	// that holds a sample file that a row of file names beside it accepts
+	// too is left out and the search made again without it, and where
+	// that leaves another, the answer has no repeated folders: the sample
+	// is in memory, so this reads nothing. The searches and the check of
+	// the names in repeated folders share the comparison budget of one
+	// request (folderWork); where the budget left does not cover the
+	// check, the answer has no repeated folders.
 	r := &Rules{
 		prefix:       prefix,
 		models:       leaves,
@@ -103,9 +106,18 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 			break
 		}
 		with = frozen(with)
-		overlaps := sampleOverlaps(work, items, with)
+		held := 0
+		for _, m := range with {
+			if m.folder != nil {
+				held += len(m.items)
+			}
+		}
+		if !work.afford(held) {
+			break
+		}
+		few, overlaps := claimSample(items, with)
 		if len(overlaps) == 0 {
-			r.models, r.reasons, r.distinct, r.baseline = with, found, n, leaves
+			r.models, r.reasons, r.distinct, r.baseline = settle(items, with, few), found, n, leaves
 			break
 		}
 		if excluded != nil {
@@ -141,16 +153,37 @@ func discoverRules(items sampleHeap, reasons map[string]bool, rounds int) ([]*mo
 			m.row.Rule = m.predicate()
 		}
 		widenSiblingFields(models)
-		few := claimSample(items, models)
-		for round == rounds && len(few) > 0 {
-			models = slices.DeleteFunc(models, func(m *model) bool { return !m.leaveOut(few) })
-			few = claimSample(items, models)
+		few, _ := claimSample(items, models)
+		if round >= rounds {
+			return settle(items, models, few), distinct, found
 		}
 		if len(few) == 0 {
-			return slices.DeleteFunc(models, func(m *model) bool { return len(m.items) == 0 }), distinct, found
+			return owning(models), distinct, found
 		}
 		maps.Copy(refused, few)
 	}
+}
+
+// settle leaves out of models, the rows the sample was counted against
+// (claimSample), the paths of rules of ids that few says own too few ids,
+// and counts the sample again, until every rule of ids owns ids: their
+// names go to the rows that claim them next, or to none. It returns the
+// rows that hold names.
+func settle(items sampleHeap, models []*model, few map[string]bool) []*model {
+	for len(few) > 0 {
+		models = slices.DeleteFunc(models, func(m *model) bool { return m.folder == nil && !m.leaveOut(few) })
+		few, _ = claimSample(items, models)
+	}
+	return owning(models)
+}
+
+// owning returns the models that hold names, or nil where none does.
+func owning(models []*model) []*model {
+	models = slices.DeleteFunc(models, func(m *model) bool { return len(m.items) == 0 })
+	if len(models) == 0 {
+		return nil
+	}
+	return models
 }
 
 // leaveOut leaves out of m's rule the paths that begin with a path of
@@ -177,17 +210,25 @@ func (m *model) leaveOut(few map[string]bool) bool {
 	return true
 }
 
-// claimSample counts the sample against models as a count does
-// (dirCache.lookup, in claimOrder): each model holds the sampled names
-// that it claims first, and the row that a tally of them makes, its rule
-// kept. It returns the paths that end in a rule of ids (pathKey) whose
-// ids, among the names the count gives their rows, are too few to be ids
-// (idCount.ids), none included.
-func claimSample(items sampleHeap, models []*model) map[string]bool {
+// claimSample counts the sample against models as a count does: a name
+// that a repeated-folder row accepts goes to the first that does, and any
+// other to the row of file names that claims it first (dirCache.lookup,
+// in claimOrder). Each model holds the sampled names it is given, and
+// each row of file names the row that a tally of them makes, its rule
+// kept; a repeated-folder row holds its row, the tally of the same names.
+// It returns the paths that end in a rule of ids (pathKey) whose ids,
+// among the names the count gives their rows, are too few to be ids
+// (idCount.ids), none included, and the repeated-folder rows, by
+// folderKey, that hold a name a row of file names accepts too.
+func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bool) {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
 	var d dirCache
 	d.order(models)
+	folders := 0
+	for folders < len(models) && models[folders].folder != nil {
+		folders++
+	}
 	// The paths that end in each rule of ids of each claim, by segment,
 	// and the ids each holds: none yet, so that a rule of ids that owns
 	// no name is too few too.
@@ -208,45 +249,65 @@ func claimSample(items sampleHeap, models []*model) map[string]bool {
 			}
 		}
 	}
-	var parts []part
+	addIDs := func(key string, p part) {
+		counts := ids[key]
+		n, k := 0, 0
+		for at := 0; at+1 < len(p.shape); at++ {
+			if p.shape[at] != 0 {
+				continue
+			}
+			if p.shape[at+1] == idKind {
+				counts[n].add(p.values[k])
+				n++
+			}
+			k++
+			at++
+		}
+	}
+	overlaps = map[string]bool{}
 	for i, it := range items {
+		if o := folderOwner(models[:folders], it.x.Key); o >= 0 {
+			owned[o] = append(owned[o], int32(i))
+			if r, _, _ := d.lookup(it.x.Key, models, nil); r != nil {
+				overlaps[folderKey(models[o].folder)] = true
+			}
+			continue
+		}
 		r, leaf, _ := d.lookup(it.x.Key, models, nil)
 		if r == nil {
 			continue
 		}
 		owned[r.index] = append(owned[r.index], int32(i))
-		parts = append(append(parts[:0], r.parts...), leaf)
-		addM(&tallies[r.index].m, it.measure())
-		observeFields(&tallies[r.index], parts, 0)
+		t := &tallies[r.index]
+		addM(&t.m, it.measure())
+		// The folders of a directory are read once for each row, as a
+		// count reads them (dirCache.record).
+		first := r.matches == 0
+		r.matches++
+		if first {
+			observeFields(t, r.parts, 0)
+		}
+		observeFields(t, []part{leaf}, r.fields)
 		for s, key := range paths[r.claim] {
-			if key == "" {
-				continue
-			}
-			p, counts := parts[s], ids[key]
-			n, k := 0, 0
-			for at := 0; at+1 < len(p.shape); at++ {
-				if p.shape[at] != 0 {
-					continue
-				}
-				if p.shape[at+1] == idKind {
-					counts[n].add(p.values[k])
-					n++
-				}
-				k++
-				at++
+			switch {
+			case key == "":
+			case s == len(r.parts):
+				addIDs(key, leaf)
+			case first:
+				addIDs(key, r.parts[s])
 			}
 		}
 	}
 	for i, m := range models {
 		m.items = owned[i]
-		if len(m.items) > 0 {
+		if m.folder == nil && len(m.items) > 0 {
 			rule := m.row.Rule
 			m.row = renderRow(m.path, &tallies[i])
 			m.row.Rule = rule
 			m.guards = tallies[i].fields
 		}
 	}
-	few := map[string]bool{}
+	few = map[string]bool{}
 	for key, counts := range ids {
 		for _, c := range counts {
 			if !c.ids() {
@@ -254,7 +315,18 @@ func claimSample(items sampleHeap, models []*model) map[string]bool {
 			}
 		}
 	}
-	return few
+	return few, overlaps
+}
+
+// folderOwner is the index of the first of folders, repeated-folder rows,
+// that accepts key, or -1.
+func folderOwner(folders []*model, key string) int {
+	for i, m := range folders {
+		if _, _, ok := m.folder.match(key); ok {
+			return i
+		}
+	}
+	return -1
 }
 
 // fresh returns copies of the rules' models and baseline for one count,
