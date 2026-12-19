@@ -1,0 +1,174 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package pathsummary
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Listings where discovery and a count once gave a name different rows:
+// each name has one row in discovery, a count, a count on lanes, loaded
+// rules and Predicate.Matches (checkDiscoveryIsCount).
+func TestOneOwnerPerName(t *testing.T) {
+	ids := strings.Fields("x72k m49p q83z w25j h61t")
+	fileIDs := strings.Fields("x7k2 m4p9 q8z3 w2j5 h6t1")
+	var cases [][]string
+	add := func(names ...string) { cases = append(cases, names) }
+
+	// Ids with two files each, two years with one pinned file.
+	var c []string
+	for _, id := range append(slices.Clone(ids), "1234") {
+		c = append(c, "d/"+id+"/part-001.dat", "d/"+id+"/part-002.dat")
+	}
+	add(append(c, "d/2024/part-001.dat", "d/2025/part-001.dat")...)
+
+	// Years under one parent of a variable folder beside ids under all.
+	c = nil
+	for run := 1; run <= 5; run++ {
+		for _, id := range append(slices.Clone(ids), "1234") {
+			c = append(c, fmt.Sprintf("run-%02d/%s/part-001.dat", run, id))
+		}
+	}
+	add(append(c, "run-01/2024/part-001.dat", "run-01/2025/part-001.dat")...)
+
+	// The file form: years with one pinned number beside ids.
+	c = nil
+	for _, id := range append(slices.Clone(fileIDs), "1234") {
+		c = append(c, id+"-01.dat", id+"-02.dat")
+	}
+	add(append(c, "2024-01.dat", "2025-01.dat")...)
+
+	// Names of another width that a rule of ids of any width would take.
+	c = nil
+	for _, id := range ids {
+		c = append(c, "d/"+id+"/a.dat")
+	}
+	add(append(slices.Clone(c), "d/run12/a.dat", "d/run34/a.dat")...)
+	add(append(slices.Clone(c), "d/ax12bx34/a.dat", "d/ax56bx78/a.dat")...)
+	c = nil
+	for _, id := range fileIDs {
+		c = append(c, id+".dat")
+	}
+	add(append(c, "fig12.dat", "fig34.dat")...)
+
+	// Two groups that one stray would fit.
+	c = nil
+	for _, id := range fileIDs {
+		c = append(c, "A_"+id+".dat")
+	}
+	for _, id := range strings.Fields("x72km m49pq q83zw w25jh h61tx") {
+		c = append(c, id+"_b2c.dat")
+	}
+	add(append(c, "A_b2c.dat")...)
+
+	for _, names := range cases {
+		slices.Sort(names)
+		checkDiscoveryIsCount(t, keysOf(names...))
+	}
+}
+
+// usr_ ids, many of which the scan leaves literal, in a category of
+// folder names, beside org_alpha: the family is one field, and owns its
+// folders in a count too.
+func TestIDFoldersBesideACategory(t *testing.T) {
+	r := rand.New(rand.NewPCG(19, 20))
+	var names []string
+	for range 1000 {
+		names = append(names, "usr_"+randomID(r, crockford, 10))
+	}
+	names = append(names, "org_alpha")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat", "b.dat")
+	s := checkedSummary(t, in)
+	var owned int64
+	for _, row := range s.Top {
+		if hasIDCapture(row.Rule.Segments[1].Shape) {
+			owned += row.Measure.Count
+		}
+	}
+	if owned < 1900 {
+		t.Fatalf("rows of ids hold %d files of 2,002: %v", owned, rowTitles(s))
+	}
+}
+
+// Discovery and a count give each name one row in the pinned inventories
+// and in randomly made folders of ids of several widths, words, years,
+// hex names, numbers and strays, below a variable parent or not.
+func TestOneOwnerPerNameEverywhere(t *testing.T) {
+	for _, name := range []string{"data", "release", "bids", "cmip6"} {
+		files, _ := pinnedFiles(t, name)
+		if len(files) > InferenceSampleK {
+			continue
+		}
+		var in []Example
+		for _, f := range files {
+			in = append(in, Example{Key: f.key, Size: f.size})
+		}
+		checkDiscoveryIsCount(t, in)
+	}
+	runs := 300
+	if testing.Short() {
+		runs = 30
+	}
+	for seed := range uint64(runs) {
+		in := randomFolder(rand.New(rand.NewPCG(seed, 21)))
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			checkDiscoveryIsCount(t, in)
+		})
+	}
+}
+
+// randomFolder makes a listing of one folder of mixed names, as folders
+// holding a few kinds of file or as files.
+func randomFolder(r *rand.Rand) []Example {
+	alphabets := []string{crockford, "0123456789abcdef", "abcdefghijkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789"}
+	var names []string
+	for range 1 + r.IntN(3) {
+		prefix := []string{"", "usr_", "run-", "A_"}[r.IntN(4)]
+		width, alphabet := 3+r.IntN(9), alphabets[r.IntN(len(alphabets))]
+		for range 3 + r.IntN(20) {
+			names = append(names, prefix+randomID(r, alphabet, width))
+		}
+	}
+	for range r.IntN(4) {
+		names = append(names, []string{"logs", "tmp", "usr_admin", "org_alpha", "README", ".git"}[r.IntN(6)])
+	}
+	for range r.IntN(4) {
+		names = append(names, fmt.Sprint(2018+r.IntN(8)))
+	}
+	for range r.IntN(4) {
+		names = append(names, randomID(r, "0123456789abcdef", 8))
+	}
+	for range r.IntN(4) {
+		names = append(names, fmt.Sprint(r.IntN(100000)))
+	}
+	for range r.IntN(3) {
+		names = append(names, fmt.Sprintf("run%d", 10+r.IntN(90)))
+	}
+	kinds := []string{"a.dat", "b.dat", "part-001.csv", "part-002.csv", "notes.txt"}[:1+r.IntN(5)]
+	parents := []string{"d/"}
+	if r.IntN(3) == 0 {
+		parents = []string{"run-01/", "run-02/", "run-03/"}
+	}
+	asFiles := r.IntN(3) == 0
+	var keys []string
+	for _, name := range names {
+		parent := parents[r.IntN(len(parents))]
+		if asFiles {
+			keys = append(keys, parent+name+[]string{".dat", ".json"}[r.IntN(2)])
+			continue
+		}
+		for _, k := range kinds {
+			if r.IntN(4) > 0 {
+				keys = append(keys, parent+name+"/"+k)
+			}
+		}
+	}
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	return keysOf(keys...)
+}
