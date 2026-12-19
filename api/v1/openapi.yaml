@@ -136,8 +136,9 @@ paths:
         Use `force` to discard a description, tags or attributes with the
         registration. Without it, `PATH_HAS_METADATA` tells you what the path
         has. To remove a root registration, remove its storage from the
-        record. An automatic registration is refused as a folder that is not
-        registered, and stays (*Automatic registrations* in
+        record. An automatic registration is removed as a manual one with no
+        description, tag or attribute is, and a later `analyzeInventory` may
+        register the folder again (*Automatic registrations* in
         spec/api/wire-rules.md).
 
         The path is taken exactly as given. Where a Bucket path without its

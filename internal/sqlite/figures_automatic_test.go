@@ -198,8 +198,8 @@ func TestRegisteringAnAutomaticRegistrationCreatesIt(t *testing.T) {
 
 // A relink drops the automatic registrations under its path and at or
 // under its target, and moves the path itself as a manual registration.
-// Neither a relink nor an unregistration takes an automatic registration
-// as its path: each is a folder that is not registered, and stays.
+// A relink does not take an automatic registration as its path: it is a
+// folder that is not registered, and stays.
 func TestRelinkDropsAutomaticRegistrations(t *testing.T) {
 	record := newFiguresRecord(t)
 	if _, err := record.store.PublishFigures(t.Context(), record.automaticPublication(t, []string{"x/in/", "b/", "b/c/"}, nil)); err != nil {
@@ -208,9 +208,6 @@ func TestRelinkDropsAutomaticRegistrations(t *testing.T) {
 	named := storage.NamedStorage{ID: record.id}
 	if _, err := record.store.RelinkSources(t.Context(), named, "b/"); !errors.Is(err, storage.ErrPathRecordNotFound) {
 		t.Errorf("relink sources of the automatic b/: %v, want it not registered", err)
-	}
-	if _, err := record.store.UnregisterPath(t.Context(), named, "b/c/", true, func(storage.MetadataState) error { return nil }); !errors.Is(err, storage.ErrPathRecordNotFound) {
-		t.Errorf("unregister the automatic b/c/: %v, want it not registered", err)
 	}
 	sources, err := record.store.RelinkSources(t.Context(), named, "x/")
 	if err != nil || len(sources) != 1 {
@@ -233,5 +230,33 @@ func TestRelinkDropsAutomaticRegistrations(t *testing.T) {
 	wantStored(t, record, counted, counted, counted, true)
 	if got := queryLines(t, record.store.db, "SELECT own_file_count FROM paths WHERE path = ''"); !slices.Equal(got, []string{"5"}) {
 		t.Errorf("own files of the root = %q, want its own and those of x/, x/in/, b/ and b/c/", got)
+	}
+}
+
+// Unregistering an automatic registration removes it as it removes a
+// manual one with no metadata, without force: a folder registered as the
+// parent of a manual registration goes, the manual one under it stays,
+// and its own objects go to the registered path above it, so that the
+// figures stay complete.
+func TestUnregisterRemovesAnAutomaticRegistration(t *testing.T) {
+	record := newFiguresRecord(t)
+	record.register(t, "y/m/")
+	publication := record.automaticPublication(t, []string{"y/"}, nil)
+	publication.Register["y/"] = storage.RegisteredAsParent
+	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := record.store.UnregisterPath(t.Context(), storage.NamedStorage{ID: record.id}, "y/", false, func(storage.MetadataState) error { return nil })
+	if err != nil || state.Registration == nil || state.Registration.RegistrationMethod != storage.RegisteredAsParent {
+		t.Fatalf("unregister the automatic y/ = %+v, %v; want it removed", state.Registration, err)
+	}
+	paths := []string{"", "a/", "a/b/", "a/b/c/", "x/", "y/m/"}
+	if got := queryLines(t, record.store.db, "SELECT path FROM paths ORDER BY path"); !slices.Equal(got, paths) {
+		t.Errorf("paths = %q, want %q", got, paths)
+	}
+	wantStored(t, record, paths, paths, paths, true)
+	if got := queryLines(t, record.store.db, "SELECT own_file_count FROM paths WHERE path = ''"); !slices.Equal(got, []string{"2"}) {
+		t.Errorf("own files of the root = %q, want its own and those of y/", got)
 	}
 }
