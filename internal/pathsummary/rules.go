@@ -43,11 +43,11 @@ type Predicate struct {
 // whose paths each hold one capture for each entry of Fixed, at most
 // TemplateMaxFields, every capture mark followed by a kind, and whose
 // alternatives, at most FrozenRouteLimit, have the captures of Segments,
-// segment by segment, at most TemplateDepthLimit segments of them, and
-// its template, as a row of their files shows it; or a repeated folder
-// that fits Fixed, none of whose entries pins a value. Discovery makes
-// only such predicates; stored rules that hold another are refused when
-// loaded.
+// segment by segment, at most TemplateDepthLimit segments of them, its
+// template, as a row of their files shows it, and its partitions, whose
+// values Fixed leaves free; or a repeated folder that fits Fixed, none of
+// whose entries pins a value. Discovery makes only such predicates;
+// stored rules that hold another are refused when loaded.
 func (p *Predicate) wellFormed() bool {
 	if len(p.Fixed) > TemplateMaxFields {
 		return false
@@ -75,15 +75,38 @@ func (p *Predicate) wellFormed() bool {
 			return false
 		}
 	}
+	// A partition's capture is a field named by its key, which no value
+	// pins, at the same place in every path.
+	named := partitions(p.Segments)
+	for i, v := range p.Fixed {
+		if named[i] && v != "" {
+			return false
+		}
+	}
 	if len(p.Alternatives) > 0 {
 		template := p.template(p.Segments)
 		for _, path := range p.Alternatives {
-			if p.template(path) != template {
+			if p.template(path) != template || !slices.Equal(partitions(path), named) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// partitions reports, for each capture of path in order, whether it is a
+// partition's value, a field named by its key.
+func partitions(path []SegmentRule) []bool {
+	var named []bool
+	for _, r := range path {
+		for i := 0; i+1 < len(r.Shape); i++ {
+			if r.Shape[i] == 0 {
+				named = append(named, r.Shape[i+1] == 'p')
+				i++
+			}
+		}
+	}
+	return named
 }
 
 // template is the template that path renders to with p's fixed values,
