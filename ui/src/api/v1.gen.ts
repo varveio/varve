@@ -34,7 +34,7 @@ export interface paths {
         /**
          * Remove a path's registration
          * @description Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+         *     Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
          *     The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
          */
         delete: operations["unregisterPath"];
@@ -3667,7 +3667,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-12` in this version, or `sample-estimate-5` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -3751,7 +3751,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-10",
+         *       "algorithm_version": "sample-frozen-12",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -4115,7 +4115,7 @@ export interface components {
         PathPatternRow: {
             /** @description The form of the names, relative to the summary's `path`: the text they share as it is, and each part that varies as a placeholder `{1}`, `{2}` and so on, numbered from 1 and from the left without a gap. An extension is never a placeholder, and the key of a component `key=value` stays as it is, with its value the placeholder (`day={1}`). In a repeated-folder row, the last placeholder is a `relative_path` field holding the rest of the name (`{1}/bamQC/{2}/{3}`, with `css/jquery.js` for `{3}`). See *Repeated folders* in spec/api/getPathPatterns.md. A name that itself has a `{` or a `}` takes no part in the rows, so a brace in a pattern is always a placeholder's. */
             pattern: string;
-            /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
+            /** @description The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own. */
             group: number;
             /** @description The files that match the pattern. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given. */
             matched: components["schemas"]["Measure"];
@@ -4234,13 +4234,13 @@ export interface components {
              *     | Type | The values |
              *     |---|---|
              *     | `counter` | digits |
-             *     | `year` | four digits that read as a year, 1900 to 2099 |
+             *     | `year` | four digits that read as a year, 1900 to 2199 |
              *     | `date_iso` | a date `YYYY-MM-DD` |
              *     | `date_compact` | a date `YYYYMMDD` |
              *     | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
              *     | `local_timestamp` | a date and a time of day with no zone |
              *     | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-             *     | `hex_id` | hexadecimal digits, eight or more |
+             *     | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
              *     | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
              *     | `uuid` | a UUID |
              *     | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -5964,7 +5964,7 @@ export interface components {
             retained_entry_count?: number | null;
         };
         /**
-         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+         * @description What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
          * @example {
          *       "coverage": "full",
          *       "file_count": 48210,
@@ -6006,9 +6006,9 @@ export interface components {
             allocated_bytes: number | null;
             /**
              * Format: int64
-             * @description The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
+             * @description The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
              */
-            unsized_files: number;
+            unsized_files: number | null;
             /**
              * Format: int64
              * @description The entries listed that `allocated_bytes` leaves out (`SubtreeFacts.unmeasured_entries`).

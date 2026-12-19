@@ -136,8 +136,9 @@ paths:
         Use `force` to discard a description, tags or attributes with the
         registration. Without it, `PATH_HAS_METADATA` tells you what the path
         has. To remove a root registration, remove its storage from the
-        record. An automatic registration is refused as a folder that is not
-        registered, and stays (*Automatic registrations* in
+        record. An automatic registration is removed as a manual one with no
+        description, tag or attribute is, and a later `analyzeInventory` may
+        register the folder again (*Automatic registrations* in
         spec/api/wire-rules.md).
 
         The path is taken exactly as given. Where a Bucket path without its
@@ -6766,8 +6767,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The name of the way the rows were made, `sample-frozen-10`
-            in this version, or `sample-estimate-3` for an estimate
+            The name of the way the rows were made, `sample-frozen-12`
+            in this version, or `sample-estimate-5` for an estimate
             (`PathPatterns.estimate`). It is another name wherever an analysis may
             give other rows, or other field details, for the
             same inventory: a client that keeps an answer compares the
@@ -6987,7 +6988,7 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
-        algorithm_version: sample-frozen-10
+        algorithm_version: sample-frozen-12
         sampled_file_count: 310
         candidate_count: 2
         caps: []
@@ -7195,11 +7196,10 @@ components:
           description: >-
             The group the row is shown in. Rows of one group, four at
             most, have patterns that differ only in an ending of the
-            name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the
-            product of a web crawl (`warc`, `wat` and `wet`), and a
-            client may show them as one line. Groups are numbered from
-            1 in the order of their first rows, without a gap; a row
-            alone in its group has a number of its own.
+            name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may
+            show them as one line. Groups are numbered from 1 in the
+            order of their first rows, without a gap; a row alone in
+            its group has a number of its own.
         matched:
           allOf:
             - $ref: '#/components/schemas/Measure'
@@ -7401,13 +7401,13 @@ components:
             | Type | The values |
             |---|---|
             | `counter` | digits |
-            | `year` | four digits that read as a year, 1900 to 2099 |
+            | `year` | four digits that read as a year, 1900 to 2199 |
             | `date_iso` | a date `YYYY-MM-DD` |
             | `date_compact` | a date `YYYYMMDD` |
             | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
             | `local_timestamp` | a date and a time of day with no zone |
             | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-            | `hex_id` | hexadecimal digits, eight or more |
+            | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
             | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
             | `uuid` | a UUID |
             | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -10572,8 +10572,8 @@ components:
         path is the storage's root, or for a listing of one prefix
         the path at `scope_prefix`. An import of a listing of a whole
         Bucket in an object store is the exception: it does not sum
-        the listing's rows, so its `size_bytes` is null unless it
-        lists no object, and every file is in `unsized_files`
+        the listing's rows, so its `size_bytes` and `unsized_files`
+        are null unless it lists no object
         (`importInventory`, *What is recorded* in
         spec/api/importInventory-record.md), until an inventory analysis
         sums them (`analyzeInventory`).
@@ -10644,7 +10644,8 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
+          nullable: true
+          description: The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
         unmeasured_entries:
           type: integer
           format: int64

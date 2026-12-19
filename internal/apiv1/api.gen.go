@@ -3042,7 +3042,7 @@ type InventoryProgress struct {
 // InventoryProgressPhase What the lister is doing: `listing` the storage, `draining` what it has listed to its files, `publishing` the result, or `finished`.
 type InventoryProgressPhase string
 
-// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` is null unless it lists no object, and every file is in `unsized_files` (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
+// InventoryResult What a completed listing holds. `coverage`, `file_count`, `size_bytes`, `allocated_bytes`, `unsized_files` and `unmeasured_entries` are those of the `subtree` that an observation of the path the inventory lists has when it is read from this inventory, so the two never differ. That path is the storage's root, or for a listing of one prefix the path at `scope_prefix`. An import of a listing of a whole Bucket in an object store is the exception: it does not sum the listing's rows, so its `size_bytes` and `unsized_files` are null unless it lists no object (`importInventory`, *What is recorded* in spec/api/importInventory-record.md), until an inventory analysis sums them (`analyzeInventory`).
 //
 // Example: {"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0}
 type InventoryResult struct {
@@ -3083,8 +3083,8 @@ type InventoryResult struct {
 	// UnreadEntriesOnly The entries the listing counted and could not read, of everything it lists, when they are the only known reason `coverage` is `truncated` (`UnreadEntriesOnly`); absent otherwise, and always for an external listing whose maker filtered what it lists.
 	UnreadEntriesOnly *UnreadEntriesOnly `json:"unread_entries_only,omitempty"`
 
-	// UnsizedFiles The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`).
-	UnsizedFiles int64 `json:"unsized_files"`
+	// UnsizedFiles The files listed that `size_bytes` leaves out (`SubtreeFacts.unsized_files`); null where the lengths are not summed yet (above).
+	UnsizedFiles *int64 `json:"unsized_files"`
 }
 
 // InventoryResultArtifactState Whether the inventory's files are there to read: `available`, `archived` to a class that must be restored first, or `deleted`.
@@ -4148,13 +4148,13 @@ type PathPatternField struct {
 	// | Type | The values |
 	// |---|---|
 	// | `counter` | digits |
-	// | `year` | four digits that read as a year, 1900 to 2099 |
+	// | `year` | four digits that read as a year, 1900 to 2199 |
 	// | `date_iso` | a date `YYYY-MM-DD` |
 	// | `date_compact` | a date `YYYYMMDD` |
 	// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 	// | `local_timestamp` | a date and a time of day with no zone |
 	// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-	// | `hex_id` | hexadecimal digits, eight or more |
+	// | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
 	// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
 	// | `uuid` | a UUID |
 	// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -4187,13 +4187,13 @@ type PathPatternFieldRangeStatus string
 // | Type | The values |
 // |---|---|
 // | `counter` | digits |
-// | `year` | four digits that read as a year, 1900 to 2099 |
+// | `year` | four digits that read as a year, 1900 to 2199 |
 // | `date_iso` | a date `YYYY-MM-DD` |
 // | `date_compact` | a date `YYYYMMDD` |
 // | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 // | `local_timestamp` | a date and a time of day with no zone |
 // | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-// | `hex_id` | hexadecimal digits, eight or more |
+// | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
 // | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
 // | `uuid` | a UUID |
 // | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -4218,7 +4218,7 @@ type PathPatternFields struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-12` in this version, or `sample-estimate-5` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4358,7 +4358,7 @@ type PathPatternRow struct {
 	// Fields One item for each placeholder of the pattern, in the order of the placeholders.
 	Fields []PathPatternField `json:"fields"`
 
-	// Group The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), or only in the product of a web crawl (`warc`, `wat` and `wet`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own.
+	// Group The group the row is shown in. Rows of one group, four at most, have patterns that differ only in an ending of the name (`.bam`, `.bam.bai` and `.bam.bas`), and a client may show them as one line. Groups are numbered from 1 in the order of their first rows, without a gap; a row alone in its group has a number of its own.
 	Group int `json:"group"`
 
 	// Matched The files that match the pattern. No file is counted in two rows. In an `estimate`, its `file_count` and `size_bytes` are null, and `estimated_file_share` is given.
@@ -4377,7 +4377,7 @@ type PathPatterns struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-12` in this version, or `sample-estimate-5` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -8310,7 +8310,7 @@ type ClientInterface interface {
 	// UnregisterPath Remove a path's registration
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
 	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
@@ -9569,7 +9569,7 @@ func (c *Client) WriteStorageMarker(ctx context.Context, storage StorageParam, b
 // UnregisterPath Remove a path's registration
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
 // The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Corresponds with DELETE /storage/{storage}/path (the `UnregisterPath` operationId).
@@ -14015,7 +14015,7 @@ type ClientWithResponsesInterface interface {
 	// UnregisterPathWithResponse Remove a path's registration
 	//
 	// Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+	// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
 	// The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -17404,7 +17404,7 @@ func (c *ClientWithResponses) WriteStorageMarkerWithResponse(ctx context.Context
 // UnregisterPathWithResponse Remove a path's registration
 //
 // Varve deletes one registration and returns the path as it was. It leaves the data and descendant registrations in place. Descendants inherit tags from their remaining ancestors.
-// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is refused as a folder that is not registered, and stays (*Automatic registrations* in spec/api/wire-rules.md).
+// Use `force` to discard a description, tags or attributes with the registration. Without it, `PATH_HAS_METADATA` tells you what the path has. To remove a root registration, remove its storage from the record. An automatic registration is removed as a manual one with no description, tag or attribute is, and a later `analyzeInventory` may register the folder again (*Automatic registrations* in spec/api/wire-rules.md).
 // The path is taken exactly as given. Where a Bucket path without its final slash is not registered and a read would answer for its key prefix, the refusal names that prefix in `folder_path` (*A Bucket path without its final slash* in spec/api/wire-rules.md).
 //
 // Returns a wrapper object for the known response body format(s).

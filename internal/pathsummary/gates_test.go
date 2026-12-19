@@ -18,8 +18,8 @@ import (
 
 func TestScannerGoldens(t *testing.T) {
 	for dir, cases := range map[bool]map[string]string{
-		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@c@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@d.log"},
-		true:  {"key=": "key=", "a=b=c": "a=@p", "a-b=7": "a-b=@p", "9bad=x": "9bad=x", "𐐀=x": "𐐀=x"},
+		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "22500101T1200Z.log": "@nT@nZ.log", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@c@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
+		true:  {"key=": "key=", "a=b=c": "a=@p", "a-b=7": "a-b=@p", "9bad=x": "9bad=x", "𐐀=x": "𐐀=x", "2100": "@y", "21000101": "@D", "deadbeef": "deadbeef"},
 	} {
 		for s, want := range cases {
 			if got := strings.ReplaceAll(scanSegment(s, dir).shape, mark, "@"); got != want {
@@ -358,4 +358,139 @@ func TestFrozenNumberedSuffix(t *testing.T) {
 			t.Errorf("%s: got %s, want %s", tc.name, got, tc.shape)
 		}
 	}
+}
+
+func TestDottedCounterSuffixesDoNotSplit(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func() []Example
+		want  string
+	}{
+		{
+			name: "zero-padded part rollover 01..20",
+			build: func() []Example {
+				var in []Example
+				for i := 1; i <= 20; i++ {
+					in = append(in, Example{Key: fmt.Sprintf("archive.part%02d", i), Size: 100})
+				}
+				return in
+			},
+			want: "20 archive.part{01..20}",
+		},
+		{
+			name: "zero-based shard 0..9",
+			build: func() []Example {
+				var in []Example
+				for i := 0; i <= 9; i++ {
+					in = append(in, Example{Key: fmt.Sprintf("model.bin.shard%d", i), Size: 100})
+				}
+				return in
+			},
+			want: "10 model.bin.shard{0..9}",
+		},
+		{
+			name: "unpadded chunk 7..25",
+			build: func() []Example {
+				var in []Example
+				for i := 7; i <= 25; i++ {
+					in = append(in, Example{Key: fmt.Sprintf("a.bin.chunk%d", i), Size: 100})
+				}
+				return in
+			},
+			want: "19 a.bin.chunk{7..25}",
+		},
+		{
+			name: "compressed part rollover 01..20.gz",
+			build: func() []Example {
+				var in []Example
+				for i := 1; i <= 20; i++ {
+					in = append(in, Example{Key: fmt.Sprintf("data.part%02d.gz", i), Size: 100})
+				}
+				return in
+			},
+			want: "20 data.part{01..20}.gz",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.build()
+			s := checkedSummary(t, in)
+			checkRows(t, s, tc.want)
+			if s.Loose.Measure.Count != 0 {
+				t.Fatalf("loose count = %d, want 0", s.Loose.Measure.Count)
+			}
+			verifyOracle(t, in)
+		})
+	}
+}
+
+func TestAllLetterLeafWordsNotHexID(t *testing.T) {
+	var in []Example
+	for i := 1; i <= 8; i++ {
+		in = append(in,
+			Example{Key: fmt.Sprintf("dir/run-%02d/deadbeef.txt", i), Size: 100},
+			Example{Key: fmt.Sprintf("dir/run-%02d/cafebabe.txt", i), Size: 100},
+		)
+	}
+	s := checkedSummary(t, in)
+	checkRows(t, s,
+		"8 dir/run-{01..08}/cafebabe.txt",
+		"8 dir/run-{01..08}/deadbeef.txt",
+	)
+	verifyOracle(t, in)
+
+	// All-letter 8-char folder stays literal too.
+	dirIn := keysOf("deadbeef/file-01.txt", "deadbeef/file-02.txt", "deadbeef/file-03.txt")
+	sd := checkedSummary(t, dirIn)
+	checkRows(t, sd, "3 deadbeef/file-{01,02,03}.txt")
+	verifyOracle(t, dirIn)
+}
+
+func TestGregorianDatesAndYearRange(t *testing.T) {
+	for _, s := range []string{
+		"1900-01-01", "2000-02-29", "2024-02-29", "2025-04-30",
+		"2100-01-01", "2199-12-31", "20240229", "21000101",
+	} {
+		if !plausible(s) {
+			t.Errorf("plausible(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{
+		"1899-12-31", "1900-02-29", "2200-01-01", "2025-02-29",
+		"2100-02-29", "2025-02-31", "2025-04-31", "2025-13-01",
+		"2025-00-10", "20250229", "21000229", "20250231",
+	} {
+		if plausible(s) {
+			t.Errorf("plausible(%q) = true, want false", s)
+		}
+	}
+	if !yearQuarter("2100Q1") || yearQuarter("2200Q1") {
+		t.Errorf("yearQuarter bounds mismatch: 2100Q1=%v 2200Q1=%v", yearQuarter("2100Q1"), yearQuarter("2200Q1"))
+	}
+
+	// Dates crossing 2100 unify into one DATE_ISO pattern.
+	var across2100 []Example
+	for y := 2098; y <= 2102; y++ {
+		across2100 = append(across2100, Example{Key: fmt.Sprintf("cmip/tas_%d-01-01.nc", y), Size: 1000})
+	}
+	s := checkedSummary(t, across2100)
+	checkRows(t, s, "5 cmip/tas_{2098-01-01..2102-01-01 · 5 values}.nc")
+	if got := s.Top[0].Fields[0].Type; got != "DATE_ISO" {
+		t.Errorf("field type = %q, want %q", got, "DATE_ISO")
+	}
+	verifyOracle(t, across2100)
+
+	// Impossible date 2025-02-31 is rejected from the date pattern.
+	feb := keysOf(
+		"logs/2025-02-26.log",
+		"logs/2025-02-27.log",
+		"logs/2025-02-28.log",
+		"logs/2025-02-31.log",
+	)
+	sf := checkedSummary(t, feb)
+	checkRows(t, sf, "3 logs/{2025-02-26,2025-02-27,2025-02-28}.log")
+	if sf.Loose.Measure.Count != 1 {
+		t.Fatalf("loose count = %d, want 1", sf.Loose.Measure.Count)
+	}
+	verifyOracle(t, feb)
 }

@@ -4,6 +4,7 @@
 package pathsummary
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -255,47 +256,134 @@ func observedValues(f Evidence) string {
 	return "{" + label + strconv.Itoa(st.Distinct) + " values}"
 }
 
-// FoldedTitle factors sidecars and crawl products while preserving each member's measure.
-// A crawl product occupies both the directory and the filename suffix.
-func (row Row) FoldedTitle() (string, string) {
-	title := row.Display()
-	dir, leaf := "", title
-	if i := strings.LastIndexByte(title, '/'); i >= 0 {
-		dir, leaf = title[:i+1], title[i+1:]
+// lexicalExt returns a trailing lexical extension ('.' followed by a lowercase
+// ASCII letter and zero or more ASCII alphanumerics) from a leaf name, or "".
+func lexicalExt(leaf string) string {
+	i := strings.LastIndexByte(leaf, '.')
+	if i <= 0 || i+1 >= len(leaf) || leaf[i+1] < 'a' || leaf[i+1] > 'z' {
+		return ""
 	}
-	for _, product := range vocabulary.products {
-		ext := ".warc.gz"
-		if product != "warc" {
-			ext = ".warc." + product + ".gz"
-		}
-		parent := strings.TrimSuffix(dir, "/")
-		if (parent == product || strings.HasSuffix(parent, "/"+product)) && strings.HasSuffix(leaf, ext) {
-			return strings.TrimSuffix(parent, product) + "{product}/" + strings.TrimSuffix(leaf, ext) + "{suffix}", product + " " + ext
+	for j := i + 2; j < len(leaf); j++ {
+		if !alnum(leaf[j]) {
+			return ""
 		}
 	}
-	base := leaf
-	for _, sidecar := range vocabulary.sidecars {
-		base = strings.TrimSuffix(base, sidecar)
+	return leaf[i:]
+}
+
+// foldedTitle factors a single lexical extension from a rendered row display,
+// returning the folded header and suffix label.
+func foldedTitle(display string) (header, label string) {
+	dir, leaf := "", display
+	if i := strings.LastIndexByte(display, '/'); i >= 0 {
+		dir, leaf = display[:i+1], display[i+1:]
 	}
-	if i := strings.LastIndexByte(base, '.'); i > 0 && i+1 < len(base) && base[i+1] >= 'a' && base[i+1] <= 'z' {
+	if ext := lexicalExt(leaf); ext != "" {
 		// Only a lexical extension can enter the table's list of measured members.
-		for j := i + 2; j < len(base); j++ {
-			if !alnum(base[j]) {
-				return "", ""
-			}
-		}
-		return dir + base[:i] + "{suffix}", leaf[i:]
+		return dir + leaf[:len(leaf)-len(ext)] + "{suffix}", ext
 	}
 	return "", ""
 }
 
-// TableGroups retains the rank of the first member and limits each suffix list.
-func TableGroups(rows []Row) [][]int {
-	var groups [][]int
-	byTitle := map[string]int{}
+// FoldedTitle factors a single lexical extension while preserving each
+// member's measure. Sidecar rows (such as foo.mp4.srt beside foo.mp4 or
+// foo.cram.crai beside foo.cram) are paired with their base row by
+// TableGroups and formatted by groupFolded.
+func (row Row) FoldedTitle() (string, string) {
+	return foldedTitle(row.Display())
+}
+
+// groupFolded returns the shared folded header and per-member suffix labels
+// for a group produced by TableGroups, or ("", nil) if the rows do not share
+// a valid folded header.
+func groupFolded(rows []Row) (string, []string) {
+	if len(rows) == 0 {
+		return "", nil
+	}
+	displays := make([]string, len(rows))
+	header := ""
 	for i, row := range rows {
-		title, _ := row.FoldedTitle()
-		if group, ok := byTitle[title]; ok && len(groups[group]) < 4 && row.Measure.Count > 1 {
+		d := row.Display()
+		displays[i] = d
+		t, _ := foldedTitle(d)
+		if t != "" && (header == "" || len(t) < len(header)) {
+			header = t
+		}
+	}
+	if header == "" {
+		return "", nil
+	}
+	prefix := strings.TrimSuffix(header, "{suffix}")
+	for !allHaveDotPrefix(displays, prefix) {
+		dot := strings.LastIndexByte(prefix, '.')
+		bound := max(strings.LastIndexByte(prefix, '/')+1, strings.LastIndexByte(prefix, '}'))
+		if dot <= bound {
+			break
+		}
+		prefix = prefix[:dot]
+	}
+	if !allHaveDotPrefix(displays, prefix) {
+		return "", nil
+	}
+	header = prefix + "{suffix}"
+	labels := make([]string, len(rows))
+	for i, d := range displays {
+		labels[i] = strings.TrimPrefix(d, prefix)
+	}
+	return header, labels
+}
+
+func allHaveDotPrefix(displays []string, prefix string) bool {
+	for _, d := range displays {
+		if len(d) <= len(prefix)+1 || !strings.HasPrefix(d, prefix) || d[len(prefix)] != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// TableGroups retains the rank of the first member and limits each suffix list.
+// Rows sharing a single-extension stem or pairing as leaf sidecars (where one
+// row's display is another row's display plus a lexical extension, and the
+// sidecar has no sidecars of its own) join the same group.
+func TableGroups(rows []Row) [][]int {
+	byDisplay := make(map[string]string, len(rows))
+	titles := make([]string, len(rows))
+	displays := make([]string, len(rows))
+	for i, row := range rows {
+		d := row.Display()
+		displays[i] = d
+		title, _ := foldedTitle(d)
+		titles[i] = title
+		if title != "" && row.Measure.Count > 1 {
+			byDisplay[d] = title
+		}
+	}
+	hasChild := make(map[string]bool)
+	for i, row := range rows {
+		title := titles[i]
+		if title == "" || row.Measure.Count <= 1 {
+			continue
+		}
+		if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
+			if _, found := byDisplay[base]; found {
+				hasChild[base] = true
+			}
+		}
+	}
+	var groups [][]int
+	byTitle := make(map[string]int, len(rows))
+	for i, row := range rows {
+		title := titles[i]
+		if title != "" && row.Measure.Count > 1 && !hasChild[displays[i]] {
+			if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
+				if parentTitle, found := byDisplay[base]; found {
+					title = parentTitle
+				}
+			}
+		}
+		if group, ok := byTitle[title]; ok && len(groups[group]) < 4 && row.Measure.Count > 1 &&
+			!slices.ContainsFunc(groups[group], func(member int) bool { return displays[member] == displays[i] }) {
 			groups[group] = append(groups[group], i)
 			continue
 		}
@@ -305,15 +393,6 @@ func TableGroups(rows []Row) [][]int {
 		groups = append(groups, []int{i})
 	}
 	return groups
-}
-
-// numberGroups gives each row the number of its group in TableGroups, from 1.
-func numberGroups(rows []Row) {
-	for g, members := range TableGroups(rows) {
-		for _, i := range members {
-			rows[i].Group = g + 1
-		}
-	}
 }
 
 // shownGroups gathers the rows by their Group, each group where its first

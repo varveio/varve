@@ -691,7 +691,7 @@ func TestIDFoldersInPlace(t *testing.T) {
 func TestOracleKeepsYearsDatesAndHexOutOfIDs(t *testing.T) {
 	s := checkedSummary(t, keysOf(strings.Fields("x7k2.dat m4p9.dat q8z3.dat w2j5.dat h6t1.dat 2001.dat")...))
 	checkRows(t, s, "5 {h6t1,m4p9,q8z3,w2j5,x7k2}.dat")
-	if !refKept("20240101", false) || !refKept("a1b2c3d4", false) || !refKept("deadbeef", true) || refKept("deadbeef", false) || refKept("1234", false) || refKept("99999999", false) {
+	if !refKept("20240101") || !refKept("21000101") || refKept("20250229") || !refKept("a1b2c3d4") || refKept("deadbeef") || refKept("1234") || refKept("99999999") {
 		t.Fatal("refKept reads a year, a date or a hex id otherwise than the scanner")
 	}
 }

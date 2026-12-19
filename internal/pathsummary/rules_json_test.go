@@ -171,7 +171,7 @@ func TestRulesEncoding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"format":2,"algorithm_version":"sample-frozen-10","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+	const want = `{"format":2,"algorithm_version":"sample-frozen-12","prefix":"runs/","rows":[{"rule":{"segments":[{"shape":"run-\u0000q"},{"shape":"out.csv"}],"fixed":[""]},"captures":[null]}],"baseline":null,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
 	if string(data) != want {
 		t.Fatalf("encoding changed:\n%s", data)
 	}
@@ -224,7 +224,7 @@ func TestMalformedRulesAreRefused(t *testing.T) {
 		if baseline != nil {
 			b = "[" + strings.Join(baseline, ",") + "]"
 		}
-		return `{"format":2,"algorithm_version":"sample-frozen-10","prefix":"","rows":[` + strings.Join(rows, ",") + `],"baseline":` + b + `,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
+		return `{"format":2,"algorithm_version":"sample-frozen-12","prefix":"","rows":[` + strings.Join(rows, ",") + `],"baseline":` + b + `,"cap_reasons":[],"baseline_cap_reasons":[],"distinct":1,"baseline_distinct":1,"sample_size":6,"eligible_file_count":6}`
 	}
 	deep := strings.TrimSuffix(strings.Repeat(`{"shape":"a"},`, TemplateDepthLimit), ",") + `,{"shape":"\u0000q"}`
 	many := make([]string, FrozenRouteLimit+1)
@@ -313,7 +313,7 @@ func TestRulesOfAnotherAlgorithmAreRefused(t *testing.T) {
 	if !strings.Contains(string(data), stored) {
 		t.Fatalf("no %s in %s", stored, data)
 	}
-	for _, other := range []string{`"algorithm_version":"sample-frozen-9"`, `"algorithm_version":"sample-frozen-11"`, `"algorithm_version":""`} {
+	for _, other := range []string{`"algorithm_version":"sample-frozen-11"`, `"algorithm_version":"sample-frozen-13"`, `"algorithm_version":""`} {
 		if err := json.Unmarshal([]byte(strings.Replace(string(data), stored, other, 1)), &loaded); err == nil {
 			t.Fatalf("rules of %s load", other)
 		}

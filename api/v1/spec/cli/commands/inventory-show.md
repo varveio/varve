@@ -29,7 +29,8 @@ Format `result.allocated_bytes` like [Size](#the-size-line), including [the dash
 
 Format `result.size_bytes` as a size. Apply [the rule that puts `at least` before the file count alone](../output-human.md#lower-bounds).
 Whatever the coverage, Size has no `at least`.
-When the listing records no length for any file it lists, the size is null. Use [the unknown size `—`](../output-coverage.md#unknown-and-incomplete-sizes).
+When the listing records no length for any file it lists, the size is null. It is null too for an import of a listing of a whole Bucket in an object store whose lengths are not summed yet, until an inventory analysis sums them. Use [the unknown size `—`](../output-coverage.md#unknown-and-incomplete-sizes).
+Where `result.unsized_files` is null, print no [note of files with no recorded length](../output-coverage.md#report-what-a-printed-size-leaves-out).
 
 ## The Listed line
 

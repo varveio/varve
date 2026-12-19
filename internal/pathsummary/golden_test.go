@@ -177,3 +177,12 @@ func checkRenderedTable(t *testing.T, name string, summary Summary, options Tabl
 		t.Errorf("table changed:\n%s", got.String())
 	}
 }
+
+// numberGroups gives each row the number of its group in TableGroups, from 1.
+func numberGroups(rows []Row) {
+	for g, members := range TableGroups(rows) {
+		for _, i := range members {
+			rows[i].Group = g + 1
+		}
+	}
+}

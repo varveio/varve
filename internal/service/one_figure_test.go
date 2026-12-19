@@ -323,7 +323,7 @@ var figureReaders = []figureReader{
 	}},
 	{"importInventory result", func(t *testing.T, p *figureProbe, path string) *figures {
 		r := p.receipt
-		return &figures{&r.FileCount, r.SizeBytes, r.AllocatedBytes, r.UnsizedFiles, r.UnmeasuredEntries}
+		return &figures{&r.FileCount, r.SizeBytes, r.AllocatedBytes, *r.UnsizedFiles, r.UnmeasuredEntries}
 	}},
 	{"getMachineUsage", func(t *testing.T, p *figureProbe, path string) *figures {
 		return p.machineUsage(t, new(filepath.Join(p.root, filepath.FromSlash(path))))

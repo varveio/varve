@@ -110,18 +110,51 @@ func descriptor(stem string) bool {
 	return false
 }
 
+// validYear reports whether s is a four-digit calendar year in 1900..2199.
+func validYear(s string) bool {
+	return len(s) == 4 && digits(s) && s >= "1900" && s <= "2199"
+}
+
+// validCalendarDate reports whether (y, m, d) is a real Gregorian calendar
+// date, rejecting impossible dates such as February 31 or non-leap February 29.
+func validCalendarDate(y, m, d int) bool {
+	if m < 1 || m > 12 || d < 1 {
+		return false
+	}
+	days := [...]int{0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+	if m == 2 && (y%4 == 0 && (y%100 != 0 || y%400 == 0)) {
+		return d <= 29
+	}
+	return d <= days[m]
+}
+
 // Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
 func plausible(s string) bool {
-	if len(s) == 10 {
+	var ys, ms, ds string
+	switch len(s) {
+	case 8:
+		ys, ms, ds = s[:4], s[4:6], s[6:]
+	case 10:
 		if s[4] != '-' || s[7] != '-' {
 			return false
 		}
-		s = s[:4] + s[5:7] + s[8:]
+		ys, ms, ds = s[:4], s[5:7], s[8:]
+	default:
+		return false
 	}
-	return len(s) == 8 && digits(s) && s[:4] >= "1900" && s[:4] <= "2099" && s[4:6] >= "01" && s[4:6] <= "12" && s[6:] >= "01" && s[6:] <= "31"
+	if !validYear(ys) || !digits(ms) || !digits(ds) {
+		return false
+	}
+	y := int(ys[0]-'0')*1000 + int(ys[1]-'0')*100 + int(ys[2]-'0')*10 + int(ys[3]-'0')
+	m := int(ms[0]-'0')*10 + int(ms[1]-'0')
+	d := int(ds[0]-'0')*10 + int(ds[1]-'0')
+	return validCalendarDate(y, m, d)
 }
 
-// CloudFront appends a random hexadecimal identifier before compression.
+// hexID reports whether token is eight or more hexadecimal characters.
+// Unlike hexIDWithDigit, this allows all-letter tokens so suffix rejection,
+// Git commit checks, and already-corroborated ID fields (idValueType) accept
+// pure hex-letter strings.
 func hexID(token string) bool {
 	if len(token) < 8 {
 		return false
@@ -223,9 +256,12 @@ func uuidToken(s string, start, end int) bool {
 	return stop <= end && uuid(s[start:stop]) && (stop == end || delimiter(s[stop]))
 }
 
-// CloudFront IDs can consist solely of hex letters before the extension.
-func leafHexID(token string, beforeExtension bool) bool {
-	return hexID(token) && (beforeExtension || strings.ContainsAny(token, "0123456789"))
+// hexIDWithDigit recognizes an eight-or-more-character hexadecimal identifier
+// containing at least one digit. Requiring a digit drops ~0.04% of random
+// 8-char all-letter hex IDs (such as CloudFront logs) so plain words like
+// deadbeef and cafebabe stay literal.
+func hexIDWithDigit(token string) bool {
+	return hexID(token) && strings.ContainsAny(token, "0123456789")
 }
 
 // Hive partition keys carry their own field names.
@@ -258,11 +294,11 @@ func wholeDirectory(s string) (part, bool) {
 		kind = "d"
 	case plausible(s):
 		kind = "D"
-	case len(s) == 4 && digits(s) && s >= "1900" && s <= "2099":
+	case validYear(s):
 		kind = "y"
 	case digits(s):
 		kind = "n"
-	case hexID(s) && strings.ContainsAny(s, "0123456789"):
+	case hexIDWithDigit(s):
 		kind = "h"
 	default:
 		return part{}, false
@@ -356,7 +392,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			emit(i, j, 'e')
 		case domainTokenPriors && populationCode(s, i, j, end, dir, len(vs) > 0):
 			emit(i, j, 'c')
-		case !dir && leafHexID(tok, j == end && end < len(s)):
+		case !dir && hexIDWithDigit(tok):
 			emit(i, j, 'h')
 		case commit && commits:
 			emit(i, j, 'g')
@@ -383,7 +419,7 @@ func calendarToken(s string, i, end int) (int, byte) {
 			return i + 15, 'l'
 		}
 	}
-	if i+14 <= end && s[i+8] == 'T' {
+	if i+14 <= end && s[i+8] == 'T' && plausible(s[i:i+8]) {
 		for _, width := range [...]int{14, 16} {
 			j := i + width
 			if j <= end && s[j-1] == 'Z' && (j == end || delimiter(s[j])) {
@@ -437,7 +473,7 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 			switch {
 			case !dir && plausible(tok):
 				return j, 'D'
-			case !dir && len(tok) == 4 && tok >= "1900" && tok <= "2099":
+			case !dir && validYear(tok):
 				return j, 'y'
 			case len(tok) >= 2 || shortDecimal(s, i, j, dir):
 				return j, 'n'

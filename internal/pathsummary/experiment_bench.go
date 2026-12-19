@@ -63,14 +63,12 @@ func (c ExperimentConfig) withPriors(fn func() error) error {
 	savedTokenPriors := domainTokenPriors
 	if c.NoGenomics {
 		domainTokenPriors = false
-		vocabulary.sidecars = nil
 	}
 	if c.NoFormatVocab {
 		vocabulary.descriptors = nil
 		vocabulary.reserved = nil
 		vocabulary.parquet = nil
 		vocabulary.compression = nil
-		vocabulary.products = nil
 	}
 	defer func() {
 		vocabulary = savedVocab

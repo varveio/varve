@@ -566,6 +566,9 @@ they inherited from it. Varve keeps the root of the storage registered.
 Varve refuses a path that has a description, tags or attributes
 unless you pass --force, which discards them with it.
 
+Varve also unregisters a folder that an inventory analysis registered
+automatically, and a later analysis may register it again.
+
 Usage:
   varve unregister TARGET
 

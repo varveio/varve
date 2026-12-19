@@ -118,7 +118,7 @@ func withoutSample(answer map[string]any) map[string]any {
 func wantEstimate(t *testing.T, path string, answer map[string]any) {
 	t.Helper()
 	estimate, ok := answer["estimate"].(map[string]any)
-	if !ok || answer["abstained"] != nil || answer["algorithm_version"] != "sample-estimate-3" {
+	if !ok || answer["abstained"] != nil || answer["algorithm_version"] != "sample-estimate-5" {
 		t.Fatalf("%q is no estimate: %v", path, answer)
 	}
 	for _, row := range answer["rows"].([]any) {
@@ -135,7 +135,7 @@ func wantEstimate(t *testing.T, path string, answer map[string]any) {
 
 func wantCounted(t *testing.T, path string, answer map[string]any) {
 	t.Helper()
-	if answer["estimate"] != nil || answer["abstained"] == nil || answer["algorithm_version"] != "sample-frozen-10" {
+	if answer["estimate"] != nil || answer["abstained"] == nil || answer["algorithm_version"] != "sample-frozen-12" {
 		t.Fatalf("%q is not counted: %v", path, answer)
 	}
 }

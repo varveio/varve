@@ -63,7 +63,7 @@ func FuzzFoldedInventory(f *testing.F) {
 		var rows []Example
 
 		dirs := []string{"node", "src", "docs", "README", "aa", "01", "x=autumn", "x=winter", "warc", "wet", "wat", "wrong"}
-		exts := []string{".bam", ".bam.bai", ".bam.bas", ".warc.gz", ".warc.wet.gz", ".warc.wat.gz", ".csv", ".txt | misleading"}
+		exts := []string{".bam", ".bam.bai", ".bam.bas", ".mp4", ".mp4.srt", ".tar.gz", ".tar.gz.md5", ".parquet", ".parquet.sha256", ".warc.gz", ".warc.wet.gz", ".warc.wat.gz", ".csv", ".txt | misleading"}
 		for i, b := range seed[:min(len(seed), 100)] {
 			for j := range 3 {
 				dir := dirs[int(b)%len(dirs)]
@@ -93,29 +93,33 @@ func FuzzFoldedInventory(f *testing.F) {
 			if row.Rule == nil || len(row.Rule.Segments) == 0 && row.Rule.Folder == nil {
 				t.Fatal("member has no serialized predicate")
 			}
-		}
-		for _, group := range TableGroups(wire.Top) {
-			if len(group) < 2 {
-				continue
+			if row.Group < 1 || row.Group > TemplateMaxRows {
+				t.Fatalf("row.Group = %d outside [1, %d]", row.Group, TemplateMaxRows)
 			}
-			header, _ := wire.Top[group[0]].FoldedTitle()
-			labels := map[string]bool{}
-			for _, member := range group {
-				row := wire.Top[member]
-				_, label := row.FoldedTitle()
-				if labels[label] {
-					t.Fatalf("two members labeled %q under %q", label, header)
+		}
+		for _, groups := range [][][]int{shownGroups(wire.Top), TableGroups(wire.Top)} {
+			for _, group := range groups {
+				if len(group) < 2 {
+					continue
 				}
-				labels[label] = true
-				title := header
-				ext := label
-				if strings.Contains(title, "{product}") {
-					var product string
-					product, ext, _ = strings.Cut(label, " ")
-					title = strings.Replace(title, "{product}", product, 1)
+				members := make([]Row, len(group))
+				for i, member := range group {
+					members[i] = wire.Top[member]
 				}
-				if strings.Replace(title, "{suffix}", ext, 1) != row.Display() {
-					t.Fatalf("'%s' in '%s' misstates member '%s'", label, header, row.Display())
+				header, memberLabels := groupFolded(members)
+				if header == "" {
+					t.Fatalf("groupFolded returned empty header for %+v", members)
+				}
+				labels := map[string]bool{}
+				for i, row := range members {
+					label := memberLabels[i]
+					if labels[label] {
+						t.Fatalf("two members labeled %q under %q", label, header)
+					}
+					labels[label] = true
+					if strings.Replace(header, "{suffix}", label, 1) != row.Display() {
+						t.Fatalf("'%s' in '%s' misstates member '%s'", label, header, row.Display())
+					}
 				}
 			}
 		}

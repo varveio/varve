@@ -40,6 +40,7 @@ var automaticElsewhere = map[string]string{
 	"addStorage":                    "a new storage has no registration",
 	"updateStorage":                 "it answers no path",
 	"removeStorage":                 "it removes every registration of the storage, automatic or not",
+	"unregisterPath":                "it removes an automatic registration as a manual one with no metadata",
 	"writeStorageMarker":            "only a Filesystem has a marker, and only a Bucket automatic registrations",
 	"updateRecordMachine":           "it answers no path",
 	"listMachines":                  "it answers no path",
@@ -106,8 +107,6 @@ func automaticReads(lake string) []automaticCase {
 		{"getRecord", http.MethodGet, "/api/v1/record?view=status&location=" + at, ""},
 		{"getRecord", http.MethodGet, "/api/v1/record?view=status&location=" + location, ""},
 		{"updatePath", http.MethodPatch, "/api/v1/storage/lake/path?path=auto/", `{"tags": {"team": null}}`},
-		{"unregisterPath", http.MethodDelete, "/api/v1/storage/lake/path?path=auto/", ""},
-		{"unregisterPath", http.MethodDelete, "/api/v1/storage/lake/path?path=auto/&force=true", ""},
 		{"relinkPath", http.MethodPost, "/api/v1/storage/lake/path/relink?path=auto/", `{"to_path": "moved/"}`},
 		{"applyPathBatch", http.MethodPost, "/api/v1/storage/lake/paths/batch", `{"dry_run": true, "items": [{"path": "auto/", "tags": {"team": "keep"}}]}`},
 	}

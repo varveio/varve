@@ -174,6 +174,18 @@ func WriteTable(w io.Writer, s Summary, label, observed string, options TableOpt
 	return err
 }
 
+func singleRowGroup(row Row) group {
+	title := row.Display()
+	if row.Measure.Count == 1 && len(row.Examples) == 1 {
+		title = row.Examples[0]
+	}
+	return group{
+		rows:    []Row{row},
+		measure: row.Measure,
+		title:   terminalPath(title),
+	}
+}
+
 // tableGroups folds the rows into the groups the report prints, each
 // with the sum of its rows, which is exact since no two rows of a Bucket
 // hold the same key.
@@ -184,25 +196,28 @@ func tableGroups(rows []Row) []group {
 		indexesByGroup = TableGroups(rows)
 	}
 	for _, indexes := range indexesByGroup {
+		if len(indexes) == 1 {
+			groups = append(groups, singleRowGroup(rows[indexes[0]]))
+			continue
+		}
 		var g group
 		for _, index := range indexes {
 			g.rows = append(g.rows, rows[index])
 			g.measure = plus(g.measure, rows[index].Measure)
 		}
-
-		first := g.rows[0]
-		switch {
-		case len(g.rows) > 1:
-			title, _ := first.FoldedTitle()
-			g.title = terminalPath(title)
+		title, labels := groupFolded(g.rows)
+		if title == "" {
+			// Legacy stored summaries (such as pre-sample-frozen-12 crawl-product
+			// groups) may carry rows that share no suffix header; emit each row
+			// with its own exact measure instead of summing under the first title.
 			for _, row := range g.rows {
-				_, suffix := row.FoldedTitle()
-				g.suffixes = append(g.suffixes, terminal(suffix))
+				groups = append(groups, singleRowGroup(row))
 			}
-		case first.Measure.Count == 1 && len(first.Examples) == 1:
-			g.title = terminalPath(first.Examples[0])
-		default:
-			g.title = terminalPath(first.Display())
+			continue
+		}
+		g.title = terminalPath(title)
+		for _, label := range labels {
+			g.suffixes = append(g.suffixes, terminal(label))
 		}
 		groups = append(groups, g)
 	}
@@ -852,7 +867,11 @@ func missingWords(st *FieldStatistics) string {
 func (g group) display(level int) string {
 	title := compact(g.title, level)
 	if len(g.suffixes) > 0 {
-		title = "per suffix: " + strings.Replace(title, "{suffix}", "{"+strings.Join(g.suffixes, ",")+"}", 1)
+		if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
+			title = "per suffix: " + base + "{" + strings.Join(g.suffixes, ",") + "}"
+		} else {
+			title = "per suffix: " + strings.Replace(title, "{suffix}", "{"+strings.Join(g.suffixes, ",")+"}", 1)
+		}
 	}
 	return title
 }
