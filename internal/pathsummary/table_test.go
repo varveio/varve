@@ -955,14 +955,7 @@ func TestGenericSidecarFolding(t *testing.T) {
 		}
 	})
 
-	t.Run("literal product or suffix directories stay safe", func(t *testing.T) {
-		rows := []Row{
-			{Template: "data/warc/part-{1}.warc.gz", Measure: Measure{Count: 10}},
-			{Template: "data/{product}/part-{1}.txt", Measure: Measure{Count: 10}},
-		}
-		if groups := TableGroups(rows); len(groups) != 2 {
-			t.Fatalf("crawl product collided with literal {product} dir: %v", groups)
-		}
+	t.Run("literal suffix directory stays safe", func(t *testing.T) {
 		g := group{title: "a/{suffix}/part-{1}{suffix}", suffixes: []string{".mp4", ".mp4.srt"}}
 		if got := g.display(0); got != "per suffix: a/{suffix}/part-{1}{.mp4,.mp4.srt}" {
 			t.Fatalf("literal {suffix} corrupted: %q", got)
@@ -1081,5 +1074,22 @@ func TestGenericSidecarFolding(t *testing.T) {
 			t.Fatalf("groupFolded = (%q, %v), want (%q, [.gz .gz.sha256])", header, labels, "releases/app-{01..08}.tar{suffix}")
 		}
 		verifyOracle(t, rows)
+	})
+
+	t.Run("legacy unfoldable group renders each row with its own measure", func(t *testing.T) {
+		rows := []Row{
+			{Template: "crawl/wet/part-{1}.warc.wet.gz", Group: 1, Measure: Measure{Count: 3, Size: 300}},
+			{Template: "crawl/wat/part-{1}.warc.wat.gz", Group: 1, Measure: Measure{Count: 3, Size: 200}},
+			{Template: "crawl/warc/part-{1}.warc.gz", Group: 1, Measure: Measure{Count: 3, Size: 100}},
+		}
+		groups := tableGroups(rows)
+		if len(groups) != 3 {
+			t.Fatalf("got %d groups, want 3 separate rows", len(groups))
+		}
+		for i, want := range rows {
+			if groups[i].measure != want.Measure || groups[i].title != want.Display() {
+				t.Errorf("group %d = (%q, %+v), want (%q, %+v)", i, groups[i].title, groups[i].measure, want.Display(), want.Measure)
+			}
+		}
 	})
 }

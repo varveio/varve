@@ -232,30 +232,42 @@ export function rowDisplay(row: Row): string {
   return shown + rest;
 }
 
-const SIDECARS = [".crai", ".bai", ".bas", ".tbi"];
-const PRODUCTS = ["warc", "wat", "wet"];
+function lexicalExt(leaf: string): string {
+  const dot = leaf.lastIndexOf(".");
+  if (dot <= 0 || dot + 1 >= leaf.length) return "";
+  const ext = leaf.slice(dot + 1);
+  return /^[a-z][A-Za-z0-9]*$/.test(ext) ? leaf.slice(dot) : "";
+}
+
+function allHaveDotPrefix(displays: string[], prefix: string): boolean {
+  return displays.every((d) => d.length > prefix.length + 1 && d.startsWith(prefix) && d[prefix.length] === ".");
+}
 
 /**
- * foldedTitle is the title that rows of one group share, with `{suffix}` where they differ, and
- * this row's own ending: `sample.{suffix}` and `.bam.bai`. Undefined where the row folds with none.
+ * groupFolded returns the shared stem prefix and per-member suffix labels for rows of one group,
+ * mirroring Go's pathsummary.groupFolded, or undefined when the rows share no valid suffix stem.
  */
-function foldedTitle(row: Row): { title: string; suffix: string } | undefined {
-  const title = rowDisplay(row);
-  const slash = title.lastIndexOf("/");
-  const [dir, leaf] = slash < 0 ? ["", title] : [title.slice(0, slash + 1), title.slice(slash + 1)];
-  const parent = dir.replace(/\/$/, "");
-  for (const product of PRODUCTS) {
-    const extension = product === "warc" ? ".warc.gz" : `.warc.${product}.gz`;
-    if ((parent === product || parent.endsWith(`/${product}`)) && leaf.endsWith(extension)) {
-      return { title: `${parent.slice(0, parent.length - product.length)}{product}/${leaf.slice(0, leaf.length - extension.length)}{suffix}`, suffix: `${product} ${extension}` };
-    }
+function groupFolded(members: Row[]): { prefix: string; suffixes: string[] } | undefined {
+  if (members.length < 2) return undefined;
+  const displays = members.map(rowDisplay);
+  let prefix = "";
+  for (const d of displays) {
+    const slash = d.lastIndexOf("/");
+    const [dir, leaf] = slash < 0 ? ["", d] : [d.slice(0, slash + 1), d.slice(slash + 1)];
+    const ext = lexicalExt(leaf);
+    if (!ext) continue;
+    const stem = `${dir}${leaf.slice(0, leaf.length - ext.length)}`;
+    if (!prefix || stem.length < prefix.length) prefix = stem;
   }
-
-  let base = leaf;
-  for (const sidecar of SIDECARS) if (base.endsWith(sidecar)) base = base.slice(0, base.length - sidecar.length);
-  const dot = base.lastIndexOf(".");
-  if (dot > 0 && /^[a-z][A-Za-z0-9]*$/.test(base.slice(dot + 1))) return { title: `${dir}${base.slice(0, dot)}{suffix}`, suffix: leaf.slice(dot) };
-  return undefined;
+  if (!prefix) return undefined;
+  while (!allHaveDotPrefix(displays, prefix)) {
+    const dot = prefix.lastIndexOf(".");
+    const bound = Math.max(prefix.lastIndexOf("/") + 1, prefix.lastIndexOf("}"));
+    if (dot <= bound) break;
+    prefix = prefix.slice(0, dot);
+  }
+  if (!allHaveDotPrefix(displays, prefix)) return undefined;
+  return { prefix, suffixes: displays.map((d) => d.slice(prefix.length)) };
 }
 
 /** PatternMember is one row of a suffix group, by its ending. */
@@ -272,22 +284,23 @@ export function patternGroups(rows: Row[], onDisk: boolean): PatternGroup[] {
   const byGroup = new Map<number, Row[]>();
   for (const row of rows) byGroup.set(row.group, [...(byGroup.get(row.group) ?? []), row]);
 
-  return [...byGroup.values()].map((members) => {
-    const total = sumAmounts(members.map((row) => amount(row.matched, onDisk)));
-    const [first] = members;
-    const folded = members.length > 1 ? members.map(foldedTitle) : [];
-    if (members.length > 1 && folded.every((item) => item !== undefined)) {
-      const suffixes = folded.map((item) => item!.suffix);
-      return {
-        title: `per suffix: ${folded[0]!.title.replace("{suffix}", `{${suffixes.join(",")}}`)}`,
-        amount: total,
+  return [...byGroup.values()].flatMap((members) => {
+    const folded = groupFolded(members);
+    if (folded) {
+      return [{
+        title: `per suffix: ${folded.prefix}{${folded.suffixes.join(",")}}`,
+        amount: sumAmounts(members.map((row) => amount(row.matched, onDisk))),
         rows: members,
-        members: members.map((row, index) => ({ suffix: suffixes[index], amount: amount(row.matched, onDisk) })),
-      };
+        members: members.map((row, index) => ({ suffix: folded.suffixes[index], amount: amount(row.matched, onDisk) })),
+      }];
     }
-    // A pattern of one file is that file.
-    const title = first.matched.file_count === 1 && first.examples.length === 1 ? first.examples[0] : rowDisplay(first);
-    return { title, amount: total, rows: members, members: [] };
+    // Single rows, or legacy stored groups that share no suffix stem, render one line per row with its own measure.
+    return members.map((row) => ({
+      title: row.matched.file_count === 1 && row.examples.length === 1 ? row.examples[0] : rowDisplay(row),
+      amount: amount(row.matched, onDisk),
+      rows: [row],
+      members: [],
+    }));
   });
 }
 

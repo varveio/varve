@@ -117,14 +117,7 @@ func FuzzFoldedInventory(f *testing.F) {
 						t.Fatalf("two members labeled %q under %q", label, header)
 					}
 					labels[label] = true
-					title := header
-					ext := label
-					if strings.Contains(title, "{product}") {
-						var product string
-						product, ext, _ = strings.Cut(label, " ")
-						title = strings.Replace(title, "{product}", product, 1)
-					}
-					if strings.Replace(title, "{suffix}", ext, 1) != row.Display() {
+					if strings.Replace(header, "{suffix}", label, 1) != row.Display() {
 						t.Fatalf("'%s' in '%s' misstates member '%s'", label, header, row.Display())
 					}
 				}
