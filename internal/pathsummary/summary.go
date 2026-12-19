@@ -101,7 +101,8 @@ type Row struct {
 	Measure  Measure    `json:"measure"`
 
 	// Group is the one-based number of the row's selected TableGroups group,
-	// ordered by each group's first shown row (assigned before omission).
+	// ordered by each group's first shown row and assigned by group selection
+	// before rows past the limit are dropped.
 	Group int `json:"group"`
 
 	Fields   []Evidence `json:"fields"`

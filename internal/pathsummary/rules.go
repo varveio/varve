@@ -356,8 +356,8 @@ func matchSegments(segments []rule, fixedValues []string, segs []segment, reader
 }
 
 // folderSegment is folder name s as every rule and every reading reads
-// it: its scan, but a short hex name that is neither digits alone nor a
-// letter+digits counter stays whole, as siblings keys it (dirRule).
+// it: its scan, except that a short hex name that is neither digits alone
+// nor a letter+digits counter stays whole as a literal shape.
 func folderSegment(s string) segment {
 	p := scanSegment(s, true)
 	if shortHex(s) && !scannedShortHex(s) {
