@@ -280,3 +280,51 @@ func TestStoredFoldersOfAnotherRelease(t *testing.T) {
 		}
 	}
 }
+
+// Forty folders named by ids repeat one another's sixteen reports beside
+// a folder marker: one repeated-folder row, decided after the search for
+// repeated folders, owns every report once, and the folders, capped, set
+// folder_overlap for the marker that direct counts too. Rules learned
+// from a sample count alike on any split among lanes.
+func TestOverlapBesideARepeatedFolder(t *testing.T) {
+	reports := strings.Fields("coverage/depth.tsv coverage/histogram.png flagstat.txt idxstats.txt insert_size.pdf logs/run.log logs/stderr.txt metrics.json qc/adapter.png qc/a.html qc/b.zip qc/c.txt qc/d.json qc/e.pdf qc/f.log qc/g.tsv")
+	files := []file{{"marker/", 0}}
+	for i := range folderCap + 8 {
+		for _, r := range reports {
+			files = append(files, file{fmt.Sprintf("case_%s/%s", word(500+i), r), 10})
+		}
+	}
+	files = sortedFiles(files)
+	var rows []Example
+	for _, f := range files {
+		rows = append(rows, Example{Key: f.key, Size: f.size})
+	}
+	s, err := Compute(t.Context(), fromRows(rows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Top) != 1 || s.Top[0].Rule.Folder == nil || s.Top[0].Measure.Count != int64(len(files)-1) ||
+		!s.FoldersCapped || !slices.Contains(s.Inference.Reasons, folderOverlap) {
+		t.Fatalf("rows %v, capped %v, reasons %v", templates(s.Top), s.FoldersCapped, s.Inference.Reasons)
+	}
+	if err := auditFolderSummary(s, fromRows(rows)); err != nil {
+		t.Fatal(err)
+	}
+
+	sampler := NewSampler(InferenceSampleK)
+	feed(t, sampler, files)
+	rules, err := Learn(t.Context(), sampler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := countOnLanes(t, rules, files, 1, 0)
+	if len(one.Top) != 1 || one.Top[0].Measure != s.Top[0].Measure || !slices.Contains(one.Inference.Reasons, folderOverlap) {
+		t.Fatalf("count: rows %v, reasons %v", templates(one.Top), one.Inference.Reasons)
+	}
+	want := everything(t, one)
+	for seed, lanes := range []int{2, 3, 5} {
+		if got := everything(t, countOnLanes(t, rules, files, lanes, uint64(seed))); got != want {
+			t.Fatalf("on %d lanes:\n%s\n%s", lanes, got, want)
+		}
+	}
+}
