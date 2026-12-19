@@ -13,9 +13,12 @@ import (
 	"testing"
 )
 
-// Listings where discovery and a count once gave a name different rows:
-// each name has one row in discovery, a count, a count on lanes, loaded
-// rules and Predicate.Matches (checkDiscoveryIsCount).
+// Each name has one row, or none, in discovery and the same in a count,
+// a count on lanes and a count by loaded rules, and its row's rule
+// matches it (checkDiscoveryIsCount): ids beside years and numbers that
+// the rule of ids would accept too, names of other widths, strays that
+// two groups would fit, and codes a group leaves to the scan beside a
+// word.
 func TestOneOwnerPerName(t *testing.T) {
 	ids := strings.Fields("x72k m49p q83z w25j h61t")
 	fileIDs := strings.Fields("x7k2 m4p9 q8z3 w2j5 h6t1")
@@ -68,6 +71,14 @@ func TestOneOwnerPerName(t *testing.T) {
 	}
 	add(append(c, "A_b2c.dat")...)
 
+	// Codes of a key that the group of their width holds less than half
+	// of, and a word.
+	c = nil
+	for _, name := range strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x ua10m ua100m ua1000m logs") {
+		c = append(c, "d/"+name+"/a.dat")
+	}
+	add(c...)
+
 	for _, names := range cases {
 		slices.Sort(names)
 		checkDiscoveryIsCount(t, keysOf(names...))
@@ -97,15 +108,13 @@ func TestIDFoldersBesideACategory(t *testing.T) {
 	}
 }
 
-// Discovery and a count give each name one row in the pinned inventories
-// and in randomly made folders of ids of several widths, words, years,
-// hex names, numbers and strays, below a variable parent or not.
+// Discovery and a count give each name one row in the pinned inventories,
+// in randomly made folders of ids of several widths, words, years, hex
+// names, numbers and strays, below a variable parent or not, and in
+// randomly made repeated folders.
 func TestOneOwnerPerNameEverywhere(t *testing.T) {
-	for _, name := range []string{"data", "release", "bids", "cmip6"} {
+	for _, name := range []string{"1000G_2504_high_coverage", "data", "release", "bids", "cmip6"} {
 		files, _ := pinnedFiles(t, name)
-		if len(files) > InferenceSampleK {
-			continue
-		}
 		var in []Example
 		for _, f := range files {
 			in = append(in, Example{Key: f.key, Size: f.size})
@@ -116,11 +125,33 @@ func TestOneOwnerPerNameEverywhere(t *testing.T) {
 	if testing.Short() {
 		runs = 30
 	}
-	for seed := range uint64(runs) {
-		in := randomFolder(rand.New(rand.NewPCG(seed, 21)))
-		t.Run(fmt.Sprint(seed), func(t *testing.T) {
-			checkDiscoveryIsCount(t, in)
+	check := func(name string, in []Example) *Rules {
+		var rules *Rules
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Logf("the listing: %+v", in)
+				}
+			})
+			rules = checkDiscoveryIsCount(t, in)
 		})
+		return rules
+	}
+	for seed := range uint64(runs) {
+		check(fmt.Sprint(seed), randomFolder(rand.New(rand.NewPCG(seed, 21))))
+	}
+	folders := 0
+	for seed := range uint64(runs / 3) {
+		var in []Example
+		for _, f := range repeatedFolders(rand.New(rand.NewPCG(seed, 22)), crockford) {
+			in = append(in, Example{Key: f.key, Size: f.size})
+		}
+		if rules := check(fmt.Sprint("folders ", seed), in); rules != nil && slices.ContainsFunc(rules.models, func(m *model) bool { return m.folder != nil }) {
+			folders++
+		}
+	}
+	if folders == 0 {
+		t.Fatal("no listing has a repeated-folder row")
 	}
 }
 

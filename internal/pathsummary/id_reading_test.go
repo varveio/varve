@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -227,13 +228,18 @@ func TestCodesNumbersAndWordsAsRead(t *testing.T) {
 	}
 }
 
-// checkDiscoveryIsCount checks that every name the rules were learned
-// from, all of keys, is counted in the row whose rule discovery put it in:
-// each name is in one row of discovery, a repeated-folder row's where one
-// holds it, and a count of the names in rows, a count of them on three
-// lanes and a count of them by the rules loaded from their encoding each
-// give every row the names discovery put in it.
-func checkDiscoveryIsCount(t *testing.T, keys []Example) {
+// checkDiscoveryIsCount checks that each of keys, which the rules are
+// learned from whole, has one row in discovery, or none, and that a count
+// gives it the same, in the answer with repeated folders and in the
+// baseline's where there is one: discovery's row is a repeated-folder row
+// where one holds the name, and otherwise the row of file names that
+// holds it, whose rule matches the name (Predicate.Matches). A count of
+// the keys on one lane in key order, as Recount reads them, a count on
+// three lanes, and a count by the rules loaded from their encoding each
+// give every key that row, or outside; and Recount gives each row of one
+// of the answers, and outside, the names discovery gives it. Each row of
+// file names in discovery is the tally of its names. It returns the rules.
+func checkDiscoveryIsCount(t *testing.T, keys []Example) *Rules {
 	t.Helper()
 	ctx := context.Background()
 	s := NewSampler(InferenceSampleK)
@@ -249,105 +255,179 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) {
 	if !s.complete() {
 		t.Fatal("the sample does not hold every name")
 	}
-
-	// The row of each sampled name in discovery.
-	rowOf := map[int32]string{}
-	for _, m := range rules.models {
-		if m.folder == nil {
-			continue
-		}
-		for _, at := range m.items {
-			rowOf[at] = m.row.Template
-		}
-	}
-	inFolder := maps.Clone(rowOf)
-	for _, m := range rules.models {
-		if m.folder != nil {
-			continue
-		}
-		for _, at := range m.items {
-			if _, ok := inFolder[at]; ok {
-				continue
-			}
-			if old, ok := rowOf[at]; ok && old != m.row.Template {
-				t.Fatalf("name %d learned in %q and %q", at, old, m.row.Template)
-			}
-			rowOf[at] = m.row.Template
-		}
-	}
-	want := map[string]int64{}
-	for _, template := range rowOf {
-		want[template]++
-	}
-	// The rules may count names that discovery put in no row too; the
-	// counts read only the names it did.
 	items, _, _, err := s.training("", map[string]bool{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var placed []Example
-	for at := range rowOf {
-		placed = append(placed, items[at].x)
+	answers := [][]*model{rules.models}
+	if rules.baseline != nil {
+		answers = append(answers, rules.baseline)
 	}
-	slices.SortFunc(placed, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
+	learned := make([][]int, len(answers))
+	for a, models := range answers {
+		learned[a] = learnedOwners(t, items, keys, models)
+	}
 
-	// Each name has the row a count gives it, one by one, and that row's
-	// rule matches it.
-	byKey, folderKeys := map[string]string{}, map[string]bool{}
-	for at, template := range rowOf {
-		byKey[items[at].x.Key] = template
-	}
-	for at := range inFolder {
-		folderKeys[items[at].x.Key] = true
-	}
-	var d dirCache
-	var differ []string
-	for _, x := range placed {
-		if folderKeys[x.Key] {
-			continue
-		}
-		r, _, _ := d.lookup(x.Key, rules.models, nil)
-		got := ""
-		if r != nil {
-			got = rules.models[r.index].row.Template
-			if !rules.models[r.index].row.Rule.Matches(x.Key, x.Size) {
-				differ = append(differ, fmt.Sprintf("%s: the rule of %q does not match it", x.Key, got))
+	loaded := roundTrip(t, rules)
+	for _, c := range []struct {
+		how   string
+		rules *Rules
+		lanes int
+		seed  uint64
+	}{
+		{"a count in key order", rules, 1, 0},
+		{"a count on three lanes", rules, 3, 1},
+		{"a count of loaded rules", loaded, 1, 0},
+		{"a count of loaded rules on three lanes", loaded, 3, 2},
+	} {
+		counted := countOwners(t, c.rules, keys, c.lanes, c.seed)
+		for a, models := range answers {
+			rowName := func(o int) string {
+				if o < 0 {
+					return "outside"
+				}
+				return fmt.Sprintf("%q", models[o].row.Template)
+			}
+			var differ []string
+			for k, x := range keys {
+				if counted[a][k] != learned[a][k] {
+					differ = append(differ, fmt.Sprintf("%s: discovery %s, a count %s", x.Key, rowName(learned[a][k]), rowName(counted[a][k])))
+				}
+			}
+			if len(differ) > 0 {
+				t.Fatalf("discovery and %s give names other rows of answer %d:\n%s", c.how, a, strings.Join(differ, "\n"))
 			}
 		}
-		if got != byKey[x.Key] {
-			differ = append(differ, fmt.Sprintf("%s: discovery %q, a count %q", x.Key, byKey[x.Key], got))
-		}
-	}
-	if len(differ) > 0 {
-		t.Fatalf("discovery and a count give names other rows:\n%s", strings.Join(differ, "\n"))
 	}
 
-	counted := func(how string, sum Summary) {
-		t.Helper()
-		got := map[string]int64{}
-		for _, row := range append(slices.Clone(sum.Top), sum.Omitted...) {
-			got[row.Template] += row.Measure.Count
-		}
-		if !maps.Equal(got, want) {
-			t.Fatalf("%s counts rows %v, discovery %v", how, got, want)
-		}
-	}
-	scan := fromRows(placed)
-	sum, err := rules.Recount(ctx, scan, int64(len(placed)))
+	sum, err := rules.Recount(ctx, fromRows(keys), int64(len(keys)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	counted("a count", sum)
-	var files []file
-	for _, x := range placed {
-		files = append(files, file{x.Key, x.Size})
+	// The rows an answer leaves out are counted outside too.
+	got, omitted := map[string]int64{}, int64(0)
+	for _, row := range append(slices.Clone(sum.Top), sum.Omitted...) {
+		got[row.Template] += row.Measure.Count
 	}
-	counted("a count on three lanes", countOnLanes(t, rules, files, 3, 1))
-	sum, err = roundTrip(t, rules).Recount(ctx, scan, int64(len(placed)))
-	if err != nil {
-		t.Fatal(err)
+	for _, row := range sum.Omitted {
+		omitted += row.Measure.Count
 	}
-	counted("a count of loaded rules", sum)
+	got["outside"] = sum.Loose.Measure.Count - omitted
+	var wanted []map[string]int64
+	for a, models := range answers {
+		want := map[string]int64{"outside": 0}
+		for _, o := range learned[a] {
+			if o < 0 {
+				want["outside"]++
+			} else {
+				want[models[o].row.Template]++
+			}
+		}
+		if maps.Equal(got, want) {
+			return rules
+		}
+		wanted = append(wanted, want)
+	}
+	t.Fatalf("a count counts %v, discovery %v", got, wanted)
+	return nil
+}
+
+// learnedOwners is the row of each of keys in discovery, by its index in
+// models, or -1 for none: a repeated-folder row's where one holds the
+// key, and otherwise that of the row of file names that holds it, which
+// is the tally of its names and whose rule matches it.
+func learnedOwners(t *testing.T, items sampleHeap, keys []Example, models []*model) []int {
+	t.Helper()
+	owner := make([]int, len(items))
+	for i := range owner {
+		owner[i] = -1
+	}
+	for i, m := range models {
+		if m.folder != nil {
+			for _, at := range m.items {
+				owner[at] = i
+			}
+		}
+	}
+	for i, m := range models {
+		if m.folder != nil {
+			continue
+		}
+		if m.row.Measure.Count != int64(len(m.items)) {
+			t.Fatalf("row %q counts %d names and holds %d", m.row.Template, m.row.Measure.Count, len(m.items))
+		}
+		for _, at := range m.items {
+			switch o := owner[at]; {
+			case o >= 0 && models[o].folder != nil:
+			case o >= 0:
+				t.Fatalf("%s learned in %q and %q", items[at].x.Key, models[o].row.Template, m.row.Template)
+			default:
+				owner[at] = i
+			}
+		}
+	}
+	byKey := map[string]int{}
+	for at, it := range items {
+		byKey[it.x.Key] = owner[at]
+	}
+	learned := make([]int, len(keys))
+	for k, x := range keys {
+		o, ok := byKey[x.Key]
+		if !ok {
+			o = -1
+		}
+		learned[k] = o
+		if o >= 0 && !models[o].row.Rule.Matches(x.Key, x.Size) {
+			t.Fatalf("%s: the rule of %q does not match it", x.Key, models[o].row.Template)
+		}
+	}
+	return learned
+}
+
+// countOwners counts keys against rules on lanes of one count, each key on
+// a lane drawn from seed, in key order on one lane, and gives the row,
+// by its index among the rows, that each key goes to, or -1 for outside:
+// in the rules' rows, and in the baseline's where there is one. A key
+// that a repeated-folder row and a row of file names both accept fails
+// the test: the answer would be the baseline's.
+func countOwners(t *testing.T, rules *Rules, keys []Example, lanes int, seed uint64) [][]int {
+	t.Helper()
+	count := rules.Count(int64(len(keys)))
+	open := make([]*CountLane, lanes)
+	for i := range open {
+		open[i] = count.Lane()
+	}
+	random := rand.New(rand.NewPCG(seed, 7))
+	owners := [][]int{make([]int, len(keys))}
+	if count.baseline != nil {
+		owners = append(owners, make([]int, len(keys)))
+	}
+	var before [2][]int64
+	for k, x := range keys {
+		lane := open[random.IntN(lanes)]
+		states := []*laneState{lane.state, lane.state.baseline}[:len(owners)]
+		for a, state := range states {
+			before[a] = before[a][:0]
+			for i := range state.models {
+				before[a] = append(before[a], state.models[i].m.Count)
+			}
+		}
+		if err := lane.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+		if lane.state.overlap {
+			t.Fatalf("%s is in a repeated folder and a row of file names", x.Key)
+		}
+		for a, state := range states {
+			owners[a][k] = -1
+			for i := range state.models {
+				if state.models[i].m.Count != before[a][i] {
+					owners[a][k] = i
+				}
+			}
+		}
+	}
+	return owners
 }
 
 // Whether a place holds ids is decided by its distinct values, not by
