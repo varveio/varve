@@ -409,7 +409,7 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 		soleObject = soleObject || child.SoleObject()
 		m := measured(child.Measure, r.OnDisk)
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
-		branch := &branchTally{total: m}
+		branch := &branchTally{total: m, nonFiles: measured(child.NonFiles, r.OnDisk).Size}
 		routes := state.matched[name]
 		if routes != nil {
 			branch.matched = *routes

@@ -240,9 +240,9 @@ properties:
     maxItems: 5
     description: |
       The folders directly under the path that the rows say
-      little of (`getPathPatterns`): the bytes of each that no
-      row holds (`unexplained_bytes`) are a twentieth or more
-      of `subtree.size_bytes`.
+      little of (`getPathPatterns`): the bytes of the files of
+      each that no row holds (`unexplained_bytes`) are a
+      twentieth or more of `subtree.size_bytes`.
 
       The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
     items:

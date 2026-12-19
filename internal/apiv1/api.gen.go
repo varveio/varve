@@ -4053,7 +4053,7 @@ type PathPatternBranch struct {
 	// Subtree Every file under the folder, as `PathPatternFolder.subtree` is. Its size, `size_bytes` on a Bucket and `allocated_bytes` on a Filesystem (`PathPatterns`, *Which size*), is never null here: a folder is given only where the sizes are known.
 	Subtree Measure `json:"subtree"`
 
-	// UnexplainedBytes The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`PathPatterns.uncovered_branches`).
+	// UnexplainedBytes The bytes of the folder's files that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem the `allocated_bytes` of its files less `covered.allocated_bytes`, leaving out the own blocks of its folders and other entries that `subtree` holds, and is a twentieth or more of the bytes under the summary's path (`PathPatterns.uncovered_branches`).
 	UnexplainedBytes int64 `json:"unexplained_bytes"`
 }
 
@@ -4292,9 +4292,9 @@ type PathPatternFields struct {
 	Subtree Measure `json:"subtree"`
 
 	// UncoveredBranches The folders directly under the path that the rows say
-	// little of (`getPathPatterns`): the bytes of each that no
-	// row holds (`unexplained_bytes`) are a twentieth or more
-	// of `subtree.size_bytes`.
+	// little of (`getPathPatterns`): the bytes of the files of
+	// each that no row holds (`unexplained_bytes`) are a
+	// twentieth or more of `subtree.size_bytes`.
 	//
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
@@ -4459,9 +4459,9 @@ type PathPatterns struct {
 	Subtree Measure `json:"subtree"`
 
 	// UncoveredBranches The folders directly under the path that the rows say
-	// little of (`getPathPatterns`): the bytes of each that no
-	// row holds (`unexplained_bytes`) are a twentieth or more
-	// of `subtree.size_bytes`.
+	// little of (`getPathPatterns`): the bytes of the files of
+	// each that no row holds (`unexplained_bytes`) are a
+	// twentieth or more of `subtree.size_bytes`.
 	//
 	// The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
 	UncoveredBranches []PathPatternBranch `json:"uncovered_branches"`
