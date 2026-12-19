@@ -244,9 +244,7 @@ Check the application ID (`0x56525631`) and supported schema version before writ
 existing record. Goose records the migration version in `goose_db_version`. An open
 that is not read-only applies the migrations an older record lacks, under the
 migration lock, and the command reports the upgrade. Refuse a newer version, and
-in a read-only open any other version. Refuse an empty file, which a record
-truncated or replaced can leave, rather than take it for a new record.
-Preserve the existing file on refusal.
+in a read-only open any other version. Preserve the existing file on refusal.
 
 A migration marked `NO TRANSACTION` commits its changes in one transaction of its
 own, and goose writes the version row after that commit. A crash between the two

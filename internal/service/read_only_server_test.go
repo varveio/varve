@@ -976,8 +976,8 @@ func shownByAReadOnlyServer(answer any, profile string) []string {
 }
 
 // TestAReadOnlyServerOpensNoRecordItWouldChange serves read-only a home
-// whose record is an empty file. The server refuses to open it, naming
-// it, and the home is left as it was: no schema is created and no
+// whose record is an empty file, at schema version 0. The server refuses
+// to open it, and the home is left as it was: no schema is created and no
 // migration lock is taken.
 func TestAReadOnlyServerOpensNoRecordItWouldChange(t *testing.T) {
 	home := Home(t.TempDir())
@@ -995,8 +995,8 @@ func TestAReadOnlyServerOpensNoRecordItWouldChange(t *testing.T) {
 		_ = selected.Close()
 		t.Fatal("a read-only server opened a record at schema version 0")
 	}
-	if !strings.Contains(err.Error(), path+" is empty") {
-		t.Errorf("error = %v, want it to say that the record is empty", err)
+	if !strings.Contains(err.Error(), "without --read-only") {
+		t.Errorf("error = %v, want it to say how to bring the record up to date", err)
 	}
 	if after := homeFiles(t, home); !maps.Equal(after, before) {
 		t.Errorf("home files = %v, want them unchanged: %v", after, before)
