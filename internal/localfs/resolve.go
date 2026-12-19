@@ -4,6 +4,9 @@
 package localfs
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -76,37 +79,51 @@ func inspectFilesystem(locator string, resolvePath func(string) (string, error))
 }
 
 // SameDirectory compares opened directory identity, not locator spelling.
-func (Inspector) SameDirectory(registration storage.FilesystemRegistration, existingLocator string) bool {
+// An existing locator whose folder is not there names another directory.
+// A failure to read either directory is returned, never taken for a
+// different directory.
+func (Inspector) SameDirectory(registration storage.FilesystemRegistration, existingLocator string) (bool, error) {
 	candidate, _, err := parseFileURI(registration.CurrentLocator)
 	if err != nil {
-		return false
+		return false, err
 	}
 
 	existing, _, err := parseFileURI(existingLocator)
 	if err != nil {
-		return false
+		return false, err
 	}
 
 	left, err := openDirectoryFile(candidate)
 	if err != nil {
-		return false
+		return false, unreadDirectory(candidate, err)
 	}
 	defer left.Close()
 
 	right, err := openDirectoryFile(existing)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, unreadDirectory(existing, err)
 	}
 	defer right.Close()
 
 	leftInfo, err := left.Stat()
 	if err != nil {
-		return false
+		return false, unreadDirectory(candidate, err)
+	}
+	rightInfo, err := right.Stat()
+	if err != nil {
+		return false, unreadDirectory(existing, err)
 	}
 
-	rightInfo, err := right.Stat()
+	return os.SameFile(leftInfo, rightInfo), nil
+}
 
-	return err == nil && os.SameFile(leftInfo, rightInfo)
+// unreadDirectory is the failure to open or read directory while comparing
+// it with another.
+func unreadDirectory(directory string, err error) error {
+	return apierr.Wrap(apierr.CodeUnavailable, fmt.Sprintf("%s could not be read", directory), nil, err)
 }
 
 func parseFileURI(input string) (string, bool, error) {

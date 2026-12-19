@@ -78,7 +78,11 @@ func (s *Service) sameDirectoryFilesystem(registration FilesystemRegistration, p
 		found = registration.CurrentLocator
 	} else {
 		for _, locator := range locators {
-			if s.files.SameDirectory(registration, locator) {
+			same, err := s.files.SameDirectory(registration, locator)
+			if err != nil {
+				return FilesystemRecord{}, false, err
+			}
+			if same {
 				found = locator
 				break
 			}

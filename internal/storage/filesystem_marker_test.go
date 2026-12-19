@@ -178,9 +178,9 @@ func (aliasInspectorOf) InspectFilesystem(locator string) (storage.FilesystemReg
 	return storage.FilesystemRegistration{DeclaredLocator: locator, CurrentLocator: locator}, nil
 }
 
-func (aliasInspectorOf) SameDirectory(registration storage.FilesystemRegistration, locator string) bool {
+func (aliasInspectorOf) SameDirectory(registration storage.FilesystemRegistration, locator string) (bool, error) {
 	pair := map[string]bool{"file:///original": true, "file:///alias": true}
-	return pair[registration.CurrentLocator] && pair[locator]
+	return pair[registration.CurrentLocator] && pair[locator], nil
 }
 
 // TestTheMarkerReportGivesTheCheckOfARead reports each Filesystem of this

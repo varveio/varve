@@ -277,9 +277,9 @@ func (disk *reportingDisk) InspectFilesystem(string) (storage.FilesystemRegistra
 	return storage.FilesystemRegistration{}, errors.New("not read")
 }
 
-func (disk *reportingDisk) SameDirectory(storage.FilesystemRegistration, string) bool {
+func (disk *reportingDisk) SameDirectory(storage.FilesystemRegistration, string) (bool, error) {
 	disk.t.Error("a directory was compared")
-	return false
+	return false, nil
 }
 
 func (disk *reportingDisk) ListFilesystemChildren(context.Context, *os.File, storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {
