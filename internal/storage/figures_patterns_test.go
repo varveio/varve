@@ -444,77 +444,70 @@ func TestKnownCountCompetesWithDisplayedEstimate(t *testing.T) {
 // This family is unambiguous, so the keys themselves give the expected
 // count and size.
 func TestPatternCountsAcrossAnalyses(t *testing.T) {
-	const limit = patternLimitLeast
-	for _, tc := range []struct{ name, prefix, extra string }{
-		{"ordinary", "runs/", "README"},
-	} {
-		for _, n := range []int{limit - 1, limit, limit + 1} {
-			t.Run(fmt.Sprintf("%s/%d", tc.name, n), func(t *testing.T) {
-				files := patternObjects(tc.prefix+"shard/part-%05d.bin", n-1)
-				var size int64
-				for _, f := range files {
-					size += f.size
-				}
-				files = append(files, patternObject{tc.prefix + tc.extra, 1})
-				var rules map[string]*pathsummary.Rules
-				build := func(mode PatternCounts, workers int) pathsummary.Summary {
-					t.Helper()
-					ctx := t.Context()
-					paths := []string{tc.prefix}
-					read := newPatternRead(limit, true, rules, int64(n))
-					figures := readPatterns(t, read, paths, files, workers, uint64(workers))
-					counted := read
-					if mode == PatternCountsFresh {
-						learned, err := read.learnedRules(ctx, figures, workers)
-						if err != nil {
-							t.Fatal(err)
-						}
-						rules = learned
-						counted = newPatternRead(limit, false, rules, int64(n))
-						readPatterns(t, counted, paths, files, workers, uint64(workers+1))
-					}
-					out, err := read.outcome(ctx, figures, counted, rules, mode, workers)
+	const limit, prefix = patternLimitLeast, "runs/"
+	for _, n := range []int{limit - 1, limit, limit + 1} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			files := patternObjects(prefix+"shard/part-%05d.bin", n-1)
+			var size int64
+			for _, f := range files {
+				size += f.size
+			}
+			files = append(files, patternObject{prefix + "README", 1})
+			var rules map[string]*pathsummary.Rules
+			build := func(mode PatternCounts, workers int) pathsummary.Summary {
+				t.Helper()
+				ctx := t.Context()
+				paths := []string{prefix}
+				read := newPatternRead(limit, true, rules, int64(n))
+				figures := readPatterns(t, read, paths, files, workers, uint64(workers))
+				counted := read
+				if mode == PatternCountsFresh {
+					learned, err := read.learnedRules(ctx, figures, workers)
 					if err != nil {
 						t.Fatal(err)
 					}
-					stored := map[string]PatternRules{}
-					for path, raw := range out.Rules {
-						stored[path] = PatternRules{Format: pathsummary.RulesFormat, Rules: raw}
-					}
-					rules = storedRules(stored)
-					got, err := pathsummary.DecodeStored(out.Patterns[tc.prefix])
-					if err != nil {
-						t.Fatal(err)
-					}
-					if got.Total.Count != int64(n) || got.Total.Size != size+1 {
-						t.Fatalf("%s lost files or bytes: %+v", mode, got.Total)
-					}
-					if n <= limit {
-						eligible := int64(n)
-						if got.Inference.SampleSize == nil || *got.Inference.SampleSize != eligible {
-							t.Errorf("%s did not learn from all %d eligible files", mode, eligible)
-						}
-					}
-					if mode != PatternCountsSampled || n <= limit {
-						if got.Inference.Estimate != nil || got.Matched.Count != int64(n-1) || got.Matched.Size != size {
-							t.Errorf("%s with %d workers: matched %+v, want %d files and %d bytes", mode, workers, got.Matched, n-1, size)
-						}
-					}
-					return got
+					rules = learned
+					counted = newPatternRead(limit, false, rules, int64(n))
+					readPatterns(t, counted, paths, files, workers, uint64(workers+1))
 				}
+				out, err := read.outcome(ctx, figures, counted, rules, mode, workers)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stored := map[string]PatternRules{}
+				for path, raw := range out.Rules {
+					stored[path] = PatternRules{Format: pathsummary.RulesFormat, Rules: raw}
+				}
+				rules = storedRules(stored)
+				got, err := pathsummary.DecodeStored(out.Patterns[prefix])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Total.Count != int64(n) || got.Total.Size != size+1 {
+					t.Fatalf("%s lost files or bytes: %+v", mode, got.Total)
+				}
+				if n <= limit && (got.Inference.SampleSize == nil || *got.Inference.SampleSize != int64(n)) {
+					t.Errorf("%s did not learn from all %d files", mode, n)
+				}
+				if mode != PatternCountsSampled || n <= limit {
+					if got.Inference.Estimate != nil || got.Matched.Count != int64(n-1) || got.Matched.Size != size {
+						t.Errorf("%s with %d workers: matched %+v, want %d files and %d bytes", mode, workers, got.Matched, n-1, size)
+					}
+				}
+				return got
+			}
 
-				build(PatternCountsSampled, 2)
-				first := build(PatternCountsKnown, 1)
-				if !reflect.DeepEqual(first, build(PatternCountsKnown, 5)) {
-					t.Error("repeating a known count changed the answer")
-				}
-				rules = nil
-				fresh := build(PatternCountsFresh, 1)
-				rules = nil
-				if !reflect.DeepEqual(fresh, build(PatternCountsFresh, 7)) {
-					t.Error("fresh count depends on the worker split")
-				}
-			})
-		}
+			build(PatternCountsSampled, 2)
+			first := build(PatternCountsKnown, 1)
+			if !reflect.DeepEqual(first, build(PatternCountsKnown, 5)) {
+				t.Error("repeating a known count changed the answer")
+			}
+			rules = nil
+			fresh := build(PatternCountsFresh, 1)
+			rules = nil
+			if !reflect.DeepEqual(fresh, build(PatternCountsFresh, 7)) {
+				t.Error("fresh count depends on the worker split")
+			}
+		})
 	}
 }
