@@ -138,3 +138,81 @@ func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 		})
 	}
 }
+
+// TestPublishRegistrationFiguresOrNone registers a/b/d/ with no figures
+// under a/b/, which owns 3 objects of 10 bytes, 2 of them modified last,
+// and then publishes figures read for it: they are written, with a/b/
+// giving up the object; or nothing is, where the figures are not complete,
+// the path was unregistered in between, or it has own totals already; or
+// the figures are no longer complete, where the read and the record
+// disagree on the same objects.
+func TestPublishRegistrationFiguresOrNone(t *testing.T) {
+	own := func(objects, newest int64, at time.Time) usage.OwnFigures {
+		class := usage.OwnClass{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "STANDARD", Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}}, Billable: 10 * objects}}
+		return usage.OwnFigures{Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}, Newest: &at, NewestFiles: newest, Classes: []usage.OwnClass{class}}
+	}
+	tests := []struct {
+		name     string
+		before   func(t *testing.T, record figuresRecord, publish func())
+		objects  int64
+		counted  bool
+		complete bool
+		holder   string
+	}{
+		{name: "published", objects: 1, counted: true, complete: true, holder: "2 20 1"},
+		{
+			name: "figures not complete",
+			before: func(t *testing.T, record figuresRecord, _ func()) {
+				execAll(t, record.store.db, "UPDATE inventory_handles SET figures_registration_generation = figures_registration_generation - 1")
+			},
+			objects: 1, holder: "3 30 2",
+		},
+		{
+			name:    "unregistered in between",
+			before:  func(t *testing.T, record figuresRecord, _ func()) { unregister(t, record, "a/b/d/") },
+			objects: 1, complete: true, holder: "3 30 2",
+		},
+		{
+			name:    "own totals already",
+			before:  func(_ *testing.T, _ figuresRecord, publish func()) { publish() },
+			objects: 1, counted: true, complete: true, holder: "2 20 1",
+		},
+		{name: "more objects than the path above holds", objects: 4, holder: "3 30 2"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			record := newFiguresRecord(t)
+			record.publish(t)
+			execAll(t, record.store.db,
+				"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
+				"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path = 'a/b/'")
+			if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
+				t.Fatal(err)
+			}
+
+			figures := storage.RegistrationFigures{
+				Path: "a/b/d/", InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
+				Own:     map[string]usage.OwnFigures{"a/b/d/": own(test.objects, min(test.objects, 2), record.listed)},
+				Profile: usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}},
+			}
+			publish := func() {
+				t.Helper()
+				if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if test.before != nil {
+				test.before(t, record, publish)
+			}
+			publish()
+
+			ownPaths, _, _, complete := record.stored(t)
+			if complete != test.complete || slices.Contains(ownPaths, "a/b/d/") != test.counted {
+				t.Errorf("complete %t, own %q; want complete %t and a/b/d/ counted %t", complete, ownPaths, test.complete, test.counted)
+			}
+			if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{test.holder}) {
+				t.Errorf("own totals of a/b/ = %q, want %q", got, test.holder)
+			}
+		})
+	}
+}
