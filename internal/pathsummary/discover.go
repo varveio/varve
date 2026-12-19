@@ -637,20 +637,22 @@ func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[str
 				return
 			}
 			primary.alternatives = append(primary.alternatives, other.path)
+			primary.alternativePinned = append(primary.alternativePinned, other.pinned)
 		})
 		// Each alternative's encoding is made once, not at each comparison.
 		type keyed struct {
-			key  string
-			path []rule
+			key    string
+			path   []rule
+			pinned uint16
 		}
 		for _, m := range collisions {
 			paths := make([]keyed, len(m.alternatives))
 			for i, a := range m.alternatives {
-				paths[i] = keyed{pathKey(a), a}
+				paths[i] = keyed{pathKey(a), a, m.alternativePinned[i]}
 			}
 			slices.SortFunc(paths, func(a, b keyed) int { return strings.Compare(a.key, b.key) })
 			for i, k := range paths {
-				m.alternatives[i] = k.path
+				m.alternatives[i], m.alternativePinned[i] = k.path, k.pinned
 			}
 		}
 	}

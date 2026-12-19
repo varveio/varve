@@ -177,18 +177,33 @@ func owning(models []*model) []*model {
 	return models
 }
 
-// groupKey names the group of ids that segment s of path, a path of m's
-// rule, ends: the path to it and the values of the captures above it
-// that m pins, as the walk of the sample names it (sampleWalk.refused).
-func (m *model) groupKey(path []rule, s int) string {
+// pathAt is path i of m's rule, its path then its alternatives, and the
+// captures of it that the walk of the sample pinned.
+func (m *model) pathAt(i int) ([]rule, uint16) {
+	if i == 0 {
+		return m.path, m.pinned
+	}
+	var pinned uint16
+	if i <= len(m.alternativePinned) {
+		pinned = m.alternativePinned[i-1]
+	}
+	return m.alternatives[i-1], pinned
+}
+
+// groupKey names the group of ids that segment s of path i of m's rule
+// (pathAt) ends: the path to it and the values of the captures above it
+// that the walk pinned on that path, as the walk names it
+// (sampleWalk.refused).
+func (m *model) groupKey(i, s int) string {
+	path, pinned := m.pathAt(i)
 	n := 0
 	for _, r := range path[:s] {
 		n += strings.Count(r.Shape, mark)
 	}
 	pins := make([]string, n)
-	for i := range pins {
-		if m.pinned&(1<<i) != 0 && i < len(m.row.Rule.Fixed) {
-			pins[i] = m.row.Rule.Fixed[i]
+	for c := range pins {
+		if pinned&(1<<c) != 0 && c < len(m.row.Rule.Fixed) {
+			pins[c] = m.row.Rule.Fixed[c]
 		}
 	}
 	return groupKey(path[:s+1], pins)
@@ -197,23 +212,28 @@ func (m *model) groupKey(path []rule, s int) string {
 // leaveOut leaves out of m's rule the paths that begin with a group of
 // ids that few holds (groupKey), and reports whether a path is left.
 func (m *model) leaveOut(few map[string]bool) bool {
-	paths := slices.DeleteFunc(append([][]rule{m.path}, m.alternatives...), func(path []rule) bool {
+	var paths [][]rule
+	var pinned []uint16
+	for i := range 1 + len(m.alternatives) {
+		path, p := m.pathAt(i)
+		left := true
 		for s := range path {
-			if few[m.groupKey(path, s)] {
-				return true
-			}
+			left = left && !few[m.groupKey(i, s)]
 		}
-		return false
-	})
+		if left {
+			paths, pinned = append(paths, path), append(pinned, p)
+		}
+	}
 	if len(paths) == 0 {
 		return false
 	}
-	m.path, m.alternatives = paths[0], slices.Clip(paths[1:])
+	m.path, m.pinned = paths[0], pinned[0]
+	m.alternatives, m.alternativePinned = nil, nil
+	if len(paths) > 1 {
+		m.alternatives, m.alternativePinned = paths[1:], pinned[1:]
+	}
 	p := *m.row.Rule
 	p.Segments, p.Alternatives = m.path, m.alternatives
-	if len(p.Alternatives) == 0 {
-		m.alternatives, p.Alternatives = nil, nil
-	}
 	m.row.Rule = &p
 	return true
 }
@@ -251,7 +271,7 @@ func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bo
 			if paths[ci] == nil {
 				paths[ci] = make([]string, len(c.path))
 			}
-			key := models[c.index].groupKey(c.path, s)
+			key := models[c.index].groupKey(c.alternative, s)
 			paths[ci][s] = key
 			if ids[key] == nil {
 				ids[key] = make([]idCount, strings.Count(seg.Shape, idMark))
@@ -366,6 +386,7 @@ func cloneModels(models []*model) []*model {
 		p.Alternatives = slices.Clone(p.Alternatives)
 		c.row.Rule = &p
 		c.alternatives = slices.Clone(m.alternatives)
+		c.alternativePinned = slices.Clone(m.alternativePinned)
 		out[i] = &c
 	}
 	return out

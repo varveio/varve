@@ -590,3 +590,59 @@ func TestLeavingOutAPathKeepsTheOthers(t *testing.T) {
 		t.Fatal("a path is left of none")
 	}
 }
+
+// A row's paths may be pinned apart differently: ids below 1/ under
+// 2024/ and 2025/, where 1/ beside 2/ is pinned, and below 1/ under a
+// category of folders, where 1/ beside 10/ is a field that holds one
+// value. The group of ids each path ends in is named with that path's
+// pins, as the walk names it, so that refusing it refuses that group.
+func TestGroupsOfIDsAreNamedByTheirOwnPath(t *testing.T) {
+	var keys []string
+	ids := strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x")
+	for _, year := range strings.Fields("2024 2025") {
+		for _, n := range strings.Fields("1 2") {
+			for _, id := range ids {
+				keys = append(keys, year+"/"+n+"/"+id+"/f.dat")
+			}
+		}
+	}
+	for _, word := range strings.Fields("x7k2 m4p9 q8z3 w2j5 h6t1") {
+		for _, id := range ids {
+			keys = append(keys, word+"/1/"+id+"/f.dat")
+		}
+		keys = append(keys, word+"/10/g.dat")
+	}
+	slices.Sort(keys)
+	s := NewSampler(InferenceSampleK)
+	for _, x := range keysOf(keys...) {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, _, _, err := s.training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, _ := discoverRefusing(items, map[string]bool{}, nil)
+	at := slices.IndexFunc(models, func(m *model) bool { return len(m.alternatives) == 1 })
+	if at < 0 {
+		t.Fatal("no row of two paths")
+	}
+	m := models[at]
+	m.row.Rule = m.predicate()
+	if m.pinned == m.alternativePinned[0] {
+		t.Fatal("the paths are pinned alike")
+	}
+	for i := range 2 {
+		path, _ := m.pathAt(i)
+		again, _ := discoverRefusing(items, map[string]bool{}, map[string]bool{m.groupKey(i, 2): true})
+		// The paths below 2/ are rules of the same shapes, of another row.
+		for _, o := range again {
+			for _, p := range append([][]rule{o.path}, o.alternatives...) {
+				if slices.Equal(p, path) && o.row.Template == m.row.Template {
+					t.Fatalf("path %d is found again though its group of ids is refused", i)
+				}
+			}
+		}
+	}
+}

@@ -179,12 +179,16 @@ func (m *model) predicate() *Predicate {
 }
 
 type model struct {
-	pinned       uint16
-	alternatives [][]rule
-	path         []rule
-	guards       []Evidence
-	group        tally
-	row          Row
+	// pinned is the captures of path that the walk of the sample pinned,
+	// and alternativePinned those of each alternative, where discovery
+	// made the model; loaded rules pin none.
+	pinned            uint16
+	alternatives      [][]rule
+	alternativePinned []uint16
+	path              []rule
+	guards            []Evidence
+	group             tally
+	row               Row
 
 	// items are the sampled names that a count of the sample gives the
 	// model (claimSample), by their index in the sample.
@@ -206,6 +210,9 @@ type claim struct {
 	path         []SegmentRule
 	fixed        []string
 	free, pinned int
+	// alternative is the path's place among the predicate's paths: 0 for
+	// Segments, i for Alternatives[i-1].
+	alternative int
 	// ids is the captures of ids of the path.
 	ids       int
 	encoded   string
@@ -234,12 +241,12 @@ func claimOrder(predicates []*Predicate) []claim {
 			}
 		}
 		whole, _ := json.Marshal(p)
-		for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
+		for a, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
 			ids := 0
 			for _, r := range path {
 				ids += strings.Count(r.Shape, idMark)
 			}
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: pathKey(path), predicate: string(whole)})
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, alternative: a, ids: ids, encoded: pathKey(path), predicate: string(whole)})
 		}
 	}
 	slices.SortStableFunc(claims, func(a, b claim) int {
