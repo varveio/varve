@@ -220,8 +220,8 @@ func checkFiguresStamp(stamp sqlcgen.GetFiguresStampRow, publication storage.Fig
 	manifest := publication.ManifestSHA256
 	switch {
 	case current == nil || *current != publication.InventoryID,
-		stamp.InventoryManifestSha256.String != manifest,
-		stamp.HandleManifestSha256.String != manifest:
+		!stamp.InventoryManifestSha256.Valid || stamp.InventoryManifestSha256.String != manifest,
+		!stamp.HandleManifestSha256.Valid || stamp.HandleManifestSha256.String != manifest:
 		return &storage.FiguresChangedError{Change: storage.FiguresInventoryChanged, Current: current}
 	case stamp.RegistrationGeneration != publication.Generation:
 		return &storage.FiguresChangedError{Change: storage.FiguresRegistrationsChanged, Current: current}
