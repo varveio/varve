@@ -61,7 +61,7 @@ The default shows patterns when all of the following hold.
 
 - `abstained` is false.
 - The selected groups together hold at least half of `subtree.file_count`.
-- If `subtree.size_bytes` is known and above 0, the selected groups together hold at least a quarter of it.
+- If `subtree.size_bytes` is known and the files hold bytes, the selected groups together hold at least a quarter of it. The files hold bytes where `subtree` holds more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`); an absent `other_entries` holds none.
 
 Show folders otherwise.
 When a nonempty answer abstains, the report says that the default shows 0 pattern groups.

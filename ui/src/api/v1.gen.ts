@@ -3684,7 +3684,7 @@ export interface components {
              * @example []
              */
             caps: string[];
-            /** @description True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
+            /** @description True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided. */
             abstained: boolean | null;
             /**
              * @description Present when the rows were not counted but estimated from a
@@ -3715,9 +3715,9 @@ export interface components {
             immediate_folders: components["schemas"]["PathPatternFolder"][];
             /**
              * @description The folders directly under the path that the rows say
-             *     little of (`getPathPatterns`): the bytes of each that no
-             *     row holds (`unexplained_bytes`) are a twentieth or more
-             *     of `subtree.size_bytes`.
+             *     little of (`getPathPatterns`): the bytes of the files of
+             *     each that no row holds (`unexplained_bytes`) are a
+             *     twentieth or more of `subtree.size_bytes`.
              *
              *     The full rules are in spec/api/schemas/PathPatterns.md#uncovered_branches, beside this file.
              */
@@ -4402,7 +4402,7 @@ export interface components {
             covered: components["schemas"]["Measure"];
             /**
              * Format: int64
-             * @description The bytes of the folder that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem `subtree.allocated_bytes` less `covered.allocated_bytes`, and is a twentieth or more of the bytes under the summary's path (`PathPatterns.uncovered_branches`).
+             * @description The bytes of the folder's files that no row holds, which is `subtree.size_bytes` less `covered.size_bytes`, on a Filesystem the `allocated_bytes` of its files less `covered.allocated_bytes`, leaving out the own blocks of its folders and other entries that `subtree` holds, and is a twentieth or more of the bytes under the summary's path (`PathPatterns.uncovered_branches`).
              */
             unexplained_bytes: number;
         };

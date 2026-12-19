@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,24 +81,45 @@ func folderView(t *testing.T, s Summary) string {
 	return out.String()
 }
 
-// TestBranchOfFolderSpace names a folder whose space is its own blocks, a
-// file in it taking none: its measure, and not its files', makes it a
-// branch the layouts leave unexplained.
+// TestBranchOfFolderSpace measures a folder by the files the layouts leave
+// out, as the outside line does, and not by its folders' own blocks: runs/,
+// half of it the blocks of its folders and every file of it in the layout,
+// is not named, and notes/ is named with its files' bytes alone. Without
+// notes/, nothing is outside, and the report names no folder and no next
+// summary.
 func TestBranchOfFolderSpace(t *testing.T) {
-	var entries []listing.Entry
-	for i := range 10 {
-		entries = append(entries, listing.Entry{Key: fmt.Appendf(nil, "main/part-%04d.bin", i), Kind: listing.KindFile, Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))})
+	folder := func(key string) listing.Entry {
+		return listing.Entry{Key: []byte(key), Kind: listing.KindDir, AllocatedBytes: new(int64(4096))}
 	}
-	entries = append(entries,
-		listing.Entry{Key: []byte("a/"), Kind: listing.KindDir, AllocatedBytes: new(int64(4096))},
-		listing.Entry{Key: []byte("a/zero"), Kind: listing.KindFile, Size: new(int64(0)), AllocatedBytes: new(int64(0)), Links: new(uint32(1))},
-	)
-	r, err := ComputeFilesystem(context.Background(), entryScan(entries))
+	file := func(key string) listing.Entry {
+		return listing.Entry{Key: []byte(key), Kind: listing.KindFile, Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))}
+	}
+	runs := []listing.Entry{folder("runs/")}
+	for i := range 20 {
+		runs = append(runs, folder(fmt.Sprintf("runs/run-%04d/", i)), file(fmt.Sprintf("runs/run-%04d/metrics.json", i)))
+	}
+	notes := []listing.Entry{folder("notes/"), file("notes/alpha.txt"), file("notes/beta.md"), file("notes/gamma.csv"), file("notes/delta.log")}
+	r, err := ComputeFilesystem(context.Background(), entryScan(slices.Concat(runs, notes)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.UncoveredBranches) != 1 || r.UncoveredBranches[0].Name != "a" || r.UncoveredBranches[0].UnexplainedBytes != 4096 {
-		t.Errorf("uncovered branches = %+v, want a/ with its 4,096 bytes unexplained", r.UncoveredBranches)
+	if r.Abstain || r.Loose.Measure.Count != 4 || r.Loose.Measure.Size != 16384 {
+		t.Fatalf("abstained %t, outside %+v: want the runs/ layout shown and the 4 notes outside", r.Abstain, r.Loose.Measure)
+	}
+	if len(r.UncoveredBranches) != 1 || r.UncoveredBranches[0].Name != "notes" || r.UncoveredBranches[0].UnexplainedBytes != 16384 {
+		t.Errorf("uncovered branches = %+v, want notes/ alone with its files' 16,384 bytes unexplained", r.UncoveredBranches)
+	}
+
+	alone, err := ComputeFilesystem(context.Background(), entryScan(runs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := WriteTable(&out, alone, "fixture:", "fixture", TableOptions{Width: 200}); err != nil {
+		t.Fatal(err)
+	}
+	if report := out.String(); !strings.Contains(report, "Outside the pattern: 0 files · 0 B\n") || strings.Contains(report, "largest share") || strings.Contains(report, "Next:") {
+		t.Errorf("report:\n%s\nwant nothing outside, and no folder or next summary named", report)
 	}
 }
 

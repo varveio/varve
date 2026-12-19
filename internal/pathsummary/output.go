@@ -130,7 +130,7 @@ func WriteTable(w io.Writer, s Summary, label, observed string, options TableOpt
 
 	groups := tableGroups(s.Top)
 	selected, rest := budgetGroups(groups, s.Total)
-	layouts := !s.Abstain && sumsUp(selected, s.Total)
+	layouts := !s.Abstain && sumsUp(selected, s.Total, s.Others)
 	switch {
 	case options.View == ViewFolders:
 		layouts = false
@@ -227,9 +227,9 @@ func budgetGroups(groups []group, total Measure) (selected, rest []group) {
 // sumsUp reports whether the groups printed hold at least half of the
 // files and a quarter of the bytes of total, the engine's two thresholds
 // applied to what is printed.
-func sumsUp(groups []group, total Measure) bool {
+func sumsUp(groups []group, total, others Measure) bool {
 	m := sum(groups)
-	return atLeast(m.Count, total.Count, 2) && (!knownBytes(total) || atLeast(m.Size, total.Size, 4))
+	return atLeast(m.Count, total.Count, 2) && (!knownBytes(total) || !filesHoldBytes(total, others) || atLeast(m.Size, total.Size, 4))
 }
 
 // atLeast reports whether part is at least whole/parts, rounded up, for a
@@ -275,7 +275,7 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 
 	room := p.width - 24
 	level := 0
-	if p.width > 0 && slices.ContainsFunc(selected, func(g group) bool { return runes(g.display(0)) > room }) {
+	if p.width > 0 && slices.ContainsFunc(selected, func(g group) bool { return cells(g.display(0)) > room }) {
 		level = 1
 	}
 	p.put(fmt.Sprintf("  %9s  %10s  %s", "FILES", sizeHead(s), "PATTERN"))
@@ -326,7 +326,7 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 		p.put(line)
 		p.outsideNames(s.Loose.Sample)
 		p.branches(s, branches, options.FolderCommand)
-	case p.width > 0 && runes(line) > p.width:
+	case p.width > 0 && cells(line) > p.width:
 		p.wrap(head, parts)
 	default:
 		p.put(p.largestShare(s, line, branches))
@@ -376,7 +376,7 @@ func (p *page) members(g group) {
 		switch {
 		case line == "":
 			line = indent + part
-		case p.width > 0 && runes(line)+runes(" | "+part) > p.width:
+		case p.width > 0 && cells(line)+cells(" | "+part) > p.width:
 			p.put(line)
 			line = indent + part
 		default:
@@ -425,7 +425,7 @@ func (p *page) largestShare(s Summary, line string, branches []BranchHint) strin
 		if i == 0 {
 			add = " · largest share in" + add[1:]
 		}
-		if s.Abstain || p.width > 0 && runes(line)+runes(add) > p.width {
+		if s.Abstain || p.width > 0 && cells(line)+cells(add) > p.width {
 			break
 		}
 		line += add
@@ -505,7 +505,7 @@ func (p *page) largestFiles(largest []Example) {
 	line := "  Largest files: " + largestFile(largest[0])
 	if len(largest) > 1 {
 		second := ", " + largestFile(largest[1])
-		if p.width == 0 || runes(line)+runes(second) <= p.width {
+		if p.width == 0 || cells(line)+cells(second) <= p.width {
 			line += second
 		}
 	}
@@ -727,18 +727,18 @@ func (p *page) rowFields(row Row, ending string) {
 		l := line{brace: brace, kind: fieldKind(f.Type)}
 		l.detail, l.values = fieldDetail(f, row.Measure.Count)
 		lines = append(lines, l)
-		braceWidth = max(braceWidth, runes(l.brace))
-		kindWidth = max(kindWidth, runes(l.kind))
+		braceWidth = max(braceWidth, cells(l.brace))
+		kindWidth = max(kindWidth, cells(l.kind))
 	}
 
 	if ending != "" && len(lines) > 0 {
 		p.put(fmt.Sprintf("%16sin the %s files:", "", ending))
 	}
 	for _, l := range lines {
-		head := fmt.Sprintf("%16s%-*s  %-*s  %s", "", braceWidth, l.brace, kindWidth, l.kind, l.detail)
+		head := fmt.Sprintf("%16s%s  %s  %s", "", padCells(l.brace, braceWidth), padCells(l.kind, kindWidth), l.detail)
 		values := l.values
 		text := head + commonest(values)
-		for p.width > 0 && len(values) > 0 && runes(text) > p.width {
+		for p.width > 0 && len(values) > 0 && cells(text) > p.width {
 			values = values[:len(values)-1]
 			text = head + commonest(values)
 		}
@@ -876,7 +876,7 @@ func (s Summary) dominantFile(truncated bool) string {
 // terminal is left out.
 func (p *page) next(command string) {
 	line := "  Next: " + command
-	if command == "" || p.width > 0 && runes(line) > p.width {
+	if command == "" || p.width > 0 && cells(line) > p.width {
 		return
 	}
 	p.lines = append(p.lines, line)
@@ -888,7 +888,7 @@ func (p *page) next(command string) {
 func (p *page) wrap(head string, parts []string) {
 	line := head
 	for _, part := range parts {
-		if p.width > 0 && runes(line)+runes(" · "+part) > p.width {
+		if p.width > 0 && cells(line)+cells(" · "+part) > p.width {
 			p.put(line)
 			line = "    " + part
 			continue

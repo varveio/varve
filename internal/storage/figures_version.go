@@ -5,7 +5,6 @@ package storage
 
 import (
 	"context"
-	"math"
 	"slices"
 	"strings"
 
@@ -106,7 +105,7 @@ func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versio
 	}
 	request.Paths = source.Paths
 	count := &versionCount{source: source, request: VersionCountRequest{Old: old, New: request}}
-	count.read = newPatternRead(patternLimit(len(patternScopes(source.Paths))), true, nil, math.MaxInt64)
+	count.read = newPatternRead(patternLimit(len(patternScopes(source.Paths))), true, nil, pathsummary.UnknownCount)
 	count.read.request(&count.request.New)
 	return count, nil
 }

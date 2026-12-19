@@ -21,7 +21,7 @@ func TestFitKeepsFirstAndLastComponents(t *testing.T) {
 	if got := fit(title, 40); got != "phase3/data/…/SRR062634_1.filt.fastq.gz" {
 		t.Errorf("fit = %q", got)
 	}
-	if got := fit(title, 20); got != "phase3/…/SRR062634_…" || runes(got) != 20 {
+	if got := fit(title, 20); got != "phase3/…/SRR062634_…" || cells(got) != 20 {
 		t.Errorf("fit = %q", got)
 	}
 	if got := fit(title, len(title)); got != title {
@@ -492,7 +492,7 @@ func TestNoNumberIsCut(t *testing.T) {
 	for _, width := range []int{60, 80} {
 		got, lines := report1000G(t, TableOptions{Width: width})
 		for _, line := range lines {
-			if runes(line) > width || cut.MatchString(line) {
+			if cells(line) > width || cut.MatchString(line) {
 				t.Errorf("at %d columns, line %q", width, line)
 			}
 		}
@@ -741,6 +741,80 @@ func TestFieldLineSaysWhatIsMissing(t *testing.T) {
 		detail, _ := fieldDetail(Evidence{Statistics: &st, Complete: true, Min: "0000", Max: "0039"}, 0)
 		if detail != c.want {
 			t.Errorf("%+v: %q, want %q", c.st, detail, c.want)
+		}
+	}
+}
+
+func TestFitDisplayWidthAndCombiningMarks(t *testing.T) {
+	// Combining acute accent (U+0301) has width 0 and must stay attached to its
+	// base rune when fit truncates.
+	combining := "a/e\u0301e\u0301e\u0301e\u0301"
+	if got := cells(combining); got != 6 {
+		t.Fatalf("cells(%q) = %d, want 6", combining, got)
+	}
+	if got := fit(combining, 6); got != combining {
+		t.Fatalf("fit(%q, 6) = %q, want unchanged", combining, got)
+	}
+	if got := fit(combining, 5); got != "a/e\u0301e\u0301…" || cells(got) != 5 {
+		t.Fatalf("fit(%q, 5) = %q (cells=%d), want %q", combining, got, cells(got), "a/e\u0301e\u0301…")
+	}
+
+	// East Asian Wide (CJK) and Fullwidth runes take 2 columns each; fit must
+	// never overflow room columns.
+	wide := "日本語ファイル"
+	if got := cells(wide); got != 14 {
+		t.Fatalf("cells(%q) = %d, want 14", wide, got)
+	}
+	if got := fit(wide, 6); got != "日本…" || cells(got) > 6 {
+		t.Fatalf("fit(%q, 6) = %q (cells=%d), want %q", wide, got, cells(got), "日本…")
+	}
+	if got := fit(wide, 5); got != "日本…" || cells(got) != 5 {
+		t.Fatalf("fit(%q, 5) = %q (cells=%d), want %q", wide, got, cells(got), "日本…")
+	}
+	if got := fit("ＡＢＣＤ", 5); got != "ＡＢ…" || cells(got) != 5 {
+		t.Fatalf("fit(fullwidth, 5) = %q (cells=%d)", got, cells(got))
+	}
+	if got := fit(wide, 1); got != "…" || cells(got) != 1 {
+		t.Fatalf("fit(wide, 1) = %q (cells=%d), want ellipsis", got, cells(got))
+	}
+	// Leading zero-width mark with room == 1 or followed by a wide rune that
+	// does not fit must emit plain ellipsis rather than attaching the mark to ….
+	if got := fit("\u0301abcdef", 1); got != "…" {
+		t.Fatalf("fit(leading-mark, 1) = %q, want ellipsis", got)
+	}
+	if got := fit("\u0301日本", 2); got != "…" {
+		t.Fatalf("fit(leading-mark+wide, 2) = %q, want ellipsis", got)
+	}
+
+	// Trailing ZWJ (Cf) is dropped before ellipsis, and combining marks inside
+	// a number still move the cut back before the number.
+	if got := fit("👨\u200d👩", 3); got != "👨…" || cells(got) != 3 {
+		t.Fatalf("fit(zwj, 3) = %q (cells=%d), want %q", got, cells(got), "👨…")
+	}
+	if got := fit("ab1\u0301234", 4); got != "ab…" {
+		t.Fatalf("fit(number-with-mark, 4) = %q, want %q", got, "ab…")
+	}
+
+	// Unicode 17.0 wide/neutral distinctions match internal/cli's cells().
+	if got := fit("a/🟠🟠🟠🟠", 6); cells(got) > 6 || got != "a/🟠…" {
+		t.Fatalf("fit(orange-circle, 6) = %q (cells=%d)", got, cells(got))
+	}
+	if cell('🟠') != 2 || cell('🌡') != 1 || cell(-1) != 1 {
+		t.Fatalf("unexpected cell widths: orange=%d therm=%d neg=%d", cell('🟠'), cell('🌡'), cell(-1))
+	}
+
+	// compact() measures braces in characters per summary-patterns.md, so a
+	// 10-rune CJK brace stays unshortened even though it spans 17 columns.
+	if got := compact("dir/{データ,ファイル,一}.txt", 1); got != "dir/{データ,ファイル,一}.txt" {
+		t.Fatalf("compact shortened 10-rune brace: %q", got)
+	}
+
+	// Middle-component elision also measures display columns, not runes.
+	cjkPath := "データ/中間フォルダ/最終ファイル.csv"
+	for _, room := range []int{10, 16, 22, 30} {
+		got := fit(cjkPath, room)
+		if cells(got) > room {
+			t.Errorf("fit(%q, %d) = %q exceeds %d cells (%d)", cjkPath, room, got, room, cells(got))
 		}
 	}
 }

@@ -241,7 +241,7 @@ The smallest and the largest alone never say that the values between them were s
 
 ## A folder the rows say little of
 
-The answer names a folder directly under the path when the bytes it holds outside the rows are a twentieth or more of the bytes under the path.
+The answer names a folder directly under the path when the bytes of its files outside the rows are a twentieth or more of the bytes under the path.
 It names at most five such folders, those with the most uncovered bytes.
 For each, the answer gives what it holds, how much the rows hold and how much they do not (`uncovered_branches`).
 The rows are no account of those uncovered bytes. Summarize the folder itself to see its patterns.

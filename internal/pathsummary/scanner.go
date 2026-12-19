@@ -408,7 +408,7 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 		soleObject = soleObject || child.SoleObject()
 		m := measured(child.Measure, r.OnDisk)
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
-		branch := &branchTally{total: m}
+		branch := &branchTally{total: m, nonFiles: measured(child.NonFiles, r.OnDisk).Size}
 		routes := state.matched[name]
 		if routes != nil {
 			branch.matched = *routes
@@ -538,10 +538,11 @@ func publishRows(r *Summary, state *laneState, branches map[string]*branchTally,
 
 // abstains reports whether rows that cover covered and repeat repeated
 // (repeats) leave the scope unsummed: they repeat fewer than half of its
-// files, or cover less than a quarter of its known bytes.
-func abstains(total, covered Measure, repeated int64) bool {
+// files, or cover less than a quarter of its known bytes. Where its files
+// hold no bytes (filesHoldBytes), the files alone decide.
+func abstains(total, others, covered Measure, repeated int64) bool {
 	return total.Count == 0 || repeated < total.Count/2+total.Count%2 ||
-		!total.Sizeless() && !covered.Sizeless() && covered.Size < total.Size/4+min(total.Size%4, 1)
+		filesHoldBytes(total, others) && !total.Sizeless() && !covered.Sizeless() && covered.Size < total.Size/4+min(total.Size%4, 1)
 }
 
 func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[string]bool) {
@@ -573,7 +574,7 @@ func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[st
 	for _, row := range r.Top {
 		repeated += repeats(row)
 	}
-	r.Abstain = abstains(r.Total, covered, repeated)
+	r.Abstain = abstains(r.Total, r.Others, covered, repeated)
 	r.Inference.Reasons = []string{}
 	for why := range reasons {
 		r.Inference.Reasons = append(r.Inference.Reasons, why)

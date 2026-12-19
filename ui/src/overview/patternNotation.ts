@@ -415,10 +415,22 @@ function namedFiles(files: Summary["largest_files"], onDisk: boolean): NamedFile
 }
 
 /**
+ * filesHoldBytes reports whether the files under the path hold bytes, or may where a size is
+ * unknown: the path holds more of them than its other entries, the own blocks of a Filesystem's
+ * folders, which a Bucket has none of (`summary-report`, *Choose patterns or folders*).
+ */
+function filesHoldBytes(report: Summary, onDisk: boolean) {
+  const bytes = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.allocated_bytes : measure.size_bytes)) ?? 0;
+  const unknown = (measure: WireMeasure | undefined) => (measure && (onDisk ? measure.unmeasured_entries : measure.unsized_files)) ?? 0;
+  const others = report.other_entries;
+  return bytes(report.subtree) > bytes(others) || unknown(report.subtree) > unknown(others);
+}
+
+/**
  * summaryView decides what a summary shows, as the command does: the patterns, where those that
- * each hold 1% or more together hold at least half of the files and a quarter of the bytes;
- * otherwise the folders directly under the path by size, then the files directly in it and the
- * largest files.
+ * each hold 1% or more together hold at least half of the files and, where the files hold bytes,
+ * a quarter of the bytes; otherwise the folders directly under the path by size, then the files
+ * directly in it and the largest files.
  */
 export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const total = amount(report.subtree, onDisk);
@@ -436,7 +448,8 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const shown = groups.filter((group) => holdsOnePercent(group.amount, total));
   const smaller = groups.filter((group) => !shown.includes(group));
   const shownAmount = sumAmounts(shown.map((group) => group.amount));
-  const sumsUp = atLeast(shownAmount.files, total.files, 2) && (!knownBytes(total) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
+  const sumsUp = atLeast(shownAmount.files, total.files, 2)
+    && (!knownBytes(total) || !filesHoldBytes(report, onDisk) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
 
   if (!report.abstained && sumsUp) {
     return {

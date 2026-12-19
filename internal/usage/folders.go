@@ -38,6 +38,9 @@ type folderCounts struct {
 	undescribed Measure
 	classes     classSplit
 
+	// nonFiles is the part of Measure that addSpace adds (Folder.NonFiles).
+	nonFiles Measure
+
 	// exact says an object has exactly the folder's key (Folder.Exact).
 	exact bool
 
@@ -87,12 +90,14 @@ func (counts *folderCounts) addSpace(share folderShare) {
 	}
 	if share.counted {
 		counts.Measure.merge(space)
+		counts.nonFiles.merge(space)
 	}
 }
 
 // merge adds other, whose classes are at the indexes remap maps.
 func (counts *folderCounts) merge(other *folderCounts, remap []int) {
 	counts.Measure.merge(other.Measure)
+	counts.nonFiles.merge(other.nonFiles)
 	counts.classes.merge(other.classes, remap)
 	if other.dated && (!counts.dated || other.newest > counts.newest) {
 		counts.newest = other.newest
@@ -113,10 +118,11 @@ func (counts *folderCounts) newestKnown() bool {
 
 func (counts *folderCounts) folder(label string) Folder {
 	folder := Folder{
-		Group:   Group{Label: label, Measure: counts.Measure},
-		Exact:   counts.exact,
-		Issue:   counts.issue,
-		Entries: counts.leaves,
+		Group:    Group{Label: label, Measure: counts.Measure},
+		Exact:    counts.exact,
+		Issue:    counts.issue,
+		Entries:  counts.leaves,
+		NonFiles: counts.nonFiles,
 	}
 	if counts.newestKnown() {
 		newest := time.UnixMicro(counts.newest).UTC()

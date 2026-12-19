@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/width"
 )
 
 // RangeLegend explains the notation used by Display. A name with letters in
@@ -83,7 +85,7 @@ func compact(template string, level int) string {
 		if m := letterText.FindStringSubmatch(content); m != nil {
 			prefix, content = m[1], m[2]
 		}
-		if !strings.Contains(content, " · ") && runes(content) <= 12 {
+		if !strings.Contains(content, " · ") && utf8.RuneCountInString(content) <= 12 {
 			return whole
 		}
 		mark := "*"
@@ -94,17 +96,17 @@ func compact(template string, level int) string {
 	})
 }
 
-// fit makes text at most room characters wide: first by putting one … in
+// fit makes text at most room terminal columns wide: first by putting one … in
 // place of whole components from its middle, keeping the first and the
 // last, then by cutting its end with ….
 func fit(text string, room int) string {
 	room = max(room, 1)
-	if runes(text) <= room {
+	if cells(text) <= room {
 		return text
 	}
 
 	parts := strings.Split(text, "/")
-	for len(parts) > 2 && runes(strings.Join(parts, "/")) > room {
+	for len(parts) > 2 && cells(strings.Join(parts, "/")) > room {
 		var middle []int
 		for i := 1; i < len(parts)-1; i++ {
 			if parts[i] != "…" {
@@ -125,17 +127,57 @@ func fit(text string, room int) string {
 	}
 
 	text = strings.Join(parts, "/")
-	if runes(text) <= room {
+	if cells(text) <= room {
 		return text
 	}
+	limit := room - 1
+	if limit == 0 {
+		return "…"
+	}
 
-	// A number is never cut: the cut moves back to before its first digit.
+	// Walk rune clusters (a base rune plus any following zero-width marks) so
+	// truncation never splits a combining mark from its base or exceeds room
+	// terminal columns on wide runes.
 	cut := []rune(text)
-	end := room - 1
-	for end > 0 && inNumber(cut[end-1]) && inNumber(cut[end]) {
+	end := 0
+	used := 0
+	for end < len(cut) {
+		w := cell(cut[end])
+		if used+w > limit {
+			break
+		}
+		used += w
+		end++
+		for end < len(cut) && cell(cut[end]) == 0 {
+			end++
+		}
+	}
+	// Do not leave a trailing format/joiner rune (such as ZWJ) before ….
+	for end > 0 && unicode.Is(unicode.Cf, cut[end-1]) {
 		end--
 	}
+	// A number is never cut: the cut moves back to before its first digit,
+	// ignoring zero-width marks attached to digits.
+	if end < len(cut) && inNumber(cut[end]) {
+		for p := prevVisible(cut, end); p >= 0 && inNumber(cut[p]); p = prevVisible(cut, p) {
+			end = p
+		}
+	}
+	if prevVisible(cut, end) < 0 {
+		end = 0
+	}
 	return string(cut[:end]) + "…"
+}
+
+// prevVisible returns the index of the last rune with non-zero terminal width
+// before end, or -1 if none exists.
+func prevVisible(cut []rune, end int) int {
+	for i := end - 1; i >= 0; i-- {
+		if cell(cut[i]) > 0 {
+			return i
+		}
+	}
+	return -1
 }
 
 // inNumber reports whether r is a digit or a mark between digits.
@@ -143,6 +185,32 @@ func inNumber(r rune) bool {
 	return r >= '0' && r <= '9' || r == ',' || r == '.'
 }
 
-func runes(s string) int {
-	return utf8.RuneCountInString(s)
+// cells is the width of s in terminal columns, matching internal/cli/cells.go.
+func cells(s string) int {
+	n := 0
+	for _, r := range s {
+		n += cell(r)
+	}
+	return n
+}
+
+func padCells(s string, width int) string {
+	if pad := width - cells(s); pad > 0 {
+		return s + strings.Repeat(" ", pad)
+	}
+	return s
+}
+
+// cell gives East Asian Wide and Fullwidth runes two columns and nonspacing
+// marks, enclosing marks, format characters, and controls zero columns,
+// matching internal/cli/cells.go.
+func cell(r rune) int {
+	if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) || unicode.IsControl(r) {
+		return 0
+	}
+	switch width.LookupRune(r).Kind() {
+	case width.EastAsianWide, width.EastAsianFullwidth:
+		return 2
+	}
+	return 1
 }
