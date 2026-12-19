@@ -258,7 +258,7 @@ func TestThresholdsOfHugeSizes(t *testing.T) {
 
 // A group under 1% of the files and of the bytes goes to the rest, with a
 // total that is no multiple of 100: 1 file of 150 is less than 1%, so 1%
-// of 150 rounds up to 2.
+// of 150 rounds up to 2. The rest counts it.
 func TestAGroupUnderOnePercentGoesToTheRest(t *testing.T) {
 	small := Measure{Count: 1, Size: 1}
 	big := Measure{Count: 149, Size: 149}
@@ -274,8 +274,12 @@ func TestAGroupUnderOnePercentGoesToTheRest(t *testing.T) {
 	if err := WriteTable(&out, s, "fixture:", "fixture", TableOptions{View: ViewLayouts}); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); strings.Contains(got, "small/a.bin") || !strings.Contains(got, "big/part-1.bin") {
+	got := out.String()
+	if strings.Contains(got, "small/a.bin") || !strings.Contains(got, "big/part-1.bin") {
 		t.Errorf("a group of 1 file of 150 has a line of its own:\n%s", got)
+	}
+	if !strings.Contains(got, "+ 1 smaller pattern · 1 file · 1 B ·") {
+		t.Errorf("the rest does not count the group of 1 file:\n%s", got)
 	}
 }
 
