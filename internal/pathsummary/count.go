@@ -195,7 +195,7 @@ func (l *laneState) merge(o *laneState) {
 		l.descs.add(*x, DescriptorCap)
 	}
 	for _, x := range o.largest {
-		l.largest = topEx(l.largest, x, 4, bySize)
+		l.largest = topLargest(l.largest, x, 4)
 	}
 	for i := range l.models {
 		l.models[i].merge(&o.models[i])

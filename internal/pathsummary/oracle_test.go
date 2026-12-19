@@ -853,12 +853,17 @@ func TestReference(t *testing.T) {
 
 func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool, r Summary, rank string) {
 	t.Helper()
-	var loose, all []Example
+	var loose []Example
 
 	var total, covered, descriptors Measure
 	var unnamed int64
 	desc := map[string][]Example{}
 	folders := map[string][]Example{}
+	type refLargest struct {
+		fullKey string
+		example Example
+	}
+	var all []refLargest
 	for _, x := range in {
 		total.Count++
 		total.Size += x.Size
@@ -871,7 +876,10 @@ func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool
 		}
 		why, _ := eligible(x.Key, x.Size)
 		if why == "unnamed" || len(x.Key) > TemplateKeyBytes {
-			all = append(all, Example{Size: x.Size, omitted: sha256.Sum256([]byte(x.Key))})
+			all = append(all, refLargest{
+				fullKey: x.Key,
+				example: Example{Size: x.Size, omitted: sha256.Sum256([]byte(x.Key))},
+			})
 		}
 		if why == "unnamed" {
 			unnamed++
@@ -880,7 +888,7 @@ func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool
 		if len(x.Key) > TemplateKeyBytes {
 			continue
 		}
-		all = append(all, x)
+		all = append(all, refLargest{fullKey: x.Key, example: x})
 		if !assigned[x.Key] {
 			loose = append(loose, x)
 		}
@@ -897,6 +905,25 @@ func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool
 		a = slices.CompactFunc(a, func(a, b Example) bool { return a.Key == b.Key && a.omitted == b.omitted })
 		return a[:min(n, len(a))]
 	}
+	slices.SortFunc(all, func(a, b refLargest) int {
+		if a.example.Size != b.example.Size {
+			if a.example.Size > b.example.Size {
+				return -1
+			}
+			return 1
+		}
+		if c := strings.Compare(a.fullKey, b.fullKey); c != 0 {
+			return c
+		}
+		return slices.Compare(a.example.omitted[:], b.example.omitted[:])
+	})
+	all = slices.CompactFunc(all, func(a, b refLargest) bool {
+		return a.fullKey == b.fullKey && a.example.omitted == b.example.omitted
+	})
+	largest := make([]Example, 0, min(4, len(all)))
+	for _, x := range all[:min(4, len(all))] {
+		largest = append(largest, x.example)
+	}
 
 	sample := slices.Clone(top(loose, 4, byDepth))
 	for _, x := range top(loose, 4, bySize) {
@@ -904,7 +931,7 @@ func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool
 			sample = append(sample, x)
 		}
 	}
-	if !slices.Equal(sample, r.Loose.Sample) || !slices.Equal(top(all, 4, bySize), r.Largest) || r.Loose.Unnamed != unnamed || total != r.Total || descriptors != r.Descriptors {
+	if !slices.Equal(sample, r.Loose.Sample) || !slices.Equal(largest, r.Largest) || r.Loose.Unnamed != unnamed || total != r.Total || descriptors != r.Descriptors {
 		t.Fatal("oracle loose samples, descriptors, largest files or totals disagree", r)
 	}
 	group := func(m map[string][]Example, kind string) []NamedMeasure {
