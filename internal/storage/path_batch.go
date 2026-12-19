@@ -376,7 +376,7 @@ func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared
 			continue
 		}
 		path := writes[at].Path
-		if s.changedByEarlier(ctx, id, path, earlier) {
+		if changedByEarlier(id, source, path, earlier) {
 			deferred = append(deferred, at)
 		} else if writes[at].Figures, err = s.registrationFigures(ctx, id, source, path, len(earlier)); err != nil {
 			return nil, nil, err
@@ -389,16 +389,20 @@ func (s *Service) batchFigures(ctx context.Context, id extid.StorageID, prepared
 
 // changedByEarlier reports whether registering earlier, new paths of the
 // same batch, changes what registering path reads: one of them is above
-// or under path, or under its holder (batchFigures). Where the holder
-// cannot be read, it is taken to be the root.
-func (s *Service) changedByEarlier(ctx context.Context, id extid.StorageID, path string, earlier []string) bool {
+// or under path, or under its holder in source, the snapshot path's
+// figures are read against (batchFigures): the nearest registered path
+// above it with own totals, or the root where none has them.
+func changedByEarlier(id extid.StorageID, source *FiguresSource, path string, earlier []string) bool {
 	if len(earlier) == 0 {
 		return false
 	}
 	holder := ""
-	if reader, ok := s.repository.(HolderFiguresReader); ok {
-		if nearest, _, _, found, err := reader.HolderFigures(ctx, id, path); err == nil && found {
-			holder = nearest
+	ancestors := AncestorsFor(id.Type, path)
+	ancestors.Next() // the path itself
+	for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
+		if _, registered := slices.BinarySearch(source.Paths, ancestor); registered && !source.Uncounted[ancestor] {
+			holder = ancestor
+			break
 		}
 	}
 	return slices.ContainsFunc(earlier, func(other string) bool {
