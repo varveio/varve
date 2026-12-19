@@ -381,42 +381,6 @@ func checkFolderCores(t *testing.T, keys []Example, s Summary) {
 	}
 }
 
-// A row of file names spans the repeated folders and folders beside
-// them; the sample misses one of its files inside a member, whose shape
-// the repeated folder learned from the other members. No two published
-// rows may accept that file: each row counts exactly the files its
-// predicate accepts.
-func TestFolderRowAndARowOfFileNamesNeverShareAFile(t *testing.T) {
-	stems := []string{"summary", "coverage", "quality", "inserts", "duplicates", "gc", "mapping", "counts", "reads", "lengths"}
-	var keys []Example
-	for _, member := range []string{"sample=patient01", "control-x", "case-y"} {
-		for _, stem := range stems {
-			keys = append(keys, Example{Key: member + "/qc/" + stem + ".txt", Size: 2})
-		}
-	}
-	keys = append(keys,
-		Example{Key: "control-x/qc/histogram-00001.json", Size: 2},
-		Example{Key: "case-y/qc/histogram-00001.json", Size: 2},
-		Example{Key: "sample=other1/qc/histogram-00002.json", Size: 2},
-		Example{Key: "sample=other2/qc/histogram-00003.json", Size: 2},
-		Example{Key: "sample=patient01/qc/histogram-00001.json", Size: 1},
-	)
-	for i := range 100000 {
-		keys = append(keys, Example{Key: fmt.Sprintf("audit-%06d.log", i), Size: 1})
-	}
-	slices.SortFunc(keys, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })
-	s, err := Compute(context.Background(), fromRows(keys))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFolderSummary(t, keys, s)
-	// The repeated folder overlaps the row of file names, so the answer is
-	// the one without it.
-	if len(folderRows(s)) != 0 {
-		t.Fatalf("want the rows of file names alone, got %v", templates(s.Top))
-	}
-}
-
 // Four sample folders share their assets; two of them share alignment
 // reports and two others variant reports. Once the asset rows keep their
 // files, sample01 and sample03 share nothing, so no row may join them.
@@ -853,9 +817,9 @@ func TestRelativePathWithANewline(t *testing.T) {
 	checkFolderSummary(t, keys, s)
 }
 
-// overlapListing is the listing of the overlap test: a repeated folder
-// whose shape the sample learned overlaps a row of file names on a file
-// the sample missed.
+// overlapListing is a listing in which a repeated folder whose shape the
+// sample learned overlaps a row of file names on a file the sample
+// missed: no two rows that an answer shows may accept it.
 func overlapListing() []Example {
 	stems := []string{"summary", "coverage", "quality", "inserts", "duplicates", "gc", "mapping", "counts", "reads", "lengths"}
 	var keys []Example
