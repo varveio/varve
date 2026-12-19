@@ -78,6 +78,55 @@ func registerFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 	return keepFiguresComplete(ctx, queries, storagePK, manifest)
 }
 
+// PublishRegistrationFigures gives figures to their path, registered
+// with no own totals, in a transaction of its own, as registering it with
+// them does (registerFigures): only while the stored totals of the Bucket
+// are complete and the path is still registered with none. Where the
+// record and figures disagree on the same objects, it clears the stamp of
+// the stored totals, which are then no longer complete
+// (storage.RegistrationFiguresPublisher).
+func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures storage.RegistrationFigures) error {
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	queries := sqlcgen.New(tx)
+	storagePK, err := getStoragePK(ctx, queries, id)
+	if err != nil {
+		return err
+	}
+	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return classify(err)
+	}
+	if !figuresComplete(before) {
+		return nil
+	}
+	row, err := queries.GetPathOwnFigures(ctx, sqlcgen.GetPathOwnFiguresParams{StoragePk: storagePK, Path: figures.Path})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return classify(err)
+	}
+	if row.OwnCoverage.Valid {
+		return nil
+	}
+
+	change, err := publishRegistration(ctx, queries, storagePK, before, figures)
+	if err != nil {
+		return err
+	}
+	if change == usage.OwnInconsistent {
+		if err := queries.ClearHandleFigures(ctx, storagePK); err != nil {
+			return classify(err)
+		}
+	}
+	return classify(tx.Commit())
+}
+
 // publishRegistration writes prepared, as registerFigures says, and how
 // the objects left above path came out: OwnExact where it wrote,
 // OwnUnknown where it wrote nothing and path stays with no figures, and

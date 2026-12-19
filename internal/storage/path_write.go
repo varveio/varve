@@ -103,7 +103,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 		if err != nil {
 			return PathWrite{}, err
 		}
-		if write.Figures, err = s.registrationFigures(ctx, id, source, write.Path, nil); err != nil {
+		if write.Figures, err = s.registrationFigures(ctx, id, source, write.Path, 0); err != nil {
 			return PathWrite{}, err
 		}
 	}
