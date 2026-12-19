@@ -325,6 +325,15 @@ func TestIDReadingRows(t *testing.T) {
 	}
 	sampleCodes := strings.Fields("S1A01 S2B02 S3C03 S4D04 S5E05")
 
+	// probes holds, by case, a name that the rows must accept, an id of
+	// the learned width that the listing does not hold, and one they must
+	// refuse, a word of another width: the rows alone do not show that the
+	// folders are read as ids of one width.
+	probes := map[string][2]string{
+		"ids below a literal folder": {"d/z9y8/a.dat", "d/zebra/a.dat"},
+		"ids below a field":          {"run-02/z9y8/a.dat", "run-02/zebra/a.dat"},
+	}
+
 	for _, c := range []struct {
 		name string
 		keys []Example
@@ -409,7 +418,16 @@ func TestIDReadingRows(t *testing.T) {
 		{"folders of one file each", keysOf(versions...), nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			checkRows(t, checkedSummary(t, c.keys), c.rows...)
+			s := checkedSummary(t, c.keys)
+			checkRows(t, s, c.rows...)
+			if p, ok := probes[c.name]; ok {
+				matches := func(key string) bool {
+					return slices.ContainsFunc(s.Top, func(row Row) bool { return row.Rule.Matches(key, 1) })
+				}
+				if !matches(p[0]) || matches(p[1]) {
+					t.Fatalf("%s accepted %v, %s accepted %v", p[0], matches(p[0]), p[1], matches(p[1]))
+				}
+			}
 		})
 	}
 }
