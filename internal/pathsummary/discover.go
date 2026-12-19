@@ -556,11 +556,7 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 	}
 	row := renderRow(rules, &g)
 	if len(row.Fields) > 0 && (partition || slices.ContainsFunc(g.fields, func(f Evidence) bool { return f.Multiple })) {
-		indexes := make([]int32, len(rows))
-		for i, c := range rows {
-			indexes[i] = int32(c.index)
-		}
-		w.emit(&model{path: rules, guards: g.fields, pinned: mask, row: row, items: indexes})
+		w.emit(&model{path: rules, guards: g.fields, pinned: mask, row: row})
 	}
 }
 
@@ -641,7 +637,6 @@ func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[str
 				return
 			}
 			primary.alternatives = append(primary.alternatives, other.path)
-			primary.items = append(primary.items, other.items...)
 		})
 		for _, m := range collisions {
 			slices.SortFunc(m.alternatives, func(a, b []rule) int {

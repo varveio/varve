@@ -186,8 +186,8 @@ type model struct {
 	group        tally
 	row          Row
 
-	// items are the sample entries discovery counted in the model, by
-	// their index in the sample.
+	// items are the sampled names that a count of the sample gives the
+	// model (claimSample), by their index in the sample.
 	items []int32
 
 	// folder is the predicate of a repeated-folder row, nil for a row of

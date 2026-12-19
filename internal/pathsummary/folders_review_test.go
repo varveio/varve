@@ -266,7 +266,7 @@ func TestFolderSearchIsBounded(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct := discoverRefusing(items, reasons, nil)
+	leaves, distinct, _ := discoverRules(items, reasons, claimRounds)
 	start := time.Now()
 	withFolders(&folderWork{ctx: context.Background()}, items, leaves, distinct, reasons, nil)
 	if took := time.Since(start); took > 400*time.Millisecond {
@@ -285,7 +285,7 @@ func TestFolderSearchStopsWithItsContext(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct := discoverRefusing(items, reasons, nil)
+	leaves, distinct, _ := discoverRules(items, reasons, claimRounds)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
@@ -486,7 +486,7 @@ func TestFolderAdmissionIsBounded(t *testing.T) {
 	for i, x := range keys {
 		items[i] = sampleItem{x: x}
 	}
-	leaves, _ := discoverRefusing(items, map[string]bool{}, nil)
+	leaves, _, _ := discoverRules(items, map[string]bool{}, claimRounds)
 	search := func() (*folderSearch, []*sibling) {
 		s := &folderSearch{folderWork: &folderWork{ctx: context.Background()}, items: items, leaves: leaves, owner: make([]int32, len(items))}
 		for i := range s.owner {
@@ -760,7 +760,7 @@ func TestSampleOverlapCheckIsCharged(t *testing.T) {
 		items[i] = sampleItem{x: x}
 	}
 	reasons := map[string]bool{}
-	leaves, distinct := discoverRefusing(items, reasons, nil)
+	leaves, distinct, _ := discoverRules(items, reasons, claimRounds)
 	work := &folderWork{ctx: context.Background()}
 	models, _ := withFolders(work, items, leaves, distinct, reasons, nil)
 	held := 0
@@ -1140,7 +1140,7 @@ func TestDisplacingAdmissionIsBounded(t *testing.T) {
 	for i, x := range keys {
 		items[i] = sampleItem{x: x}
 	}
-	leaves, _ := discoverRefusing(items, map[string]bool{}, nil)
+	leaves, _, _ := discoverRules(items, map[string]bool{}, claimRounds)
 	search := func() (*folderSearch, []*sibling) {
 		s := &folderSearch{folderWork: &folderWork{ctx: context.Background()}, items: items, leaves: leaves, owner: make([]int32, len(items))}
 		for i := range s.owner {
