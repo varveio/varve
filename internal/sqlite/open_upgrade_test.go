@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -295,4 +296,22 @@ func tableRows(t *testing.T, db *sql.DB, columns map[string][]string) map[string
 		rows[table] = queryLines(t, db, "SELECT "+strings.Join(values, " || ' ' || ")+" FROM \""+table+"\" ORDER BY rowid")
 	}
 	return rows
+}
+
+// TestOpenReadSaysAnOlderRecordNeedsAWritableUpgrade reads a version 1
+// record in a folder no file can be created in: the open refuses it as
+// unavailable, saying that an earlier Varve wrote it and that reading it
+// needs an upgrade, which needs the folder writable.
+func TestOpenReadSaysAnOlderRecordNeedsAWritableUpgrade(t *testing.T) {
+	path := seededVersionOneRecord(t)
+	denyCreatingFiles(t, filepath.Dir(path))
+
+	store, _, err := OpenRead(t.Context(), path)
+	if store != nil {
+		store.Close()
+	}
+	wantUnavailable(t, err, "was written by an earlier Varve, at schema version 1, and this release must upgrade it to read it")
+	if !IsRecordFailure(err) {
+		t.Errorf("open = %v, want a failure of the record", err)
+	}
 }

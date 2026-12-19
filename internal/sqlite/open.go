@@ -177,35 +177,43 @@ func enableWAL(ctx context.Context, db *sql.DB) error {
 // OpenRead opens an existing database, creating the schema of one that has
 // none, or upgrading one at an older schema version, under the migration
 // lock before serving reads, as Open does. A missing database is not
-// created. Upgraded reports an upgrade.
+// created. Upgraded reports an upgrade. An older database whose folder or
+// file cannot be written is refused, saying it needs the upgrade.
 func OpenRead(ctx context.Context, path string) (*Store, bool, error) {
-	store, exists, err := openRead(ctx, path)
+	store, exists, older, err := openRead(ctx, path)
+	if older != 0 && folderRefusal(err) {
+		message := fmt.Sprintf("database %s was written by an earlier Varve, at schema version %d, and this release must upgrade it to read it, which needs %s to be writable. Make it writable, or copy the record folder somewhere writable and set VARVE_HOME to the copy", path, older, filepath.Dir(path))
+		return nil, exists, apierr.Wrap(apierr.CodeUnavailable, message, nil, recordFailure{err})
+	}
 	return store, exists, classifyRecordError(err, path)
 }
 
-func openRead(ctx context.Context, path string) (*Store, bool, error) {
+// openRead is OpenRead before its errors are classified. older is the
+// schema version of a database it set out to upgrade, 0 for any other.
+func openRead(ctx context.Context, path string) (_ *Store, _ bool, older int64, _ error) {
 	db, exists, version, err := openValidatedRead(ctx, path)
 	if err != nil {
-		return nil, exists, err
+		return nil, exists, 0, err
 	}
 	if !exists {
-		return nil, false, nil
+		return nil, false, 0, nil
 	}
 	if version == latestSchemaVersion {
 		store, err := newStore(ctx, db)
-		return store, true, err
+		return store, true, 0, err
 	}
 	if err := db.Close(); err != nil {
-		return nil, true, fmt.Errorf("close schema validation connection: %w", err)
+		return nil, true, 0, fmt.Errorf("close schema validation connection: %w", err)
 	}
 
 	lock, err := lockMigrations(ctx, path)
 	if err != nil {
-		return nil, true, err
+		return nil, true, version, err
 	}
 	defer func() { _ = lock.Unlock() }()
 
-	return openReadAfterMigrationLock(ctx, path)
+	store, exists, err := openReadAfterMigrationLock(ctx, path)
+	return store, exists, version, err
 }
 
 // OpenReadOnly opens an existing database for reading only, as a
