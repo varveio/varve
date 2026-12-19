@@ -551,18 +551,18 @@ func TestIDsOfAnotherPinnedParentDoNotCount(t *testing.T) {
 }
 
 // A row that loses the path of a group of too few ids keeps its other
-// paths, the first of them its path, as a rule that loads.
+// paths, the first of them its path with its pins, as a rule that loads.
 func TestLeavingOutAPathKeepsTheOthers(t *testing.T) {
-	ids := []rule{{Shape: "d"}, {Shape: mark + "k", IDWidths: "4"}, {Shape: "a.dat"}}
-	years := []rule{{Shape: "d"}, {Shape: mark + "q"}, {Shape: "a.dat"}}
-	m := &model{path: ids, alternatives: []learnedPath{{rules: years}}, guards: make([]Evidence, 1)}
+	ids := []rule{{Shape: mark + "d"}, {Shape: mark + "k", IDWidths: "4"}, {Shape: "a.dat"}}
+	years := []rule{{Shape: mark + "d"}, {Shape: mark + "q"}, {Shape: "a.dat"}}
+	m := &model{path: ids, pinned: 1, alternatives: []learnedPath{{rules: years, pinned: 3}}, guards: make([]Evidence, 2)}
 	m.row.Rule = m.predicate()
 	m.leaveOut(map[string]bool{pathKey(ids[:2]): true})
-	if !slices.Equal(m.path, years) || m.alternatives != nil || !slices.Equal(m.row.Rule.Segments, years) || m.row.Rule.Alternatives != nil || !m.row.Rule.wellFormed() {
-		t.Fatalf("path %v, alternatives %v, rule %+v", m.path, m.alternatives, m.row.Rule)
+	if !slices.Equal(m.path, years) || m.pinned != 3 || m.alternatives != nil || !slices.Equal(m.row.Rule.Segments, years) || m.row.Rule.Alternatives != nil || !m.row.Rule.wellFormed() {
+		t.Fatalf("path %v pinned %b, alternatives %v, rule %+v", m.path, m.pinned, m.alternatives, m.row.Rule)
 	}
-	if m.leaveOut(map[string]bool{pathKey(years[:2]): true}); m.path != nil {
-		t.Fatal("a path is left of none")
+	if m.leaveOut(map[string]bool{pathKey(years[:2]): true}); m.path != nil || m.pinned != 0 {
+		t.Fatalf("path %v pinned %b are left of none", m.path, m.pinned)
 	}
 }
 
