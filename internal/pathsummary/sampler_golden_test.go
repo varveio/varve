@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -36,6 +38,47 @@ func TestSamplerRulesAndAnswers(t *testing.T) {
 	}
 	if got := answersJSON(t, goldenOf(t)); !bytes.Equal(got, bytes.TrimSpace(want)) {
 		t.Fatalf("rules and answers differ from testdata/sampler/answers.json:\n%s", got)
+	}
+}
+
+// Outside its rows, what the sample stands for and what a count measures
+// are the previous release's: the estimate's eligible files, heaviest
+// files, uniform sample and covered share, to a rounding error, and
+// Compute's totals, immediate folders, largest files and abstention.
+func TestSamplerAnswersOutsideTheRowsAreThePreviousRelease(t *testing.T) {
+	type estimate struct {
+		Inference struct {
+			Estimate struct {
+				Eligible int64   `json:"eligible_file_count"`
+				Heavy    int64   `json:"largest_file_count"`
+				Uniform  int64   `json:"uniform_sample_size"`
+				Covered  float64 `json:"covered_file_share"`
+			} `json:"estimate"`
+		} `json:"inference"`
+	}
+	type compute struct {
+		Totals  any  `json:"descriptive_totals"`
+		Folders any  `json:"immediate_folders"`
+		Largest any  `json:"largest_files"`
+		Abstain bool `json:"abstain"`
+	}
+	prev, got := previousRecord(t), goldenOf(t)
+	var prevEstimate, gotEstimate estimate
+	var prevCompute, gotCompute compute
+	for _, x := range []struct {
+		data json.RawMessage
+		into any
+	}{{prev.Estimate, &prevEstimate}, {got.Estimate, &gotEstimate}, {prev.Compute, &prevCompute}, {got.Compute, &gotCompute}} {
+		if err := json.Unmarshal(x.data, x.into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, g := prevEstimate.Inference.Estimate, gotEstimate.Inference.Estimate
+	if p.Eligible != g.Eligible || p.Heavy != g.Heavy || p.Uniform != g.Uniform || math.Abs(p.Covered-g.Covered) > 1e-9 {
+		t.Fatalf("estimate %+v, previous release %+v", g, p)
+	}
+	if !reflect.DeepEqual(prevCompute, gotCompute) {
+		t.Fatalf("compute %+v, previous release %+v", gotCompute, prevCompute)
 	}
 }
 
