@@ -26,8 +26,8 @@ func keysOf(names ...string) []Example {
 // title, an alternative of the rule of ids, which accepts a number as the
 // path of ids does: a name that both accept, 1234-tail.dat, which the
 // sample does not hold, goes to the path that the contract's order puts
-// first, the path of ids, whose encoding comes first, and the row counts
-// it.
+// first, the path of years, which has no capture of ids, and the row
+// counts it.
 func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	learned := keysOf(strings.Fields("2001-tail.dat 2002-tail.dat 2003-tail.dat AA11-tail.dat BB22-tail.dat CC33-tail.dat 4DD4-tail.dat 5EE5-tail.dat DD44-other.dat FF55-thing.dat GG66-stuff.dat HH77-extra.dat JJ88-final.dat")...)
 	checkDiscoveryIsCount(t, learned)
@@ -59,7 +59,7 @@ func TestIDFamilyKeepsItsFilesAtCount(t *testing.T) {
 	matched := 0
 	for _, c := range claimOrder(predicates) {
 		if _, ok := predicates[c.index].matchPath(c.path, splitPath(key), []string{key}); ok {
-			if matched == 0 && !hasIDCapture(c.path[0].Shape) {
+			if matched == 0 && hasIDCapture(c.path[0].Shape) {
 				t.Fatalf("%s is claimed first by %q", key, c.path[0].Shape)
 			}
 			matched++

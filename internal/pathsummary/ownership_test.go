@@ -355,3 +355,14 @@ func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
 		t.Fatalf("%d rounds: %v, want %v", claimRounds, got, want)
 	}
 }
+
+// A group of ids leaves to the scan the names of a key that it holds less
+// than half of, and the scan's row of that key claims them first in a
+// count too: of two rules of as many free captures, the one with fewer
+// captures of ids. So ua100m stays with ua10m and ua1000m beside ids of
+// its width.
+func TestScanKeepsAKeyTheIDsLeave(t *testing.T) {
+	names := strings.Fields("x72k9p m49p8q q83z2w w25j7h h61t3x ua10m ua100m ua1000m")
+	s := checkedSummary(t, idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat"))
+	checkRows(t, s, "3 d/ua{10,100,1000}m/a.dat", "5 d/{name · 5 values}/a.dat")
+}

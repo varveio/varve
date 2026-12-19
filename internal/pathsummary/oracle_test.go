@@ -1159,8 +1159,9 @@ func refCommit(v, s string) bool {
 
 // refClaimOrder orders the paths of predicates as the contract says a file
 // is claimed, independently of claimOrder: fewest free captures, then most
-// pinned, then the least JSON of the path, then the least pinned values in
-// capture order, then the least JSON of the whole predicate.
+// pinned, then fewest captures of ids, then the least JSON of the path,
+// then the least pinned values in capture order, then the least JSON of
+// the whole predicate.
 func refClaimOrder(predicates []*Predicate) []claim {
 	var claims []claim
 	for i, p := range predicates {
@@ -1174,7 +1175,11 @@ func refClaimOrder(predicates []*Predicate) []claim {
 		paths := append([][]SegmentRule{p.Segments}, p.Alternatives...)
 		for _, path := range paths {
 			encoded, _ := json.Marshal(path)
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, encoded: string(encoded), predicate: string(whole)})
+			ids := 0
+			for _, r := range path {
+				ids += strings.Count(r.Shape, mark+"k")
+			}
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: string(encoded), predicate: string(whole)})
 		}
 	}
 	sort.SliceStable(claims, func(x, y int) bool {
@@ -1184,6 +1189,9 @@ func refClaimOrder(predicates []*Predicate) []claim {
 		}
 		if a.pinned != b.pinned {
 			return a.pinned > b.pinned
+		}
+		if a.ids != b.ids {
+			return a.ids < b.ids
 		}
 		if a.encoded != b.encoded {
 			return a.encoded < b.encoded

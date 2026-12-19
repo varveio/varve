@@ -122,20 +122,23 @@ what a token is:
 
 A group is taken only where, among its own distinct values, at least two
 and a quarter of each id place's values are neither digits alone, a word
-and a counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`), and
-they are no short code: fewer than five characters that all have one
+and a counter (`fig1`) nor a year and a quarter (`2023Q1`, `1Q2023`),
+and they are no short code: fewer than five characters that all have one
 character at one place (`S1A` to `S9B`, `H1N1` beside `H3N2`). The rule
 stops there: a code of five characters or more, such as `S1A01` to
 `S5E05`, is read as ids. A group leaves to the scan the names of a
 scanner key it holds less than half of, as `ua100m` beside `ua10m` and
 `ua1000m`; it must then join two scanner keys or more, and no key that
 would make a row by itself, other than a category of folder names, may
-hold half of it. Ids of one width make a group, and its rule
-records the width of each id (`id_widths`): an id capture takes a token
-of that width alone, so ids of two widths are two rules, and `logs/` or
-`run12/` beside folders of four-character ids stays with the scan. Rules
-of two groups that share a template are one row, the second an
-alternative path. Families of words are not read.
+hold half of it. Where that key makes a row, its rule claims those names
+before the group's in a count, as it has fewer captures of ids; where it
+makes none, a name of the group's width goes to the group's rule. Ids of
+one width make a group, and its rule records the width of each id
+(`id_widths`): an id capture takes a token of that width alone, so ids
+of two widths are two rules, and `logs/` or `run12/` beside folders of
+four-character ids stays with the scan. Rules of two groups that share a
+template are one row, the second an alternative path. Families of words
+are not read.
 
 Discovery then decides which row owns each sampled name as a count does:
 it counts the sample against its rules in `claimOrder`, the first rule
@@ -143,12 +146,13 @@ that accepts a name taking it (`claimSample`), and its rows hold what
 that count gives them. A group of ids whose rule then owns too few ids
 for its ids (`idCount.ids`) is refused and the rows found again, at most
 `claimRounds` times. So discovery and a count give each name one row; a
-file goes to the rule with the fewest free captures that accepts it. A
-group of folders is one folder of the walk, whose files make rows as any
-folder's do: each kind of file inside makes its own row, which counts
-only the folders that hold that kind. The scan reads a run of two digits
-or more inside a folder name as a number and the rest literally, so
-without this reading each such id would be a folder of its own.
+file goes to the rule with the fewest free captures that accepts it, and
+of two such, to the one with fewer captures of ids. A group of folders
+is one folder of the walk, whose files make rows as any folder's do:
+each kind of file inside makes its own row, which counts only the
+folders that hold that kind. The scan reads a run of two digits or more
+inside a folder name as a number and the rest literally, so without this
+reading each such id would be a folder of its own.
 
 A field of ids takes the type its values share: a value of eight hex
 digits or more (`hexID`) is a hex id, one of letters alone a word, and

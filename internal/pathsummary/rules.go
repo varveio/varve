@@ -162,19 +162,24 @@ type claim struct {
 	path         []SegmentRule
 	fixed        []string
 	free, pinned int
-	encoded      string
-	predicate    string
+	// ids is the captures of ids of the path.
+	ids       int
+	encoded   string
+	predicate string
 }
 
 // claimOrder lists every path of each predicate in the order the paths claim
 // a file: each file belongs to the first path that matches it. A path with
 // fewer free captures comes first, then one with more pinned captures, then
-// the lesser JSON encoding of the path, then the lesser pinned values in
-// capture order, then the lesser JSON encoding of the whole predicate. So a
-// rule that pins a folder, such as results-{1}/1/out.bin, keeps its files
-// beside a broader rule such as results-{1}/{2}/out.bin, whichever ranks
-// higher. The order is total over distinct predicates, so it does not depend
-// on the order they are given in.
+// one with fewer captures of ids, which take any token of their width and
+// so are the broadest, then the lesser JSON encoding of the path, then the
+// lesser pinned values in capture order, then the lesser JSON encoding of
+// the whole predicate. So a rule that pins a folder, such as
+// results-{1}/1/out.bin, keeps its files beside a broader rule such as
+// results-{1}/{2}/out.bin, whichever ranks higher, and a rule of the scan
+// such as ua{1}m keeps its names beside a rule of ids of their width. The
+// order is total over distinct predicates, so it does not depend on the
+// order they are given in.
 func claimOrder(predicates []*Predicate) []claim {
 	var claims []claim
 	for i, p := range predicates {
@@ -187,13 +192,18 @@ func claimOrder(predicates []*Predicate) []claim {
 		whole, _ := json.Marshal(p)
 		for _, path := range append([][]SegmentRule{p.Segments}, p.Alternatives...) {
 			encoded, _ := json.Marshal(path)
-			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, encoded: string(encoded), predicate: string(whole)})
+			ids := 0
+			for _, r := range path {
+				ids += strings.Count(r.Shape, idMark)
+			}
+			claims = append(claims, claim{index: i, path: path, fixed: p.Fixed, free: free, pinned: len(p.Fixed) - free, ids: ids, encoded: string(encoded), predicate: string(whole)})
 		}
 	}
 	slices.SortStableFunc(claims, func(a, b claim) int {
 		return cmp.Or(
 			cmp.Compare(a.free, b.free),
 			cmp.Compare(b.pinned, a.pinned),
+			cmp.Compare(a.ids, b.ids),
 			strings.Compare(a.encoded, b.encoded),
 			slices.Compare(a.fixed, b.fixed),
 			strings.Compare(a.predicate, b.predicate),
