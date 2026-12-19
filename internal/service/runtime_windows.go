@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"sync"
 
 	"github.com/varveio/varve/internal/npipe"
 )
@@ -37,7 +38,7 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 // OpenSocket creates the owner-only named pipe that path, an npipe:///NAME
 // endpoint, names, before the record it will serve is opened: serve then
 // answers on it with a handler until ctx ends. The caller must close it on
-// return.
+// return; a second close does nothing.
 func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, err := npipe.Listen(path)
 	if err != nil {
@@ -46,5 +47,5 @@ func OpenSocket(path string) (serve func(context.Context, http.Handler) error, c
 
 	return func(ctx context.Context, handler http.Handler) error {
 		return serveSocket(ctx, listener, handler)
-	}, func() { _ = listener.Close() }, nil
+	}, sync.OnceFunc(func() { _ = listener.Close() }), nil
 }

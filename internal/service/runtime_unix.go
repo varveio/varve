@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -34,7 +35,8 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 
 // OpenSocket binds the owner-only Unix socket at path, before the record it
 // will serve is opened: serve then answers on it with a handler until ctx
-// ends. The caller must close the socket on return. A folder that is not
+// ends. The caller must close the socket on return; a second close does
+// nothing. A folder that is not
 // this account's alone is a *SocketFolderError, and a path too long to bind
 // a *SocketPathTooLongError.
 func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
@@ -46,7 +48,7 @@ func OpenSocket(path string) (serve func(context.Context, http.Handler) error, c
 	serve = func(ctx context.Context, handler http.Handler) error {
 		return serveSocket(ctx, listener, handler)
 	}
-	close = func() { closeSocket(listener, entry) }
+	close = sync.OnceFunc(func() { closeSocket(listener, entry) })
 
 	return serve, close, nil
 }

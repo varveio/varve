@@ -165,7 +165,11 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
+	// The socket goes before the record is closed, which can wait for
+	// listings to settle, so that a server started meanwhile finds no stale
+	// socket in its place.
 	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, serveSocket, bound, options.Stderr)
+	closeSocket()
 	closeErr := record.Close()
 	if serveErr != nil {
 		return serveErr
