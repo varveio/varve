@@ -15,11 +15,13 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// BenchmarkVersionCarriesProfiles publishes new versions of the inventory
-// in use of a Bucket with 10,000 registered folders, each replacing the
-// keys of one folder, with no stored profile ("none") and with a profile
-// of every folder's subtree stored ("stored"): what the stored profiles
-// add is the cost of carrying them to each new version.
+// BenchmarkVersionCarriesProfiles measures publishing a whole new version
+// of the inventory in use of a Bucket with 10,000 registered folders, each
+// version replacing the keys of the same folder, with no stored figures
+// ("none") and with figures and a profile of every folder's subtree stored
+// ("stored"), of which about 10,000 survive each version. The difference
+// is what the stored figures add to a version: deleting those around the
+// folder, and carrying the rest, not the carry statement alone.
 func BenchmarkVersionCarriesProfiles(b *testing.B) {
 	var paths []string
 	for top := range 100 {
