@@ -146,7 +146,7 @@ Flags:
       --include-automatic      Also mark REGISTERED the folders an inventory analysis registered automatically
   -L, --limit N                Print at most N rows, up to 1000 (default 100)
       --live                   List one level directly from storage without saving the result
-      --max-duration DURATION  Set a time limit for the listing with --live or --anonymous
+      --max-duration DURATION  Set a time limit for the listing with --live or --anonymous, at least 1s
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --reverse                Reverse the sort order
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
@@ -376,7 +376,7 @@ Flags:
       --by WHAT                Use class to show totals by Bucket storage class. Choose --by or --depth
   -d, --depth N                Show N levels below TARGET (default 1). Use 0 for TARGET alone
       --live                   Answer from storage now and save nothing
-      --max-duration DURATION  Stop a live listing after this long
+      --max-duration DURATION  Stop a live listing after this long, at least 1s
   -q, --query QUERY            Count only the files that meet a query: ext:bam modified:<now-90d
       --refresh                Refresh TARGET in the managed inventory in use, then read it
       --s3-region REGION       Use this AWS region for an unrecorded public S3 Bucket
@@ -619,7 +619,7 @@ Flags:
       --anonymous              Read a public Bucket live without sending credentials
       --exact                  Take a Bucket path without its final slash as typed, even where only its folder exists
       --inventory INVENTORY    Read a named Filesystem inventory, even if it isn't in use. Use on a registered path below the root
-      --max-duration DURATION  Set a time limit for a live read of a registered path below the root, such as 1s
+      --max-duration DURATION  Set a time limit for a live read of a registered path below the root, at least 1s
       --max-entries N          Cap a live read of a registered path below the root at N entries
       --no-wait                Do not wait for the listing; needs a server
       --require-full           Leave the record as it is if the read is incomplete. Use below the root

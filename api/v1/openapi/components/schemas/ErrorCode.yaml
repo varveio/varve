@@ -12,7 +12,7 @@ description: |
   | `INVALID_KEY` | 400 | A tag or attribute key is outside the key grammar, or a write names a key that begins `varve.` | `key`, `reason`: `grammar` or `reserved` |
   | `INVALID_CURSOR` | 400 | The cursor is not one this request issued | |
   | `SLUG_REQUIRED` | 400 | A machine, Bucket or cloud account is added without a slug and its name gives none; a Filesystem needs none | `resource`: `machine`, `bucket` or `cloud_account`; `candidate` (the name tried, or null); `reason`: `invalid`, `reserved` or `in_use` |
-  | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason` |
+  | `INVALID_INVENTORY` | 400 | The listing named for import cannot be an inventory of the storage; `importInventory` lists the reasons | `storage_id`, `location`, `reason`; for `scoped`, also `cause` `not_one_filesystem` when the listing of part of a Filesystem was not kept to one filesystem |
   | `UNAUTHORIZED` | 401 | No valid credential | |
   | `FORBIDDEN` | 403 | The credential does not allow this | |
   | `READ_ONLY` | 403 | The server is read-only (`Server.read_only`), and the request would change the record, read or show the server's machine, read a storage live, or read an inventory kept in an object store; it changed and read nothing (*A read-only server* in spec/api/schemas/Server.md) | `reason`: `operation` (the server answers no request of the operation), `live_read` (the request asks for a storage live) or `remote_inventory` (the read needs the inventory in use of a storage, kept in an object store); for `remote_inventory` also `storage_id` and `inventory_id` |

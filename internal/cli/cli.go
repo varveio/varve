@@ -181,7 +181,7 @@ func Run(ctx context.Context, root *cobra.Command, args []string) int {
 		if help == "" && !usage.root && command != nil {
 			help = commandName(command)
 		}
-		a.reportUsage(root.ErrOrStderr(), asksJSON(command, args), help, usage.sentence, usage.field)
+		a.reportUsage(root.ErrOrStderr(), asksJSON(command, args), help, usage.sentence, usage.field, usage.steps...)
 		return exitUsage
 	case errors.As(err, &runnerUsage):
 		a.reportUsage(root.ErrOrStderr(), false, commandName(command), runnerUsage.Error(), nil)

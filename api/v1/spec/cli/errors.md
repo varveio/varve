@@ -93,7 +93,8 @@ A step of a mistake of the command line (below) has none of them.
 <a id="command-line-mistakes"></a>
 
 **The command line's own mistakes** are exit 2, with one step that points
-at the help of the command typed, and never the usage itself:
+at the help of the command typed (after the step of a DURATION, below),
+and never the usage itself:
 
     error: unknown flag --colour
       see: varve find --help
@@ -107,7 +108,7 @@ at the help of the command typed, and never the usage itself:
 | an operand too many | `varve COMMAND takes N operand(s), got M`; `takes at most N operand(s), got M` when one is optional |
 | a flag that must be given (the flag's `required`) is not | `varve COMMAND needs --NAME` |
 | a flag without its value | `--NAME needs FORM` |
-| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"` |
+| a flag's value of the wrong form: not a whole number, not `KEY=VALUE`, a size, time or duration that cannot be read, a word outside the flag's `one_of` | `--NAME needs FORM, got "VALUE"`. For a DURATION, a step comes before the one that names the help: `DURATION: one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)`, the rule of DURATION in [values](../../cli/values.yaml) |
 | An empty tag value in `tag TARGET KEY=`, `edit TARGET --tag KEY=` or `register TARGET --tag KEY=` | Before resolving TARGET, print `tag "KEY" needs a value`. |
 | two flags that exclude each other (the entry's `excludes`, named in that order), or one key set and removed in one call | `--A and --B cannot be used together` |
 | a flag given without the flag it needs (the entry's `needs`) | `--A needs --B` |

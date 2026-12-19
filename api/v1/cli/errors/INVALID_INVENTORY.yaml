@@ -1,3 +1,5 @@
   - code: INVALID_INVENTORY
     sentence: the message
     message: 'Names the location and says what was found there, by the `reason`.'
+    steps:
+      - 'With `cause` `not_one_filesystem`, show how to list the folder again on one filesystem. [Rules](spec/cli/errors-inventories.md#the-single-filesystem-step).'

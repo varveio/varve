@@ -75,7 +75,7 @@ Flags:
       --fields                 Show field values, ranges and file counts under each displayed pattern
       --folders                Show the immediate folders instead of patterns
       --live                   Answer from storage now and save nothing
-      --max-duration DURATION  Stop a live listing after this long
+      --max-duration DURATION  Stop a live listing after this long, at least 1s
       --patterns               Show patterns even if they cover few files or bytes
       --read-large             Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds
       --refresh                Refresh TARGET in the managed inventory in use, then read it

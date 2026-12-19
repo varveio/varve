@@ -218,7 +218,7 @@ func updateStorageError(err error) error {
 func checkStorageUpdate(update StorageUpdate) (StorageUpdate, error) {
 	if update.Slug != nil {
 		if reason := slugRefusal(*update.Slug); reason != "" {
-			return StorageUpdate{}, invalidBucketMember("slug", fmt.Sprintf("%q is %s", *update.Slug, reason))
+			return StorageUpdate{}, invalidBucketMember("slug", slugProblem(*update.Slug, reason))
 		}
 	}
 	if update.Description.Value != nil {

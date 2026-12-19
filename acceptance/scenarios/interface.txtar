@@ -140,13 +140,19 @@ checkout seen inside a container, is mapped with VARVE_PATH_MAP:
 
 Then ./runs in /workspaces/proj is mac:/Users/me/proj/runs. Several
 entries are separated by commas. See: varve help environment
+
+In PowerShell on Windows:
+
+  $env:VARVE_PATH_MAP = 'D:\Work\proj=laptop:E:\Projects\proj'
+
+Then .\runs in D:\Work\proj is laptop:E:\Projects\proj\runs.
 -- help/topic-inventories.txt --
 Inventories and their dates.
 
 An inventory is a saved listing. varve inventory create STORAGE starts
 a listing, and varve inventory show INVENTORY shows its status.
-varve inventory use INVENTORY chooses the completed whole-storage
-listing for ls, du and summary. With no inventory in use, these
+varve inventory use INVENTORY chooses the completed listing for ls,
+du and summary. With no inventory in use, these
 commands read a local disk or supported Bucket live if live listing is on.
 varve show TARGET gives the registered path's stored observation,
 which can describe another date.

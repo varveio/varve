@@ -105,6 +105,7 @@ It exits 1 when `marker.outcome` is `failed`, as well as for an error ([exit cod
 
 ```text
 varve storage add /mnt/work/atlas --slug work
+varve storage add D:/Projects/Atlas --slug work
 varve storage add s3://example-archive --s3-region eu-west-1 --slug archive
 varve storage add az://mediastore/images --slug media
 varve storage add gs://example-public --anonymous --slug open-data

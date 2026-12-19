@@ -31,7 +31,7 @@ A refusal records nothing.
 3. `index_too_large` — Reading the listing for check 2 needs more memory for the key indexes of its files than the server keeps for an import. This says nothing against the listing.
 4. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
 5. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
-6. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported).
+6. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported). For a listing of part of a Filesystem that was not kept to one filesystem, the details also carry `cause` `not_one_filesystem`.
 7. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock.
 
 At the storage identity check, a Filesystem listing must show that its root is the Filesystem's `path` or a folder placed inside this Filesystem.

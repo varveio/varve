@@ -30,7 +30,7 @@ Under the receipt, print only the following [`inventory show` lines](inventory-s
 1. Print `ID:` and `Storage:`. For a listing of one prefix, print `Prefix:` next.
 2. Print `Ownership:`, `Status:`, `In use:`, `Location:` and `Created:`.
 3. Print `Ended:` when `finished_at` is present.
-4. For a `completed` listing, print `Coverage:`, `Files:`, `Size:` and `Listed:`.
+4. For a `completed` listing, print `Coverage:`, `Files:`, for a Filesystem `On disk:`, then `Size:` and `Listed:`.
 
 ## The whole-storage listing note
 

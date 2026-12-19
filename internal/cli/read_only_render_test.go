@@ -30,7 +30,7 @@ func TestNullLocationsAsAReadOnlyServerSendsThem(t *testing.T) {
 	})
 
 	runAgainst(t, server, "status").check(t, commandRun{stdout: "Record:   " + server.URL + "\n" +
-		"Machine:  devbox\n" +
+		"Machine:  devbox (the server's machine)\n" +
 		"Here:     not in a recorded Filesystem\n"})
 	if run := runAgainst(t, server, "status", "-o", "json"); run.exit != 0 || !strings.Contains(run.stdout, `"home_path": null`) {
 		t.Errorf("status -o json: %+v, want home_path null", run)

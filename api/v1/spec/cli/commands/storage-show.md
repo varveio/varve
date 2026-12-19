@@ -27,7 +27,7 @@ Show `slug` under [the rule for a null line](../output-human.md#text-for-people)
 
 ## The Machine line
 
-Print the slug of `settings.machine_id`. Append ` (this machine)` when it identifies the record's own machine, given by `own_machine` in `getRecord`.
+Print the slug of `settings.machine_id`. Append ` (this machine)` when it identifies the record's own machine, given by `own_machine` in `getRecord`; through a server, append ` (the server's machine)`.
 
 ## The Volume ID line
 

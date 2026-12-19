@@ -55,7 +55,7 @@
       - name: max-duration
         value: DURATION
         sends: max_duration_seconds
-        help: Stop a live listing after this long
+        help: Stop a live listing after this long, at least 1s
       - name: read-large
         sends: 'read_large: true'
         help: Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds

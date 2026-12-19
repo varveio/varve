@@ -158,15 +158,26 @@ func (s *session) listNearest(ctx context.Context, at resolved, typed typedTarge
 	return nil
 }
 
-// notePathsUnreadEntries reports the first displayed observation with a
-// counted shortfall. Observations can overlap, so their counts cannot be added.
+// notePathsUnreadEntries reports the largest counted shortfall of the
+// displayed observations, whatever their order; of equal counts, one not
+// said to be of an inventory. Observations can overlap, so their counts
+// cannot be added.
 func (s *session) notePathsUnreadEntries(rows []pathRow) {
+	var count int64
+	found, inInventory := false, false
 	for _, row := range rows {
 		observation := row.observation
-		if observation != nil && observation.Coverage == apiv1.CoverageTruncated && observation.UnreadEntriesOnly != nil {
-			s.app.noteUnreadEntries(s.command, *observation.UnreadEntriesOnly, observation.Source == apiv1.SourceInventory && row.path != "")
-			return
+		if observation == nil || observation.Coverage != apiv1.CoverageTruncated || observation.UnreadEntriesOnly == nil {
+			continue
 		}
+		unread := *observation.UnreadEntriesOnly
+		ofInventory := observation.Source == apiv1.SourceInventory && row.path != ""
+		if !found || unread > count || unread == count && !ofInventory {
+			count, inInventory, found = unread, ofInventory, true
+		}
+	}
+	if found {
+		s.app.noteUnreadEntries(s.command, count, inInventory)
 	}
 }
 

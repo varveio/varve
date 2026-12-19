@@ -39,7 +39,7 @@ varve ls [TARGET]
 | `--include-automatic` | Also mark REGISTERED the folders an inventory analysis registered automatically. |
 | `-L, --limit N` | Print at most N rows, up to 1000 (default 100). |
 | `--live` | List one level directly from storage without saving the result. |
-| `--max-duration DURATION` | Set a time limit for the listing with --live or --anonymous. |
+| `--max-duration DURATION` | Set a time limit for the listing with --live or --anonymous, at least 1s. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |
 | `--reverse` | Reverse the sort order. |
 | `--s3-region REGION` | Use this AWS region for an unrecorded public S3 Bucket. Needs `--anonymous`. |

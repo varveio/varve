@@ -143,7 +143,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 	}
 	if request.Slug != nil {
 		if reason := slugRefusal(*request.Slug); reason != "" {
-			return FilesystemAdded{}, invalidBucketMember("slug", fmt.Sprintf("%q is %s", *request.Slug, reason))
+			return FilesystemAdded{}, invalidBucketMember("slug", slugProblem(*request.Slug, reason))
 		}
 	}
 	if err := checkRetention(request.InventoryRetention); err != nil {

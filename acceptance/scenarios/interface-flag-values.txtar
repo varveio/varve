@@ -72,6 +72,7 @@ error: --min-size needs SIZE, got "big"
   see: varve find --help
 -- want/flag-not-a-duration.txt --
 error: --max-duration needs DURATION, got "soon"
+  DURATION: one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)
   see: varve refresh --help
 -- want/unknown-size-flag.txt --
 error: unknown flag --min-allocated

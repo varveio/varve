@@ -147,7 +147,7 @@ func TestDuTarget(t *testing.T) {
 	})
 
 	t.Run("a symbolic link", func(t *testing.T) {
-		refused(t, "error: work:link is not a folder\n  to see it in its folder: varve ls work:\n", "work:link")
+		refused(t, "error: work:link is a symbolic link, and Varve does not follow links\n  to see it in its folder: varve ls work:\n", "work:link")
 	})
 
 	t.Run("a path not in the listing", func(t *testing.T) {

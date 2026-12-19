@@ -73,6 +73,22 @@ func TestInventoryImportRefusalHidesTypedSecret(t *testing.T) {
 	}
 }
 
+// TestInventoryImportOfAFolderNotKeptToOneFilesystem: a listing of a
+// folder refused as scoped because it was not kept to one filesystem
+// gets the step of how to list it again.
+func TestInventoryImportOfAFolderNotKeptToOneFilesystem(t *testing.T) {
+	usePOSIXTargetGrammar(t)
+
+	refused := standInAnswer{400, `{"error": {"code": "INVALID_INVENTORY", "message": "the listing at /listing is of part of the storage, not of the whole of it", "details": {"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "location": "/listing", "reason": "scoped", "cause": "not_one_filesystem"}, "request_id": null}}`}
+	server, _ := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage/work/inventories/import": {refused}})
+
+	runAgainst(t, server, "inventory", "import", "work", "/listing").check(t, commandRun{
+		stderr: "error: the listing at /listing is of part of the storage, not of the whole of it\n" +
+			"  to import it: list the folder again kept to one filesystem (swath list --one-file-system)\n",
+		exit: 1,
+	})
+}
+
 func TestInventoryStoredLocation(t *testing.T) {
 	const importRoute = "POST /api/v1/storage/work/inventories/import"
 	operand := nativeFixtureURI("/runs/a")

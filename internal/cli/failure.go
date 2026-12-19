@@ -36,11 +36,13 @@ var errReported = errors.New("failure reported")
 // the command the mistake was found in; root names the root's help.
 // field, when set, is the JSON error's details.field, which only a
 // member given twice in the FILE of register -f carries; it may be empty.
+// steps come before the one that names the help.
 type usageError struct {
 	sentence string
 	help     string
 	root     bool
 	field    *string
+	steps    []step
 }
 
 func (e *usageError) Error() string {
@@ -55,6 +57,16 @@ func mistake(sentence string) error {
 // mistakef is mistake with a format.
 func mistakef(format string, args ...any) error {
 	return mistake(fmt.Sprintf(format, args...))
+}
+
+// durationMistake is the mistake of a value of --NAME that is no DURATION:
+// the sentence of a value of the wrong form, and the rule of the form
+// (api/v1/cli/values.yaml) as a step.
+func durationMistake(name, value string) error {
+	return &usageError{
+		sentence: fmt.Sprintf("--%s needs %s, got %q", name, formDuration, displayWord(value)),
+		steps:    []step{{formDuration, "one or more parts written together, each a whole number and s, m, h or d, at least one second in all (90s, 5m, 1h30m)"}},
+	}
 }
 
 // failureText is a failure as a person reads it: the sentence after
@@ -180,8 +192,9 @@ func writeErrorJSON(writer io.Writer, code apierr.Code, message string, details 
 
 // reportUsage writes a mistake of the command line: in JSON as the error
 // object with INVALID_REQUEST, its details holding field when it is set,
-// otherwise as the sentence and the step that names the command's help.
-func (a *app) reportUsage(stderr io.Writer, asJSON bool, help, sentence string, field *string) {
+// otherwise as the sentence, steps and the step that names the command's
+// help.
+func (a *app) reportUsage(stderr io.Writer, asJSON bool, help, sentence string, field *string, steps ...step) {
 	if asJSON {
 		var details map[string]any
 		if field != nil {
@@ -195,7 +208,7 @@ func (a *app) reportUsage(stderr io.Writer, asJSON bool, help, sentence string, 
 	if help != "" {
 		see = programName + " " + help + " --help"
 	}
-	a.writeDiagnostic(stderr, "error", false, apierr.CodeInvalidRequest, failureText{sentence: sentence, steps: []step{{"see", see}}}, nil, nil)
+	a.writeDiagnostic(stderr, "error", false, apierr.CodeInvalidRequest, failureText{sentence: sentence, steps: append(slices.Clone(steps), step{"see", see})}, nil, nil)
 }
 
 // temporaryFolder is a failure in the temporary folder the process was
