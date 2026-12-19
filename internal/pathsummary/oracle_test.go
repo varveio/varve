@@ -58,7 +58,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 	case "hex":
 		return part{mark + "s", []string{s}}, len(s) == r.Width && shortHex(s)
 	case "Category":
-		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && s != "docs" && s != "metadata" && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || digits(s)))
+		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && s != "docs" && s != "metadata" && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || refScannedShortHex(s)))
 	default:
 		if strings.Contains(r.text, mark+string(rune(idKind))) {
 			// A folder of a group of ids.
@@ -68,7 +68,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 		if shortHex(s) && r.excluded&(1<<len(s)) != 0 {
 			return part{}, false
 		}
-		if shortHex(s) && !digits(s) {
+		if shortHex(s) && !refScannedShortHex(s) {
 			p = part{shape: s}
 		}
 		return p, routeShape(p.shape) == r.text
@@ -252,24 +252,27 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 		}
 		buckets := map[string]int{}
 		singles := map[string]bool{}
-		var widths, alpha [5]int
+		var widths, alpha, counters [5]int
 		for s := range names {
 			if shortHex(s) {
 				widths[len(s)]++
 				if !digits(s) {
 					alpha[len(s)]++
+					if refLetterThenDigits(s) {
+						counters[len(s)]++
+					}
 				}
 			}
 		}
 		mask := 0
 		for w, n := range widths {
-			if alpha[w] > 0 && (n >= 4 || w >= 2 && n > alpha[w]) {
+			if alpha[w] > counters[w] && (n >= 4 || w >= 2 && n > alpha[w]) {
 				mask |= 1 << w
 			}
 		}
 		for s, count := range names {
 			if isDesc(s) || s == "docs" || s == "metadata" ||
-				shortHex(s) && (mask&(1<<len(s)) != 0 || digits(s)) {
+				shortHex(s) && (mask&(1<<len(s)) != 0 || refScannedShortHex(s)) {
 				continue
 			}
 			buckets[classify(s)]++
@@ -349,7 +352,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				switch {
 				case shortHex(s) && mask&(1<<len(s)) != 0:
 					r = refRule{kind: "hex", Width: len(s)}
-				case shortHex(s) && digits(s):
+				case shortHex(s) && refScannedShortHex(s):
 					r.text = routeShape(scanSegment(s, true).shape)
 				case (buckets[classify(s)] > TemplateFanoutK || !singles[classify(s)] && buckets[classify(s)] > fanout) && !isDesc(s) && s != "docs" && s != "metadata":
 					r = refRule{kind: "Category", text: classify(s), excluded: mask}
@@ -441,6 +444,7 @@ func refGroup(routes []*refRoute, rank string) []Row {
 
 func referenceSelect(rows []Row, rank string, limit, reserve int, total independentCount, in []Example, routes []*refRoute) []Row {
 	if len(rows) <= limit {
+		numberGroups(rows)
 		return rows
 	}
 	if rank == "blended" {
@@ -467,7 +471,6 @@ func referenceSelect(rows []Row, rank string, limit, reserve int, total independ
 		})
 	}
 	if limit == TemplateMaxRows {
-		selected := make([]bool, len(rows))
 		groups := TableGroups(rows)
 		indexes := make([]int, len(rows))
 		byTitle := map[string]int{}
@@ -493,20 +496,36 @@ func referenceSelect(rows []Row, rank string, limit, reserve int, total independ
 				}
 			}
 		}
-		for _, group := range selectGroups(groups, rows, indexes, branches, measure) {
+		groupOf := make([]int, len(rows))
+		for i := range groupOf {
+			groupOf[i] = -1
+		}
+		selected := selectGroups(groups, rows, indexes, branches, measure)
+		for g, group := range selected {
 			for _, i := range group {
-				selected[i] = true
+				groupOf[i] = g
 			}
 		}
+		groupNum := make([]int, len(selected))
+		nextGroup := 0
 		var result []Row
 		for i, row := range rows {
-			if selected[i] {
-				result = append(result, row)
+			g := groupOf[i]
+			if g < 0 {
+				continue
 			}
+			if groupNum[g] == 0 {
+				nextGroup++
+				groupNum[g] = nextGroup
+			}
+			row.Group = groupNum[g]
+			result = append(result, row)
 		}
 		return result
 	}
-	return rows[:limit]
+	out := rows[:limit]
+	numberGroups(out)
+	return out
 }
 
 func refOrderingKey(g *refRoute) string {
@@ -522,7 +541,7 @@ func refOrderingKey(g *refRoute) string {
 			s.Category = r.text
 			s.HexMask = r.excluded
 		default:
-			if s.Shape == mark+"q" {
+			if refShortHexRoute(s.Shape) {
 				s.HexMask = r.excluded
 			}
 		}
@@ -815,7 +834,6 @@ func verifyOracle(t *testing.T, in []Example) {
 	if len(want) != len(got.Top) || d != got.Distinct || loose != got.Loose.Measure {
 		t.Fatalf("%s %s want %d/%d %+v got %d/%d %+v", "C", rank, len(want), d, loose, len(got.Top), got.Distinct, got.Loose.Measure)
 	}
-	numberGroups(want) // The reference shows rows; grouping them is TableGroups'.
 	for i := range want {
 		actual := got.Top[i]
 
@@ -1123,9 +1141,9 @@ func refRead(s, shape, widths string, dir bool) ([]string, bool) {
 		v := s[lo:hi]
 		switch kind {
 		case 'k':
-			kept := refKept(v, hi == len(s)-len(suffix(s)))
+			kept := refKept(v)
 			if dir {
-				kept = lo == 0 && hi == len(s) && refKept(v, false) || refCommit(v, s)
+				kept = lo == 0 && hi == len(s) && refKept(v) || refCommit(v, s)
 			}
 			kept = kept || refCompactTime(v)
 			if a, z := before(lo), after(hi); isLetter(a) || a >= '0' && a <= '9' || isLetter(z) || z >= '0' && z <= '9' || kept {
@@ -1149,32 +1167,55 @@ func refRead(s, shape, widths string, dir bool) ([]string, bool) {
 }
 
 // refKept reports whether the scanner keeps token v whole as a capture
-// that is no plain number: four digits from 1900 to 2099, a year; eight
-// digits that spell a day from 1900 to 2099, a compact date; or eight hex
-// digits or more, not digits alone, with a digit or right before the
-// extension (atExtension), a hex id.
-func refKept(v string, atExtension bool) bool {
+// that is no plain number: four digits from 1900 to 2199, a year; eight
+// digits that spell a valid Gregorian day from 1900 to 2199, a compact
+// date; or eight hex digits or more with at least one digit, a hex id.
+func refKept(v string) bool {
 	allDigits := regexp.MustCompile(`^[0-9]+$`).MatchString(v)
 	switch {
 	case allDigits && len(v) == 4:
-		return v >= "1900" && v <= "2099"
+		return v >= "1900" && v <= "2199"
 	case allDigits && len(v) == 8:
-		return regexp.MustCompile(`^(19|20)[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$`).MatchString(v)
+		if v[:4] < "1900" || v[:4] > "2199" {
+			return false
+		}
+		_, err := time.Parse("20060102", v)
+		return err == nil
 	case allDigits:
 		return false
 	}
-	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && (atExtension || strings.ContainsAny(v, "0123456789"))
+	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && strings.ContainsAny(v, "0123456789")
 }
 
 // refCompactTime reports whether the scanner keeps token v whole as a
-// compact timestamp: a day, T, hours and minutes, seconds or not, and Z.
+// compact timestamp: a valid 1900..2199 day, T, hours and minutes, seconds or not, and Z.
 func refCompactTime(v string) bool {
+	if len(v) < 8 || v[:4] < "1900" || v[:4] > "2199" {
+		return false
+	}
 	for _, layout := range []string{"20060102T1504Z", "20060102T150405Z"} {
 		if _, err := time.Parse(layout, v); err == nil && len(v) == len(layout) {
 			return true
 		}
 	}
 	return false
+}
+
+var (
+	refLetterThenDigitsRE = regexp.MustCompile(`^[A-Za-z]+[0-9]{2,}$`)
+	refShortHexRouteRE    = regexp.MustCompile(`^(?:[A-Fa-f]{1,2})?\x00q$`)
+)
+
+func refLetterThenDigits(s string) bool {
+	return refLetterThenDigitsRE.MatchString(s)
+}
+
+func refScannedShortHex(s string) bool {
+	return digits(s) || refLetterThenDigits(s)
+}
+
+func refShortHexRoute(shape string) bool {
+	return refShortHexRouteRE.MatchString(shape)
 }
 
 // refCommit reports whether the scanner of folder name s keeps token v

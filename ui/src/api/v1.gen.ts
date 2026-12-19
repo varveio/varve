@@ -3667,7 +3667,7 @@ export interface components {
             direct: components["schemas"]["Measure"];
             /** @description A Filesystem's alone: the own blocks of the folders, symbolic links and other entries in `subtree`, the path's own folder among them. Its `file_count` and `size_bytes` are 0. */
             other_entries?: components["schemas"]["Measure"];
-            /** @description The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
+            /** @description The name of the way the rows were made, `sample-frozen-11` in this version, or `sample-estimate-4` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows. */
             algorithm_version: string;
             /**
              * Format: int64
@@ -3751,7 +3751,7 @@ export interface components {
          *         "unsized_files": 0,
          *         "unmeasured_entries": 0
          *       },
-         *       "algorithm_version": "sample-frozen-10",
+         *       "algorithm_version": "sample-frozen-11",
          *       "sampled_file_count": 310,
          *       "candidate_count": 2,
          *       "caps": [],
@@ -4234,13 +4234,13 @@ export interface components {
              *     | Type | The values |
              *     |---|---|
              *     | `counter` | digits |
-             *     | `year` | four digits that read as a year, 1900 to 2099 |
+             *     | `year` | four digits that read as a year, 1900 to 2199 |
              *     | `date_iso` | a date `YYYY-MM-DD` |
              *     | `date_compact` | a date `YYYYMMDD` |
              *     | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
              *     | `local_timestamp` | a date and a time of day with no zone |
              *     | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-             *     | `hex_id` | hexadecimal digits, eight or more |
+             *     | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
              *     | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
              *     | `uuid` | a UUID |
              *     | `short_code` | a short word in capitals before a number (`HG`, `NA`) |

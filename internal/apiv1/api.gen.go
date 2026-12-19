@@ -4148,13 +4148,13 @@ type PathPatternField struct {
 	// | Type | The values |
 	// |---|---|
 	// | `counter` | digits |
-	// | `year` | four digits that read as a year, 1900 to 2099 |
+	// | `year` | four digits that read as a year, 1900 to 2199 |
 	// | `date_iso` | a date `YYYY-MM-DD` |
 	// | `date_compact` | a date `YYYYMMDD` |
 	// | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 	// | `local_timestamp` | a date and a time of day with no zone |
 	// | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-	// | `hex_id` | hexadecimal digits, eight or more |
+	// | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
 	// | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
 	// | `uuid` | a UUID |
 	// | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -4187,13 +4187,13 @@ type PathPatternFieldRangeStatus string
 // | Type | The values |
 // |---|---|
 // | `counter` | digits |
-// | `year` | four digits that read as a year, 1900 to 2099 |
+// | `year` | four digits that read as a year, 1900 to 2199 |
 // | `date_iso` | a date `YYYY-MM-DD` |
 // | `date_compact` | a date `YYYYMMDD` |
 // | `iso_timestamp` | a date and a time of day with its zone, in one of the spellings of ISO 8601, the compact one among them (`2024-01-01T12:00:00Z`, `20240101T1200Z`) |
 // | `local_timestamp` | a date and a time of day with no zone |
 // | `timestamp_text` | a text that begins with a date and a `T` and was not read as a time |
-// | `hex_id` | hexadecimal digits, eight or more |
+// | `hex_id` | hexadecimal digits, eight or more, with at least one digit |
 // | `hex_shard` | a few hexadecimal digits of one width, as the folders `00` to `ff` |
 // | `uuid` | a UUID |
 // | `short_code` | a short word in capitals before a number (`HG`, `NA`) |
@@ -4218,7 +4218,7 @@ type PathPatternFields struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-11` in this version, or `sample-estimate-4` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.
@@ -4377,7 +4377,7 @@ type PathPatterns struct {
 	// Abstained True when the rows cover too little of the path to be shown as its pattern: when the files in the rows, less one file for each row, are fewer than half the files under the path, the half rounded up; when the bytes in the rows are fewer than a quarter of the bytes under the path, the quarter rounded up, which is asked only where both sizes are known and the files under the path hold bytes or may: where `subtree` has more bytes than `other_entries`, or more of unknown size (`unsized_files`, on a Filesystem `unmeasured_entries`), an absent `other_entries` having none; and when there is no file. A client then shows `immediate_folders` and `largest_files` in place of the rows, and says what the rows cover. Null exactly when the answer is an `estimate`: whether its rows describe the path is not decided.
 	Abstained *bool `json:"abstained"`
 
-	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-10` in this version, or `sample-estimate-3` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
+	// AlgorithmVersion The name of the way the rows were made, `sample-frozen-11` in this version, or `sample-estimate-4` for an estimate (`PathPatterns.estimate`). It is another name wherever an analysis may give other rows, or other field details, for the same inventory: a client that keeps an answer compares the two names and reads nothing else in them, and accepts a name it does not know. No count or size of an answer depends on it for a given set of rows.
 	AlgorithmVersion string `json:"algorithm_version"`
 
 	// CandidateCount How many different patterns were found in the names the rows were learned from, before any was left out (`getPathPatterns`). At most 50 of them go on to be counted over every file, so the number may be above 50, and `caps` then has `model_limit`. It says how the rows were found and nothing of the figures.

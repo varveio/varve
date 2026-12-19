@@ -295,9 +295,8 @@ func yearQuarter(v string) bool {
 	if len(v) != 6 {
 		return false
 	}
-	year := func(y string) bool { return digits(y) && y >= "1900" && y <= "2099" }
 	quarter := func(q, n byte) bool { return (q == 'Q' || q == 'q') && n >= '1' && n <= '4' }
-	return year(v[:4]) && quarter(v[4], v[5]) || year(v[2:]) && quarter(v[1], v[0])
+	return validYear(v[:4]) && quarter(v[4], v[5]) || validYear(v[2:]) && quarter(v[1], v[0])
 }
 
 // shortCode reports whether the values are a short code rather than ids:
