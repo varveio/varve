@@ -6,6 +6,7 @@ package pathsummary
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -355,7 +356,7 @@ func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
 	for _, m := range models {
 		m.row.Rule = m.predicate()
 	}
-	few, _ := claimSample(items, models)
+	few, _, _ := claimSample(context.Background(), items, models)
 	group := slices.IndexFunc(models, func(m *model) bool { return hasIDCapture(m.path[1].Shape) })
 	if group < 0 {
 		t.Fatal("no group of ids is taken")
@@ -396,14 +397,14 @@ func TestLastRoundLeavesOutGroupsOfTooFewIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := func(rounds int) []string {
-		models, _, _ := discoverRules(items, map[string]bool{}, rounds)
+		models, _, _, _ := discoverRules(context.Background(), items, map[string]bool{}, rounds)
 		var got []string
 		for _, m := range models {
 			got = append(got, fmt.Sprintf("%d %s", len(m.items), m.row.Template))
 		}
 		// The rows are what a count of the sample gives them, and every
 		// rule of ids owns ids.
-		few, _ := claimSample(items, models)
+		few, _, _ := claimSample(context.Background(), items, models)
 		for i, m := range models {
 			if again := fmt.Sprintf("%d %s", len(m.items), m.row.Template); again != got[i] {
 				t.Fatalf("after %d rounds a count of the sample makes %q %q", rounds, got[i], again)
@@ -644,5 +645,56 @@ func TestGroupsOfIDsAreNamedByTheirOwnPath(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Discovery's counts of the sample stop with the context: the rounds of
+// discovery, a count, the counts that leave out groups of too few ids,
+// learning, and a summary of a scan that holds nothing.
+func TestCountsOfTheSampleStopWithTheirContext(t *testing.T) {
+	var names []string
+	for _, code := range strings.Fields("GH:JK MN:PQ XY:ZW") {
+		before, after, _ := strings.Cut(code, ":")
+		for _, n := range strings.Fields("12 34 56 1234 5678") {
+			names = append(names, before+n+after)
+		}
+	}
+	names = append(names, "RS12TU", "RS34TU", "RS56TU", "RS1234TU")
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
+	s := NewSampler(InferenceSampleK)
+	for _, x := range in {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, _, _, err := s.training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, _ := discoverRefusing(items, map[string]bool{}, nil)
+	for _, m := range models {
+		m.row.Rule = m.predicate()
+	}
+	few, _, err := claimSample(context.Background(), items, models)
+	if err != nil || len(few) == 0 {
+		t.Fatalf("no group of too few ids: %v", err)
+	}
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, _, err := discoverRules(canceled, items, map[string]bool{}, claimRounds); !errors.Is(err, context.Canceled) {
+		t.Errorf("discovery: %v", err)
+	}
+	if _, _, err := claimSample(canceled, items, models); !errors.Is(err, context.Canceled) {
+		t.Errorf("a count of the sample: %v", err)
+	}
+	if _, err := settle(canceled, items, models, few); !errors.Is(err, context.Canceled) {
+		t.Errorf("leaving out groups of too few ids: %v", err)
+	}
+	if _, err := Learn(canceled, s, ""); !errors.Is(err, context.Canceled) {
+		t.Errorf("learning: %v", err)
+	}
+	if _, err := Compute(canceled, fromRows(nil)); !errors.Is(err, context.Canceled) {
+		t.Errorf("a summary of no file: %v", err)
 	}
 }

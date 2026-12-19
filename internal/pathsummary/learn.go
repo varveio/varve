@@ -49,20 +49,12 @@ func Learn(ctx context.Context, s *Sampler, prefix string) (*Rules, error) {
 	if prefix != "" && !strings.HasSuffix(prefix, "/") {
 		return nil, fmt.Errorf("scope %q is not a folder", prefix)
 	}
-	r, err := learn(ctx, s, prefix, true)
-	if err != nil {
-		return nil, err
-	}
-	// The search for repeated folders stops at the context's end; rules
-	// it cut short are no answer.
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return learn(ctx, s, prefix, true)
 }
 
 // learn learns the rules of the scope prefix from s, with the search for
-// repeated folders on or off.
+// repeated folders on or off. An error is the context's, where it ends
+// before the rules are learned, or the sample's.
 func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules, error) {
 	reasons := map[string]bool{}
 	items, eligible, charge, err := s.training(prefix, reasons)
@@ -71,7 +63,10 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	}
 
 	// The rows of file names are learned once and frozen: the baseline.
-	leaves, leafDistinct, leafReasons := discoverRules(items, reasons, claimRounds)
+	leaves, leafDistinct, leafReasons, err := discoverRules(ctx, items, reasons, claimRounds)
+	if err != nil {
+		return nil, err
+	}
 
 	// The rows with repeated folders are the final rules: the sample is
 	// counted against them again (claimSample), as a count would count it,
@@ -106,15 +101,26 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 			break
 		}
 		with = frozen(with)
-		few, overlaps := claimSample(items, with)
+		few, overlaps, err := claimSample(ctx, items, with)
+		if err != nil {
+			return nil, err
+		}
 		if len(overlaps) == 0 {
-			r.models, r.reasons, r.distinct, r.baseline = settle(items, with, few), found, n, leaves
+			if with, err = settle(ctx, items, with, few); err != nil {
+				return nil, err
+			}
+			r.models, r.reasons, r.distinct, r.baseline = with, found, n, leaves
 			break
 		}
 		if excluded != nil {
 			break
 		}
 		excluded = overlaps
+	}
+	// The search for repeated folders stops at the context's end; rules
+	// it cut short are no answer.
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
@@ -135,21 +141,28 @@ const claimRounds = 3
 // ids: their names go to the rows that claim them next, or to none. The
 // rows hold the names the count gives them, and a row given none is left
 // out.
-func discoverRules(items sampleHeap, reasons map[string]bool, rounds int) ([]*model, int, map[string]bool) {
+func discoverRules(ctx context.Context, items sampleHeap, reasons map[string]bool, rounds int) ([]*model, int, map[string]bool, error) {
 	refused := map[string]bool{}
 	for round := 1; ; round++ {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, nil, err
+		}
 		found := maps.Clone(reasons)
 		models, distinct := discoverRefusing(items, found, refused)
 		for _, m := range models {
 			m.row.Rule = m.predicate()
 		}
 		widenSiblingFields(models)
-		few, _ := claimSample(items, models)
+		few, _, err := claimSample(ctx, items, models)
+		if err != nil {
+			return nil, 0, nil, err
+		}
 		if round >= rounds {
-			return settle(items, models, few), distinct, found
+			models, err = settle(ctx, items, models, few)
+			return models, distinct, found, err
 		}
 		if len(few) == 0 {
-			return owning(models), distinct, found
+			return owning(models), distinct, found, nil
 		}
 		maps.Copy(refused, few)
 	}
@@ -158,14 +171,19 @@ func discoverRules(items sampleHeap, reasons map[string]bool, rounds int) ([]*mo
 // settle leaves out of models, the rows the sample was counted against
 // (claimSample), the paths of rules of ids that few says own too few ids,
 // and counts the sample again, until every rule of ids owns ids: their
-// names go to the rows that claim them next, or to none. It returns the
-// rows that hold names.
-func settle(items sampleHeap, models []*model, few map[string]bool) []*model {
+// names go to the rows that claim them next, or to none. Each count
+// leaves out a path at least, so it counts the sample at most once for
+// each path of models that ends in a group of ids. It returns the rows
+// that hold names, or the context's error.
+func settle(ctx context.Context, items sampleHeap, models []*model, few map[string]bool) ([]*model, error) {
 	for len(few) > 0 {
 		models = slices.DeleteFunc(models, func(m *model) bool { return m.folder == nil && !m.leaveOut(few) })
-		few, _ = claimSample(items, models)
+		var err error
+		if few, _, err = claimSample(ctx, items, models); err != nil {
+			return nil, err
+		}
 	}
-	return owning(models)
+	return owning(models), nil
 }
 
 // owning returns the models that hold names, or nil where none does.
@@ -248,8 +266,9 @@ func (m *model) leaveOut(few map[string]bool) bool {
 // the captures their rows pin (groupKey), whose ids, among the names the
 // count gives their rows, are too few to be ids (idCount.ids), none
 // included, and the repeated-folder rows, by folderKey, that hold a name
-// a row of file names accepts too.
-func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bool) {
+// a row of file names accepts too. It stops with the context's error
+// where the context ends, which it checks every 1,024 names.
+func claimSample(ctx context.Context, items sampleHeap, models []*model) (few, overlaps map[string]bool, err error) {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
 	var d dirCache
@@ -295,6 +314,11 @@ func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bo
 	}
 	overlaps = map[string]bool{}
 	for i, it := range items {
+		if i%1024 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
 		if o := folderOwner(models[:folders], it.x.Key); o >= 0 {
 			owned[o] = append(owned[o], int32(i))
 			if r, _, _ := d.lookup(it.x.Key, models, nil); r != nil {
@@ -344,7 +368,7 @@ func claimSample(items sampleHeap, models []*model) (few, overlaps map[string]bo
 			}
 		}
 	}
-	return few, overlaps
+	return few, overlaps, nil
 }
 
 // folderOwner is the index of the first of folders, repeated-folder rows,
