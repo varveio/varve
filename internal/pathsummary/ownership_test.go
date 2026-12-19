@@ -259,3 +259,45 @@ func learnedBytes(t *testing.T, in []Example) string {
 	}
 	return string(data)
 }
+
+// Codes such as GH12JK, of six characters, are a group of ids that joins
+// three keys of the scan, of which it holds three names of five each. The
+// rows of the other two names of each key claim the group's names first
+// in a count, so the rule of ids owns none: it is refused, as a rule that
+// owns too few ids is, and each key's names make its row.
+func TestIDRuleThatOwnsNoNameIsRefused(t *testing.T) {
+	var names []string
+	for _, code := range strings.Fields("GH:JK MN:PQ XY:ZW") {
+		before, after, _ := strings.Cut(code, ":")
+		for _, n := range strings.Fields("12 34 56 1234 5678") {
+			names = append(names, before+n+after)
+		}
+	}
+	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat")
+	s := NewSampler(InferenceSampleK)
+	for _, x := range in {
+		if err := s.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, _, _, err := s.training("", map[string]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models, _ := discoverRefusing(items, map[string]bool{}, nil)
+	for _, m := range models {
+		m.row.Rule = m.predicate()
+	}
+	few := claimSample(items, models)
+	group := slices.IndexFunc(models, func(m *model) bool { return hasIDCapture(m.path[1].Shape) })
+	if group < 0 {
+		t.Fatal("no group of ids is taken")
+	}
+	if key := pathKey(models[group].path[:2]); len(models[group].items) != 0 || !few[key] {
+		t.Fatalf("the rule of ids owns %d names, refused %v", len(models[group].items), few)
+	}
+	checkRows(t, checkedSummary(t, in),
+		"5 d/GH{12,34,56,1234,5678}JK/a.dat",
+		"5 d/MN{12,34,56,1234,5678}PQ/a.dat",
+		"5 d/XY{12,34,56,1234,5678}ZW/a.dat")
+}

@@ -155,15 +155,36 @@ func discoverRules(items sampleHeap, reasons map[string]bool) ([]*model, int, ma
 // that it claims first, and the row that a tally of them makes, its rule
 // kept. It returns the paths that end in a rule of ids (pathKey) whose
 // ids, among the names the count gives their rows, are too few to be ids
-// (idCount.ids).
+// (idCount.ids), none included.
 func claimSample(items sampleHeap, models []*model) map[string]bool {
 	owned := make([][]int32, len(models))
 	tallies := make([]tally, len(models))
 	var d dirCache
-	// The paths ending in each rule of ids of a claim, by segment, and
-	// the ids each holds.
-	paths := map[int][]string{}
+	predicates := make([]*Predicate, len(models))
+	for i, m := range models {
+		predicates[i] = m.row.Rule
+	}
+	d.claims = claimOrder(predicates)
+	// The paths that end in each rule of ids of each claim, by segment,
+	// and the ids each holds: none yet, so that a rule of ids that owns
+	// no name is too few too.
+	paths := make([][]string, len(d.claims))
 	ids := map[string][]idCount{}
+	for ci, c := range d.claims {
+		for s, seg := range c.path {
+			if !hasIDCapture(seg.Shape) {
+				continue
+			}
+			if paths[ci] == nil {
+				paths[ci] = make([]string, len(c.path))
+			}
+			key := pathKey(c.path[:s+1])
+			paths[ci][s] = key
+			if ids[key] == nil {
+				ids[key] = make([]idCount, strings.Count(seg.Shape, idMark))
+			}
+		}
+	}
 	var parts []part
 	for i, it := range items {
 		r, leaf, _ := d.lookup(it.x.Key, models, nil)
@@ -174,33 +195,17 @@ func claimSample(items sampleHeap, models []*model) map[string]bool {
 		parts = append(append(parts[:0], r.parts...), leaf)
 		addM(&tallies[r.index].m, it.measure())
 		observeFields(&tallies[r.index], parts, 0)
-		keys, ok := paths[r.claim]
-		if !ok {
-			path := d.claims[r.claim].path
-			keys = make([]string, len(path))
-			for s, seg := range path {
-				if hasIDCapture(seg.Shape) {
-					keys[s] = pathKey(path[:s+1])
-				}
-			}
-			paths[r.claim] = keys
-		}
-		for s, key := range keys {
+		for s, key := range paths[r.claim] {
 			if key == "" {
 				continue
 			}
-			p := parts[s]
-			counts := ids[key]
-			if counts == nil {
-				counts = make([]idCount, strings.Count(p.shape, idMark))
-				ids[key] = counts
-			}
+			p, counts := parts[s], ids[key]
 			n, k := 0, 0
 			for at := 0; at+1 < len(p.shape); at++ {
 				if p.shape[at] != 0 {
 					continue
 				}
-				if p.shape[at+1] == idKind && n < len(counts) {
+				if p.shape[at+1] == idKind {
 					counts[n].add(p.values[k])
 					n++
 				}
