@@ -116,9 +116,13 @@ in `allocated_bytes` for measures and file examples.
   in 1,024 chunks, from at least 1,024 files. Past it, the range is
   `unchecked`, unless it holds more numbers than files, which shows one
   is missing. `missing_count` comes from the values while there are 256
-  or fewer, and from the chunks while they are kept.
+  or fewer, and from the chunks while they are kept. A field gives up its
+  chunks for a number further from its first than the scope's files and
+  one chunk more; past that span no count comes from the chunks, so that
+  the answer is the same on any split of the files among lanes.
   [rangeChunks and fieldCounter.summary](../../internal/pathsummary/fields.go) ·
-  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go)
+  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go) ·
+  [TestMissingCountAcrossLanes and TestMissingCountWithinTheScopeBound](../../internal/pathsummary/selection_test.go)
 - `truncated` coverage means the inventory had gaps or the folder read
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
@@ -224,8 +228,9 @@ stored ones only when they hold more of the sampled files by more than
 `coverageMargin`: three standard errors of a share near a half,
 `3 * 0.5 / sqrt(n)` for `n` uniform names, and never less than
 `patternCoverageGain`, 0.02. That is 0.094 with 256 names and 0.023 with
-4,096. The count is still shown, unless the new rules also hold more
-than the count matched by the same margin: the estimate is then shown.
+4,096. The count is still shown, unless the rows the estimate shows
+hold more than the count's rows matched by the same margin: the
+estimate is then shown.
 [settle and coverageMargin](../../internal/storage/figures_patterns.go) ·
 [TestStoredRulesAtSmallSamples](../../internal/storage/figures_patterns_test.go)
 

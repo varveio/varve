@@ -96,6 +96,31 @@ it("shows the patterns as the command prints them, under the command, and opens 
   expect(inside.getByText(/more than 256 values, 001..300, none missing/)).toBeTruthy();
 });
 
+it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {
+  const subtree = { ...measure(20, 900), unsized_files: 10 };
+  const rows = [
+    { pattern: "sample-{1}.bam", group: 1, matched: measure(10, 900), fields: [counter], examples: [] },
+    { pattern: "sample-{1}.bam.bai", group: 1, matched: { ...measure(10, null), unsized_files: 10 }, fields: [counter], examples: [] },
+  ];
+  renderInside({ [patternsURL]: summary({ subtree, direct: subtree, covered: subtree, outside: measure(0, 0), rows }) });
+  const table = within(await screen.findByRole("table", { name: "Patterns" }));
+  expect(table.getByRole("cell", { name: "900 B" })).toBeTruthy();
+  expect(table.getByRole("row", { name: /\.bam\.bai 10 files · unknown/ })).toBeTruthy();
+  expect(screen.getByText("Sizes exclude 10 files with no recorded length.")).toBeTruthy();
+});
+
+it("does not call a truncated listing with zero files empty", async () => {
+  const subtree = measure(0, 0);
+  // The usage read saw only unread entries. The summary left more out.
+  renderInside({
+    [usageURL]: { ...atlasUsage, coverage: "truncated", unread_entries: 1, unread_entries_only: 1 },
+    [patternsURL]: summary({ coverage: "truncated", subtree, direct: subtree, outside: subtree, abstained: true }),
+  });
+  expect(await screen.findByText(/The inventory is incomplete/)).toBeTruthy();
+  expect(screen.getByText("No files observed.")).toBeTruthy();
+  expect(screen.queryByText("No files here.")).toBeNull();
+});
+
 it("says that no pattern repeats and leaves the folders and the files directly here to the list below it, keeping the largest files", async () => {
   const { asked } = renderInside({ [patternsURL]: folders });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
@@ -108,8 +133,8 @@ it("says that no pattern repeats and leaves the folders and the files directly h
   expect(inside.queryByText("Atlas results kept for the 2026 paper")).toBeNull();
   expect(asked(pathsURL)).toBe(0);
   expect(inside.getByText(/^Largest files/).textContent).toBe("Largest files: 2026/big.bin (858.3 MiB)");
-  // atlas/ is not registered: the usage read says what no registered path below it holds.
-  expect(inside.getByText(/^In registered paths below/).textContent).toBe("In registered paths below: 310 files · 7.7 GiB — in none of them: 12 files · 3.5 MiB");
+  // The usage read's split of atlas/ is no part of the summary's card.
+  expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
 
 it("says how far the patterns found go where they do not sum the path up, and that every file is directly in it where none is in a folder", async () => {
@@ -242,6 +267,28 @@ it("splits a path's files between the registered paths below it and the rest onl
   expect(ownSplit({ ...atlasUsage, registered: [], unregistered: atlasUsage.subtree }, false, false)).toBeUndefined();
 });
 
+it("keeps unknown sizes distinct from zero on either side of a Bucket's registered paths", () => {
+  const usage = { ...atlasUsage, subtree: { ...measure(3, 800), unsized_files: 2 } };
+  const unknown = { ...measure(2, null), unsized_files: 2 };
+  expect(ownSplit({ ...usage, unregistered: measure(1, 800) }, false, false)?.below).toEqual({ files: 2, bytes: null });
+  expect(ownSplit({ ...usage, unregistered: unknown }, false, false)?.below).toEqual({ files: 1, bytes: 800 });
+  expect(ownSplit({ ...usage, subtree: measure(3, 800), unregistered: measure(1, 800) }, false, false)?.below).toEqual({ files: 2, bytes: 0 });
+  // Above an imported prefix the listing bounds neither size, even with recorded lengths.
+  expect(ownSplit({ ...usage, coverage: "truncated", subtree: measure(3, null), unregistered: measure(1, null) }, false, false)?.below).toEqual({ files: 2, bytes: null });
+  expect(ownSplit({ ...usage, unregistered: measure(null, null) }, false, false)).toBeUndefined();
+});
+
+// A refresh can move files between a path and the registered paths below it and keep the
+// inventory ID, the listing's time and every total. Neither read says which version it is of.
+it("shows no ownership split under a summary, even of the same totals with other ownership", async () => {
+  const moved = { ...atlasUsage, unregistered: measure(300, 8245800000) };
+  renderInside({ [usageURL]: moved, [patternsURL]: patternsAnswer });
+  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  expect(moved.subtree).toEqual(atlasUsage.subtree);
+  expect(inside.queryByText(/^In registered paths below/)).toBeNull();
+});
+
 it("shows a summary that answered though the usage read failed, and waits for one of the inventory the usage counts", async () => {
   renderInside({ [usageURL]: new Failure(500, "INTERNAL", "the usage read failed"), [patternsURL]: patternsAnswer });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
@@ -367,13 +414,15 @@ it("reads a large folder once Read anyway is pressed, and shows its patterns und
 
 it("says a read that stopped early is of the first objects by name, and shows what it found", async () => {
   const stopped = { ...patternsAnswer, coverage: "truncated" as const, read_stopped: { limit_seconds: 30, file_count: 2345678 } };
-  renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
+  const whole = { ...atlasUsage, subtree: measure(2345678, 10000000000), unregistered: measure(2345368, 1753662792) };
+  renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped), [usageURL]: whole }, { stored: true });
   const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 of 2,345,678 objects by name, so every count and size is a lower bound.");
   expect(inside.getByText(/1 pattern holds 300 files/)).toBeTruthy();
   expect(inside.queryByText(/The inventory is incomplete/)).toBeNull();
+  expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
 
 it("says a read that ran out of its time found no pattern, with what it read", async () => {

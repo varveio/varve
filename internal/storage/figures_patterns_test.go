@@ -400,3 +400,164 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 		t.Errorf("%d counted, uncovered branches %+v; want the root counted and a/ covered", outcome.Counted, summary.UncoveredBranches)
 	}
 }
+
+// Learning five more families improves the rules for the next count,
+// but the same 15 slots cannot show more of these equal-size families.
+func TestKnownCountCompetesWithDisplayedEstimate(t *testing.T) {
+	const families, perFamily = 20, 400
+	oldSample := pathsummary.NewSampler(patternLimitMost)
+	current := pathsummary.NewSampler(patternLimitMost)
+	for family := range families {
+		for i := range perFamily {
+			key := fmt.Sprintf("item%c-%05d.dat", 'a'+family, i)
+			if family < pathsummary.TemplateMaxRows {
+				if err := oldSample.Add(key, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := current.Add(key, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ctx := t.Context()
+	old, err := pathsummary.Learn(ctx, oldSample, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := pathsummary.Summary{
+		Total:   pathsummary.Measure{Count: families * perFamily},
+		Matched: pathsummary.Measure{Count: pathsummary.TemplateMaxRows * perFamily},
+	}
+	read := patternRead{owners: map[string]*pathsummary.Sampler{"": current}}
+	result, err := read.settle(ctx, "", usage.PathFigures{}, map[string]pathsummary.Summary{"": count}, map[string]*pathsummary.Rules{"": old}, PatternCountsKnown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.kind != patternCounted || result.rules.Equal(old) {
+		t.Fatalf("kind %v, kept old rules %v, estimate %+v; want the exact count and new rules", result.kind, result.rules.Equal(old), result.summary.Inference.Estimate)
+	}
+}
+
+// A scope must not lose a whole family at the sample boundary, and
+// analyses repeated or split among other workers give the same answer.
+// This family is unambiguous, so the keys themselves give the expected
+// count and size.
+func TestPatternCountsAcrossAnalyses(t *testing.T) {
+	const limit, prefix = patternLimitLeast, "runs/"
+	for _, n := range []int{limit - 1, limit, limit + 1} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			files := patternObjects(prefix+"shard/part-%05d.bin", n-1)
+			var size int64
+			for _, f := range files {
+				size += f.size
+			}
+			files = append(files, patternObject{prefix + "README", 1})
+			var rules map[string]*pathsummary.Rules
+			build := func(mode PatternCounts, workers int) pathsummary.Summary {
+				t.Helper()
+				ctx := t.Context()
+				paths := []string{prefix}
+				read := newPatternRead(limit, true, rules, int64(n))
+				figures := readPatterns(t, read, paths, files, workers, uint64(workers))
+				counted := read
+				if mode == PatternCountsFresh {
+					learned, err := read.learnedRules(ctx, figures, workers)
+					if err != nil {
+						t.Fatal(err)
+					}
+					rules = learned
+					counted = newPatternRead(limit, false, rules, int64(n))
+					readPatterns(t, counted, paths, files, workers, uint64(workers+1))
+				}
+				out, err := read.outcome(ctx, figures, counted, rules, mode, workers)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stored := map[string]PatternRules{}
+				for path, raw := range out.Rules {
+					stored[path] = PatternRules{Format: pathsummary.RulesFormat, Rules: raw}
+				}
+				rules = storedRules(stored)
+				got, err := pathsummary.DecodeStored(out.Patterns[prefix])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Total.Count != int64(n) || got.Total.Size != size+1 {
+					t.Fatalf("%s lost files or bytes: %+v", mode, got.Total)
+				}
+				if n <= limit && (got.Inference.SampleSize == nil || *got.Inference.SampleSize != int64(n)) {
+					t.Errorf("%s did not learn from all %d files", mode, n)
+				}
+				if mode != PatternCountsSampled || n <= limit {
+					if got.Inference.Estimate != nil || got.Matched.Count != int64(n-1) || got.Matched.Size != size {
+						t.Errorf("%s with %d workers: matched %+v, want %d files and %d bytes", mode, workers, got.Matched, n-1, size)
+					}
+				}
+				return got
+			}
+
+			build(PatternCountsSampled, 2)
+			first := build(PatternCountsKnown, 1)
+			if !reflect.DeepEqual(first, build(PatternCountsKnown, 5)) {
+				t.Error("repeating a known count changed the answer")
+			}
+			rules = nil
+			fresh := build(PatternCountsFresh, 1)
+			rules = nil
+			if !reflect.DeepEqual(fresh, build(PatternCountsFresh, 7)) {
+				t.Error("fresh count depends on the worker split")
+			}
+		})
+	}
+}
+
+// A count keeps no folder that holds only the object at its own key among
+// the folders it gives: direct counts that object alone, so the capped
+// folders need no overlap and the remainder subtracts each file once.
+func TestCountedFoldersBesideAMarker(t *testing.T) {
+	files := []patternObject{{"a/", 0}}
+	for i := range 33 {
+		files = append(files, patternObjects(fmt.Sprintf("d%02d/part-%%05d.bin", i), 200)...)
+	}
+	ctx := t.Context()
+	analyze := func(read *patternRead) usage.Figures {
+		t.Helper()
+		request := usage.FiguresRequest{Workers: 2}
+		read.request(&request)
+		figures, err := usage.AnalyzeInventory(ctx, keyListing(files), request)
+		if err == nil {
+			err = read.finish()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		read.adopt(figures)
+		return figures
+	}
+	read := newPatternRead(patternLimitLeast, true, nil, int64(len(files)))
+	figures := analyze(read)
+	rules, err := read.learnedRules(ctx, figures, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counted := newPatternRead(patternLimitLeast, false, rules, int64(len(files)))
+	analyze(counted)
+	out, err := read.outcome(ctx, figures, counted, rules, PatternCountsFresh, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pathsummary.DecodeStored(out.Patterns[""])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table strings.Builder
+	if err := pathsummary.WriteTable(&table, got, "archive:", "now", pathsummary.TableOptions{View: pathsummary.ViewFolders, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	report := table.String()
+	if out.Counted != 1 || !got.FoldersCapped || slices.Contains(got.Inference.Reasons, "folder_overlap") || got.Direct.Count != 1 ||
+		!strings.Contains(report, "+ other folders · 200 files") || !strings.Contains(report, "1 file directly in this folder") {
+		t.Errorf("counted %d, capped %v, caps %v, direct %+v, report:\n%s", out.Counted, got.FoldersCapped, got.Inference.Reasons, got.Direct, report)
+	}
+}

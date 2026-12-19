@@ -3311,14 +3311,14 @@ errors:
   - code: PATH_PATTERNS_TIME_LIMIT
     sentence: 'Show the time limit and how many entries Varve read. [Rules](spec/cli/errors-inventories.md#the-summary-time-limit-sentence).'
     steps:
-      - '`to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
+      - '`to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has'
       - 'Show how to summarize one folder under the original target. [Rules](spec/cli/errors-inventories.md#the-smaller-summary-step).'
   - code: PATH_PATTERNS_READ_LIMIT
     sentence: 'Report the entry limit and, for a live summary, how much Varve counted. [Rules](spec/cli/errors-inventories.md#the-summary-entry-limit-sentence).'
     steps:
       - 'for a live summary, give only `to take an inventory: varve inventory create SLUG`'
       - 'With a `reason`, a Bucket path not read on request, give the steps of [the large path steps](spec/cli/errors-inventories.md#the-large-path-steps) alone'
-      - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed'
+      - 'For an inventory summary: `to see its folders by size: varve du TARGET --depth 1`, TARGET as it was typed, after the read flags [a folder command](spec/cli/commands/summary-details.md#build-the-command-for-a-folder) has'
       - 'For an inventory summary: `to summarize one folder of it: varve summary ` and TARGET as typed with `FOLDER/` appended, as for `PATH_PATTERNS_TIME_LIMIT`.'
   - code: USAGE_READ_LIMIT
     sentence: 'Say that the target holds more files than a request reads, and why its stored totals do not answer; for `many_folders`, that it has more folders than a read holds. [Rules](spec/cli/errors-inventories.md#the-usage-read-limit-sentence).'

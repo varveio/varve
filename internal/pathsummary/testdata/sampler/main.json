@@ -1,0 +1,1161 @@
+{
+  "Uniform": [
+    "set-0/part-00014.csv:2741",
+    "set-0/part-00042.csv:2214",
+    "set-0/part-00518.csv:5269",
+    "set-1/part-00015.csv:4653",
+    "set-1/part-00022.csv:-1",
+    "set-1/part-00113.csv:5812",
+    "set-1/part-00197.csv:4231",
+    "set-1/part-00232.csv:5074",
+    "set-1/part-00239.csv:437",
+    "set-1/part-00274.csv:-1",
+    "set-1/part-00358.csv:5706",
+    "set-1/part-00365.csv:1069",
+    "set-2/part-00170.csv:663",
+    "set-2/part-00275.csv:3192",
+    "set-2/part-00296.csv:1295",
+    "set-2/part-00303.csv:2665",
+    "set-2/part-00324.csv:768",
+    "set-2/part-00366.csv:2981",
+    "set-2/part-00387.csv:1084",
+    "set-2/part-00429.csv:3297",
+    "set-2/part-00520.csv:3086",
+    "set-2/part-00562.csv:-1",
+    "set-3/part-00024.csv:3840",
+    "set-3/part-00213.csv:4788",
+    "set-3/part-00241.csv:4261",
+    "set-3/part-00465.csv:45",
+    "set-3/part-00472.csv:-1",
+    "set-4/part-00067.csv:-1",
+    "set-4/part-00186.csv:1220",
+    "set-4/part-00249.csv:1536",
+    "set-4/part-00410.csv:3011",
+    "set-5/part-00068.csv:3870",
+    "set-5/part-00292.csv:-1",
+    "set-5/part-00355.csv:-1",
+    "set-5/part-00509.csv:75",
+    "set-5/part-00572.csv:391",
+    "set-6/part-00293.csv:1566",
+    "set-6/part-00342.csv:5149",
+    "set-6/part-00531.csv:90",
+    "set-6/part-00594.csv:406"
+  ],
+  "Heavy": [
+    "set-6/part-00377.csv:5992",
+    "set-4/part-00333.csv:5962",
+    "set-3/part-00311.csv:5947",
+    "set-1/part-00267.csv:5917",
+    "set-6/part-00223.csv:5887",
+    "set-4/part-00179.csv:5857",
+    "set-3/part-00556.csv:5841",
+    "set-2/part-00135.csv:5827",
+    "set-1/part-00113.csv:5812",
+    "set-1/part-00512.csv:5811",
+    "set-6/part-00069.csv:5782",
+    "set-6/part-00468.csv:5781",
+    "set-5/part-00446.csv:5766",
+    "set-4/part-00025.csv:5752",
+    "set-3/part-00402.csv:5736",
+    "set-1/part-00358.csv:5706",
+    "set-6/part-00314.csv:5676",
+    "set-4/part-00270.csv:5646",
+    "set-3/part-00248.csv:5631",
+    "set-1/part-00204.csv:5601"
+  ],
+  "Rest": [],
+  "Rejected": "set-2/part-00009.csv",
+  "Partial": true,
+  "Files": {
+    "file_count": 600,
+    "size_bytes": 1387312
+  },
+  "Eligible": {
+    "file_count": 399,
+    "size_bytes": 987745
+  },
+  "Unnamed": 67,
+  "Reasons": {
+    "key_length": true
+  },
+  "Largest": [
+    {
+      "key": "set-6/part-00377.csv",
+      "size_bytes": 5992,
+      "modified_at": null
+    },
+    {
+      "key": "set-4/part-00333.csv",
+      "size_bytes": 5962,
+      "modified_at": null
+    },
+    {
+      "key": "set-3/part-00311.csv",
+      "size_bytes": 5947,
+      "modified_at": null
+    },
+    {
+      "key": "set-2/{part}-289.csv",
+      "size_bytes": 5932,
+      "modified_at": null
+    }
+  ],
+  "Rules": {
+    "format": 1,
+    "algorithm_version": "sample-frozen-8",
+    "prefix": "",
+    "rows": [
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "6",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "1",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "2",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "3",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "4",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "5",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "0",
+            ""
+          ]
+        },
+        "captures": [
+          null,
+          null
+        ]
+      }
+    ],
+    "baseline": null,
+    "cap_reasons": [
+      "sample_limit"
+    ],
+    "baseline_cap_reasons": [
+      "sample_limit"
+    ],
+    "distinct": 7,
+    "baseline_distinct": 7,
+    "sample_size": 40,
+    "eligible_file_count": 399
+  },
+  "Estimate": {
+    "scope_mode": "subtree",
+    "algorithm_version": "sample-estimate-1",
+    "inference": {
+      "sample_size": 40,
+      "method": "sample_estimate",
+      "capped": true,
+      "cap_reasons": [
+        "key_length",
+        "sample_limit"
+      ],
+      "estimate": {
+        "eligible_file_count": 399,
+        "largest_file_count": 20,
+        "uniform_sample_size": 38,
+        "covered_file_share": 0.6649999999999999
+      }
+    },
+    "descriptive_totals": {
+      "file_count": 600,
+      "size_bytes": 1387312
+    },
+    "distinct": 7,
+    "top": [
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "2",
+            ""
+          ]
+        },
+        "template": "set-2/part-{1}.csv",
+        "estimated_file_share": 0.16789473684210526,
+        "group": 1,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-2/part-00135.csv",
+          "set-2/part-00170.csv",
+          "set-2/part-00275.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "1",
+            ""
+          ]
+        },
+        "template": "set-1/part-{1}.csv",
+        "estimated_file_share": 0.12469298245614034,
+        "group": 2,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-1/part-00015.csv",
+          "set-1/part-00022.csv",
+          "set-1/part-00113.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "3",
+            ""
+          ]
+        },
+        "template": "set-3/part-{1}.csv",
+        "estimated_file_share": 0.08978070175438596,
+        "group": 3,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-3/part-00024.csv",
+          "set-3/part-00213.csv",
+          "set-3/part-00241.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "5",
+            ""
+          ]
+        },
+        "template": "set-5/part-{1}.csv",
+        "estimated_file_share": 0.08478070175438596,
+        "group": 4,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-5/part-00068.csv",
+          "set-5/part-00292.csv",
+          "set-5/part-00355.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "6",
+            ""
+          ]
+        },
+        "template": "set-6/part-{1}.csv",
+        "estimated_file_share": 0.07482456140350877,
+        "group": 5,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-6/part-00069.csv",
+          "set-6/part-00223.csv",
+          "set-6/part-00293.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "4",
+            ""
+          ]
+        },
+        "template": "set-4/part-{1}.csv",
+        "estimated_file_share": 0.0731578947368421,
+        "group": 6,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-4/part-00025.csv",
+          "set-4/part-00067.csv",
+          "set-4/part-00179.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "0",
+            ""
+          ]
+        },
+        "template": "set-0/part-{1}.csv",
+        "estimated_file_share": 0.049868421052631576,
+        "group": 7,
+        "fields": [
+          {
+            "position": 0,
+            "name": null,
+            "type": "COUNTER"
+          }
+        ],
+        "examples": [
+          "set-0/part-00014.csv",
+          "set-0/part-00042.csv",
+          "set-0/part-00518.csv"
+        ]
+      }
+    ],
+    "largest_files": [
+      {
+        "key": "set-6/part-00377.csv",
+        "size_bytes": 5992,
+        "modified_at": null
+      },
+      {
+        "key": "set-4/part-00333.csv",
+        "size_bytes": 5962,
+        "modified_at": null
+      },
+      {
+        "key": "set-3/part-00311.csv",
+        "size_bytes": 5947,
+        "modified_at": null
+      },
+      {
+        "key": "set-2/{part}-289.csv",
+        "size_bytes": 5932,
+        "modified_at": null
+      }
+    ]
+  },
+  "Compute": {
+    "immediate_folders_capped": false,
+    "immediate_folders": [
+      {
+        "name": "set-1",
+        "nearest": "set-1",
+        "kind": "folder",
+        "measure": {
+          "file_count": 86,
+          "size_bytes": 218648
+        }
+      },
+      {
+        "name": "set-3",
+        "nearest": "set-3",
+        "kind": "folder",
+        "measure": {
+          "file_count": 86,
+          "size_bytes": 214823
+        }
+      },
+      {
+        "name": "set-4",
+        "nearest": "set-4",
+        "kind": "folder",
+        "measure": {
+          "file_count": 86,
+          "size_bytes": 194483
+        }
+      },
+      {
+        "name": "set-0",
+        "nearest": "set-0",
+        "kind": "folder",
+        "measure": {
+          "file_count": 86,
+          "size_bytes": 180965
+        }
+      },
+      {
+        "name": "set-2",
+        "nearest": "set-2",
+        "kind": "folder",
+        "measure": {
+          "file_count": 86,
+          "size_bytes": 176870
+        }
+      },
+      {
+        "name": "set-6",
+        "nearest": "set-6",
+        "kind": "folder",
+        "measure": {
+          "file_count": 85,
+          "size_bytes": 206633
+        }
+      },
+      {
+        "name": "set-5",
+        "nearest": "set-5",
+        "kind": "folder",
+        "measure": {
+          "file_count": 85,
+          "size_bytes": 194890
+        }
+      }
+    ],
+    "scope_mode": "subtree",
+    "algorithm_version": "sample-frozen-8",
+    "inference": {
+      "sample_size": 399,
+      "method": "sample_frozen_recount",
+      "capped": true,
+      "cap_reasons": [
+        "key_length"
+      ]
+    },
+    "descriptive_totals": {
+      "file_count": 600,
+      "size_bytes": 1387312
+    },
+    "covered": {
+      "file_count": 0.665,
+      "size_bytes": null
+    },
+    "distinct": 7,
+    "top": [
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "4",
+            ""
+          ]
+        },
+        "template": "set-4/part-{1}.csv",
+        "measure": {
+          "file_count": 58,
+          "size_bytes": 116086
+        },
+        "group": 1,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 58,
+              "top": [
+                {
+                  "value": "00004",
+                  "paths": 1
+                },
+                {
+                  "value": "00018",
+                  "paths": 1
+                },
+                {
+                  "value": "00025",
+                  "paths": 1
+                },
+                {
+                  "value": "00032",
+                  "paths": 1
+                },
+                {
+                  "value": "00053",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 596,
+              "range_status": "incomplete",
+              "missing_count": 538
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00004",
+            "max": "00599",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-4/part-00004.csv",
+          "set-4/part-00018.csv",
+          "set-4/part-00025.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "3",
+            ""
+          ]
+        },
+        "template": "set-3/part-{1}.csv",
+        "measure": {
+          "file_count": 57,
+          "size_bytes": 173070
+        },
+        "group": 2,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 57,
+              "top": [
+                {
+                  "value": "00017",
+                  "paths": 1
+                },
+                {
+                  "value": "00024",
+                  "paths": 1
+                },
+                {
+                  "value": "00031",
+                  "paths": 1
+                },
+                {
+                  "value": "00045",
+                  "paths": 1
+                },
+                {
+                  "value": "00052",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 582,
+              "range_status": "incomplete",
+              "missing_count": 525
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00017",
+            "max": "00598",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-3/part-00017.csv",
+          "set-3/part-00024.csv",
+          "set-3/part-00031.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "1",
+            ""
+          ]
+        },
+        "template": "set-1/part-{1}.csv",
+        "measure": {
+          "file_count": 57,
+          "size_bytes": 157218
+        },
+        "group": 3,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 57,
+              "top": [
+                {
+                  "value": "00008",
+                  "paths": 1
+                },
+                {
+                  "value": "00015",
+                  "paths": 1
+                },
+                {
+                  "value": "00022",
+                  "paths": 1
+                },
+                {
+                  "value": "00036",
+                  "paths": 1
+                },
+                {
+                  "value": "00043",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 582,
+              "range_status": "incomplete",
+              "missing_count": 525
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00008",
+            "max": "00589",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-1/part-00008.csv",
+          "set-1/part-00015.csv",
+          "set-1/part-00022.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "0",
+            ""
+          ]
+        },
+        "template": "set-0/part-{1}.csv",
+        "measure": {
+          "file_count": 57,
+          "size_bytes": 134064
+        },
+        "group": 4,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 57,
+              "top": [
+                {
+                  "value": "00000",
+                  "paths": 1
+                },
+                {
+                  "value": "00007",
+                  "paths": 1
+                },
+                {
+                  "value": "00014",
+                  "paths": 1
+                },
+                {
+                  "value": "00035",
+                  "paths": 1
+                },
+                {
+                  "value": "00042",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 582,
+              "range_status": "incomplete",
+              "missing_count": 525
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00000",
+            "max": "00581",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-0/part-00000.csv",
+          "set-0/part-00007.csv",
+          "set-0/part-00014.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "6",
+            ""
+          ]
+        },
+        "template": "set-6/part-{1}.csv",
+        "measure": {
+          "file_count": 57,
+          "size_bytes": 131669
+        },
+        "group": 5,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 57,
+              "top": [
+                {
+                  "value": "00006",
+                  "paths": 1
+                },
+                {
+                  "value": "00013",
+                  "paths": 1
+                },
+                {
+                  "value": "00027",
+                  "paths": 1
+                },
+                {
+                  "value": "00034",
+                  "paths": 1
+                },
+                {
+                  "value": "00041",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 589,
+              "range_status": "incomplete",
+              "missing_count": 532
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00006",
+            "max": "00594",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-6/part-00006.csv",
+          "set-6/part-00013.csv",
+          "set-6/part-00027.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "2",
+            ""
+          ]
+        },
+        "template": "set-2/part-{1}.csv",
+        "measure": {
+          "file_count": 57,
+          "size_bytes": 113061
+        },
+        "group": 6,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 57,
+              "top": [
+                {
+                  "value": "00009",
+                  "paths": 1
+                },
+                {
+                  "value": "00016",
+                  "paths": 1
+                },
+                {
+                  "value": "00023",
+                  "paths": 1
+                },
+                {
+                  "value": "00044",
+                  "paths": 1
+                },
+                {
+                  "value": "00051",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 582,
+              "range_status": "incomplete",
+              "missing_count": 525
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00009",
+            "max": "00590",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-2/part-00009.csv",
+          "set-2/part-00016.csv",
+          "set-2/part-00023.csv"
+        ]
+      },
+      {
+        "rule": {
+          "segments": [
+            {
+              "shape": "set-\u0000q"
+            },
+            {
+              "shape": "part-\u0000q.csv"
+            }
+          ],
+          "fixed": [
+            "5",
+            ""
+          ]
+        },
+        "template": "set-5/part-{1}.csv",
+        "measure": {
+          "file_count": 56,
+          "size_bytes": 162577
+        },
+        "group": 7,
+        "fields": [
+          {
+            "statistics": {
+              "fixed_width": 5,
+              "distinct": 56,
+              "top": [
+                {
+                  "value": "00005",
+                  "paths": 1
+                },
+                {
+                  "value": "00026",
+                  "paths": 1
+                },
+                {
+                  "value": "00033",
+                  "paths": 1
+                },
+                {
+                  "value": "00040",
+                  "paths": 1
+                },
+                {
+                  "value": "00054",
+                  "paths": 1
+                }
+              ],
+              "integer_span": 589,
+              "range_status": "incomplete",
+              "missing_count": 533
+            },
+            "position": 0,
+            "name": null,
+            "type": "COUNTER",
+            "min": "00005",
+            "max": "00593",
+            "multiple": true,
+            "complete": true
+          }
+        ],
+        "examples": [
+          "set-5/part-00005.csv",
+          "set-5/part-00026.csv",
+          "set-5/part-00033.csv"
+        ]
+      }
+    ],
+    "without_template": {
+      "measure": {
+        "file_count": 201,
+        "size_bytes": 399567
+      },
+      "unnamed_count": 67,
+      "sample": [
+        {
+          "key": "set-0/{part}-154.csv",
+          "size_bytes": 106,
+          "modified_at": null
+        },
+        {
+          "key": "set-0/{part}-217.csv",
+          "size_bytes": 422,
+          "modified_at": null
+        },
+        {
+          "key": "set-0/{part}-28.csv",
+          "size_bytes": 5481,
+          "modified_at": null
+        },
+        {
+          "key": "set-0/{part}-280.csv",
+          "size_bytes": 738,
+          "modified_at": null
+        },
+        {
+          "key": "set-2/{part}-289.csv",
+          "size_bytes": 5932,
+          "modified_at": null
+        },
+        {
+          "key": "set-0/{part}-91.csv",
+          "size_bytes": 5797,
+          "modified_at": null
+        },
+        {
+          "key": "set-4/{part}-424.csv",
+          "size_bytes": 5751,
+          "modified_at": null
+        },
+        {
+          "key": "set-2/{part}-226.csv",
+          "size_bytes": 5616,
+          "modified_at": null
+        }
+      ]
+    },
+    "descriptor_totals": {
+      "file_count": 0,
+      "size_bytes": 0
+    },
+    "descriptor_files": [],
+    "largest_files": [
+      {
+        "key": "set-6/part-00377.csv",
+        "size_bytes": 5992,
+        "modified_at": null
+      },
+      {
+        "key": "set-4/part-00333.csv",
+        "size_bytes": 5962,
+        "modified_at": null
+      },
+      {
+        "key": "set-3/part-00311.csv",
+        "size_bytes": 5947,
+        "modified_at": null
+      },
+      {
+        "key": "set-2/{part}-289.csv",
+        "size_bytes": 5932,
+        "modified_at": null
+      }
+    ],
+    "abstain": false
+  }
+}

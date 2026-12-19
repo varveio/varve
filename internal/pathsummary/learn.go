@@ -14,6 +14,11 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
+const (
+	countVersion    = "sample-frozen-9"
+	estimateVersion = "sample-estimate-2"
+)
+
 // Rules are the frozen layouts learned for one scope from a sample
 // (Learn): the rows that are counted, and where they include repeated
 // folders the rows of file names alone beside them. They hold none of the
@@ -218,6 +223,12 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 		return Summary{}, err
 	}
 	figures := tally.Result()
+	if tally.FoldersOverlap() {
+		state.reasons[folderOverlap] = true
+		if state.baseline != nil {
+			state.baseline.reasons[folderOverlap] = true
+		}
+	}
 	frame := r.frame(onDisk)
 	frame.EntriesRead = state.recorded
 	direct := figures.Direct
@@ -232,7 +243,7 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 func (r *Rules) frame(onDisk bool) Summary {
 	return Summary{
 		Scope:       "subtree",
-		Version:     "sample-frozen-8",
+		Version:     countVersion,
 		Top:         []Row{},
 		OnDisk:      onDisk,
 		Inference:   Inference{Method: "sample_frozen_recount", SampleSize: ptr(r.sampled)},
@@ -302,7 +313,7 @@ func finish(r Summary, children []usage.Folder, state *laneState, models []*mode
 	models = mergeRecountTitles(models, state.matched)
 
 	r.Distinct = distinct
-	branches := r.immediateFolders(children, state.matched, state.matchedCapped)
+	branches := r.immediateFolders(children, state, reasons)
 	if err := publishRows(&r, state, branches, models, reasons); err != nil {
 		return Summary{}, err
 	}

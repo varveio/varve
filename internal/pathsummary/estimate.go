@@ -210,7 +210,7 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	}
 
 	frame := r.frame(false)
-	frame.Version = "sample-estimate-1"
+	frame.Version = estimateVersion
 	frame.Inference.Method = "sample_estimate"
 	frame.Total = s.files
 	summary, err := finish(frame, nil, state, models, reasons, distinct)

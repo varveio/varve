@@ -54,6 +54,7 @@ from a total: what it keeps out of the rows is counted in
 | `depth_limit` | A name has more than 32 components and took no part in the rows |
 | `field_limit` | A pattern has more varying parts than a row carries, which is 16, and is no row |
 | `folder_limit` | The path has more than 32 folders directly under it, and `immediate_folders` names 32 of them: the first 32 by name in a read, and in a stored answer counted from a sample that holds every file; 32 of the 256 largest in a stored answer counted exactly (`analyzeInventory`, *Stored patterns*). The rows count every file. A stored answer of a path with more than 4,096 such folders also names only branches among the first 4,096 by name (`uncovered_branches`), the folders whose files a count keeps for each row |
+| `folder_overlap` | `immediate_folders` and `direct` may count an entry more than once, so that subtracting them from `subtree` gives no remainder. On a Filesystem, a hard-linked entry is counted in two of them, `direct` counting files alone. On a Bucket, `direct` counts the object of a folder that holds only the object at its own key; with `folder_limit`, the cap is set where such a folder, with a name an answer can show, is among the folders a read or a stored answer counted from a sample that holds every file counts, as that folder counts the object too. A stored answer counted exactly counts no such folder among its folders and has no cap for it; one whose `algorithm_version` is not this release's has the cap wherever `folder_limit` is |
 | `key_length` | A name is longer than 1,024 bytes; it took no part in the rows and is no example |
 | `model_limit` | More patterns were found than the 50 that are counted over every file, or more groups of them than the 15 an answer gives |
 | `sample_limit` | More names could take part than the sample held: 65,536 in a read, and in a stored answer the analysis's `sample_limit` and up to 32 large files (`analyzeInventory`, *Stored patterns*); the rows were learned from the sample |
@@ -88,9 +89,12 @@ and each gives `estimated_file_share`: its largest files, the
 `largest_file_count` largest eligible ones, counted, and its other files
 estimated from the `uniform_sample_size` names sampled evenly from
 the other eligible files, as their share of that sample times the
-eligible files that are not among the largest, over `subtree.file_count`. The
-shares add up to `covered_file_share`, which is at most 1. No share
-of bytes is estimated: on files of very different sizes a sample
+eligible files that are not among the largest, over `subtree.file_count`.
+Among files of one size, which are the largest does not depend on
+which names were sampled. The shares add up to `covered_file_share`,
+which is at most 1. The rows are those the sample showed most often, so
+a row's share can be too high; an exact count gives its files.
+No share of bytes is estimated: on files of very different sizes a sample
 cannot tell bytes apart.
 
 An estimate counts nothing that a sample cannot prove. Each row's

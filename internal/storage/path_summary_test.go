@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -366,5 +367,161 @@ func TestPathPatternsReadsASmallPathOverItsEstimate(t *testing.T) {
 				t.Fatalf("PathPatterns() answered the stored summary %t, want %t", answered, tc.answered)
 			}
 		})
+	}
+}
+
+// An analysis of an earlier release stored these summaries, encoded as
+// it encoded them; the second is the first with its total raised past
+// the objects a summary reads on request. They answer as stored, with
+// their own algorithm version and no read, until another analysis
+// replaces them.
+func TestPathPatternsServesEarlierStoredSummaries(t *testing.T) {
+	test := newPatternsTest(t)
+	for _, tc := range []struct {
+		version, summary string
+	}{
+		{"sample-frozen-8", `{"format":1,"algorithm_version":"sample-frozen-8","inference":{"sample_size":6,"method":"sample_frozen_recount","capped":false,"cap_reasons":[]},"total":{"file_count":6,"size_bytes":75,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"matched":{"file_count":6,"size_bytes":75,"unsized_files":0},"distinct":2,"abstain":false,"rows":[{"template":"run-{1}/part-1.csv","group":1,"measure":{"file_count":3,"size_bytes":39,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"01","paths":1},{"value":"03","paths":1},{"value":"05","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"01","max":"05","multiple":true,"complete":true}],"examples":["run-01/part-1.csv","run-03/part-1.csv","run-05/part-1.csv"]},{"template":"run-{1}/part-0.csv","group":2,"measure":{"file_count":3,"size_bytes":36,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"00","paths":1},{"value":"02","paths":1},{"value":"04","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"00","max":"04","multiple":true,"complete":true}],"examples":["run-00/part-0.csv","run-02/part-0.csv","run-04/part-0.csv"]}],"largest_files":[{"key":"run-05/part-1.csv","size_bytes":15},{"key":"run-04/part-0.csv","size_bytes":14},{"key":"run-03/part-1.csv","size_bytes":13},{"key":"run-02/part-0.csv","size_bytes":12}],"immediate_folders":[{"name":"run-05","nearest":"run-05","measure":{"file_count":1,"size_bytes":15,"unsized_files":0}},{"name":"run-04","nearest":"run-04","measure":{"file_count":1,"size_bytes":14,"unsized_files":0}},{"name":"run-03","nearest":"run-03","measure":{"file_count":1,"size_bytes":13,"unsized_files":0}},{"name":"run-02","nearest":"run-02","measure":{"file_count":1,"size_bytes":12,"unsized_files":0}},{"name":"run-01","nearest":"run-01","measure":{"file_count":1,"size_bytes":11,"unsized_files":0}},{"name":"run-00","nearest":"run-00","measure":{"file_count":1,"size_bytes":10,"unsized_files":0}}]}`},
+		{"sample-frozen-8", `{"format":1,"algorithm_version":"sample-frozen-8","inference":{"sample_size":6,"method":"sample_frozen_recount","capped":false,"cap_reasons":[]},"total":{"file_count":1000001,"size_bytes":75,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"matched":{"file_count":6,"size_bytes":75,"unsized_files":0},"distinct":2,"abstain":false,"rows":[{"template":"run-{1}/part-1.csv","group":1,"measure":{"file_count":3,"size_bytes":39,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"01","paths":1},{"value":"03","paths":1},{"value":"05","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"01","max":"05","multiple":true,"complete":true}],"examples":["run-01/part-1.csv","run-03/part-1.csv","run-05/part-1.csv"]},{"template":"run-{1}/part-0.csv","group":2,"measure":{"file_count":3,"size_bytes":36,"unsized_files":0},"fields":[{"statistics":{"fixed_width":2,"distinct":3,"top":[{"value":"00","paths":1},{"value":"02","paths":1},{"value":"04","paths":1}],"integer_span":5,"range_status":"incomplete","missing_count":2},"position":0,"name":null,"type":"COUNTER","min":"00","max":"04","multiple":true,"complete":true}],"examples":["run-00/part-0.csv","run-02/part-0.csv","run-04/part-0.csv"]}],"largest_files":[{"key":"run-05/part-1.csv","size_bytes":15},{"key":"run-04/part-0.csv","size_bytes":14},{"key":"run-03/part-1.csv","size_bytes":13},{"key":"run-02/part-0.csv","size_bytes":12}],"immediate_folders":[{"name":"run-05","nearest":"run-05","measure":{"file_count":1,"size_bytes":15,"unsized_files":0}},{"name":"run-04","nearest":"run-04","measure":{"file_count":1,"size_bytes":14,"unsized_files":0}},{"name":"run-03","nearest":"run-03","measure":{"file_count":1,"size_bytes":13,"unsized_files":0}},{"name":"run-02","nearest":"run-02","measure":{"file_count":1,"size_bytes":12,"unsized_files":0}},{"name":"run-01","nearest":"run-01","measure":{"file_count":1,"size_bytes":11,"unsized_files":0}},{"name":"run-00","nearest":"run-00","measure":{"file_count":1,"size_bytes":10,"unsized_files":0}}]}`},
+		{"sample-estimate-1", `{"format":1,"algorithm_version":"sample-estimate-1","inference":{"sample_size":4,"method":"sample_estimate","capped":true,"cap_reasons":["sample_limit"],"estimate":{"eligible_file_count":1000001,"largest_file_count":2,"uniform_sample_size":3,"covered_file_share":1}},"total":{"file_count":1000001,"size_bytes":2999998,"unsized_files":0},"direct":{"file_count":0,"size_bytes":0,"unsized_files":0},"distinct":1,"abstain":false,"rows":[{"template":"log-{1}.txt","group":1,"measure":{"file_count":0,"size_bytes":0,"unsized_files":0},"estimated_file_share":1,"fields":[{"position":0,"name":null,"type":"COUNTER","min":"","max":"","multiple":true,"complete":false}],"examples":["log-0141733.txt","log-0284661.txt","log-0491270.txt"]}],"largest_files":[{"key":"log-0000006.txt","size_bytes":6},{"key":"log-0000013.txt","size_bytes":6},{"key":"log-0000020.txt","size_bytes":6},{"key":"log-0000027.txt","size_bytes":6}]}`},
+	} {
+		reads := []string{}
+		source := countedPatterns{reads: &reads}
+		repository := storedInventoryInUse{countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}, summary: []byte(tc.summary)}
+		svc := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+		answer, err := svc.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{})
+		if err != nil || len(reads) != 0 {
+			t.Fatalf("%s: reads %v, error %v", tc.version, reads, err)
+		}
+		if got := answer.Summary; got.Version != tc.version || len(got.Top) == 0 || got.Top[0].Examples == nil {
+			t.Errorf("%s: answered %+v", tc.version, got)
+		}
+	}
+}
+
+// A move to another version found once the reading has run out of its
+// time ends the summary with that: a second attempt could only answer
+// past the time limit.
+func TestPathPatternsMovedPastItsTime(t *testing.T) {
+	test := newPatternsTest(t)
+	reads := []string{}
+	source := countedPatterns{files: new(int64(3)), reads: &reads, read: func(context.Context) error { return storage.ErrInventoryMoved }}
+	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	begin := func(ctx context.Context) (context.Context, func(), error) {
+		reads = append(reads, "begin")
+		expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		return expired, func() { cancel(); reads = append(reads, "end") }, nil
+	}
+	_, err := service.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{Begin: begin})
+	if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(reads, []string{"begin", "count", "read", "end"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
+	}
+}
+
+// A second move found once the reading has run out of its time ends the
+// summary with the time limit, not as a move.
+func TestPathPatternsMovedTwicePastItsTime(t *testing.T) {
+	test := newPatternsTest(t)
+	reads, moves := []string{}, 0
+	source := countedPatterns{files: new(int64(3)), reads: &reads, read: func(ctx context.Context) error {
+		if moves++; moves == 2 {
+			<-ctx.Done()
+		}
+		return storage.ErrInventoryMoved
+	}}
+	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	begin := func(ctx context.Context) (context.Context, func(), error) {
+		reads = append(reads, "begin")
+		limited, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		return limited, func() { cancel(); reads = append(reads, "end") }, nil
+	}
+	_, err := service.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{Begin: begin})
+	if !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(reads, []string{"begin", "count", "read", "count", "read", "end"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
+	}
+}
+
+// publishedDuringLookup is a record whose inventory in use moves to
+// another version, which has the root's patterns stored, while the
+// summary looks up the stored patterns of the first. Each version counts
+// more objects than a summary reads on request.
+type publishedDuringLookup struct {
+	recordedInventoryInUse
+	summary   []byte
+	published *bool
+}
+
+func (record publishedDuringLookup) version() (extid.Payload, string) {
+	if *record.published {
+		return extid.Payload{2}, "b"
+	}
+	return extid.Payload{1}, "a"
+}
+
+func (record publishedDuringLookup) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	id, manifest := record.version()
+	return storage.InventoryHandleRecord{InventoryID: &id, ManifestSHA256: manifest}, true, nil
+}
+
+func (record publishedDuringLookup) GetInventoryRecord(_ context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	manifest := map[byte]string{1: "a", 2: "b"}[id[0]]
+	files := storage.ScanFileLimit + 1
+	return storage.InventoryRecord{ID: id, Result: &storage.InventoryResult{FileCount: &files, ManifestSHA256: manifest}}, nil
+}
+
+func (record publishedDuringLookup) StoredPatterns(context.Context, extid.StorageID, string) (storage.StoredPatterns, error) {
+	*record.published = true
+	return storage.StoredPatterns{InventoryID: &extid.Payload{2}, ManifestSHA256: "b", Complete: true, Summary: record.summary}, nil
+}
+
+// A move to another version between reading the inventory in use and
+// looking up its stored patterns is decided again at the new version,
+// whose stored answer stands, rather than refused by the old count.
+func TestPathPatternsMovedBeforeTheStoredLookup(t *testing.T) {
+	test := newPatternsTest(t)
+	stored, err := pathsummary.EncodeStored(pathsummary.Summary{Version: "stored", Total: pathsummary.Measure{Count: storage.ScanFileLimit + 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := []string{}
+	repository := publishedDuringLookup{recordedInventoryInUse{test.store}, stored, new(false)}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
+	if err != nil || !answer.Stored || answer.Summary.Version != "stored" || len(reads) != 0 {
+		t.Fatalf("answer %+v, reads %v, error %v", answer.Summary, reads, err)
+	}
+}
+
+// replacedByUnanalyzed is publishedDuringLookup whose new version holds a
+// few objects and has no stored patterns: the lookup gives the version in
+// use and no summary.
+type replacedByUnanalyzed struct{ publishedDuringLookup }
+
+func (record replacedByUnanalyzed) GetInventoryRecord(ctx context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	inventory, err := record.publishedDuringLookup.GetInventoryRecord(ctx, id)
+	if id[0] == 2 {
+		inventory.Result.FileCount = new(int64(3))
+	}
+	return inventory, err
+}
+
+func (record replacedByUnanalyzed) StoredPatterns(context.Context, extid.StorageID, string) (storage.StoredPatterns, error) {
+	*record.published = true
+	id, manifest := record.version()
+	return storage.StoredPatterns{InventoryID: &id, ManifestSHA256: manifest, Complete: true}, nil
+}
+
+// An analyzed inventory too large to read on request, replaced by one
+// with no stored patterns while the summary looks them up, is decided
+// again at the new version, which is read.
+func TestPathPatternsReplacedByAnUnanalyzedVersion(t *testing.T) {
+	test := newPatternsTest(t)
+	reads := []string{}
+	repository := replacedByUnanalyzed{publishedDuringLookup{recordedInventoryInUse{test.store}, nil, new(false)}}
+	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
+	if err != nil || answer.Stored || !slices.Equal(reads, []string{"read"}) {
+		t.Fatalf("reads %v, error %v", reads, err)
 	}
 }

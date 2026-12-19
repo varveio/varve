@@ -30,6 +30,11 @@ rows, with `--no-header` when your script expects data on the first line.
 When you still need a table for a person, `--no-truncate` keeps long paths
 visible. See [Output formats](../reference/output-formats.md).
 
+For `summary`, TSV rows alone cannot tell you whether the read finished.
+Before acting on counts, use JSON and check that `coverage` is `full` and
+both `read_stopped` and `estimate` are absent or null. Check for missing
+sizes separately.
+
 Use `--all` where the command offers it. This example reads only the
 record, but a long list takes more time and memory as Varve gathers its
 pages.

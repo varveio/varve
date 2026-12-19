@@ -4,7 +4,7 @@ The summary report can print a command for a folder and show the fields of a pat
 
 ## Build the command for a folder
 
-The command of `Next:` is `varve summary ` and one word.
+The command of `Next:` is `varve summary`, the read flags below and one target word.
 Include the connection flags typed to `summary` after `varve` as a [step](../errors.md#command-steps) has them, with no token value (`varve --endpoint URL summary archive:raw/`).
 Start the word with TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to ([local path resolution](../targets-local.md#resolve-a-local-path)).
 Then append the folder's name and a `/`.
@@ -20,7 +20,12 @@ Write a word with a control character as `varve summary "$(printf '\NNN…')"`, 
 A word that has a NUL can be no argument of any command. In the command's place the line then has `This folder contains NUL and cannot be passed as a command-line argument.`
 
 The command of `varve du` is `varve du ` and TARGET as it was typed, or the `HEAD:REST` that a local path was mapped to.
-Use the same connection flags and print the word as a step prints a word it was given.
+Use the same connection and read flags and print the word as a step prints a word it was given.
+
+Both commands preserve a live read, including an implicit one. Before the target,
+include `--live` or, for a public Bucket, `--anonymous` and any explicit
+`--s3-region REGION`. Keep an explicit `--max-duration DURATION` on a live read.
+Use `--` before a target starting with a hyphen. Never repeat a refresh.
 
 The line `Next:` is never cut, so that what it prints can be pasted.
 Where it is wider than the terminal it is left out, and `--all`, which cuts no line, prints it.
@@ -54,6 +59,9 @@ When the field's `min` and `max` are not null, append `, MIN..MAX` and what its 
 | `incomplete` with no `missing_count` | `, MIN..MAX, some missing` |
 | `unchecked` | `, MIN..MAX, not checked for gaps` |
 | Otherwise | `, MIN..MAX` |
+
+For `date_compact` and a field with `calendar_timestamp`, stop the range at
+`MIN..MAX`. Decimal gaps across calendar boundaries include impossible dates.
 
 Last, print ` · N files each` when the field's `top_values` have one count N and D values of N files are every file of the row.
 Use `1 file each` for one in that form.

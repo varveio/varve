@@ -20,8 +20,28 @@ export function amount(measure: WireMeasure, onDisk: boolean): Amount {
   return { files: measure.file_count ?? 0, bytes: onDisk ? measure.allocated_bytes : measure.size_bytes };
 }
 
-function plus(left: Amount, right: Amount): Amount {
-  return { files: left.files + right.files, bytes: left.bytes === null || right.bytes === null ? null : left.bytes + right.bytes };
+/** Subtract disjoint, counted parts of a Bucket. A zero sum can mean every remaining length is missing. */
+export function bucketRemainder(total: WireMeasure, parts: WireMeasure[]): Amount {
+  let files = total.file_count ?? 0;
+  let bytes = total.size_bytes;
+  let unsized = total.unsized_files;
+  for (const part of parts) {
+    files -= part.file_count ?? 0;
+    if (bytes !== null) bytes -= part.size_bytes ?? 0;
+    unsized -= part.unsized_files;
+  }
+  return { files, bytes: files > 0 && files === unsized ? null : bytes };
+}
+
+/** As in Measure, add the known sizes. A nonempty set with none recorded has no size. */
+function sumAmounts(parts: Amount[]): Amount {
+  let files = 0;
+  let bytes: number | null = parts.length === 0 ? 0 : null;
+  for (const part of parts) {
+    files += part.files;
+    if (part.bytes !== null) bytes = (bytes ?? 0) + part.bytes;
+  }
+  return { files, bytes };
 }
 
 /** filesText is a count of files: `1 file`, `2,402 files`. */
@@ -113,6 +133,8 @@ function shortList(field: Field) {
     values.push(displayValue(field, value));
   }
   values.sort(lessValue);
+  // Numbers and text together read as the command reads them, in byte order.
+  if (values.length > 0 && isDigits(values[0]) && !isDigits(values[values.length - 1])) values.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const list = values.join(",");
   if (values.length === 1 && distinct(field) === 1 && list.length <= 32) return list;
   return values.length === distinct(field) && list.length <= 32 ? `{${list}}` : "";
@@ -251,7 +273,7 @@ export function patternGroups(rows: Row[], onDisk: boolean): PatternGroup[] {
   for (const row of rows) byGroup.set(row.group, [...(byGroup.get(row.group) ?? []), row]);
 
   return [...byGroup.values()].map((members) => {
-    const total = members.map((row) => amount(row.matched, onDisk)).reduce(plus);
+    const total = sumAmounts(members.map((row) => amount(row.matched, onDisk)));
     const [first] = members;
     const folded = members.length > 1 ? members.map(foldedTitle) : [];
     if (members.length > 1 && folded.every((item) => item !== undefined)) {
@@ -299,7 +321,7 @@ export function plainWords(title: string): string | undefined {
   const names = /^\{(?:[^{}]* · )?(>?)(\d+) values?\}$/.exec(braces.at(-2) ?? "");
   const tail = paths[1] ? " — too varied to spell out" : "";
   if (!names || !title.endsWith(`${braces.at(-2)}/${braces.at(-1)}`)) return `${many.charAt(0).toUpperCase()}${many.slice(1)} at this level${tail}`;
-  return `${names[1] ? "more than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, each with ${many} under it${tail}`.replace(/^m/, "M");
+  return `${names[1] ? "More than " : ""}${Number(names[2]).toLocaleString("en-US")} different names at this level, with ${many} across them${tail}`;
 }
 
 /** FieldLine is one varying part as `--fields` details it: its brace, its kind, how many values, and the commonest. */
@@ -307,6 +329,8 @@ export type FieldLine = { brace: string; kind: string; detail: string; values: {
 
 /** missingText is what a field's line says of the whole numbers of its range no file has: none, how many, some, or that they were not checked. */
 function missingText(field: Field) {
+  // The wire range counts consecutive integers, even across midnight or a new month.
+  if (field.type === "date_compact" || field.calendar_timestamp) return "";
   switch (field.range_status) {
     case "complete": return ", none missing";
     case "incomplete": return field.missing_count ? `, ${field.missing_count.toLocaleString("en-US")} missing` : ", some missing";
@@ -411,8 +435,7 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
   const groups = patternGroups(report.rows, onDisk);
   const shown = groups.filter((group) => holdsOnePercent(group.amount, total));
   const smaller = groups.filter((group) => !shown.includes(group));
-  const none: Amount = { files: 0, bytes: 0 };
-  const shownAmount = shown.map((group) => group.amount).reduce(plus, none);
+  const shownAmount = sumAmounts(shown.map((group) => group.amount));
   const sumsUp = atLeast(shownAmount.files, total.files, 2) && (!knownBytes(total) || (shownAmount.bytes !== null && atLeast(shownAmount.bytes, total.bytes!, 4)));
 
   if (!report.abstained && sumsUp) {
@@ -423,7 +446,7 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
       sampled: report.sampled_file_count,
       shown,
       smaller,
-      smallerAmount: smaller.map((group) => group.amount).reduce(plus, none),
+      smallerAmount: sumAmounts(smaller.map((group) => group.amount)),
       morePast: report.caps.includes("model_limit") && groups.length >= MAX_PATTERN_ROWS ? MAX_PATTERN_ROWS : undefined,
       outside: amount(report.outside, onDisk),
       outsideUnnamed: report.outside_unnamed_count,
@@ -432,20 +455,17 @@ export function summaryView(report: Summary, onDisk: boolean): SummaryView {
     };
   }
 
-  // Past the limit of folders in one answer, it names the largest branches instead.
-  const capped = report.caps.includes("folder_limit");
-  const folders = (capped ? report.uncovered_branches : report.immediate_folders).map((folder) => amount(folder.subtree, onDisk));
-
   // On a Bucket the files directly in the path are those in no folder listed.
-  const below = folders.reduce(plus, none);
-  const direct = capped ? undefined : onDisk ? amount(report.direct, onDisk) : { files: total.files - below.files, bytes: total.bytes === null || below.bytes === null ? null : total.bytes - below.bytes };
+  const folders = report.immediate_folders;
+  const direct = report.caps.includes("folder_limit") ? undefined : onDisk ? amount(report.direct, true)
+    : bucketRemainder(report.subtree, folders.map((folder) => folder.subtree));
 
   return {
     view: "folders", total, onDisk,
     found: covered.files === 0 ? 0 : report.abstained ? report.rows.length : groups.length,
     covered,
     direct,
-    allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => folder.files > 0),
+    allDirect: !incomplete && direct?.files === total.files && !folders.some((folder) => (folder.subtree.file_count ?? 0) > 0),
     largest: largest.slice(0, 2),
   };
 }

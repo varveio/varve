@@ -80,6 +80,20 @@ func parsedTimestamp(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
+// lessValue orders numbers before timestamps and timestamps before text.
+// A field spanning those classes needs byte order across all its values.
+func mixedValues(first, last string) bool {
+	if digits(first) {
+		return !digits(last)
+	}
+	if timestampSpelling(first) {
+		_, a := parsedTimestamp(first)
+		_, b := parsedTimestamp(last)
+		return a && !b
+	}
+	return false
+}
+
 func lessValue(a, b string) bool {
 	an, bn := digits(a), digits(b)
 	if an != bn {

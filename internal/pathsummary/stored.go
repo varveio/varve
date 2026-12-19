@@ -10,7 +10,8 @@ import (
 )
 
 // StoredFormat is the version of the encoding of a Bucket's Summary kept
-// in the record (EncodeStored).
+// in the record (EncodeStored). A field added to it is one a summary
+// stored before may lack, and its absence claims nothing.
 const StoredFormat = 1
 
 // storedSummary is a Bucket's Summary as the record keeps it: every
@@ -189,6 +190,13 @@ func DecodeStored(data []byte) (Summary, error) {
 	}
 	if s.Inference.Reasons == nil {
 		s.Inference.Reasons = []string{}
+	}
+	// An analysis of another version may not have looked for a folder
+	// that direct counts too: its capped folders may overlap.
+	if s.FoldersCapped && s.Inference.Estimate == nil && s.Version != countVersion && !slices.Contains(s.Inference.Reasons, folderOverlap) {
+		s.Inference.Reasons = append(s.Inference.Reasons, folderOverlap)
+		slices.Sort(s.Inference.Reasons)
+		s.Inference.Capped = true
 	}
 	return s, nil
 }
