@@ -345,9 +345,8 @@ type folderSearch struct {
 }
 
 // folderWork is the comparison budget that one request has spent on
-// repeated folders (folderWorkLimit), over every search of its sample and
-// the check of the names in the repeated folders found (learn), and the
-// context that ends it.
+// repeated folders (folderWorkLimit), over every search of its sample,
+// and the context that ends it.
 type folderWork struct {
 	ctx  context.Context
 	done int

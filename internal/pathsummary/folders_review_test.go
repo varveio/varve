@@ -737,12 +737,11 @@ func TestReplacedRowDoesNotHideAnOverlap(t *testing.T) {
 }
 
 // The check of the names in repeated folders, which a row of file names
-// beside them must not accept, is charged to the work of the request by
-// the files the repeated-folder rows hold, and where the work left does
-// not cover it the answer has no repeated folders. Here the search admits
-// runs/, whose row holds 24,000 files, and spends the rest of the work on
-// the 512 snapshots, so the answer is that of the rows of file names.
-func TestSampleOverlapCheckIsCharged(t *testing.T) {
+// beside them must not accept, is made whatever work the search left.
+// Here the search admits runs/, whose row holds 24,000 files, and spends
+// the rest of the work on the 512 snapshots; the answer keeps runs/, and
+// a count gives its rows what the check of the sample gave them.
+func TestSampleCheckIsMadePastTheBudget(t *testing.T) {
 	var keys []Example
 	for _, member := range []string{"replicate_beta", "run-alpha"} {
 		for i := range 12000 {
@@ -774,12 +773,11 @@ func TestSampleOverlapCheckIsCharged(t *testing.T) {
 	}
 
 	s, reads := summaryAndReads(t, keys)
-	if reads != 2 || len(folderRows(s)) != 0 {
+	if reads != 2 || len(folderRows(s)) == 0 {
 		t.Fatalf("%d reads, rows %v", reads, templates(s.Top))
 	}
-	if before := withoutFolders(t, keys); !reflect.DeepEqual(before, s) {
-		t.Fatalf("want the answer of the rows of file names alone:\nwant %v\ngot  %v", templates(before.Top), templates(s.Top))
-	}
+	checkFolderSummary(t, keys, s)
+	checkDiscoveryIsCount(t, keys)
 }
 
 // B1. Where a repeated-folder row leaves the answer short of the bytes

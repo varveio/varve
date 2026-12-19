@@ -79,10 +79,10 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 	// that holds a sample file that a row of file names beside it accepts
 	// too is left out and the search made again without it, and where
 	// that leaves another, the answer has no repeated folders: the sample
-	// is in memory, so this reads nothing. The searches and the check of
-	// the names in repeated folders share the comparison budget of one
-	// request (folderWork); where the budget left does not cover the
-	// check, the answer has no repeated folders.
+	// is in memory, so this reads nothing. The count is made whatever the
+	// comparison budget of the searches left (folderWork): it is one
+	// lookup of each sampled name, as the recount makes, and the rows it
+	// leaves are the ones a count gives.
 	r := &Rules{
 		prefix:       prefix,
 		models:       leaves,
@@ -106,15 +106,6 @@ func learn(ctx context.Context, s *Sampler, prefix string, folders bool) (*Rules
 			break
 		}
 		with = frozen(with)
-		held := 0
-		for _, m := range with {
-			if m.folder != nil {
-				held += len(m.items)
-			}
-		}
-		if !work.afford(held) {
-			break
-		}
 		few, overlaps := claimSample(items, with)
 		if len(overlaps) == 0 {
 			r.models, r.reasons, r.distinct, r.baseline = settle(items, with, few), found, n, leaves

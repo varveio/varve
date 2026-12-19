@@ -192,7 +192,7 @@ A pattern whose files all go to other patterns has no row.
 Where a row of repeated folders accepts one of the names learned that a row of file names beside it accepts too, look for the candidates again without that row of repeated folders.
 Where that leaves another such row, the answer has none.
 The names learned are held, so nothing is read for this check.
-The check is charged to the same budget; where the budget does not cover it, the answer has no rows of repeated folders.
+The check is made whatever the budget left, as it compares no siblings.
 Where the names learned are every file under the path, no other file can be accepted by both.
 
 ### Which answer is given
