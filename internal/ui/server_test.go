@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -529,25 +530,35 @@ func (readOnlyStub) ReadOnly() bool {
 // TestRunRefusesAReadOnlyServerOverAnAPIThatWrites asks for a read-only
 // browser server over an API handler that does not say it is read-only:
 // it is refused before it serves or prints anything, since its bridge
-// would let every write through, and its address is released.
+// would let every write through, the handler is never called, and its
+// address is released.
 func TestRunRefusesAReadOnlyServerOverAnAPIThatWrites(t *testing.T) {
 	var bound net.Listener
+	var called atomic.Int32
+	api := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called.Add(1) })
 	var output bytes.Buffer
-	err := run(t.Context(), http.NotFoundHandler(), &output, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+	err := run(t.Context(), api, &output, Options{ListenAddress: "127.0.0.1:0", NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
 		listen: func(network, address string) (net.Listener, error) {
 			listener, err := net.Listen(network, address)
+			if err != nil {
+				t.Errorf("listen on %s: %v", address, err)
+			}
 			bound = listener
 			return listener, err
 		},
 		open: func(string) error { return nil },
 		now:  time.Now,
 	})
-	if err == nil || output.Len() != 0 {
-		t.Fatalf("run = %v, printed %q; want a refusal before serving", err, output.String())
+	if bound == nil {
+		t.Fatalf("run = %v without binding; want the bind to succeed", err)
 	}
-	if bound != nil {
-		if _, err := bound.Accept(); !errors.Is(err, net.ErrClosed) {
-			t.Errorf("accept on the bound address = %v, want it released", err)
-		}
+	if err == nil || err.Error() != "a read-only browser server needs an API handler that is read-only" || output.Len() != 0 {
+		t.Fatalf("run = %v, printed %q; want the refusal of an API that writes, before serving", err, output.String())
+	}
+	if _, err := bound.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("accept on the bound address = %v, want it released", err)
+	}
+	if n := called.Load(); n != 0 {
+		t.Errorf("the API handler was called %d times", n)
 	}
 }
