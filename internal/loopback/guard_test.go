@@ -71,11 +71,15 @@ func startGuarded(t *testing.T, address string, authorities ...string) *guardedS
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := config.Listen(t.TempDir())
+	bound, err := config.Bind()
 	familyMissing := errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
 	if err != nil && strings.HasPrefix(address, "[") && familyMissing {
 		t.Skipf("this host has no IPv6 loopback: %v", err)
 	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := bound.Listen(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

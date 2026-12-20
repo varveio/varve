@@ -205,3 +205,31 @@ func TestListenNamesTheSocketOfARunningService(t *testing.T) {
 		t.Fatalf("second listen error = %v, want %q", err, want)
 	}
 }
+
+// TestOpenSocketClosesOnce closes a socket twice, with two files opened
+// between the calls that take the descriptor numbers the first close
+// freed: the second close leaves them open.
+func TestOpenSocketClosesOnce(t *testing.T) {
+	socketPath := filepath.Join(testtemp.SocketDirectory(t), "varve.sock")
+	_, closeSocket, err := OpenSocket(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeSocket()
+
+	var files []*os.File
+	for range 2 {
+		file, err := os.Open(os.DevNull)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		files = append(files, file)
+	}
+	closeSocket()
+	for _, file := range files {
+		if _, err := file.Stat(); err != nil {
+			t.Errorf("a file opened after the first close, after the second: %v", err)
+		}
+	}
+}

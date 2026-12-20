@@ -39,7 +39,11 @@ func (a *app) runRemoteUI(command *cobra.Command, options ui.Options) error {
 	}
 
 	proxy := remoteUI{base: strings.TrimSuffix(target.String(), "/"), doer: client.Client}
-	if err := ui.Run(command.Context(), proxy, command.ErrOrStderr(), options); err != nil {
+	listener, err := ui.Listen(command.Context(), command.ErrOrStderr(), options)
+	if err == nil {
+		err = listener.Run(command.Context(), proxy)
+	}
+	if err != nil {
 		return a.reportRunnerFailure(command, err)
 	}
 	return nil

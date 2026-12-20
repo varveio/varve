@@ -137,7 +137,11 @@ func TestTokenAndListenerFormatAsAPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := config.Listen(t.TempDir())
+	bound, err := config.Bind()
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := bound.Listen(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

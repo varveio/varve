@@ -68,45 +68,18 @@ type Listener struct {
 	authorities HostMatcher
 }
 
-// Listen prepares the token kept in home and binds the configured address.
-// home must be owned by the current user and not writable by group or others.
-func (config Config) Listen(home string) (*Listener, error) {
-	secret, tokenPath, err := ensureToken(home)
-	if err != nil {
-		return nil, err
-	}
-
-	return config.bind(secret, tokenPath)
+// Bound is the configured address, bound and answering nothing until
+// Listen or ListenWithNewToken gives it its token, so that an address that
+// cannot be bound is refused before the record it serves is opened.
+type Bound struct {
+	listener    *net.TCPListener
+	address     netip.AddrPort
+	authorities HostMatcher
 }
 
-// ListenWithNewToken binds the configured address with a token of its own,
-// made for this listener and accepted by no other: it is written to a new
-// file only the current user can read, in folder, which the caller has
-// checked is the current user's alone, or in the system's temporary folder
-// when folder is empty; never in a home. TokenPath reports its path. The
-// caller removes the file with RemoveTokenFile once the listener has
-// stopped.
-func (config Config) ListenWithNewToken(folder string) (*Listener, error) {
-	line, err := generateTokenLine()
-	if err != nil {
-		return nil, err
-	}
-
-	path, err := createOwnTokenFile(folder, line)
-	if err != nil {
-		return nil, err
-	}
-
-	listener, err := config.bind(newToken([]byte(strings.TrimSuffix(line, "\n"))), path)
-	if err != nil {
-		return nil, errors.Join(err, os.Remove(path))
-	}
-
-	return listener, nil
-}
-
-// bind binds the configured address for secret, whose file is tokenPath.
-func (config Config) bind(secret token, tokenPath string) (*Listener, error) {
+// Bind binds the configured address. The caller calls Close when it calls
+// neither Listen nor ListenWithNewToken.
+func (config Config) Bind() (*Bound, error) {
 	listener, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(config.address))
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", config.address, err)
@@ -114,13 +87,60 @@ func (config Config) bind(secret token, tokenPath string) (*Listener, error) {
 	bound := listener.Addr().(*net.TCPAddr).AddrPort()
 	bound = netip.AddrPortFrom(bound.Addr().Unmap(), bound.Port())
 
+	return &Bound{listener: listener, address: bound, authorities: config.authorities}, nil
+}
+
+// Close releases the bound address.
+func (bound *Bound) Close() error {
+	return bound.listener.Close()
+}
+
+// Listen prepares the token kept in home and makes the bound address its
+// listener, which then holds it; on failure the address is released.
+// home must be owned by the current user and not writable by group or others.
+func (bound *Bound) Listen(home string) (*Listener, error) {
+	secret, tokenPath, err := ensureToken(home)
+	if err != nil {
+		_ = bound.Close()
+		return nil, err
+	}
+
+	return bound.withToken(secret, tokenPath), nil
+}
+
+// ListenWithNewToken makes the bound address a listener with a token of
+// its own, made for this listener and accepted by no other: it is written
+// to a new file only the current user can read, in folder, which the
+// caller has checked is the current user's alone, or in the system's
+// temporary folder when folder is empty; never in a home. TokenPath
+// reports its path. The caller removes the file with RemoveTokenFile once
+// the listener has stopped. On failure the address is released.
+func (bound *Bound) ListenWithNewToken(folder string) (*Listener, error) {
+	line, err := generateTokenLine()
+	if err != nil {
+		_ = bound.Close()
+		return nil, err
+	}
+
+	path, err := createOwnTokenFile(folder, line)
+	if err != nil {
+		_ = bound.Close()
+		return nil, err
+	}
+
+	return bound.withToken(newToken([]byte(strings.TrimSuffix(line, "\n"))), path), nil
+}
+
+// withToken is the listener of the bound address for secret, whose file is
+// tokenPath.
+func (bound *Bound) withToken(secret token, tokenPath string) *Listener {
 	return &Listener{
-		listener:    listener,
-		address:     bound,
+		listener:    bound.listener,
+		address:     bound.address,
 		secret:      secret,
 		tokenPath:   tokenPath,
-		authorities: config.authorities.WithBoundAddress(bound),
-	}, nil
+		authorities: bound.authorities.WithBoundAddress(bound.address),
+	}
 }
 
 // WithBoundAddress adds the bound address and localhost on the bound port.

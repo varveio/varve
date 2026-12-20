@@ -46,6 +46,11 @@ func (a *app) newServeCommand(run func(context.Context, ServeOptions) error) *co
 				return err
 			}
 			stderr := command.ErrOrStderr()
+			var refusal *StartRefusal
+			if errors.As(err, &refusal) {
+				a.writeDiagnostic(stderr, "error", false, "", refusal.text(), nil, nil)
+				return errReported
+			}
 			a.writeDiagnostic(stderr, "error", false, "", failureText{sentence: printableError(err), printableSentence: true}, nil, nil)
 			return errReported
 		},
@@ -64,6 +69,38 @@ type UsageError struct{ Err error }
 func (e *UsageError) Error() string { return e.Err.Error() }
 
 func (e *UsageError) Unwrap() error { return e.Err }
+
+// StartRefusal is a server start refused before it opened the record,
+// printed as its sentence and the steps under it (api/v1/spec/cli/errors.md,
+// *Print a text error*).
+type StartRefusal struct {
+	Sentence string
+	Steps    []StartStep
+}
+
+// StartStep is a step under a StartRefusal: its label, then Command, a
+// command line of its first element as it is and each other word quoted
+// for the shell, or Text when Command is empty.
+type StartStep struct {
+	Label   string
+	Command []string
+	Text    string
+}
+
+func (r *StartRefusal) Error() string { return r.Sentence }
+
+func (r *StartRefusal) text() failureText {
+	text := failureText{sentence: r.Sentence}
+	for _, s := range r.Steps {
+		line := s.Text
+		if len(s.Command) > 0 {
+			line = commandLine(s.Command[0], s.Command[1:]...)
+		}
+		text.steps = append(text.steps, step{s.Label, line})
+	}
+
+	return text
+}
 
 // PrintablePath is path made safe for a terminal as the command line writes
 // every path (api/v1/spec/cli/output-names.md#hostile-names, *Hostile names*), for a server's

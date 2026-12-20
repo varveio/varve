@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -32,18 +33,22 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 	return serveSocket(ctx, listener, handler)
 }
 
-// OpenSocket binds the record's owner-only Unix socket. The caller can start
-// serving after its other listeners bind and must close the socket on return.
-func (selected *Server) OpenSocket(path string) (serve func(context.Context) error, close func(), err error) {
+// OpenSocket binds the owner-only Unix socket at path, before the record it
+// will serve is opened: serve then answers on it with a handler until ctx
+// ends. The caller must close the socket on return; a second close does
+// nothing. A folder that is not this account's alone is a
+// *SocketFolderError, and a path this system cannot bind a
+// *SocketPathTooLongError.
+func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, entry, err := listen(path)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	serve = func(ctx context.Context) error {
-		return serveSocket(ctx, listener, selected.Handler())
+	serve = func(ctx context.Context, handler http.Handler) error {
+		return serveSocket(ctx, listener, handler)
 	}
-	close = func() { closeSocket(listener, entry) }
+	close = sync.OnceFunc(func() { closeSocket(listener, entry) })
 
 	return serve, close, nil
 }
@@ -67,6 +72,10 @@ type socketEntry struct {
 	name      string
 	identity  socketIdentity
 }
+
+// socketAddressLimit is the longest Unix socket address, in bytes, this
+// system binds and connects to.
+var socketAddressLimit = len(unix.RawSockaddrUnix{}.Path) - 1
 
 // listen binds socketPath in its checked directory. On success the returned
 // entry holds that directory open until closeSocket.
@@ -102,6 +111,17 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 func listenIn(directory int, socketPath string) (*net.UnixListener, socketEntry, error) {
 	name := filepath.Base(socketPath)
 	address, held := heldSocketAddress(directory, socketPath)
+	// An address too long to bind is refused by name. Through the folder's
+	// descriptor a long path binds, and the limit is on the name alone: the
+	// descriptor's spelling of the folder can be longer than the folder's.
+	if len(address) > socketAddressLimit {
+		long := &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit}
+		if held {
+			long.NameLimit = socketAddressLimit - (len(address) - len(name))
+		}
+
+		return nil, socketEntry{}, long
+	}
 	if err := removeStaleSocket(directory, name, address, held); err != nil {
 		if errors.Is(err, errServiceRunning) {
 			return nil, socketEntry{}, fmt.Errorf("%w on %s; to serve another record, use --socket PATH", err, socketPath)
@@ -153,13 +173,17 @@ var errSocketDirectoryChanged = errors.New("socket directory changed while the s
 // openSocketDirectory creates directory if it is absent and opens it
 // without following a symlink. The open descriptor, not the name, is
 // checked: a directory owned by the effective user and closed to others.
+// A directory or parent that fails a check is a *SocketFolderError.
 func openSocketDirectory(directory string) (int, error) {
 	parent := filepath.Dir(directory)
 	parentInfo, err := os.Lstat(parent)
 	if err != nil {
 		return -1, fmt.Errorf("inspect socket directory parent: %w", err)
 	}
-	if parentInfo.Mode()&os.ModeSymlink != 0 || !parentInfo.IsDir() {
+	if parentInfo.Mode()&os.ModeSymlink != 0 {
+		return -1, &SocketFolderError{Folder: directory, Link: parent, err: errSocketDirectoryLink}
+	}
+	if !parentInfo.IsDir() {
 		return -1, errors.New("socket directory parent must be a directory, not a symlink")
 	}
 
@@ -168,18 +192,31 @@ func openSocketDirectory(directory string) (int, error) {
 	}
 
 	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
-		return -1, errNotOwnedSocketDirectory
-	}
+	var info os.FileInfo
 	if err != nil {
+		info, _ = os.Lstat(directory)
+	}
+	switch {
+	case info != nil && info.Mode()&os.ModeSymlink != 0:
+		return -1, &SocketFolderError{Folder: directory, Link: directory, err: errSocketDirectoryLink}
+	case errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.EACCES) && info != nil && !ownedByCurrentUser(info):
+		return -1, &SocketFolderError{Folder: directory, err: errNotOwnedSocketDirectory}
+	case err != nil:
 		return -1, fmt.Errorf("open socket directory: %w", err)
 	}
 	if err := checkSocketDirectory(fd); err != nil {
 		unix.Close(fd)
-		return -1, err
+		return -1, &SocketFolderError{Folder: directory, err: err}
 	}
 
 	return fd, nil
+}
+
+// ownedByCurrentUser reports whether info, of a file not followed if it is
+// a symlink, belongs to the effective user.
+func ownedByCurrentUser(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(stat.Uid) == os.Geteuid()
 }
 
 var errNotOwnedSocketDirectory = errors.New("socket directory must be an owner-controlled directory")
@@ -193,7 +230,7 @@ func checkSocketDirectory(fd int) error {
 		return errNotOwnedSocketDirectory
 	}
 	if stat.Mode&0o077 != 0 {
-		return errors.New("socket directory must be accessible only by its owner")
+		return errSocketDirectoryOpenToOthers
 	}
 
 	return nil

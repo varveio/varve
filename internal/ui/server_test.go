@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -370,13 +371,16 @@ func TestRunNoAuthReadOnlyWarnsOfReads(t *testing.T) {
 	}
 }
 
+// TestRunDefaultListenFallsBackWhenDefaultPortIsTaken binds another port
+// when the default one is taken, and says so once it serves, not when it
+// binds: a start refused between the two has used no other port.
 func TestRunDefaultListenFallsBackWhenDefaultPortIsTaken(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var output bytes.Buffer
 	var addresses []string
 
-	err := run(ctx, nil, &output, Options{NoOpen: true}, runtimeDependencies{
+	listener, err := listen(ctx, &output, Options{NoOpen: true}, runtimeDependencies{
 		listen: func(network, address string) (net.Listener, error) {
 			addresses = append(addresses, address)
 			if address == DefaultListenAddress {
@@ -389,6 +393,12 @@ func TestRunDefaultListenFallsBackWhenDefaultPortIsTaken(t *testing.T) {
 		now:  time.Now,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if output.Len() != 0 {
+		t.Fatalf("stderr once bound = %q, want nothing until it serves", output.String())
+	}
+	if err := listener.Run(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(addresses, ",") != DefaultListenAddress+","+fallbackListenAddress {
@@ -519,19 +529,36 @@ func (readOnlyStub) ReadOnly() bool {
 
 // TestRunRefusesAReadOnlyServerOverAnAPIThatWrites asks for a read-only
 // browser server over an API handler that does not say it is read-only:
-// it is refused before any address is bound, since its bridge would let
-// every write through.
+// it is refused before it serves or prints anything, since its bridge
+// would let every write through, the handler is never called, and its
+// address is released.
 func TestRunRefusesAReadOnlyServerOverAnAPIThatWrites(t *testing.T) {
-	listened := false
-	err := run(t.Context(), http.NotFoundHandler(), io.Discard, Options{NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
+	var bound net.Listener
+	var called atomic.Int32
+	api := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called.Add(1) })
+	var output bytes.Buffer
+	err := run(t.Context(), api, &output, Options{ListenAddress: "127.0.0.1:0", NoOpen: true, NoAuth: true, ReadOnly: true}, runtimeDependencies{
 		listen: func(network, address string) (net.Listener, error) {
-			listened = true
-			return net.Listen(network, address)
+			listener, err := net.Listen(network, address)
+			if err != nil {
+				t.Errorf("listen on %s: %v", address, err)
+			}
+			bound = listener
+			return listener, err
 		},
 		open: func(string) error { return nil },
 		now:  time.Now,
 	})
-	if err == nil || listened {
-		t.Fatalf("run = %v, listened %v; want a refusal before listening", err, listened)
+	if bound == nil {
+		t.Fatalf("run = %v without binding; want the bind to succeed", err)
+	}
+	if err == nil || err.Error() != "a read-only browser server needs an API handler that is read-only" || output.Len() != 0 {
+		t.Fatalf("run = %v, printed %q; want the refusal of an API that writes, before serving", err, output.String())
+	}
+	if _, err := bound.Accept(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("accept on the bound address = %v, want it released", err)
+	}
+	if n := called.Load(); n != 0 {
+		t.Errorf("the API handler was called %d times", n)
 	}
 }

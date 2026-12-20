@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -168,14 +171,63 @@ func waitForSocket(t *testing.T, socketPath string) {
 func TestServeNamesWhyTheSocketCannotBeBound(t *testing.T) {
 	skipUnixSocket(t)
 	isolateEndpointEnvironment(t)
-	socketPath := filepath.Join(testtemp.SocketDirectory(t), strings.Repeat("s", 200)+".sock")
+	socketPath := filepath.Join(testtemp.SocketDirectory(t), "file")
+	if err := os.WriteFile(socketPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var stderr bytes.Buffer
 	status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), []string{"serve", "--socket", socketPath})
 	if status != 1 {
 		t.Fatalf("serve exit = %d, want 1", status)
 	}
-	if !strings.Contains(stderr.String(), "serve local API") || !strings.Contains(stderr.String(), "listen on Unix socket") {
+	if !strings.Contains(stderr.String(), "serve local API") || !strings.Contains(stderr.String(), "must be a Unix socket") {
 		t.Fatalf("stderr = %q, want the cause of the failed bind", stderr.String())
+	}
+}
+
+// TestServeRefusesASocketFolderOpenToOthers serves on a socket whose
+// folder other accounts can open: the error names the folder, the command
+// that closes it to them, and the default socket.
+func TestServeRefusesASocketFolderOpenToOthers(t *testing.T) {
+	skipUnixSocket(t)
+	isolateEndpointEnvironment(t)
+	folder := testtemp.SocketDirectory(t)
+	if err := os.Chmod(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), []string{"serve", "--socket", filepath.Join(folder, "s")})
+	want := "error: socket folder " + folder + " can be opened by other accounts; varve serve needs one only you can open\n" +
+		"  to close it to others: chmod 700 " + folder + "\n" +
+		"  to use the default socket: leave out --socket\n"
+	if status != 1 || stderr.String() != want {
+		t.Fatalf("exit %d, stderr:\n%s\nwant:\n%s", status, stderr.String(), want)
+	}
+}
+
+// TestServeRefusesASocketPathTooLong serves on a socket path longer than
+// a Unix socket address holds, where the socket is bound by its path: the
+// error names the path, its length and the limit, before anything
+// listens. Linux binds the socket through its folder and serves such a
+// path.
+func TestServeRefusesASocketPathTooLong(t *testing.T) {
+	skipUnixSocket(t)
+	if runtime.GOOS == "linux" {
+		t.Skip("Linux binds a socket through its folder, whatever the length of its path")
+	}
+	isolateEndpointEnvironment(t)
+	folder := testtemp.SocketDirectory(t)
+	socketPath := filepath.Join(folder, strings.Repeat("s", 108-len(folder)-1))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var stderr bytes.Buffer
+	status := cli.Run(ctx, newRoot(io.Discard, &stderr, cancel), []string{"serve", "--socket", socketPath})
+	want := regexp.MustCompile(`^error: socket path ` + regexp.QuoteMeta(socketPath) + ` is 108 bytes, longer than the (\d+) a Unix socket path can be on this system
+  to use a shorter path: give --socket a path of at most (\d+) bytes
+$`)
+	match := want.FindStringSubmatch(stderr.String())
+	if status != 1 || match == nil || match[1] != match[2] {
+		t.Fatalf("exit %d, stderr %q", status, stderr.String())
 	}
 }
 
@@ -337,4 +389,137 @@ func names(entries []os.DirEntry) string {
 		names = append(names, entry.Name())
 	}
 	return strings.Join(names, " ")
+}
+
+// TestARefusedReadOnlyStartCreatesNothing starts serve and ui read-only on
+// a home that does not exist, which they refuse: the file tree that holds
+// the home and the default socket's folder is left exactly as it was, with
+// the default socket, a socket inside the home, and a TCP listener.
+func TestARefusedReadOnlyStartCreatesNothing(t *testing.T) {
+	skipUnixSocket(t)
+	for _, tc := range []struct {
+		name string
+		args func(root string) []string
+	}{
+		{"serve, default socket", func(string) []string { return []string{"serve", "--read-only"} }},
+		{"serve, socket inside the home", func(root string) []string {
+			return []string{"serve", "--read-only", "--socket", filepath.Join(root, "home", "s")}
+		}},
+		{"serve, TCP listener", func(string) []string { return []string{"serve", "--read-only", "--listen", "127.0.0.1:0"} }},
+		{"ui", func(string) []string { return []string{"ui", "--read-only", "--no-open", "--listen", "127.0.0.1:0"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateEndpointEnvironment(t)
+			root := testtemp.SocketDirectory(t)
+			for _, name := range []string{"run", "tmp"} {
+				if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("VARVE_HOME", filepath.Join(root, "home"))
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
+			t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
+			before := fileTree(t, root)
+
+			var stderr bytes.Buffer
+			status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), tc.args(root))
+			if status != 1 || !strings.Contains(stderr.String(), "there is no record in") {
+				t.Fatalf("exit %d, stderr %q; want the refusal of a home with no record", status, stderr.String())
+			}
+			if after := fileTree(t, root); after != before {
+				t.Errorf("file tree after the refusal:\n%s\nwant:\n%s", after, before)
+			}
+		})
+	}
+}
+
+// fileTree lists every path under root with its mode, one per line.
+func fileTree(t *testing.T, root string) string {
+	t.Helper()
+	var tree strings.Builder
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&tree, "%s %v\n", path, info.Mode())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree.String()
+}
+
+// TestServeRefusesASocketFolderNotItsOwn serves on a socket whose folder,
+// or the folder that holds it, is a symbolic link, and on one in a folder
+// of another account that it cannot open: each error names what is wrong
+// and offers another folder of the user's own, and leaving out --socket
+// only when the folder is not the default socket's.
+func TestServeRefusesASocketFolderNotItsOwn(t *testing.T) {
+	skipUnixSocket(t)
+	const another = "  to use another folder: give --socket a path in a folder of your own that only you can open\n"
+	const leaveOut = "  to use the default socket: leave out --socket\n"
+	for _, tc := range []struct {
+		name string
+		// arrange makes the folders under root and returns the arguments
+		// and the error serve must print.
+		arrange func(t *testing.T, root string) ([]string, string)
+	}{
+		{"symbolic link", func(t *testing.T, root string) ([]string, string) {
+			link := filepath.Join(root, "link")
+			symlink(t, filepath.Join(root, "real"), link)
+			return []string{"serve", "--socket", filepath.Join(link, "s")},
+				"error: socket folder " + link + " is a symbolic link; varve serve needs a folder of your own, not a link\n" + another + leaveOut
+		}},
+		{"in a symbolic link", func(t *testing.T, root string) ([]string, string) {
+			link := filepath.Join(root, "link")
+			symlink(t, filepath.Join(root, "real"), link)
+			folder := filepath.Join(link, "sub")
+			return []string{"serve", "--socket", filepath.Join(folder, "s")},
+				"error: socket folder " + folder + " is inside " + link + ", which is a symbolic link; varve serve needs a folder whose parent is not a link\n" + another + leaveOut
+		}},
+		{"default folder a symbolic link", func(t *testing.T, root string) ([]string, string) {
+			folder := filepath.Dir(service.SocketPath())
+			symlink(t, filepath.Join(root, "real"), folder)
+			return []string{"serve"},
+				"error: socket folder " + folder + " is a symbolic link; varve serve needs a folder of your own, not a link\n" + another
+		}},
+		{"another account's", func(t *testing.T, root string) ([]string, string) {
+			if _, err := os.ReadDir("/root"); os.Geteuid() == 0 || !errors.Is(err, os.ErrPermission) {
+				t.Skip("no folder of another account that this one cannot open")
+			}
+			return []string{"serve", "--socket", "/root/s"},
+				"error: socket folder /root is not a folder of your own; varve serve needs one only you can open\n" + another + leaveOut
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateEndpointEnvironment(t)
+			root := testtemp.SocketDirectory(t)
+			for _, name := range []string{"real", "run", "tmp"} {
+				if err := os.Mkdir(filepath.Join(root, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
+			t.Setenv("TMPDIR", filepath.Join(root, "tmp"))
+			args, want := tc.arrange(t, root)
+
+			var stderr bytes.Buffer
+			status := cli.Run(t.Context(), newRoot(io.Discard, &stderr, func() {}), args)
+			if status != 1 || stderr.String() != want {
+				t.Fatalf("exit %d, stderr:\n%s\nwant:\n%s", status, stderr.String(), want)
+			}
+		})
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
 }

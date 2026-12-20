@@ -79,8 +79,15 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 	if verbose {
 		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
+	// Bind before the record is opened, so that a start refused for its
+	// address leaves the record as it was.
+	listener, err := browserui.Listen(ctx, stderr, options)
+	if err != nil {
+		return err
+	}
 	record, err := openServer(ctx, home, options.ReadOnly, logger)
 	if err != nil {
+		_ = listener.Close()
 		return err
 	}
 	if from, to, ok := record.Upgraded(); ok {
@@ -91,9 +98,7 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 		fmt.Fprintf(stderr, "varve: local database %s\n", cli.PrintablePath(home.DatabasePath()))
 	}
 
-	runErr := record.Run(ctx, func(ctx context.Context, api http.Handler) error {
-		return browserui.Run(ctx, api, stderr, options)
-	})
+	runErr := record.Run(ctx, listener.Run)
 	return errors.Join(runErr, record.Close())
 }
 
@@ -107,9 +112,12 @@ func openServer(ctx context.Context, home service.Home, readOnly bool, logger *s
 }
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP
-// listener over one opened record, both serving the v1 handler. The
-// listen address is validated before the record is opened and before either
-// listener is bound.
+// listener over one opened record, both serving the v1 handler. The listen
+// address is validated before anything else. A server that can write binds
+// both listeners before it opens the record, so that a start refused for
+// either leaves the record as it was. A read-only server, which changes no
+// record, opens it first, so that a start refused for the record creates
+// nothing, not even the socket's folder.
 func serve(ctx context.Context, options cli.ServeOptions) error {
 	socketPath := options.Socket
 	if socketPath == "" {
@@ -129,15 +137,39 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	if err != nil {
 		return newLocalStartupError("resolve local database", err)
 	}
-	record, err := openServer(ctx, home, options.ReadOnly, options.Logger)
+	var record *service.Server
+	if options.ReadOnly {
+		record, err = openServer(ctx, home, true, options.Logger)
+		if err != nil {
+			return newLocalStartupError("open local database", err)
+		}
+	}
+	serveSocket, closeSocket, bound, err := bindServeListeners(socketPath, listenConfig)
 	if err != nil {
-		return newLocalStartupError("open local database", err)
+		if record != nil {
+			_ = record.Close()
+		}
+		return err
+	}
+	defer closeSocket()
+	if record == nil {
+		record, err = openServer(ctx, home, false, options.Logger)
+		if err != nil {
+			if bound != nil {
+				_ = bound.Close()
+			}
+			return newLocalStartupError("open local database", err)
+		}
 	}
 	if from, to, ok := record.Upgraded(); ok {
 		fmt.Fprintf(options.Stderr, "varve: %s\n", upgradedSentence(from, to))
 	}
 
-	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, listenConfig, options.Stderr)
+	// The socket goes before the record is closed, which can wait for
+	// listings to settle, so that a server started meanwhile finds no stale
+	// socket in its place.
+	serveErr := runBoundListeners(ctx, record, home, options.ReadOnly, socketPath, serveSocket, bound, options.Stderr)
+	closeSocket()
 	closeErr := record.Close()
 	if serveErr != nil {
 		return serveErr
@@ -148,6 +180,25 @@ func serve(ctx context.Context, options cli.ServeOptions) error {
 	}
 
 	return nil
+}
+
+// bindServeListeners binds the socket and, when config is not nil, the TCP
+// address. On success the caller closes the socket and, unless it is given
+// a token, the address.
+func bindServeListeners(socketPath string, config *loopback.Config) (serveSocket func(context.Context, http.Handler) error, closeSocket func(), bound *loopback.Bound, err error) {
+	serveSocket, closeSocket, err = service.OpenSocket(socketPath)
+	if err != nil {
+		return nil, nil, nil, openSocketError(socketPath, err)
+	}
+	if config != nil {
+		bound, err = config.Bind()
+		if err != nil {
+			closeSocket()
+			return nil, nil, nil, newLocalStartupError("listen on loopback", err)
+		}
+	}
+
+	return serveSocket, closeSocket, bound, nil
 }
 
 // readOnlyTokenFolder is where a read-only server's TCP listener keeps its
@@ -161,33 +212,20 @@ func readOnlyTokenFolder(socketPath string) string {
 	return filepath.Dir(socketPath)
 }
 
-// socketOpener is the local server's listener capability.
-type socketOpener interface {
-	OpenSocket(string) (serve func(context.Context) error, close func(), err error)
-}
-
-// runBoundListeners binds the socket and, when config is not nil, the TCP
-// listener, and serves record on them. The TCP listener of a read-only
-// server has a token of its own, kept outside home and removed when it
-// stops (loopback.Config.ListenWithNewToken), so it never writes in home
-// nor accepts the token of a server that writes.
-func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, readOnly bool, socketPath string, config *loopback.Config, stderr io.Writer) (err error) {
-	opener, ok := any(record).(socketOpener)
-	if !ok {
-		return socketError(socketPath, service.Serve(ctx, socketPath, record.Handler()))
-	}
-	serveSocket, closeSocket, err := opener.OpenSocket(socketPath)
-	if err != nil {
-		return socketError(socketPath, err)
-	}
-	defer closeSocket()
-
+// runBoundListeners gives the bound TCP address, when bound is not nil,
+// its token, and serves record on the socket and on it. The TCP listener of
+// a read-only server has a token of its own, kept outside home and removed
+// when it stops (loopback.Bound.ListenWithNewToken), so it never writes in
+// home nor accepts the token of a server that writes. The token of any
+// other is kept in home, which a new record's server has only once the
+// record is open.
+func runBoundListeners(ctx context.Context, record *service.Server, home service.Home, readOnly bool, socketPath string, serveSocket func(context.Context, http.Handler) error, bound *loopback.Bound, stderr io.Writer) (err error) {
 	var listener *loopback.Listener
 	switch {
-	case config != nil && readOnly:
-		listener, err = config.ListenWithNewToken(readOnlyTokenFolder(socketPath))
-	case config != nil:
-		listener, err = config.Listen(string(home))
+	case bound != nil && readOnly:
+		listener, err = bound.ListenWithNewToken(readOnlyTokenFolder(socketPath))
+	case bound != nil:
+		listener, err = bound.Listen(string(home))
 	}
 	if err != nil {
 		return newLocalStartupError("listen on loopback", err)
@@ -206,7 +244,7 @@ func runBoundListeners(ctx context.Context, record *service.Server, home service
 	}
 	return record.Run(ctx, func(ctx context.Context, api http.Handler) error {
 		runSocket := func(ctx context.Context) error {
-			return socketError(socketPath, serveSocket(ctx))
+			return socketError(socketPath, serveSocket(ctx, api))
 		}
 		return serveListeners(ctx, runSocket, listener, api)
 	})
@@ -245,6 +283,60 @@ func serveListeners(ctx context.Context, serveSocket func(context.Context) error
 	}
 
 	return errors.Join(socketErr, listenerErr)
+}
+
+// openSocketError reports a socket that could not be bound. A folder that
+// is not this account's alone and a path too long to bind are
+// refusals that say what to do.
+func openSocketError(socketPath string, err error) error {
+	var folder *service.SocketFolderError
+	if errors.As(err, &folder) {
+		return socketFolderRefusal(folder)
+	}
+
+	var long *service.SocketPathTooLongError
+	if errors.As(err, &long) {
+		if long.NameLimit > 0 {
+			name := filepath.Base(long.Path)
+			return &cli.StartRefusal{
+				Sentence: fmt.Sprintf("socket name %s is %d bytes, longer than the %d this system can bind in %s", name, len(name), long.NameLimit, filepath.Dir(long.Path)),
+				Steps:    []cli.StartStep{{Label: "to use a shorter name", Text: fmt.Sprintf("give --socket a path whose name is at most %d bytes", long.NameLimit)}},
+			}
+		}
+
+		return &cli.StartRefusal{
+			Sentence: fmt.Sprintf("socket path %s is %d bytes, longer than the %d a Unix socket path can be on this system", long.Path, len(long.Path), long.Limit),
+			Steps:    []cli.StartStep{{Label: "to use a shorter path", Text: fmt.Sprintf("give --socket a path of at most %d bytes", long.Limit)}},
+		}
+	}
+
+	return socketError(socketPath, err)
+}
+
+// socketFolderRefusal says what is wrong with a socket folder and how to
+// serve anyway: in another folder of the user's own, or, for a folder that
+// is not the default socket's, by leaving out --socket.
+func socketFolderRefusal(folder *service.SocketFolderError) *cli.StartRefusal {
+	refusal := &cli.StartRefusal{}
+	switch {
+	case folder.Link == folder.Folder:
+		refusal.Sentence = fmt.Sprintf("socket folder %s is a symbolic link; varve serve needs a folder of your own, not a link", folder.Folder)
+	case folder.Link != "":
+		refusal.Sentence = fmt.Sprintf("socket folder %s is inside %s, which is a symbolic link; varve serve needs a folder whose parent is not a link", folder.Folder, folder.Link)
+	case folder.OpenToOthers():
+		refusal.Sentence = fmt.Sprintf("socket folder %s can be opened by other accounts; varve serve needs one only you can open", folder.Folder)
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to close it to others", Command: []string{"chmod 700", folder.Folder}})
+	default:
+		refusal.Sentence = fmt.Sprintf("socket folder %s is not a folder of your own; varve serve needs one only you can open", folder.Folder)
+	}
+	if !folder.OpenToOthers() {
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use another folder", Text: "give --socket a path in a folder of your own that only you can open"})
+	}
+	if filepath.Clean(folder.Folder) != filepath.Dir(service.SocketPath()) {
+		refusal.Steps = append(refusal.Steps, cli.StartStep{Label: "to use the default socket", Text: "leave out --socket"})
+	}
+
+	return refusal
 }
 
 func socketError(socketPath string, err error) error {
