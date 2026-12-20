@@ -50,6 +50,11 @@ report's `query` with the same parser and the fields of a file, checked against
 [its own table](../../api/v1/spec/api/usage-query.golden.json). Its one
 table of built-in words names the fields of both queries and of `sort` alike.
 
+[pathcond](../../internal/pathcond) holds what a query shares with the repository that
+answers it: the row condition, the bounds and sort fields, and the key grammar. It
+imports neither storage nor SQLite, so pathquery depends on no repository. Storage
+re-exports its names.
+
 [Service](../../internal/service) wires those components into the in-process backend.
 It also adapts live and saved listings for browsing, usage, grouping and range updates.
 

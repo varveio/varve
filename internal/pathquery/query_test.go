@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -117,7 +117,7 @@ type goldenPathOf struct {
 	Matches    bool              `json:"matches"`
 }
 
-// goldenFacts are storage.PathFacts in the table: figures in bytes, times
+// goldenFacts are pathcond.PathFacts in the table: figures in bytes, times
 // in RFC 3339 and the refresh state as the query names it.
 type goldenFacts struct {
 	ShownBytes     *int64     `json:"shown_bytes,omitempty"`
@@ -362,9 +362,9 @@ func holds(query Query, path goldenPathOf) bool {
 		return true
 	}
 
-	row := storage.ConditionRow{Path: path.Path, Tags: path.Tags, DirectTags: path.Direct, Attributes: path.Attributes}
+	row := pathcond.ConditionRow{Path: path.Path, Tags: path.Tags, DirectTags: path.Direct, Attributes: path.Attributes}
 	if facts := path.Facts; facts != nil {
-		row.Facts = &storage.PathFacts{
+		row.Facts = &pathcond.PathFacts{
 			ShownBytes:         facts.ShownBytes,
 			SizeBytes:          facts.SizeBytes,
 			AllocatedBytes:     facts.AllocatedBytes,
@@ -372,11 +372,11 @@ func holds(query Query, path goldenPathOf) bool {
 			ModifiedAt:         facts.ModifiedAt,
 			RefreshedAt:        facts.RefreshedAt,
 			RegisteredAt:       facts.RegisteredAt,
-			Refresh:            storage.ObservedState(facts.Refresh),
-			RegistrationMethod: storage.RegisteredManually,
+			Refresh:            pathcond.ObservedState(facts.Refresh),
+			RegistrationMethod: pathcond.RegisteredManually,
 		}
 		if facts.RegistrationMethod != "" {
-			row.Facts.RegistrationMethod = storage.RegistrationMethod(facts.RegistrationMethod)
+			row.Facts.RegistrationMethod = pathcond.RegistrationMethod(facts.RegistrationMethod)
 		}
 	}
 
@@ -466,7 +466,7 @@ func FuzzParse(f *testing.F) {
 		query, err := Parse(text, now)
 		if err == nil && query.Condition != nil {
 			_ = printed(query.Condition)
-			query.Condition.Matches(storage.ConditionRow{})
+			query.Condition.Matches(pathcond.ConditionRow{})
 		}
 		checkRefusal(t, text, err)
 

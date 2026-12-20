@@ -6,7 +6,7 @@ package pathquery
 import (
 	"strings"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // ParseSort reads a sort, a field as a query names it outside a term: a
@@ -15,17 +15,17 @@ import (
 // record's order and, for a tag or an attribute, the key it orders by. A
 // word reserved for a later version, one that orders nothing, and direct:
 // are refused. An error is an *Error with no position.
-func ParseSort(text string) (sort storage.PathQuerySortField, key string, err error) {
-	sort, key = storage.PathQuerySortTag, text
+func ParseSort(text string) (sort pathcond.PathQuerySortField, key string, err error) {
+	sort, key = pathcond.PathQuerySortTag, text
 	switch {
 	case strings.HasPrefix(text, "@"):
-		sort, key = storage.PathQuerySortAttribute, text[1:]
+		sort, key = pathcond.PathQuerySortAttribute, text[1:]
 	case len(text) >= 2 && strings.HasPrefix(text, `"`) && strings.HasSuffix(text, `"`):
 		key = text[1 : len(text)-1]
 	case strings.HasPrefix(text, "direct:"):
 		return "", "", noPosition("%s: a tag set on the path itself is not a field to order by; name the tag, as %s", text, text[len("direct:"):])
 	}
-	if storage.CheckReadKey(key) != nil {
+	if pathcond.CheckReadKey(key) != nil {
 		return "", "", noPosition(`%s is not a field: a built-in word, KEY, @KEY or "KEY"`, text)
 	}
 	builtin, reserved := builtins[key]

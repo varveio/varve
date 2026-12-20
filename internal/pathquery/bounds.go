@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -76,7 +76,7 @@ func (lw *lowering) narrowRange(term *termNode) error {
 }
 
 // sizeRange is the query's range of a size or count field.
-func (query *Query) sizeRange(kind fieldKind) *storage.ByteRange {
+func (query *Query) sizeRange(kind fieldKind) *pathcond.ByteRange {
 	switch kind {
 	case fieldSize:
 		return &query.Size
@@ -90,7 +90,7 @@ func (query *Query) sizeRange(kind fieldKind) *storage.ByteRange {
 }
 
 // timeRange is the query's range of a time field.
-func (query *Query) timeRange(kind fieldKind) *storage.TimeRange {
+func (query *Query) timeRange(kind fieldKind) *pathcond.TimeRange {
 	switch kind {
 	case fieldModified:
 		return &query.Modified
@@ -134,7 +134,7 @@ func sizeBounds(term *termNode) (gte, lt *int64, nothing bool, err error) {
 func (lw *lowering) timeBounds(term *termNode) (gte, lt *time.Time, nothing bool, err error) {
 	var intervals [2][2]*time.Time
 	for index, v := range term.values {
-		if term.kind == fieldRefreshed && !v.quoted && !v.wild() && slices.Contains(refreshWords, storage.ObservedState(v.text())) {
+		if term.kind == fieldRefreshed && !v.quoted && !v.wild() && slices.Contains(refreshWords, pathcond.ObservedState(v.text())) {
 			if v.text() == "never" {
 				return nil, nil, false, queryError(v.start, v.end, "refreshed: takes a time; write refresh:never, or -refreshed:*")
 			}

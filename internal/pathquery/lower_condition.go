@@ -7,7 +7,7 @@ import (
 	"math/big"
 	"slices"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // condition lowers a term or a group to a condition. A field a path
@@ -262,5 +262,5 @@ func exactNumber(v value) (*big.Rat, bool) {
 		return nil, false
 	}
 
-	return storage.TextNumber(v.text())
+	return pathcond.TextNumber(v.text())
 }
