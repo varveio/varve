@@ -1,6 +1,6 @@
 {
   "Rules": {
-    "format": 2,
+    "format": 3,
     "algorithm_version": "sample-frozen-13",
     "prefix": "",
     "rows": [
@@ -8,10 +8,22 @@
         "rule": {
           "segments": [
             {
-              "shape": "set-\u0000q"
+              "literals": [
+                "set-",
+                ""
+              ],
+              "captures": [
+                "q"
+              ]
             },
             {
-              "shape": "part-\u0000q.csv"
+              "literals": [
+                "part-",
+                ".csv"
+              ],
+              "captures": [
+                "q"
+              ]
             }
           ],
           "fixed": [
