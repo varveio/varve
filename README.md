@@ -295,6 +295,12 @@ at a server, writes go to the server's record
   size pages. Varve queries the files directly without a database import.
   DuckDB or pyarrow can read the same files.
   [How readers select and check a listing](docs/internals/inventory-selection.md).
+- **Pattern summaries from names alone.** `varve summary` uses the same
+  two-pass pattern-inference engine published standalone as
+  [Pathshape](https://github.com/varveio/pathshape), a Go library and stdin CLI.
+  Pass 1 samples up to 65,536 names (reserving up to 32 slots for the largest
+  files) to learn frozen rules; Pass 2 recounts every file in the folder for
+  exact counts and byte totals.
 - **Read-only, offline, one Go binary.** Varve lists names and metadata
   without reading file contents or moving or deleting files. A locally saved
   listing works offline. Apache-2.0, no sign-up, no telemetry, everything stays on your

@@ -104,6 +104,7 @@ Rounded table sizes may differ slightly; use `-o json` for exact byte totals, an
 Discovery samples up to 65,536 names (reserving up to 32 slots for the largest files above that cap).
 Varve then recounts every file in the folder and keeps up to 15 pattern groups per request, including with `--all`.
 Patterns describe observed names and are not selection globs; see [How Varve summarizes file patterns](../internals/file-patterns.md).
+To run the same pattern-inference engine on stdin or embed it as a Go library without Varve's record, see [Pathshape](https://github.com/varveio/pathshape).
 
 ## Next
 

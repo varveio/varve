@@ -1,7 +1,9 @@
 # How Varve summarizes file patterns
 
 `varve summary` shows which file names follow a pattern and how many files
-and bytes those patterns cover.
+and bytes those patterns cover. The core pattern-inference engine is also
+published standalone as a Go library and stdin CLI in
+[Pathshape](https://github.com/varveio/pathshape).
 
 ## Try it on a folder of runs
 
