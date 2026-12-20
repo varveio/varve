@@ -9,16 +9,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // maxQueryDepth is the most parentheses a query may nest.
 const maxQueryDepth = 5
 
 var (
-	keyPattern     = regexp.MustCompile(`^` + storage.KeyClass + `$`)
-	termHead       = regexp.MustCompile(`^(-?)(direct:)?(@?)(` + storage.KeyClass + `):`)
-	quotedTermHead = regexp.MustCompile(`^(-?)(direct:)?"(` + storage.KeyClass + `)":`)
+	keyPattern     = regexp.MustCompile(`^` + pathcond.KeyClass + `$`)
+	termHead       = regexp.MustCompile(`^(-?)(direct:)?(@?)(` + pathcond.KeyClass + `):`)
+	quotedTermHead = regexp.MustCompile(`^(-?)(direct:)?"(` + pathcond.KeyClass + `)":`)
 	// upperHead is a term's head in any letter case, which is refused
 	// when it holds a capital: keys are lower-case.
 	upperHead = regexp.MustCompile(`^-?(direct:)?@?[A-Za-z0-9][A-Za-z0-9._-]*:`)
@@ -209,8 +209,8 @@ func (reader *parser) item(tok token) (item, error) {
 	} else {
 		return reader.word(tok)
 	}
-	if len(key) > storage.MaxKeyLength {
-		return nil, queryError(tok.start, tok.start+headLength, "a key is at most %d characters", storage.MaxKeyLength)
+	if len(key) > pathcond.MaxKeyLength {
+		return nil, queryError(tok.start, tok.start+headLength, "a key is at most %d characters", pathcond.MaxKeyLength)
 	}
 
 	if next := reader.at + 1; headLength == len(raw) && next < len(reader.tokens) && reader.tokens[next].kind == tokenOpen && reader.tokens[next].start == tok.end {

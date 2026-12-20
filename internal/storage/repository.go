@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // Repository-level outcomes retain storage semantics without exposing SQL.
@@ -220,29 +221,15 @@ type PathRecord struct {
 	RegistrationMethod RegistrationMethod
 }
 
-// RegistrationMethod is how a path came to be registered: manually, or
-// automatically by a build of stored totals, which a later build may
-// unregister. The record holds the three below; a client of the API
-// tolerates others.
-type RegistrationMethod string
+// RegistrationMethod is pathcond.RegistrationMethod.
+type RegistrationMethod = pathcond.RegistrationMethod
 
+// The registration methods the record holds, as pathcond defines them.
 const (
-	// RegisteredManually is a path a request registered, or wrote a
-	// description, tag or attribute on.
-	RegisteredManually RegistrationMethod = "manual"
-	// RegisteredByObjectCount is a folder of a Bucket a build registered
-	// for holding at least its number of objects (FiguresOptions.RegisterMinObjects).
-	RegisteredByObjectCount RegistrationMethod = "object_count"
-	// RegisteredAsParent is a folder a build registered for lying above a
-	// manual registration (FiguresOptions.RegisterParents).
-	RegisteredAsParent RegistrationMethod = "parent"
+	RegisteredManually      = pathcond.RegisteredManually
+	RegisteredByObjectCount = pathcond.RegisteredByObjectCount
+	RegisteredAsParent      = pathcond.RegisteredAsParent
 )
-
-// Automatic reports whether a build registered the path, which a later
-// build may unregister: any method but manual, none counting as manual.
-func (method RegistrationMethod) Automatic() bool {
-	return method != "" && method != RegisteredManually
-}
 
 // AttributeValue is one supported direct JSON scalar.
 type AttributeValue = any

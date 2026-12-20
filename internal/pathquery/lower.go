@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // MaxLength is the most characters a query's text holds, filter.query's
@@ -29,20 +29,20 @@ type Query struct {
 	// Missing are keys with no effective value.
 	Missing []string
 	// Refresh are the refresh states one of which the path is in.
-	Refresh []storage.ObservedState
+	Refresh []pathcond.ObservedState
 	// Automatic is whether the path is an automatic registration, nil for
 	// either; RegistrationMethods the registration methods one of which it
 	// was registered by, none for any. ReadsAutomatic is set when any term
 	// reads either, at any depth.
 	Automatic           *bool
-	RegistrationMethods []storage.RegistrationMethod
+	RegistrationMethods []pathcond.RegistrationMethod
 	ReadsAutomatic      bool
 	// Size, FileSize and OnDisk are ranges of the figure a path is shown
 	// by, its sum of lengths and its space on disk; Files of its files.
-	Size, FileSize, OnDisk, Files storage.ByteRange
+	Size, FileSize, OnDisk, Files pathcond.ByteRange
 	// Modified, Registered and Refreshed are ranges of the path's
 	// last_modified_at, registered_at and observed_at.
-	Modified, Registered, Refreshed storage.TimeRange
+	Modified, Registered, Refreshed pathcond.TimeRange
 	// MatchesNothing is set when the conditions cannot all hold, as
 	// env:prod env:dev. Condition then holds for no path either, by a
 	// term on the field whose terms cannot all hold, so that a key's
@@ -77,9 +77,9 @@ type FileQuery struct {
 	Missing []string
 	// Size, FileSize and OnDisk are ranges of the figure a file is shown
 	// by, its length and its space on disk.
-	Size, FileSize, OnDisk storage.ByteRange
+	Size, FileSize, OnDisk pathcond.ByteRange
 	// Modified is a range of the file's modification time.
-	Modified storage.TimeRange
+	Modified pathcond.TimeRange
 	// Ext are the extensions one of which the file has, in lower case;
 	// "" is none.
 	Ext []string
@@ -341,7 +341,7 @@ func both[T comparable](before, values []T, given bool) (_ []T, held bool) {
 }
 
 // refreshStates are the states a refresh term names, each once.
-func refreshStates(term *termNode) ([]storage.ObservedState, error) {
+func refreshStates(term *termNode) ([]pathcond.ObservedState, error) {
 	const takes = refreshTakes
 	if term.ordered() {
 		if _, _, _, err := timeInterval(time.Time{}, term.values[0]); err == nil {
@@ -350,9 +350,9 @@ func refreshStates(term *termNode) ([]storage.ObservedState, error) {
 		return nil, queryError(term.start, term.end, "%s, not a comparison or a range", takes)
 	}
 
-	var states []storage.ObservedState
+	var states []pathcond.ObservedState
 	for _, v := range term.values {
-		state := storage.ObservedState(v.text())
+		state := pathcond.ObservedState(v.text())
 		if v.wild() || !slices.Contains(refreshWords, state) {
 			return nil, orTag(term, v, queryError(v.start, v.end, "%s; for any of them leave it out", takes))
 		}
@@ -388,18 +388,18 @@ func (lw *lowering) automaticValues(term *termNode) ([]bool, error) {
 // registrationMethods are the methods a registration_method term names,
 // each once, and notes that the query reads registrations by method. A
 // method is a word, one the record knows or not.
-func (lw *lowering) registrationMethods(term *termNode) ([]storage.RegistrationMethod, error) {
+func (lw *lowering) registrationMethods(term *termNode) ([]pathcond.RegistrationMethod, error) {
 	lw.query.ReadsAutomatic = true
 	if term.ordered() {
 		return nil, queryError(term.start, term.end, "%s, not a comparison or a range", registrationMethodTakes)
 	}
 
-	var methods []storage.RegistrationMethod
+	var methods []pathcond.RegistrationMethod
 	for _, v := range term.values {
 		if v.wild() || !methodPattern.MatchString(v.text()) {
 			return nil, orTag(term, v, queryError(v.start, v.end, "%s; for any of them, list them, as registration_method:manual,object_count,parent", registrationMethodTakes))
 		}
-		if method := storage.RegistrationMethod(v.text()); !slices.Contains(methods, method) {
+		if method := pathcond.RegistrationMethod(v.text()); !slices.Contains(methods, method) {
 			methods = append(methods, method)
 		}
 	}
@@ -420,4 +420,4 @@ const automaticTakes = "automatic: takes true or false"
 const refreshTakes = "refresh: takes never, absent, truncated or full"
 
 // refreshWords are the refresh states, as a query names them.
-var refreshWords = []storage.ObservedState{storage.ObservedNever, storage.ObservedAbsent, storage.ObservedTruncated, storage.ObservedFull}
+var refreshWords = []pathcond.ObservedState{pathcond.ObservedNever, pathcond.ObservedAbsent, pathcond.ObservedTruncated, pathcond.ObservedFull}

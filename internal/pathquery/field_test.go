@@ -11,25 +11,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 func TestParseSort(t *testing.T) {
 	cases := []struct {
 		text string
-		sort storage.PathQuerySortField
+		sort pathcond.PathQuerySortField
 		key  string
 	}{
-		{text: "path", sort: storage.PathQuerySortPath},
-		{text: "file_size", sort: storage.PathQuerySortSizeBytes},
-		{text: "my-core.pipeline", sort: storage.PathQuerySortTag, key: "my-core.pipeline"},
-		{text: `"size"`, sort: storage.PathQuerySortTag, key: "size"},
-		{text: `"direct"`, sort: storage.PathQuerySortTag, key: "direct"},
-		{text: `"size_bytes"`, sort: storage.PathQuerySortTag, key: "size_bytes"},
-		{text: `"file-size"`, sort: storage.PathQuerySortTag, key: "file-size"},
-		{text: `"ext"`, sort: storage.PathQuerySortTag, key: "ext"},
-		{text: "@task.peak-rss-bytes", sort: storage.PathQuerySortAttribute, key: "task.peak-rss-bytes"},
-		{text: "@size", sort: storage.PathQuerySortAttribute, key: "size"},
+		{text: "path", sort: pathcond.PathQuerySortPath},
+		{text: "file_size", sort: pathcond.PathQuerySortSizeBytes},
+		{text: "my-core.pipeline", sort: pathcond.PathQuerySortTag, key: "my-core.pipeline"},
+		{text: `"size"`, sort: pathcond.PathQuerySortTag, key: "size"},
+		{text: `"direct"`, sort: pathcond.PathQuerySortTag, key: "direct"},
+		{text: `"size_bytes"`, sort: pathcond.PathQuerySortTag, key: "size_bytes"},
+		{text: `"file-size"`, sort: pathcond.PathQuerySortTag, key: "file-size"},
+		{text: `"ext"`, sort: pathcond.PathQuerySortTag, key: "ext"},
+		{text: "@task.peak-rss-bytes", sort: pathcond.PathQuerySortAttribute, key: "task.peak-rss-bytes"},
+		{text: "@size", sort: pathcond.PathQuerySortAttribute, key: "size"},
 	}
 	for _, test := range cases {
 		sort, key, err := ParseSort(test.text)

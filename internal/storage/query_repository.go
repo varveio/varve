@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 // QueryRepository filters, sorts, pages and searches registered paths.
@@ -82,68 +83,17 @@ type PathFilter struct {
 	Descending bool
 }
 
-// PathCondition is a condition on one row, read from the row's path, its
-// effective values of TagKeys, the values of DirectTagKeys set on the row
-// itself, its own values of AttributeKeys and, when ReadsFacts, its facts.
-type PathCondition interface {
-	TagKeys() []string
-	DirectTagKeys() []string
-	AttributeKeys() []string
-	ReadsFacts() bool
-	// Matches reports whether the row meets the condition; a key the row
-	// does not carry is absent from its maps.
-	Matches(row ConditionRow) bool
-	// MatchesWithout is Matches without the conditions joined at the top
-	// level that read the tag key alone, as GroupUnfilteredKeys leaves
-	// them out.
-	MatchesWithout(row ConditionRow, key string) bool
-	// AttributeConjuncts are tests on attributes that every row meeting
-	// the condition meets, so a repository may select rows by them first.
-	// Whole reports that a row meeting them all meets the condition.
-	AttributeConjuncts() (terms []AttributeTerm, whole bool)
-}
+// PathCondition is pathcond.PathCondition.
+type PathCondition = pathcond.PathCondition
 
-// AttributeTerm is a test on one attribute: the row carries Key; with
-// Operator, its value compares to Bound by it, ">", ">=", "<" or "<=",
-// Bound and the value both a float64 or both a string compared by bytes;
-// otherwise, with Values or Globs, its value equals one of Values, each
-// a string, float64 or bool, or is text a glob of Globs matches: the
-// glob's parts in order, any text between them, the first at the start
-// and the last at the end.
-type AttributeTerm struct {
-	Key      string
-	Operator string
-	Bound    any
-	Values   []any
-	Globs    [][]string
-}
+// AttributeTerm is pathcond.AttributeTerm.
+type AttributeTerm = pathcond.AttributeTerm
 
-// ConditionRow is what a PathCondition reads of one row. Tags are its
-// effective values of the condition's TagKeys, DirectTags the values of
-// its DirectTagKeys set on the row itself, and Attributes its values of
-// AttributeKeys as JSON decodes them. Facts is nil unless the condition
-// ReadsFacts.
-type ConditionRow struct {
-	Path       string
-	Tags       map[string]string
-	DirectTags map[string]string
-	Attributes map[string]any
-	Facts      *PathFacts
-}
+// ConditionRow is pathcond.ConditionRow.
+type ConditionRow = pathcond.ConditionRow
 
-// PathFacts are the figures and times of a row's last refresh, as a
-// query's built-in fields name them: ShownBytes for size, SizeBytes for
-// file_size, AllocatedBytes for on_disk, FileCount for files, ModifiedAt,
-// RefreshedAt and RegisteredAt for modified, refreshed and registered,
-// and Refresh for refresh. A nil figure or time is one the row has none
-// of.
-type PathFacts struct {
-	ShownBytes, SizeBytes, AllocatedBytes, FileCount *int64
-	ModifiedAt, RefreshedAt                          *time.Time
-	RegisteredAt                                     time.Time
-	Refresh                                          ObservedState
-	RegistrationMethod                               RegistrationMethod
-}
+// PathFacts is pathcond.PathFacts.
+type PathFacts = pathcond.PathFacts
 
 // MachineScope selects the rows of a machine's Filesystems at or below an
 // absolute path on that machine, compared by components with each
@@ -153,38 +103,22 @@ type MachineScope struct {
 	Path string
 }
 
-// ObservedState is the refresh state of a path row's retained observation.
-// The four states are mutually exclusive.
-type ObservedState string
+// ObservedState is pathcond.ObservedState.
+type ObservedState = pathcond.ObservedState
 
+// The refresh states of a path row, as pathcond defines them.
 const (
-	// ObservedNever is a row with no retained observation.
-	ObservedNever ObservedState = "never"
-	// ObservedAbsent is a row whose last refresh found nothing at its path.
-	ObservedAbsent ObservedState = "absent"
-	// ObservedTruncated is a present row whose last refresh had truncated coverage.
-	ObservedTruncated ObservedState = "truncated"
-	// ObservedFull is a present row whose last refresh had full coverage.
-	ObservedFull ObservedState = "full"
+	ObservedNever     = pathcond.ObservedNever
+	ObservedAbsent    = pathcond.ObservedAbsent
+	ObservedTruncated = pathcond.ObservedTruncated
+	ObservedFull      = pathcond.ObservedFull
 )
 
-// TimeRange bounds a nullable timestamp with an inclusive lower bound and an
-// exclusive upper bound. Given means the range was supplied, so a row with
-// no timestamp does not match even when both bounds are open.
-type TimeRange struct {
-	GTE   *time.Time
-	LT    *time.Time
-	Given bool
-}
+// TimeRange is pathcond.TimeRange.
+type TimeRange = pathcond.TimeRange
 
-// ByteRange bounds a nullable byte count with an inclusive lower bound and an
-// exclusive upper bound. Given means the range was supplied, so a row with
-// no count does not match even when both bounds are open.
-type ByteRange struct {
-	GTE   *int64
-	LT    *int64
-	Given bool
-}
+// ByteRange is pathcond.ByteRange.
+type ByteRange = pathcond.ByteRange
 
 // PathQuery applies ordinary and effective-tag filters before cursor seeking
 // and pagination. Tags are returned only for the page rows when requested.
@@ -235,47 +169,23 @@ type AttributeKeyCount struct {
 	Max         *float64
 }
 
-// PathQuerySortField selects the primary storage-query ordering key.
-type PathQuerySortField string
+// PathQuerySortField is pathcond.PathQuerySortField.
+type PathQuerySortField = pathcond.PathQuerySortField
 
+// The storage-query orderings, as pathcond defines them.
 const (
-	// PathQuerySortPath orders by storage ID and path.
-	PathQuerySortPath PathQuerySortField = "path"
-	// PathQuerySortRegisteredAt orders by registration time, with nulls last.
-	PathQuerySortRegisteredAt PathQuerySortField = "registered_at"
-	// PathQuerySortSize orders by kind-governed bytes (a Filesystem's space on disk): inclusive stats
-	// bytes for a navigable path, exact bytes for a file or object, and null
-	// for every other or unobserved kind.
-	PathQuerySortSize PathQuerySortField = "size"
-	// PathQuerySortStatsCount orders by inclusive stats count, null when the row
-	// has no stats.
-	PathQuerySortStatsCount PathQuerySortField = "stats.count"
-	// PathQuerySortObservedAt orders by retained observation time, null when
-	// unobserved.
-	PathQuerySortObservedAt PathQuerySortField = "observed_at"
-	// PathQuerySortModifiedAt orders by kind-governed newest source modification
-	// time: inclusive stats time for a navigable path, exact time for a file
-	// or object, and null for every other kind or unknown time.
-	PathQuerySortModifiedAt PathQuerySortField = "modified_at"
-	// PathQuerySortSizeBytes orders by the sum of lengths: the entry's for a
-	// file or object, the subtree's for any other kind, null without one.
-	PathQuerySortSizeBytes PathQuerySortField = "size_bytes"
-	// PathQuerySortAllocatedBytes orders by the observation's space on
-	// disk, null for a Bucket's paths.
-	PathQuerySortAllocatedBytes PathQuerySortField = "allocated_bytes"
-	// PathQuerySortShownBytes orders by the figure a path is shown by:
-	// space on disk on a Filesystem, length on a Bucket.
-	PathQuerySortShownBytes PathQuerySortField = "shown_bytes"
-	// PathQuerySortFileCount orders by 1 for a file or object and the
-	// subtree's file count for any other kind, null without one.
-	PathQuerySortFileCount PathQuerySortField = "file_count"
-	// PathQuerySortAttribute orders by the value of the attribute
-	// SortKey set on the row: numbers by value before strings by
-	// bytes, a boolean as the string true or false, null without one.
-	PathQuerySortAttribute PathQuerySortField = "attribute"
-	// PathQuerySortTag orders by the effective value of the tag SortKey,
-	// as TagOrder.Compare does, null when no value of it applies.
-	PathQuerySortTag PathQuerySortField = "tag"
+	PathQuerySortPath           = pathcond.PathQuerySortPath
+	PathQuerySortRegisteredAt   = pathcond.PathQuerySortRegisteredAt
+	PathQuerySortSize           = pathcond.PathQuerySortSize
+	PathQuerySortStatsCount     = pathcond.PathQuerySortStatsCount
+	PathQuerySortObservedAt     = pathcond.PathQuerySortObservedAt
+	PathQuerySortModifiedAt     = pathcond.PathQuerySortModifiedAt
+	PathQuerySortSizeBytes      = pathcond.PathQuerySortSizeBytes
+	PathQuerySortAllocatedBytes = pathcond.PathQuerySortAllocatedBytes
+	PathQuerySortShownBytes     = pathcond.PathQuerySortShownBytes
+	PathQuerySortFileCount      = pathcond.PathQuerySortFileCount
+	PathQuerySortAttribute      = pathcond.PathQuerySortAttribute
+	PathQuerySortTag            = pathcond.PathQuerySortTag
 )
 
 // PathQuerySortKey is one row's primary ordering value for a value-sorted query.

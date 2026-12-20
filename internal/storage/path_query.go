@@ -6,7 +6,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -17,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	reconcile "github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -27,16 +27,9 @@ import (
 const OwnContentsTag = contentsTag
 
 // CheckReadKey refuses a key a request reads or filters by when it is
-// outside the key grammar. Reading a key that begins varve. is allowed.
+// outside the key grammar, as pathcond.CheckReadKey does.
 func CheckReadKey(key string) error {
-	if !keyGrammar.MatchString(key) || len(key) > MaxKeyLength {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, MaxKeyLength), map[string]any{
-			"key":    key,
-			"reason": "grammar",
-		})
-	}
-
-	return nil
+	return pathcond.CheckReadKey(key)
 }
 
 // PathAndAbove is path and every path above it in its storage, nearest

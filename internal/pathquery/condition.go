@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -21,7 +21,7 @@ const maxKeys = 32
 
 // Condition is what a query's terms mean for one row beyond the filter's
 // other members: a path of a paths query, or a file of a usage report's.
-// It is safe for concurrent use and implements storage.PathCondition and
+// It is safe for concurrent use and implements pathcond.PathCondition and
 // usage.FileCondition.
 type Condition struct {
 	root node
@@ -31,7 +31,7 @@ type Condition struct {
 	parts     []node
 	owners    []string
 	keys      keySet // each list sorted, distinct
-	conjuncts []storage.AttributeTerm
+	conjuncts []pathcond.AttributeTerm
 	whole     bool
 }
 
@@ -95,7 +95,7 @@ func (condition *Condition) ReadsFacts() bool {
 // is nil; either meets no term on it. Attribute values are as JSON
 // decodes them: a string, float64 or bool is matched and compared; null,
 // a list or an object meets only a presence term.
-func (condition *Condition) Matches(row storage.ConditionRow) bool {
+func (condition *Condition) Matches(row pathcond.ConditionRow) bool {
 	return condition.root.holds((*pathRow)(&row))
 }
 
@@ -123,7 +123,7 @@ func conjuncts(nodes []node, to []node) []node {
 // MatchesWithout is Matches without the conditions joined at the top
 // level that read the tag key alone, effective or set on the path, however
 // they are written: a group's count under group_unfiltered_keys.
-func (condition *Condition) MatchesWithout(row storage.ConditionRow, key string) bool {
+func (condition *Condition) MatchesWithout(row pathcond.ConditionRow, key string) bool {
 	for index, part := range condition.parts {
 		if condition.owners[index] != key && !part.holds((*pathRow)(&row)) {
 			return false
@@ -141,7 +141,7 @@ type row interface {
 }
 
 // pathRow is a paths query's row.
-type pathRow storage.ConditionRow
+type pathRow pathcond.ConditionRow
 
 // fileRow is a usage report's row.
 type fileRow usage.FileRow
@@ -149,13 +149,13 @@ type fileRow usage.FileRow
 // AttributeConjuncts are the tests on attributes the condition's leaves
 // joined by its top-level AND make, and whether those leaves are all of
 // it.
-func (condition *Condition) AttributeConjuncts() ([]storage.AttributeTerm, bool) {
+func (condition *Condition) AttributeConjuncts() ([]pathcond.AttributeTerm, bool) {
 	return condition.conjuncts, condition.whole
 }
 
 // attributeConjuncts adds to terms the attribute leaves n is an AND of,
 // and reports whether n is nothing else.
-func attributeConjuncts(n node, terms *[]storage.AttributeTerm) bool {
+func attributeConjuncts(n node, terms *[]pathcond.AttributeTerm) bool {
 	switch n := n.(type) {
 	case *junction:
 		if n.or {
@@ -167,11 +167,11 @@ func attributeConjuncts(n node, terms *[]storage.AttributeTerm) bool {
 		}
 		return whole
 	case *presence:
-		return n.field.attributeTerm(terms, storage.AttributeTerm{})
+		return n.field.attributeTerm(terms, pathcond.AttributeTerm{})
 	case *comparison:
-		return n.field.attributeTerm(terms, storage.AttributeTerm{Operator: n.operator, Bound: n.bound})
+		return n.field.attributeTerm(terms, pathcond.AttributeTerm{Operator: n.operator, Bound: n.bound})
 	case *oneOf:
-		var term storage.AttributeTerm
+		var term pathcond.AttributeTerm
 		for _, value := range n.values {
 			if pattern, isGlob := value.(glob); isGlob {
 				term.Globs = append(term.Globs, pattern)
@@ -187,7 +187,7 @@ func attributeConjuncts(n node, terms *[]storage.AttributeTerm) bool {
 
 // attributeTerm adds term, on the field's key, to terms when the field is
 // an attribute, and reports whether it is one.
-func (f field) attributeTerm(terms *[]storage.AttributeTerm, term storage.AttributeTerm) bool {
+func (f field) attributeTerm(terms *[]pathcond.AttributeTerm, term pathcond.AttributeTerm) bool {
 	if f.kind != fieldAttribute {
 		return false
 	}
@@ -413,7 +413,7 @@ func (leaf *comparison) holds(row row) bool {
 		if !isText {
 			return false
 		}
-		n, isNumber := storage.TextNumber(text)
+		n, isNumber := pathcond.TextNumber(text)
 		return isNumber && ordered(n.Cmp(bound), leaf.operator)
 	case string:
 		text, isText := value.(string)

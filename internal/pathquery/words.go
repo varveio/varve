@@ -6,7 +6,7 @@ package pathquery
 import (
 	"fmt"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 )
 
 type fieldKind int
@@ -44,7 +44,7 @@ type builtin struct {
 	kind  fieldKind
 	ready bool
 	// sort is the record's order by the field, "" for none.
-	sort    storage.PathQuerySortField
+	sort    pathcond.PathQuerySortField
 	instead string
 	// dashed is a word that spells its field with a dash.
 	dashed bool
@@ -61,14 +61,14 @@ type builtin struct {
 // word spelled with a dash, is refused with the word to write instead.
 // No word holds a dot, so a key with one is never reserved.
 var builtins = map[string]builtin{
-	"path":                {kind: fieldPath, ready: true, sort: storage.PathQuerySortPath, notFiles: "path: is not read for files; the request's path says where to look"},
-	"size":                {kind: fieldSize, ready: true, sort: storage.PathQuerySortShownBytes},
-	"file_size":           {kind: fieldFileSize, ready: true, sort: storage.PathQuerySortSizeBytes},
-	"on_disk":             {kind: fieldOnDisk, ready: true, sort: storage.PathQuerySortAllocatedBytes},
-	"files":               {kind: fieldFiles, ready: true, sort: storage.PathQuerySortFileCount, notFiles: "files: counts a path's files; each row here is one file"},
-	"modified":            {kind: fieldModified, ready: true, sort: storage.PathQuerySortModifiedAt},
-	"registered":          {kind: fieldRegistered, ready: true, sort: storage.PathQuerySortRegisteredAt, notFiles: "registered: is of a registered path, not of a file; it is read in a paths query"},
-	"refreshed":           {kind: fieldRefreshed, ready: true, sort: storage.PathQuerySortObservedAt, notFiles: "refreshed: is of a registered path, not of a file; it is read in a paths query"},
+	"path":                {kind: fieldPath, ready: true, sort: pathcond.PathQuerySortPath, notFiles: "path: is not read for files; the request's path says where to look"},
+	"size":                {kind: fieldSize, ready: true, sort: pathcond.PathQuerySortShownBytes},
+	"file_size":           {kind: fieldFileSize, ready: true, sort: pathcond.PathQuerySortSizeBytes},
+	"on_disk":             {kind: fieldOnDisk, ready: true, sort: pathcond.PathQuerySortAllocatedBytes},
+	"files":               {kind: fieldFiles, ready: true, sort: pathcond.PathQuerySortFileCount, notFiles: "files: counts a path's files; each row here is one file"},
+	"modified":            {kind: fieldModified, ready: true, sort: pathcond.PathQuerySortModifiedAt},
+	"registered":          {kind: fieldRegistered, ready: true, sort: pathcond.PathQuerySortRegisteredAt, notFiles: "registered: is of a registered path, not of a file; it is read in a paths query"},
+	"refreshed":           {kind: fieldRefreshed, ready: true, sort: pathcond.PathQuerySortObservedAt, notFiles: "refreshed: is of a registered path, not of a file; it is read in a paths query"},
 	"refresh":             {kind: fieldRefresh, ready: true, notFiles: "refresh: is of a registered path, not of a file; it is read in a paths query"},
 	"automatic":           {kind: fieldAutomatic, ready: true, notFiles: "automatic: is of a registered path, not of a file; it is read in a paths query"},
 	"registration_method": {kind: fieldRegistrationMethod, ready: true, notFiles: "registration_method: is of a registered path, not of a file; it is read in a paths query"},

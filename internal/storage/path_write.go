@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
@@ -189,24 +189,11 @@ func (s *Service) lookAtNewPath(ctx context.Context, id extid.StorageID, path st
 	return stored, nil
 }
 
-// KeyClass is the grammar of a tag or attribute key but for its bound,
-// MaxKeyLength, as a regular expression without anchors; a key in it is
-// ASCII, so its length in bytes is its length in characters.
-const KeyClass = `[a-z0-9][a-z0-9._-]*`
-
-var keyGrammar = regexp.MustCompile(`^` + KeyClass + `$`)
-
-// MaxKeyLength is the longest tag or attribute key, in characters.
-const MaxKeyLength = 128
-
 // checkWriteKey refuses a key a request writes when it is outside the key
 // grammar or in Varve's namespace, which a request may not set or remove.
 func checkWriteKey(key string) error {
-	if !keyGrammar.MatchString(key) || len(key) > MaxKeyLength {
-		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is not a key: a key is at most %d lowercase letters, digits, '.', '_' and '-', starting with a letter or digit`, key, MaxKeyLength), map[string]any{
-			"key":    key,
-			"reason": "grammar",
-		})
+	if err := pathcond.CheckReadKey(key); err != nil {
+		return err
 	}
 	if strings.HasPrefix(key, ReservedKeyPrefix) {
 		return apierr.New(apierr.CodeInvalidKey, fmt.Sprintf(`"%s" is written by Varve itself: a request may not set or remove a key beginning %q`, key, ReservedKeyPrefix), map[string]any{

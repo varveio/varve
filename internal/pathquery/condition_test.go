@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/pathcond"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -106,7 +106,7 @@ func TestConditionHolds(t *testing.T) {
 	tag := func(key string) field { return field{kind: fieldTag, key: key} }
 	attribute := func(key string) field { return field{kind: fieldAttribute, key: key} }
 	path := field{kind: fieldPath}
-	row := &storage.ConditionRow{
+	row := &pathcond.ConditionRow{
 		Path:       "runs/a/task-17",
 		Tags:       map[string]string{"folder.kind": "task", "pipeline": "sigma", "size": "big"},
 		Attributes: map[string]any{"task.exit-code": 137.0, "name": "align", "cached": true, "labels": []any{"x"}},
@@ -265,20 +265,20 @@ func TestConditionKeys(t *testing.T) {
 func TestAttributeConjuncts(t *testing.T) {
 	cases := []struct {
 		query string
-		terms []storage.AttributeTerm
+		terms []pathcond.AttributeTerm
 		whole bool
 	}{
-		{`@n:>1`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, true},
-		{`@n:1..5 @m:* @label:"x",a*b`, []storage.AttributeTerm{
+		{`@n:>1`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, true},
+		{`@n:1..5 @m:* @label:"x",a*b`, []pathcond.AttributeTerm{
 			{Key: "n", Operator: ">=", Bound: 1.0},
 			{Key: "n", Operator: "<=", Bound: 5.0},
 			{Key: "m"},
 			{Key: "label", Values: []any{"x"}, Globs: [][]string{{"a", "b"}}},
 		}, true},
-		{`@cached:true`, []storage.AttributeTerm{{Key: "cached", Values: []any{true, "true"}}}, true},
-		{`@n:>1 (a:x OR @m:2)`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
-		{`@n:>1 path:a*`, []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
-		{`-@n:>1 @m:x`, []storage.AttributeTerm{{Key: "m", Values: []any{"x"}}}, false},
+		{`@cached:true`, []pathcond.AttributeTerm{{Key: "cached", Values: []any{true, "true"}}}, true},
+		{`@n:>1 (a:x OR @m:2)`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
+		{`@n:>1 path:a*`, []pathcond.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}}, false},
+		{`-@n:>1 @m:x`, []pathcond.AttributeTerm{{Key: "m", Values: []any{"x"}}}, false},
 		{`@n:>1 OR @m:2`, nil, false},
 	}
 	for _, test := range cases {
