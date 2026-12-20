@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // countedFolders bounds the immediate folders a count on lanes keeps the
@@ -25,11 +23,13 @@ const countedFolders = 4096
 
 // ScopeFigures are what a count on lanes takes from the figures of the
 // same read rather than counting them again: the scope's files, those
-// directly in it as a usage report counts them (usage.BucketDirect), and
-// its immediate folders, each with every file under it.
+// directly in it, any non-file space (Others), its immediate folders
+// (Children), and whether hard-linked entries overlap across folders.
 type ScopeFigures struct {
-	Total, Direct Measure
-	Children      []usage.Folder
+	Total, Direct  Measure
+	Others         Measure
+	Children       []ScopeFolder
+	FoldersOverlap bool
 }
 
 // Count is the exact count of a Bucket listing against Rules on any
@@ -186,9 +186,15 @@ func (c *Count) Summary(ctx context.Context, scope ScopeFigures) (Summary, error
 		return Summary{}, fmt.Errorf("a count of at most %d files read %d", c.files, state.recorded)
 	}
 
+	if scope.FoldersOverlap {
+		state.reasons[folderOverlap] = true
+		if state.baseline != nil {
+			state.baseline.reasons[folderOverlap] = true
+		}
+	}
 	frame := c.rules.frame(false)
 	frame.EntriesRead = state.recorded
-	frame.Total, frame.Direct = scope.Total, scope.Direct
+	frame.Total, frame.Direct, frame.Others = scope.Total, scope.Direct, scope.Others
 	return c.rules.answer(frame, scope.Children, state, c.models, c.baseline)
 }
 

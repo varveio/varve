@@ -9,9 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	swathlisting "github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/pathsummary"
-	"github.com/varveio/varve/internal/usage"
 )
 
 // summaryWire computes a summary over keys of one byte each and returns the
@@ -93,22 +91,32 @@ func TestPatternFoldersPreservesSizeOrder(t *testing.T) {
 // the files the rows hold as a Measure: their length in size_bytes and
 // their space on disk in allocated_bytes, which the folder's share is of.
 func TestUncoveredBranchCoveredMeasure(t *testing.T) {
-	summary, err := pathsummary.ComputeFilesystem(t.Context(), func(tally *usage.Tally, visit func(string, int64, int64) error) error {
+	summary, err := pathsummary.ComputeFilesystem(t.Context(), func(recount bool, visit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
+		var total pathsummary.Measure
 		file := func(key string, allocated, length int64) error {
-			if tally != nil {
-				entry := swathlisting.Entry{Key: []byte(key), Kind: swathlisting.KindFile, Links: new(uint32(1)), Size: &length, AllocatedBytes: &allocated}
-				if err := tally.AddEntries([]swathlisting.Entry{entry}, nil); err != nil {
-					return err
-				}
+			if recount {
+				total.Count++
+				total.Size += allocated
+				total.Entries++
+				total.Length += length
 			}
 			return visit(key, allocated, length)
 		}
 		for day := 1; day <= 9; day++ {
 			if err := file(fmt.Sprintf("ts/2026-01-0%dT00:00:00Z.json", day), 4096, 10); err != nil {
-				return err
+				return pathsummary.ScopeFigures{}, err
 			}
 		}
-		return file("ts/notes", 8*4096, 3)
+		if err := file("ts/notes", 8*4096, 3); err != nil {
+			return pathsummary.ScopeFigures{}, err
+		}
+		if !recount {
+			return pathsummary.ScopeFigures{}, nil
+		}
+		return pathsummary.ScopeFigures{
+			Total:    total,
+			Children: []pathsummary.ScopeFolder{{Label: "ts/", Measure: total}},
+		}, nil
 	})
 	if err != nil {
 		t.Fatal(err)

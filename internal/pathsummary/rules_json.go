@@ -11,8 +11,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // RulesFormat is the version of the encoding of Rules, and a change to
@@ -231,8 +229,9 @@ func (r *Rules) Recount(ctx context.Context, scan Scan, files int64) (Summary, e
 		return Summary{}, fmt.Errorf("invalid file bound %d", files)
 	}
 	var seen int64
-	return r.recount(ctx, func(tally *usage.Tally, emit func(string, int64, int64) error) error {
-		return scan(func(key string, size int64) error {
+	return r.recount(ctx, func(recount bool, emit func(string, int64, int64) error) (ScopeFigures, error) {
+		var tally ScopeTally
+		err := scan(func(key string, size int64) error {
 			key, ok := strings.CutPrefix(key, r.prefix)
 			if !ok {
 				return fmt.Errorf("key %q is outside the scope %q", key, r.prefix)
@@ -241,12 +240,16 @@ func (r *Rules) Recount(ctx context.Context, scan Scan, files int64) (Summary, e
 			if files >= 0 && seen > files {
 				return fmt.Errorf("a recount of at most %d files read %d", files, seen)
 			}
-			if tally != nil {
-				if err := tally.AddObject([]byte(key), size); err != nil {
+			if recount {
+				if err := tally.Add(key, size); err != nil {
 					return err
 				}
 			}
 			return emit(key, size, 0)
 		})
+		if err != nil || !recount {
+			return ScopeFigures{}, err
+		}
+		return tally.Figures(), nil
 	}, false, nil, scopeBound(files))
 }

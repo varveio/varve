@@ -12,8 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // everything encodes a summary with the figures its JSON leaves out.
@@ -36,20 +34,15 @@ func everything(t *testing.T, s Summary) string {
 // gives them to a count.
 func scopeOf(t *testing.T, files []file, prefix string) ScopeFigures {
 	t.Helper()
-	tally := usage.NewTally()
+	var tally ScopeTally
 	for _, f := range files {
 		if key, ok := strings.CutPrefix(f.key, prefix); ok {
-			if err := tally.AddObject([]byte(key), f.size); err != nil {
+			if err := tally.Add(key, f.size); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	figures := tally.Result()
-	return ScopeFigures{
-		Total:    measured(figures.Total, false),
-		Direct:   measured(usage.BucketDirect(figures.Direct, figures.Children), false),
-		Children: figures.Children,
-	}
+	return tally.Figures()
 }
 
 // countOnLanes counts files, in key order, against rules on lanes lanes at

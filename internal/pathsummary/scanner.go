@@ -11,8 +11,6 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // NamedMeasure gives an immediate folder or descriptor an exact measure and an example location.
@@ -261,9 +259,10 @@ func (s *Stopped) Unwrap() error {
 }
 
 // FilesystemScan replays a Filesystem's listing in a single lane: each file's
-// key, its space on disk and its length. A tally that is not nil counts
-// every entry the scan reads, keyed relative to the scope.
-type FilesystemScan func(tally *usage.Tally, emit func(key string, allocated, length int64) error) error
+// key, its space on disk and its length. When recount is true, it also returns
+// the scope's aggregate figures (totals, immediate folders, and hard-link
+// overlap) keyed relative to the scope.
+type FilesystemScan func(recount bool, emit func(key string, allocated, length int64) error) (ScopeFigures, error)
 
 // ComputeFilesystem is Compute for a Filesystem's listing, whose sizes are
 // space on disk: every figure, and every choice that compares sizes, is of
@@ -285,15 +284,20 @@ func Compute(ctx context.Context, scan Scan) (Summary, error) {
 	if scan == nil {
 		return Summary{}, errors.New("missing inventory scan")
 	}
-	return compute(ctx, func(tally *usage.Tally, emit func(string, int64, int64) error) error {
-		return scan(func(key string, size int64) error {
-			if tally != nil {
-				if err := tally.AddObject([]byte(key), size); err != nil {
+	return compute(ctx, func(recount bool, emit func(string, int64, int64) error) (ScopeFigures, error) {
+		var tally ScopeTally
+		err := scan(func(key string, size int64) error {
+			if recount {
+				if err := tally.Add(key, size); err != nil {
 					return err
 				}
 			}
 			return emit(key, size, 0)
 		})
+		if err != nil || !recount {
+			return ScopeFigures{}, err
+		}
+		return tally.Figures(), nil
 	}, false)
 }
 
@@ -301,15 +305,15 @@ func Compute(ctx context.Context, scan Scan) (Summary, error) {
 // which a Bucket's scan gives as 0. onDisk marks a Filesystem's scan, whose
 // first size is the space on disk (Summary.OnDisk). It samples every file
 // in one pass, learns the scope's rules from the sample and recounts every
-// file in a second pass, whose usage tally is the one measure of the scope,
-// its folders and branches.
+// file in a second pass, whose scope figures measure the scope, its folders
+// and branches.
 func compute(ctx context.Context, scan FilesystemScan, onDisk bool) (Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return Summary{}, err
 	}
 	first := newFingerprint()
 	sample := NewSampler(InferenceSampleK)
-	err := scan(nil, func(key string, size, length int64) error {
+	_, err := scan(false, func(key string, size, length int64) error {
 		m, err := fileMeasure(size, length)
 		if err != nil {
 			return err
@@ -392,11 +396,11 @@ func frozen(models []*model) []*model {
 	return cloneModels(models)
 }
 
-// immediateFolders sets the folders of the usage tally's children that
+// immediateFolders sets the folders of the scope's children that
 // have a name to show, the first folderCap names, and returns those that
 // hold a twentieth of the scope's bytes or more, wherever their names
 // sort, each with the files that each route matched under it.
-func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, reasons map[string]bool) map[string]*branchTally {
+func (r *Summary) immediateFolders(children []ScopeFolder, state *laneState, reasons map[string]bool) map[string]*branchTally {
 	folders := names{}
 	branches := map[string]*branchTally{}
 	var soleObject bool
@@ -405,10 +409,10 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 		if len(name) > TemplateKeyBytes || !utf8.ValidString(name) {
 			continue
 		}
-		soleObject = soleObject || child.SoleObject()
-		m := measured(child.Measure, r.OnDisk)
+		soleObject = soleObject || child.SoleObject
+		m := child.Measure
 		r.FoldersCapped = folders.add(NamedMeasure{Name: name, Nearest: name, Kind: "folder", Measure: m}, folderCap) || r.FoldersCapped
-		branch := &branchTally{total: m, nonFiles: measured(child.NonFiles, r.OnDisk).Size}
+		branch := &branchTally{total: m, nonFiles: child.NonFiles.Size}
 		routes := state.matched[name]
 		if routes != nil {
 			branch.matched = *routes
@@ -592,15 +596,4 @@ func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[st
 	}
 	slices.Sort(r.Inference.Reasons)
 	r.Inference.Capped = len(reasons) > 0
-}
-
-// measured is a figure of the usage tally as the summary decides by: on
-// a Filesystem the space on disk, with the length beside it, and on a
-// Bucket the length.
-func measured(m usage.Measure, onDisk bool) Measure {
-	if !onDisk {
-		return Measure{Count: m.Objects, Size: m.Bytes, Unsized: m.Unsized}
-	}
-	a := m.Allocation
-	return Measure{Count: m.Objects, Size: a.Bytes, Unsized: a.Missing, Entries: a.Known + a.Missing, Length: m.Bytes, Unlengthed: m.Unsized}
 }

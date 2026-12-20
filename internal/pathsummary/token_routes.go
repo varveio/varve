@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // Numeric and hex observations share a route. Field evidence retains their
@@ -231,9 +229,15 @@ func classify(s string) string {
 	return b.String()
 }
 
+// isFolderMarker reports whether a key/size pair is a 0-byte object-store
+// folder marker ("a/").
+func isFolderMarker(k string, n int64) bool {
+	return n == 0 && len(k) > 0 && k[len(k)-1] == '/'
+}
+
 func eligible(k string, n int64) (string, bool) {
 	switch {
-	case !utf8.ValidString(k) || k == "" || usage.FolderMarker(k, n):
+	case !utf8.ValidString(k) || k == "" || isFolderMarker(k, n):
 		return "unnamed", false
 	case len(k) > TemplateKeyBytes:
 		return "key_length", false

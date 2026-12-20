@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 type file struct {
@@ -239,7 +237,7 @@ func TestSamplerRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := stateOf(s)
-	if err := s.Add("a/2.bin", 1); !errors.Is(err, usage.ErrSizeOverflow) {
+	if err := s.Add("a/2.bin", 1); !errors.Is(err, ErrSizeOverflow) {
 		t.Fatalf("a sum of sizes past the largest int64 gave %v", err)
 	}
 	other := NewSampler(2)
