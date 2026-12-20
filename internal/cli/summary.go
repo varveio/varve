@@ -281,9 +281,13 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	lowerBound := inventoryResultIsLowerBound(&apiv1.InventoryResult{
 		Coverage: r.Coverage, UnreadEntriesOnly: r.UnreadEntriesOnly,
 	})
+	width := a.screen.width
+	if a.flags.noTruncate {
+		width = 0
+	}
 	options := pathshape.TableOptions{
 		Fields: fields, Truncated: lowerBound, Incomplete: r.Coverage == apiv1.CoverageTruncated,
-		Width: a.screen.width, All: all,
+		Width: width, All: all,
 	}
 	if forced, _ := flags.GetBool("patterns"); forced {
 		options.View = pathshape.ViewLayouts
