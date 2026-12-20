@@ -198,7 +198,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			for j := range open {
 				counts := map[string]int{}
 				upperCounts := map[string]int{}
-				nonUpper := false
+				upperFiles, otherFiles := 0, 0
 				parents := map[string]map[string]bool{}
 				ones := map[string]bool{}
 				prefixCounters := map[string]map[string]bool{}
@@ -222,13 +222,22 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 					v := p.values[j]
 					switch {
 					case k == upperCode:
+						counts[v]++
 						upperCounts[v]++
+						parent := strings.Join(e.raw[:depth], "/")
+						if parents[parent] == nil {
+							parents[parent] = map[string]bool{}
+						}
+						parents[parent][v] = true
 					case k == 'e':
 						counts[v]++
-						if len(v) == 3 && uppercase(v) {
-							upperCounts[v]++
+						if uppercase(v) {
+							upperFiles++
+							if len(v) == 3 {
+								upperCounts[v]++
+							}
 						} else {
-							nonUpper = true
+							otherFiles++
 						}
 						parent := strings.Join(e.raw[:depth], "/")
 						if parents[parent] == nil {
@@ -244,18 +253,21 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 						parents[parent][v] = true
 					}
 				}
-				if len(prefixCounters) >= 3 {
-					qualifying := 0
+				if len(prefixCounters) >= 2 {
+					qual2, qual4 := 0, 0
 					for _, counters := range prefixCounters {
 						if len(counters) >= 2 {
-							qualifying++
+							qual2++
+						}
+						if len(counters) >= pairEvidenceMin {
+							qual4++
 						}
 					}
-					open[j] = open[j] || qualifying >= 3
+					open[j] = open[j] || qual2 >= 3 || qual4 >= 2
 				}
 				firstKind := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0]
 				upperOpen := false
-				if !nonUpper && (firstKind == upperCode || firstKind == 'e') {
+				if (firstKind == upperCode || firstKind == 'e') && (otherFiles == 0 || upperFiles >= 4*otherFiles) {
 					rep := 0
 					for _, n := range upperCounts {
 						if n >= 2 {
@@ -267,9 +279,17 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				enumOpen := false
 				if fanout == 2 && len(counts) >= 2 {
 					allRepeated := true
-					trailingDigit := firstKind == 'i'
-					for _, n := range counts {
-						allRepeated = allRepeated && (n >= 2 || trailingDigit && len(counts) >= 3)
+					if len(parents) == 1 {
+						for _, n := range counts {
+							switch firstKind {
+							case upperCode:
+								allRepeated = allRepeated && n >= pairEvidenceMin
+							case 'i':
+								allRepeated = allRepeated && (n >= 2 || len(counts) >= 3)
+							default:
+								allRepeated = allRepeated && n >= 2
+							}
+						}
 					}
 					for _, values := range parents {
 						allRepeated = allRepeated && len(values) == len(counts)
@@ -452,13 +472,16 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 		openDirPrefix := map[string]map[int]bool{}
 		for droute, places := range dirPrefixes {
 			for i, byPref := range places {
-				qualifying := 0
+				qual2, qual4 := 0, 0
 				for _, cs := range byPref {
 					if len(cs) >= 2 {
-						qualifying++
+						qual2++
+					}
+					if len(cs) >= pairEvidenceMin {
+						qual4++
 					}
 				}
-				if qualifying >= 3 {
+				if qual2 >= 3 || qual4 >= 2 {
 					if openDirPrefix[droute] == nil {
 						openDirPrefix[droute] = map[int]bool{}
 					}

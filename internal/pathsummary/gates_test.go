@@ -543,11 +543,20 @@ func TestPrefixedCountersCorroborated(t *testing.T) {
 	checkRows(t, s4, "9 exports/{ACCT,BILL,USER}{0001,0002,0003}.csv")
 	verifyOracle(t, fourLetter)
 
-	// Two prefixes stay separate rows (e.g. DOCS/TODO).
-	twoPref := keysOf("DOCS0001.txt", "DOCS0002.txt", "TODO0001.txt", "TODO0002.txt")
+	// Two prefixes with <4 distinct counters stay separate rows (DOCS/TODO).
+	twoPref := keysOf("DOCS0001.txt", "DOCS0002.txt", "DOCS0003.txt", "TODO0001.txt", "TODO0002.txt", "TODO0003.txt")
 	s2p := checkedSummary(t, twoPref)
-	checkRows(t, s2p, "2 DOCS{0001,0002}.txt", "2 TODO{0001,0002}.txt")
+	checkRows(t, s2p, "3 DOCS{0001,0002,0003}.txt", "3 TODO{0001,0002,0003}.txt")
 	verifyOracle(t, twoPref)
+
+	// Two prefixes each with >=4 distinct counters merge by depth (e.g. HG/NA, IS/SS, ERR/SRR).
+	twoPrefDeep := keysOf(
+		"HG00096.bam", "HG00097.bam", "HG00098.bam", "HG00099.bam",
+		"NA06984.bam", "NA06985.bam", "NA06986.bam", "NA06987.bam",
+	)
+	s2pd := checkedSummary(t, twoPrefDeep)
+	checkRows(t, s2pd, "8 {HG,NA}{00096..06987 · 8 values}.bam")
+	verifyOracle(t, twoPrefDeep)
 
 	// Hex-letter prefixes (CA, DE) beside non-hex prefixes (NY, TX) stay unified
 	// in one prefixed-counter family rather than splitting into {hex}.
@@ -666,11 +675,20 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	checkRows(t, sr, "5 fx/{2025-03-01,2025-03-02}_{EUR,GBP,USD}.csv")
 	verifyOracle(t, threeRep)
 
-	// Two repeated 3-letter prefixes stay separate rows (IMG/LOG do not merge).
-	twoCodesSep := keysOf("IMG_0001.dat", "IMG_0002.dat", "LOG_0001.dat", "LOG_0002.dat")
+	// Two 3-letter prefixes with <4 files each stay separate rows (IMG/LOG do not merge).
+	twoCodesSep := keysOf("IMG_0001.dat", "IMG_0002.dat", "IMG_0003.dat", "LOG_0001.dat", "LOG_0002.dat", "LOG_0003.dat")
 	sSep := checkedSummary(t, twoCodesSep)
-	checkRows(t, sSep, "2 IMG_{0001,0002}.dat", "2 LOG_{0001,0002}.dat")
+	checkRows(t, sSep, "3 IMG_{0001,0002,0003}.dat", "3 LOG_{0001,0002,0003}.dat")
 	verifyOracle(t, twoCodesSep)
+
+	// Two 3-letter codes with >=4 sibling files each in the same folder merge cleanly.
+	twoCodesDeep := keysOf(
+		"patch_0001_80N_CUR.tif", "patch_0002_80N_CUR.tif", "patch_0003_80N_CUR.tif", "patch_0004_80N_CUR.tif",
+		"patch_0001_80N_PRO.tif", "patch_0002_80N_PRO.tif", "patch_0003_80N_PRO.tif", "patch_0004_80N_PRO.tif",
+	)
+	sDeep := checkedSummary(t, twoCodesDeep)
+	checkRows(t, sDeep, "8 patch_{0001,0002,0003,0004}_80N_{CUR,PRO}.tif")
+	verifyOracle(t, twoCodesDeep)
 
 	// Four unrelated singletons do not open a code field.
 	for _, in := range [][]Example{
@@ -684,8 +702,8 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 		verifyOracle(t, in)
 	}
 
-	// Lowercase/short siblings at a hyphenated 'e' place disqualify codeEvidence
-	// so tmp/a cannot hitchhike on uppercase country codes.
+	// Lowercase/short siblings at a hyphenated 'e' place keep codeEvidence closed
+	// when uppercase siblings are <80% (tmp/a cannot hitchhike on 6 uppercase codes).
 	mixedCase := keysOf(
 		"data-USA-01.csv", "data-GBR-02.csv", "data-FRA-03.csv",
 		"data-DEU-04.csv", "data-JPN-05.csv", "data-CAN-06.csv",
@@ -696,6 +714,19 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 		t.Fatalf("mixed-case hyphenated singletons should abstain, got %v", rowTitles(sMix))
 	}
 	verifyOracle(t, mixedCase)
+
+	// A large uppercase hyphenated collection with 2-letter uppercase codes and a
+	// rare stray lowercase sibling (>=80% uppercase) still unifies cleanly.
+	var dominantUpper []Example
+	for _, code := range []string{"USA", "GBR", "FRA", "DEU", "JPN", "CAN", "RG", "NA"} {
+		for n := 1; n <= 2; n++ {
+			dominantUpper = append(dominantUpper, Example{Key: fmt.Sprintf("coll_ARC-%s-%02d.jsonl", code, n), Size: 100})
+		}
+	}
+	dominantUpper = append(dominantUpper, Example{Key: "coll_ARC-tmp-01.jsonl", Size: 100})
+	sDom := checkedSummary(t, dominantUpper)
+	checkRows(t, sDom, "17 coll_ARC-{code · 9 values}-{01,02}.jsonl")
+	verifyOracle(t, dominantUpper)
 
 	// 3 unrelated singletons stay pinned and abstain.
 	threeSing := keysOf("logs/2025-03-01_API.log", "logs/2025-03-02_WEB.log", "logs/2025-03-03_SQL.log")
@@ -713,7 +744,8 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	}
 	verifyOracle(t, bare)
 
-	// Pinned one-digit / 'i' captures do not act as anchors to unlock upperCode.
+	// Pinned one-digit / 'i' captures do not act as anchors to unlock upperCode,
+	// and multi-parent matching upperCodes still stay pinned without a leaf anchor.
 	for _, in := range [][]Example{
 		keysOf("1_ABC.txt", "1_DEF.txt", "1_GHI.txt", "1_JKL.txt", "1_MNO.txt", "1_PQR.txt"),
 		keysOf("part-1_ABC.txt", "part-1_DEF.txt", "part-1_GHI.txt", "part-1_JKL.txt", "part-1_MNO.txt", "part-1_PQR.txt"),
@@ -724,6 +756,13 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 		}
 		verifyOracle(t, in)
 	}
+	multiParentNoAnchor := keysOf(
+		"sub01/foo_CUR.tif", "sub01/foo_PRO.tif",
+		"sub02/foo_CUR.tif", "sub02/foo_PRO.tif",
+	)
+	smp := checkedSummary(t, multiParentNoAnchor)
+	checkRows(t, smp, "2 sub{01,02}/foo_CUR.tif", "2 sub{01,02}/foo_PRO.tif")
+	verifyOracle(t, multiParentNoAnchor)
 
 	// Constant 3-letter uppercase tokens spell literally with 0 capture slots,
 	// and round-trip through Rules JSON and Predicate.Matches.

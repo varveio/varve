@@ -29,6 +29,12 @@ func segmentAt(s string, at int) (string, int) {
 	return s[at : at+i], at + i + 1
 }
 
+// pairEvidenceMin is the per-value depth required before a two-value
+// provisional capture opens: four distinct counters per prefix in
+// prefixEvidence, or four sibling files per 3-letter uppercase code in a
+// single parent folder.
+const pairEvidenceMin = 4
+
 // A short filename field must vary inside each literal parent. Combining sets
 // from different folders can conceal distinct layouts (such as map/reduce output).
 type siblingCodes map[string]map[string]int
@@ -46,8 +52,24 @@ func (parents siblingCodes) corroborated(kind byte) bool {
 			return false
 		}
 		for v, n := range values {
-			if first[v] == 0 || len(parents) == 1 && n < 2 && (kind != 'i' || len(values) < 3) {
+			if first[v] == 0 {
 				return false
+			}
+			if len(parents) == 1 {
+				switch kind {
+				case upperCode:
+					if n < pairEvidenceMin {
+						return false
+					}
+				case 'i':
+					if n < 2 && len(values) < 3 {
+						return false
+					}
+				default:
+					if n < 2 {
+						return false
+					}
+				}
 			}
 		}
 	}
@@ -131,43 +153,62 @@ func (e *digitEvidence) varied(pos position) bool {
 	return pos.kind != 'd' || e.formed[pos]
 }
 
+// prefixCounters holds up to pairEvidenceMin distinct counter values seen
+// after one uppercase prefix at a prefixedCounter place.
+type prefixCounters struct {
+	n      uint8
+	values [pairEvidenceMin]string
+}
+
 // prefixEvidence tracks distinct uppercase prefixes and their following
 // counter values at each prefixedCounter place among siblings. A place opens
-// when at least three prefixes each appear with at least two distinct counters,
-// matching the >=3 corroboration threshold used across provisional captures.
+// by breadth (at least 3 prefixes each with >= 2 distinct counters) or by
+// depth (at least 2 prefixes each with >= pairEvidenceMin distinct counters).
 type prefixEvidence struct {
-	first    map[position]map[string]string
-	repeated map[position]int
-	open     map[position]bool
+	seen  map[position]map[string]prefixCounters
+	qual2 map[position]int
+	qual4 map[position]int
+	open  map[position]bool
 }
 
 func (e *prefixEvidence) see(pos position, prefix, counter string) {
 	if e.open[pos] {
 		return
 	}
-	if e.first == nil {
-		e.first = map[position]map[string]string{}
-		e.repeated = map[position]int{}
+	if e.seen == nil {
+		e.seen = map[position]map[string]prefixCounters{}
+		e.qual2 = map[position]int{}
+		e.qual4 = map[position]int{}
 		e.open = map[position]bool{}
 	}
-	m := e.first[pos]
+	m := e.seen[pos]
 	if m == nil {
-		m = map[string]string{}
-		e.first[pos] = m
+		m = map[string]prefixCounters{}
+		e.seen[pos] = m
 	}
-	prev, ok := m[prefix]
-	if !ok {
-		m[prefix] = counter
+	pc := m[prefix]
+	if pc.n >= pairEvidenceMin {
 		return
 	}
-	if prev != "" && prev != counter {
-		m[prefix] = ""
-		e.repeated[pos]++
-		if e.repeated[pos] >= 3 {
-			e.open[pos] = true
-			delete(e.first, pos)
-			delete(e.repeated, pos)
+	for i := range pc.n {
+		if pc.values[i] == counter {
+			return
 		}
+	}
+	pc.values[pc.n] = counter
+	pc.n++
+	m[prefix] = pc
+	switch pc.n {
+	case 2:
+		e.qual2[pos]++
+	case pairEvidenceMin:
+		e.qual4[pos]++
+	}
+	if e.qual2[pos] >= 3 || e.qual4[pos] >= 2 {
+		e.open[pos] = true
+		delete(e.seen, pos)
+		delete(e.qual2, pos)
+		delete(e.qual4, pos)
 	}
 }
 
@@ -176,29 +217,21 @@ func (e *prefixEvidence) varied(pos position) bool {
 }
 
 // codeEvidence tracks distinct 3-letter uppercase codes at each upperCode or
-// homogeneous hyphenated 'e' place among leaf siblings. A place varies when at
-// least 6 distinct codes appear, or at least 3 distinct codes with at least 2
-// of them repeated, provided no non-3-letter-uppercase sibling disqualified it.
+// hyphenated 'e' place among leaf siblings. A place varies when at least 6
+// distinct 3-letter uppercase codes appear, or at least 3 distinct codes with
+// at least 2 of them repeated; for hyphenated 'e' places, uppercase codes must
+// also account for at least 80% of observed siblings (upperFiles >= 4*otherFiles)
+// so lowercase tokens cannot hitchhike on a small set of uppercase codes while
+// stray outliers or 1-2 letter uppercase codes do not veto large collections.
 type codeEvidence struct {
-	counts       map[place]map[string]uint8
-	open         map[place]bool
-	disqualified map[place]bool
-}
-
-func (e *codeEvidence) disqualify(pl place) {
-	if e.disqualified[pl] {
-		return
-	}
-	if e.disqualified == nil {
-		e.disqualified = map[place]bool{}
-	}
-	e.disqualified[pl] = true
-	delete(e.counts, pl)
-	delete(e.open, pl)
+	counts     map[place]map[string]uint8
+	open       map[place]bool
+	upperFiles map[place]int
+	otherFiles map[place]int
 }
 
 func (e *codeEvidence) see(pl place, v string) {
-	if e.disqualified[pl] || e.open[pl] {
+	if e.open[pl] {
 		return
 	}
 	if e.counts == nil {
@@ -232,8 +265,29 @@ func (e *codeEvidence) see(pl place, v string) {
 	}
 }
 
+func (e *codeEvidence) seeHyphen(pl place, v string) {
+	if uppercase(v) {
+		if e.upperFiles == nil {
+			e.upperFiles = map[place]int{}
+		}
+		e.upperFiles[pl]++
+		if len(v) == 3 {
+			e.see(pl, v)
+		}
+		return
+	}
+	if e.otherFiles == nil {
+		e.otherFiles = map[place]int{}
+	}
+	e.otherFiles[pl]++
+}
+
 func (e *codeEvidence) varied(pl place) bool {
-	return !e.disqualified[pl] && e.open[pl]
+	if !e.open[pl] {
+		return false
+	}
+	other := e.otherFiles[pl]
+	return other == 0 || e.upperFiles[pl] >= 4*other
 }
 
 // componentShapes reads the relative shapes below the one-digit folders
@@ -497,12 +551,9 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 			}
 		case upperCode:
 			sb.codes.see(place{shape, i}, v)
+			recordEnum(i, cp.kind, v)
 		case 'e':
-			if len(v) == 3 && uppercase(v) {
-				sb.codes.see(place{shape, i}, v)
-			} else {
-				sb.codes.disqualify(place{shape, i})
-			}
+			sb.codes.seeHyphen(place{shape, i}, v)
 			recordEnum(i, cp.kind, v)
 		}
 	}
@@ -672,7 +723,7 @@ func (sb *siblings) leafKey(l *leafEntry) {
 			pin = !sb.prefixes.varied(position{route, i, 'i'})
 			spell = pin
 		case upperCode:
-			pin = !hasAnchor || !sb.codes.varied(place{route, i})
+			pin = !hasAnchor || (!sb.codes.varied(place{route, i}) && !sb.openEnum[position{route, i, upperCode}])
 			spell = pin
 		case oneDigit:
 			pin = !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'})

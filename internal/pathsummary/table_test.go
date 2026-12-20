@@ -181,7 +181,7 @@ func TestAllAndForcedViews(t *testing.T) {
 	}
 
 	all := report(high, TableOptions{Width: 80, All: true})
-	if !strings.Contains(all, "\n  11 patterns hold ") || strings.Contains(all, "smaller patterns") || strings.Contains(all, "…") || strings.Contains(all, "{#}") {
+	if !strings.Contains(all, "\n  9 patterns hold ") || strings.Contains(all, "smaller patterns") || strings.Contains(all, "…") || strings.Contains(all, "{#}") {
 		t.Errorf("--all does not print every group whole:\n%s", all)
 	}
 	// The folders of an abstained answer follow its layouts with --all,
@@ -389,9 +389,9 @@ func TestSuffixGroupKeepsEachEndingsFigures(t *testing.T) {
 
 	got := out.String()
 	for _, line := range []string{
-		"\n      3,312    24.8 TiB  per suffix: data/ERR{#}/HG{#}.final{.cram,.cram.crai}\n",
-		"\n                .cram 1,656 files · 24.8 TiB | .cram.crai 1,656 files · 2.1 GiB\n",
-		"\n  11 patterns hold 6,624 files (99%) · 49.2 TiB (>99%)\n    from 6,659 sampled names\n",
+		"\n      5,008    37.6 TiB  per suffix: data/…/{HG,NA}{#}.final{.cram,.cram.crai}\n",
+		"\n                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB\n",
+		"\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
 	} {
 		if !strings.Contains(got, line) {
 			t.Errorf("missing %q in:\n%s", line, got)
@@ -439,8 +439,8 @@ func report1000G(t *testing.T, options TableOptions) (string, []string) {
 func TestCoverageCountsEveryLayout(t *testing.T) {
 	for _, width := range []int{60, 80} {
 		got, _ := report1000G(t, TableOptions{Width: width})
-		if !strings.Contains(got, "\n  11 patterns hold 6,624 files (99%) · 49.2 TiB (>99%)") {
-			t.Errorf("at %d columns, no coverage of all 11 patterns:\n%s", width, got)
+		if !strings.Contains(got, "\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%)") {
+			t.Errorf("at %d columns, no coverage of all 9 patterns:\n%s", width, got)
 		}
 	}
 }
@@ -463,11 +463,9 @@ func TestFoldedLayoutsLineNamesItsFigures(t *testing.T) {
 func TestAllPrintsEveryFigure(t *testing.T) {
 	got, _ := report1000G(t, TableOptions{Width: 80, All: true, Fields: true})
 	for _, want := range []string{
-		"\n  11 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
-		"\n                .cram 1,656 files · 24.8 TiB | .cram.crai 1,656 files · 2.1 GiB\n",
-		"\n                .cram 848 files · 12.8 TiB | .cram.crai 848 files · 1.1 GiB\n",
-		"\n                .cram 502 files · 7.3 TiB | .cram.crai 502 files · 664.0 MiB\n",
-		"\n                .cram 196 files · 2.8 TiB | .cram.crai 196 files · 252.5 MiB\n",
+		"\n  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names\n",
+		"\n                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB\n",
+		"\n                .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB\n",
 		"\n                .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB\n",
 		"\n         22    55.1 GiB  working/",
 		"\n                .gz 22 files · 20.3 GiB | .gz.tbi 22 files · 2.6 MiB\n",
@@ -475,9 +473,9 @@ func TestAllPrintsEveryFigure(t *testing.T) {
 		"\n         22   342.7 MiB  working/",
 		"\n         22     8.3 MiB  working/",
 		"\n                .gz 22 files · 0 B | .gz.tbi 22 files · 0 B\n",
-		"\n  Outside all 11 patterns: 35 files · 80.3 GiB\n",
+		"\n  Outside all 9 patterns: 35 files · 80.3 GiB\n",
 		"\n  Outside, e.g. 1000G_2504_high_coverage.sequence.index (947.8 KiB), additional_698_related/1000G_698_related_high_coverage.sequence.index (286.1 KiB), working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chrX.recalibrated_variants.vcf.gz (56.5 GiB)\n",
-		"\n                         e.g. data/ERR3240114/HG00096.final.cram\n",
+		"\n                         e.g. data/ERR3239276/NA06985.final.cram\n",
 		"\n                in the .cram.crai files:\n",
 		"\n                Field 1 · COUNTER · 22 distinct · range 1..22 (complete) · top values 1 (1 file), 10 (1 file), 11 (1 file), 12 (1 file), 13 (1 file)\n",
 	} {
