@@ -366,6 +366,21 @@ func folderSegment(s string) segment {
 	return segment{name: s, scan: p, dir: true}
 }
 
+// fitFolder projects seg onto rl and caches the cloned values on seg when seg
+// has the rule's literal prefix and suffix.
+func (r *tokenReader) fitFolder(seg *segment, rl rule) (part, bool) {
+	if !strings.HasPrefix(seg.name, literalPrefix(rl.Shape)) || !strings.HasSuffix(seg.name, literalSuffix(rl.Shape)) {
+		return part{}, false
+	}
+	// Rows of one folder rule share its projection; cache the last rule asked for.
+	if !seg.fitted || seg.fitRule != rl {
+		f, ok := r.fit(seg, rl)
+		seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
+		seg.fitRule, seg.fitted = rl, true
+	}
+	return seg.fit, seg.fitOK
+}
+
 // folderPart reads folder segment seg, made by folderSegment, against rl,
 // the rule of its place in a path, as discovery and a count both do. It
 // returns the part rl takes, which owns its values, or false.
@@ -383,23 +398,18 @@ func (r *tokenReader) folderPart(seg *segment, rl rule) (part, bool) {
 		}
 		return part{rl.Shape, []string{s}}, true
 	case hasIDCapture(rl.Shape):
-		// A name without the rule's literal ends does not fit it.
-		if !strings.HasPrefix(s, literalPrefix(rl.Shape)) || !strings.HasSuffix(s, literalSuffix(rl.Shape)) {
-			return part{}, false
-		}
-		// Rows of one folder of ids share its rule: the projection on
-		// the last rule asked for is kept.
-		if !seg.fitted || seg.fitRule != rl {
-			f, ok := r.fit(seg, rl)
-			seg.fit, seg.fitOK = part{f.shape, slices.Clone(f.values)}, ok
-			seg.fitRule, seg.fitted = rl, true
-		}
-		return seg.fit, seg.fitOK
+		return r.fitFolder(seg, rl)
 	}
-	if shortHex(s) && rl.HexMask&(1<<len(s)) != 0 || !matchesRoute(p.shape, rl.Shape) {
+	if shortHex(s) && rl.HexMask&(1<<len(s)) != 0 {
 		return part{}, false
 	}
-	return p, true
+	if matchesRoute(p.shape, rl.Shape) {
+		return p, true
+	}
+	if hasProvisional(p.shape) {
+		return r.fitFolder(seg, rl)
+	}
+	return part{}, false
 }
 
 // Recount sidecars and other sibling extensions against the same stem.

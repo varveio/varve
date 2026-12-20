@@ -153,7 +153,7 @@ func (t *tally) merge(b *tally) {
 	}
 }
 
-var types = [256]string{'e': "SHORT_CODE", 'i': "COUNTER", oneDigit: "COUNTER", 'c': "SHORT_CODE", 't': "ISO_TIMESTAMP", 'l': "LOCAL_TIMESTAMP", 'n': "COUNTER", 's': "HEX_SHARD", 'h': "HEX_ID", 'g': "HEX_ID", 'u': "UUID", 'y': "YEAR", 'd': "DATE_ISO", 'D': "DATE_COMPACT", 'p': "VAR", 'w': "CATEGORICAL", 'f': "VAR", 'r': "RELATIVE_PATH", idKind: "VAR"}
+var types = [256]string{'e': "SHORT_CODE", 'i': "COUNTER", oneDigit: "COUNTER", 'c': "SHORT_CODE", prefixCode: "SHORT_CODE", upperCode: "SHORT_CODE", 't': "ISO_TIMESTAMP", 'l': "LOCAL_TIMESTAMP", 'n': "COUNTER", 's': "HEX_SHARD", 'h': "HEX_ID", 'g': "HEX_ID", 'u': "UUID", 'y': "YEAR", 'd': "DATE_ISO", 'D': "DATE_COMPACT", 'p': "VAR", 'w': "CATEGORICAL", 'f': "VAR", 'r': "RELATIVE_PATH", idKind: "VAR"}
 
 // idValueType is the type of a value of an id capture, as the scan would
 // type it whole: a hex id where it is one (hexID), a word where it has no

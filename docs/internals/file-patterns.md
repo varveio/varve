@@ -233,7 +233,7 @@ profiles.
 [TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
 Rules also encode as versioned JSON, with `RulesFormat` and the
-algorithm name `sample-frozen-12`. Rules of another format or algorithm,
+algorithm name `sample-frozen-13`. Rules of another format or algorithm,
 or whose predicates a count could not apply or would misread, such as a
 rule of ids without one width for each id or an alternative path of
 another template, are refused when loaded and learned again; a stored

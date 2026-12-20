@@ -29,12 +29,12 @@ type dirCache struct {
 	leaf             leafRun
 	reader           tokenReader
 	lastShape, route string
-	// oneDigits is the oneDigit captures of lastShape.
-	oneDigits int
-	prefix    string
-	ready     bool
-	fields    int
-	rows      []directoryRow
+	// provisional is the provisional captures of lastShape.
+	provisional int
+	prefix      string
+	ready       bool
+	fields      int
+	rows        []directoryRow
 	// segs are the folders of prefix, read once for every rule, and
 	// arena holds the parts of the rows that read them.
 	segs  []segment
@@ -117,7 +117,7 @@ func (d *dirCache) prepare(prefix string, models []*model) {
 	d.arena = d.arena[:0]
 	for i, s := range raw {
 		d.segs = append(d.segs, folderSegment(s))
-		d.fields += len(d.segs[i].scan.values)
+		d.fields += len(d.segs[i].scan.values) - countProvisional(d.segs[i].scan.shape)
 	}
 	if d.claims == nil && len(models) > 0 {
 		d.order(models)
@@ -162,21 +162,21 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 	if d.lastShape != leaf.shape {
 		d.lastShape = strings.Clone(leaf.shape)
 		d.route = routeShape(d.lastShape)
-		d.oneDigits = strings.Count(d.lastShape, oneDigitMark)
+		d.provisional = countProvisional(d.lastShape)
 	}
-	oneDigits := d.oneDigits > 0
+	provisional := d.provisional > 0
 	base := segment{name: k[i:], scan: leaf}
 	for i := range d.rows {
 		r := &d.rows[i]
 		rule := models[r.index].row.Rule
-		if !r.ids && (!oneDigits || r.leafShape == d.route) {
+		if !r.ids && (!provisional || r.leafShape == d.route) {
 			if rule.acceptsLeaf(r.leafShape, d.route, leaf.values, r.fields) {
 				return r, leaf, false
 			}
 			continue
 		}
 		// A row learned in the id reading, or one that may spell a pinned
-		// oneDigit capture of the scan, takes the name projected on it,
+		// provisional capture of the scan, takes the name projected on it,
 		// where the name has the row's literal ends.
 		if !strings.HasPrefix(base.name, r.prefix) || !strings.HasSuffix(base.name, r.suffix) {
 			continue
@@ -185,8 +185,8 @@ func (d *dirCache) lookup(k string, models []*model, tallies []tally) (row *dire
 			return r, p, false
 		}
 	}
-	// A oneDigit capture, which a rule may spell, need take no place.
-	return nil, leaf, d.fields+len(leaf.values)-d.oneDigits > TemplateMaxFields
+	// A provisional capture, which a rule may spell, need take no place.
+	return nil, leaf, d.fields+len(leaf.values)-d.provisional > TemplateMaxFields
 }
 
 func (d *dirCache) record(k string, x Example, m Measure, models []*model, tallies []tally, reasons map[string]bool, routes func() *routeMeasures) bool {

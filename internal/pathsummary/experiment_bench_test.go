@@ -43,18 +43,8 @@ func TestBenchAblationsAndReplayEnvelope(t *testing.T) {
 		t.Fatalf("expected VerifyFailed when Lanes=0, got %s", badLanes.VerifyStatus)
 	}
 
-	// NoGenomics isolates genomics accession/population/sidecar priors without touching format vocab.
-	noGenCfg := ExperimentConfig{NoGenomics: true}
-	noGenRes, err := RunExperiment(ctx, genomics, RunOptions{Config: noGenCfg, Lanes: 4, Verify: true})
-	if err != nil || noGenRes.VerifyStatus != VerifyPassed {
-		t.Fatalf("no-genomics run: err=%v status=%s %s", err, noGenRes.VerifyStatus, noGenRes.VerifyError)
-	}
-	if len(noGenRes.Summary.Top) <= len(defRes.Summary.Top) {
-		t.Fatalf("expected NoGenomics to split genomics rows, default=%d noGenomics=%d",
-			len(defRes.Summary.Top), len(noGenRes.Summary.Top))
-	}
-
-	// NoFormatVocab isolates descriptor/codec/format vocabularies independently of NoGenomics.
+	// NoFormatVocab isolates descriptor/codec/format vocabularies.
+	noFmtCfg := ExperimentConfig{NoFormatVocab: true}
 	var withDesc []Example
 	withDesc = append(withDesc,
 		Example{Key: "LICENSE", Size: 1200},
@@ -69,49 +59,45 @@ func TestBenchAblationsAndReplayEnvelope(t *testing.T) {
 	if err != nil || descDef.VerifyStatus != VerifyPassed {
 		t.Fatalf("descriptor default run: err=%v status=%s %s", err, descDef.VerifyStatus, descDef.VerifyError)
 	}
-	descNoGen, err := RunExperiment(ctx, withDesc, RunOptions{Config: ExperimentConfig{NoGenomics: true}, Lanes: 4, Verify: true})
-	if err != nil || descNoGen.VerifyStatus != VerifyPassed {
-		t.Fatalf("descriptor no-genomics run: err=%v status=%s %s", err, descNoGen.VerifyStatus, descNoGen.VerifyError)
-	}
-	descNoFmt, err := RunExperiment(ctx, withDesc, RunOptions{Config: ExperimentConfig{NoFormatVocab: true}, Lanes: 4, Verify: true})
+	descNoFmt, err := RunExperiment(ctx, withDesc, RunOptions{Config: noFmtCfg, Lanes: 4, Verify: true})
 	if err != nil || descNoFmt.VerifyStatus != VerifyPassed {
 		t.Fatalf("descriptor no-format-vocab run: err=%v status=%s %s", err, descNoFmt.VerifyStatus, descNoFmt.VerifyError)
 	}
-	if len(descDef.Summary.DescriptorFiles) != 2 || len(descNoGen.Summary.DescriptorFiles) != 2 || len(descNoFmt.Summary.DescriptorFiles) != 0 {
-		t.Fatalf("expected DescriptorFiles default=2 noGenomics=2 noFormatVocab=0, got %d / %d / %d",
-			len(descDef.Summary.DescriptorFiles), len(descNoGen.Summary.DescriptorFiles), len(descNoFmt.Summary.DescriptorFiles))
+	if len(descDef.Summary.DescriptorFiles) != 2 || len(descNoFmt.Summary.DescriptorFiles) != 0 {
+		t.Fatalf("expected DescriptorFiles default=2 noFormatVocab=0, got %d / %d",
+			len(descDef.Summary.DescriptorFiles), len(descNoFmt.Summary.DescriptorFiles))
 	}
 
 	// Replay with envelope restores exact summary and refuses mismatched strict config,
 	// raw Rules JSON under strict-config, and unknown fields in the envelope.
-	envRaw, err := json.Marshal(BenchRulesEnvelope{Config: noGenCfg, Rules: noGenRes.RulesJSON})
+	envRaw, err := json.Marshal(BenchRulesEnvelope{Config: noFmtCfg, Rules: descNoFmt.RulesJSON})
 	if err != nil {
 		t.Fatal(err)
 	}
-	replayed, err := ReplayRules(ctx, envRaw, noGenCfg, true, genomics, 4)
+	replayed, err := ReplayRules(ctx, envRaw, noFmtCfg, true, withDesc, 4)
 	if err != nil {
 		t.Fatalf("ReplayRules(matching): %v", err)
 	}
-	if err := checkSummaryParity("replay-no-genomics", noGenRes.Summary, replayed); err != nil {
+	if err := checkSummaryParity("replay-no-format-vocab", descNoFmt.Summary, replayed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReplayRules(ctx, envRaw, ExperimentConfig{}, true, genomics, 4); err == nil {
+	if _, err := ReplayRules(ctx, envRaw, ExperimentConfig{}, true, withDesc, 4); err == nil {
 		t.Fatal("expected strict ReplayRules to reject mismatched ablation config")
 	}
-	if _, err := ReplayRules(ctx, noGenRes.RulesJSON, ExperimentConfig{}, true, genomics, 4); err == nil {
+	if _, err := ReplayRules(ctx, descNoFmt.RulesJSON, ExperimentConfig{}, true, withDesc, 4); err == nil {
 		t.Fatal("expected strict ReplayRules to reject raw Rules JSON without envelope")
 	}
-	unknownFieldEnv := []byte(`{"config":{"no_genomics":true,"bogus_flag":true},"rules":` + string(noGenRes.RulesJSON) + `}`)
-	if _, err := ReplayRules(ctx, unknownFieldEnv, noGenCfg, true, genomics, 4); err == nil {
+	unknownFieldEnv := []byte(`{"config":{"no_format_vocab":true,"bogus_flag":true},"rules":` + string(descNoFmt.RulesJSON) + `}`)
+	if _, err := ReplayRules(ctx, unknownFieldEnv, noFmtCfg, true, withDesc, 4); err == nil {
 		t.Fatal("expected ReplayRules to reject unknown fields in BenchRulesEnvelope")
 	}
-	if _, err := ReplayRules(ctx, []byte(`null`), ExperimentConfig{}, false, genomics, 4); err == nil {
+	if _, err := ReplayRules(ctx, []byte(`null`), ExperimentConfig{}, false, withDesc, 4); err == nil {
 		t.Fatal("expected ReplayRules to reject top-level null")
 	}
-	if _, err := ReplayRules(ctx, []byte(`{"config":{},"rules":null}`), ExperimentConfig{}, false, genomics, 4); err == nil {
+	if _, err := ReplayRules(ctx, []byte(`{"config":{},"rules":null}`), ExperimentConfig{}, false, withDesc, 4); err == nil {
 		t.Fatal("expected ReplayRules to reject envelope with null rules")
 	}
-	if _, err := ReplayRules(ctx, append(slices.Clone(envRaw), []byte(" {}")...), noGenCfg, true, genomics, 4); err == nil {
+	if _, err := ReplayRules(ctx, append(slices.Clone(envRaw), []byte(" {}")...), noFmtCfg, true, withDesc, 4); err == nil {
 		t.Fatal("expected ReplayRules to reject trailing data after envelope")
 	}
 	if _, err := RunExperiment(ctx, genomics, RunOptions{Prefix: "alignments", Lanes: 4, Verify: true}); err == nil {
@@ -128,11 +114,11 @@ func TestBenchAblationsAndReplayEnvelope(t *testing.T) {
 	// Concurrent default and ablation runs must not race under -race.
 	errCh := make(chan error, 2)
 	go func() {
-		_, err := RunExperiment(ctx, genomics, RunOptions{Lanes: 2, Verify: true})
+		_, err := RunExperiment(ctx, withDesc, RunOptions{Lanes: 2, Verify: true})
 		errCh <- err
 	}()
 	go func() {
-		_, err := RunExperiment(ctx, genomics, RunOptions{Config: noGenCfg, Lanes: 2, Verify: true})
+		_, err := RunExperiment(ctx, withDesc, RunOptions{Config: noFmtCfg, Lanes: 2, Verify: true})
 		errCh <- err
 	}()
 	for range 2 {

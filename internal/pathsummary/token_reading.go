@@ -158,7 +158,7 @@ func (r *tokenReader) read(s string, p part, dir bool) part {
 		kept := len(inner) > 0
 		covered := i
 		for _, sp := range inner {
-			kept = kept && sp.at == covered && sp.kind != 'e' && !numberKind(sp.kind)
+			kept = kept && sp.at == covered && sp.kind != 'e' && sp.kind != upperCode && sp.kind != prefixCode && !numberKind(sp.kind)
 			covered = sp.end
 		}
 		if kept && covered == j {
@@ -190,11 +190,8 @@ func readable(s string) bool {
 	return !strings.HasPrefix(s, ".") && !isDesc(s)
 }
 
-// The marks of an id capture and of a oneDigit capture in a shape.
-const (
-	idMark       = mark + string(rune(idKind))
-	oneDigitMark = mark + string(rune(oneDigit))
-)
+// idMark is the mark of an id capture in a shape.
+const idMark = mark + string(rune(idKind))
 
 // hasIDCapture reports whether a rule's shape is in the id reading: it has
 // an id capture.
@@ -377,7 +374,7 @@ func (r *tokenReader) project(t part, shape string) (part, bool) {
 			}
 			values = append(values, v)
 			ri += 2
-		case (kind == idKind || kind == oneDigit) && strings.HasPrefix(shape[ri:], v):
+		case (kind == idKind || provisionalKind(kind)) && strings.HasPrefix(shape[ri:], v):
 			ri += len(v)
 		default:
 			return part{}, false
@@ -443,7 +440,7 @@ type segment struct {
 }
 
 // fit reads seg for rule rl: the id reading projected on rl where rl has id
-// captures, the scan projected on it where the scan has a oneDigit capture,
+// captures, the scan projected on it where the scan has a provisional capture,
 // and the scan otherwise. Every reading of a segment against a rule, in
 // discovery and in a count, is made here. A folder's id reading owns its
 // values; a file name's holds the reader's buffers.
@@ -459,16 +456,10 @@ func (r *tokenReader) fit(seg *segment, rl rule) (part, bool) {
 		p, ok := r.project(seg.reading, shape)
 		return p, ok && idWidthsFit(p, rl.IDWidths)
 	}
-	if !hasOneDigit(seg.scan.shape) {
+	if !hasProvisional(seg.scan.shape) {
 		return seg.scan, true
 	}
 	return r.project(seg.scan, shape)
-}
-
-// hasOneDigit reports whether a scan's shape holds a oneDigit capture, which a
-// rule may spell (tokenReader.project).
-func hasOneDigit(shape string) bool {
-	return strings.Contains(shape, oneDigitMark)
 }
 
 // tokenDistinct is the number of distinct values an id place must take in

@@ -45,14 +45,16 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 		if routeShape(p.shape) == r.text {
 			return p, true
 		}
-		if !strings.Contains(r.text, mark+string(rune(idKind))) && !strings.Contains(p.shape, mark+string(rune(oneDigit))) {
-			return p, false
+		if strings.Contains(r.text, mark+string(rune(idKind))) {
+			// A rule learned in the id reading, read here without the
+			// production readings (refRead).
+			values, ok := refRead(s, r.text, r.widths, false)
+			return part{shape: r.text, values: values}, ok
 		}
-		// A rule learned in a reading of tokens, or one that spells a
-		// pinned one-digit number, read here without the production
-		// readings (refRead).
-		values, ok := refRead(s, r.text, r.widths, false)
-		return part{shape: r.text, values: values}, ok
+		if hasProvisional(p.shape) {
+			return refProject(p, r.text)
+		}
+		return p, false
 	}
 	switch r.kind {
 	case "hex":
@@ -71,7 +73,13 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 		if shortHex(s) && !refScannedShortHex(s) {
 			p = part{shape: s}
 		}
-		return p, routeShape(p.shape) == r.text
+		if routeShape(p.shape) == r.text {
+			return p, true
+		}
+		if hasProvisional(p.shape) {
+			return refProject(p, r.text)
+		}
+		return p, false
 	}
 }
 
@@ -183,43 +191,105 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				names[p.shape]++
 			}
 		}
-		for s, cohort := range leaves {
+		for _, cohort := range leaves {
 			// Derive guards from every sibling at this literal stem.
 			open := make([]bool, len(cohort[0].parts[depth].values))
+			upperOnly := make([]bool, len(open))
 			for j := range open {
 				counts := map[string]int{}
+				upperCounts := map[string]int{}
 				parents := map[string]map[string]bool{}
 				ones := map[string]bool{}
+				prefixCounters := map[string]map[string]bool{}
 				for _, e := range cohort {
 					p := e.parts[depth]
 					k := strings.Split(p.shape, mark)[j+1][0]
 					if strings.ContainsRune("nyDh", rune(k)) {
 						open[j] = true
 					}
+					if k == prefixCode && j+1 < len(p.values) {
+						if prefixCounters[p.values[j]] == nil {
+							prefixCounters[p.values[j]] = map[string]bool{}
+						}
+						prefixCounters[p.values[j]][p.values[j+1]] = true
+					}
 					// Three one-digit values at a place make it vary.
 					if k == 'i' || k == oneDigit {
 						ones[p.values[j]] = true
 						open[j] = open[j] || len(ones) >= 3
 					}
-					if k == 'e' || k == 'i' && strings.HasSuffix(p.shape, mark+"i"+suffix(e.raw[depth])) && j == len(p.values)-1 {
-						counts[p.values[j]]++
+					if k == upperCode || k == 'e' || k == 'i' && strings.HasSuffix(p.shape, mark+"i"+suffix(e.raw[depth])) && j == len(p.values)-1 {
+						v := p.values[j]
+						counts[v]++
+						if k == upperCode || k == 'e' && len(v) == 3 && uppercase(v) {
+							upperCounts[v]++
+						}
 						parent := strings.Join(e.raw[:depth], "/")
 						if parents[parent] == nil {
 							parents[parent] = map[string]bool{}
 						}
-						parents[parent][p.values[j]] = true
+						parents[parent][v] = true
 					}
 				}
+				if len(prefixCounters) >= 2 {
+					qualifying := 0
+					for _, counters := range prefixCounters {
+						if len(counters) >= 2 {
+							qualifying++
+						}
+					}
+					open[j] = open[j] || qualifying >= 2
+				}
+				firstKind := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0]
+				upperOpen := false
+				if firstKind == upperCode || firstKind == 'e' {
+					rep := 0
+					for _, n := range upperCounts {
+						if n >= 2 {
+							rep++
+						}
+					}
+					upperOpen = len(upperCounts) >= 4 || len(upperCounts) >= 3 && rep >= 2
+				}
+				enumOpen := false
 				if fanout == 2 && len(counts) >= 2 {
 					allRepeated := true
-					trailingDigit := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0] == 'i'
+					trailingDigit := firstKind == 'i'
 					for _, n := range counts {
 						allRepeated = allRepeated && (n >= 2 || trailingDigit && len(counts) >= 3)
 					}
 					for _, values := range parents {
 						allRepeated = allRepeated && len(values) == len(counts)
 					}
-					open[j] = open[j] || allRepeated
+					enumOpen = allRepeated
+				}
+				if enumOpen {
+					open[j] = true
+				}
+				if upperOpen && !open[j] {
+					open[j] = true
+					upperOnly[j] = true
+				}
+			}
+			hasAnchor := false
+			for j := range open {
+				k := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0]
+				switch k {
+				case upperCode, 'e', prefixCode:
+				case 'i', oneDigit:
+					if open[j] {
+						hasAnchor = true
+					}
+				default:
+					hasAnchor = true
+				}
+			}
+			if !hasAnchor {
+				for j := range open {
+					k := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0]
+					if k == upperCode || (k == 'e' && upperOnly[j]) {
+						open[j] = false
+					}
 				}
 			}
 			byGuard := map[string][]refEntry{}
@@ -228,24 +298,43 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				p := e.parts[depth]
 				for j, v := range p.values {
 					k := strings.Split(p.shape, mark)[j+1][0]
-					if !open[j] && (k == 'e' || k == 'i' || k == oneDigit) {
+					if !open[j] && (k == 'e' || k == 'i' || provisionalKind(k)) {
 						parts = append(parts, fmt.Sprintf("%d=%s", j, v))
 					}
 				}
 				key := strings.Join(parts, "/")
 				byGuard[key] = append(byGuard[key], e)
 			}
-			// A pinned one-digit number of kind oneDigit is spelled in the
-			// rule and takes no place among its captures.
-			spelled := 0
-			for j := range open {
-				if !open[j] && strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0] == oneDigit {
-					spelled++
-				}
-			}
 			for _, es := range byGuard {
-				g := refSummarize(es, append(slices.Clone(path), refRule{text: s}), false)
-				if len(g.row.Fields) > 0 && len(g.values)-spelled <= TemplateMaxFields {
+				samplePart := es[0].parts[depth]
+				var sb strings.Builder
+				rest := samplePart.shape
+				for j, c := range captures(samplePart.shape) {
+					sb.WriteString(c.literal)
+					rest = c.rest
+					if !open[j] && provisionalKind(c.kind) {
+						sb.WriteString(samplePart.values[j])
+					} else {
+						sb.WriteByte(0)
+						sb.WriteByte(routeKind(c.kind))
+					}
+				}
+				sb.WriteString(rest)
+				ruleShape := sb.String()
+				projected := make([]refEntry, len(es))
+				for idx, e := range es {
+					e.parts = slices.Clone(e.parts)
+					if hasProvisional(e.parts[depth].shape) && routeShape(e.parts[depth].shape) != ruleShape {
+						p, ok := refProject(e.parts[depth], ruleShape)
+						if !ok {
+							panic("oracle leaf projection failed: " + e.raw[depth])
+						}
+						e.parts[depth] = p
+					}
+					projected[idx] = e
+				}
+				g := refSummarize(projected, append(slices.Clone(path), refRule{text: ruleShape}), false)
+				if len(g.row.Fields) > 0 && len(g.values) <= TemplateMaxFields {
 					routes = append(routes, g)
 				}
 			}
@@ -290,11 +379,32 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 		// forms: by place, the relative shapes under one-digit folders and
 		// the digits whose folders hold each.
 		forms := map[string]map[int]map[string]map[string]bool{}
+		dirPrefixes := map[string]map[int]map[string]map[string]bool{}
+		seenDirs := map[string]bool{}
 		for _, e := range rows {
 			if depth+1 == len(e.parts) {
 				continue
 			}
 			name := e.raw[depth]
+			if !seenDirs[name] {
+				seenDirs[name] = true
+				dp := folderSegment(name).scan
+				droute := routeShape(dp.shape)
+				for i, c := range captures(dp.shape) {
+					if c.kind == prefixCode && i+1 < len(dp.values) {
+						if dirPrefixes[droute] == nil {
+							dirPrefixes[droute] = map[int]map[string]map[string]bool{}
+						}
+						if dirPrefixes[droute][i] == nil {
+							dirPrefixes[droute][i] = map[string]map[string]bool{}
+						}
+						if dirPrefixes[droute][i][dp.values[i]] == nil {
+							dirPrefixes[droute][i][dp.values[i]] = map[string]bool{}
+						}
+						dirPrefixes[droute][i][dp.values[i]][dp.values[i+1]] = true
+					}
+				}
+			}
 			if !numericDirectory(name) {
 				continue
 			}
@@ -326,6 +436,23 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				forms[shape][i][tail][v] = true
 			}
 		}
+		openDirPrefix := map[string]map[int]bool{}
+		for droute, places := range dirPrefixes {
+			for i, byPref := range places {
+				qualifying := 0
+				for _, cs := range byPref {
+					if len(cs) >= 2 {
+						qualifying++
+					}
+				}
+				if qualifying >= 2 {
+					if openDirPrefix[droute] == nil {
+						openDirPrefix[droute] = map[int]bool{}
+					}
+					openDirPrefix[droute][i] = true
+				}
+			}
+		}
 		// Three one-digit folders at a place make it vary where three of
 		// them hold one relative shape.
 		for shape, places := range ones {
@@ -347,16 +474,33 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			}
 			s := e.raw[depth]
 			p := e.parts[depth]
-			r := refRule{text: routeShape(p.shape), excluded: mask}
+			rawRoute := routeShape(p.shape)
+			r := refRule{text: rawRoute, excluded: mask}
 			if len(p.values) == 0 {
 				switch {
 				case shortHex(s) && mask&(1<<len(s)) != 0:
 					r = refRule{kind: "hex", Width: len(s)}
 				case shortHex(s) && refScannedShortHex(s):
-					r.text = routeShape(scanSegment(s, true).shape)
+					rawRoute = routeShape(scanSegment(s, true).shape)
+					r.text = rawRoute
 				case (buckets[classify(s)] > TemplateFanoutK || !singles[classify(s)] && buckets[classify(s)] > fanout) && !isDesc(s) && s != "docs" && s != "metadata":
 					r = refRule{kind: "Category", text: classify(s), excluded: mask}
 				}
+			} else if hasProvisional(p.shape) {
+				var sb strings.Builder
+				rest := p.shape
+				for i, c := range captures(p.shape) {
+					sb.WriteString(c.literal)
+					rest = c.rest
+					if c.kind == prefixCode && !openDirPrefix[rawRoute][i] {
+						sb.WriteString(p.values[i])
+					} else {
+						sb.WriteByte(0)
+						sb.WriteByte(routeKind(c.kind))
+					}
+				}
+				sb.WriteString(rest)
+				r.text = sb.String()
 			}
 			if v, ok := r.apply(s, false); ok {
 				e.parts = slices.Clone(e.parts)
@@ -365,11 +509,21 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				panic("oracle route rejected training key " + s)
 			}
 			key := branch{rule: r}
-			if indices, ok := wide[r.text]; ok && r.kind == "" && numericDirectory(s) {
-				for i, v := range e.parts[depth].values {
+			if indices, ok := wide[rawRoute]; ok && r.kind == "" && numericDirectory(s) {
+				scan := p
+				if len(scan.values) == 0 {
+					scan = scanSegment(s, true)
+				}
+				kept := 0
+				for i, c := range captures(scan.shape) {
+					if c.kind == prefixCode && !openDirPrefix[rawRoute][i] {
+						continue
+					}
+					v := e.parts[depth].values[kept]
 					if len(v) == 1 && digit(v[0]) && !indices[i] {
 						key.constants += v
 					}
+					kept++
 				}
 			}
 			bins[key] = append(bins[key], e)
@@ -1166,6 +1320,44 @@ func refRead(s, shape, widths string, dir bool) ([]string, bool) {
 	return values, true
 }
 
+// refProject projects a scanned part p onto rule shape target, allowing any
+// provisional capture to match either its route capture or its literal value.
+func refProject(p part, target string) (part, bool) {
+	var shape strings.Builder
+	var values []string
+	pi, ti, k := 0, 0, 0
+	for pi < len(p.shape) {
+		if p.shape[pi] != 0 {
+			if ti >= len(target) || target[ti] != p.shape[pi] {
+				return part{}, false
+			}
+			shape.WriteByte(p.shape[pi])
+			pi++
+			ti++
+			continue
+		}
+		kind, v := p.shape[pi+1], p.values[k]
+		k++
+		pi += 2
+		switch {
+		case ti+1 < len(target) && target[ti] == 0 && routeKind(kind) == target[ti+1]:
+			shape.WriteByte(0)
+			shape.WriteByte(kind)
+			values = append(values, v)
+			ti += 2
+		case provisionalKind(kind) && strings.HasPrefix(target[ti:], v):
+			shape.WriteString(v)
+			ti += len(v)
+		default:
+			return part{}, false
+		}
+	}
+	if ti != len(target) {
+		return part{}, false
+	}
+	return part{shape: shape.String(), values: values}, true
+}
+
 // refKept reports whether the scanner keeps token v whole as a capture
 // that is no plain number: four digits from 1900 to 2199, a year; eight
 // digits that spell a valid Gregorian day from 1900 to 2199, a compact
@@ -1225,7 +1417,7 @@ func refCommit(v, s string) bool {
 	return (len(v) == 40 || len(v) == 64) && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && regexp.MustCompile(`[0-9]{2}`).MatchString(s)
 }
 
-// refLiteralOnes is the shape of p with its oneDigit captures spelled, as
+// refLiteralOnes is the shape of p with its provisional captures spelled, as
 // relative paths read them.
 func refLiteralOnes(p part) string {
 	var b strings.Builder
@@ -1235,7 +1427,7 @@ func refLiteralOnes(p part) string {
 			b.WriteByte(p.shape[i])
 			continue
 		}
-		if p.shape[i+1] == oneDigit {
+		if provisionalKind(p.shape[i+1]) {
 			b.WriteString(p.values[k])
 		} else {
 			b.WriteString(p.shape[i : i+2])

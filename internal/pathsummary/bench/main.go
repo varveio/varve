@@ -64,9 +64,8 @@ func cmdRun(args []string) error {
 	sampleK := fs.Int("sample-k", 0, "override InferenceSampleK (0..65536)")
 	disableFolders := fs.Bool("disable-folders", false, "disable repeated-folder search")
 	workLimit := fs.Int("folder-work-limit", 0, "override folderWorkLimit (0=default, -1=unbounded)")
-	noGenomics := fs.Bool("no-genomics", false, "disable genomics accession/population/sidecar priors")
 	noFormatVocab := fs.Bool("no-format-vocab", false, "disable format/descriptor/reserved vocabularies")
-	noPriors := fs.Bool("no-priors", false, "shorthand for --no-genomics --no-format-vocab")
+	noPriors := fs.Bool("no-priors", false, "alias for --no-format-vocab")
 	lanes := fs.Int("lanes", 4, "concurrent CountLane count for verification (must be >= 1 with --verify)")
 	verify := fs.Bool("verify", true, "run Rules JSON, storedSummary, WriteTable, and concurrent CountLane checks")
 	emitRules := fs.String("emit-rules", "", "write BenchRulesEnvelope JSON to path")
@@ -99,7 +98,6 @@ func cmdRun(args []string) error {
 		SampleK:         *sampleK,
 		DisableFolders:  *disableFolders,
 		FolderWorkLimit: *workLimit,
-		NoGenomics:      *noGenomics || *noPriors,
 		NoFormatVocab:   *noFormatVocab || *noPriors,
 	}
 	res, err := pathsummary.RunExperiment(context.Background(), files, pathsummary.RunOptions{
@@ -156,9 +154,8 @@ func cmdReplay(args []string) error {
 	input := fs.String("input", "", "TSV listing file")
 	columns := fs.String("columns", "size-key", "TSV column order: size-key or key-size")
 	lanes := fs.Int("lanes", 4, "concurrent CountLane count to cross-check (0=skip)")
-	noGenomics := fs.Bool("no-genomics", false, "assert rules were learned with --no-genomics")
 	noFormatVocab := fs.Bool("no-format-vocab", false, "assert rules were learned with --no-format-vocab")
-	noPriors := fs.Bool("no-priors", false, "shorthand for --no-genomics --no-format-vocab")
+	noPriors := fs.Bool("no-priors", false, "alias for --no-format-vocab")
 	strictConfig := fs.Bool("strict-config", false, "require BenchRulesEnvelope and fail if caller ablation flags differ")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -181,7 +178,6 @@ func cmdReplay(args []string) error {
 		return err
 	}
 	expected := pathsummary.ExperimentConfig{
-		NoGenomics:    *noGenomics || *noPriors,
 		NoFormatVocab: *noFormatVocab || *noPriors,
 	}
 	sum, err := pathsummary.ReplayRules(context.Background(), rulesRaw, expected, *strictConfig, files, *lanes)
@@ -358,12 +354,9 @@ func cmdSweep(args []string) error {
 		return err
 	}
 
-	// Split prior ablations (--no-genomics vs --no-format-vocab).
+	// Format-vocabulary ablations (--no-format-vocab).
 	genomics := synthGenomics()
 	if err := eval("Priors", "genomics-default", genomics, pathsummary.ExperimentConfig{}); err != nil {
-		return err
-	}
-	if err := eval("Priors", "genomics-no-genomics", genomics, pathsummary.ExperimentConfig{NoGenomics: true}); err != nil {
 		return err
 	}
 	if err := eval("Priors", "genomics-no-format-vocab", genomics, pathsummary.ExperimentConfig{NoFormatVocab: true}); err != nil {
