@@ -56,7 +56,7 @@ func TestPinnedTables(t *testing.T) {
 			if err := json.NewDecoder(z).Decode(&summary); err != nil {
 				t.Fatal(err)
 			}
-			summary.Matched = Measure{Count: summary.Total.Count - summary.Loose.Measure.Count, Size: summary.Total.Size - summary.Loose.Measure.Size}
+			summary.Matched = Measure{Count: summary.Total.Count - summary.Outside.Measure.Count, Size: summary.Total.Size - summary.Outside.Measure.Size}
 			numberGroups(summary.Top) // The prototype answer predates numbered groups.
 			checkRenderedTable(t, name, summary, TableOptions{Filesystem: name == "ml"})
 		})

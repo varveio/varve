@@ -73,7 +73,7 @@ func TestAdversarial(t *testing.T) {
 	}
 	for range 2 {
 		r, e := Compute(context.Background(), fromRows(a))
-		if e != nil || len(r.Top) != 1 || r.Top[0].Measure.Count != 5000 || r.Loose.Measure.Count != 16 {
+		if e != nil || len(r.Top) != 1 || r.Top[0].Measure.Count != 5000 || r.Outside.Measure.Count != 16 {
 			t.Fatal(e, r)
 		}
 		slices.Reverse(a)
@@ -95,7 +95,7 @@ func TestAdversarial(t *testing.T) {
 	overflow = append(overflow, Example{Key: "docs/manual", Size: 5})
 	verifyOracle(t, overflow)
 	r, e := Compute(context.Background(), fromRows(overflow))
-	if e != nil || len(r.Top) != 1 || r.Top[0].Measure.Count != 5000 || r.Loose.Measure.Count != 1 {
+	if e != nil || len(r.Top) != 1 || r.Top[0].Measure.Count != 5000 || r.Outside.Measure.Count != 1 {
 		t.Fatal(r, e)
 	}
 }
@@ -166,7 +166,7 @@ func TestDepthBomb(t *testing.T) {
 		}
 		return nil
 	})
-	if e != nil || r.Total.Count != 1<<24 || r.Loose.Measure.Count != 1<<24 {
+	if e != nil || r.Total.Count != 1<<24 || r.Outside.Measure.Count != 1<<24 {
 		t.Fatal("C", e, r)
 	}
 }
@@ -187,7 +187,7 @@ func TestFullShardGrid(t *testing.T) {
 func TestFieldLimits(t *testing.T) {
 	rows := []Example{{Key: "take=" + strings.Repeat("a", 129) + "/file", Size: 4}, {Key: "take=" + strings.Repeat("b", 129) + "/file", Size: 3}, {Key: strings.Repeat("x-01", 17) + ".dat", Size: 5}}
 	r, e := Compute(context.Background(), fromRows(rows))
-	if e != nil || len(r.Top) != 1 || len(r.Top[0].Fields) != 1 || r.Top[0].Fields[0].Complete || r.Loose.Measure.Size != 5 || !r.Inference.Capped {
+	if e != nil || len(r.Top) != 1 || len(r.Top[0].Fields) != 1 || r.Top[0].Fields[0].Complete || r.Outside.Measure.Size != 5 || !r.Inference.Capped {
 		t.Fatal("C", r, e)
 	}
 }
@@ -204,7 +204,7 @@ func TestRareHuge(t *testing.T) {
 		}
 		return add("unexpected.dump", 1<<50)
 	})
-	if e != nil || len(r.Largest) == 0 || r.Largest[0].Key != "unexpected.dump" || r.Loose.Measure.Size != 1<<50 || r.Loose.Sample[0].Key != "unexpected.dump" {
+	if e != nil || len(r.Largest) == 0 || r.Largest[0].Key != "unexpected.dump" || r.Outside.Measure.Size != 1<<50 || r.Outside.Sample[0].Key != "unexpected.dump" {
 		t.Fatal("C", e, r)
 	}
 }
@@ -232,7 +232,7 @@ func TestMixedLooseAndBIDS(t *testing.T) {
 	}
 	verifyOracle(t, docs)
 	r, _ = Compute(context.Background(), fromRows(docs))
-	if !r.Abstain || r.Loose.Measure.Count != 7 {
+	if !r.Abstain || r.Outside.Measure.Count != 7 {
 		t.Fatal(r)
 	}
 }
@@ -325,7 +325,7 @@ func TestRepeatedLogicalKey(t *testing.T) {
 	rows := []Example{{Key: "manual", Size: 1}, {Key: "manual", Size: 4}, {Key: "manual", Size: 3}}
 	for range 2 {
 		r, e := Compute(context.Background(), fromRows(rows))
-		if e != nil || r.Total.Count != 3 || r.Loose.Measure.Size != 8 || len(r.Loose.Sample) != 1 || r.Loose.Sample[0].Size != 4 {
+		if e != nil || r.Total.Count != 3 || r.Outside.Measure.Size != 8 || len(r.Outside.Sample) != 1 || r.Outside.Sample[0].Size != 4 {
 			t.Fatal("C", e, r)
 		}
 		slices.Reverse(rows)
@@ -416,8 +416,8 @@ func TestDottedCounterSuffixesDoNotSplit(t *testing.T) {
 			in := tc.build()
 			s := checkedSummary(t, in)
 			checkRows(t, s, tc.want)
-			if s.Loose.Measure.Count != 0 {
-				t.Fatalf("loose count = %d, want 0", s.Loose.Measure.Count)
+			if s.Outside.Measure.Count != 0 {
+				t.Fatalf("loose count = %d, want 0", s.Outside.Measure.Count)
 			}
 			verifyOracle(t, in)
 		})
@@ -451,8 +451,8 @@ func TestGregorianDatesAndYearRange(t *testing.T) {
 		"1900-01-01", "2000-02-29", "2024-02-29", "2025-04-30",
 		"2100-01-01", "2199-12-31", "20240229", "21000101",
 	} {
-		if !plausible(s) {
-			t.Errorf("plausible(%q) = false, want true", s)
+		if !validDate(s) {
+			t.Errorf("validDate(%q) = false, want true", s)
 		}
 	}
 	for _, s := range []string{
@@ -460,8 +460,8 @@ func TestGregorianDatesAndYearRange(t *testing.T) {
 		"2100-02-29", "2025-02-31", "2025-04-31", "2025-13-01",
 		"2025-00-10", "20250229", "21000229", "20250231",
 	} {
-		if plausible(s) {
-			t.Errorf("plausible(%q) = true, want false", s)
+		if validDate(s) {
+			t.Errorf("validDate(%q) = true, want false", s)
 		}
 	}
 	if !yearQuarter("2100Q1") || yearQuarter("2200Q1") {
@@ -489,8 +489,8 @@ func TestGregorianDatesAndYearRange(t *testing.T) {
 	)
 	sf := checkedSummary(t, feb)
 	checkRows(t, sf, "3 logs/{2025-02-26,2025-02-27,2025-02-28}.log")
-	if sf.Loose.Measure.Count != 1 {
-		t.Fatalf("loose count = %d, want 1", sf.Loose.Measure.Count)
+	if sf.Outside.Measure.Count != 1 {
+		t.Fatalf("loose count = %d, want 1", sf.Outside.Measure.Count)
 	}
 	verifyOracle(t, feb)
 }

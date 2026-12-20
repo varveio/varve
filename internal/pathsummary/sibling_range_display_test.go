@@ -108,8 +108,8 @@ func TestSiblingCountersRecount(t *testing.T) {
 		}
 		delete(want, row.Display())
 	}
-	if len(want) > 0 || r.Loose.Measure.Count != 1 || !slices.ContainsFunc(r.Loose.Sample, func(x Example) bool { return x.Key == stray.Key && x.Size == 555 }) {
-		t.Fatal(want, r.Loose)
+	if len(want) > 0 || r.Outside.Measure.Count != 1 || !slices.ContainsFunc(r.Outside.Sample, func(x Example) bool { return x.Key == stray.Key && x.Size == 555 }) {
+		t.Fatal(want, r.Outside)
 	}
 }
 

@@ -59,12 +59,12 @@ func (v names) add(x NamedMeasure, limit int) bool {
 	return capped
 }
 
-func (v names) list(limit int, rank string) []NamedMeasure {
+func (v names) list(limit int, by rankOrder) []NamedMeasure {
 	a := make([]NamedMeasure, 0, len(v))
 	for _, x := range v {
 		a = append(a, *x)
 	}
-	sort.Slice(a, func(i, j int) bool { return rankedBefore(a[i].Measure, a[j].Measure, a[i].Name, a[j].Name, rank) })
+	sort.Slice(a, func(i, j int) bool { return rankedBefore(a[i].Measure, a[j].Measure, a[i].Name, a[j].Name, by) })
 	return a[:min(limit, len(a))]
 }
 
@@ -419,7 +419,7 @@ func (r *Summary) immediateFolders(children []usage.Folder, state *laneState, re
 			branches[name] = branch
 		}
 	}
-	r.Folders = folders.list(folderCap, "blended")
+	r.Folders = folders.list(folderCap, rankByCountThenBytes)
 	r.FoldersCapped = r.FoldersCapped || state.matchedCapped
 
 	// Direct counts the object of a folder that holds only the object at
@@ -558,11 +558,11 @@ func abstains(total, others, covered Measure, repeated int64) bool {
 
 func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[string]bool) {
 	r.Matched = covered
-	r.Loose = LooseSummary{state.loose.m, state.unnamed, state.loose.bag.list()}
+	r.Outside = OutsideSummary{state.loose.m, state.unnamed, state.loose.bag.list()}
 
 	// Each name has one owner. Filesystem identities can have names in
 	// several rows or in both a row and the remainder.
-	unassigned := r.Total.Count - r.Loose.Measure.Count
+	unassigned := r.Total.Count - r.Outside.Measure.Count
 	for _, row := range r.Top {
 		if row.Measure.Count > unassigned {
 			r.SharedIdentities = true
@@ -572,7 +572,7 @@ func finishSummary(r *Summary, state *laneState, covered Measure, reasons map[st
 	}
 
 	r.Descriptors = state.descriptor
-	r.DescriptorFiles = state.descs.list(8, "name")
+	r.DescriptorFiles = state.descs.list(8, rankByName)
 	r.Largest = largestExamples(state.largest)
 	if r.Total.Count > 0 {
 		r.Covered.Count = float64(covered.Count) / float64(r.Total.Count)

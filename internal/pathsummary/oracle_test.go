@@ -404,11 +404,11 @@ func refInput(in []Example) []refEntry {
 	return rows
 }
 
-func refGroup(routes []*refRoute, rank string) []Row {
-	by := map[string]Row{}
+func refGroup(routes []*refRoute, by rankOrder) []Row {
+	byTitle := map[string]Row{}
 	for _, g := range routes {
 		r := g.row
-		if prev, ok := by[r.Template]; ok {
+		if prev, ok := byTitle[r.Template]; ok {
 			prev.Measure.Count += r.Measure.Count
 			prev.Measure.Size += r.Measure.Size
 			prev.Examples = append(prev.Examples, r.Examples...)
@@ -418,23 +418,23 @@ func refGroup(routes []*refRoute, rank string) []Row {
 			for j, f := range r.Fields {
 				prev.Fields[j] = join(prev.Fields[j], f)
 			}
-			by[r.Template] = prev
+			byTitle[r.Template] = prev
 		} else {
 			r.Examples = slices.Clone(r.Examples)
 			r.Fields = slices.Clone(r.Fields)
-			by[r.Template] = r
+			byTitle[r.Template] = r
 		}
 	}
 	var out []Row
-	for _, r := range by {
+	for _, r := range byTitle {
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if rank != "bytes" && a.Measure.Count != b.Measure.Count {
+		if by == rankByCountThenBytes && a.Measure.Count != b.Measure.Count {
 			return a.Measure.Count > b.Measure.Count
 		}
-		if rank != "objects" && a.Measure.Size != b.Measure.Size {
+		if (by == rankByCountThenBytes || by == rankByBytes) && a.Measure.Size != b.Measure.Size {
 			return a.Measure.Size > b.Measure.Size
 		}
 		return a.Template < b.Template
@@ -442,12 +442,12 @@ func refGroup(routes []*refRoute, rank string) []Row {
 	return out
 }
 
-func referenceSelect(rows []Row, rank string, limit, reserve int, total independentCount, in []Example, routes []*refRoute) []Row {
+func referenceSelect(rows []Row, by rankOrder, limit, reserve int, total independentCount, in []Example, routes []*refRoute) []Row {
 	if len(rows) <= limit {
 		numberGroups(rows)
 		return rows
 	}
-	if rank == "blended" {
+	if by == rankByCountThenBytes {
 		tail := rows[limit-reserve:]
 		sort.Slice(tail, func(i, j int) bool {
 			if limit == TemplateMaxRows {
@@ -579,7 +579,7 @@ func refCompatible(a, b *refRoute) bool {
 	return true
 }
 
-func reference(t *testing.T, in []Example, rank string) ([]Row, int, Measure, map[string]bool) {
+func reference(t *testing.T, in []Example, rank rankOrder) ([]Row, int, Measure, map[string]bool) {
 	t.Helper()
 	var total independentCount
 	for _, x := range in {
@@ -821,7 +821,7 @@ func fromRows(in []Example) Scan {
 
 func verifyOracle(t *testing.T, in []Example) {
 	t.Helper()
-	const rank = "blended"
+	const rank = rankByCountThenBytes
 	want, d, loose, assigned := reference(t, in, rank)
 	got, err := Compute(context.Background(), fromRows(in))
 	if err != nil {
@@ -831,15 +831,15 @@ func verifyOracle(t *testing.T, in []Example) {
 	if err := got.AuditBucket(fromRows(in)); err != nil {
 		t.Fatal(err)
 	}
-	if len(want) != len(got.Top) || d != got.Distinct || loose != got.Loose.Measure {
-		t.Fatalf("%s %s want %d/%d %+v got %d/%d %+v", "C", rank, len(want), d, loose, len(got.Top), got.Distinct, got.Loose.Measure)
+	if len(want) != len(got.Top) || d != got.Distinct || loose != got.Outside.Measure {
+		t.Fatalf("C want %d/%d %+v got %d/%d %+v", len(want), d, loose, len(got.Top), got.Distinct, got.Outside.Measure)
 	}
 	for i := range want {
 		actual := got.Top[i]
 
 		actual.Rule = nil // Membership is checked independently above.
 		if !reflect.DeepEqual(want[i], actual) {
-			t.Fatalf("%s %s row %d\nwant %+v\ngot  %+v", "C", rank, i, want[i], got.Top[i])
+			t.Fatalf("C row %d\nwant %+v\ngot  %+v", i, want[i], got.Top[i])
 		}
 	}
 }
@@ -869,7 +869,7 @@ func TestReference(t *testing.T) {
 	verifyOracle(t, many)
 }
 
-func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool, r Summary, rank string) {
+func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool, r Summary, rank rankOrder) {
 	t.Helper()
 	var loose []Example
 
@@ -949,7 +949,7 @@ func checkReferenceSidebars(t *testing.T, in []Example, assigned map[string]bool
 			sample = append(sample, x)
 		}
 	}
-	if !slices.Equal(sample, r.Loose.Sample) || !slices.Equal(largest, r.Largest) || r.Loose.Unnamed != unnamed || total != r.Total || descriptors != r.Descriptors {
+	if !slices.Equal(sample, r.Outside.Sample) || !slices.Equal(largest, r.Largest) || r.Outside.Unnamed != unnamed || total != r.Total || descriptors != r.Descriptors {
 		t.Fatal("oracle loose samples, descriptors, largest files or totals disagree", r)
 	}
 	group := func(m map[string][]Example, kind string) []NamedMeasure {

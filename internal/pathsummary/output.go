@@ -326,10 +326,10 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 	if len(groups) != 1 {
 		outside = fmt.Sprintf("all %d patterns", len(groups))
 	}
-	head := fmt.Sprintf("  Outside %s: %s", outside, p.bound+files(s.Loose.Measure.Count))
-	parts := []string{p.size(s.Loose.Measure, p.bound)}
-	if s.Loose.Unnamed > 0 {
-		parts = append(parts, fmt.Sprintf("%s%s empty, invalid or folder-marker %s", p.bound, count(s.Loose.Unnamed), noun(int(min(s.Loose.Unnamed, 2)), "name")))
+	head := fmt.Sprintf("  Outside %s: %s", outside, p.bound+files(s.Outside.Measure.Count))
+	parts := []string{p.size(s.Outside.Measure, p.bound)}
+	if s.Outside.Unnamed > 0 {
+		parts = append(parts, fmt.Sprintf("%s%s empty, invalid or folder-marker %s", p.bound, count(s.Outside.Unnamed), noun(int(min(s.Outside.Unnamed, 2)), "name")))
 	}
 	if more != "" && options.All {
 		parts = append(parts, more)
@@ -339,7 +339,7 @@ func (p *page) layouts(s Summary, groups, selected, rest []group, options TableO
 	switch {
 	case options.All:
 		p.put(line)
-		p.outsideNames(s.Loose.Sample)
+		p.outsideNames(s.Outside.Sample)
 		p.branches(s, branches, options.FolderCommand)
 	case p.width > 0 && cells(line) > p.width:
 		p.wrap(head, parts)

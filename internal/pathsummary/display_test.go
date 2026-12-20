@@ -60,8 +60,8 @@ func TestCappedFamilyIsCountedOutside(t *testing.T) {
 	keys = append(keys, Example{Key: "vault/keys.kdbx", Size: 300}, Example{Key: "vault/ledger.sqlite", Size: 500}, Example{Key: "vault/notes.txt", Size: 100})
 	r, lines := writeReport(t, keys, TableOptions{})
 
-	if len(r.Omitted) != 1 || r.Loose.Measure.Count != 23 || r.Loose.Measure.Size != 920 || r.Matched.Count+r.Loose.Measure.Count != r.Total.Count {
-		t.Fatalf("omitted %v, outside %+v, covered %+v, total %+v", r.Omitted, r.Loose.Measure, r.Matched, r.Total)
+	if len(r.Omitted) != 1 || r.Outside.Measure.Count != 23 || r.Outside.Measure.Size != 920 || r.Matched.Count+r.Outside.Measure.Count != r.Total.Count {
+		t.Fatalf("omitted %v, outside %+v, covered %+v, total %+v", r.Omitted, r.Outside.Measure, r.Matched, r.Total)
 	}
 	if !slices.Contains(lines, "  Outside all 15 patterns: 23 files · 920 B · largest share in vault/ (900 B)") {
 		t.Fatalf("the outside line does not count the family left out:\n%s", strings.Join(lines, "\n"))

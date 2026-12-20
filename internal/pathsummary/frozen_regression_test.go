@@ -17,7 +17,7 @@ func TestPublishedPredicate(t *testing.T) {
 		input = append(input, Example{Key: name, Size: int64(len(name))})
 	}
 	s, err := Compute(context.Background(), fromRows(input))
-	if err != nil || len(s.Top) != 2 || s.Loose.Measure.Count != 1 || s.AuditBucket(fromRows(input)) != nil {
+	if err != nil || len(s.Top) != 2 || s.Outside.Measure.Count != 1 || s.AuditBucket(fromRows(input)) != nil {
 		t.Fatal(s, err)
 	}
 	wire, err := json.Marshal(s.Top[0].Rule)

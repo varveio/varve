@@ -40,7 +40,7 @@ func (r *leafRun) scan(name string) part {
 	at := len(name) - len(suffix) - width
 	// Six digits after a backup date can turn from an invalid clock into
 	// a timestamp when the next filename changes only those digits.
-	clock := width == 6 && at >= 9 && name[at-1] == '-' && plausible(name[at-9:at-1])
+	clock := width == 6 && at >= 9 && name[at-1] == '-' && validDate(name[at-9:at-1])
 	if clock || width < 5 || width == 8 || at < 1 || !delimiter(name[at-1]) {
 		return p
 	}

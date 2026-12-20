@@ -38,7 +38,7 @@ func TestReportTellsAnEndSpace(t *testing.T) {
 		FoldersCapped: true,
 		Total:         Measure{Count: 100, Size: 1000},
 		Matched:       Measure{Count: 60, Size: 900},
-		Loose:         LooseSummary{Measure: Measure{Count: 40, Size: 100}},
+		Outside:       OutsideSummary{Measure: Measure{Count: 40, Size: 100}},
 		Inference:     Inference{SampleSize: new(int64(100))},
 		Top:           []Row{{Template: "a/part.bin", Measure: Measure{Count: 10, Size: 600}}},
 		UncoveredBranches: []BranchHint{
@@ -66,7 +66,7 @@ func TestImmediateFolderTellsAnEndSpace(t *testing.T) {
 		Abstain:   true,
 		Total:     Measure{Count: 100, Size: 1000},
 		Matched:   Measure{Count: 60, Size: 900},
-		Loose:     LooseSummary{Measure: Measure{Count: 40, Size: 100}},
+		Outside:   OutsideSummary{Measure: Measure{Count: 40, Size: 100}},
 		Inference: Inference{SampleSize: new(int64(100))},
 		Folders:   []NamedMeasure{{Name: "docs ", Measure: Measure{Count: 50, Size: 800}}},
 	}
@@ -89,7 +89,7 @@ func TestCappedFolderKeepsItsLayout(t *testing.T) {
 		FoldersCapped: true,
 		Total:         Measure{Count: 100, Size: 1000},
 		Matched:       Measure{Count: 60, Size: 300},
-		Loose:         LooseSummary{Measure: Measure{Count: 40, Size: 700}},
+		Outside:       OutsideSummary{Measure: Measure{Count: 40, Size: 700}},
 		Inference:     Inference{SampleSize: new(int64(100))},
 		Top:           []Row{{Template: "aaa/part-{1}.bin", Measure: Measure{Count: 60, Size: 300}}},
 		UncoveredBranches: []BranchHint{

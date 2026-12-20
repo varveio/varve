@@ -32,8 +32,8 @@ func TestSelectWholeSuffixGroup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Loose.Measure.Count != 11 || got.Matched.Count != int64(14*11+4*tc.files) {
-			t.Errorf("%d files per suffix of %d bytes: covered %d, outside %d, want one 11-file group outside", tc.files, tc.size, got.Matched.Count, got.Loose.Measure.Count)
+		if got.Outside.Measure.Count != 11 || got.Matched.Count != int64(14*11+4*tc.files) {
+			t.Errorf("%d files per suffix of %d bytes: covered %d, outside %d, want one 11-file group outside", tc.files, tc.size, got.Matched.Count, got.Outside.Measure.Count)
 		}
 	}
 }

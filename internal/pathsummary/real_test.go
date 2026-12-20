@@ -344,7 +344,7 @@ func checkEveryRecord(t *testing.T, in []Example, s Summary) {
 		}
 	}
 	total.check(t, "total", s.Total)
-	loose.check(t, "loose", s.Loose.Measure)
+	loose.check(t, "loose", s.Outside.Measure)
 	for i, c := range counts {
 		c.check(t, s.Top[i].Template, s.Top[i].Measure)
 	}
@@ -375,9 +375,9 @@ func TestRealOracles(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkEveryRecord(t, raw, s)
-			want, d, loose, _ := reference(t, raw, "blended")
-			if loose.Count != s.Loose.Measure.Count || loose.Size != s.Loose.Measure.Size {
-				t.Fatal("reference unmatched measure differs", name, "C", loose, s.Loose.Measure)
+			want, d, loose, _ := reference(t, raw, rankByCountThenBytes)
+			if loose.Count != s.Outside.Measure.Count || loose.Size != s.Outside.Measure.Size {
+				t.Fatal("reference unmatched measure differs", name, "C", loose, s.Outside.Measure)
 			}
 			if d != s.Distinct || len(want) != len(s.Top) {
 				t.Fatalf("%s reference distinct/top %d/%d got %d/%d", "C", d, len(want), s.Distinct, len(s.Top))
