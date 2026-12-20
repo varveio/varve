@@ -39,7 +39,7 @@
 
 ## Record who owns it and explore in a browser
 
-![Varve browser UI on the 697 TiB 1000 Genomes bucket in Cost mode, showing ranked Folders with descriptions and tag pills alongside stacked monthly cost breakdowns by project, kind, and team](docs/guide/images/varve-overview-1000genomes.png)
+![Varve browser UI on the 697 TiB 1000 Genomes bucket, showing inferred file-name patterns across the bucket alongside ranked folders with descriptions, sizes, file counts, and monthly costs](docs/guide/images/varve-overview-1000genomes.png)
 
 *Attach descriptions and inheritable `key=value` tags in your local SQLite record, then explore the whole bucket in `varve ui`. Try the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core) (or point any `varve` CLI at it with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`; see [The server](docs/concepts/server.md)).*
 
