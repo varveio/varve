@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -204,12 +205,16 @@ func TestServeRefusesASocketFolderOpenToOthers(t *testing.T) {
 	}
 }
 
-// TestServeRefusesASocketPathTooLong serves on a socket path one byte
-// longer than a Unix socket address holds on Linux, and so on macOS too,
-// which no client could connect to: the error names the path, its length
-// and the limit, before anything listens.
+// TestServeRefusesASocketPathTooLong serves on a socket path longer than
+// a Unix socket address holds, where the socket is bound by its path: the
+// error names the path, its length and the limit, before anything
+// listens. Linux binds the socket through its folder and serves such a
+// path.
 func TestServeRefusesASocketPathTooLong(t *testing.T) {
 	skipUnixSocket(t)
+	if runtime.GOOS == "linux" {
+		t.Skip("Linux binds a socket through its folder, whatever the length of its path")
+	}
 	isolateEndpointEnvironment(t)
 	folder := testtemp.SocketDirectory(t)
 	socketPath := filepath.Join(folder, strings.Repeat("s", 108-len(folder)-1))

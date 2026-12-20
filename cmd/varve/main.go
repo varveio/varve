@@ -286,7 +286,7 @@ func serveListeners(ctx context.Context, serveSocket func(context.Context) error
 }
 
 // openSocketError reports a socket that could not be bound. A folder that
-// is not this account's alone and a path too long to connect to are
+// is not this account's alone and a path too long to bind are
 // refusals that say what to do.
 func openSocketError(socketPath string, err error) error {
 	var folder *service.SocketFolderError

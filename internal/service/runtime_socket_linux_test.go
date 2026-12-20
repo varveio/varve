@@ -52,3 +52,25 @@ func TestListenRefusesANameTooLongForTheHeldFolder(t *testing.T) {
 		t.Errorf("the socket was bound: %v", err)
 	}
 }
+
+// TestListenBindsAPathLongerThanASocketAddress binds a socket whose path
+// is longer than a Unix socket address holds: Linux binds it through its
+// folder, so a record kept under a long path is still served on its
+// other addresses.
+func TestListenBindsAPathLongerThanASocketAddress(t *testing.T) {
+	directory := filepath.Join(shortDirectory(t), strings.Repeat("d", socketAddressLimit))
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	socketPath := filepath.Join(directory, "varve.sock")
+
+	listener, entry, err := listen(socketPath)
+	if err != nil {
+		t.Fatalf("listen on a path of %d bytes: %v", len(socketPath), err)
+	}
+	defer closeSocket(listener, entry)
+
+	if info, err := os.Lstat(socketPath); err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Errorf("the socket is not at its path: %v", err)
+	}
+}

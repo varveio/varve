@@ -37,7 +37,7 @@ func Serve(ctx context.Context, socketPath string, handler http.Handler) error {
 // will serve is opened: serve then answers on it with a handler until ctx
 // ends. The caller must close the socket on return; a second close does
 // nothing. A folder that is not this account's alone is a
-// *SocketFolderError, and a path too long to bind a
+// *SocketFolderError, and a path this system cannot bind a
 // *SocketPathTooLongError.
 func OpenSocket(path string) (serve func(context.Context, http.Handler) error, close func(), err error) {
 	listener, entry, err := listen(path)
@@ -83,12 +83,6 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 	if !filepath.IsAbs(socketPath) {
 		return nil, socketEntry{}, errors.New("socket path must be absolute")
 	}
-	// On Linux the bind reaches the folder through its descriptor
-	// (heldSocketAddress), so a path longer than a client can connect to
-	// would bind: refuse it here.
-	if len(socketPath) > socketAddressLimit {
-		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit}
-	}
 
 	directory, err := openSocketDirectory(filepath.Dir(socketPath))
 	if err != nil {
@@ -117,11 +111,16 @@ func listen(socketPath string) (*net.UnixListener, socketEntry, error) {
 func listenIn(directory int, socketPath string) (*net.UnixListener, socketEntry, error) {
 	name := filepath.Base(socketPath)
 	address, held := heldSocketAddress(directory, socketPath)
-	// The descriptor's spelling of the folder can be longer than the
-	// folder's own: refuse a name it leaves no room for.
+	// An address too long to bind is refused by name. Through the folder's
+	// descriptor a long path binds, and the limit is on the name alone: the
+	// descriptor's spelling of the folder can be longer than the folder's.
 	if len(address) > socketAddressLimit {
-		nameLimit := socketAddressLimit - (len(address) - len(name))
-		return nil, socketEntry{}, &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit, NameLimit: nameLimit}
+		long := &SocketPathTooLongError{Path: socketPath, Limit: socketAddressLimit}
+		if held {
+			long.NameLimit = socketAddressLimit - (len(address) - len(name))
+		}
+
+		return nil, socketEntry{}, long
 	}
 	if err := removeStaleSocket(directory, name, address, held); err != nil {
 		if errors.Is(err, errServiceRunning) {
