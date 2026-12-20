@@ -18,6 +18,7 @@ func TestLeafRunMatchesTokenizer(t *testing.T) {
 		"sub-00000_warc-12345.gz", "sub-00001_warc-12346.gz",
 		"part-20231201.dat", "part-99999999.dat",
 		"backup-20240315-999999.sql.gz", "backup-20240315-021500.sql.gz",
+		"backup-18500101-999999.sql.gz", "backup-18500101-021500.sql.gz",
 		"part-1900.dat", "part-9999.dat",
 		"2001-01-99.txt", "2001-01-01.txt",
 		"part-00000.waveform", "part-99999.waveform",
@@ -51,6 +52,7 @@ func FuzzLeafRun(f *testing.F) {
 
 func FuzzLeafRunTransitions(f *testing.F) {
 	f.Add("backup-20240315-", ".sql.gz", "021500", "999999")
+	f.Add("backup-18500101-", ".sql.gz", "021500", "999999")
 	f.Add("part-", ".dat", "20240229", "99999999")
 	f.Add("CC-MAIN-20170522151715-20170522171715-", ".warc.wat.gz", "00001", "00a99")
 

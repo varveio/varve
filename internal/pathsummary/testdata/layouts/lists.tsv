@@ -1,4 +1,4 @@
-# the cases the built-in word lists and generic sidecar rules cover: compressed and codec extensions, sidecar files, descriptor files, reserved folders beside data folders, and web crawl segments
+# the cases the built-in word lists and generic sidecar rules cover: compressed and codec extensions, sidecar files, descriptor files, common folder names beside data folders, and web crawl segments
 1844	LICENSE
 1737	README
 1722	align/README.txt

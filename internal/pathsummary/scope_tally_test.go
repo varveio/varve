@@ -72,3 +72,80 @@ func TestScopeTally(t *testing.T) {
 		})
 	}
 }
+
+func TestScopeTallyMerge(t *testing.T) {
+	inputs := []Example{
+		{Key: "", Size: 5},
+		{Key: "README.md", Size: 100},
+		{Key: "unsized.dat", Size: UnknownLength},
+		{Key: "/", Size: 0},
+		{Key: "sole/", Size: 0},
+		{Key: "nonzero/", Size: 42},
+		{Key: "dup/", Size: 0},
+		{Key: "dup/", Size: 0},
+		{Key: "mixed/", Size: 0},
+		{Key: "mixed/a.txt", Size: 20},
+		{Key: "nested/sub/b.txt", Size: 30},
+		{Key: "mixed/c.txt", Size: UnknownLength},
+	}
+
+	var single ScopeTally
+	for _, x := range inputs {
+		if err := single.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := single.Figures()
+
+	// Split across three workers so "dup/" and "mixed/" cross worker boundaries
+	// (testing sole-object -> non-sole transition across Merge).
+	var w0, w1, w2 ScopeTally
+	for i, x := range inputs {
+		dst := []*ScopeTally{&w0, &w1, &w2}[i%3]
+		if err := dst.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w0.Merge(nil); err != nil {
+		t.Fatalf("Merge(nil): %v", err)
+	}
+	if err := w0.Merge(&w0); err == nil {
+		t.Fatal("expected error merging tally into itself")
+	}
+	if err := w0.Merge(&w1); err != nil {
+		t.Fatalf("Merge(w1): %v", err)
+	}
+	if err := w0.Merge(&w2); err != nil {
+		t.Fatalf("Merge(w2): %v", err)
+	}
+	got := w0.Figures()
+	if got.Total != want.Total || got.Direct != want.Direct || !slices.Equal(got.Children, want.Children) {
+		t.Fatalf("merged = %+v, want %+v", got, want)
+	}
+
+	// Merging into a zero-value ScopeTally copies children cleanly without aliasing.
+	var empty ScopeTally
+	if err := empty.Merge(&w0); err != nil {
+		t.Fatalf("empty.Merge: %v", err)
+	}
+	if err := w0.Add("extra/file.txt", 9); err != nil {
+		t.Fatal(err)
+	}
+	gotEmpty := empty.Figures()
+	if gotEmpty.Total != want.Total || !slices.Equal(gotEmpty.Children, want.Children) {
+		t.Fatalf("empty tally aliased source after merge: %+v", gotEmpty)
+	}
+
+	// Overflow leaves receiver untouched.
+	var big ScopeTally
+	if err := big.Add("a/huge.bin", math.MaxInt64-10); err != nil {
+		t.Fatal(err)
+	}
+	if err := empty.Merge(&big); !errors.Is(err, ErrSizeOverflow) {
+		t.Fatalf("expected ErrSizeOverflow, got %v", err)
+	}
+	afterOverflow := empty.Figures()
+	if afterOverflow.Total != want.Total || afterOverflow.Direct != want.Direct || !slices.Equal(afterOverflow.Children, want.Children) {
+		t.Fatalf("tally mutated on overflow: %+v, want %+v", afterOverflow, want)
+	}
+}

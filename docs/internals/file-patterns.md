@@ -78,6 +78,19 @@ whole folder.
 [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
 [TestFilesystemPathPatterns, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
+### Engine layers
+
+The `internal/pathsummary` package is organized into four layers so that
+every heuristic sits behind an explicit corroboration gate and never
+affects exact accounting:
+
+| Layer | Responsibility | Key files |
+|---|---|---|
+| 1. Lexical tokenizer | Splits one segment into literal runs and typed or provisional captures without looking at siblings. Emits fixed tokens (dates, timestamps, UUIDs, numbers, `key=value` partitions, hex IDs with a digit) alongside provisional tokens (`prefixCode` for 2–4 uppercase letters before 4+ digits, `upperCode` for 3 uppercase letters, `oneDigit` for isolated digits). | [tokens.go](../../internal/pathsummary/tokens.go) · [vocabulary.go](../../internal/pathsummary/vocabulary.go) |
+| 2. Sibling corroboration and discovery | Inspects all sampled siblings together and decides which provisional captures actually vary (`prefixEvidence` opens at 3+ prefixes with 2+ counters each; `codeEvidence` opens at 6+ distinct 3-letter codes or 3+ with 2+ repeated and no non-uppercase sibling; `digitEvidence` opens at 3+ digits with shared shape; `idFamilies` unifies opaque fixed-width IDs; `withFolders` finds repeated folder subtrees). Uncorroborated provisional captures are spelled literally into the frozen rule. | [discover.go](../../internal/pathsummary/discover.go) · [token_reading.go](../../internal/pathsummary/token_reading.go) · [folders.go](../../internal/pathsummary/folders.go) · [learn.go](../../internal/pathsummary/learn.go) |
+| 3. Exact recount and aggregation | Applies the frozen `Rules` in deterministic `claimOrder` to every eligible path, either single-threaded (`Rules.Recount`) or across caller-managed shards (`Rules.Count`, `CountLane`, `ScopeTally.Merge`). Every file matches at most one row; counts, byte totals, and bounded numeric range bitmaps are exact and order-independent. | [rules.go](../../internal/pathsummary/rules.go) · [recount.go](../../internal/pathsummary/recount.go) · [count.go](../../internal/pathsummary/count.go) · [fields.go](../../internal/pathsummary/fields.go) · [scope_tally.go](../../internal/pathsummary/scope_tally.go) |
+| 4. Presentation and wire encoding | Ranks top rows, groups sidecar suffixes (`TableGroups`, `groupFolded`), formats human-readable templates (`renderRow`, `WriteTable`), and serializes `Rules` as clean versioned JSON (`RulesFormat` 3). | [output.go](../../internal/pathsummary/output.go) · [render.go](../../internal/pathsummary/render.go) · [rules_json.go](../../internal/pathsummary/rules_json.go) |
+
 The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
 `key=value` folders as fields and leaves the rest of a name literal. A
 number of two digits or more is a field, and so are digits that end a
@@ -233,7 +246,7 @@ profiles.
 [TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
 Rules also encode as versioned JSON, with `RulesFormat` and the
-algorithm name `sample-frozen-13`. Rules of another format or algorithm,
+algorithm name `sample-frozen-14`. Rules of another format or algorithm,
 or whose predicates a count could not apply or would misread, such as a
 rule of ids without one width for each id or an alternative path of
 another template, are refused when loaded and learned again; a stored

@@ -63,7 +63,7 @@ func cmdRun(args []string) error {
 	sampleK := fs.Int("sample-k", 0, "override InferenceSampleK (0..65536)")
 	disableFolders := fs.Bool("disable-folders", false, "disable repeated-folder search")
 	workLimit := fs.Int("folder-work-limit", 0, "override folderWorkLimit (0=default, -1=unbounded)")
-	noFormatVocab := fs.Bool("no-format-vocab", false, "disable format/descriptor/reserved vocabularies")
+	noFormatVocab := fs.Bool("no-format-vocab", false, "disable format and descriptor vocabularies")
 	noPriors := fs.Bool("no-priors", false, "alias for --no-format-vocab")
 	lanes := fs.Int("lanes", 4, "concurrent CountLane count for verification (must be >= 1 with --verify)")
 	verify := fs.Bool("verify", true, "run Rules JSON, storedSummary, WriteTable, and concurrent CountLane checks")

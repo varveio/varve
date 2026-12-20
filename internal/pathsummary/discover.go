@@ -133,7 +133,8 @@ func (e *digitEvidence) varied(pos position) bool {
 
 // prefixEvidence tracks distinct uppercase prefixes and their following
 // counter values at each prefixedCounter place among siblings. A place opens
-// when at least two prefixes each appear with at least two distinct counters.
+// when at least three prefixes each appear with at least two distinct counters,
+// matching the >=3 corroboration threshold used across provisional captures.
 type prefixEvidence struct {
 	first    map[position]map[string]string
 	repeated map[position]int
@@ -162,7 +163,7 @@ func (e *prefixEvidence) see(pos position, prefix, counter string) {
 	if prev != "" && prev != counter {
 		m[prefix] = ""
 		e.repeated[pos]++
-		if e.repeated[pos] >= 2 {
+		if e.repeated[pos] >= 3 {
 			e.open[pos] = true
 			delete(e.first, pos)
 			delete(e.repeated, pos)
@@ -175,16 +176,29 @@ func (e *prefixEvidence) varied(pos position) bool {
 }
 
 // codeEvidence tracks distinct 3-letter uppercase codes at each upperCode or
-// hyphenated 'e' place among leaf siblings. A place varies when at least 4
-// distinct codes appear, or at least 3 distinct codes with at least 2 of them
-// repeated (in addition to siblingCodes corroboration on complete samples).
+// homogeneous hyphenated 'e' place among leaf siblings. A place varies when at
+// least 6 distinct codes appear, or at least 3 distinct codes with at least 2
+// of them repeated, provided no non-3-letter-uppercase sibling disqualified it.
 type codeEvidence struct {
-	counts map[place]map[string]uint8
-	open   map[place]bool
+	counts       map[place]map[string]uint8
+	open         map[place]bool
+	disqualified map[place]bool
+}
+
+func (e *codeEvidence) disqualify(pl place) {
+	if e.disqualified[pl] {
+		return
+	}
+	if e.disqualified == nil {
+		e.disqualified = map[place]bool{}
+	}
+	e.disqualified[pl] = true
+	delete(e.counts, pl)
+	delete(e.open, pl)
 }
 
 func (e *codeEvidence) see(pl place, v string) {
-	if e.open[pl] {
+	if e.disqualified[pl] || e.open[pl] {
 		return
 	}
 	if e.counts == nil {
@@ -199,7 +213,7 @@ func (e *codeEvidence) see(pl place, v string) {
 	if m[v] < 2 {
 		m[v]++
 	}
-	if len(m) >= 4 {
+	if len(m) >= 6 {
 		e.open[pl] = true
 		delete(e.counts, pl)
 		return
@@ -219,7 +233,7 @@ func (e *codeEvidence) see(pl place, v string) {
 }
 
 func (e *codeEvidence) varied(pl place) bool {
-	return e.open[pl]
+	return !e.disqualified[pl] && e.open[pl]
 }
 
 // componentShapes reads the relative shapes below the one-digit folders
@@ -449,6 +463,20 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 	p := scanSegment(s, false)
 	shape := routeShape(p.shape)
 	sb.leaves = append(sb.leaves, leafEntry{name: s, cursor: c, scan: p, route: shape})
+	recordEnum := func(i int, kind byte, v string) {
+		if w.reasons["sample_limit"] {
+			return
+		}
+		key := position{shape, i, kind}
+		if enums[key] == nil {
+			enums[key] = siblingCodes{}
+		}
+		parent := w.items[c.index].x.Key[:c.pos]
+		if enums[key][parent] == nil {
+			enums[key][parent] = map[string]int{}
+		}
+		enums[key][parent][v]++
+	}
 	for i, cp := range captures(p.shape) {
 		v := p.values[i]
 		switch cp.kind {
@@ -464,26 +492,18 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 		case 'i':
 			sb.oneDigits.see(position{shape, i, 'i'}, v)
 			// Only open a one-digit counter at the end of the basename.
-			if cp.rest != suffix(s) {
-				break
+			if cp.rest == suffix(s) {
+				recordEnum(i, cp.kind, v)
 			}
-			fallthrough
-		case upperCode, 'e':
-			if cp.kind == upperCode || len(v) == 3 && uppercase(v) {
+		case upperCode:
+			sb.codes.see(place{shape, i}, v)
+		case 'e':
+			if len(v) == 3 && uppercase(v) {
 				sb.codes.see(place{shape, i}, v)
+			} else {
+				sb.codes.disqualify(place{shape, i})
 			}
-			if w.reasons["sample_limit"] {
-				break
-			}
-			key := position{shape, i, cp.kind}
-			if enums[key] == nil {
-				enums[key] = siblingCodes{}
-			}
-			parent := w.items[c.index].x.Key[:c.pos]
-			if enums[key][parent] == nil {
-				enums[key][parent] = map[string]int{}
-			}
-			enums[key][parent][v]++
+			recordEnum(i, cp.kind, v)
 		}
 	}
 }
@@ -631,7 +651,7 @@ func (sb *siblings) leafKey(l *leafEntry) {
 		case upperCode, 'e', prefixCode:
 			continue
 		case 'i', oneDigit:
-			if sb.openEnum[position{route, i, c.kind}] || sb.leafWide[place{route, i}] || sb.oneDigits.varied(position{route, i, 'i'}) {
+			if (c.kind == 'i' && sb.openEnum[position{route, i, 'i'}]) || sb.leafWide[place{route, i}] || sb.oneDigits.varied(position{route, i, 'i'}) {
 				hasAnchor = true
 			}
 		default:
@@ -652,7 +672,7 @@ func (sb *siblings) leafKey(l *leafEntry) {
 			pin = !sb.prefixes.varied(position{route, i, 'i'})
 			spell = pin
 		case upperCode:
-			pin = !hasAnchor || !sb.codes.varied(place{route, i}) && !sb.openEnum[position{route, i, upperCode}]
+			pin = !hasAnchor || !sb.codes.varied(place{route, i})
 			spell = pin
 		case oneDigit:
 			pin = !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'})

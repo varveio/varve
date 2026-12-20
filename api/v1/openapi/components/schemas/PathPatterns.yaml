@@ -37,7 +37,7 @@ example:
     allocated_bytes: null
     unsized_files: 0
     unmeasured_entries: 0
-  algorithm_version: sample-frozen-13
+  algorithm_version: sample-frozen-14
   sampled_file_count: 310
   candidate_count: 2
   caps: []

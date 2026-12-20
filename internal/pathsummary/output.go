@@ -867,11 +867,7 @@ func missingWords(st *FieldStatistics) string {
 func (g group) display(level int) string {
 	title := compact(g.title, level)
 	if len(g.suffixes) > 0 {
-		if base, ok := strings.CutSuffix(title, "{suffix}"); ok {
-			title = "per suffix: " + base + "{" + strings.Join(g.suffixes, ",") + "}"
-		} else {
-			title = "per suffix: " + strings.Replace(title, "{suffix}", "{"+strings.Join(g.suffixes, ",")+"}", 1)
-		}
+		title = "per suffix: " + strings.TrimSuffix(title, "{suffix}") + "{" + strings.Join(g.suffixes, ",") + "}"
 	}
 	return title
 }

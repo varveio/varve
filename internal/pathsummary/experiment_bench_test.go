@@ -18,10 +18,10 @@ func TestBenchAblationsAndReplayEnvelope(t *testing.T) {
 	ctx := context.Background()
 
 	var genomics []Example
-	prefixes := []string{"HG", "NA"}
-	pops := []string{"GBR", "CEU"}
-	for i := range 20 {
-		base := fmt.Sprintf("alignments/%s%05d.%s.final.cram", prefixes[i%2], i+1, pops[i%2])
+	prefixes := []string{"HG", "NA", "ERR"}
+	pops := []string{"GBR", "CEU", "YRI"}
+	for i := range 24 {
+		base := fmt.Sprintf("alignments/%s%05d.%s.final.cram", prefixes[i%len(prefixes)], i+1, pops[i%len(pops)])
 		genomics = append(genomics, Example{Key: base, Size: 50000}, Example{Key: base + ".crai", Size: 500})
 	}
 	slices.SortFunc(genomics, func(a, b Example) int { return strings.Compare(a.Key, b.Key) })

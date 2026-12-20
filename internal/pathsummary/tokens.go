@@ -299,7 +299,7 @@ func wholeDirectory(s string) (part, bool) {
 		kind = "y"
 	case digits(s):
 		kind = "n"
-	case hexIDWithDigit(s):
+	case hexIDWithDigit(s) && prefixedCounter(s) == 0:
 		kind = "h"
 	default:
 		return part{}, false
@@ -382,7 +382,7 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 		commit := dir && commitToken(tok)
 		hasCommit = hasCommit || commit
 		switch {
-		case !dir && hexIDWithDigit(tok):
+		case !dir && hexIDWithDigit(tok) && prefixedCounter(tok) == 0:
 			emit(i, j, 'h')
 		case commit && commits:
 			emit(i, j, 'g')
@@ -413,12 +413,12 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 
 // Backup dates and ISO timestamps may span multiple separator-delimited tokens.
 func calendarToken(s string, i, end int) (int, byte) {
-	if i+15 <= end && s[i+8] == '-' && validDate(s[i:i+8]) && digits(s[i+9:i+15]) && (i+15 == end || delimiter(s[i+15])) {
+	if i+15 <= end && s[i+8] == '-' && digits(s[i:i+8]) && digits(s[i+9:i+15]) && (i+15 == end || delimiter(s[i+15])) {
 		if _, ok := parsedTimestamp(s[i : i+15]); ok {
 			return i + 15, 'l'
 		}
 	}
-	if i+14 <= end && s[i+8] == 'T' && validDate(s[i:i+8]) {
+	if i+14 <= end && s[i+8] == 'T' && digits(s[i:i+8]) {
 		for _, width := range [...]int{14, 16} {
 			j := i + width
 			if j <= end && s[j-1] == 'Z' && (j == end || delimiter(s[j])) {
