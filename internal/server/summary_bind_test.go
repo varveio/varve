@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/pathshape"
 )
 
 // summaryWire computes a summary over keys of one byte each and returns the
 // report as the wire carries it.
 func summaryWire(t *testing.T, keys ...string) map[string]json.RawMessage {
 	t.Helper()
-	summary, err := pathsummary.Compute(t.Context(), func(visit func(string, int64) error) error {
+	summary, err := pathshape.Compute(t.Context(), func(visit func(string, int64) error) error {
 		for _, key := range keys {
 			if err := visit(key, 1); err != nil {
 				return err
@@ -77,9 +77,9 @@ func TestSummaryReportWire(t *testing.T) {
 }
 
 func TestPatternFoldersPreservesSizeOrder(t *testing.T) {
-	s := pathsummary.Summary{Folders: []pathsummary.NamedMeasure{
-		{Name: "z", Measure: pathsummary.Measure{Count: 1, Size: 2}},
-		{Name: "a", Measure: pathsummary.Measure{Count: 1, Size: 1}},
+	s := pathshape.Summary{Folders: []pathshape.NamedMeasure{
+		{Name: "z", Measure: pathshape.Measure{Count: 1, Size: 2}},
+		{Name: "a", Measure: pathshape.Measure{Count: 1, Size: 1}},
 	}}
 	folders := patternFolders(s)
 	if len(folders) != 2 || folders[0].Name != "z" || folders[1].Name != "a" {
@@ -91,8 +91,8 @@ func TestPatternFoldersPreservesSizeOrder(t *testing.T) {
 // the files the rows hold as a Measure: their length in size_bytes and
 // their space on disk in allocated_bytes, which the folder's share is of.
 func TestUncoveredBranchCoveredMeasure(t *testing.T) {
-	summary, err := pathsummary.ComputeFilesystem(t.Context(), func(recount bool, visit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
-		var total pathsummary.Measure
+	summary, err := pathshape.ComputeFilesystem(t.Context(), func(recount bool, visit func(string, int64, int64) error) (pathshape.ScopeFigures, error) {
+		var total pathshape.Measure
 		file := func(key string, allocated, length int64) error {
 			if recount {
 				total.Count++
@@ -104,18 +104,18 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 		}
 		for day := 1; day <= 9; day++ {
 			if err := file(fmt.Sprintf("ts/2026-01-0%dT00:00:00Z.json", day), 4096, 10); err != nil {
-				return pathsummary.ScopeFigures{}, err
+				return pathshape.ScopeFigures{}, err
 			}
 		}
 		if err := file("ts/notes", 8*4096, 3); err != nil {
-			return pathsummary.ScopeFigures{}, err
+			return pathshape.ScopeFigures{}, err
 		}
 		if !recount {
-			return pathsummary.ScopeFigures{}, nil
+			return pathshape.ScopeFigures{}, nil
 		}
-		return pathsummary.ScopeFigures{
+		return pathshape.ScopeFigures{
 			Total:    total,
-			Children: []pathsummary.ScopeFolder{{Label: "ts/", Measure: total}},
+			Children: []pathshape.ScopeFolder{{Label: "ts/", Measure: total}},
 		}, nil
 	})
 	if err != nil {
@@ -141,15 +141,15 @@ func TestUncoveredBranchCoveredMeasure(t *testing.T) {
 func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
 	seven := int64(7)
 	for _, c := range []struct {
-		st      pathsummary.FieldStatistics
+		st      pathshape.FieldStatistics
 		missing string
 	}{
-		{pathsummary.FieldStatistics{Distinct: 6, Range: "incomplete", Missing: &seven}, "7"},
-		{pathsummary.FieldStatistics{MoreThan: 256, Range: "incomplete"}, "null"},
-		{pathsummary.FieldStatistics{MoreThan: 256, Range: "unchecked"}, "null"},
+		{pathshape.FieldStatistics{Distinct: 6, Range: "incomplete", Missing: &seven}, "7"},
+		{pathshape.FieldStatistics{MoreThan: 256, Range: "incomplete"}, "null"},
+		{pathshape.FieldStatistics{MoreThan: 256, Range: "unchecked"}, "null"},
 	} {
 		st := c.st
-		field := patternField(pathsummary.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
+		field := patternField(pathshape.Evidence{Type: "COUNTER", Complete: true, Min: "1", Max: "13", Statistics: &st})
 		data, err := json.Marshal(field)
 		if err != nil {
 			t.Fatal(err)
@@ -167,7 +167,7 @@ func TestPatternFieldCarriesMissingNumbers(t *testing.T) {
 // A zero-padded interior value can exceed the limit even when the
 // smallest and largest spellings both fit.
 func TestPatternFieldOverlongInterior(t *testing.T) {
-	for _, width := range []int{pathsummary.TemplateValueBytes, pathsummary.TemplateValueBytes + 1} {
+	for _, width := range []int{pathshape.TemplateValueBytes, pathshape.TemplateValueBytes + 1} {
 		middle := strings.Repeat("0", width-1) + "2"
 		// Repeated values rank the long spelling outside the top five.
 		keys := []string{"part-" + middle + ".bin"}
@@ -183,7 +183,7 @@ func TestPatternFieldOverlongInterior(t *testing.T) {
 		}
 		field := rows[0].Fields[0]
 		for name, want := range map[string]string{"min": `"01"`, "max": `"06"`, "range_status": `"complete"`, "missing_count": "0"} {
-			if width > pathsummary.TemplateValueBytes {
+			if width > pathshape.TemplateValueBytes {
 				want = "null"
 			}
 			if got := string(field[name]); got != want {

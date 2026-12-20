@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -123,7 +123,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		scopes++
 	}
 	limit := patternLimit(scopes)
-	read := newPatternRead(limit, true, nil, pathsummary.UnknownCount)
+	read := newPatternRead(limit, true, nil, pathshape.UnknownCount)
 	read.request(&request)
 	figures, err := s.readRegistration(ctx, id, source, path, path, request)
 	if err != nil || figures == nil {
@@ -145,7 +145,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 		Profile:        figures.Paths[path].Profile,
 		Patterns:       layouts,
 		Rules:          rules,
-		RulesFormat:    pathsummary.RulesFormat,
+		RulesFormat:    pathshape.RulesFormat,
 	}
 	// The root is no path of a read of the keys under path.
 	for registered, counted := range figures.Paths {
@@ -236,7 +236,7 @@ func (read *patternRead) pathPatterns(ctx context.Context, figures usage.Figures
 	if err != nil {
 		return nil, nil, err
 	}
-	if layouts, err = pathsummary.EncodeStored(result.summary); err != nil {
+	if layouts, err = EncodeStoredPatterns(result.summary); err != nil {
 		return nil, nil, err
 	}
 	if result.rules != nil {

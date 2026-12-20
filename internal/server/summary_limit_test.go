@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	swathlisting "github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -34,9 +34,9 @@ type heldPatterns struct {
 	held  chan struct{}
 }
 
-func (source heldPatterns) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (source heldPatterns) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
 	pass := 0
-	summary, err := pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
+	summary, err := pathshape.Compute(ctx, func(visit func(string, int64) error) error {
 		pass++
 		for i, key := range []string{"run-1.bin", "run-2.bin", "run-3.bin"} {
 			if pass == source.hold && i == source.after {
@@ -67,9 +67,9 @@ type heldFilesystemPatterns struct {
 	held chan struct{}
 }
 
-func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, int64, bool, error) {
+func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, int64, bool, error) {
 	var entriesRead int64
-	summary, err := pathsummary.ComputeFilesystem(ctx, func(_ bool, visit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
+	summary, err := pathshape.ComputeFilesystem(ctx, func(_ bool, visit func(string, int64, int64) error) (pathshape.ScopeFigures, error) {
 		var entries int64
 		seen := make(map[[2]uint64]struct{})
 		for _, row := range source.rows {
@@ -85,11 +85,11 @@ func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ s
 				seen[identity] = struct{}{}
 			}
 			if err := visit(string(row.Key), *row.Size, *row.Size); err != nil {
-				return pathsummary.ScopeFigures{}, err
+				return pathshape.ScopeFigures{}, err
 			}
 		}
 		entriesRead = max(entriesRead, entries)
-		return pathsummary.ScopeFigures{}, nil
+		return pathshape.ScopeFigures{}, nil
 	})
 	if err == nil {
 		summary.EntriesRead = entriesRead
@@ -269,8 +269,8 @@ func TestSummaryOutOfTime(t *testing.T) {
 // summary until its context ends, as one past the time limit would.
 type emptyHeld struct{ memoryInventory }
 
-func (emptyHeld) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
-	summary, err := pathsummary.Compute(ctx, func(func(string, int64) error) error { return nil })
+func (emptyHeld) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
+	summary, err := pathshape.Compute(ctx, func(func(string, int64) error) error { return nil })
 	<-ctx.Done()
 	return summary, err
 }
@@ -279,8 +279,8 @@ func (emptyHeld) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ e
 // to another version.
 type movedOnce struct{ memoryInventory }
 
-func (movedOnce) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathsummary.Summary, error) {
-	return pathsummary.Summary{}, storage.ErrInventoryMoved
+func (movedOnce) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathshape.Summary, error) {
+	return pathshape.Summary{}, storage.ErrInventoryMoved
 }
 
 // storedLate is inventoryInUse whose stored summary of the root appears
@@ -322,11 +322,11 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 		slug, region := "archive", "us-east-1"
 		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
 		backend := summaryBackendWithInventory(t, record, bucket, movedOnce{})
-		kept, err := pathsummary.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
+		kept, err := pathshape.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
 		if err != nil {
 			t.Fatal(err)
 		}
-		stored, err := pathsummary.EncodeStored(kept)
+		stored, err := storage.EncodeStoredPatterns(kept)
 		if err != nil {
 			t.Fatal(err)
 		}

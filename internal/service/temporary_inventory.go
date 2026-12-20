@@ -16,16 +16,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/command"
 	"github.com/varveio/swath/reader/listing"
 	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 )
 
-func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathsummary.Summary, facts storage.LiveRead, err error) {
+func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathshape.Summary, facts storage.LiveRead, err error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, target)
 	if err != nil {
 		return summary, facts, liveReadError(ctx, err)

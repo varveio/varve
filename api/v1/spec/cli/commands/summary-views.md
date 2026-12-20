@@ -74,9 +74,10 @@ The full report (`--all`) prints every figure in the answer that the report with
 
 ## Open the folders view
 
-First print `No pattern sums this up: N found · P of the files · Q of the bytes`.
+When patterns would have been shown and `--folders` chose folders instead, first print `N patterns hold P of the files · Q of the bytes` (with `1 pattern holds` for one).
+Otherwise first print `No pattern sums this up: N found · P of the files · Q of the bytes`.
 N counts the groups of rows, or the rows when `abstained` is true.
-P and Q are the shares of `subtree` that `covered` is.
+P and Q are the shares of `subtree` that `covered` is; when `subtree` has more unsized files than `covered`, the byte share is replaced with the covered known size and the count of unsized files.
 When `covered.file_count` is 0, print `No pattern repeats here.` instead.
 
 ## Select folders without the folder limit

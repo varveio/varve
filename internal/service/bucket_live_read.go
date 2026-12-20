@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 	swath "github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
@@ -154,10 +154,10 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 
 // LiveBucketPatterns lists once and replays the same bounded set of names
 // for discovery and recount. Neither pass persists storage rows.
-func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
-		return pathsummary.Summary{}, storage.LiveRead{}, err
+		return pathshape.Summary{}, storage.LiveRead{}, err
 	}
 	defer lister.Close()
 
@@ -176,7 +176,7 @@ func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket stor
 			if !ok {
 				return usage.ErrInvalidObject
 			}
-			size := int64(pathsummary.UnknownLength)
+			size := int64(pathshape.UnknownLength)
 			if entry.Size != nil {
 				size = *entry.Size
 			}
@@ -185,12 +185,12 @@ func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket stor
 		return nil
 	})
 	if err != nil {
-		return pathsummary.Summary{}, walk.facts, err
+		return pathshape.Summary{}, walk.facts, err
 	}
 
 	walk.counts.Phase = "summarizing"
 	storage.ReportLiveProgress(ctx, walk.counts)
-	result, err := pathsummary.Compute(ctx, func(emit func(string, int64) error) error {
+	result, err := pathshape.Compute(ctx, func(emit func(string, int64) error) error {
 		for _, row := range rows {
 			if err := emit(row.key, row.size); err != nil {
 				return err

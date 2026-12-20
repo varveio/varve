@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
@@ -111,14 +111,14 @@ type readingInventory struct {
 	layouts func(context.Context) error
 }
 
-func (inventory *readingInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (inventory *readingInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
 	if inventory.layouts == nil {
-		return pathsummary.Summary{}, errors.New("no patterns")
+		return pathshape.Summary{}, errors.New("no patterns")
 	}
 	if err := inventory.layouts(ctx); err != nil {
-		return pathsummary.Summary{}, err
+		return pathshape.Summary{}, err
 	}
-	return pathsummary.Compute(ctx, func(visit func(string, int64) error) error { return visit("x", 1) })
+	return pathshape.Compute(ctx, func(visit func(string, int64) error) error { return visit("x", 1) })
 }
 
 func (inventory *readingInventory) BucketUsage(ctx context.Context, bucket storage.BucketRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {

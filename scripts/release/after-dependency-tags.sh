@@ -2,15 +2,16 @@
 set -eu
 
 usage() {
-    printf 'Usage: %s SWATH_TAG SEEKPARQUET_TAG | --cold-check CLONE_URL COMMIT\n' "$0" >&2
+    printf 'Usage: %s SWATH_TAG SEEKPARQUET_TAG PATHSHAPE_TAG | --cold-check CLONE_URL COMMIT\n' "$0" >&2
     exit 2
 }
 
 case "${1:-}" in
     --cold-check) [ "$#" -eq 3 ] || usage ;;
     v*)
-        [ "$#" -eq 2 ] || usage
-        case "$2" in v*|go/v*) ;; *) usage ;; esac ;;
+        [ "$#" -eq 3 ] || usage
+        case "$2" in v*|go/v*) ;; *) usage ;; esac
+        case "$3" in v*) ;; *) usage ;; esac ;;
     *) usage ;;
 esac
 
@@ -58,7 +59,8 @@ export GOFLAGS="${GOFLAGS:+$GOFLAGS }-modcacherw"
 mkdir "$HOME" "$XDG_CONFIG_HOME" "$TMPDIR"
 swath=github.com/varveio/swath
 seekparquet=github.com/varveio/seekparquet/go
-go get "$swath@$1" "$seekparquet@${2#go/}"
+pathshape=github.com/varveio/pathshape
+go get "$swath@$1" "$seekparquet@${2#go/}" "$pathshape@$3"
 go mod tidy
 
 # Use the same targets as the release build.

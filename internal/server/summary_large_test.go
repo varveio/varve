@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -36,13 +36,13 @@ func newLargePatterns(stopped, hold bool) largePatterns {
 	}
 }
 
-func (source largePatterns) LargeBucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathsummary.Summary, bool, error) {
+func (source largePatterns) LargeBucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathshape.Summary, bool, error) {
 	source.reads.Add(1)
 	if source.hold {
 		<-ctx.Done()
-		return pathsummary.Summary{}, false, &pathsummary.Stopped{Entries: 7, Err: ctx.Err()}
+		return pathshape.Summary{}, false, &pathshape.Stopped{Entries: 7, Err: ctx.Err()}
 	}
-	summary, err := pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
+	summary, err := pathshape.Compute(ctx, func(visit func(string, int64) error) error {
 		for _, key := range []string{"run-1.bin", "run-2.bin"} {
 			if err := visit(key, 1); err != nil {
 				return err
@@ -154,7 +154,7 @@ type heldLarge struct {
 	release chan struct{}
 }
 
-func (source heldLarge) LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
+func (source heldLarge) LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (pathshape.Summary, bool, error) {
 	source.started <- struct{}{}
 	<-source.release
 	return source.largePatterns.LargeBucketPatterns(ctx, bucket, id, handle, path)
@@ -186,11 +186,11 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	kept, err := pathsummary.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
+	kept, err := pathshape.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := pathsummary.EncodeStored(kept)
+	stored, err := storage.EncodeStoredPatterns(kept)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,9 +6,9 @@ package server
 import (
 	"testing"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/objprice"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -37,8 +37,8 @@ func TestMeasuresAddWhatIsKnown(t *testing.T) {
 		{"analysis", analysis.analysisMeasure(known), partial},
 		{"analysis of nothing known", analysis.analysisMeasure(unknown), none},
 		{"analysis of lengths alone", bucket.analysisMeasure(known), lengths},
-		{"summary", patternMeasure(pathsummary.Measure{Count: 3, Size: 5, Unsized: 1}), lengths},
-		{"summary of nothing known", patternMeasure(pathsummary.Measure{Count: 1, Unsized: 1}),
+		{"summary", patternMeasure(pathshape.Measure{Count: 3, Size: 5, Unsized: 1}), lengths},
+		{"summary of nothing known", patternMeasure(pathshape.Measure{Count: 1, Unsized: 1}),
 			wire{"file_count": 1, "size_bytes": nil, "allocated_bytes": nil, "unsized_files": 1, "unmeasured_entries": 0}},
 	} {
 		if !sameJSON(t, test.got, test.want) {

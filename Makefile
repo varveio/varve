@@ -64,7 +64,6 @@ test-fake-gcs:
 ## vet: run the standard vet analyzers
 vet:
 	go vet ./...
-	go vet -tags pathsummarybench ./internal/pathsummary/...
 
 ## fmt: format all Go sources in place
 fmt:

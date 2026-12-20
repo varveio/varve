@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -260,7 +260,7 @@ func TestPatternScanStops(t *testing.T) {
 			scan := patternScan{objects: objects, limit: math.MaxInt64}
 			scan.past = func() bool { return tc.pastAt >= 0 && emitted >= tc.pastAt && scan.pass == 1 }
 			reader := scan.reader(t.Context())
-			summary, err := pathsummary.Compute(t.Context(), func(emit func(string, int64) error) error {
+			summary, err := pathshape.Compute(t.Context(), func(emit func(string, int64) error) error {
 				return reader(func(key string, size int64) error {
 					emitted++
 					return emit(key, size)

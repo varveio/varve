@@ -8,17 +8,17 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 )
 
 type patternSource interface {
-	BucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, error)
+	BucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathshape.Summary, error)
 }
 
 type filesystemPatternSource interface {
-	FilesystemPatterns(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathsummary.Summary, int64, bool, error)
+	FilesystemPatterns(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathshape.Summary, int64, bool, error)
 }
 
 // bucketFileCounter counts the objects at or under a path of a Bucket in
@@ -38,7 +38,7 @@ type bucketFileCounter interface {
 // Bucket, it reads the version handle names alone, and refuses with an
 // error that wraps ErrInventoryMoved where that version is gone.
 type largePatternSource interface {
-	LargeBucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (summary pathsummary.Summary, stopped bool, err error)
+	LargeBucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (summary pathshape.Summary, stopped bool, err error)
 }
 
 // PatternsRequest is how PathPatterns answers one summary.
@@ -62,7 +62,7 @@ type PatternsRequest struct {
 
 // Patterns is a summary PathPatterns made and what it was read from.
 type Patterns struct {
-	Summary pathsummary.Summary
+	Summary pathshape.Summary
 
 	// Inventory is the inventory record whose listing supplied it.
 	Inventory InventoryRecord
@@ -290,7 +290,7 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		answer.Summary, err = source.BucketPatterns(readCtx, bucket, id, *handle, path, recorded)
 	}
 	if err != nil {
-		answer.Summary, answer.Stopped = pathsummary.Summary{}, false
+		answer.Summary, answer.Stopped = pathshape.Summary{}, false
 		err = s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 		if found && listingRefused(err) {
 			answer.Summary, answer.Stored = stored, true
@@ -311,7 +311,7 @@ func listingRefused(err error) bool {
 
 // patternsReadError is err, a failure of a read of the listing of inventory
 // under ctx, as PathPatterns answers it: the context's end, a
-// *pathsummary.Stopped among them, as it is; a listing the source refuses
+// *pathshape.Stopped among them, as it is; a listing the source refuses
 // as INVENTORY_NOT_USABLE with the reason unreadable; any other as it is,
 // a move to another version among them.
 func (s *Service) patternsReadError(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
@@ -369,14 +369,14 @@ func patternsFileLimit(files int64, reason string) error {
 // and counted from the inventory handle names at its manifest; false
 // otherwise, when the listing is read instead. It reads no listing,
 // whatever the files under path.
-func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (pathsummary.Summary, bool, error) {
+func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (pathshape.Summary, bool, error) {
 	reader, ok := s.repository.(StoredPatternsReader)
 	if id.Type != extid.Bucket || !ok || handle.InventoryID == nil {
-		return pathsummary.Summary{}, false, nil
+		return pathshape.Summary{}, false, nil
 	}
 	stored, err := reader.StoredPatterns(ctx, id, path)
 	if err != nil {
-		return pathsummary.Summary{}, false, err
+		return pathshape.Summary{}, false, err
 	}
 	if stored.InventoryID == nil || *stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
 		// Patterns of another version are no answer. Where the inventory
@@ -384,20 +384,20 @@ func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, ha
 		// patterns stored or not, or to none, decide again there.
 		current, err := s.inventoryHandle(ctx, id)
 		if err != nil {
-			return pathsummary.Summary{}, false, err
+			return pathshape.Summary{}, false, err
 		}
 		if current == nil || current.InventoryID == nil || *current.InventoryID != *handle.InventoryID || current.ManifestSHA256 != handle.ManifestSHA256 {
-			return pathsummary.Summary{}, false, ErrInventoryMoved
+			return pathshape.Summary{}, false, ErrInventoryMoved
 		}
-		return pathsummary.Summary{}, false, nil
+		return pathshape.Summary{}, false, nil
 	}
 	if !stored.Complete || stored.Summary == nil {
-		return pathsummary.Summary{}, false, nil
+		return pathshape.Summary{}, false, nil
 	}
-	summary, err := pathsummary.DecodeStored(stored.Summary)
+	summary, err := DecodeStoredPatterns(stored.Summary)
 	if err != nil {
 		// A summary of another format is no answer; the listing is.
-		return pathsummary.Summary{}, false, nil
+		return pathshape.Summary{}, false, nil
 	}
 	return summary, true, nil
 }

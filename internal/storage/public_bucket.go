@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 )
 
 // PublicBucketRead is an unsigned read resolved against the record. A missing
@@ -240,21 +240,21 @@ func (r *PublicBucketRead) Usage(ctx context.Context, q UsageQuery, budget time.
 }
 
 // Patterns describes repeating names under the requested prefix.
-func (r *PublicBucketRead) Patterns(ctx context.Context, budget time.Duration) (pathsummary.Summary, LiveRead, error) {
+func (r *PublicBucketRead) Patterns(ctx context.Context, budget time.Duration) (pathshape.Summary, LiveRead, error) {
 	if id := r.StorageID(); id != nil {
 		return r.service.LivePathPatterns(ctx, *id, r.Path, budget, true)
 	}
 	var facts LiveRead
-	report, err := retryPublicRead(r, func(b BucketRecord) (pathsummary.Summary, error) {
+	report, err := retryPublicRead(r, func(b BucketRecord) (pathshape.Summary, error) {
 		id := bucketStorageID(b.ID)
 		if err := validateEntriesPath(id, r.Path); err != nil {
-			return pathsummary.Summary{}, err
+			return pathshape.Summary{}, err
 		}
 		source, err := r.service.bucketWalkSource()
 		if err != nil {
-			return pathsummary.Summary{}, err
+			return pathshape.Summary{}, err
 		}
-		var report pathsummary.Summary
+		var report pathshape.Summary
 		report, facts, err = source.LiveBucketPatterns(ctx, b, id, r.Path, budget)
 		return report, err
 	})

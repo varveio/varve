@@ -54,7 +54,7 @@ stdout -count=1 '^      FILES        SIZE  FOLDER$'
 stdout -count=1 '^          2     3\.1 KiB  img/$'
 
 varve summary kept: --folders
-stdout -count=1 '^  No pattern sums this up: 5 found · 94% of the files · 29% of the bytes$'
+stdout -count=1 '^  5 patterns hold 94% of the files · 29% of the bytes$'
 stdout -count=1 '^      FILES        SIZE  FOLDER$'
 ! stdout 'PATTERN'
 

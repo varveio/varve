@@ -8,7 +8,7 @@ Start the patterns view with `G patterns hold N files (P) · SIZE (Q)`.
 G counts every group in the answer, including those on the smaller-patterns line.
 For one group, use `1 pattern holds`.
 N and SIZE are the files and size of `covered`. P and Q are their shares of `subtree`.
-Omit Q and its brackets when the size of `covered` is not known.
+Omit Q and its brackets when the size of `covered` is not known; when `subtree` has more unsized files than `covered`, print `(known bytes; N unsized files)` (using `1 unsized file` for one) in place of `(Q)`.
 Append ` · from N sampled names`, using `sampled_file_count` for this N.
 For example, `  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names`.
 

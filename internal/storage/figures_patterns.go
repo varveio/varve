@@ -16,7 +16,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -39,7 +39,7 @@ const (
 )
 
 // patternBudget bounds the names that the samples of every path hold once
-// folded, each about 92 bytes besides its key (pathsummary.Sampler):
+// folded, each about 92 bytes besides its key (pathshape.Sampler):
 // 4,000,000 of 100 bytes are about 0.8 GB. A read sizes each sample for
 // the paths it counts for, lowers the limit as it keeps more
 // (patternRead.keep), and cuts every sample down to the paths the build
@@ -88,7 +88,7 @@ func patternLimit(scopes int) int {
 // sample, of at most the limit the read began with and 32 heavy files.
 type patternRead struct {
 	sample bool
-	counts map[string]*pathsummary.Count
+	counts map[string]*pathshape.Count
 
 	// limit is the most names a sample holds: it only falls, and a sample
 	// is cut down to it when next added to (patternSample) or when kept.
@@ -97,19 +97,19 @@ type patternRead struct {
 	mu    sync.Mutex
 	lanes []*patternLane
 	// kept are the samples the build has kept so far.
-	kept []*pathsummary.Sampler
+	kept []*pathshape.Sampler
 
 	// owners are each path's sample once the build kept it (adopt); with
 	// folded, of its whole subtree.
-	owners map[string]*pathsummary.Sampler
+	owners map[string]*pathshape.Sampler
 	folded bool
 }
 
 // newPatternRead prepares a read whose samples hold limit names, with
 // sample, and that counts the objects of the root and of each folder that
 // rules has some for, of a listing of at most files objects.
-func newPatternRead(limit int, sample bool, rules map[string]*pathsummary.Rules, files int64) *patternRead {
-	read := &patternRead{sample: sample, counts: map[string]*pathsummary.Count{}}
+func newPatternRead(limit int, sample bool, rules map[string]*pathshape.Rules, files int64) *patternRead {
+	read := &patternRead{sample: sample, counts: map[string]*pathshape.Count{}}
 	read.limit.Store(int64(limit))
 	for path, r := range rules {
 		if r != nil && (path == "" || strings.HasSuffix(path, "/")) {
@@ -140,9 +140,9 @@ func (read *patternRead) sampleLimit() int {
 // to the limit for twice the samples kept, so that it falls a few times at
 // most, each time cutting down the samples kept. The limit depends only on
 // how many samples were kept, not on their order, and a sample cut down
-// holds what one of the lower limit would have (pathsummary.Sampler.Reduce),
+// holds what one of the lower limit would have (pathshape.Sampler.Reduce),
 // so the read's samples do not depend on its ranges.
-func (read *patternRead) keep(sampler *pathsummary.Sampler) {
+func (read *patternRead) keep(sampler *pathshape.Sampler) {
 	read.mu.Lock()
 	defer read.mu.Unlock()
 	read.kept = append(read.kept, sampler)
@@ -161,11 +161,11 @@ func (read *patternRead) keep(sampler *pathsummary.Sampler) {
 // patternSample is a folder's sample of a build (usage.FolderSample).
 type patternSample struct {
 	read    *patternRead
-	sampler *pathsummary.Sampler
+	sampler *pathshape.Sampler
 }
 
 func (read *patternRead) newSample() usage.FolderSample {
-	return &patternSample{read: read, sampler: pathsummary.NewSampler(read.sampleLimit())}
+	return &patternSample{read: read, sampler: pathshape.NewSampler(read.sampleLimit())}
 }
 
 func (sample *patternSample) Add(key []byte, size int64) error {
@@ -239,7 +239,7 @@ type patternLane struct {
 // patternCount is one folder's count of a range.
 type patternCount struct {
 	path string
-	lane *pathsummary.CountLane
+	lane *pathshape.CountLane
 }
 
 // Object counts an object against the rules of every folder with rules
@@ -334,13 +334,13 @@ func (read *patternRead) adopt(figures usage.Figures) {
 	read.mu.Lock()
 	read.kept = nil
 	read.mu.Unlock()
-	read.owners = make(map[string]*pathsummary.Sampler, len(figures.Paths))
+	read.owners = make(map[string]*pathshape.Sampler, len(figures.Paths))
 	for path, figure := range figures.Paths {
 		if sample, ok := figure.Sample.(*patternSample); ok {
 			sample.sampler.Reduce(limit)
 			read.owners[path] = sample.sampler
 		} else {
-			read.owners[path] = pathsummary.NewSampler(limit)
+			read.owners[path] = pathshape.NewSampler(limit)
 		}
 	}
 	read.folded = false
@@ -363,8 +363,8 @@ type patternOutcome struct {
 // patternScope is one path's result.
 type patternScope struct {
 	path      string
-	summary   pathsummary.Summary
-	rules     *pathsummary.Rules
+	summary   pathshape.Summary
+	rules     *pathshape.Rules
 	kind      int
 	uncounted bool
 }
@@ -441,15 +441,15 @@ func (read *patternRead) fold(paths []string) error {
 // profile of the path: its files, those directly in it and its immediate
 // folders, of which the profile names the 256 with the most bytes, each
 // by its name, which ends in "/" as a usage report's folder labels do.
-func patternScopeFigures(profile usage.Profile) pathsummary.ScopeFigures {
-	measure := func(count usage.ProfileCount) pathsummary.Measure {
-		return pathsummary.Measure{Count: count.Files, Size: count.Bytes, Unsized: count.UnsizedFiles}
+func patternScopeFigures(profile usage.Profile) pathshape.ScopeFigures {
+	measure := func(count usage.ProfileCount) pathshape.Measure {
+		return pathshape.Measure{Count: count.Files, Size: count.Bytes, Unsized: count.UnsizedFiles}
 	}
-	scope := pathsummary.ScopeFigures{Total: measure(profile.Total.ProfileCount), Direct: measure(profile.Direct.ProfileCount)}
+	scope := pathshape.ScopeFigures{Total: measure(profile.Total.ProfileCount), Direct: measure(profile.Direct.ProfileCount)}
 	for _, child := range profile.Children.Top {
-		scope.Children = append(scope.Children, pathsummary.ScopeFolder{
+		scope.Children = append(scope.Children, pathshape.ScopeFolder{
 			Label:      child.Key(),
-			Measure:    pathsummary.Measure{Count: child.Files, Size: child.Bytes, Unsized: child.UnsizedFiles},
+			Measure:    pathshape.Measure{Count: child.Files, Size: child.Bytes, Unsized: child.UnsizedFiles},
 			SoleObject: child.Exact && child.Files == 1,
 		})
 	}
@@ -461,7 +461,7 @@ func patternScopeFigures(profile usage.Profile) pathsummary.ScopeFigures {
 // settles each against the counts of counted, a read that counted
 // against countedRules (which may be read itself; settle says which is
 // shown). A count is summarized with its path's figures and then let go.
-func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, counted *patternRead, countedRules map[string]*pathsummary.Rules, mode PatternCounts, workers int) (patternOutcome, error) {
+func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, counted *patternRead, countedRules map[string]*pathshape.Rules, mode PatternCounts, workers int) (patternOutcome, error) {
 	paths := make([]string, 0, len(figures.Paths))
 	for path := range figures.Paths {
 		paths = append(paths, path)
@@ -475,7 +475,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 		return patternOutcome{}, err
 	}
 
-	counts := map[string]pathsummary.Summary{}
+	counts := map[string]pathshape.Summary{}
 	if counted != nil {
 		scopes := patternScopes(paths)
 		for path, count := range counted.counts {
@@ -511,7 +511,7 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 
 	outcome := patternOutcome{Patterns: map[string][]byte{}, Rules: map[string][]byte{}}
 	for _, result := range results {
-		encoded, err := pathsummary.EncodeStored(result.summary)
+		encoded, err := EncodeStoredPatterns(result.summary)
 		if err != nil {
 			return patternOutcome{}, err
 		}
@@ -539,12 +539,12 @@ func (read *patternRead) outcome(ctx context.Context, figures usage.Figures, cou
 // settle summarizes one path from its sample, or from its count against
 // rules. A count is exact and is shown, but where the build counted
 // against stored rules and the rules learned now, measured on the same
-// sample (pathsummary.Rules.Coverage), hold more of the files by more than
+// sample (pathshape.Rules.Coverage), hold more of the files by more than
 // the sample's error (coverageMargin): then the new rules are kept for the
 // next count, and the estimate shown in place of the count only where the
 // rows it shows are estimated to hold more than the count's rows do by
 // that margin too.
-func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathsummary.Summary, countedRules map[string]*pathsummary.Rules, mode PatternCounts) (patternScope, error) {
+func (read *patternRead) settle(ctx context.Context, path string, figures usage.PathFigures, counts map[string]pathshape.Summary, countedRules map[string]*pathshape.Rules, mode PatternCounts) (patternScope, error) {
 	sampler := read.owners[path]
 	count, counted := counts[path]
 	if counted && mode == PatternCountsFresh {
@@ -552,7 +552,7 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		// choose.
 		return patternScope{path: path, summary: count, rules: countedRules[path], kind: patternCounted}, nil
 	}
-	rules, err := pathsummary.Learn(ctx, sampler, path)
+	rules, err := pathshape.Learn(ctx, sampler, path)
 	if err != nil {
 		return patternScope{}, err
 	}
@@ -593,7 +593,7 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 		}
 	}
 	direct := figures.Profile.Direct
-	summary.Direct = pathsummary.Measure{Count: direct.Files, Size: direct.Bytes, Unsized: direct.UnsizedFiles}
+	summary.Direct = pathshape.Measure{Count: direct.Files, Size: direct.Bytes, Unsized: direct.UnsizedFiles}
 	return patternScope{path: path, summary: summary, rules: rules, kind: patternEstimated}, nil
 }
 
@@ -601,7 +601,7 @@ func (read *patternRead) settle(ctx context.Context, path string, figures usage.
 // the rules a second read counts against: those of each path a build
 // counts (patternCountable) whose sample may not hold every file. It folds
 // the read's samples.
-func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures, workers int) (map[string]*pathsummary.Rules, error) {
+func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures, workers int) (map[string]*pathshape.Rules, error) {
 	scopes := patternScopes(slices.Collect(maps.Keys(figures.Paths)))
 	if err := read.fold(scopes); err != nil {
 		return nil, err
@@ -612,16 +612,16 @@ func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures
 			learn = append(learn, path)
 		}
 	}
-	learned := make([]*pathsummary.Rules, len(learn))
+	learned := make([]*pathshape.Rules, len(learn))
 	err := forEach(ctx, len(learn), workers, func(ctx context.Context, i int) error {
 		var err error
-		learned[i], err = pathsummary.Learn(ctx, read.owners[learn[i]], learn[i])
+		learned[i], err = pathshape.Learn(ctx, read.owners[learn[i]], learn[i])
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	rules := make(map[string]*pathsummary.Rules, len(learn))
+	rules := make(map[string]*pathshape.Rules, len(learn))
 	for i, path := range learn {
 		rules[path] = learned[i]
 	}
@@ -630,13 +630,13 @@ func (read *patternRead) learnedRules(ctx context.Context, figures usage.Figures
 
 // storedRules loads the rules stored for a storage's paths, leaving out
 // those of another format or that do not load.
-func storedRules(stored map[string]PatternRules) map[string]*pathsummary.Rules {
-	rules := map[string]*pathsummary.Rules{}
+func storedRules(stored map[string]PatternRules) map[string]*pathshape.Rules {
+	rules := map[string]*pathshape.Rules{}
 	for path, row := range stored {
-		if row.Format != pathsummary.RulesFormat {
+		if row.Format != pathshape.RulesFormat {
 			continue
 		}
-		var r pathsummary.Rules
+		var r pathshape.Rules
 		if json.Unmarshal(row.Rules, &r) == nil {
 			rules[path] = &r
 		}
