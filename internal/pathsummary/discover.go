@@ -131,6 +131,97 @@ func (e *digitEvidence) varied(pos position) bool {
 	return pos.kind != 'd' || e.formed[pos]
 }
 
+// prefixEvidence tracks distinct uppercase prefixes and their following
+// counter values at each prefixedCounter place among siblings. A place opens
+// when at least two prefixes each appear with at least two distinct counters.
+type prefixEvidence struct {
+	first    map[position]map[string]string
+	repeated map[position]int
+	open     map[position]bool
+}
+
+func (e *prefixEvidence) see(pos position, prefix, counter string) {
+	if e.open[pos] {
+		return
+	}
+	if e.first == nil {
+		e.first = map[position]map[string]string{}
+		e.repeated = map[position]int{}
+		e.open = map[position]bool{}
+	}
+	m := e.first[pos]
+	if m == nil {
+		m = map[string]string{}
+		e.first[pos] = m
+	}
+	prev, ok := m[prefix]
+	if !ok {
+		m[prefix] = counter
+		return
+	}
+	if prev != "" && prev != counter {
+		m[prefix] = ""
+		e.repeated[pos]++
+		if e.repeated[pos] >= 2 {
+			e.open[pos] = true
+			delete(e.first, pos)
+			delete(e.repeated, pos)
+		}
+	}
+}
+
+func (e *prefixEvidence) varied(pos position) bool {
+	return e.open[pos]
+}
+
+// codeEvidence tracks distinct 3-letter uppercase codes at each upperCode or
+// hyphenated 'e' place among leaf siblings. A place varies when at least 4
+// distinct codes appear, or at least 3 distinct codes with at least 2 of them
+// repeated (in addition to siblingCodes corroboration on complete samples).
+type codeEvidence struct {
+	counts map[place]map[string]uint8
+	open   map[place]bool
+}
+
+func (e *codeEvidence) see(pl place, v string) {
+	if e.open[pl] {
+		return
+	}
+	if e.counts == nil {
+		e.counts = map[place]map[string]uint8{}
+		e.open = map[place]bool{}
+	}
+	m := e.counts[pl]
+	if m == nil {
+		m = map[string]uint8{}
+		e.counts[pl] = m
+	}
+	if m[v] < 2 {
+		m[v]++
+	}
+	if len(m) >= 4 {
+		e.open[pl] = true
+		delete(e.counts, pl)
+		return
+	}
+	if len(m) >= 3 {
+		rep := 0
+		for _, n := range m {
+			if n >= 2 {
+				rep++
+			}
+		}
+		if rep >= 2 {
+			e.open[pl] = true
+			delete(e.counts, pl)
+		}
+	}
+}
+
+func (e *codeEvidence) varied(pl place) bool {
+	return e.open[pl]
+}
+
 // componentShapes reads the relative shapes below the one-digit folders
 // of the sample: the routes of the components of a key, joined by
 // slashes, read once however many of its folders ask.
@@ -152,7 +243,7 @@ func (c *componentShapes) shape(index, at int) (string, bool) {
 		var b strings.Builder
 		for from := 0; ; {
 			s, next := segmentAt(key, from)
-			b.WriteString(routeShape(spellOneDigits(scanSegment(s, next >= 0))))
+			b.WriteString(routeShape(spellProvisional(scanSegment(s, next >= 0))))
 			if next < 0 {
 				break
 			}
@@ -227,6 +318,8 @@ type siblings struct {
 	wide, leafWide   map[place]bool
 	openEnum         map[position]bool
 	oneDigits        *digitEvidence
+	prefixes         prefixEvidence
+	codes            codeEvidence
 	mask             int
 	literal          map[string]int
 	counts, repeated map[string]int
@@ -275,12 +368,14 @@ func (w *sampleWalk) visit(set []cursor, path []rule, pinned uint16, pins []stri
 		}
 		if !leaf {
 			// The values of the folder's pinned captures, which every
-			// folder of the group shares: captures of its scan, which is
-			// its rule's route where it pins any (sibling.dirKey).
+			// folder of the group shares, read against edge so pinned
+			// provisional captures stay aligned with edge.Shape.
 			below := append(slices.Clone(pins), make([]string, strings.Count(edge.Shape, mark))...)
 			if key.mask != 0 {
 				name, _ := segmentAt(items[rows[0].index].x.Key, rows[0].pos)
-				for i, v := range folderSegment(name).scan.values {
+				seg := folderSegment(name)
+				p, _ := reader.folderPart(&seg, edge)
+				for i, v := range p.values {
 					if key.mask&(1<<i) != 0 {
 						below[len(pins)+i] = v
 					}
@@ -329,7 +424,13 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 				d = len(sb.dirs)
 				folders[s] = d
 				p := folderSegment(s).scan
-				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: p, route: routeShape(p.shape)})
+				route := routeShape(p.shape)
+				sb.dirs = append(sb.dirs, leafEntry{name: s, cursor: c, scan: p, route: route})
+				for i, cp := range captures(p.shape) {
+					if cp.kind == prefixCode && i+1 < len(p.values) {
+						sb.prefixes.see(position{route, i, 'd'}, p.values[i], p.values[i+1])
+					}
+				}
 			}
 			lastDir, numeric = s, numericDirectory(s)
 		}
@@ -341,8 +442,9 @@ func (w *sampleWalk) siblings(set []cursor) *siblings {
 }
 
 // observeFile reads file name s, at cursor c: the places where it shows a
-// wide number, its one-digit numbers, and the values of its short fields
-// in its parent, in enums, where the sample is complete.
+// wide number, its one-digit numbers, prefixed counters, uppercase codes, and
+// the values of its short fields in its parent, in enums, where the sample is
+// complete.
 func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, c cursor, s string) {
 	p := scanSegment(s, false)
 	shape := routeShape(p.shape)
@@ -353,6 +455,10 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 		case 'n', 'y', 'D', 'h':
 			// The ordinary numeric route already admits this position.
 			sb.leafWide[place{shape, i}] = true
+		case prefixCode:
+			if i+1 < len(p.values) {
+				sb.prefixes.see(position{shape, i, 'i'}, v, p.values[i+1])
+			}
 		case oneDigit:
 			sb.oneDigits.see(position{shape, i, 'i'}, v)
 		case 'i':
@@ -362,7 +468,10 @@ func (w *sampleWalk) observeFile(sb *siblings, enums map[position]siblingCodes, 
 				break
 			}
 			fallthrough
-		case 'e':
+		case upperCode, 'e':
+			if cp.kind == upperCode || len(v) == 3 && uppercase(v) {
+				sb.codes.see(place{shape, i}, v)
+			}
 			if w.reasons["sample_limit"] {
 				break
 			}
@@ -470,26 +579,65 @@ func (sb *siblings) dirRule(s, route string, fanout int) rule {
 	return r
 }
 
-// dirKey is the key that groups folder l: its rule, and its one-digit
-// numbers that do not vary among its siblings, pinned.
+// dirKey is the key that groups folder l: its rule, with uncorroborated
+// prefixed-counter prefixes spelled literally and unvaried one-digit numbers
+// pinned.
 func (sb *siblings) dirKey(l *leafEntry, fanout int) branchKey {
-	key := branchKey{rule: sb.dirRule(l.name, l.route, fanout)}
-	if key.rule.Category == "" && key.rule.Width == 0 && numericDirectory(l.name) {
-		for i, v := range l.scan.values {
-			if len(v) == 1 && digit(v[0]) && !sb.wide[place{key.rule.Shape, i}] && !sb.oneDigits.varied(position{key.rule.Shape, i, 'd'}) {
-				key.mask |= 1 << i
-				key.singles += v
-			}
+	r := sb.dirRule(l.name, l.route, fanout)
+	if r.Category != "" || r.Width != 0 {
+		return branchKey{rule: r}
+	}
+	p, route := l.scan, l.route
+	numeric := numericDirectory(l.name)
+	if !numeric && !hasProvisional(p.shape) {
+		return branchKey{rule: r}
+	}
+	key := branchKey{rule: r}
+	var shape strings.Builder
+	kept := 0
+	tail := p.shape
+	for i, c := range captures(p.shape) {
+		v, kind := p.values[i], c.kind
+		shape.WriteString(c.literal)
+		tail = c.rest
+		if kind == prefixCode && !sb.prefixes.varied(position{route, i, 'd'}) {
+			shape.WriteString(v)
+			continue
 		}
+		shape.WriteByte(0)
+		shape.WriteByte(routeKind(kind))
+		if numeric && len(v) == 1 && digit(v[0]) && !sb.wide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'd'}) {
+			key.mask |= 1 << kept
+			key.singles += v
+		}
+		kept++
+	}
+	shape.WriteString(tail)
+	key.rule.Shape = shape.String()
+	if shortHexRoute(key.rule.Shape) {
+		key.rule.HexMask = sb.mask
 	}
 	return key
 }
 
-// leafKey sets the key of leaf l: its route, with the one-digit numbers and
-// short codes that do not vary among its siblings pinned. A pinned oneDigit
-// capture is spelled in the rule, which takes no capture for it.
+// leafKey sets the key of leaf l: its route, with unvaried one-digit numbers,
+// prefixed-counter prefixes, and short codes pinned. Pinned provisional
+// captures are spelled literally into the rule and take no capture slot.
 func (sb *siblings) leafKey(l *leafEntry) {
 	p, route := l.scan, l.route
+	hasAnchor := false
+	for i, c := range captures(p.shape) {
+		switch c.kind {
+		case upperCode, 'e', prefixCode:
+			continue
+		case 'i', oneDigit:
+			if sb.openEnum[position{route, i, c.kind}] || sb.leafWide[place{route, i}] || sb.oneDigits.varied(position{route, i, 'i'}) {
+				hasAnchor = true
+			}
+		default:
+			hasAnchor = true
+		}
+	}
 	key := branchKey{leaf: true}
 	var shape strings.Builder
 	kept := 0
@@ -498,9 +646,23 @@ func (sb *siblings) leafKey(l *leafEntry) {
 		v, kind := p.values[i], c.kind
 		shape.WriteString(c.literal)
 		tail = c.rest
-		open := sb.openEnum[position{route, i, kind}]
-		pin := !open && (kind == 'e' || (kind == 'i' || kind == oneDigit) && !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'}))
-		if pin && kind == oneDigit {
+		var pin, spell bool
+		switch kind {
+		case prefixCode:
+			pin = !sb.prefixes.varied(position{route, i, 'i'})
+			spell = pin
+		case upperCode:
+			pin = !hasAnchor || !sb.codes.varied(place{route, i}) && !sb.openEnum[position{route, i, upperCode}]
+			spell = pin
+		case oneDigit:
+			pin = !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'})
+			spell = pin
+		case 'e':
+			pin = !sb.openEnum[position{route, i, 'e'}] && !(hasAnchor && sb.codes.varied(place{route, i}))
+		case 'i':
+			pin = !sb.openEnum[position{route, i, 'i'}] && !sb.leafWide[place{route, i}] && !sb.oneDigits.varied(position{route, i, 'i'})
+		}
+		if spell {
 			shape.WriteString(v)
 			continue
 		}

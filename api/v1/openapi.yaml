@@ -6767,8 +6767,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            The name of the way the rows were made, `sample-frozen-12`
-            in this version, or `sample-estimate-5` for an estimate
+            The name of the way the rows were made, `sample-frozen-13`
+            in this version, or `sample-estimate-6` for an estimate
             (`PathPatterns.estimate`). It is another name wherever an analysis may
             give other rows, or other field details, for the
             same inventory: a client that keeps an answer compares the
@@ -6988,7 +6988,7 @@ components:
           allocated_bytes: null
           unsized_files: 0
           unmeasured_entries: 0
-        algorithm_version: sample-frozen-12
+        algorithm_version: sample-frozen-13
         sampled_file_count: 310
         candidate_count: 2
         caps: []

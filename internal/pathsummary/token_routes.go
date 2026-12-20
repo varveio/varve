@@ -19,6 +19,8 @@ func routeKind(c byte) byte {
 	switch c {
 	case 'i', oneDigit, 'n', 'y', 'D', 'h':
 		return 'q'
+	case prefixCode, upperCode:
+		return 'c'
 	}
 	return c
 }

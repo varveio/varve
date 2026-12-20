@@ -200,7 +200,7 @@ func tailShape(inside, name string) (string, bool) {
 	var b strings.Builder
 	for {
 		c, rest, dir := strings.Cut(masked, "/")
-		b.WriteString(routeShape(spellOneDigits(scanSegment(c, dir))))
+		b.WriteString(routeShape(spellProvisional(scanSegment(c, dir))))
 		if !dir {
 			return b.String(), true
 		}
@@ -209,17 +209,17 @@ func tailShape(inside, name string) (string, bool) {
 	}
 }
 
-// spellOneDigits is the shape of p with each oneDigit capture spelled as its
-// value: a relative path reads those numbers literally.
-func spellOneDigits(p part) string {
-	if !strings.Contains(p.shape, oneDigitMark) {
+// spellProvisional is the shape of p with each provisional capture spelled as
+// its value: a relative path reads those captures literally.
+func spellProvisional(p part) string {
+	if !hasProvisional(p.shape) {
 		return p.shape
 	}
 	var b strings.Builder
 	rest := p.shape
 	for k, c := range captures(p.shape) {
 		b.WriteString(c.literal)
-		if c.kind == oneDigit {
+		if provisionalKind(c.kind) {
 			b.WriteString(p.values[k])
 		} else {
 			b.WriteByte(0)

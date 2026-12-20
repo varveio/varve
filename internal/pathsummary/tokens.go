@@ -379,26 +379,24 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 			continue
 		}
 		tok := s[i:j]
-		prefix := 0
-		if domainTokenPriors {
-			prefix = accessionPrefix(tok)
-		}
 		commit := dir && commitToken(tok)
 		hasCommit = hasCommit || commit
 		switch {
-		case prefix > 0:
-			emit(i, i+prefix, 'c')
-			emit(i+prefix, j, 'n')
-		case !dir && i > 0 && s[i-1] == '-' && (j == end || s[j] == '-') && len(tok) <= 3 && strings.IndexFunc(tok, func(r rune) bool { return r > 127 || !letter(byte(r)) }) < 0:
-			emit(i, j, 'e')
-		case domainTokenPriors && populationCode(s, i, j, end, dir, len(vs) > 0):
-			emit(i, j, 'c')
 		case !dir && hexIDWithDigit(tok):
 			emit(i, j, 'h')
 		case commit && commits:
 			emit(i, j, 'g')
+		case !dir && i > 0 && s[i-1] == '-' && (j == end || s[j] == '-') && len(tok) <= 3 && strings.IndexFunc(tok, func(r rune) bool { return r > 127 || !letter(byte(r)) }) < 0:
+			emit(i, j, 'e')
+		case !dir && (i > 0 || j < end) && len(tok) == 3 && uppercase(tok):
+			emit(i, j, upperCode)
 		default:
-			embeddedCounters(s, i, j, dir, emit)
+			if prefix := prefixedCounter(tok); prefix > 0 {
+				emit(i, i+prefix, prefixCode)
+				emit(i+prefix, j, 'n')
+			} else {
+				embeddedCounters(s, i, j, dir, emit)
+			}
 		}
 		i = j
 	}
@@ -491,31 +489,67 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 	return i, 0
 }
 
-// Genomics sample and read accessions use two or three capital letters.
-func accessionPrefix(tok string) int {
-	if len(tok) < 6 || len(tok) > 14 || !uppercase(tok[:2]) {
+// prefixedCounter returns the prefix length when tok is two to four uppercase
+// ASCII letters followed by at least four ASCII digits (total length at most
+// 16), such as sample, order, or region-prefixed numeric IDs (HG00096,
+// ERR000020, US00001, INV0001). Discovery spells the prefix literally unless
+// sibling names corroborate multiple prefixes with varying counters.
+func prefixedCounter(tok string) int {
+	if len(tok) < 6 || len(tok) > 16 {
 		return 0
 	}
-	if digits(tok[2:]) {
-		return 2
+	n := 0
+	for n < len(tok) && n < 4 && tok[n] >= 'A' && tok[n] <= 'Z' {
+		n++
 	}
-	if uppercase(tok[:3]) && digits(tok[3:]) {
-		return 3
+	if n < 2 || len(tok)-n < 4 || !digits(tok[n:]) {
+		return 0
 	}
-	return 0
+	return n
 }
 
-// Genomics populations are a dotted uppercase code after an accession.
-func populationCode(s string, i, j, end int, dir, previous bool) bool {
-	tok := s[i:j]
-	return !dir && len(tok) == 3 && uppercase(tok) && i > 0 && s[i-1] == '.' && j < end && s[j] == '.' && previous
+// Provisional scan capture kinds. Discovery spells each in a rule literally
+// until sibling evidence opens it, and the relative shapes of repeated folders
+// read all provisional captures literally (spellProvisional).
+const (
+	// oneDigit is a one-digit number at the start of a file name or as the one
+	// run of digits in a word.
+	oneDigit = 'j'
+	// prefixCode is the uppercase letter prefix of a prefixedCounter token.
+	prefixCode = 'a'
+	// upperCode is a delimited three-letter uppercase code inside a
+	// multi-token file name.
+	upperCode = 'C'
+)
+
+func provisionalKind(k byte) bool {
+	return k == oneDigit || k == prefixCode || k == upperCode
 }
 
-// oneDigit is the kind of a one-digit number at the start of a file name
-// or as the one run of digits in a word. Discovery spells it in a rule
-// until siblings vary it or show a wider number at its place, and the
-// relative shapes of repeated folders read it literally (tailShape).
-const oneDigit = 'j'
+func hasProvisional(shape string) bool {
+	for i := 0; i+1 < len(shape); i++ {
+		if shape[i] == 0 {
+			if provisionalKind(shape[i+1]) {
+				return true
+			}
+			i++
+		}
+	}
+	return false
+}
+
+func countProvisional(shape string) int {
+	n := 0
+	for i := 0; i+1 < len(shape); i++ {
+		if shape[i] == 0 {
+			if provisionalKind(shape[i+1]) {
+				n++
+			}
+			i++
+		}
+	}
+	return n
+}
 
 // oneDigitRun reports whether tok holds one run of digits. It stops at
 // the second.

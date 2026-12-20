@@ -26,7 +26,6 @@ type ExperimentConfig struct {
 	SampleK         int  `json:"sample_k,omitempty"`
 	DisableFolders  bool `json:"disable_folders,omitempty"`
 	FolderWorkLimit int  `json:"folder_work_limit,omitempty"`
-	NoGenomics      bool `json:"no_genomics,omitempty"`
 	NoFormatVocab   bool `json:"no_format_vocab,omitempty"`
 }
 
@@ -45,7 +44,7 @@ func (c ExperimentConfig) effectiveSampleK() int {
 }
 
 func (c ExperimentConfig) hasPriorAblation() bool {
-	return c.NoGenomics || c.NoFormatVocab
+	return c.NoFormatVocab
 }
 
 var benchPriorsMu sync.RWMutex
@@ -60,10 +59,6 @@ func (c ExperimentConfig) withPriors(fn func() error) error {
 	defer benchPriorsMu.Unlock()
 
 	savedVocab := vocabulary
-	savedTokenPriors := domainTokenPriors
-	if c.NoGenomics {
-		domainTokenPriors = false
-	}
 	if c.NoFormatVocab {
 		vocabulary.descriptors = nil
 		vocabulary.reserved = nil
@@ -72,7 +67,6 @@ func (c ExperimentConfig) withPriors(fn func() error) error {
 	}
 	defer func() {
 		vocabulary = savedVocab
-		domainTokenPriors = savedTokenPriors
 	}()
 	return fn()
 }
@@ -299,9 +293,9 @@ func ReplayRules(ctx context.Context, raw []byte, expected ExperimentConfig, enf
 		if len(env.Rules) == 0 || bytes.Equal(bytes.TrimSpace(env.Rules), []byte("null")) {
 			return Summary{}, errors.New("BenchRulesEnvelope has empty or null rules")
 		}
-		if enforceConfig && (env.Config.NoGenomics != expected.NoGenomics || env.Config.NoFormatVocab != expected.NoFormatVocab) {
-			return Summary{}, fmt.Errorf("replay prior config mismatch: rules recorded no_genomics=%v no_format_vocab=%v, caller passed no_genomics=%v no_format_vocab=%v",
-				env.Config.NoGenomics, env.Config.NoFormatVocab, expected.NoGenomics, expected.NoFormatVocab)
+		if enforceConfig && env.Config.NoFormatVocab != expected.NoFormatVocab {
+			return Summary{}, fmt.Errorf("replay prior config mismatch: rules recorded no_format_vocab=%v, caller passed no_format_vocab=%v",
+				env.Config.NoFormatVocab, expected.NoFormatVocab)
 		}
 		cfg = env.Config
 		rulesBytes = env.Rules

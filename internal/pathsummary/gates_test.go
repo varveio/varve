@@ -18,7 +18,7 @@ import (
 
 func TestScannerGoldens(t *testing.T) {
 	for dir, cases := range map[bool]map[string]string{
-		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "22500101T1200Z.log": "@nT@nZ.log", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@c@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
+		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "22500101T1200Z.log": "@nT@nZ.log", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@a@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
 		true:  {"key=": "key=", "a=b=c": "a=@p", "a-b=7": "a-b=@p", "9bad=x": "9bad=x", "𐐀=x": "𐐀=x", "2100": "@y", "21000101": "@D", "deadbeef": "deadbeef"},
 	} {
 		for s, want := range cases {
@@ -490,7 +490,239 @@ func TestGregorianDatesAndYearRange(t *testing.T) {
 	sf := checkedSummary(t, feb)
 	checkRows(t, sf, "3 logs/{2025-02-26,2025-02-27,2025-02-28}.log")
 	if sf.Outside.Measure.Count != 1 {
-		t.Fatalf("loose count = %d, want 1", sf.Outside.Measure.Count)
+		t.Fatalf("outside count = %d, want 1", sf.Outside.Measure.Count)
 	}
 	verifyOracle(t, feb)
+}
+
+func TestPrefixedCountersCorroborated(t *testing.T) {
+	// Multi-prefix (2-letter and 4-letter) in folders and leaves with back-ref.
+	var multi []Example
+	for _, pref := range []string{"US", "EU", "AP"} {
+		for n := 1; n <= 3; n++ {
+			id := fmt.Sprintf("%s%05d", pref, n)
+			multi = append(multi, Example{Key: "regions/" + id + "/" + id + ".parquet", Size: 100})
+		}
+	}
+	s := checkedSummary(t, multi)
+	checkRows(t, s, "9 regions/{A=AP,EU,US}{B=00001,00002,00003}/{=A}{=B}.parquet")
+	verifyOracle(t, multi)
+
+	var fourLetter []Example
+	for _, pref := range []string{"ACCT", "USER"} {
+		for n := 1; n <= 3; n++ {
+			fourLetter = append(fourLetter, Example{Key: fmt.Sprintf("exports/%s%04d.csv", pref, n), Size: 50})
+		}
+	}
+	s4 := checkedSummary(t, fourLetter)
+	checkRows(t, s4, "6 exports/{ACCT,USER}{0001,0002,0003}.csv")
+	verifyOracle(t, fourLetter)
+
+	// Single-prefix spells the prefix literally and takes only 1 capture slot.
+	var single []Example
+	for n := 1; n <= 4; n++ {
+		single = append(single, Example{Key: fmt.Sprintf("reads/ERR%06d/out.bam", n), Size: 200})
+	}
+	ss := checkedSummary(t, single)
+	checkRows(t, ss, "4 reads/ERR{000001,000002,000003,000004}/out.bam")
+	if got := len(ss.Top[0].Rule.Fixed); got != 1 {
+		t.Fatalf("single-prefix Fixed len = %d, want 1 (%+v)", got, ss.Top[0].Rule)
+	}
+	verifyOracle(t, single)
+
+	// Two singletons stay pinned and abstain; a stray prefix stays outside.
+	abstainIn := keysOf("AB00001.txt", "XY00002.txt")
+	sa := checkedSummary(t, abstainIn)
+	if !sa.Abstain || len(sa.Top) != 0 {
+		t.Fatalf("two singletons should abstain, got %v", rowTitles(sa))
+	}
+	verifyOracle(t, abstainIn)
+
+	var stray []Example
+	for n := 1; n <= 6; n++ {
+		stray = append(stray, Example{Key: fmt.Sprintf("data/AB%05d.bin", n), Size: 100})
+	}
+	stray = append(stray, Example{Key: "data/XY00001.bin", Size: 100})
+	st := checkedSummary(t, stray)
+	checkRows(t, st, "6 data/AB{00001..00006}.bin")
+	if st.Outside.Measure.Count != 1 {
+		t.Fatalf("stray prefix outside = %d, want 1", st.Outside.Measure.Count)
+	}
+	verifyOracle(t, stray)
+
+	// Folder with both pinned prefixCode and pinned trailing one-digit counter.
+	dirPinned := keysOf(
+		"SM00100-1/part-01.dat",
+		"SM00101-1/part-02.dat",
+		"SM00102-1/part-03.dat",
+	)
+	sd := checkedSummary(t, dirPinned)
+	checkRows(t, sd, "3 SM{00100,00101,00102}-1/part-{01,02,03}.dat")
+	verifyOracle(t, dirPinned)
+
+	// 8-char uppercase hex stays HEX_ID in both files and folders.
+	hexFiles := keysOf("blobs/AB123456.bin", "blobs/CD789012.bin", "blobs/EF345678.bin", "blobs/9A012345.bin")
+	sh := checkedSummary(t, hexFiles)
+	checkRows(t, sh, "4 blobs/{hex}.bin")
+	if got := sh.Top[0].Fields[0].Type; got != "HEX_ID" {
+		t.Fatalf("hex file field type = %q, want HEX_ID", got)
+	}
+	verifyOracle(t, hexFiles)
+
+	hexDirs := keysOf("AB123456/out.bin", "CD789012/out.bin", "EF345678/out.bin", "9A012345/out.bin")
+	shd := checkedSummary(t, hexDirs)
+	checkRows(t, shd, "4 {hex}/out.bin")
+	if got := shd.Top[0].Fields[0].Type; got != "HEX_ID" {
+		t.Fatalf("hex dir field type = %q, want HEX_ID", got)
+	}
+	verifyOracle(t, hexDirs)
+
+	// Pinned AB{n} folders beside width-4 hex shards stay disjoint via HexMask.
+	mixedHex := keysOf(
+		"AB01/item.bin", "CD02/item.bin", "EF03/item.bin", "9A04/item.bin",
+		"AB00001/item.bin", "AB00002/item.bin", "AB00003/item.bin",
+	)
+	sm := checkedSummary(t, mixedHex)
+	checkRows(t, sm, "4 {9A04,AB01,CD02,EF03}/item.bin", "3 AB{00001,00002,00003}/item.bin")
+	verifyOracle(t, mixedHex)
+}
+
+func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
+	// Leading, underscore, and hyphen-delimited 3-letter uppercase codes open at >= 4 distinct.
+	leading := keysOf(
+		"trades/USD_2025-03-01.parquet",
+		"trades/EUR_2025-03-02.parquet",
+		"trades/GBP_2025-03-03.parquet",
+		"trades/JPY_2025-03-04.parquet",
+	)
+	sl := checkedSummary(t, leading)
+	checkRows(t, sl, "4 trades/{EUR,GBP,JPY,USD}_{2025-03-01..2025-03-04 · 4 values}.parquet")
+	verifyOracle(t, leading)
+
+	hyphen := keysOf(
+		"metrics/2025-03-01-NYC-stats.csv",
+		"metrics/2025-03-02-SFO-stats.csv",
+		"metrics/2025-03-03-LON-stats.csv",
+		"metrics/2025-03-04-TYO-stats.csv",
+	)
+	shy := checkedSummary(t, hyphen)
+	checkRows(t, shy, "4 metrics/{2025-03-01..2025-03-04 · 4 values}-{LON,NYC,SFO,TYO}-stats.csv")
+	verifyOracle(t, hyphen)
+
+	// 3 distinct codes with >= 2 repeated opens cleanly.
+	threeRep := keysOf(
+		"fx/2025-03-01_USD.csv", "fx/2025-03-02_USD.csv",
+		"fx/2025-03-01_EUR.csv", "fx/2025-03-02_EUR.csv",
+		"fx/2025-03-01_GBP.csv",
+	)
+	sr := checkedSummary(t, threeRep)
+	checkRows(t, sr, "5 fx/{2025-03-01,2025-03-02}_{EUR,GBP,USD}.csv")
+	verifyOracle(t, threeRep)
+
+	// 3 unrelated singletons stay pinned and abstain.
+	threeSing := keysOf("logs/2025-03-01_API.log", "logs/2025-03-02_WEB.log", "logs/2025-03-03_SQL.log")
+	ssing := checkedSummary(t, threeSing)
+	if !ssing.Abstain || len(ssing.Top) != 0 {
+		t.Fatalf("3 singletons should abstain, got %v", rowTitles(ssing))
+	}
+	verifyOracle(t, threeSing)
+
+	// Bare 3-letter uppercase stems stay literal and abstain.
+	bare := keysOf("regions/POL.parquet", "regions/LVA.parquet", "regions/DEU.parquet", "regions/FRA.parquet")
+	sb := checkedSummary(t, bare)
+	if !sb.Abstain || len(sb.Top) != 0 {
+		t.Fatalf("bare 3-letter stems should abstain, got %v", rowTitles(sb))
+	}
+	verifyOracle(t, bare)
+
+	// Pinned one-digit / 'i' captures do not act as anchors to unlock upperCode.
+	for _, in := range [][]Example{
+		keysOf("1_ABC.txt", "1_DEF.txt", "1_GHI.txt", "1_JKL.txt"),
+		keysOf("part-1_ABC.txt", "part-1_DEF.txt", "part-1_GHI.txt", "part-1_JKL.txt"),
+	} {
+		s := checkedSummary(t, in)
+		if !s.Abstain || len(s.Top) != 0 {
+			t.Fatalf("pinned digit should not unlock upperCode, got %v", rowTitles(s))
+		}
+		verifyOracle(t, in)
+	}
+
+	// Constant 3-letter uppercase tokens spell literally with 0 capture slots,
+	// and round-trip through Rules JSON and Predicate.Matches.
+	constTags := keysOf(
+		"variants/2025-03-01_GRM_WGS_chr1.vcf.gz",
+		"variants/2025-03-01_GRM_WGS_chr2.vcf.gz",
+		"variants/2025-03-01_GRM_WGS_chr3.vcf.gz",
+		"variants/2025-03-01_GRM_WGS_chr4.vcf.gz",
+	)
+	sc := checkedSummary(t, constTags)
+	checkRows(t, sc, "4 variants/2025-03-01_GRM_WGS_chr{1,2,3,4}.vcf.gz")
+	if got := len(sc.Top[0].Rule.Fixed); got != 2 {
+		t.Fatalf("constant upperCode tags Fixed len = %d, want 2 (%+v)", got, sc.Top[0].Rule)
+	}
+	if !sc.Top[0].Rule.Matches("variants/2025-03-01_GRM_WGS_chr9.vcf.gz", 10) || sc.Top[0].Rule.Matches("variants/2025-03-01_ALT_WGS_chr9.vcf.gz", 10) {
+		t.Fatalf("pinned upperCode Predicate.Matches mismatch: %+v", sc.Top[0].Rule)
+	}
+	verifyOracle(t, constTags)
+
+	// Two upperCode places in one filename: one stays pinned, one opens.
+	twoCodes := keysOf(
+		"batch/ABC_DEF_01.dat",
+		"batch/ABC_GHI_02.dat",
+		"batch/ABC_JKL_03.dat",
+		"batch/ABC_MNO_04.dat",
+	)
+	s2 := checkedSummary(t, twoCodes)
+	checkRows(t, s2, "4 batch/ABC_{DEF,GHI,JKL,MNO}_{01,02,03,04}.dat")
+	if got := len(s2.Top[0].Rule.Fixed); got != 2 {
+		t.Fatalf("mixed pinned/open upperCode Fixed len = %d, want 2 (%+v)", got, s2.Top[0].Rule)
+	}
+	verifyOracle(t, twoCodes)
+
+	// Mixed-length hyphenated codes (QA alongside DEV/STG) stay unified on 'e'.
+	mixedHyphen := keysOf(
+		"logs/app-01-QA.log", "logs/app-02-QA.log",
+		"logs/app-01-DEV.log", "logs/app-02-DEV.log",
+		"logs/app-01-STG.log", "logs/app-02-STG.log",
+	)
+	smh := checkedSummary(t, mixedHyphen)
+	checkRows(t, smh, "6 logs/app-{01,02}-{DEV,QA,STG}.log")
+	verifyOracle(t, mixedHyphen)
+
+	// Constant upperCode beside opaque IDs stays literal while IDs unify.
+	opaqueWithTag := keysOf(
+		"runs/9VXXA7HFT_WGS.dat",
+		"runs/3KLMN8PQR_WGS.dat",
+		"runs/7BCDE2FGH_WGS.dat",
+		"runs/4Z8N1R6T3_WGS.dat",
+		"runs/6WXYZ5JKL_WGS.dat",
+	)
+	so := checkedSummary(t, opaqueWithTag)
+	checkRows(t, so, "5 runs/{name · 5 values}_WGS.dat")
+	if !so.Top[0].Rule.Matches("runs/8ABCD9EFG_WGS.dat", 10) || so.Top[0].Rule.Matches("runs/8ABCD9EFG_EXM.dat", 10) {
+		t.Fatalf("opaque-ID with pinned upperCode Predicate.Matches mismatch: %+v", so.Top[0].Rule)
+	}
+
+	// Pinned single-prefix folder rule round-trips through Rules JSON and
+	// Predicate.Matches accepts matching prefix while rejecting another prefix.
+	pinnedDir := keysOf("reads/ERR000001/out.bam", "reads/ERR000002/out.bam", "reads/ERR000003/out.bam")
+	sp := checkedSummary(t, pinnedDir)
+	if !sp.Top[0].Rule.Matches("reads/ERR000099/out.bam", 10) || sp.Top[0].Rule.Matches("reads/SRR000099/out.bam", 10) {
+		t.Fatalf("pinned prefixCode Predicate.Matches mismatch: %+v", sp.Top[0].Rule)
+	}
+	sampler := NewSampler(InferenceSampleK)
+	for _, x := range pinnedDir {
+		if err := sampler.Add(x.Key, x.Size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, err := Learn(context.Background(), sampler, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reSum, err := roundTrip(t, rules).Recount(context.Background(), fromRows(pinnedDir), int64(len(pinnedDir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkRows(t, reSum, "3 reads/ERR{000001,000002,000003}/out.bam")
 }

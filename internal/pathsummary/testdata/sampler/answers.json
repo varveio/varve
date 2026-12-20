@@ -1,7 +1,7 @@
 {
   "Rules": {
     "format": 2,
-    "algorithm_version": "sample-frozen-12",
+    "algorithm_version": "sample-frozen-13",
     "prefix": "",
     "rows": [
       {
@@ -39,7 +39,7 @@
   },
   "Estimate": {
     "scope_mode": "subtree",
-    "algorithm_version": "sample-estimate-5",
+    "algorithm_version": "sample-estimate-6",
     "inference": {
       "sample_size": 40,
       "method": "sample_estimate",
@@ -189,7 +189,7 @@
       }
     ],
     "scope_mode": "subtree",
-    "algorithm_version": "sample-frozen-12",
+    "algorithm_version": "sample-frozen-13",
     "inference": {
       "sample_size": 399,
       "method": "sample_frozen_recount",
