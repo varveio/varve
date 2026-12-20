@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/pathsummary"
-	"github.com/varveio/varve/internal/usage"
 )
 
 func main() {
@@ -610,10 +609,10 @@ func cmdProfileOne(args []string) error {
 	recountDur := time.Since(t2)
 	recountAlloc := totalAlloc() - a2
 
-	// 4. Concurrent 4-lane Count + usage.Tally
+	// 4. Concurrent 4-lane Count + ScopeTally
 	a3 := totalAlloc()
 	t3 := time.Now()
-	tally := usage.NewTally()
+	var tally pathsummary.ScopeTally
 	c := rules.Count(int64(*scale))
 	const numLanes = 4
 	chs := make([]chan pathsummary.Example, numLanes)
@@ -640,7 +639,7 @@ func cmdProfileOne(args []string) error {
 	}
 	idx := 0
 	streamErr := stream(func(key string, size int64) error {
-		if err := tally.AddObject([]byte(key), size); err != nil {
+		if err := tally.Add(key, size); err != nil {
 			return err
 		}
 		chs[idx%numLanes] <- pathsummary.Example{Key: key, Size: size}
@@ -659,13 +658,7 @@ func cmdProfileOne(args []string) error {
 			return e
 		}
 	}
-	figs := tally.Result()
-	direct := usage.BucketDirect(figs.Direct, figs.Children)
-	parSum, err := c.Summary(ctx, pathsummary.ScopeFigures{
-		Total:    pathsummary.Measure{Count: figs.Total.Objects, Size: figs.Total.Bytes, Unsized: figs.Total.Unsized},
-		Direct:   pathsummary.Measure{Count: direct.Objects, Size: direct.Bytes, Unsized: direct.Unsized},
-		Children: figs.Children,
-	})
+	parSum, err := c.Summary(ctx, tally.Figures())
 	if err != nil {
 		return err
 	}

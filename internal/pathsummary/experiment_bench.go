@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // ExperimentConfig holds internal ablation knobs compiled only under
@@ -381,20 +379,15 @@ func runConcurrentCount(ctx context.Context, rules *Rules, files []Example, pref
 		}
 	}
 
-	tally := usage.NewTally()
+	var tally ScopeTally
 	for _, f := range files {
 		if rel, ok := strings.CutPrefix(f.Key, prefix); ok {
-			if err := tally.AddObject([]byte(rel), f.Size); err != nil {
+			if err := tally.Add(rel, f.Size); err != nil {
 				return Summary{}, err
 			}
 		}
 	}
-	figs := tally.Result()
-	return c.Summary(ctx, ScopeFigures{
-		Total:    measured(figs.Total, false),
-		Direct:   measured(usage.BucketDirect(figs.Direct, figs.Children), false),
-		Children: figs.Children,
-	})
+	return c.Summary(ctx, tally.Figures())
 }
 
 func scanExamples(files []Example) Scan {

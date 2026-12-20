@@ -11,8 +11,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // Estimate says what a summary estimated from a sample rests on
@@ -90,20 +88,25 @@ func (r *Rules) relative(items []sampleItem) ([]sampleItem, error) {
 }
 
 // replay is a scan of a Bucket's files in memory; tallied, it counts them
-// in the usage tally it is given.
+// in a ScopeTally on recount passes.
 func replay(items []sampleItem, tallied bool) FilesystemScan {
-	return func(tally *usage.Tally, emit func(string, int64, int64) error) error {
+	return func(recount bool, emit func(string, int64, int64) error) (ScopeFigures, error) {
+		var tally ScopeTally
+		collect := tallied && recount
 		for _, it := range items {
-			if tallied && tally != nil {
-				if err := tally.AddObject([]byte(it.x.Key), it.x.Size); err != nil {
-					return err
+			if collect {
+				if err := tally.Add(it.x.Key, it.x.Size); err != nil {
+					return ScopeFigures{}, err
 				}
 			}
 			if err := emit(it.x.Key, it.x.Size, 0); err != nil {
-				return err
+				return ScopeFigures{}, err
 			}
 		}
-		return nil
+		if !collect {
+			return ScopeFigures{}, nil
+		}
+		return tally.Figures(), nil
 	}
 }
 
@@ -145,11 +148,11 @@ func (r *Rules) Coverage(ctx context.Context, s *Sampler) (share float64, unifor
 		return 0, 0, err
 	}
 	models, _ := r.fresh()
-	state, err := r.count(ctx, replay(all, false), nil, models, nil, nil, uint64(s.files.Count))
+	state, _, err := r.count(ctx, replay(all, false), false, models, nil, nil, uint64(s.files.Count))
 	if err != nil {
 		return 0, 0, err
 	}
-	heavyState, err := r.count(ctx, replay(heavy, false), nil, models, nil, nil, uint64(s.files.Count))
+	heavyState, _, err := r.count(ctx, replay(heavy, false), false, models, nil, nil, uint64(s.files.Count))
 	if err != nil {
 		return 0, 0, err
 	}
@@ -176,11 +179,11 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 
 	// Both counts read the same rows, which counting leaves as they are.
 	models, reasons, distinct := r.leaves()
-	state, err := r.count(ctx, replay(all, false), nil, models, nil, nil, uint64(r.eligible))
+	state, _, err := r.count(ctx, replay(all, false), false, models, nil, nil, uint64(r.eligible))
 	if err != nil {
 		return Summary{}, err
 	}
-	heavyState, err := r.count(ctx, replay(heavy, false), nil, models, nil, nil, uint64(r.eligible))
+	heavyState, _, err := r.count(ctx, replay(heavy, false), false, models, nil, nil, uint64(r.eligible))
 	if err != nil {
 		return Summary{}, err
 	}

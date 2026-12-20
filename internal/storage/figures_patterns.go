@@ -447,9 +447,10 @@ func patternScopeFigures(profile usage.Profile) pathsummary.ScopeFigures {
 	}
 	scope := pathsummary.ScopeFigures{Total: measure(profile.Total.ProfileCount), Direct: measure(profile.Direct.ProfileCount)}
 	for _, child := range profile.Children.Top {
-		scope.Children = append(scope.Children, usage.Folder{
-			Group: usage.Group{Label: child.Key(), Measure: usage.Measure{Objects: child.Files, Bytes: child.Bytes, Unsized: child.UnsizedFiles}},
-			Exact: child.Exact,
+		scope.Children = append(scope.Children, pathsummary.ScopeFolder{
+			Label:      child.Key(),
+			Measure:    pathsummary.Measure{Count: child.Files, Size: child.Bytes, Unsized: child.UnsizedFiles},
+			SoleObject: child.Exact && child.Files == 1,
 		})
 	}
 	return scope

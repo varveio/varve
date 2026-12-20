@@ -245,13 +245,17 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 	}
 
 	var entriesRead int64
-	result, err := pathsummary.ComputeFilesystem(ctx, func(tally *usage.Tally, emit func(string, int64, int64) error) error {
+	result, err := pathsummary.ComputeFilesystem(ctx, func(recount bool, emit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
 		if !reached {
-			return ctx.Err()
+			return pathsummary.ScopeFigures{}, ctx.Err()
 		}
-		if tally != nil && len(scope) == 0 {
-			if err := tally.AddEntries([]listing.Entry{{Kind: listing.KindDir, AllocatedBytes: read.rootBlocks}}, nil); err != nil {
-				return err
+		var tally *usage.Tally
+		if recount {
+			tally = usage.NewTally()
+			if len(scope) == 0 {
+				if err := tally.AddEntries([]listing.Entry{{Kind: listing.KindDir, AllocatedBytes: read.rootBlocks}}, nil); err != nil {
+					return pathsummary.ScopeFigures{}, err
+				}
 			}
 		}
 
@@ -329,12 +333,43 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 		entriesRead = max(entriesRead, entries-overlap)
 		read.unread = max(read.unread, unread)
 		if entries == 0 && (errors.Is(err, listing.ErrNotFound) || errors.Is(err, listing.ErrNotDirectory)) {
-			return nil
+			if tally == nil {
+				return pathsummary.ScopeFigures{}, nil
+			}
+			return filesystemScopeFigures(tally), nil
 		}
-		return err
+		if err != nil || tally == nil {
+			return pathsummary.ScopeFigures{}, err
+		}
+		return filesystemScopeFigures(tally), nil
 	})
 	result.EntriesRead = discovery.entries + entriesRead
 	return result, err
+}
+
+func filesystemMeasure(m usage.Measure) pathsummary.Measure {
+	a := m.Allocation
+	return pathsummary.Measure{Count: m.Objects, Size: a.Bytes, Unsized: a.Missing, Entries: a.Known + a.Missing, Length: m.Bytes, Unlengthed: m.Unsized}
+}
+
+func filesystemScopeFigures(tally *usage.Tally) pathsummary.ScopeFigures {
+	figures := tally.Result()
+	children := make([]pathsummary.ScopeFolder, len(figures.Children))
+	for i, child := range figures.Children {
+		children[i] = pathsummary.ScopeFolder{
+			Label:      child.Label,
+			Measure:    filesystemMeasure(child.Measure),
+			NonFiles:   filesystemMeasure(child.NonFiles),
+			SoleObject: child.SoleObject(),
+		}
+	}
+	return pathsummary.ScopeFigures{
+		Total:          filesystemMeasure(figures.Total),
+		Direct:         filesystemMeasure(figures.Direct),
+		Others:         filesystemMeasure(figures.NonFiles),
+		Children:       children,
+		FoldersOverlap: tally.FoldersOverlap(),
+	}
 }
 
 // claim reports whether entry is a file this pass has yet to hand on: once

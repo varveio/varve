@@ -19,7 +19,6 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/usage"
 )
 
 // heldPatterns is a Bucket's inventory of three keys whose summary read
@@ -70,7 +69,7 @@ type heldFilesystemPatterns struct {
 
 func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ storage.FilesystemRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, int64, bool, error) {
 	var entriesRead int64
-	summary, err := pathsummary.ComputeFilesystem(ctx, func(_ *usage.Tally, visit func(string, int64, int64) error) error {
+	summary, err := pathsummary.ComputeFilesystem(ctx, func(_ bool, visit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
 		var entries int64
 		seen := make(map[[2]uint64]struct{})
 		for _, row := range source.rows {
@@ -86,11 +85,11 @@ func (source heldFilesystemPatterns) FilesystemPatterns(ctx context.Context, _ s
 				seen[identity] = struct{}{}
 			}
 			if err := visit(string(row.Key), *row.Size, *row.Size); err != nil {
-				return err
+				return pathsummary.ScopeFigures{}, err
 			}
 		}
 		entriesRead = max(entriesRead, entries)
-		return nil
+		return pathsummary.ScopeFigures{}, nil
 	})
 	if err == nil {
 		summary.EntriesRead = entriesRead

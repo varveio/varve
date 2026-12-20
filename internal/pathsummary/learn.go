@@ -10,8 +10,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // countVersion names the way rules are learned and counted, the
@@ -429,7 +427,7 @@ func cloneModels(models []*model) []*model {
 // count reads scan through one lane that counts every file against models
 // and, where baseline is not nil, against it beside them. first, where not
 // nil, is the first pass's fingerprint, which the read must match.
-func (r *Rules) count(ctx context.Context, scan FilesystemScan, tally *usage.Tally, models, baseline []*model, first *fingerprint, bound uint64) (*laneState, error) {
+func (r *Rules) count(ctx context.Context, scan FilesystemScan, recount bool, models, baseline []*model, first *fingerprint, bound uint64) (*laneState, ScopeFigures, error) {
 	state := lane(len(models))
 	state.matched = map[string]*routeMeasures{}
 	state.directory.scopeNames = bound
@@ -442,7 +440,7 @@ func (r *Rules) count(ctx context.Context, scan FilesystemScan, tally *usage.Tal
 	if first != nil {
 		read.seeds = first.seeds
 	}
-	err := scan(tally, func(key string, size, length int64) error {
+	scope, err := scan(recount, func(key string, size, length int64) error {
 		m, err := fileMeasure(size, length)
 		if err != nil {
 			return err
@@ -464,32 +462,30 @@ func (r *Rules) count(ctx context.Context, scan FilesystemScan, tally *usage.Tal
 		entries = max(entries, first.entries)
 	}
 	if err := stopped(ctx, err, entries); err != nil {
-		return nil, err
+		return nil, ScopeFigures{}, err
 	}
 	if first != nil && (first.entries != read.entries || first.sum != read.sum) {
-		return nil, errors.New("scan source changed between passes")
+		return nil, ScopeFigures{}, errors.New("scan source changed between passes")
 	}
 	state.recorded = entries
 	state.directory.flush(models, state.models)
 	if state.baseline != nil {
 		state.baseline.directory.flush(baseline, state.baseline.models)
 	}
-	return state, nil
+	return state, scope, nil
 }
 
 // recount counts every file that scan replays against the rules: the
 // exact pass. With repeated-folder rows it counts two answers, theirs and
-// the baseline's, which share the read, the usage tally and the largest
+// the baseline's, which share the read, the scope figures and the largest
 // files and descriptors.
 func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, first *fingerprint, bound uint64) (Summary, error) {
 	models, baseline := r.fresh()
-	tally := usage.NewTally()
-	state, err := r.count(ctx, scan, tally, models, baseline, first, bound)
+	state, scope, err := r.count(ctx, scan, true, models, baseline, first, bound)
 	if err != nil {
 		return Summary{}, err
 	}
-	figures := tally.Result()
-	if tally.FoldersOverlap() {
+	if scope.FoldersOverlap {
 		state.reasons[folderOverlap] = true
 		if state.baseline != nil {
 			state.baseline.reasons[folderOverlap] = true
@@ -497,12 +493,8 @@ func (r *Rules) recount(ctx context.Context, scan FilesystemScan, onDisk bool, f
 	}
 	frame := r.frame(onDisk)
 	frame.EntriesRead = state.recorded
-	direct := figures.Direct
-	if !onDisk {
-		direct = usage.BucketDirect(direct, figures.Children)
-	}
-	frame.Total, frame.Direct, frame.Others = measured(figures.Total, onDisk), measured(direct, onDisk), measured(figures.NonFiles, onDisk)
-	return r.answer(frame, figures.Children, state, models, baseline)
+	frame.Total, frame.Direct, frame.Others = scope.Total, scope.Direct, scope.Others
+	return r.answer(frame, scope.Children, state, models, baseline)
 }
 
 // frame is a summary of the rules before any row: how they were learned.
@@ -523,7 +515,7 @@ func (r *Rules) frame(onDisk bool) Summary {
 // did not hold, and where the answer with repeated
 // folders abstains and the baseline does not: repeated folders never turn
 // an answer into an abstention.
-func (r *Rules) answer(frame Summary, children []usage.Folder, state *laneState, models, baseline []*model) (Summary, error) {
+func (r *Rules) answer(frame Summary, children []ScopeFolder, state *laneState, models, baseline []*model) (Summary, error) {
 	if baseline == nil {
 		return finish(frame, children, state, models, maps.Clone(r.reasons), r.distinct)
 	}
@@ -547,7 +539,7 @@ func (r *Rules) answer(frame Summary, children []usage.Folder, state *laneState,
 
 // finish publishes the rows that state counted on r, a summary frame
 // whose totals are set, with children the scope's immediate folders.
-func finish(r Summary, children []usage.Folder, state *laneState, models []*model, reasons map[string]bool, distinct int) (Summary, error) {
+func finish(r Summary, children []ScopeFolder, state *laneState, models []*model, reasons map[string]bool, distinct int) (Summary, error) {
 	for why := range state.reasons {
 		reasons[why] = true
 	}

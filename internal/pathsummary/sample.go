@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
-
-	"github.com/varveio/varve/internal/usage"
 )
 
 // heavySlots bounds the largest files a sample keeps beside its uniform
@@ -103,7 +101,7 @@ func NewSampler(limit int) *Sampler {
 }
 
 // Add feeds the Sampler one file of a Bucket: its whole key and its size,
-// or UnknownLength. An error is a negative size or, as usage.ErrSizeOverflow,
+// or UnknownLength. An error is a negative size or, as ErrSizeOverflow,
 // a sum of sizes past the largest int64.
 func (s *Sampler) Add(key string, size int64) error {
 	if size < UnknownLength {
@@ -171,7 +169,7 @@ func overflows(a, b Measure) bool {
 // add feeds a file whose measure m counts one file.
 func (s *Sampler) add(key string, m Measure) error {
 	if overflows(s.files, m) {
-		return usage.ErrSizeOverflow
+		return ErrSizeOverflow
 	}
 	s.version++
 	x := m.example(key)
@@ -332,7 +330,7 @@ func (s *Sampler) Merge(other *Sampler) error {
 		return errors.New("merge of a sample into itself")
 	}
 	if overflows(s.files, other.files) {
-		return usage.ErrSizeOverflow
+		return ErrSizeOverflow
 	}
 	s.Reduce(other.limit)
 	s.version++

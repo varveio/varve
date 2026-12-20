@@ -42,10 +42,12 @@ func diskScan(files []diskFile) FilesystemScan {
 // counted in the tally, and each regular file handed on under the first of
 // its names.
 func entryScan(entries []listing.Entry) FilesystemScan {
-	return func(tally *usage.Tally, emit func(string, int64, int64) error) error {
-		if tally != nil {
+	return func(recount bool, emit func(string, int64, int64) error) (ScopeFigures, error) {
+		var tally *usage.Tally
+		if recount {
+			tally = usage.NewTally()
 			if err := tally.AddEntries(entries, nil); err != nil {
-				return err
+				return ScopeFigures{}, err
 			}
 		}
 		seen := map[uint64]bool{}
@@ -64,10 +66,38 @@ func entryScan(entries []listing.Entry) FilesystemScan {
 				length = *entry.Size
 			}
 			if err := emit(string(entry.Key), allocated, length); err != nil {
-				return err
+				return ScopeFigures{}, err
 			}
 		}
-		return nil
+		if tally == nil {
+			return ScopeFigures{}, nil
+		}
+		return usageScopeFigures(tally), nil
+	}
+}
+
+func usageMeasureOnDisk(m usage.Measure) Measure {
+	a := m.Allocation
+	return Measure{Count: m.Objects, Size: a.Bytes, Unsized: a.Missing, Entries: a.Known + a.Missing, Length: m.Bytes, Unlengthed: m.Unsized}
+}
+
+func usageScopeFigures(tally *usage.Tally) ScopeFigures {
+	figures := tally.Result()
+	children := make([]ScopeFolder, len(figures.Children))
+	for i, child := range figures.Children {
+		children[i] = ScopeFolder{
+			Label:      child.Label,
+			Measure:    usageMeasureOnDisk(child.Measure),
+			NonFiles:   usageMeasureOnDisk(child.NonFiles),
+			SoleObject: child.SoleObject(),
+		}
+	}
+	return ScopeFigures{
+		Total:          usageMeasureOnDisk(figures.Total),
+		Direct:         usageMeasureOnDisk(figures.Direct),
+		Others:         usageMeasureOnDisk(figures.NonFiles),
+		Children:       children,
+		FoldersOverlap: tally.FoldersOverlap(),
 	}
 }
 
@@ -132,8 +162,8 @@ func TestSummaryRefusesOverflowingSizes(t *testing.T) {
 	}
 	rows = append(rows, Example{Key: "README.md", Size: math.MaxInt64})
 	r, err := Compute(context.Background(), fromRows(rows))
-	if !errors.Is(err, usage.ErrSizeOverflow) {
-		t.Errorf("err = %v, total = %+v: want usage.ErrSizeOverflow", err, r.Total)
+	if !errors.Is(err, ErrSizeOverflow) {
+		t.Errorf("err = %v, total = %+v: want ErrSizeOverflow", err, r.Total)
 	}
 }
 
@@ -298,7 +328,8 @@ func TestFilesystemBranchesOfRecordedSpace(t *testing.T) {
 	}
 
 	b, err := Compute(context.Background(), func(emit func(string, int64) error) error {
-		return diskScan(files)(nil, func(key string, allocated, _ int64) error { return emit(key, allocated) })
+		_, err := diskScan(files)(false, func(key string, allocated, _ int64) error { return emit(key, allocated) })
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
