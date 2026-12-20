@@ -469,7 +469,7 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
 			SampleSize: &r.SampledFileCount,
 			Reasons:    r.Caps,
 		},
-		Loose: pathsummary.LooseSummary{
+		Outside: pathsummary.OutsideSummary{
 			Measure: tableMeasure(r.Outside, onDisk),
 			Unnamed: r.OutsideUnnamedCount,
 			Sample:  tableExamples(r.OutsideExamples, onDisk),

@@ -160,7 +160,7 @@ func TestPinnedOneDigitsTakeNoCapture(t *testing.T) {
 func TestNonLettersStayLiteral(t *testing.T) {
 	for _, names := range []string{"😀.txt 😁.txt 😂.txt 😃.txt 😄.txt", "١.txt ٢.txt ٣.txt ٤.txt ٥.txt", "a😀1.txt b😁2.txt c😂3.txt d😃4.txt e😄5.txt"} {
 		s := checkedSummary(t, keysOf(strings.Fields(names)...))
-		if !s.Abstain || len(s.Top) != 0 || s.Loose.Measure.Count != 5 {
+		if !s.Abstain || len(s.Top) != 0 || s.Outside.Measure.Count != 5 {
 			t.Fatal(names, rowTitles(s))
 		}
 	}
@@ -719,8 +719,8 @@ func TestIDsBesideAKeptNumber(t *testing.T) {
 		}
 		s := checkedSummary(t, keysOf(names...))
 		checkRows(t, s, c.row)
-		if s.Loose.Measure.Count != 1 {
-			t.Fatal(names, s.Loose.Measure)
+		if s.Outside.Measure.Count != 1 {
+			t.Fatal(names, s.Outside.Measure)
 		}
 	}
 }
@@ -804,7 +804,7 @@ func checkDiscoveryIsCount(t *testing.T, keys []Example) *Rules {
 	for _, row := range sum.Omitted {
 		omitted += row.Measure.Count
 	}
-	got["outside"] = sum.Loose.Measure.Count - omitted
+	got["outside"] = sum.Outside.Measure.Count - omitted
 	var wanted []map[string]int64
 	for a, models := range answers {
 		want := map[string]int64{"outside": 0}

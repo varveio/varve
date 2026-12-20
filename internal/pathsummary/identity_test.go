@@ -22,8 +22,8 @@ func TestIdentityInRowAndRemainder(t *testing.T) {
 		matched := Measure{Count: 2, Size: 20}
 		r := Summary{Top: []Row{{Measure: matched}}, Total: Measure{Count: total, Size: 10 * total}}
 		finishSummary(&r, state, matched, nil)
-		if r.SharedIdentities != shared || r.Matched.Count != 2 || r.Loose.Measure.Count != 1 {
-			t.Fatalf("shared %v, matched %d, remainder %d", r.SharedIdentities, r.Matched.Count, r.Loose.Measure.Count)
+		if r.SharedIdentities != shared || r.Matched.Count != 2 || r.Outside.Measure.Count != 1 {
+			t.Fatalf("shared %v, matched %d, remainder %d", r.SharedIdentities, r.Matched.Count, r.Outside.Measure.Count)
 		}
 
 		wire, err := json.Marshal(r)

@@ -36,8 +36,8 @@ func TestFilenameSiblings(t *testing.T) {
 	if err := r.AuditBucket(fromRows(input)); err != nil {
 		t.Fatal(err)
 	}
-	if r.Loose.Measure.Count != 2 || len(r.Top) != 3 {
-		t.Fatal(r.Loose, r.Top)
+	if r.Outside.Measure.Count != 2 || len(r.Top) != 3 {
+		t.Fatal(r.Outside, r.Top)
 	}
 	for _, row := range r.Top {
 		switch row.Template {
@@ -213,7 +213,7 @@ func TestOneDigitRanksBesideShardsFold(t *testing.T) {
 		"768 large/step{0000,0500,1000}/model/__{0..15}_{0..15}.distcp",
 		"384 small/step{0000,0500,1000}/model/__{0..7}_{0..15}.distcp",
 	}
-	if !slices.Equal(got, want) || r.Loose.Measure.Count != 0 {
-		t.Fatalf("rows:\n%s\nwant:\n%s\noutside %d", strings.Join(got, "\n"), strings.Join(want, "\n"), r.Loose.Measure.Count)
+	if !slices.Equal(got, want) || r.Outside.Measure.Count != 0 {
+		t.Fatalf("rows:\n%s\nwant:\n%s\noutside %d", strings.Join(got, "\n"), strings.Join(want, "\n"), r.Outside.Measure.Count)
 	}
 }

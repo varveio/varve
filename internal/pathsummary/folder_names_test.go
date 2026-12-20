@@ -330,8 +330,8 @@ func TestPlateCoordinatesNotSplitAsHexShards(t *testing.T) {
 	withDigit := append(slices.Clone(in), Example{Key: "plate/001/img.tif", Size: 100})
 	s2 := checkedSummary(t, withDigit)
 	checkRows(t, s2, want...)
-	if s2.Loose.Measure.Count != 1 {
-		t.Fatalf("loose count = %d, want 1", s2.Loose.Measure.Count)
+	if s2.Outside.Measure.Count != 1 {
+		t.Fatalf("loose count = %d, want 1", s2.Outside.Measure.Count)
 	}
 	verifyOracle(t, withDigit)
 }
@@ -348,8 +348,8 @@ func TestShortHexRouteDisjointFromSiblingHexShard(t *testing.T) {
 		in = append(in, Example{Key: fmt.Sprintf("store/a%03d/obj.bin", i), Size: 100})
 	}
 	s := checkedSummary(t, in)
-	if s.Loose.Measure.Count != 0 {
-		t.Fatalf("unexpected loose count %d in %v", s.Loose.Measure.Count, rowTitles(s))
+	if s.Outside.Measure.Count != 0 {
+		t.Fatalf("unexpected loose count %d in %v", s.Outside.Measure.Count, rowTitles(s))
 	}
 	checkRows(t, s,
 		"6 store/a{001..006}/obj.bin",

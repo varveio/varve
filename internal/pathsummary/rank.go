@@ -8,20 +8,30 @@ import (
 	"sort"
 )
 
-func rankedBefore(a, b Measure, sa, sb, rank string) bool {
-	switch rank {
-	case "blended":
+type rankOrder uint8
+
+const (
+	rankByCountThenBytes rankOrder = iota
+	rankByBytes
+	rankByName
+)
+
+func rankedBefore(a, b Measure, sa, sb string, by rankOrder) bool {
+	switch by {
+	case rankByCountThenBytes:
 		if a.Count != b.Count {
 			return a.Count > b.Count
 		}
 		fallthrough
-	case "bytes":
+	case rankByBytes:
 		if a.Sizeless() != b.Sizeless() {
 			return !a.Sizeless()
 		}
 		if !a.Sizeless() && a.Size != b.Size {
 			return a.Size > b.Size
 		}
+	case rankByName:
+		// Order solely by name below.
 	}
 	return sa < sb
 }
@@ -38,7 +48,7 @@ func preferShare(a, b Measure, sa, sb string, total Measure) bool {
 			return left > right
 		}
 	}
-	return rankedBefore(a, b, sa, sb, "blended")
+	return rankedBefore(a, b, sa, sb, rankByCountThenBytes)
 }
 
 // Preserve discovery indexes for per-folder tallies.
@@ -48,7 +58,7 @@ func rankRows(models []*model, total Measure) []int {
 		order[i] = i
 	}
 	sort.Slice(order, func(i, j int) bool {
-		return preferModel(models[order[i]], models[order[j]], "blended")
+		return preferModel(models[order[i]], models[order[j]], rankByCountThenBytes)
 	})
 	if len(order) > TemplateMaxRows {
 		// Rows of one template and share keep the order of their paths.
@@ -73,7 +83,7 @@ func rankGroups(groups [][]int, rows []Row, total Measure) {
 	}
 	sort.Slice(groups, func(i, j int) bool {
 		a, b := groups[i][0], groups[j][0]
-		return rankedBefore(sums[a], sums[b], rows[a].Template, rows[b].Template, "blended")
+		return rankedBefore(sums[a], sums[b], rows[a].Template, rows[b].Template, rankByCountThenBytes)
 	})
 	if len(groups) > TemplateMaxRows {
 		rest := groups[countFirst:]

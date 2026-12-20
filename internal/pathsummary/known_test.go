@@ -103,8 +103,8 @@ func TestBranchOfFolderSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Abstain || r.Loose.Measure.Count != 4 || r.Loose.Measure.Size != 16384 {
-		t.Fatalf("abstained %t, outside %+v: want the runs/ layout shown and the 4 notes outside", r.Abstain, r.Loose.Measure)
+	if r.Abstain || r.Outside.Measure.Count != 4 || r.Outside.Measure.Size != 16384 {
+		t.Fatalf("abstained %t, outside %+v: want the runs/ layout shown and the 4 notes outside", r.Abstain, r.Outside.Measure)
 	}
 	if len(r.UncoveredBranches) != 1 || r.UncoveredBranches[0].Name != "notes" || r.UncoveredBranches[0].UnexplainedBytes != 16384 {
 		t.Errorf("uncovered branches = %+v, want notes/ alone with its files' 16,384 bytes unexplained", r.UncoveredBranches)

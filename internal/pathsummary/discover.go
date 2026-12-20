@@ -581,7 +581,7 @@ func (w *sampleWalk) emitLeaves(rules []rule, rows []cursor, mask uint16, pathFi
 }
 
 // Prefer the better sampled family when different scanner predicates share a title.
-func preferModel(a, b *model, by string) bool {
+func preferModel(a, b *model, by rankOrder) bool {
 	if rankedBefore(a.row.Measure, b.row.Measure, a.row.Template, b.row.Template, by) {
 		return true
 	}
@@ -597,7 +597,7 @@ func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[str
 	counts := map[string]int{}
 	var models, large []*model
 	limit := FrozenRouteLimit
-	retain := func(list []*model, m *model, by string) []*model {
+	retain := func(list []*model, m *model, by rankOrder) []*model {
 		i := sort.Search(len(list), func(i int) bool { return preferModel(m, list[i], by) })
 		if i >= limit {
 			return list
@@ -615,8 +615,8 @@ func discoverRefusing(items sampleHeap, reasons map[string]bool, refused map[str
 		return list[:min(len(list), limit)]
 	}
 	admit := func(m *model) {
-		models = retain(models, m, "blended")
-		large = retain(large, m, "bytes")
+		models = retain(models, m, rankByCountThenBytes)
+		large = retain(large, m, rankByBytes)
 	}
 
 	visitSample(items, reasons, refused, func(m *model) {

@@ -133,8 +133,8 @@ type Example struct {
 	Length  int64  `json:"-"`
 }
 
-// LooseSummary accounts for entries outside the selected rows, including ineligible names.
-type LooseSummary struct {
+// OutsideSummary accounts for entries outside the selected rows, including ineligible names.
+type OutsideSummary struct {
 	Measure Measure   `json:"measure"`
 	Unnamed int64     `json:"unnamed_count"`
 	Sample  []Example `json:"sample"`
@@ -183,7 +183,7 @@ type Summary struct {
 	Covered           Shares         `json:"covered"`
 	Distinct          int            `json:"distinct"`
 	Top               []Row          `json:"top"`
-	Loose             LooseSummary   `json:"without_template"`
+	Outside           OutsideSummary `json:"without_template"`
 	Descriptors       Measure        `json:"descriptor_totals"`
 	DescriptorFiles   []NamedMeasure `json:"descriptor_files"`
 	Largest           []Example      `json:"largest_files"`
@@ -197,7 +197,7 @@ type Summary struct {
 	OnDisk bool `json:"-"`
 
 	// Omitted holds the recounted rows that the limit of TemplateMaxRows
-	// groups left out, in rank order. Their files are counted in Loose.
+	// groups left out, in rank order. Their files are counted in Outside.
 	Omitted []Row `json:"-"`
 
 	// hidden holds the rules of the recounted rows that are not shown,
@@ -211,7 +211,7 @@ type Summary struct {
 func (s *Summary) StandaloneFamily() int {
 	// For additive inventories the published totals remain exact after a
 	// JSON round trip. Shared filesystem identities require the measured union.
-	matched := s.Total.Size - s.Loose.Measure.Size - s.Others.Size
+	matched := s.Total.Size - s.Outside.Measure.Size - s.Others.Size
 	if s.SharedIdentities {
 		matched = s.Matched.Size
 	}

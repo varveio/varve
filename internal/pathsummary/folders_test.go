@@ -105,7 +105,7 @@ func checkLeafAnswer(t *testing.T, keys []Example, s Summary) {
 		Top             []Row
 		Matched         Measure
 		Covered         Shares
-		Loose           LooseSummary
+		Outside         OutsideSummary
 		Abstain, Capped bool
 		Reasons         []string
 		Distinct        int
@@ -114,7 +114,7 @@ func checkLeafAnswer(t *testing.T, keys []Example, s Summary) {
 		DescriptorFiles []NamedMeasure
 	}
 	of := func(s Summary) answer {
-		return answer{s.Top, s.Matched, s.Covered, s.Loose, s.Abstain, s.Inference.Capped, s.Inference.Reasons, s.Distinct, s.Largest, s.Descriptors, s.DescriptorFiles}
+		return answer{s.Top, s.Matched, s.Covered, s.Outside, s.Abstain, s.Inference.Capped, s.Inference.Reasons, s.Distinct, s.Largest, s.Descriptors, s.DescriptorFiles}
 	}
 	if len(folderRows(s)) != 0 || !reflect.DeepEqual(of(want), of(s)) {
 		t.Fatalf("want the answer of the rows of file names alone:\nwant %+v\ngot  %+v", of(want), of(s))
@@ -156,8 +156,8 @@ func TestRepeatedFoldersSumUpSampleReports(t *testing.T) {
 
 	// The note in one sample folder is no relative path that two of them
 	// share, so it stays outside the row; so do the MultiQC files.
-	if s.Loose.Measure.Count != 1+20+11 {
-		t.Fatalf("outside %+v", s.Loose.Measure)
+	if s.Outside.Measure.Count != 1+20+11 {
+		t.Fatalf("outside %+v", s.Outside.Measure)
 	}
 }
 
@@ -1160,8 +1160,8 @@ func TestAbstainingBaselineKeepsTheFolderAnswer(t *testing.T) {
 	if len(s.Top) != 1 || len(rows) != 1 || rows[0].Measure.Count != 68 || rows[0].Measure.Size != 68*kib {
 		t.Fatalf("want the one repeated-folder row of 68 files, got %v", templates(s.Top))
 	}
-	if !s.Abstain || s.Loose.Measure.Count != 1 || s.Loose.Measure.Size != 1024*kib {
-		t.Fatalf("abstained %v, outside %+v; want cohort.bam alone outside an answer that abstains", s.Abstain, s.Loose.Measure)
+	if !s.Abstain || s.Outside.Measure.Count != 1 || s.Outside.Measure.Size != 1024*kib {
+		t.Fatalf("abstained %v, outside %+v; want cohort.bam alone outside an answer that abstains", s.Abstain, s.Outside.Measure)
 	}
 }
 
@@ -1249,8 +1249,8 @@ func TestFolderRowCountsAFileOfUnknownSize(t *testing.T) {
 	if !measuresEqual(rows[0].Measure, want) || !measuresEqual(s.Matched, want) || !measuresEqual(s.Total, want) {
 		t.Fatalf("row %+v, covered %+v, total %+v; want %+v each", rows[0].Measure, s.Matched, s.Total, want)
 	}
-	if s.Loose.Measure.Count != 0 || s.Loose.Measure.Size != 0 || s.Loose.Measure.Unsized != 0 {
-		t.Fatalf("outside %+v, want nothing", s.Loose.Measure)
+	if s.Outside.Measure.Count != 0 || s.Outside.Measure.Size != 0 || s.Outside.Measure.Unsized != 0 {
+		t.Fatalf("outside %+v, want nothing", s.Outside.Measure)
 	}
 }
 
@@ -1331,8 +1331,8 @@ func TestFolderRowDisplacesRowsMostlyInside(t *testing.T) {
 	}
 	checkFolderSummary(t, keys, s)
 	checkRows(t, s, "784 {S0,S1,S2,S3}/{196 paths}")
-	if s.Abstain || s.Loose.Measure.Count != 65 {
-		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Loose.Measure)
+	if s.Abstain || s.Outside.Measure.Count != 65 {
+		t.Fatalf("abstain %v, outside %+v", s.Abstain, s.Outside.Measure)
 	}
 	checkDiscoveryIsCount(t, keys)
 }
@@ -1491,7 +1491,7 @@ func TestDisplacingKeepsRowsWithoutSharedNames(t *testing.T) {
 	}
 	checkFolderSummary(t, keys, s)
 	checkRows(t, s, "25 {S0,S4}/zz_{001..025}.log", "364 {S0,S1,S2,S3}/{91 paths}")
-	if s.Loose.Measure.Count != 30 {
-		t.Fatalf("outside %+v", s.Loose.Measure)
+	if s.Outside.Measure.Count != 30 {
+		t.Fatalf("outside %+v", s.Outside.Measure)
 	}
 }
