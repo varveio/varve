@@ -24,10 +24,10 @@ func mergeRecountTitles(models []*model, matched map[string]*routeMeasures) []*m
 			continue
 		}
 		slices.SortFunc(ids, func(i, j int) int {
-			if preferModel(models[i], models[j], "blended") {
+			if preferModel(models[i], models[j], rankByCountThenBytes) {
 				return -1
 			}
-			if preferModel(models[j], models[i], "blended") {
+			if preferModel(models[j], models[i], rankByCountThenBytes) {
 				return 1
 			}
 			return 0

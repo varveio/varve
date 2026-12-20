@@ -549,7 +549,7 @@ func (s *folderSearch) walk(found []*model, lo, hi, at int) []*model {
 // then reports. The others claim nothing and are not counted as found.
 func shownFolders(folders, leaves []*model, reasons map[string]bool) []*model {
 	slices.SortStableFunc(folders, func(a, b *model) int {
-		if c := order(a, b, "blended"); c != 0 {
+		if c := order(a, b, rankByCountThenBytes); c != 0 {
 			return c
 		}
 		return strings.Compare(folderKey(a.folder), folderKey(b.folder))
@@ -565,7 +565,7 @@ func shownFolders(folders, leaves []*model, reasons map[string]bool) []*model {
 		}
 		ahead := len(shown)
 		for _, m := range leaves {
-			if preferModel(m, f, "blended") {
+			if preferModel(m, f, rankByCountThenBytes) {
 				ahead++
 			}
 		}
@@ -583,13 +583,13 @@ func shownFolders(folders, leaves []*model, reasons map[string]bool) []*model {
 // for their bytes.
 func trimLeaves(leaves []*model, n int) []*model {
 	byBytes := slices.Clone(leaves)
-	slices.SortStableFunc(byBytes, func(a, b *model) int { return order(a, b, "bytes") })
+	slices.SortStableFunc(byBytes, func(a, b *model) int { return order(a, b, rankByBytes) })
 	large := map[*model]bool{}
 	for _, m := range byBytes[:min(len(byBytes), 12)] {
 		large[m] = true
 	}
 	byFiles := slices.Clone(leaves)
-	slices.SortStableFunc(byFiles, func(a, b *model) int { return order(a, b, "blended") })
+	slices.SortStableFunc(byFiles, func(a, b *model) int { return order(a, b, rankByCountThenBytes) })
 	drop := map[*model]bool{}
 	for i := len(byFiles) - 1; i >= 0 && len(drop) < n; i-- {
 		if !large[byFiles[i]] {
@@ -602,7 +602,7 @@ func trimLeaves(leaves []*model, n int) []*model {
 	return slices.DeleteFunc(leaves, func(m *model) bool { return drop[m] })
 }
 
-func order(a, b *model, by string) int {
+func order(a, b *model, by rankOrder) int {
 	switch {
 	case preferModel(a, b, by):
 		return -1
@@ -985,7 +985,7 @@ func (s *folderSearch) weigh(members []*sibling, parent string) *clusterWeight {
 		}
 	}
 	slices.SortFunc(heldBy, func(a, b int32) int {
-		if c := order(leaves[a], leaves[b], "blended"); c != 0 {
+		if c := order(leaves[a], leaves[b], rankByCountThenBytes); c != 0 {
 			return c
 		}
 		return int(a - b)

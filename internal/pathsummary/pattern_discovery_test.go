@@ -120,7 +120,7 @@ func TestDirectoryCategoryAcrossTitles(t *testing.T) {
 		}
 	}
 	result, err := Compute(context.Background(), fromRows(rows))
-	if err != nil || len(result.Top) != 2 || result.Loose.Measure.Count != 0 {
+	if err != nil || len(result.Top) != 2 || result.Outside.Measure.Count != 0 {
 		t.Fatal(result, err)
 	}
 	for _, r := range result.Top {
@@ -175,7 +175,7 @@ func TestAmbiguousTitleBeyondUnionBudget(t *testing.T) {
 	// its 54 files and the others leave their files to the rows of file
 	// names, of which the union budget leaves the one of two files.
 	if err != nil || len(result.Top) != 2 || result.Top[0].Template != "{1}/{2}" || result.Top[0].Measure.Count != 54 ||
-		result.Top[1].Measure.Count != 2 || result.Loose.Measure.Count != 106 ||
+		result.Top[1].Measure.Count != 2 || result.Outside.Measure.Count != 106 ||
 		!slices.Contains(result.Inference.Reasons, "ambiguous_title") {
 		t.Fatal(result, err)
 	}

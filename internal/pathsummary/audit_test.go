@@ -100,8 +100,8 @@ func (s Summary) checkAudit(scan measuredScan, match func(string) (int, error)) 
 			return fmt.Errorf("audit %q reported %d/%d, rematched %d/%d", s.Top[i].Template, s.Top[i].Measure.Count, s.Top[i].Measure.Size, m.Count, m.Size)
 		}
 	}
-	if !measuresEqual(loose, s.Loose.Measure) {
-		return fmt.Errorf("audit loose reported %d/%d, rematched %d/%d", s.Loose.Measure.Count, s.Loose.Measure.Size, loose.Count, loose.Size)
+	if !measuresEqual(loose, s.Outside.Measure) {
+		return fmt.Errorf("audit loose reported %d/%d, rematched %d/%d", s.Outside.Measure.Count, s.Outside.Measure.Size, loose.Count, loose.Size)
 	}
 	return nil
 }

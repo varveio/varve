@@ -99,8 +99,8 @@ func TestIDFoldersBesideACategory(t *testing.T) {
 	in := idFolders(len(names), func(i int) string { return "d/" + names[i] }, "a.dat", "b.dat")
 	s := checkedSummary(t, in)
 	checkRows(t, s, "1000 d/usr_{name · >256 values}/a.dat", "1000 d/usr_{name · >256 values}/b.dat")
-	if s.Loose.Measure.Count != 2 {
-		t.Fatalf("%d files outside, want org_alpha's 2", s.Loose.Measure.Count)
+	if s.Outside.Measure.Count != 2 {
+		t.Fatalf("%d files outside, want org_alpha's 2", s.Outside.Measure.Count)
 	}
 }
 
@@ -259,8 +259,8 @@ func TestLevelCodesOfSeveralWidths(t *testing.T) {
 	}
 	in := idFolders(len(names), func(i int) string { return "mon/" + names[i] }, "a.nc", "b.nc")
 	s := checkedSummary(t, in)
-	if len(s.Top) != 10 || s.Loose.Measure.Count != 0 {
-		t.Fatalf("rows %v and %d files outside, want each code and file its row", rowTitles(s), s.Loose.Measure.Count)
+	if len(s.Top) != 10 || s.Outside.Measure.Count != 0 {
+		t.Fatalf("rows %v and %d files outside, want each code and file its row", rowTitles(s), s.Outside.Measure.Count)
 	}
 }
 
@@ -392,8 +392,8 @@ func TestGroupsOfIDsRefusedInTheLastRoundLeaveTheirRows(t *testing.T) {
 		"4 d/GL{03294,17566,612651,642553}JF/a.dat",
 		"4 d/SG{63,6549,66346,94069}BM/a.dat",
 		"4 d/ZU{20,47,809395,994657}QV/a.dat")
-	if s.Loose.Measure.Count != 5 {
-		t.Fatalf("outside %+v", s.Loose.Measure)
+	if s.Outside.Measure.Count != 5 {
+		t.Fatalf("outside %+v", s.Outside.Measure)
 	}
 }
 
@@ -686,7 +686,7 @@ func TestFoldersLeaveGroupsOfIDsTooFew(t *testing.T) {
 			t.Fatalf("%d files in %s", row.Measure.Count, row.Display())
 		}
 	}
-	if sum.Loose.Measure.Count != 2 {
-		t.Fatalf("%d files outside, want the two extras", sum.Loose.Measure.Count)
+	if sum.Outside.Measure.Count != 2 {
+		t.Fatalf("%d files outside, want the two extras", sum.Outside.Measure.Count)
 	}
 }

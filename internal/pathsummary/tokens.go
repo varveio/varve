@@ -128,8 +128,9 @@ func validCalendarDate(y, m, d int) bool {
 	return d <= days[m]
 }
 
-// Crawl dates occur both as YYYY-MM-DD and as compact numeric components.
-func plausible(s string) bool {
+// validDate reports whether s is a valid Gregorian date written as YYYY-MM-DD
+// or YYYYMMDD within validYear.
+func validDate(s string) bool {
 	var ys, ms, ds string
 	switch len(s) {
 	case 8:
@@ -290,9 +291,9 @@ func wholeDirectory(s string) (part, bool) {
 	switch {
 	case len(s) == 36 && uuid(s):
 		kind = "u"
-	case len(s) == 10 && plausible(s):
+	case len(s) == 10 && validDate(s):
 		kind = "d"
-	case plausible(s):
+	case validDate(s):
 		kind = "D"
 	case validYear(s):
 		kind = "y"
@@ -414,12 +415,12 @@ func (buf *tokenBuffer) scanTokens(s string, dir, commits bool) (p part, hasComm
 
 // Backup dates and ISO timestamps may span multiple separator-delimited tokens.
 func calendarToken(s string, i, end int) (int, byte) {
-	if i+15 <= end && s[i+8] == '-' && plausible(s[i:i+8]) && digits(s[i+9:i+15]) && (i+15 == end || delimiter(s[i+15])) {
+	if i+15 <= end && s[i+8] == '-' && validDate(s[i:i+8]) && digits(s[i+9:i+15]) && (i+15 == end || delimiter(s[i+15])) {
 		if _, ok := parsedTimestamp(s[i : i+15]); ok {
 			return i + 15, 'l'
 		}
 	}
-	if i+14 <= end && s[i+8] == 'T' && plausible(s[i:i+8]) {
+	if i+14 <= end && s[i+8] == 'T' && validDate(s[i:i+8]) {
 		for _, width := range [...]int{14, 16} {
 			j := i + width
 			if j <= end && s[j-1] == 'Z' && (j == end || delimiter(s[j])) {
@@ -429,7 +430,7 @@ func calendarToken(s string, i, end int) (int, byte) {
 			}
 		}
 	}
-	if i+10 <= end && s[i+4] == '-' && plausible(s[i:i+10]) {
+	if i+10 <= end && s[i+4] == '-' && validDate(s[i:i+10]) {
 		j := i + 10
 		if j+9 <= end && s[j] == 'T' && s[j+3] == ':' && s[j+6] == ':' && digits(s[j+1:j+3]) && digits(s[j+4:j+6]) && digits(s[j+7:j+9]) && s[j+1:j+3] <= "23" && s[j+4:j+6] <= "59" && s[j+7:j+9] <= "59" {
 			j += 9
@@ -471,7 +472,7 @@ func decimalToken(s string, i, end int, dir bool) (int, byte) {
 		if j == end || delimiter(s[j]) {
 			tok := s[i:j]
 			switch {
-			case !dir && plausible(tok):
+			case !dir && validDate(tok):
 				return j, 'D'
 			case !dir && validYear(tok):
 				return j, 'y'

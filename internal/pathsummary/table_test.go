@@ -247,7 +247,7 @@ func TestThresholdsOfHugeSizes(t *testing.T) {
 		Total:   plus(row, file),
 		Matched: row,
 		Top:     []Row{{Template: "rest/part-{1}.bin", Measure: row, Examples: []string{"rest/part-1.bin"}}},
-		Loose:   LooseSummary{Measure: file},
+		Outside: OutsideSummary{Measure: file},
 		Largest: []Example{{Key: "dump.tar", Size: file.Size}},
 	}
 	got := report(s, ViewAuto)
@@ -1062,8 +1062,8 @@ func TestGenericSidecarFolding(t *testing.T) {
 			)
 		}
 		s := checkedSummary(t, rows)
-		if s.Loose.Measure.Count != 0 {
-			t.Fatalf("loose count = %d, want 0", s.Loose.Measure.Count)
+		if s.Outside.Measure.Count != 0 {
+			t.Fatalf("loose count = %d, want 0", s.Outside.Measure.Count)
 		}
 		groups := TableGroups(s.Top)
 		if len(groups) != 1 || len(groups[0]) != 2 {

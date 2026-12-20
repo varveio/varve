@@ -49,7 +49,7 @@ type Estimate struct {
 // row. It sets Scope, Version, Inference, Total and Largest, which are
 // counted; Distinct; Top, each row with its rule, template, group, real
 // examples, its fields' position, name and type, and Row.Share, its
-// estimated share of the scope's files; and Loose.Unnamed, counted as fed.
+// estimated share of the scope's files; and Outside.Unnamed, counted as fed.
 // Whether the rows describe the scope is not decided: it weighs bytes,
 // which an estimate does not, and files alone can mislead, as a layout of
 // small logs holding most files and few bytes would. Abstain is false and
@@ -246,7 +246,7 @@ func (r *Rules) estimate(ctx context.Context, s *Sampler) (Summary, error) {
 	}
 	summary.EntriesRead = 0
 	summary.Covered, summary.Matched = Shares{}, Measure{}
-	summary.Loose = LooseSummary{Unnamed: s.unnamed}
+	summary.Outside = OutsideSummary{Unnamed: s.unnamed}
 	summary.Folders, summary.FoldersCapped, summary.FolderLayouts, summary.UncoveredBranches = nil, false, nil, nil
 	summary.Descriptors, summary.DescriptorFiles = Measure{}, nil
 	summary.SharedIdentities = false

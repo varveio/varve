@@ -59,8 +59,8 @@ func TestFolderMarkerCountsInItsFolder(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, strings.Join(lines, "\n"))
 		}
 	}
-	if slices.ContainsFunc(r.Loose.Sample, func(x Example) bool { return x.Key == "foo/" }) {
-		t.Fatalf("folder marker among outside examples: %+v", r.Loose.Sample)
+	if slices.ContainsFunc(r.Outside.Sample, func(x Example) bool { return x.Key == "foo/" }) {
+		t.Fatalf("folder marker among outside examples: %+v", r.Outside.Sample)
 	}
 }
 
