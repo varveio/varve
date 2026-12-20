@@ -14,10 +14,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 )
 
 const summaryCommand = "summary"
@@ -281,15 +281,15 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	lowerBound := inventoryResultIsLowerBound(&apiv1.InventoryResult{
 		Coverage: r.Coverage, UnreadEntriesOnly: r.UnreadEntriesOnly,
 	})
-	options := pathsummary.TableOptions{
+	options := pathshape.TableOptions{
 		Fields: fields, Truncated: lowerBound, Incomplete: r.Coverage == apiv1.CoverageTruncated,
 		Width: a.screen.width, All: all,
 	}
 	if forced, _ := flags.GetBool("patterns"); forced {
-		options.View = pathsummary.ViewLayouts
+		options.View = pathshape.ViewLayouts
 	}
 	if folders, _ := flags.GetBool("folders"); folders {
-		options.View = pathsummary.ViewFolders
+		options.View = pathshape.ViewFolders
 	}
 	filesystem := strings.HasPrefix(r.StorageID, string(extid.Filesystem)+"_")
 	source := summaryReadFlags(command, live)
@@ -318,7 +318,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, count, r); err != nil {
 			return err
 		}
-	} else if err := pathsummary.WriteTable(command.OutOrStdout(), tableSummary(r, filesystem), label, lineTime(r.ObservedAt), options); err != nil {
+	} else if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, filesystem), label, lineTime(r.ObservedAt), options); err != nil {
 		return err
 	}
 	a.screen.rowsPrinted()
@@ -422,8 +422,8 @@ func summaryHasCounts(r *apiv1.PathPatterns) bool {
 // tableMeasure gives the renderer the size it prints: the space on disk
 // on a Filesystem and the length on a Bucket. A null space says alone that
 // no entry's is known; Entries is the fewest entries that agree with it.
-func tableMeasure(m apiv1.Measure, onDisk bool) pathsummary.Measure {
-	answer := pathsummary.Measure{Count: *m.FileCount, Unsized: m.UnsizedFiles}
+func tableMeasure(m apiv1.Measure, onDisk bool) pathshape.Measure {
+	answer := pathshape.Measure{Count: *m.FileCount, Unsized: m.UnsizedFiles}
 	size := m.SizeBytes
 	if onDisk {
 		answer.Unsized, size = m.UnmeasuredEntries, m.AllocatedBytes
@@ -438,10 +438,10 @@ func tableMeasure(m apiv1.Measure, onDisk bool) pathsummary.Measure {
 	return answer
 }
 
-func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathsummary.Example {
-	var result []pathsummary.Example
+func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathshape.Example {
+	var result []pathshape.Example
 	for _, f := range files {
-		e := pathsummary.Example{Size: -1}
+		e := pathshape.Example{Size: -1}
 		if f.Path != nil {
 			e.Key = *f.Path
 		}
@@ -459,17 +459,17 @@ func tableExamples(files []apiv1.PathPatternFile, onDisk bool) []pathsummary.Exa
 
 // tableSummary gives the renderer the answer as the engine would have made
 // it, with the sizes of a Filesystem's answer the space on disk.
-func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
-	s := pathsummary.Summary{
+func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathshape.Summary {
+	s := pathshape.Summary{
 		Total:   tableMeasure(r.Subtree, onDisk),
 		Direct:  tableMeasure(r.Direct, onDisk),
 		Matched: tableMeasure(r.Covered, onDisk),
 		Abstain: r.Abstained != nil && *r.Abstained,
-		Inference: pathsummary.Inference{
+		Inference: pathshape.Inference{
 			SampleSize: &r.SampledFileCount,
 			Reasons:    r.Caps,
 		},
-		Outside: pathsummary.OutsideSummary{
+		Outside: pathshape.OutsideSummary{
 			Measure: tableMeasure(r.Outside, onDisk),
 			Unnamed: r.OutsideUnnamedCount,
 			Sample:  tableExamples(r.OutsideExamples, onDisk),
@@ -485,20 +485,20 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
 	}
 
 	for _, d := range r.DescriptorFiles {
-		descriptor := pathsummary.NamedMeasure{Name: d.Name, Measure: tableMeasure(d.Matched, onDisk)}
+		descriptor := pathshape.NamedMeasure{Name: d.Name, Measure: tableMeasure(d.Matched, onDisk)}
 		if d.Nearest != nil {
 			descriptor.Nearest = *d.Nearest
 		}
 		s.DescriptorFiles = append(s.DescriptorFiles, descriptor)
 	}
 	for _, folder := range r.ImmediateFolders {
-		s.Folders = append(s.Folders, pathsummary.NamedMeasure{Name: folder.Name, Measure: tableMeasure(folder.Subtree, onDisk)})
+		s.Folders = append(s.Folders, pathshape.NamedMeasure{Name: folder.Name, Measure: tableMeasure(folder.Subtree, onDisk)})
 		if folder.PatternConfirmed != nil {
 			s.FolderLayouts[folder.Name] = *folder.PatternConfirmed
 		}
 	}
 	for _, b := range r.UncoveredBranches {
-		s.UncoveredBranches = append(s.UncoveredBranches, pathsummary.BranchHint{
+		s.UncoveredBranches = append(s.UncoveredBranches, pathshape.BranchHint{
 			Name:             b.Name,
 			Total:            tableMeasure(b.Subtree, onDisk),
 			Covered:          tableMeasure(b.Covered, onDisk),
@@ -506,7 +506,7 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
 		})
 	}
 	for _, row := range r.Rows {
-		item := pathsummary.Row{Template: row.Pattern, Group: row.Group, Measure: tableMeasure(row.Matched, onDisk), Examples: row.Examples}
+		item := pathshape.Row{Template: row.Pattern, Group: row.Group, Measure: tableMeasure(row.Matched, onDisk), Examples: row.Examples}
 		for _, f := range row.Fields {
 			item.Fields = append(item.Fields, tableField(f))
 		}
@@ -517,8 +517,8 @@ func tableSummary(r *apiv1.PathPatterns, onDisk bool) pathsummary.Summary {
 
 // tableField reads a field's profile back into the engine's evidence.
 // Exactly one of distinct and distinct_more_than is set when it has one.
-func tableField(f apiv1.PathPatternField) pathsummary.Evidence {
-	e := pathsummary.Evidence{
+func tableField(f apiv1.PathPatternField) pathshape.Evidence {
+	e := pathshape.Evidence{
 		Position: f.Placeholder - 1,
 		Name:     f.Name,
 		Type:     strings.ToUpper(string(f.Type)),
@@ -536,7 +536,7 @@ func tableField(f apiv1.PathPatternField) pathsummary.Evidence {
 		return e
 	}
 
-	st := &pathsummary.FieldStatistics{Timestamp: f.CalendarTimestamp}
+	st := &pathshape.FieldStatistics{Timestamp: f.CalendarTimestamp}
 	if f.Distinct != nil {
 		st.Distinct = *f.Distinct
 	}
@@ -551,7 +551,7 @@ func tableField(f apiv1.PathPatternField) pathsummary.Evidence {
 	}
 	st.Missing = f.MissingCount
 	for _, v := range f.TopValues {
-		st.Top = append(st.Top, pathsummary.ValueFrequency{Value: v.Value, Paths: v.FileCount})
+		st.Top = append(st.Top, pathshape.ValueFrequency{Value: v.Value, Paths: v.FileCount})
 	}
 	e.Statistics = st
 	return e

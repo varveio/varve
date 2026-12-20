@@ -25,23 +25,24 @@ change to the public repository before selecting the Varve commit.
 
 ## Prepare the dependencies
 
-A Varve release uses published Swath and SeekParquet tags. Prefer a stable
-Swath tag for a final. Choose the published Swath and SeekParquet tags,
-then run the [dependency update](scripts/release/after-dependency-tags.sh) in a
-clean checkout before selecting the Varve commit.
+A Varve release uses published Swath, SeekParquet and pathshape tags. Prefer
+stable tags for a final. Choose the published tags, then run the
+[dependency update](scripts/release/after-dependency-tags.sh) in a clean
+checkout before selecting the Varve commit.
 
 ```bash
 read -rp 'Swath tag: ' swath_tag
 read -rp 'SeekParquet tag: ' seekparquet_tag
-scripts/release/after-dependency-tags.sh "$swath_tag" "$seekparquet_tag"
-go list -m github.com/varveio/swath github.com/varveio/seekparquet/go
+read -rp 'pathshape tag: ' pathshape_tag
+scripts/release/after-dependency-tags.sh "$swath_tag" "$seekparquet_tag" "$pathshape_tag"
+go list -m github.com/varveio/swath github.com/varveio/seekparquet/go github.com/varveio/pathshape
 git diff -- go.mod go.sum THIRD_PARTY_NOTICES
 ```
 
 Review the resolved versions, sums and notices.
 Commit any changes with a sign-off and merge them to the public repository.
-For a final, check whether the resolved Swath version has the form `vX.Y.Z`.
-If it names a candidate, say so in the release notes.
+For a final, check whether every resolved dependency version has the form
+`vX.Y.Z`. If any names a candidate, say so in the release notes.
 
 ## Cut a release candidate
 

@@ -102,12 +102,11 @@ Carry the same coverage and null rules through the visible values and folded row
 
 - Include a registered child, an unregistered child and a direct file. Check exclusive shares against the whole population before display limits.
 - Give one file names in two children. Both can show 100% of the parent's file count. Check exclusive ownership separately. [TestFilesystemMeasurePartitionsHardLinks](../../internal/usage/links_test.go) · [Browser folder tests](../../ui/src/overview/folders.test.tsx)
-- Cap a pattern family and verify its omitted rows still contribute to the total. [TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
+- Cap a pattern family and verify its omitted rows still contribute to the total. [pathshape](https://github.com/varveio/pathshape) · [Stored pattern tests](../../internal/storage/stored_patterns_test.go)
 - Mix a priced object below its class minimum with an unpriced object. Check the unrounded sum, the wire amount, and the displayed lower bound. [Storage cost tests](../../internal/storage/usage_cost_unsized_test.go) · [CLI cost tests](../../internal/cli/cost_test.go) · [Browser cost tests](../../ui/src/overview/cost.test.tsx)
 - Compare live and saved Filesystem results on the same files. The parity test checks length, allocation, shared identities and coverage across both reads. [TestLiveUsageMatchesSavedFilesystem](../../internal/service/live_parity_linux_test.go)
 
-Run the package and renderer tests, then check generated output. Run
-`go test -count=1 -p 2 ./internal/pathsummary` as well if you changed the pattern rows.
+Run the package and renderer tests, then check generated output.
 
 ```sh
 go test -count=1 -p 2 ./internal/usage ./internal/storage ./internal/server ./internal/cli ./internal/service

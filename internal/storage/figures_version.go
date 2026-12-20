@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -105,7 +105,7 @@ func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versio
 	}
 	request.Paths = source.Paths
 	count := &versionCount{source: source, request: VersionCountRequest{Old: old, New: request}}
-	count.read = newPatternRead(patternLimit(len(patternScopes(source.Paths))), true, nil, pathsummary.UnknownCount)
+	count.read = newPatternRead(patternLimit(len(patternScopes(source.Paths))), true, nil, pathshape.UnknownCount)
 	count.read.request(&count.request.New)
 	return count, nil
 }
@@ -126,7 +126,7 @@ func (count *versionCount) figures(ctx context.Context, counted *VersionCount, m
 		Profiles:       map[string]usage.Profile{},
 		Patterns:       map[string][]byte{},
 		Rules:          map[string][]byte{},
-		RulesFormat:    pathsummary.RulesFormat,
+		RulesFormat:    pathshape.RulesFormat,
 	}
 	var folders []string
 	for path, read := range counted.New.Paths {

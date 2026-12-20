@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -73,9 +73,9 @@ var errPatternsCut = errors.New("summary read stopped at its share of the time")
 // 0 where it counts none there; more than the summary reads is refused
 // before the listing is opened. It reads the version handle names alone:
 // where that version is gone, it refuses with storage.ErrInventoryMoved.
-func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathsummary.Summary, error) {
+func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, error) {
 	if recorded > source.summaryRows {
-		return pathsummary.Summary{}, recordedRowsExceeded(recorded, source.summaryRows)
+		return pathshape.Summary{}, recordedRowsExceeded(recorded, source.summaryRows)
 	}
 	summary, _, err := source.bucketPatterns(ctx, bucket, id, handle, path, source.summaryRows, false)
 	return summary, err
@@ -87,7 +87,7 @@ func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.
 // is open is spent, before an entry that remains, and the recount reads
 // the entries it read, the first in key order: stopped says so, and the
 // summary is of those entries alone.
-func (source *listingSource) LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (summary pathsummary.Summary, stopped bool, err error) {
+func (source *listingSource) LargeBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (summary pathshape.Summary, stopped bool, err error) {
 	return source.bucketPatterns(ctx, bucket, id, handle, path, math.MaxInt64, true)
 }
 
@@ -123,17 +123,17 @@ func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.Buc
 // bucketPatterns reads the patterns of path from the listing handle names,
 // refusing with PATH_PATTERNS_READ_LIMIT past limit entries. With early,
 // its first pass may stop (patternScan): stopped says so.
-func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathsummary.Summary, stopped bool, err error) {
+func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathshape.Summary, stopped bool, err error) {
 	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, false)
 	if err != nil {
-		return pathsummary.Summary{}, false, usageCause(err)
+		return pathshape.Summary{}, false, usageCause(err)
 	}
 	defer listing.close()
 	if listing.version != handle.ManifestSHA256 {
-		return pathsummary.Summary{}, false, storage.ErrInventoryMoved
+		return pathshape.Summary{}, false, storage.ErrInventoryMoved
 	}
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
-		return pathsummary.Summary{}, false, err
+		return pathshape.Summary{}, false, err
 	}
 
 	scan := patternScan{objects: listing.run.Objects, path: path, limit: limit}
@@ -142,21 +142,21 @@ func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.
 		stopAt := now.Add(deadline.Sub(now) / largeFirstPassShare)
 		scan.past = func() bool { return time.Now().After(stopAt) }
 	}
-	result, err := pathsummary.Compute(ctx, scan.reader(ctx))
+	result, err := pathshape.Compute(ctx, scan.reader(ctx))
 	if err != nil {
-		// The context's end, a *pathsummary.Stopped among them, is itself;
+		// The context's end, a *pathshape.Stopped among them, is itself;
 		// a failure of the read keeps its identity though the context
 		// ended as it returned.
 		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-			return pathsummary.Summary{}, false, err
+			return pathshape.Summary{}, false, err
 		}
 		if refusal, limited := rowLimited(err); limited {
-			return pathsummary.Summary{}, false, refusal
+			return pathshape.Summary{}, false, refusal
 		}
 		if refusedUsage(err) {
 			source.inventories.evict(id, listing.opened)
 		}
-		return pathsummary.Summary{}, false, usageCause(err)
+		return pathshape.Summary{}, false, usageCause(err)
 	}
 	return result, scan.stopped(), nil
 }
@@ -167,7 +167,7 @@ type batchScanner interface {
 	ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error
 }
 
-// patternScan is the scan of the objects under path that pathsummary.Compute
+// patternScan is the scan of the objects under path that pathshape.Compute
 // replays, in one lane, refusing with PATH_PATTERNS_READ_LIMIT past limit
 // entries. Where past is set, the first pass looks at it before the first
 // entry of each batch and every stopCheckRows entries, once it has read
@@ -189,8 +189,8 @@ func (scan *patternScan) stopped() bool {
 	return scan.cut > 0
 }
 
-// reader is the scan as pathsummary.Compute replays it, under ctx.
-func (scan *patternScan) reader(ctx context.Context) pathsummary.Scan {
+// reader is the scan as pathshape.Compute replays it, under ctx.
+func (scan *patternScan) reader(ctx context.Context) pathshape.Scan {
 	readCtx := objfile.WithCacheMode(ctx, objfile.CacheBypass)
 	return func(emit func(string, int64) error) error {
 		scan.pass++

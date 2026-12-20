@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
@@ -109,8 +109,8 @@ type timestampInventory struct {
 	storage.StorageUsageSource
 }
 
-func (timestampInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
-	return pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
+func (timestampInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
+	return pathshape.Compute(ctx, func(visit func(string, int64) error) error {
 		for _, day := range []string{"01", "02", "03"} {
 			if err := visit("ts/2026-01-"+day+"T00:00:00Z.json", 1); err != nil {
 				return err

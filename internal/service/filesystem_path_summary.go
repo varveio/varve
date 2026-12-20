@@ -8,12 +8,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
@@ -23,37 +23,37 @@ import (
 // pinned inventory.
 // The coverage facts report the unread count and whether anything else was omitted.
 // recorded is as BucketPatterns has it.
-func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathsummary.Summary, int64, bool, error) {
+func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
 	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
 	if err != nil {
-		return pathsummary.Summary{}, 0, false, usageCause(err)
+		return pathshape.Summary{}, 0, false, usageCause(err)
 	}
 	if recorded > source.summaryRows {
-		return pathsummary.Summary{}, 0, false, recordedRowsExceeded(recorded, source.summaryRows)
+		return pathshape.Summary{}, 0, false, recordedRowsExceeded(recorded, source.summaryRows)
 	}
 	lease, err := source.inventories.acquire(ctx, inventory, id, handle)
 	if err != nil {
-		return pathsummary.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+		return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	defer lease.release()
 	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
-		return pathsummary.Summary{}, 0, false, storage.ErrInventoryMoved
+		return pathshape.Summary{}, 0, false, storage.ErrInventoryMoved
 	}
 
 	opened := lease.openInventory.listing
 	metadata := opened.dataset.Metadata()
 	if collectedTier(metadata) == namesTier {
-		return pathsummary.Summary{}, 0, false, apierr.New(apierr.CodeNotImplemented,
+		return pathshape.Summary{}, 0, false, apierr.New(apierr.CodeNotImplemented,
 			"a summary is not supported for a listing of names alone", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
 	}
 
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
-		return pathsummary.Summary{}, 0, false, err
+		return pathshape.Summary{}, 0, false, err
 	}
 
 	lister, err := source.openInventory(opened.dataset)
 	if err != nil {
-		return pathsummary.Summary{}, 0, false, usageCause(err)
+		return pathshape.Summary{}, 0, false, usageCause(err)
 	}
 	defer func() { _ = lister.Close() }()
 
@@ -65,7 +65,7 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 		if !imported.folderRelative {
 			scoped, err := newScopedLister(ctx, lister, scopeKey(metadata))
 			if err != nil {
-				return pathsummary.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+				return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
 			}
 			rows = scoped
 			readByKey = true
@@ -93,26 +93,26 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 		}
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-				return pathsummary.Summary{}, 0, false, &pathsummary.Stopped{Entries: discovery.entries, Err: ctxErr}
+				return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: discovery.entries, Err: ctxErr}
 			}
 			if refusal, limited := rowLimited(err); limited {
-				return pathsummary.Summary{}, 0, false, refusal
+				return pathshape.Summary{}, 0, false, refusal
 			}
-			return pathsummary.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+			return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
 		}
 	}
 	result, err := read.compute(readCtx, &discovery, discovery.Lister, id, handle.InventoryID)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-			return pathsummary.Summary{}, 0, false, &pathsummary.Stopped{Entries: result.EntriesRead, Err: ctxErr}
+			return pathshape.Summary{}, 0, false, &pathshape.Stopped{Entries: result.EntriesRead, Err: ctxErr}
 		}
 		if refusal, limited := rowLimited(err); limited {
-			return pathsummary.Summary{}, 0, false, refusal
+			return pathshape.Summary{}, 0, false, refusal
 		}
 		if refusedUsage(err) {
 			source.inventories.evict(id, opened)
 		}
-		return pathsummary.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
+		return pathshape.Summary{}, 0, false, usageCause(inventoryListingRefusal(id, handle, err))
 	}
 	return result, read.unread, read.omitted, nil
 }
@@ -225,7 +225,7 @@ type filesystemPatternRead struct {
 	omitted       bool
 }
 
-func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patternDiscovery, rows usage.Walker, id extid.StorageID, inventory *extid.Payload) (pathsummary.Summary, error) {
+func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patternDiscovery, rows usage.Walker, id extid.StorageID, inventory *extid.Payload) (pathshape.Summary, error) {
 	scope := discovery.scope
 
 	// An ordered walk sees a directory before all of its descendants, so
@@ -239,22 +239,22 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 		var err error
 		reached, err = bounds.Enter(ctx, scope)
 		if err != nil {
-			return pathsummary.Summary{EntriesRead: discovery.entries}, err
+			return pathshape.Summary{EntriesRead: discovery.entries}, err
 		}
 		read.omitted = !reached
 	}
 
 	var entriesRead int64
-	result, err := pathsummary.ComputeFilesystem(ctx, func(recount bool, emit func(string, int64, int64) error) (pathsummary.ScopeFigures, error) {
+	result, err := pathshape.ComputeFilesystem(ctx, func(recount bool, emit func(string, int64, int64) error) (pathshape.ScopeFigures, error) {
 		if !reached {
-			return pathsummary.ScopeFigures{}, ctx.Err()
+			return pathshape.ScopeFigures{}, ctx.Err()
 		}
 		var tally *usage.Tally
 		if recount {
 			tally = usage.NewTally()
 			if len(scope) == 0 {
 				if err := tally.AddEntries([]listing.Entry{{Kind: listing.KindDir, AllocatedBytes: read.rootBlocks}}, nil); err != nil {
-					return pathsummary.ScopeFigures{}, err
+					return pathshape.ScopeFigures{}, err
 				}
 			}
 		}
@@ -309,7 +309,7 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 					return err
 				}
 				if ok {
-					allocated, length := pathsummary.UnknownLength, pathsummary.UnknownLength
+					allocated, length := pathshape.UnknownLength, pathshape.UnknownLength
 					if entry.AllocatedBytes != nil {
 						allocated = *entry.AllocatedBytes
 					}
@@ -334,12 +334,12 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 		read.unread = max(read.unread, unread)
 		if entries == 0 && (errors.Is(err, listing.ErrNotFound) || errors.Is(err, listing.ErrNotDirectory)) {
 			if tally == nil {
-				return pathsummary.ScopeFigures{}, nil
+				return pathshape.ScopeFigures{}, nil
 			}
 			return filesystemScopeFigures(tally), nil
 		}
 		if err != nil || tally == nil {
-			return pathsummary.ScopeFigures{}, err
+			return pathshape.ScopeFigures{}, err
 		}
 		return filesystemScopeFigures(tally), nil
 	})
@@ -347,23 +347,23 @@ func (read *filesystemPatternRead) compute(ctx context.Context, discovery *patte
 	return result, err
 }
 
-func filesystemMeasure(m usage.Measure) pathsummary.Measure {
+func filesystemMeasure(m usage.Measure) pathshape.Measure {
 	a := m.Allocation
-	return pathsummary.Measure{Count: m.Objects, Size: a.Bytes, Unsized: a.Missing, Entries: a.Known + a.Missing, Length: m.Bytes, Unlengthed: m.Unsized}
+	return pathshape.Measure{Count: m.Objects, Size: a.Bytes, Unsized: a.Missing, Entries: a.Known + a.Missing, Length: m.Bytes, Unlengthed: m.Unsized}
 }
 
-func filesystemScopeFigures(tally *usage.Tally) pathsummary.ScopeFigures {
+func filesystemScopeFigures(tally *usage.Tally) pathshape.ScopeFigures {
 	figures := tally.Result()
-	children := make([]pathsummary.ScopeFolder, len(figures.Children))
+	children := make([]pathshape.ScopeFolder, len(figures.Children))
 	for i, child := range figures.Children {
-		children[i] = pathsummary.ScopeFolder{
+		children[i] = pathshape.ScopeFolder{
 			Label:      child.Label,
 			Measure:    filesystemMeasure(child.Measure),
 			NonFiles:   filesystemMeasure(child.NonFiles),
 			SoleObject: child.SoleObject(),
 		}
 	}
-	return pathsummary.ScopeFigures{
+	return pathshape.ScopeFigures{
 		Total:          filesystemMeasure(figures.Total),
 		Direct:         filesystemMeasure(figures.Direct),
 		Others:         filesystemMeasure(figures.NonFiles),

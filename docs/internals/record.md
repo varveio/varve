@@ -186,7 +186,8 @@ Keeping them apart keeps the profile rows, which every stored usage read
 loads, to what is displayed. A count against rules runs on the build's
 ranges and merges them, the same whatever the ranges.
 [Patterns in a build](../../internal/storage/figures_patterns.go) ·
-[Count on lanes](../../internal/pathsummary/count.go) ·
+[Stored pattern encoding](../../internal/storage/stored_patterns.go) ·
+[pathshape](https://github.com/varveio/pathshape) ·
 [TestStoredPatternsAnswerPathPatterns](../../internal/service/figures_patterns_test.go) ·
 [TestPublishFiguresStoresPatternsAndRules](../../internal/sqlite/figures_patterns_test.go)
 

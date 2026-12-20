@@ -63,133 +63,37 @@ folder is inside one.
 
 ## How the rows are made
 
-Pass 1 samples eligible names to find repeating patterns. The sample
-can change which patterns are found.
-[Sampler and Sampler.training](../../internal/pathsummary/sample.go) ·
-[Learn](../../internal/pathsummary/learn.go) ·
-[TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go)
+Pattern discovery, recounting, field profiling, row ranking, and table rendering
+are implemented by the [`github.com/varveio/pathshape`](https://github.com/varveio/pathshape)
+library (see [pathshape architecture](https://github.com/varveio/pathshape/blob/main/docs/architecture.md)
+and [rules format](https://github.com/varveio/pathshape/blob/main/docs/rules-format.md)).
 
-Pass 2 uses the fixed candidates and credits each file to at most
-one row. Field profiles and examples come from this count over the
-whole folder.
-[discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
-[Rules.recount](../../internal/pathsummary/learn.go) ·
-[dirCache.record](../../internal/pathsummary/recount.go) ·
-[TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
-[TestFilesystemPathPatterns, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
-
-### Engine layers
-
-The `internal/pathsummary` package is organized into four layers so that
-every heuristic sits behind an explicit corroboration gate and never
-affects exact accounting:
-
-| Layer | Responsibility | Key files |
-|---|---|---|
-| 1. Lexical tokenizer | Splits one segment into literal runs and typed or provisional captures without looking at siblings. Emits fixed tokens (dates, timestamps, UUIDs, numbers, `key=value` partitions, hex IDs with a digit) alongside provisional tokens (`prefixCode` for 2–4 uppercase letters before 4+ digits, `upperCode` for 3 uppercase letters, `oneDigit` for isolated digits). | [tokens.go](../../internal/pathsummary/tokens.go) · [vocabulary.go](../../internal/pathsummary/vocabulary.go) |
-| 2. Sibling corroboration and discovery | Inspects all sampled siblings together and decides which provisional captures actually vary (`prefixEvidence` opens at 3+ prefixes with 2+ counters each or 2+ prefixes with 4+ counters each; `codeEvidence` opens at 6+ distinct 3-letter codes or 3+ with 2+ repeated and at least 80% uppercase on hyphenated `'e'`, while single-parent `upperCode` pairs open at 4+ files each; `digitEvidence` opens at 3+ digits with shared shape; `idFamilies` unifies opaque fixed-width IDs; `withFolders` finds repeated folder subtrees). Uncorroborated provisional captures are spelled literally into the frozen rule. | [discover.go](../../internal/pathsummary/discover.go) · [token_reading.go](../../internal/pathsummary/token_reading.go) · [folders.go](../../internal/pathsummary/folders.go) · [learn.go](../../internal/pathsummary/learn.go) |
-| 3. Exact recount and aggregation | Applies the frozen `Rules` in deterministic `claimOrder` to every eligible path, either single-threaded (`Rules.Recount`) or across caller-managed shards (`Rules.Count`, `CountLane`, `ScopeTally.Merge`). Every file matches at most one row; counts, byte totals, and bounded numeric range bitmaps are exact and order-independent. | [rules.go](../../internal/pathsummary/rules.go) · [recount.go](../../internal/pathsummary/recount.go) · [count.go](../../internal/pathsummary/count.go) · [fields.go](../../internal/pathsummary/fields.go) · [scope_tally.go](../../internal/pathsummary/scope_tally.go) |
-| 4. Presentation and wire encoding | Ranks top rows, groups sidecar suffixes (`TableGroups`, `groupFolded`), formats human-readable templates (`renderRow`, `WriteTable`), and serializes `Rules` as clean versioned JSON (`RulesFormat` 3). | [output.go](../../internal/pathsummary/output.go) · [render.go](../../internal/pathsummary/render.go) · [rules_json.go](../../internal/pathsummary/rules_json.go) |
-
-The scanner reads numbers, dates, times, hexadecimal ids, UUIDs and
-`key=value` folders as fields and leaves the rest of a name literal. A
-number of two digits or more is a field, and so are digits that end a
-short word (`v1`, `chr1`) and one number of a pair (`1_1.bin`). Another
-one-digit number is spelled in its rule until a sibling shows a wider
-number at its place or three values appear there (`numberDistinct`). A
-one-digit folder name is a field where a sibling folder shows a wider
-number at its place (`1/` beside `10/`) or three such folders hold one
-relative shape (`digitEvidence`).
-
-The id reading reads each token of a file name's stem or of a folder
-name, a run of letters, marks and ASCII digits, as one capture of kind
-`k`, so that `9VXXA7HFT3RT5S69`, `01GDM` and `39f` share a shape, as do
-the folders `usr_58a5427674/` and `usr_f30e9199bd/`. Dates, timestamps,
-UUIDs and hex ids that the scanner reads whole stay. At each place of a
-family, the names of one route in this reading, digits alone are a
-number, five values or more of one width with a digit in half of them
-may be ids, and anything else is spelled. A group is taken where its own
-values are ids and no short code (`S1A` to `S9B`), and where it joins
-two keys of the scan and no key that would make a row by itself, other
-than a category of folder names, holds half of it (`idFamilies`). Its
-rule records the width of each id (`id_widths`), so ids of two widths
-are two rules, and `logs/` beside folders of ids stays with the scan.
-
-Discovery gives each sampled name one row, as a count does: it counts
-the sample against the rules in `claimOrder` (`claimSample`), and each
-row is the tally of the names it gets. A group of ids whose rows then
-own too few ids is refused and the rows found again, at most
-`claimRounds` times; after that, its paths leave their rows. Where the
-search for repeated folders (`withFolders`, step 1 of the [summary
-operation](../../api/v1/spec/api/getPathPatterns.md)) admits some, the
-sample is counted once more against the final rules, the repeated-folder
-rows first. A field of ids that are all hex shows `{hex}` and type
-`HEX_ID`; other ids show `{name · N values}`. Discovery, a count and
-`Predicate.Matches` read a folder against its rule in one place
-(`tokenReader.folderPart`) and a file name by its scan or by
-`tokenReader.fit`.
-[numberDistinct and digitEvidence](../../internal/pathsummary/discover.go) ·
-[idFamilies, idPlace, idCount and tokenReader.fit](../../internal/pathsummary/token_reading.go) ·
-[discoverRules and claimSample](../../internal/pathsummary/learn.go) ·
-[idValueType](../../internal/pathsummary/evidence.go) ·
-[claimOrder, folderSegment and folderPart](../../internal/pathsummary/rules.go) ·
-[TestIDReadingRows](../../internal/pathsummary/id_reading_test.go) ·
-[TestOneOwnerPerNameEverywhere](../../internal/pathsummary/ownership_test.go) ·
-[getPathPatterns](../../api/v1/spec/api/getPathPatterns.md) ·
-[TestLayoutFixtures](../../internal/pathsummary/layout_fixtures_test.go)
-
-Files from dropped rows go to `outside`.
-The rows add up to `covered`. Adding `outside` gives `subtree` in
-file count and known length.
-[publishRows](../../internal/pathsummary/scanner.go) ·
-[TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
+Pass 1 samples eligible names to find repeating patterns. The sample can change
+which patterns are found. Pass 2 uses the fixed candidates and credits each file
+to at most one row. Field profiles and examples come from this count over the
+whole folder. Files from dropped rows go to `outside`, so `covered + outside`
+reconciles with `subtree` in file count and known length.
 
 A measure sums known file lengths. Its size is null when it contains files
 and none has a known length. A Filesystem summary reports known space on disk
 in `allocated_bytes` for measures and file examples.
-[compute](../../internal/pathsummary/scanner.go) ·
 [filePatternMeasure and patternFiles](../../internal/server/summary.go) ·
 [TestFilesystemPathPatterns, unknown length and first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
 
 ## Limits
 
-- Discovery uses up to 65,536 eligible names (`InferenceSampleK`). Above
-  that cap, up to 32 places go to the largest files (`heavySlots`), and
-  deterministic priority fills the rest. A name picked both ways takes
-  one place.
-  [InferenceSampleK](../../internal/pathsummary/summary.go) ·
-  [heavySlots and Sampler.training](../../internal/pathsummary/sample.go) ·
-  [TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go)
-- The second pass counts up to 50 candidates (`FrozenRouteLimit`) and
-  the answer keeps up to 15 groups (`TemplateMaxRows`).
-  [FrozenRouteLimit and TemplateMaxRows](../../internal/pathsummary/summary.go) ·
-  [discoverRefusing](../../internal/pathsummary/discover.go) ·
-  [publishRows](../../internal/pathsummary/scanner.go) ·
-  [TestDiscoveryBackfillsAfterTitleCollisions](../../internal/pathsummary/discover_test.go) ·
-  [TestCappedFamilyIsCountedOutside](../../internal/pathsummary/display_test.go)
-- A field of whole numbers keeps a bit for each number it has, in up to
-  1,024 chunks of 4,096 numbers (`rangeChunks`). A chunk measures about
-  550 bytes, so a field holds at most about 560 KB however many files are
-  counted, and checks a range of up to 4,194,304 numbers. A count has a
-  field for each numeric part of each row, at most 50 rows of 16 parts,
-  or about 450 MB at most. A field reaches its bound only with numbers
-  in 1,024 chunks, from at least 1,024 files. Past it, the range is
-  `unchecked`, unless it holds more numbers than files, which shows one
-  is missing. `missing_count` comes from the values while there are 256
-  or fewer, and from the chunks while they are kept. A field gives up its
-  chunks for a number further from its first than the scope's files and
-  one chunk more; past that span no count comes from the chunks, so that
-  the answer is the same on any split of the files among lanes.
-  [rangeChunks and fieldCounter.summary](../../internal/pathsummary/fields.go) ·
-  [TestDenseRangeIsCheckedToTheBound and TestMissingNumbersAreCountedExactly](../../internal/pathsummary/fields_test.go) ·
-  [TestMissingCountAcrossLanes and TestMissingCountWithinTheScopeBound](../../internal/pathsummary/selection_test.go)
+- Discovery uses up to 65,536 eligible names (`pathshape.InferenceSampleK`). Above
+  that cap, up to 32 places go to the largest files, and deterministic priority
+  fills the rest. The second pass counts up to 50 candidates and keeps up to 15
+  groups (`pathshape.TemplateMaxRows`). Numeric field ranges use bounded bitmaps
+  (up to 1,024 chunks of 4,096 numbers) so results stay identical across parallel
+  counting lanes; see [pathshape architecture](https://github.com/varveio/pathshape/blob/main/docs/architecture.md#algorithmic-properties).
 - `truncated` coverage means the inventory had gaps or the folder read
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
   [compute and claim](../../internal/service/filesystem_path_summary.go) ·
   [PathPatterns](../../internal/storage/path_summary.go) ·
   [TestFilesystemPathPatterns, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
-
 - An inventory-source request with no inventory in use gives `INVENTORY_REQUIRED` (`no_inventory`). A
   listing that cannot be read as recorded gives `INVENTORY_NOT_USABLE`
   (`unreadable`).
@@ -230,35 +134,24 @@ in `allocated_bytes` for measures and file examples.
 
 ## Layouts from one read
 
-The two passes are three pieces: a `Sampler` per scope, `Learn` and a
+The two passes are three `pathshape` pieces: a `Sampler` per scope, `Learn` and a
 count. Samplers of disjoint files merge exactly, so one read can feed a
-Sampler per registered path and fold each into the paths above it.
-[Sampler and Merge](../../internal/pathsummary/sample.go) ·
-[TestSamplerMergeIsExact](../../internal/pathsummary/sampler_test.go)
+`Sampler` per registered path and fold each into the paths above it.
 
 `Rules.Summarize` then answers from memory. A scope whose files all fit
-in its Sampler is counted, as the second pass would count it. A larger
+in its `Sampler` is counted, as the second pass would count it. A larger
 scope gets an estimate labeled `sample_estimate`: rows of file names
 only, each with its estimated share of files, and no bytes or field
 profiles.
-[Rules.Summarize](../../internal/pathsummary/estimate.go) ·
-[TestSummarizeFromSample](../../internal/pathsummary/summarize_test.go) ·
-[TestEstimateIgnoresBytes](../../internal/pathsummary/estimate_test.go)
 
-Rules also encode as versioned JSON, with `RulesFormat` and the
-algorithm name `sample-frozen-15`. Rules of another format or algorithm,
-or whose predicates a count could not apply or would misread, such as a
-rule of ids without one width for each id or an alternative path of
-another template, are refused when loaded and learned again; a stored
-summary keeps the algorithm name it was made with. Loaded rules count a
-later listing exactly with `Rules.Recount` on one lane, or `Rules.Count`
-on several, whose lanes merge into the same summary.
-[RulesFormat, Rules.wellFormed and Rules.Recount](../../internal/pathsummary/rules_json.go) ·
-[Predicate.wellFormed](../../internal/pathsummary/rules.go) ·
-[FolderRule.wellFormed](../../internal/pathsummary/folders.go) ·
-[Count](../../internal/pathsummary/count.go) ·
-[TestLoadedRulesCountAlike and TestMalformedRulesAreRefused](../../internal/pathsummary/rules_json_test.go) ·
-[TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
+Rules also encode as versioned JSON (`pathshape.RulesFormat` and
+`pathshape.AlgorithmVersion`). Rules of another format or algorithm, or
+malformed predicates, are refused when loaded and learned again; a stored
+summary keeps the algorithm name it was made with via
+[EncodeStoredPatterns and DecodeStoredPatterns](../../internal/storage/stored_patterns.go).
+Loaded rules count a later listing exactly with `Rules.Recount` on one lane,
+or `Rules.Count` on several, whose lanes merge into the same summary.
+[Stored pattern tests](../../internal/storage/stored_patterns_test.go)
 
 `inventory analyze` uses these pieces to store every registered path's
 layouts, which `summary` answers from with no read; see
@@ -281,9 +174,9 @@ shared among the paths, the root included, kept between 256
 (`patternLimitLeast`) and 4,096 (`patternLimitMost`); the answer reports it
 as `sample_limit`. Past 15,625 paths each sample holds 256 names and the
 budget gives way: 20,000 paths hold 5,120,000 names. Each sample also
-keeps up to 32 of its largest files (`heavySlots`), up to 640,000 more
-names for 20,000 paths. A registration and a refresh of a folder sample
-with the limit the registered paths set then, as a count would.
+keeps up to 32 of its largest files, up to 640,000 more names for 20,000
+paths. A registration and a refresh of a folder sample with the limit the
+registered paths set then, as a count would.
 [patternBudget and patternLimit](../../internal/storage/figures_patterns.go) ·
 [TestPatternSamplesStayWithinTheBudget](../../internal/storage/figures_patterns_test.go)
 
@@ -305,19 +198,6 @@ A count against rules bounds the evidence of a numeric field by the
 objects of the listing it reads, not by those the rules were learned
 from, so that counting the same files gives the same answer on any
 ranges and as a read of the inventory does.
-[Count on lanes](../../internal/pathsummary/count.go) ·
-[TestCountOnLanesIsRecount](../../internal/pathsummary/count_test.go)
-
-## Measuring a change
-
-`BenchmarkLearnAndRecount` measures learning rules from a sample of
-4,096 names and counting the listing against them, in time and
-allocations. `mixed` holds every kind of name discovery reads, ids and
-one-digit numbers among them; `ordinary` holds none of those, so it
-shows what the readings cost where they find nothing. `idfolders`,
-`prefixes` and `alternatives` stress folders of ids, groups of short
-ids and rows of many paths.
-[BenchmarkLearnAndRecount](../../internal/pathsummary/learn_bench_test.go)
 
 ## Not built
 
@@ -334,7 +214,5 @@ not built yet.
 Discovery does not prove it found every family of names. The lengths
 come from the inventory listing and are unchecked against the files
 on disk now.
-[Sampler.training](../../internal/pathsummary/sample.go) ·
 [compute](../../internal/service/filesystem_path_summary.go) ·
-[TestHeavyFileSurvivesUniformCutoff](../../internal/pathsummary/pattern_discovery_test.go) ·
 [TestFilesystemPathPatterns, unknown length](../../internal/service/filesystem_path_summary_test.go)

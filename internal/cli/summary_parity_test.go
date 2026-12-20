@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
@@ -22,16 +22,16 @@ import (
 
 type fixedPatternsUsage struct {
 	storage.StorageUsageSource
-	summary pathsummary.Summary
+	summary pathshape.Summary
 }
 
-func (u fixedPatternsUsage) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathsummary.Summary, error) {
+func (u fixedPatternsUsage) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathshape.Summary, error) {
 	return u.summary, nil
 }
 
 // TestSummaryHTTPToCLIParity verifies the 6th leg of the differential matrix:
-// a pathsummary.Summary serialized through the HTTP server and reconstructed by
-// the CLI tableSummary renders identically to direct pathsummary.WriteTable.
+// a pathshape.Summary serialized through the HTTP server and reconstructed by
+// the CLI tableSummary renders identically to direct pathshape.WriteTable.
 func TestSummaryHTTPToCLIParity(t *testing.T) {
 	ctx := t.Context()
 
@@ -46,29 +46,29 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		files []pathsummary.Example
-		check func(t *testing.T, sum pathsummary.Summary)
+		files []pathshape.Example
+		check func(t *testing.T, sum pathshape.Summary)
 	}{
 		{
 			name: "counted_with_repeated_folders",
-			files: func() []pathsummary.Example {
-				var out []pathsummary.Example
+			files: func() []pathshape.Example {
+				var out []pathshape.Example
 				for s := range 8 {
 					for f := range 20 {
-						out = append(out, pathsummary.Example{
+						out = append(out, pathshape.Example{
 							Key:  fmt.Sprintf("runs/sample_%s/report_%s.csv", word(s), word(f)),
 							Size: 200,
 						})
 					}
 				}
 				for i := range 20 {
-					out = append(out, pathsummary.Example{Key: fmt.Sprintf("logs/2026-01-%02d.json", i+1), Size: 500})
+					out = append(out, pathshape.Example{Key: fmt.Sprintf("logs/2026-01-%02d.json", i+1), Size: 500})
 				}
-				out = append(out, pathsummary.Example{Key: "README.md", Size: 1200})
-				slices.SortFunc(out, func(a, b pathsummary.Example) int { return strings.Compare(a.Key, b.Key) })
+				out = append(out, pathshape.Example{Key: "README.md", Size: 1200})
+				slices.SortFunc(out, func(a, b pathshape.Example) int { return strings.Compare(a.Key, b.Key) })
 				return out
 			}(),
-			check: func(t *testing.T, sum pathsummary.Summary) {
+			check: func(t *testing.T, sum pathshape.Summary) {
 				folders := 0
 				for _, r := range sum.Top {
 					if r.Rule != nil && r.Rule.Folder != nil {
@@ -82,18 +82,18 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 		},
 		{
 			name: "abstaining_with_omitted_largest",
-			files: func() []pathsummary.Example {
-				out := []pathsummary.Example{
+			files: func() []pathshape.Example {
+				out := []pathshape.Example{
 					{Key: "alpha/one.bin", Size: 1000},
 					{Key: "beta/two.bin", Size: 1000},
 					{Key: "gamma/three.bin", Size: 1000},
 					{Key: "delta/four.bin", Size: 1000},
-					{Key: "z/" + strings.Repeat("x", pathsummary.TemplateKeyBytes) + ".bin", Size: 2000},
+					{Key: "z/" + strings.Repeat("x", pathshape.TemplateKeyBytes) + ".bin", Size: 2000},
 				}
-				slices.SortFunc(out, func(a, b pathsummary.Example) int { return strings.Compare(a.Key, b.Key) })
+				slices.SortFunc(out, func(a, b pathshape.Example) int { return strings.Compare(a.Key, b.Key) })
 				return out
 			}(),
-			check: func(t *testing.T, sum pathsummary.Summary) {
+			check: func(t *testing.T, sum pathshape.Summary) {
 				if !sum.Abstain || len(sum.Largest) == 0 || sum.Largest[0].Key != "" {
 					t.Fatalf("precondition failed: abstain=%v largest=%+v", sum.Abstain, sum.Largest)
 				}
@@ -103,7 +103,7 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sum, err := pathsummary.Compute(ctx, func(emit func(string, int64) error) error {
+			sum, err := pathshape.Compute(ctx, func(emit func(string, int64) error) error {
 				for _, f := range tc.files {
 					if err := emit(f.Key, f.Size); err != nil {
 						return err
@@ -159,11 +159,11 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			rebuilt := tableSummary(resp.JSON200, false)
 
 			var directOut, wireOut strings.Builder
-			opts := pathsummary.TableOptions{View: pathsummary.ViewLayouts}
-			if err := pathsummary.WriteTable(&directOut, sum, "archive:", "archive", opts); err != nil {
+			opts := pathshape.TableOptions{View: pathshape.ViewLayouts}
+			if err := pathshape.WriteTable(&directOut, sum, "archive:", "archive", opts); err != nil {
 				t.Fatal(err)
 			}
-			if err := pathsummary.WriteTable(&wireOut, rebuilt, "archive:", "archive", opts); err != nil {
+			if err := pathshape.WriteTable(&wireOut, rebuilt, "archive:", "archive", opts); err != nil {
 				t.Fatal(err)
 			}
 			if directOut.String() != wireOut.String() {

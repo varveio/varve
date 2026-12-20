@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -97,7 +97,7 @@ func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPat
 		return nil, domainError(ctx.Err(), request.Storage)
 	case outOfTime(err, readCtx, read.stored):
 		entries := read.entries
-		var stopped *pathsummary.Stopped
+		var stopped *pathshape.Stopped
 		if errors.As(err, &stopped) {
 			entries = stopped.Entries
 		}
@@ -150,7 +150,7 @@ func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.Ge
 	return livePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
 }
 
-func livePatternReport(summary pathsummary.Summary, facts storage.LiveRead, path string) apiv1.PathPatterns {
+func livePatternReport(summary pathshape.Summary, facts storage.LiveRead, path string) apiv1.PathPatterns {
 	report := patternReport(summary)
 	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
@@ -257,7 +257,7 @@ func patternsReadLimitAt(err error, path string) error {
 }
 
 // patternReport keeps the engine's row order, which is the order a client shows.
-func patternReport(s pathsummary.Summary) apiv1.PathPatterns {
+func patternReport(s pathshape.Summary) apiv1.PathPatterns {
 	report := apiv1.PathPatterns{
 		Abstained:           &s.Abstain,
 		AlgorithmVersion:    s.Version,
@@ -334,7 +334,7 @@ func patternReport(s pathsummary.Summary) apiv1.PathPatterns {
 
 // patternField omits both endpoints and the range if any value is too long,
 // including a zero-padded counter between two shorter endpoints.
-func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
+func patternField(e pathshape.Evidence) apiv1.PathPatternField {
 	field := apiv1.PathPatternField{
 		Placeholder: e.Position + 1,
 		Name:        e.Name,
@@ -349,7 +349,7 @@ func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
 	}
 	st := e.Statistics
 	if e.Complete && (st == nil || !st.Overlong) &&
-		len(e.Min) <= pathsummary.TemplateValueBytes && len(e.Max) <= pathsummary.TemplateValueBytes {
+		len(e.Min) <= pathshape.TemplateValueBytes && len(e.Max) <= pathshape.TemplateValueBytes {
 		field.Min, field.Max = &e.Min, &e.Max
 	}
 
@@ -376,7 +376,7 @@ func patternField(e pathsummary.Evidence) apiv1.PathPatternField {
 }
 
 // patternFolders preserves the engine’s file count, size and name ordering.
-func patternFolders(s pathsummary.Summary) []apiv1.PathPatternFolder {
+func patternFolders(s pathshape.Summary) []apiv1.PathPatternFolder {
 	folders := make([]apiv1.PathPatternFolder, 0, len(s.Folders))
 	for _, f := range s.Folders {
 		folder := apiv1.PathPatternFolder{Name: f.Name, Subtree: filePatternMeasure(f.Measure, s.OnDisk)}
@@ -394,7 +394,7 @@ func uncountedMeasure() apiv1.Measure {
 	return apiv1.Measure{}
 }
 
-func patternMeasure(m pathsummary.Measure) apiv1.Measure {
+func patternMeasure(m pathshape.Measure) apiv1.Measure {
 	measure := apiv1.Measure{FileCount: new(m.Count), UnsizedFiles: m.Unsized}
 	if !m.Sizeless() {
 		measure.SizeBytes = &m.Size
@@ -406,11 +406,11 @@ func patternMeasure(m pathsummary.Measure) apiv1.Measure {
 // Bucket. On a Filesystem, whose engine decides by space on disk and carries
 // the lengths, it gives the lengths as size_bytes and that space as
 // allocated_bytes.
-func filePatternMeasure(m pathsummary.Measure, onDisk bool) apiv1.Measure {
+func filePatternMeasure(m pathshape.Measure, onDisk bool) apiv1.Measure {
 	if !onDisk {
 		return patternMeasure(m)
 	}
-	measure := patternMeasure(pathsummary.Measure{Count: m.Count, Size: m.Length, Unsized: m.Unlengthed})
+	measure := patternMeasure(pathshape.Measure{Count: m.Count, Size: m.Length, Unsized: m.Unlengthed})
 	measure.UnmeasuredEntries = m.Unsized
 	if !m.Sizeless() {
 		measure.AllocatedBytes = &m.Size
@@ -418,7 +418,7 @@ func filePatternMeasure(m pathsummary.Measure, onDisk bool) apiv1.Measure {
 	return measure
 }
 
-func patternFiles(entries []pathsummary.Example, onDisk bool) []apiv1.PathPatternFile {
+func patternFiles(entries []pathshape.Example, onDisk bool) []apiv1.PathPatternFile {
 	files := make([]apiv1.PathPatternFile, 0, len(entries))
 	for _, e := range entries {
 		file := apiv1.PathPatternFile{}

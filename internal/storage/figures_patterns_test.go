@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/pathsummary"
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -157,18 +157,18 @@ func TestPatternOutcomeEndsWhenCanceled(t *testing.T) {
 func TestPatternSamplesMergeInAnyOrder(t *testing.T) {
 	paths := []string{"a/", "b/"}
 	objects := append(patternObjects("a/run-%05d/part.parquet", 7000), patternObjects("b/%05d.log", 3000)...)
-	rules := func() map[string]*pathsummary.Rules {
-		s := pathsummary.NewSampler(256)
+	rules := func() map[string]*pathshape.Rules {
+		s := pathshape.NewSampler(256)
 		for _, object := range objects[:7000:7000] {
 			if err := s.Add(object.key, object.size); err != nil {
 				t.Fatal(err)
 			}
 		}
-		r, err := pathsummary.Learn(context.Background(), s, "a/")
+		r, err := pathshape.Learn(context.Background(), s, "a/")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return map[string]*pathsummary.Rules{"a/": r}
+		return map[string]*pathshape.Rules{"a/": r}
 	}()
 	outcome := func(ranges int, seed uint64) patternOutcome {
 		read := newPatternRead(patternLimit(3), true, rules, int64(len(objects)))
@@ -198,19 +198,19 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 
 	// build reads objects counting against rules and returns what it
 	// stores of data/, and the rules it keeps for it.
-	build := func(objects []patternObject, rules *pathsummary.Rules, seed uint64) (int, *pathsummary.Rules) {
-		read := newPatternRead(patternLimitLeast, true, map[string]*pathsummary.Rules{"data/": rules}, int64(len(objects)))
+	build := func(objects []patternObject, rules *pathshape.Rules, seed uint64) (int, *pathshape.Rules) {
+		read := newPatternRead(patternLimitLeast, true, map[string]*pathshape.Rules{"data/": rules}, int64(len(objects)))
 		figures := readPatterns(t, read, paths, objects, 2, seed)
-		got, err := read.outcome(ctx, figures, read, map[string]*pathsummary.Rules{"data/": rules}, PatternCountsKnown, 2)
+		got, err := read.outcome(ctx, figures, read, map[string]*pathshape.Rules{"data/": rules}, PatternCountsKnown, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var kept pathsummary.Rules
+		var kept pathshape.Rules
 		if err := json.Unmarshal(got.Rules["data/"], &kept); err != nil {
 			t.Fatal(err)
 		}
 		var stored struct {
-			Inference pathsummary.Inference `json:"inference"`
+			Inference pathshape.Inference `json:"inference"`
 		}
 		if err := json.Unmarshal(got.Patterns["data/"], &stored); err != nil {
 			t.Fatal(err)
@@ -223,8 +223,8 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 	}
 
 	// Rules learned from another sample of the same files.
-	learnFrom := func(objects []patternObject, every int) *pathsummary.Rules {
-		s := pathsummary.NewSampler(patternLimitLeast)
+	learnFrom := func(objects []patternObject, every int) *pathshape.Rules {
+		s := pathshape.NewSampler(patternLimitLeast)
 		for i, object := range objects {
 			if i%every == 0 {
 				if err := s.Add(object.key, object.size); err != nil {
@@ -232,7 +232,7 @@ func TestStoredRulesAtSmallSamples(t *testing.T) {
 				}
 			}
 		}
-		r, err := pathsummary.Learn(ctx, s, "data/")
+		r, err := pathshape.Learn(ctx, s, "data/")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +311,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 	// The read begins with samples sized for the root alone.
 	limit := patternLimit(len(patternScopes(nil)))
 
-	held := func(samplers []*pathsummary.Sampler) int {
+	held := func(samplers []*pathshape.Sampler) int {
 		names := 0
 		for _, sampler := range samplers {
 			names += sampler.Retained()
@@ -332,7 +332,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 		if len(figures.Paths) != 101 {
 			t.Fatalf("%d paths, want 101", len(figures.Paths))
 		}
-		var kept []*pathsummary.Sampler
+		var kept []*pathshape.Sampler
 		for _, figure := range figures.Paths {
 			if sample, ok := figure.Sample.(*patternSample); ok {
 				kept = append(kept, sample.sampler)
@@ -365,17 +365,17 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 // branch of it is left unexplained.
 func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 	objects := patternObjects("a/part-%04d.bin", 4097)
-	learned := pathsummary.NewSampler(4096)
+	learned := pathshape.NewSampler(4096)
 	for _, object := range objects {
 		if err := learned.Add(object.key, object.size); err != nil {
 			t.Fatal(err)
 		}
 	}
-	root, err := pathsummary.Learn(t.Context(), learned, "")
+	root, err := pathshape.Learn(t.Context(), learned, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules := map[string]*pathsummary.Rules{"": root}
+	rules := map[string]*pathshape.Rules{"": root}
 
 	read := newPatternRead(patternLimit(1), true, rules, int64(len(objects)))
 	request := usage.FiguresRequest{Workers: 2}
@@ -392,7 +392,7 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	summary, err := pathsummary.DecodeStored(outcome.Patterns[""])
+	summary, err := DecodeStoredPatterns(outcome.Patterns[""])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,12 +405,12 @@ func TestCountedPatternsCoverTheChildFolders(t *testing.T) {
 // but the same 15 slots cannot show more of these equal-size families.
 func TestKnownCountCompetesWithDisplayedEstimate(t *testing.T) {
 	const families, perFamily = 20, 400
-	oldSample := pathsummary.NewSampler(patternLimitMost)
-	current := pathsummary.NewSampler(patternLimitMost)
+	oldSample := pathshape.NewSampler(patternLimitMost)
+	current := pathshape.NewSampler(patternLimitMost)
 	for family := range families {
 		for i := range perFamily {
 			key := fmt.Sprintf("item%c-%05d.dat", 'a'+family, i)
-			if family < pathsummary.TemplateMaxRows {
+			if family < pathshape.TemplateMaxRows {
 				if err := oldSample.Add(key, 1); err != nil {
 					t.Fatal(err)
 				}
@@ -421,16 +421,16 @@ func TestKnownCountCompetesWithDisplayedEstimate(t *testing.T) {
 		}
 	}
 	ctx := t.Context()
-	old, err := pathsummary.Learn(ctx, oldSample, "")
+	old, err := pathshape.Learn(ctx, oldSample, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := pathsummary.Summary{
-		Total:   pathsummary.Measure{Count: families * perFamily},
-		Matched: pathsummary.Measure{Count: pathsummary.TemplateMaxRows * perFamily},
+	count := pathshape.Summary{
+		Total:   pathshape.Measure{Count: families * perFamily},
+		Matched: pathshape.Measure{Count: pathshape.TemplateMaxRows * perFamily},
 	}
-	read := patternRead{owners: map[string]*pathsummary.Sampler{"": current}}
-	result, err := read.settle(ctx, "", usage.PathFigures{}, map[string]pathsummary.Summary{"": count}, map[string]*pathsummary.Rules{"": old}, PatternCountsKnown)
+	read := patternRead{owners: map[string]*pathshape.Sampler{"": current}}
+	result, err := read.settle(ctx, "", usage.PathFigures{}, map[string]pathshape.Summary{"": count}, map[string]*pathshape.Rules{"": old}, PatternCountsKnown)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,8 +453,8 @@ func TestPatternCountsAcrossAnalyses(t *testing.T) {
 				size += f.size
 			}
 			files = append(files, patternObject{prefix + "README", 1})
-			var rules map[string]*pathsummary.Rules
-			build := func(mode PatternCounts, workers int) pathsummary.Summary {
+			var rules map[string]*pathshape.Rules
+			build := func(mode PatternCounts, workers int) pathshape.Summary {
 				t.Helper()
 				ctx := t.Context()
 				paths := []string{prefix}
@@ -476,10 +476,10 @@ func TestPatternCountsAcrossAnalyses(t *testing.T) {
 				}
 				stored := map[string]PatternRules{}
 				for path, raw := range out.Rules {
-					stored[path] = PatternRules{Format: pathsummary.RulesFormat, Rules: raw}
+					stored[path] = PatternRules{Format: pathshape.RulesFormat, Rules: raw}
 				}
 				rules = storedRules(stored)
-				got, err := pathsummary.DecodeStored(out.Patterns[prefix])
+				got, err := DecodeStoredPatterns(out.Patterns[prefix])
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -547,12 +547,12 @@ func TestCountedFoldersBesideAMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := pathsummary.DecodeStored(out.Patterns[""])
+	got, err := DecodeStoredPatterns(out.Patterns[""])
 	if err != nil {
 		t.Fatal(err)
 	}
 	var table strings.Builder
-	if err := pathsummary.WriteTable(&table, got, "archive:", "now", pathsummary.TableOptions{View: pathsummary.ViewFolders, All: true}); err != nil {
+	if err := pathshape.WriteTable(&table, got, "archive:", "now", pathshape.TableOptions{View: pathshape.ViewFolders, All: true}); err != nil {
 		t.Fatal(err)
 	}
 	report := table.String()

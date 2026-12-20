@@ -8,20 +8,20 @@ import (
 	"os"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/usage"
 )
 
 type liveBucketReadSource interface {
 	LiveBucketUsage(context.Context, BucketRecord, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LiveBucketPatterns(context.Context, BucketRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
+	LiveBucketPatterns(context.Context, BucketRecord, extid.StorageID, string, time.Duration) (pathshape.Summary, LiveRead, error)
 }
 
 type liveReadSource interface {
 	LiveUsage(context.Context, *os.File, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LivePatterns(context.Context, *os.File, FilesystemRecord, extid.StorageID, string, time.Duration) (pathsummary.Summary, LiveRead, error)
+	LivePatterns(context.Context, *os.File, FilesystemRecord, extid.StorageID, string, time.Duration) (pathshape.Summary, LiveRead, error)
 }
 
 // LiveRead holds facts about a read that did not use an inventory in the record.
@@ -92,26 +92,26 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 }
 
 // LivePathPatterns describes a folder using a temporary listing of the disk.
-func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathsummary.Summary, LiveRead, error) {
+func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path string, budget time.Duration, anonymous bool) (pathshape.Summary, LiveRead, error) {
 	if err := validateEntriesPath(id, path); err != nil {
-		return pathsummary.Summary{}, LiveRead{}, err
+		return pathshape.Summary{}, LiveRead{}, err
 	}
 	if id.Type == extid.Bucket {
 		source, bucket, err := s.liveBucketReader(ctx, id, anonymous)
 		if err != nil {
-			return pathsummary.Summary{}, LiveRead{}, err
+			return pathshape.Summary{}, LiveRead{}, err
 		}
 		return source.LiveBucketPatterns(ctx, bucket, id, path, budget)
 	}
 	root, filesystem, err := s.openLiveFilesystem(ctx, id)
 	if err != nil {
-		return pathsummary.Summary{}, LiveRead{}, err
+		return pathshape.Summary{}, LiveRead{}, err
 	}
 	defer root.Close()
 
 	source, ok := s.usages.(liveReadSource)
 	if !ok {
-		return pathsummary.Summary{}, LiveRead{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
+		return pathshape.Summary{}, LiveRead{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
 	return source.LivePatterns(ctx, root, filesystem, id, path, budget)

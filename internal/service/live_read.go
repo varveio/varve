@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/reader/listing"
 	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
@@ -201,18 +201,18 @@ func liveReadError(ctx context.Context, err error) error {
 
 // LivePatterns lists one held directory into a disposable Swath inventory,
 // then reads the same filesystem pattern engine used for saved inventories.
-func (source *listingSource) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathsummary.Summary, storage.LiveRead, error) {
+func (source *listingSource) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
 	var facts storage.LiveRead
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {
-		return pathsummary.Summary{}, facts, err
+		return pathshape.Summary{}, facts, err
 	}
 	target, err := openLiveFolder(ctx, root, rootFacts.Device, path)
 	if ctx.Err() == nil && errors.Is(err, os.ErrNotExist) {
-		return pathsummary.Summary{}, facts, apierr.New(apierr.CodeInvalidPath, localfs.ListingMissingPathMessage, nil)
+		return pathshape.Summary{}, facts, apierr.New(apierr.CodeInvalidPath, localfs.ListingMissingPathMessage, nil)
 	}
 	if err != nil {
-		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
+		return pathshape.Summary{}, facts, liveReadError(ctx, err)
 	}
 	if target != root {
 		defer target.Close()
@@ -220,7 +220,7 @@ func (source *listingSource) LivePatterns(ctx context.Context, root *os.File, di
 
 	binding, err := filesystemInventorySource(disk.CurrentLocator)
 	if err != nil {
-		return pathsummary.Summary{}, facts, liveReadError(ctx, err)
+		return pathshape.Summary{}, facts, liveReadError(ctx, err)
 	}
 	folder := filepath.Join(binding.root, filepath.FromSlash(path))
 	summary, facts, err := source.temporaryPatterns(ctx, id, target, folder, budget)

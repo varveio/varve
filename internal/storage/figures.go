@@ -9,10 +9,10 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -70,9 +70,9 @@ type FiguresPublication struct {
 	RegisteredAt   time.Time
 
 	// Patterns is each path's stored summary of its patterns
-	// (pathsummary.EncodeStored), written beside its profile; a path
+	// (EncodeStoredPatterns), written beside its profile; a path
 	// without one has none. Rules are the rules a later build counts
-	// against, by path, in RulesFormat (pathsummary.Rules), which replace
+	// against, by path, in RulesFormat (pathshape.Rules), which replace
 	// every rule set the storage has.
 	Patterns    map[string][]byte
 	Rules       map[string][]byte
@@ -281,7 +281,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	if mode == "" {
 		mode = PatternCountsSampled
 	}
-	var stored map[string]*pathsummary.Rules
+	var stored map[string]*pathshape.Rules
 	if mode == PatternCountsKnown {
 		reader, ok := s.repository.(StoredPatternsReader)
 		if !ok {
@@ -295,7 +295,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	}
 	// A count's bound is the objects of the listing it reads: those the
 	// inventory records, or those the first read counted.
-	files := pathsummary.UnknownCount
+	files := pathshape.UnknownCount
 	if source.Objects != nil {
 		files = *source.Objects
 	}
@@ -353,7 +353,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	if err != nil {
 		return InventoryAnalysis{}, err
 	}
-	publication.Patterns, publication.Rules, publication.RulesFormat = layouts.Patterns, layouts.Rules, pathsummary.RulesFormat
+	publication.Patterns, publication.Rules, publication.RulesFormat = layouts.Patterns, layouts.Rules, pathshape.RulesFormat
 	// The read is of the paths the build leaves, the automatic
 	// registrations included, as the figures are.
 	if publication.Read, err = s.figuresRead(ctx, id, source, figures); err != nil {

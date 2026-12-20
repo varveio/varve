@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/pathsummary"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -43,8 +43,8 @@ type failingPatterns struct {
 	err error
 }
 
-func (source failingPatterns) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathsummary.Summary, error) {
-	return pathsummary.Summary{}, source.err
+func (source failingPatterns) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathshape.Summary, error) {
+	return pathshape.Summary{}, source.err
 }
 
 // BucketFiles counts no object, so that the patterns are read.
@@ -143,12 +143,12 @@ func (source countedPatterns) readObjects(ctx context.Context, name string) erro
 	return nil
 }
 
-func (source countedPatterns) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
-	return pathsummary.Summary{}, source.readObjects(ctx, "read")
+func (source countedPatterns) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
+	return pathshape.Summary{}, source.readObjects(ctx, "read")
 }
 
-func (source countedPatterns) LargeBucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathsummary.Summary, bool, error) {
-	return pathsummary.Summary{}, source.stopped, source.readObjects(ctx, "large")
+func (source countedPatterns) LargeBucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string) (pathshape.Summary, bool, error) {
+	return pathshape.Summary{}, source.stopped, source.readObjects(ctx, "large")
 }
 
 // patternsTest is a Bucket of a record whose patterns source is source.
@@ -339,11 +339,11 @@ func TestPathPatternsReadsASmallPathOverItsEstimate(t *testing.T) {
 		{name: "estimate, failed read", files: 3, estimate: true, read: failure, reads: []string{"begin", "count", "read", "end"}, err: failure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stored := pathsummary.Summary{Version: "stored", Total: pathsummary.Measure{Count: tc.files}}
+			stored := pathshape.Summary{Version: "stored", Total: pathshape.Measure{Count: tc.files}}
 			if tc.estimate {
-				stored.Inference.Estimate = &pathsummary.Estimate{Eligible: tc.files}
+				stored.Inference.Estimate = &pathshape.Estimate{Eligible: tc.files}
 			}
-			encoded, err := pathsummary.EncodeStored(stored)
+			encoded, err := storage.EncodeStoredPatterns(stored)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -483,7 +483,7 @@ func (record publishedDuringLookup) StoredPatterns(context.Context, extid.Storag
 // whose stored answer stands, rather than refused by the old count.
 func TestPathPatternsMovedBeforeTheStoredLookup(t *testing.T) {
 	test := newPatternsTest(t)
-	stored, err := pathsummary.EncodeStored(pathsummary.Summary{Version: "stored", Total: pathsummary.Measure{Count: storage.ScanFileLimit + 1}})
+	stored, err := storage.EncodeStoredPatterns(pathshape.Summary{Version: "stored", Total: pathshape.Measure{Count: storage.ScanFileLimit + 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

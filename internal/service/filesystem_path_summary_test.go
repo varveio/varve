@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/command"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
@@ -400,7 +400,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("summary error = %v, want deadline exceeded", err)
 			}
-			var stopped *pathsummary.Stopped
+			var stopped *pathshape.Stopped
 			var entries int64
 			if errors.As(err, &stopped) {
 				entries = stopped.Entries

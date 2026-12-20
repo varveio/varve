@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/pathsummary"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
@@ -24,7 +24,7 @@ type repeatedFolders struct {
 	storage.StorageUsageSource
 }
 
-func (repeatedFolders) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathsummary.Summary, error) {
+func (repeatedFolders) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
 	word := func(n int) string {
 		b := []byte{'a', 'a', 'a', 'a'}
 		for i := len(b) - 1; i >= 0; i-- {
@@ -33,7 +33,7 @@ func (repeatedFolders) BucketPatterns(ctx context.Context, _ storage.BucketRecor
 		}
 		return string(b)
 	}
-	return pathsummary.Compute(ctx, func(visit func(string, int64) error) error {
+	return pathshape.Compute(ctx, func(visit func(string, int64) error) error {
 		for _, day := range []string{"day=2026-11-24", "day=2026-11-25"} {
 			for i := range 16 {
 				if err := visit("days/"+day+"/"+word(i)+"_report."+word(100+i), 10); err != nil {
