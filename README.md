@@ -31,7 +31,7 @@
 
 <a id="patterns"></a>
 
-## See what's inside a prefix without regex
+## Summarize repeating file-name patterns
 
 ![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
 
