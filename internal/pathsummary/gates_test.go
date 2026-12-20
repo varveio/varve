@@ -18,7 +18,7 @@ import (
 
 func TestScannerGoldens(t *testing.T) {
 	for dir, cases := range map[bool]map[string]string{
-		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "22500101T1200Z.log": "@nT@nZ.log", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@a@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
+		false: {"v2": "v@n", "s3": "s@n", "md5": "md@n", "utf8": "utf@n", "x86_64": "x@n_@n", "h264": "h@n", "2024": "@y", "2100": "@y", "part-0001": "part-@n", "20250307": "@D", "2025-03-07": "@d", "2024-02-29": "@d", "2025-02-29": "@y-@n-@n", "2100-01-01": "@d", "18500101T000000Z.nc": "@t.nc", "20250231T1200Z.log": "@nT@nZ.log", "deadbeef": "deadbeef", "550E8400-E29B-41D4-A716-446655440000": "@u", "ERR000001": "@a@n", "run-001": "run-@n", "step1000": "step@n", "a.tar.gz": "a.tar.gz", "x.snappy.parquet": "x.snappy.parquet", "part-00000-550e8400-e29b-41d4-a716-446655440000-c000.snappy.parquet": "part-@n-@u-c@n.snappy.parquet", "syslog.1.gz": "syslog.@i.gz", "a.7z.001": "a.@jz.@n", ".bashrc": ".bashrc", ".env": ".env", "name.": "name.", "README": "README", "file{1}.txt": "file{1}.txt", "2025-02-31T03:04:05Z.log": "@y-@n-31T03:04:05Z.log"},
 		true:  {"key=": "key=", "a=b=c": "a=@p", "a-b=7": "a-b=@p", "9bad=x": "9bad=x", "𐐀=x": "𐐀=x", "2100": "@y", "21000101": "@D", "deadbeef": "deadbeef"},
 	} {
 		for s, want := range cases {
@@ -493,10 +493,35 @@ func TestGregorianDatesAndYearRange(t *testing.T) {
 		t.Fatalf("outside count = %d, want 1", sf.Outside.Measure.Count)
 	}
 	verifyOracle(t, feb)
+
+	// Compact ISO timestamps before 1900 and crossing 1899/1900 remain TIMESTAMP.
+	pre1900 := keysOf(
+		"climate/18500101T000000Z.nc",
+		"climate/18750101T000000Z.nc",
+		"climate/18950101T000000Z.nc",
+	)
+	sp := checkedSummary(t, pre1900)
+	checkRows(t, sp, "3 climate/{1850-01-01T00:00:00Z..1895-01-01T00:00:00Z · 3 values}.nc")
+	if got := sp.Top[0].Fields[0].Type; got != "ISO_TIMESTAMP" {
+		t.Errorf("pre-1900 field type = %q, want ISO_TIMESTAMP", got)
+	}
+	verifyOracle(t, pre1900)
+
+	across1900 := keysOf(
+		"18991230T120000Z.log",
+		"18991231T120000Z.log",
+		"19000101T120000Z.log",
+	)
+	sa := checkedSummary(t, across1900)
+	checkRows(t, sa, "3 {1899-12-30T12:00:00Z..1900-01-01T12:00:00Z · 3 values}.log")
+	if got := sa.Top[0].Fields[0].Type; got != "ISO_TIMESTAMP" {
+		t.Errorf("across-1900 field type = %q, want ISO_TIMESTAMP", got)
+	}
+	verifyOracle(t, across1900)
 }
 
 func TestPrefixedCountersCorroborated(t *testing.T) {
-	// Multi-prefix (2-letter and 4-letter) in folders and leaves with back-ref.
+	// Multi-prefix (>=3 prefixes, 2-letter and 4-letter) in folders and leaves with back-ref.
 	var multi []Example
 	for _, pref := range []string{"US", "EU", "AP"} {
 		for n := 1; n <= 3; n++ {
@@ -509,14 +534,32 @@ func TestPrefixedCountersCorroborated(t *testing.T) {
 	verifyOracle(t, multi)
 
 	var fourLetter []Example
-	for _, pref := range []string{"ACCT", "USER"} {
+	for _, pref := range []string{"ACCT", "BILL", "USER"} {
 		for n := 1; n <= 3; n++ {
 			fourLetter = append(fourLetter, Example{Key: fmt.Sprintf("exports/%s%04d.csv", pref, n), Size: 50})
 		}
 	}
 	s4 := checkedSummary(t, fourLetter)
-	checkRows(t, s4, "6 exports/{ACCT,USER}{0001,0002,0003}.csv")
+	checkRows(t, s4, "9 exports/{ACCT,BILL,USER}{0001,0002,0003}.csv")
 	verifyOracle(t, fourLetter)
+
+	// Two prefixes stay separate rows (e.g. DOCS/TODO).
+	twoPref := keysOf("DOCS0001.txt", "DOCS0002.txt", "TODO0001.txt", "TODO0002.txt")
+	s2p := checkedSummary(t, twoPref)
+	checkRows(t, s2p, "2 DOCS{0001,0002}.txt", "2 TODO{0001,0002}.txt")
+	verifyOracle(t, twoPref)
+
+	// Hex-letter prefixes (CA, DE) beside non-hex prefixes (NY, TX) stay unified
+	// in one prefixed-counter family rather than splitting into {hex}.
+	states := keysOf(
+		"CA000001.csv", "CA000002.csv",
+		"DE000001.csv", "DE000002.csv",
+		"NY000001.csv", "NY000002.csv",
+		"TX000001.csv", "TX000002.csv",
+	)
+	sStates := checkedSummary(t, states)
+	checkRows(t, sStates, "8 {CA,DE,NY,TX}{000001,000002}.csv")
+	verifyOracle(t, states)
 
 	// Single-prefix spells the prefix literally and takes only 1 capture slot.
 	var single []Example
@@ -560,8 +603,8 @@ func TestPrefixedCountersCorroborated(t *testing.T) {
 	checkRows(t, sd, "3 SM{00100,00101,00102}-1/part-{01,02,03}.dat")
 	verifyOracle(t, dirPinned)
 
-	// 8-char uppercase hex stays HEX_ID in both files and folders.
-	hexFiles := keysOf("blobs/AB123456.bin", "blobs/CD789012.bin", "blobs/EF345678.bin", "blobs/9A012345.bin")
+	// 8-char uppercase hex hashes (not prefix+digits) stay HEX_ID in files and folders.
+	hexFiles := keysOf("blobs/AB12CD34.bin", "blobs/DEADB001.bin", "blobs/C4FE2024.bin", "blobs/9F8E7D6C.bin")
 	sh := checkedSummary(t, hexFiles)
 	checkRows(t, sh, "4 blobs/{hex}.bin")
 	if got := sh.Top[0].Fields[0].Type; got != "HEX_ID" {
@@ -569,7 +612,7 @@ func TestPrefixedCountersCorroborated(t *testing.T) {
 	}
 	verifyOracle(t, hexFiles)
 
-	hexDirs := keysOf("AB123456/out.bin", "CD789012/out.bin", "EF345678/out.bin", "9A012345/out.bin")
+	hexDirs := keysOf("AB12CD34/out.bin", "DEADB001/out.bin", "C4FE2024/out.bin", "9F8E7D6C/out.bin")
 	shd := checkedSummary(t, hexDirs)
 	checkRows(t, shd, "4 {hex}/out.bin")
 	if got := shd.Top[0].Fields[0].Type; got != "HEX_ID" {
@@ -588,15 +631,17 @@ func TestPrefixedCountersCorroborated(t *testing.T) {
 }
 
 func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
-	// Leading, underscore, and hyphen-delimited 3-letter uppercase codes open at >= 4 distinct.
+	// Leading and hyphen-delimited 3-letter uppercase codes open at >= 6 distinct.
 	leading := keysOf(
 		"trades/USD_2025-03-01.parquet",
 		"trades/EUR_2025-03-02.parquet",
 		"trades/GBP_2025-03-03.parquet",
 		"trades/JPY_2025-03-04.parquet",
+		"trades/CHF_2025-03-05.parquet",
+		"trades/CAD_2025-03-06.parquet",
 	)
 	sl := checkedSummary(t, leading)
-	checkRows(t, sl, "4 trades/{EUR,GBP,JPY,USD}_{2025-03-01..2025-03-04 · 4 values}.parquet")
+	checkRows(t, sl, "6 trades/{code · 6 values}_{2025-03-01..2025-03-06 · 6 values}.parquet")
 	verifyOracle(t, leading)
 
 	hyphen := keysOf(
@@ -604,9 +649,11 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 		"metrics/2025-03-02-SFO-stats.csv",
 		"metrics/2025-03-03-LON-stats.csv",
 		"metrics/2025-03-04-TYO-stats.csv",
+		"metrics/2025-03-05-PAR-stats.csv",
+		"metrics/2025-03-06-BER-stats.csv",
 	)
 	shy := checkedSummary(t, hyphen)
-	checkRows(t, shy, "4 metrics/{2025-03-01..2025-03-04 · 4 values}-{LON,NYC,SFO,TYO}-stats.csv")
+	checkRows(t, shy, "6 metrics/{2025-03-01..2025-03-06 · 6 values}-{code · 6 values}-stats.csv")
 	verifyOracle(t, hyphen)
 
 	// 3 distinct codes with >= 2 repeated opens cleanly.
@@ -619,6 +666,37 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	checkRows(t, sr, "5 fx/{2025-03-01,2025-03-02}_{EUR,GBP,USD}.csv")
 	verifyOracle(t, threeRep)
 
+	// Two repeated 3-letter prefixes stay separate rows (IMG/LOG do not merge).
+	twoCodesSep := keysOf("IMG_0001.dat", "IMG_0002.dat", "LOG_0001.dat", "LOG_0002.dat")
+	sSep := checkedSummary(t, twoCodesSep)
+	checkRows(t, sSep, "2 IMG_{0001,0002}.dat", "2 LOG_{0001,0002}.dat")
+	verifyOracle(t, twoCodesSep)
+
+	// Four unrelated singletons do not open a code field.
+	for _, in := range [][]Example{
+		keysOf("CAT_01.jpg", "DOG_02.jpg", "SUN_03.jpg", "MAP_04.jpg"),
+		keysOf("2024_API.md", "2024_CLI.md", "2024_FAQ.md", "2024_SDK.md"),
+	} {
+		s := checkedSummary(t, in)
+		if !s.Abstain || len(s.Top) != 0 {
+			t.Fatalf("four singletons should abstain, got %v", rowTitles(s))
+		}
+		verifyOracle(t, in)
+	}
+
+	// Lowercase/short siblings at a hyphenated 'e' place disqualify codeEvidence
+	// so tmp/a cannot hitchhike on uppercase country codes.
+	mixedCase := keysOf(
+		"data-USA-01.csv", "data-GBR-02.csv", "data-FRA-03.csv",
+		"data-DEU-04.csv", "data-JPN-05.csv", "data-CAN-06.csv",
+		"data-tmp-01.csv", "data-a-01.csv",
+	)
+	sMix := checkedSummary(t, mixedCase)
+	if !sMix.Abstain || len(sMix.Top) != 0 {
+		t.Fatalf("mixed-case hyphenated singletons should abstain, got %v", rowTitles(sMix))
+	}
+	verifyOracle(t, mixedCase)
+
 	// 3 unrelated singletons stay pinned and abstain.
 	threeSing := keysOf("logs/2025-03-01_API.log", "logs/2025-03-02_WEB.log", "logs/2025-03-03_SQL.log")
 	ssing := checkedSummary(t, threeSing)
@@ -628,7 +706,7 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	verifyOracle(t, threeSing)
 
 	// Bare 3-letter uppercase stems stay literal and abstain.
-	bare := keysOf("regions/POL.parquet", "regions/LVA.parquet", "regions/DEU.parquet", "regions/FRA.parquet")
+	bare := keysOf("regions/POL.parquet", "regions/LVA.parquet", "regions/DEU.parquet", "regions/FRA.parquet", "regions/ESP.parquet", "regions/ITA.parquet")
 	sb := checkedSummary(t, bare)
 	if !sb.Abstain || len(sb.Top) != 0 {
 		t.Fatalf("bare 3-letter stems should abstain, got %v", rowTitles(sb))
@@ -637,8 +715,8 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 
 	// Pinned one-digit / 'i' captures do not act as anchors to unlock upperCode.
 	for _, in := range [][]Example{
-		keysOf("1_ABC.txt", "1_DEF.txt", "1_GHI.txt", "1_JKL.txt"),
-		keysOf("part-1_ABC.txt", "part-1_DEF.txt", "part-1_GHI.txt", "part-1_JKL.txt"),
+		keysOf("1_ABC.txt", "1_DEF.txt", "1_GHI.txt", "1_JKL.txt", "1_MNO.txt", "1_PQR.txt"),
+		keysOf("part-1_ABC.txt", "part-1_DEF.txt", "part-1_GHI.txt", "part-1_JKL.txt", "part-1_MNO.txt", "part-1_PQR.txt"),
 	} {
 		s := checkedSummary(t, in)
 		if !s.Abstain || len(s.Top) != 0 {
@@ -665,15 +743,14 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	}
 	verifyOracle(t, constTags)
 
-	// Two upperCode places in one filename: one stays pinned, one opens.
+	// Two upperCode places in one filename: one stays pinned, one opens via repetition.
 	twoCodes := keysOf(
-		"batch/ABC_DEF_01.dat",
-		"batch/ABC_GHI_02.dat",
-		"batch/ABC_JKL_03.dat",
-		"batch/ABC_MNO_04.dat",
+		"batch/ABC_DEF_01.dat", "batch/ABC_DEF_02.dat",
+		"batch/ABC_GHI_01.dat", "batch/ABC_GHI_02.dat",
+		"batch/ABC_JKL_01.dat",
 	)
 	s2 := checkedSummary(t, twoCodes)
-	checkRows(t, s2, "4 batch/ABC_{DEF,GHI,JKL,MNO}_{01,02,03,04}.dat")
+	checkRows(t, s2, "5 batch/ABC_{DEF,GHI,JKL}_{01,02}.dat")
 	if got := len(s2.Top[0].Rule.Fixed); got != 2 {
 		t.Fatalf("mixed pinned/open upperCode Fixed len = %d, want 2 (%+v)", got, s2.Top[0].Rule)
 	}
@@ -706,9 +783,9 @@ func TestUpperCodesDelimiterNeutralAndCorroborated(t *testing.T) {
 	// Pinned single-prefix folder rule round-trips through Rules JSON and
 	// Predicate.Matches accepts matching prefix while rejecting another prefix.
 	pinnedDir := keysOf("reads/ERR000001/out.bam", "reads/ERR000002/out.bam", "reads/ERR000003/out.bam")
-	sp := checkedSummary(t, pinnedDir)
-	if !sp.Top[0].Rule.Matches("reads/ERR000099/out.bam", 10) || sp.Top[0].Rule.Matches("reads/SRR000099/out.bam", 10) {
-		t.Fatalf("pinned prefixCode Predicate.Matches mismatch: %+v", sp.Top[0].Rule)
+	sp2 := checkedSummary(t, pinnedDir)
+	if !sp2.Top[0].Rule.Matches("reads/ERR000099/out.bam", 10) || sp2.Top[0].Rule.Matches("reads/SRR000099/out.bam", 10) {
+		t.Fatalf("pinned prefixCode Predicate.Matches mismatch: %+v", sp2.Top[0].Rule)
 	}
 	sampler := NewSampler(InferenceSampleK)
 	for _, x := range pinnedDir {

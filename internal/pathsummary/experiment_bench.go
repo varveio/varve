@@ -59,7 +59,6 @@ func (c ExperimentConfig) withPriors(fn func() error) error {
 	savedVocab := vocabulary
 	if c.NoFormatVocab {
 		vocabulary.descriptors = nil
-		vocabulary.reserved = nil
 		vocabulary.parquet = nil
 		vocabulary.compression = nil
 	}

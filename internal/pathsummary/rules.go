@@ -318,10 +318,9 @@ func (p *Predicate) matchPath(path []rule, parts []part, raw []string) bool {
 	return ok && p.acceptsLeaf(path[last].Shape, routeShape(leaf.shape), leaf.values, offset)
 }
 
-// categoryName excludes names already assigned to shards or reserved as literal folders.
+// categoryName excludes names already assigned to shards or descriptors.
 func categoryName(s string, hexMask int) bool {
-	return !(shortHex(s) && (hexMask&(1<<len(s)) != 0 || scannedShortHex(s))) &&
-		!isDesc(s) && !slices.Contains(vocabulary.reserved, s)
+	return !(shortHex(s) && (hexMask&(1<<len(s)) != 0 || scannedShortHex(s))) && !isDesc(s)
 }
 
 // matchSegments reads the folder segments segs against the rules of a

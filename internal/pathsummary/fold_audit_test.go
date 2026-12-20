@@ -33,7 +33,7 @@ func TestCategoryCountsOnlyAdmissibleSiblings(t *testing.T) {
 		dirs []string
 		want int64
 	}{
-		{"protected folder", []string{"node", "src", "docs"}, 0},
+		{"descriptor folder", []string{"node", "src", "README"}, 0},
 		{"hex shards", []string{"node", "src", "aa", "ab", "ac", "ad"}, 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

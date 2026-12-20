@@ -113,6 +113,45 @@ func (t *ScopeTally) Figures() ScopeFigures {
 	}
 }
 
+// Merge adds another ScopeTally's disjoint observations into t without mutating
+// t if the combined size would overflow math.MaxInt64.
+func (t *ScopeTally) Merge(other *ScopeTally) error {
+	if other == nil {
+		return nil
+	}
+	if other == t {
+		return errors.New("pathsummary: merge of a scope tally into itself")
+	}
+	if other.total.Size > 0 && t.total.Size > math.MaxInt64-other.total.Size {
+		return ErrSizeOverflow
+	}
+	t.total.Count += other.total.Count
+	t.total.Size += other.total.Size
+	t.total.Unsized += other.total.Unsized
+	t.direct.Count += other.direct.Count
+	t.direct.Size += other.direct.Size
+	t.direct.Unsized += other.direct.Unsized
+	if len(other.children) == 0 {
+		return nil
+	}
+	if t.children == nil {
+		t.children = make(map[string]*scopeChild, len(other.children))
+	}
+	for label, oc := range other.children {
+		c := t.children[label]
+		if c == nil {
+			owned := strings.Clone(label)
+			c = &scopeChild{label: owned}
+			t.children[owned] = c
+		}
+		c.measure.Count += oc.measure.Count
+		c.measure.Size += oc.measure.Size
+		c.measure.Unsized += oc.measure.Unsized
+		c.exact = c.exact || oc.exact
+	}
+	return nil
+}
+
 func addScopeMeasure(dst *Measure, size int64) {
 	dst.Count++
 	if size == UnknownLength {

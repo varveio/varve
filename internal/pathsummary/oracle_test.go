@@ -60,7 +60,7 @@ func (r refRule) apply(s string, leaf bool) (part, bool) {
 	case "hex":
 		return part{mark + "s", []string{s}}, len(s) == r.Width && shortHex(s)
 	case "Category":
-		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && s != "docs" && s != "metadata" && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || refScannedShortHex(s)))
+		return part{mark + "w", []string{s}}, classify(s) == r.text && !isDesc(s) && (len(p.values) == 0 || shortHex(s)) && !(shortHex(s) && (r.excluded&(1<<len(s)) != 0 || refScannedShortHex(s)))
 	default:
 		if strings.Contains(r.text, mark+string(rune(idKind))) {
 			// A folder of a group of ids.
@@ -198,6 +198,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			for j := range open {
 				counts := map[string]int{}
 				upperCounts := map[string]int{}
+				nonUpper := false
 				parents := map[string]map[string]bool{}
 				ones := map[string]bool{}
 				prefixCounters := map[string]map[string]bool{}
@@ -218,12 +219,24 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 						ones[p.values[j]] = true
 						open[j] = open[j] || len(ones) >= 3
 					}
-					if k == upperCode || k == 'e' || k == 'i' && strings.HasSuffix(p.shape, mark+"i"+suffix(e.raw[depth])) && j == len(p.values)-1 {
-						v := p.values[j]
+					v := p.values[j]
+					switch {
+					case k == upperCode:
+						upperCounts[v]++
+					case k == 'e':
 						counts[v]++
-						if k == upperCode || k == 'e' && len(v) == 3 && uppercase(v) {
+						if len(v) == 3 && uppercase(v) {
 							upperCounts[v]++
+						} else {
+							nonUpper = true
 						}
+						parent := strings.Join(e.raw[:depth], "/")
+						if parents[parent] == nil {
+							parents[parent] = map[string]bool{}
+						}
+						parents[parent][v] = true
+					case k == 'i' && strings.HasSuffix(p.shape, mark+"i"+suffix(e.raw[depth])) && j == len(p.values)-1:
+						counts[v]++
 						parent := strings.Join(e.raw[:depth], "/")
 						if parents[parent] == nil {
 							parents[parent] = map[string]bool{}
@@ -231,25 +244,25 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 						parents[parent][v] = true
 					}
 				}
-				if len(prefixCounters) >= 2 {
+				if len(prefixCounters) >= 3 {
 					qualifying := 0
 					for _, counters := range prefixCounters {
 						if len(counters) >= 2 {
 							qualifying++
 						}
 					}
-					open[j] = open[j] || qualifying >= 2
+					open[j] = open[j] || qualifying >= 3
 				}
 				firstKind := strings.Split(cohort[0].parts[depth].shape, mark)[j+1][0]
 				upperOpen := false
-				if firstKind == upperCode || firstKind == 'e' {
+				if !nonUpper && (firstKind == upperCode || firstKind == 'e') {
 					rep := 0
 					for _, n := range upperCounts {
 						if n >= 2 {
 							rep++
 						}
 					}
-					upperOpen = len(upperCounts) >= 4 || len(upperCounts) >= 3 && rep >= 2
+					upperOpen = len(upperCounts) >= 6 || len(upperCounts) >= 3 && rep >= 2
 				}
 				enumOpen := false
 				if fanout == 2 && len(counts) >= 2 {
@@ -360,7 +373,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 			}
 		}
 		for s, count := range names {
-			if isDesc(s) || s == "docs" || s == "metadata" ||
+			if isDesc(s) ||
 				shortHex(s) && (mask&(1<<len(s)) != 0 || refScannedShortHex(s)) {
 				continue
 			}
@@ -445,7 +458,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 						qualifying++
 					}
 				}
-				if qualifying >= 2 {
+				if qualifying >= 3 {
 					if openDirPrefix[droute] == nil {
 						openDirPrefix[droute] = map[int]bool{}
 					}
@@ -483,7 +496,7 @@ func refLearn(rows []refEntry, fanout int) []*refRoute {
 				case shortHex(s) && refScannedShortHex(s):
 					rawRoute = routeShape(scanSegment(s, true).shape)
 					r.text = rawRoute
-				case (buckets[classify(s)] > TemplateFanoutK || !singles[classify(s)] && buckets[classify(s)] > fanout) && !isDesc(s) && s != "docs" && s != "metadata":
+				case (buckets[classify(s)] > TemplateFanoutK || !singles[classify(s)] && buckets[classify(s)] > fanout) && !isDesc(s):
 					r = refRule{kind: "Category", text: classify(s), excluded: mask}
 				}
 			} else if hasProvisional(p.shape) {
@@ -1376,13 +1389,13 @@ func refKept(v string) bool {
 	case allDigits:
 		return false
 	}
-	return len(v) >= 8 && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && strings.ContainsAny(v, "0123456789")
+	return len(v) >= 8 && !(len(v) <= 16 && refPrefixedCounterRE.MatchString(v)) && regexp.MustCompile(`^[0-9a-fA-F]+$`).MatchString(v) && strings.ContainsAny(v, "0123456789")
 }
 
 // refCompactTime reports whether the scanner keeps token v whole as a
-// compact timestamp: a valid 1900..2199 day, T, hours and minutes, seconds or not, and Z.
+// compact timestamp: a valid Gregorian day, T, hours and minutes, seconds or not, and Z.
 func refCompactTime(v string) bool {
-	if len(v) < 8 || v[:4] < "1900" || v[:4] > "2199" {
+	if len(v) < 14 {
 		return false
 	}
 	for _, layout := range []string{"20060102T1504Z", "20060102T150405Z"} {
@@ -1394,6 +1407,7 @@ func refCompactTime(v string) bool {
 }
 
 var (
+	refPrefixedCounterRE  = regexp.MustCompile(`^[A-Z]{2,4}[0-9]{4,}$`)
 	refLetterThenDigitsRE = regexp.MustCompile(`^[A-Za-z]+[0-9]{2,}$`)
 	refShortHexRouteRE    = regexp.MustCompile(`^(?:[A-Fa-f]{1,2})?\x00q$`)
 )
