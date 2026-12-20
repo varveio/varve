@@ -1,34 +1,35 @@
-# Varve
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/varve-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/guide/images/varve-lockup-light.svg">
+    <img alt="Varve" src="docs/guide/images/varve-lockup-light.svg" width="216">
+  </picture>
+</p>
 
-**Storage inventory and metadata record for S3, GCS, Azure, and filesystems. Read-only, one Go binary.**
+<p align="center">
+  <strong>Storage inventory and metadata record for S3, GCS, Azure, and filesystems. Read-only, one Go binary.</strong>
+</p>
 
-[Install](#install) · [Live 59 TiB demo](https://demo.varve.io/nf-core) · [Interactive 697 TiB essay](https://preview-pattern-cinema.varve-io.pages.dev/preview/xray/essay/) · [Docs](https://varve.io/docs)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="https://demo.varve.io/nf-core">Live 59 TiB demo</a> ·
+  <a href="https://preview-pattern-cinema.varve-io.pages.dev/preview/xray/essay/">Interactive 697 TiB essay</a> ·
+  <a href="https://varve.io/docs">Docs</a>
+</p>
 
-- **See what's there.** Folder sizes, estimated monthly bucket costs, and inferred file-name patterns across S3, GCS, Azure, and filesystems — live or offline, no regex needed.
-- **Record what you know.** Attach descriptions and inheritable `key=value` tags to any path in a local SQLite record that survives every re-listing, with untagged storage totaled in its own row.
-- **Built for scale.** Parallel bucket listing (1.09B S3 objects in 238 s) saved as plain sorted Parquet you can query offline with Varve, DuckDB, or pyarrow.
+<p align="center">
+  <a href="https://github.com/varveio/varve/actions/workflows/ci.yml"><img src="https://github.com/varveio/varve/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/varveio/varve/releases"><img src="https://img.shields.io/github/v/release/varveio/varve?label=release&color=143c44" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-143c44" alt="Apache-2.0 license"></a>
+</p>
 
-<!-- The output shown is from the real bucket, read on 2026-12-20; TestExamples runs this command against a stand-in for it. -->
-<!-- example: seed=empty bucket=1000genomes real-run -->
-```console
-$ varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous
-Listed live at …
-s3://1000genomes/1000G_2504_high_coverage/  6,659 files · 49.3 TiB
-  9 patterns hold 6,624 files (99%) · 49.2 TiB (>99%) · from 6,659 sampled names
-      FILES        SIZE  PATTERN
-      5,008    37.6 TiB  per suffix: data/ERR{3239276..3243163 · >256 values}/{HG,NA}{00096..21144 · >256 values}.final{.cram,.cram.crai}
-                .cram 2,504 files · 37.6 TiB | .cram.crai 2,504 files · 3.2 GiB
-                         e.g. data/ERR3239276/NA06985.final.cram
-      1,396    10.1 TiB  per suffix: additional_698_related/data/ERR{3988761..3989458}/{HG,NA}{00405..20358 · >256 values}.final{.cram,.cram.crai}
-                .cram 698 files · 10.1 TiB | .cram.crai 698 files · 916.5 MiB
-         44     1.5 TiB  per suffix: working/20201028_3202_raw_GT_with_annot/20201028_CCDG_14151_B01_GRM_WGS_2020-08-05_chr{1..22}.recalibrated_variants.vcf{.gz,.gz.tbi}
-                .gz 22 files · 1.5 TiB | .gz.tbi 22 files · 2.9 MiB
-  + 6 smaller patterns · 176 files · 76.1 GiB · --all shows them
-  Outside all 9 patterns: 35 files · 80.3 GiB
-…
+![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous collapsing 6,659 files (49.3 TiB) into 9 inferred patterns with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
+
+```bash
+varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous
 ```
 
-*One anonymous command collapses 6,659 files (49.3 TiB) in the public 1000 Genomes bucket into 9 patterns and pairs companion suffixes like `.cram` with `.cram.crai` ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md)). Varve reads names and metadata only — never file contents, and never modifies your buckets or files.*
+One anonymous command collapses 6,659 files (49.3 TiB) in the public 1000 Genomes bucket into 9 patterns and pairs companion suffixes like `.cram` with `.cram.crai` ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md)). Save a listing to keep folder sizes, monthly cost estimates, descriptions, and inheritable tags in a local SQLite record that survives every re-listing — Varve reads names and metadata only, never file contents, and never modifies your buckets or files.
 
 ## Install
 
@@ -44,7 +45,7 @@ brew install varveio/tap/varve
 curl -fsSL https://varve.io/install.sh | sh
 ```
 
-[Release archives & `SHA256SUMS`](https://github.com/varveio/varve/releases) · [Install guide (Linux, macOS, Windows)](https://varve.io/docs/guide/install) · [Build from source](CONTRIBUTING.md#build). The `varve` package on PyPI is unrelated — do not install it with `pip`.
+[Release archives & `SHA256SUMS`](https://github.com/varveio/varve/releases) · [Install guide (Linux, macOS, Windows)](https://varve.io/docs/guide/install) · [Build from source](CONTRIBUTING.md#build). macOS binaries are signed and Apple-notarized, Windows binaries are Authenticode-signed, and release archives ship with `SHA256SUMS` and GitHub build provenance attestations. The `varve` package on PyPI is unrelated — do not install it with `pip`.
 
 ## Try it on a public bucket
 
@@ -140,9 +141,9 @@ See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-s
 
 ## Open the record in a browser, or serve it
 
-Run `varve ui` to explore your local record in a browser, or inspect the hosted [59 TiB live demo](https://demo.varve.io/nf-core) (or point any `varve` CLI at it with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`). See [The server](docs/concepts/server.md) for sharing one record across terminals or dev containers.
+Run `varve ui` to explore your local record in a browser, or open the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core) (shown below on a tagged public genomics bucket, or query it from the CLI with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`). See [The server](docs/concepts/server.md) for sharing one record across terminals or dev containers.
 
-<img src="docs/guide/images/ui-overview-1000genomes.png" width="836" alt="Varve's 1000 Genomes bucket Overview in Cost mode, with a ranked Folders table and cost totals by project, kind, and team.">
+<a href="https://demo.varve.io/nf-core"><img src="docs/guide/images/varve-nfcore-root.png" alt="Varve browser UI on the live 59 TiB nf-core demo bucket, showing ranked prefixes, storage costs, and tag breakdowns by pipeline and area."></a>
 
 ## Beside what you already use
 
