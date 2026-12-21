@@ -50,6 +50,9 @@ Each contract has one primary owner, and its cases live there.
 A test at another layer is kept only when it catches a different failure,
 and it says which: a wiring fault, a race, a mapping.
 
+A package outside the table owns the behavior it exports. Its cases live
+in its own tests, and its callers test only how they use it.
+
 ## Write a test
 
 1. **It fails for the reason it names.** Break the behavior on purpose, see
