@@ -400,6 +400,9 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 		`{"filter": {` + storage + `, "query": "big"}}`:                  {[]string{"big/x/0000"}, 2},
 		`{"filter": {` + storage + `, "query": "automatic:true,false"}}`: {[]string{"", "big/", "big/x/", "big/x/0000", "tagged/", "tagged/in/"}, 0},
 		`{"filter": {` + storage + `, "query": "-automatic:true"}}`:      {[]string{"", "big/x/0000", "tagged/"}, 0},
+		// tagged/in/ inherits team, but carries no tag of its own.
+		`{"filter": {` + storage + `, "query": "team:keep"}}`:        {[]string{"big/x/0000", "tagged/"}, 1},
+		`{"filter": {` + storage + `, "query": "direct:team:keep"}}`: {[]string{"big/x/0000", "tagged/"}, 0},
 	} {
 		if got, omitted := paths(body); !slices.Equal(got, want.paths) || omitted != want.omitted {
 			t.Errorf("%s: %v, %v left out; want %v, %v", body, got, omitted, want.paths, want.omitted)

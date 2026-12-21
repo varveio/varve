@@ -139,6 +139,9 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 // countOmittedAutomatic counts the automatic registrations the request's
 // filter would match if it did not leave them out.
 func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (int64, error) {
+	if needsOwnMetadata(request.Filter) {
+		return 0, nil
+	}
 	automatic := true
 	request.Filter.LeaveOutAutomatic = false
 	request.Filter.Automatic = &automatic
@@ -148,6 +151,31 @@ func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selected
 		return nil
 	})
 	return count, err
+}
+
+// needsOwnMetadata reports whether every row the filter matches carries a
+// tag or an attribute set on the path itself, under a key outside
+// storage.ReservedKeyPrefix. No automatic registration carries one:
+// writing one makes the registration manual (the promotion triggers of
+// migration 00004). Such a filter matches no automatic registration, so
+// countOmittedAutomatic need not read the storage a second time.
+func needsOwnMetadata(filter storage.PathFilter) bool {
+	for key := range filter.DirectTags {
+		if !strings.HasPrefix(key, storage.ReservedKeyPrefix) {
+			return true
+		}
+	}
+	if filter.Condition == nil {
+		return false
+	}
+	terms, _ := filter.Condition.AttributeConjuncts()
+	for _, term := range terms {
+		if !strings.HasPrefix(term.Key, storage.ReservedKeyPrefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // selectedStorage is one storage resource a query reads. Scope, when set,
