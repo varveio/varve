@@ -98,7 +98,7 @@ func TestManagedListingThatMetAnotherMountIsFull(t *testing.T) {
 	}
 
 	scope := &swathlist.FilesystemRows{RootDevice: new(listedDevice)}
-	figures, err := tallyWalk(t.Context(), rows, true, 3, nil, 1, scope)
+	figures, err := tallyWalk(t.Context(), rows, true, 3, nil, 1, scope, maxLinkedFiles)
 	if err != nil || !figures.whole || figures.entries != 3 || figures.files != 1 ||
 		figures.allocated == nil || *figures.allocated != 8192 {
 		t.Fatalf("boundary row must count for validation and contribute zero bytes: %+v, %v", figures, err)

@@ -291,7 +291,7 @@ func TestFilesystemRefreshTranslatesManifestKeys(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			opened, err := openDataset(ctx, location, nil, nil)
+			opened, err := openDataset(ctx, location, nil, nil, datasetReads{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -343,7 +343,7 @@ func TestFilesystemPrefixFiguresWithUnknownDevice(t *testing.T) {
 		Complete: new(true), StopReason: new("end_of_scope"), Unreadable: new(int64(0)),
 		Exclusions: []string{}, Filters: []reader.Filter{{Filter: "one_file_system"}},
 	}
-	figures, err := tallyFilesystemScope(t.Context(), rows, 3, []byte("lab/"), new(listedDevice))
+	figures, err := tallyFilesystemScope(t.Context(), rows, 3, []byte("lab/"), new(listedDevice), maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

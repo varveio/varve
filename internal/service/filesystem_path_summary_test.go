@@ -65,7 +65,7 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	}
 	path := oneFilesystemListing(t, filesystemSettings(t, disk).Path)
 	inventoryID := attachSummaryFixture(t, record, disk, path)
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
@@ -167,11 +167,11 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	})
 
 	t.Run("identity cap", func(t *testing.T) {
-		limit := maxLinkedFiles
-		t.Cleanup(func() { maxLinkedFiles = limit })
-		maxLinkedFiles = 3
+		limit := source.limits().linkedFiles
+		t.Cleanup(func() { source.limits().linkedFiles = limit })
+		source.limits().linkedFiles = 3
 		describe(t, "runs/raw")
-		maxLinkedFiles = 2
+		source.limits().linkedFiles = 2
 		response, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable ||
@@ -182,13 +182,13 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	})
 
 	t.Run("row limit", func(t *testing.T) {
-		limit := source.summaryRows
-		t.Cleanup(func() { source.summaryRows = limit })
+		limit := source.limits().summaryRows
+		t.Cleanup(func() { source.limits().summaryRows = limit })
 		// runs/raw is ten entries: its own row, eight files and a link,
 		// counted as the time limit counts them.
-		source.summaryRows = 10
+		source.limits().summaryRows = 10
 		describe(t, "runs/raw")
-		source.summaryRows = 9
+		source.limits().summaryRows = 9
 		response, err := client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Path: new("runs/raw")})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
@@ -320,7 +320,7 @@ func listingClient(t *testing.T, rows []listing.Entry) (*apiv1.ClientWithRespons
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
@@ -370,7 +370,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	id := storageIDOf(t, disk)
@@ -420,9 +420,9 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
-	source.summaryRows = 1
+	source.limits().summaryRows = 1
 	held := make(chan struct{})
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return heldRootDiscovery{held: held}, nil
@@ -473,7 +473,7 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	var opened int
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
@@ -486,7 +486,7 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		files int64
 	}{{"", inventory.Result.FileCount}, {"dir", 2}} {
 		path, files := recorded.path, recorded.files
-		source.summaryRows = files - 1
+		source.limits().summaryRows = files - 1
 		_, err := service.PathPatterns(ctx, id, path, storage.PatternsRequest{})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["entries_read"] != int64(0) ||

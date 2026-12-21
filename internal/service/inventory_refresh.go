@@ -44,8 +44,8 @@ type inventoryObserver struct {
 // ListingPublishedAt reads when the listing handle names was published, as
 // its manifest says, refusing a manifest other than the one handle names
 // (storage.ListingPublication).
-func (resolver *refreshObserverResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle)
+func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
+	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -57,8 +57,8 @@ func (resolver *refreshObserverResolver) ListingPublishedAt(ctx context.Context,
 
 // ListingSpace returns the pinned Filesystem listing's recorded volume space,
 // or nil for a Bucket listing or one without a complete measurement.
-func (resolver *refreshObserverResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle)
+func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
+	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +68,8 @@ func (resolver *refreshObserverResolver) ListingSpace(ctx context.Context, handl
 	return filesystemSpace(metadata), nil
 }
 
-func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord) (reader.Metadata, error) {
-	listing, err := openRecordedDataset(ctx, handle, nil)
+func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord, reads datasetReads) (reader.Metadata, error) {
+	listing, err := openRecordedDataset(ctx, handle, nil, reads)
 	if err != nil {
 		return reader.Metadata{}, err
 	}
@@ -82,7 +82,7 @@ func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRe
 // fits a root on device (listingOnDevice), refusing a manifest other than
 // the one handle names (storage.ListingVolume). A failure for the index
 // limit is marked so (markIndexLimit).
-func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
+func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
 	if storage.DifferentVolumeID(rootID, handle.VolumeID) {
 		return false, nil
 	}
@@ -109,7 +109,7 @@ func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, bi
 		return resolver.ListingVolumeMatches(ctx, binding, handle.VolumeID)
 	}
 
-	opened, err := openRecordedDataset(ctx, handle, nil)
+	opened, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
 	if err != nil {
 		return false, err
 	}
@@ -127,7 +127,7 @@ func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, bi
 
 // ListingVolumeMatches compares the recorded listing identity with an opened
 // local root. Without either observation the existing checks decide.
-func (resolver *refreshObserverResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
+func (resolver *liveResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
 	if recorded == nil || !binding.OnThisMachine() {
 		return true, nil
 	}
@@ -145,7 +145,7 @@ func (resolver *refreshObserverResolver) ListingVolumeMatches(ctx context.Contex
 	return !storage.DifferentVolumeID(recorded, live), err
 }
 
-func (resolver *refreshObserverResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
+func (resolver *liveResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
 	if resolver.volumeProbe != nil {
 		return resolver.volumeProbe.ReadVolumeID(ctx, root)
 	}
@@ -205,7 +205,7 @@ func listingOnDevice(ctx context.Context, inventory swathsource.Lister, device u
 // storage.ErrInventoryVersionChanged, and reads the record again. A
 // Bucket's run is observed through its summary; a Filesystem's, when it
 // feeds refresh (filesystemRefreshRefusal), by the live observer's rules.
-func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket && id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid inventory resolver")
 	}
@@ -224,7 +224,7 @@ func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, i
 	if storage.UnsignedInventoryRead(ctx) && remoteLocation(handle.Location) {
 		// A shared listing can own an authenticated client. Retire this
 		// private listing after acquisition. Its lease closes the client.
-		browser = newInventoryBrowser(browser.handles)
+		browser = browser.private()
 		defer browser.Close()
 	}
 	lease, err := browser.acquire(ctx, source, id, handle)
@@ -299,11 +299,11 @@ func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.
 // and stored version of the manifest the handle records, so opening the
 // object through the pins (one metadata request) proves it is still that
 // one, or fails as reading it would (objfile.ErrObjectChanged).
-func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
+func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads datasetReads) error {
 	if remoteLocation(handle.Location) && len(handle.Snapshot) != 0 {
 		return recheckPinnedManifest(ctx, handle)
 	}
-	current, err := openRecordedDataset(ctx, handle, nil)
+	current, err := openRecordedDataset(ctx, handle, nil, reads)
 	if err != nil {
 		return err
 	}
@@ -577,5 +577,5 @@ func inventoryRefreshError(ctx context.Context, err error) error {
 var (
 	_ observation.MultiSource                  = (*inventoryObserver)(nil)
 	_ observation.MultiSource                  = (*filesystemInventoryObserver)(nil)
-	_ storage.InventoryRefreshObserverResolver = (*refreshObserverResolver)(nil)
+	_ storage.InventoryRefreshObserverResolver = (*inventoryResolver)(nil)
 )

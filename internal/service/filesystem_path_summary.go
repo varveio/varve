@@ -28,8 +28,8 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 	if err != nil {
 		return pathshape.Summary{}, 0, false, usageCause(err)
 	}
-	if recorded > source.summaryRows {
-		return pathshape.Summary{}, 0, false, recordedRowsExceeded(recorded, source.summaryRows)
+	if recorded > source.limits.summaryRowLimit() {
+		return pathshape.Summary{}, 0, false, recordedRowsExceeded(recorded, source.limits.summaryRowLimit())
 	}
 	lease, err := source.inventories.acquire(ctx, inventory, id, handle)
 	if err != nil {
@@ -76,8 +76,8 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 	if path != "" {
 		scope = append(scope, '/')
 	}
-	discovery := patternDiscovery{Lister: rows, scope: scope, rows: source.summaryRows}
-	read := filesystemPatternRead{limit: maxLinkedFiles}
+	discovery := patternDiscovery{Lister: rows, scope: scope, rows: source.limits.summaryRowLimit()}
+	read := filesystemPatternRead{limit: source.limits.linkedFileLimit()}
 	if handle.ScopePrefix == "" {
 		read.rootBlocks = manifestRootAllocatedBytes(metadata)
 	}

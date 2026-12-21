@@ -48,6 +48,9 @@ type inventoryBrowser struct {
 	// reads, set before the browser serves, say how it reads the
 	// inventories it opens; zero is recordedReads.
 	reads datasetReads
+	// limits give the reads of a browser whose reads are unset
+	// (listingLimits.recordedReads); nil is the default.
+	limits *listingLimits
 
 	// localOnly, set before the browser serves, refuses an inventory kept
 	// in an object store before anything of it is read (refusal).
@@ -163,6 +166,18 @@ func newInventoryBrowser(handles inventoryHandleReader) *inventoryBrowser {
 	return &inventoryBrowser{handles: handles, open: make(map[string]*inventoryEntry)}
 }
 
+// private is a browser of its own over browser's handles, which shares no
+// open inventory with it, for a read that must not share a listing's
+// client, and reads as browser does: with its limits, and logging where
+// it logs.
+func (browser *inventoryBrowser) private() *inventoryBrowser {
+	private := newInventoryBrowser(browser.handles)
+	if private != nil {
+		private.limits, private.logger = browser.limits, browser.logger
+	}
+	return private
+}
+
 // setLogger sets the logger of inventory-backed contents pages before the
 // browser serves; a nil browser logs nothing.
 func (browser *inventoryBrowser) setLogger(logger *slog.Logger) {
@@ -218,9 +233,19 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
 	reads := browser.reads
 	if reads == (datasetReads{}) {
-		reads = recordedReads()
+		reads = browser.limits.recordedReads()
 	}
-	return reopenSwathListingWith(ctx, handle, source, cache, reads)
+	return reopenSwathListing(ctx, handle, source, cache, reads)
+}
+
+// recordedReads are the browser's limits' reads of a recorded dataset
+// opened again (listingLimits.recordedReads), whatever reads the browser
+// sets; a nil browser reads with the defaults.
+func (browser *inventoryBrowser) recordedReads() datasetReads {
+	if browser == nil {
+		return datasetReads{}
+	}
+	return browser.limits.recordedReads()
 }
 
 // refusal is why the browser reads nothing of the inventory handle names,
@@ -437,7 +462,7 @@ func (lease *inventoryLease) release() {
 // still the one it records, or releases it and returns why not. The entry
 // stays current, so a read after the listing is back is served from it.
 func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.InventoryHandleRecord) (*inventoryLease, error) {
-	if err := lease.listing.recheck(ctx, handle); err != nil {
+	if err := lease.listing.recheck(ctx, handle, lease.browser.recordedReads()); err != nil {
 		lease.release()
 		return nil, err
 	}
@@ -448,9 +473,9 @@ func (lease *inventoryLease) rechecked(ctx context.Context, handle storage.Inven
 // listing, opened for handle, records, as recheckManifest does: a remote
 // one through listing's own source, its pins and its store's client, with
 // one metadata request.
-func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord) error {
+func (listing *swathListing) recheck(ctx context.Context, handle storage.InventoryHandleRecord, reads datasetReads) error {
 	if listing.objects == nil {
-		return recheckManifest(ctx, handle)
+		return recheckManifest(ctx, handle, reads)
 	}
 	manifest, err := listing.objects.Open(ctx, seekparquet.ManifestName)
 	if err != nil {
@@ -476,11 +501,12 @@ func (browser *inventoryBrowser) recheck(ctx context.Context, id extid.StorageID
 		}
 		browser.mu.Unlock()
 	}
+	reads := browser.recordedReads()
 	if lease == nil {
-		return recheckManifest(ctx, handle)
+		return recheckManifest(ctx, handle, reads)
 	}
 	defer lease.release()
-	return lease.listing.recheck(ctx, handle)
+	return lease.listing.recheck(ctx, handle, reads)
 }
 
 // evict retires the Bucket's open inventory if it is still listing, so the next

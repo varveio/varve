@@ -25,18 +25,17 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
-// listingSource serves Bucket and Filesystem inventory browsing, live Bucket
-// listings, and storage usages.
+// listingSource serves Bucket and Filesystem inventory browsing, a Bucket's
+// children listed live, and storage usages read from inventories; live
+// usage reports and path patterns are liveReads'.
 type listingSource struct {
 	inventories   *inventoryBrowser
-	recordHome    string
 	cursorKey     [32]byte
 	cursorErr     error
 	openLive      func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
 	openInventory func(*reader.Dataset) (swathsource.Inventory, error)
-	// summaryRows is the most entries a summary reads under its path
-	// (summaryRowLimit); a test lowers it.
-	summaryRows int64
+	// limits bound what a read of an inventory holds; nil is the default.
+	limits *listingLimits
 	// sizeRows, sizeTime and sizeBatch bound the sums of a page of a
 	// Bucket level (sizeRowLimit, sizeTimeLimit, sizeBatchRows); a test
 	// lowers them.
@@ -72,7 +71,6 @@ func newListingSource(handles inventoryHandleReader) *listingSource {
 			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
 		},
 		openInventory: swathsource.OpenInventory,
-		summaryRows:   summaryRowLimit,
 		sizeRows:      sizeRowLimit,
 		sizeTime:      sizeTimeLimit,
 		sizeBatch:     sizeBatchRows,

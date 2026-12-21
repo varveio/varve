@@ -59,6 +59,10 @@ type rangePrepare struct {
 	// shared while swath may write into the inventory's folder.
 	unlock func()
 
+	// beforeWalk, when set, runs as the walk starts
+	// (resolverOptions.beforeWalk).
+	beforeWalk func()
+
 	// result is the version swath wrote, valid when prepared is true; err
 	// is why it wrote none, nil while it has not been asked.
 	result   refresh.Result

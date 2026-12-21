@@ -21,7 +21,7 @@ import (
 // the same page, member for member, costs included, sized by sums.
 func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
 	_, summed, reset := countReads(browseHarness{source: source}, nil)

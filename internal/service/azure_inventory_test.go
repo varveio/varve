@@ -90,7 +90,7 @@ func TestAzureInventoryAdmissionByStorageAccount(t *testing.T) {
 	}{
 		{"another storage account's listing", otherAccount, fixture, `names storage account "fixtureacct", not "otheracct"`},
 		{"a listing of a path inside the container", container, otherContainer, "source.uri"},
-		{"a versions listing", container, versions, versionsRefusal},
+		{"a versions listing", container, versions, "contains versions or generations"},
 		{"an S3 listing", container, swathFixture(t, s3Fixture), "schema swath/s3-objects/v1 is not a Bucket inventory"},
 	} {
 		_, err := attachBucketHandle(ctx, home.DatabasePath(), refused.id, refused.location)

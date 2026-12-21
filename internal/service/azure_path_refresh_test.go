@@ -110,12 +110,12 @@ func TestAnAzureLiveReadAnswersWhatSwathTells(t *testing.T) {
 		walk.walkErr = readErr
 		return walk, nil
 	}
-	record.bucketChildren.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	record.reads().setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		if openErr != nil {
 			return nil, openErr
 		}
 		return pageLister{page: func(listing.PageRequest) (listing.Page, error) { return listing.Page{}, readErr }}, nil
-	}
+	})
 	serve := wiredServer(t, record.backend())
 
 	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images"}, "live_listing": true}`)

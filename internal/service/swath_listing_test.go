@@ -39,7 +39,7 @@ func TestSwathFixtureObservationsMatchExpectations(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			directory := swathFixture(t, fixture.name)
 			expected := loadFixtureExpectation(t, fixture.name)
-			listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProvider(fixture.provider), "", fixture.bucket))
+			listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProvider(fixture.provider), "", fixture.bucket), datasetReads{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,14 +226,14 @@ func TestSwathAdmissionRefusals(t *testing.T) {
 				manifest["schema_id"] = "swath/s3-versions/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 			})
-		}, versionsRefusal, "not_a_listing", ""},
+		}, "contains versions or generations", "not_a_listing", ""},
 		{"versions dataset", "fixture-bucket", func(t *testing.T, directory string) {
 			editManifest(t, directory, func(manifest map[string]any) {
 				manifest["schema_id"] = "swath/gcs-generations/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 				manifest["parts"] = []any{}
 			})
-		}, versionsRefusal, "not_a_listing", ""},
+		}, "contains versions or generations", "not_a_listing", ""},
 		{"no publication time", "fixture-bucket", func(t *testing.T, directory string) {
 			editManifest(t, directory, func(manifest map[string]any) { delete(swathExtension(manifest), "published_at") })
 		}, "published_at", "", "unreadable"},
@@ -340,7 +340,7 @@ func TestObsoleteInventoryHandlesAreRefusedWithRecovery(t *testing.T) {
 			source := newListingSource(staticHandleReader{handle: test.handle})
 			t.Cleanup(func() { _ = source.Close() })
 			_, browseErr := source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: id, Limit: 10})
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(staticHandleReader{handle: test.handle}))
+			resolver := newRefreshObserverResolver("1", newInventoryBrowser(staticHandleReader{handle: test.handle}), resolverOptions{})
 			_, refreshErr := resolver.ResolveInventory(ctx, id, binding, test.handle)
 			for operation, err := range map[string]error{"browse": browseErr, "refresh": refreshErr} {
 				t.Run(operation, func(t *testing.T) {

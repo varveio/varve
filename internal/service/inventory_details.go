@@ -119,7 +119,7 @@ func (lister swathLister) InventoryStoredBytes(ctx context.Context, storageID ex
 	}
 	defer func() { _ = folder.Close() }()
 
-	dataset, err := openFolderVersion(ctx, folder, digest, recordedLimits)
+	dataset, err := openFolderVersion(ctx, folder, digest, lister.limits.recordedReads().limits)
 	if err != nil {
 		return nil
 	}

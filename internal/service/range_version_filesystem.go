@@ -56,6 +56,9 @@ func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swa
 	// reads that folder like any other, and no path there is left out by
 	// design.
 	capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+		if prepare.beforeWalk != nil {
+			prepare.beforeWalk()
+		}
 		summary, err := prepare.walk(ctx, live, request, emit)
 		if prepare.plain || errors.Is(err, localfs.ErrWalkAgain) {
 			capture.LeftOut = nil
@@ -170,7 +173,7 @@ func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource
 	listed := withUnread(localfs.Inventory{
 		Lister:             rows,
 		RootAllocatedBytes: manifestRootAllocatedBytes(metadata),
-		MaxLinkedFiles:     maxLinkedFiles,
+		MaxLinkedFiles:     measure.capture.limits.linkedFileLimit(),
 		ListedAt:           measure.readAt,
 		OpenRootDevice:     rootDeviceOpener(ranges.binding, measure.capture.source.root),
 	}, metadata, inventoryGaps(rows), measure.capture.handle.UnreadEntriesOnly != nil)

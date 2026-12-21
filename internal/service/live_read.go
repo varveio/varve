@@ -24,9 +24,34 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
+// liveReads reads what a Bucket or a Filesystem holds now, for usage
+// reports and path patterns: a Bucket through its live lister, a
+// Filesystem by walking it.
+type liveReads struct {
+	// openLive opens a Bucket's live lister, without credentials when
+	// anonymous.
+	openLive func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
+	// recordHome is the record's home, whose disk holds the temporary
+	// listing of a Filesystem's path patterns when it is writable
+	// (temporaryInventoryBase).
+	recordHome string
+	// limits bound what a read holds; nil is the default.
+	limits *listingLimits
+}
+
+// newLiveReads builds the live reads of the record in recordHome.
+func newLiveReads(recordHome string) *liveReads {
+	return &liveReads{
+		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
+			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
+		},
+		recordHome: recordHome,
+	}
+}
+
 // LiveUsage totals a single live walk, whose listing budget can stop the
 // walk while leaving the usage engine free to finish folding delivered rows.
-func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+func (source *liveReads) LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {
 		return usage.Result{}, storage.LiveRead{}, err
@@ -201,7 +226,7 @@ func liveReadError(ctx context.Context, err error) error {
 
 // LivePatterns lists one held directory into a disposable Swath inventory,
 // then reads the same filesystem pattern engine used for saved inventories.
-func (source *listingSource) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
+func (source *liveReads) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
 	var facts storage.LiveRead
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {

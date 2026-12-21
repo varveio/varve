@@ -567,10 +567,8 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 // child folders. The root and a registered path answer from the patterns
 // the count stored beside their profiles instead.
 func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
-	previous := summaryRowLimit
-	summaryRowLimit = 1
-	t.Cleanup(func() { summaryRowLimit = previous })
 	record, _ := storedRecord(t)
+	record.limits.summaryRows = 1
 
 	// The root and a registered path answer from the patterns the count
 	// stored, with no read, whatever their files.

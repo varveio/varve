@@ -274,7 +274,7 @@ func TestInventoryReplacementPreservesLeasedRemoteRead(t *testing.T) {
 // attachment would store for it.
 func remoteFixtureHandle(ctx context.Context, t *testing.T, location string) storage.InventoryHandleRecord {
 	t.Helper()
-	listing, err := openSwathListing(ctx, location, bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"))
+	listing, err := openSwathListing(ctx, location, bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}

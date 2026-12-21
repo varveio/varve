@@ -32,7 +32,8 @@ const importIndexCeiling = 256 << 20
 // environment and pinned to the versions read. It writes nothing
 // anywhere.
 type importListings struct {
-	indexAllowance int64 // Zero selects importIndexCeiling.
+	// limits bound what an import reads and holds; nil is the default.
+	limits *listingLimits
 }
 
 // ReadListing reads the manifest, checks every part (checkParts), and
@@ -51,19 +52,20 @@ func (listings importListings) ReadListing(ctx context.Context, location string,
 		return storage.ImportedListing{}, err
 	}
 
-	opened, release, err := openImportListing(ctx, location, listings.indexAllowance)
+	allowance := listings.limits.importIndexLimit()
+	opened, release, err := openImportListing(ctx, location, allowance)
 	if err != nil {
 		return storage.ImportedListing{}, notAListing(ctx)
 	}
 	defer release()
-	opened.partsIndexMemory = listings.indexAllowance
-	return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil)
+	opened.partsIndexMemory = allowance
+	return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil, listings.limits.linkedFileLimit())
 }
 
 // readOpenedListing is ReadListing of the listing opened, of source. It is
 // full only when it left nothing out (listingCoverage). A nonempty runFolder
 // names the output folder of a listing made here.
-func readOpenedListing(ctx context.Context, opened *swathListing, source inventorySource, runFolder string, onThisMachine bool, volumeID *storage.VolumeID) (storage.ImportedListing, error) {
+func readOpenedListing(ctx context.Context, opened *swathListing, source inventorySource, runFolder string, onThisMachine bool, volumeID *storage.VolumeID, linkedFiles int) (storage.ImportedListing, error) {
 	madeHere := runFolder != ""
 	metadata := opened.dataset.Metadata()
 	if !metadata.Swath {
@@ -109,7 +111,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 		if device == nil || canonical != fsScope.prefix {
 			return storage.ImportedListing{}, notAListing(ctx)
 		}
-		figures, err = walkPrefixFigures(ctx, opened.dataset, prefix, device)
+		figures, err = walkPrefixFigures(ctx, opened.dataset, prefix, device, linkedFiles)
 	} else {
 		rootBlocks := manifestRootAllocatedBytes(metadata)
 		if fsScope.folderRelative {
@@ -117,7 +119,7 @@ func readOpenedListing(ctx context.Context, opened *swathListing, source invento
 			// reader of the folder counts as unmeasured.
 			rootBlocks = nil
 		}
-		figures, err = walkFigures(ctx, opened.dataset, filesystem, prefix, root, rootBlocks)
+		figures, err = walkFigures(ctx, opened.dataset, filesystem, prefix, root, rootBlocks, linkedFiles)
 	}
 	if err != nil {
 		return storage.ImportedListing{}, unreadPart(ctx, err, madeHere)
@@ -415,7 +417,7 @@ type listingFigures struct {
 // rootBlocks is the space on disk of the listing root's own directory,
 // which a whole Filesystem listing adds; nil counts that directory as
 // unmeasured.
-func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, prefix []byte, root string, rootBlocks *int64) (listingFigures, error) {
+func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, prefix []byte, root string, rootBlocks *int64, linkedFiles int) (listingFigures, error) {
 	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		return listingFigures{}, err
@@ -434,9 +436,9 @@ func walkFigures(ctx context.Context, dataset *reader.Dataset, filesystem bool, 
 		if device == nil {
 			device = openedRootDevice(ctx, root)
 		}
-		figures, err = tallyFilesystemScope(ctx, inventory, committedRows(metadata), prefix, device)
+		figures, err = tallyFilesystemScope(ctx, inventory, committedRows(metadata), prefix, device, linkedFiles)
 	} else {
-		figures, err = tallyListing(ctx, inventory, filesystem, committedRows(metadata), prefix)
+		figures, err = tallyListing(ctx, inventory, filesystem, committedRows(metadata), prefix, linkedFiles)
 	}
 	if err != nil {
 		return listingFigures{}, err
@@ -470,7 +472,7 @@ func (figures listingFigures) withRootAllocation(root usage.Allocation) (listing
 
 // walkPrefixFigures tallies an admitted Filesystem-relative prefix on the
 // device on which the selected directory was verified.
-func walkPrefixFigures(ctx context.Context, dataset *reader.Dataset, prefix []byte, device *uint64) (listingFigures, error) {
+func walkPrefixFigures(ctx context.Context, dataset *reader.Dataset, prefix []byte, device *uint64, linkedFiles int) (listingFigures, error) {
 	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		return listingFigures{}, err
@@ -478,11 +480,11 @@ func walkPrefixFigures(ctx context.Context, dataset *reader.Dataset, prefix []by
 
 	defer inventory.Close()
 
-	return tallyFilesystemScope(ctx, inventory, committedRows(dataset.Metadata()), prefix, device)
+	return tallyFilesystemScope(ctx, inventory, committedRows(dataset.Metadata()), prefix, device, linkedFiles)
 }
 
-func tallyFilesystemScope(ctx context.Context, inventory swathsource.Lister, committed int64, prefix []byte, device *uint64) (listingFigures, error) {
-	return tallyWalk(ctx, inventory, true, committed, prefix, 1, &swathlist.FilesystemRows{RootDevice: device})
+func tallyFilesystemScope(ctx context.Context, inventory swathsource.Lister, committed int64, prefix []byte, device *uint64, linkedFiles int) (listingFigures, error) {
+	return tallyWalk(ctx, inventory, true, committed, prefix, 1, &swathlist.FilesystemRows{RootDevice: device}, linkedFiles)
 }
 
 // countNames walks every entry of a listing of names alone once and counts
@@ -541,10 +543,10 @@ func countNames(ctx context.Context, inventory swathsource.Lister, committed int
 // taken before the stop, not whole, their space on disk a lower bound that
 // leaves out a file without it. Their length is unknown, the stop or not,
 // when a file they count lacks it. A walk the context ended is canceled, whatever stopped it.
-func tallyListing(ctx context.Context, inventory swathsource.Lister, filesystem bool, committed int64, prefix []byte) (listingFigures, error) {
-	figures, err := tallyWalk(ctx, inventory, filesystem, committed, prefix, 0, nil)
+func tallyListing(ctx context.Context, inventory swathsource.Lister, filesystem bool, committed int64, prefix []byte, linkedFiles int) (listingFigures, error) {
+	figures, err := tallyWalk(ctx, inventory, filesystem, committed, prefix, 0, nil, linkedFiles)
 	if errors.Is(err, du.ErrInodeLimit) {
-		figures, err = tallyWalk(ctx, inventory, filesystem, committed, prefix, 1, nil)
+		figures, err = tallyWalk(ctx, inventory, filesystem, committed, prefix, 1, nil, linkedFiles)
 	}
 	return figures, err
 }
@@ -552,8 +554,8 @@ func tallyListing(ctx context.Context, inventory swathsource.Lister, filesystem 
 // tallyWalk is tallyListing's walk with workers (listing.WalkRequest). One
 // worker walks in key order, and keeps what it took when it meets more
 // hard-linked files than the tally remembers.
-func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem bool, committed int64, prefix []byte, workers int, scope *swathlist.FilesystemRows) (listingFigures, error) {
-	tally, err := du.New(du.Options{Prefixes: []string{""}, MaxInodes: maxLinkedFiles})
+func tallyWalk(ctx context.Context, inventory swathsource.Lister, filesystem bool, committed int64, prefix []byte, workers int, scope *swathlist.FilesystemRows, linkedFiles int) (listingFigures, error) {
+	tally, err := du.New(du.Options{Prefixes: []string{""}, MaxInodes: linkedFiles})
 	if err != nil {
 		return listingFigures{}, err
 	}

@@ -820,10 +820,10 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	defer func() { _ = record.close() }()
 	opens := 0
 	openLive := record.bucketChildren.openLive
-	record.bucketChildren.openLive = func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
+	record.reads().setOpenLive(func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
 		opens++
 		return openLive(ctx, bucket, anonymous)
-	}
+	})
 
 	live := storage.EntrySourceLive
 	for _, id := range []extid.StorageID{filesystem, bucket} {

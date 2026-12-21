@@ -400,15 +400,12 @@ func TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
 			}
 			test.change(record.store)
 
-			prepared, observer := driveVersion(t, record.lister, record.id, test.path, nil, nil)
-			if prepared == nil {
-				t.Fatalf("the read was written into no version: %v", observer.declined)
+			refreshed := refreshInto(t, record.lister, record.id, test.path, refreshOptions{})
+			if refreshed.version == nil {
+				t.Fatal("the read was written into no version")
 			}
-			if settled := settledFromSaved(*prepared); !maps.Equal(settled, test.settled) {
+			if settled := settledFromSaved(*refreshed.version); !maps.Equal(settled, test.settled) {
 				t.Fatalf("settled from saved figures = %v, want %v", settled, test.settled)
-			}
-			if _, err := record.lister.store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
-				t.Fatal(err)
 			}
 			record.sameAsFreshListing(t, []string{test.path, "a/", "e/", ""}, nil)
 		})
@@ -566,7 +563,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 // nothing is written into the inventory's folder.
 func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 	t.Run("bound by its endpoint", func(t *testing.T) {
-		resolver := newRefreshObserverResolver("test", nil)
+		resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
 		resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 			return &walkLister{}, nil
 		}
@@ -596,7 +593,7 @@ func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 		}
 		browser := newInventoryBrowser(store)
 		t.Cleanup(func() { _ = browser.Close() })
-		source, err := newRefreshObserverResolver("test", browser).Resolve(ctx, record.id, binding)
+		source, err := newRefreshObserverResolver("test", browser, resolverOptions{}).Resolve(ctx, record.id, binding)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -637,7 +634,7 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 	held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
 	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
-	loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser), backend.Service, nil)
+	loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser, resolverOptions{}), backend.Service, nil)
 
 	done := make(chan error, 1)
 	go func() {

@@ -123,11 +123,11 @@ func TestBucketPatternsStopsAtTheRowLimit(t *testing.T) {
 		t.Fatalf("%d of %d keys are under %s, want a small part", under, len(keys), prefix)
 	}
 
-	source.summaryRows = under
+	source.limits = &listingLimits{summaryRows: under}
 	if _, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err != nil {
 		t.Fatalf("summary at the limit = %v", err)
 	}
-	source.summaryRows = under - 1
+	source.limits = &listingLimits{summaryRows: under - 1}
 	_, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0)
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
@@ -174,7 +174,7 @@ func TestLargeBucketPatterns(t *testing.T) {
 		t.Fatalf("BucketFiles = %v, %v, want %d", files, err, under)
 	}
 
-	source.summaryRows = 1
+	source.limits = &listingLimits{summaryRows: 1}
 	if _, err := source.BucketPatterns(t.Context(), bucket, testBucketStorageID(), handle, prefix, 0); err == nil {
 		t.Fatal("BucketPatterns read past its row limit")
 	}

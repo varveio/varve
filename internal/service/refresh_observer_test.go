@@ -19,7 +19,7 @@ import (
 
 func TestRefreshObserverResolverRejectsInvalidUnsupportedAndCanceledBindings(t *testing.T) {
 	locator := testtemp.NewDisk(t).Address
-	resolver := newRefreshObserverResolver("test", nil)
+	resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
 	if _, err := resolver.Resolve(context.Background(), extid.StorageID{}, storage.RefreshBinding{}); err == nil {
 		t.Fatal("zero binding resolved")
 	}
@@ -60,7 +60,7 @@ func TestRefreshObserverResolverBindsBucketListerWithoutNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver := newRefreshObserverResolver("test", nil)
+	resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
 	var got storage.BucketRecord
 	lister := &walkLister{}
 	resolver.openLive = func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
@@ -93,7 +93,7 @@ func TestRefreshObserverResolverReadsTheBucketThroughItsProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolver := newRefreshObserverResolver("test", nil)
+	resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
 	var got *string
 	resolver.openLive = func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		got = bucket.ReadProfile()

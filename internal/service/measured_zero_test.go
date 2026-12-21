@@ -21,7 +21,7 @@ func TestAMeasuredZeroIsKnown(t *testing.T) {
 	device := uint64(7)
 	empty := measuredEntry("a", 0, &device, 1, 1, false)
 
-	figures, err := tallyListing(ctx, wholeWalk{reversedInventory{entries: []listing.Entry{empty}}}, true, 1, nil)
+	figures, err := tallyListing(ctx, wholeWalk{reversedInventory{entries: []listing.Entry{empty}}}, true, 1, nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestAMeasuredZeroIsKnown(t *testing.T) {
 
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
 	selection := storage.GroupInventory{Paths: []string{""}, Matches: []string{""}}
-	own, err := groupListing(ctx, id, selection, reversedInventory{entries: []listing.Entry{empty}}, nil, "", nil, 0, false, false)
+	own, err := groupListing(ctx, id, selection, reversedInventory{entries: []listing.Entry{empty}}, nil, "", nil, 0, false, false, maxLinkedFiles)
 	if root := own[""]; err != nil || root.AllocatedBytes == nil || *root.AllocatedBytes != 0 || root.UnmeasuredEntries != 1 {
 		t.Errorf("group root = (%+v, %v), want 0 bytes and 1 unmeasured entry", root, err)
 	}
@@ -40,7 +40,7 @@ func TestAMeasuredZeroIsKnown(t *testing.T) {
 	folder.AllocatedBytes = nil
 	inventory := reversedInventory{entries: []listing.Entry{folder, measuredEntry("h/a", 0, &device, 1, 3, false)}}
 	page, _ := inventory.Page(ctx, listing.PageRequest{Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil)
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil, maxLinkedFiles)
 	if err != nil || totals[0] == nil || totals[0].Bytes == nil || *totals[0].Bytes != 0 || totals[0].UnmeasuredEntries != 1 {
 		t.Errorf("entry page h = (%+v, %v), want 0 bytes and 1 unmeasured entry", totals, err)
 	}
@@ -85,7 +85,7 @@ func TestEntryPageCountsAFolderWithoutItsRow(t *testing.T) {
 		{"h/", 512, 0},
 	} {
 		page := []listing.Entry{{Key: []byte(test.key), Kind: listing.KindDir}}
-		totals, err := directoryMeasures(ctx, ctx, inventory, page, nil)
+		totals, err := directoryMeasures(ctx, ctx, inventory, page, nil, maxLinkedFiles)
 		if err != nil || totals[0] == nil {
 			t.Fatalf("%q = (%+v, %v)", test.key, totals, err)
 		}
@@ -122,7 +122,7 @@ func TestGroupChargesAFolderListingsMissingRowOnce(t *testing.T) {
 		{"folder registered", []string{"", "lab"}, map[string]int64{"": 0, "lab": 1}},
 	} {
 		selection := storage.GroupInventory{Paths: test.matches, Matches: test.matches, Handle: storage.InventoryHandleRecord{ScopePrefix: "lab"}}
-		own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false)
+		own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false, maxLinkedFiles)
 		if err != nil {
 			t.Fatal(err)
 		}

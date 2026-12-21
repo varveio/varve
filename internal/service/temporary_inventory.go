@@ -25,7 +25,7 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathshape.Summary, facts storage.LiveRead, err error) {
+func (source *liveReads) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathshape.Summary, facts storage.LiveRead, err error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, target)
 	if err != nil {
 		return summary, facts, liveReadError(ctx, err)
@@ -53,7 +53,7 @@ func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.Sto
 	listCtx, cancel := listingContext(ctx, budget)
 	defer cancel()
 
-	rows := &temporaryInventory{file: file, remaining: source.summaryRows}
+	rows := &temporaryInventory{file: file, remaining: source.limits.summaryRowLimit()}
 	options := command.ListOptions{
 		Root:         &command.HeldRoot{Dir: target, URI: "varve:temporary"},
 		Format:       "jsonl",
@@ -110,8 +110,8 @@ func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.Sto
 
 	progress.Phase = "summarizing"
 	storage.ReportLiveProgress(ctx, progress)
-	discovery := patternDiscovery{rows: source.summaryRows}
-	read := filesystemPatternRead{oneFilesystem: true, root: rootFacts.Device, rootBlocks: rootFacts.AllocatedBytes, limit: maxLinkedFiles}
+	discovery := patternDiscovery{rows: source.limits.summaryRowLimit()}
+	read := filesystemPatternRead{oneFilesystem: true, root: rootFacts.Device, rootBlocks: rootFacts.AllocatedBytes, limit: source.limits.linkedFileLimit()}
 	summary, err = read.compute(ctx, &discovery, rows, id, nil)
 	if err != nil {
 		return summary, facts, err
@@ -119,7 +119,7 @@ func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.Sto
 	facts.Unread, facts.Omitted = max(facts.Unread, read.unread), read.omitted
 	if rows.limited {
 		return summary, facts, apierr.New(apierr.CodePathPatternsReadLimit, "the live listing exceeded the summary entry limit", map[string]any{
-			"entries_read": source.summaryRows + 1, "limit_entries": source.summaryRows,
+			"entries_read": source.limits.summaryRowLimit() + 1, "limit_entries": source.limits.summaryRowLimit(),
 			"file_count": summary.Total.Count, "allocated_bytes": summary.Total.Size,
 		})
 	}

@@ -305,12 +305,7 @@ func importInventoryBody(t *testing.T, location string) string {
 // listingPart is the path of the one part of the listing at location.
 func listingPart(t *testing.T, location string) string {
 	t.Helper()
-	opened, err := openDataset(t.Context(), location, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	parts := opened.dataset.Metadata().Manifest.Parts
+	parts := openSnapshot(t, location, "").Metadata().Manifest.Parts
 	if len(parts) != 1 {
 		t.Fatalf("listing has %d parts, want one", len(parts))
 	}

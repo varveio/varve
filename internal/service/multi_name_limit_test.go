@@ -59,8 +59,6 @@ func multiNameLimitFixture(t *testing.T) (*v1Record, string, string, string) {
 		t.Fatalf("inventory = %+v, want completed and in use", inventory)
 	}
 
-	previous := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = previous })
+	record.limits.linkedFiles = 1
 	return record, id.String(), inventory.ID, root
 }

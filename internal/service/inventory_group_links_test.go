@@ -49,7 +49,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 	}
 
 	handler := NewAPIHandler(record.backend)
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
@@ -195,7 +195,7 @@ func TestGroupCountsAnUnmeasuredLinkOnce(t *testing.T) {
 	}
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
 	selection := storage.GroupInventory{Paths: []string{"a", "b"}, Matches: []string{"a", "b"}}
-	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: []listing.Entry{link("a/link1"), link("b/link2")}}, nil, "", nil, 0, false, false)
+	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: []listing.Entry{link("a/link1"), link("b/link2")}}, nil, "", nil, 0, false, false, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func groupLinkFigure(t *testing.T, entries ...listing.Entry) *storage.GroupOwn {
 	t.Helper()
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
 	selection := storage.GroupInventory{Paths: []string{"d"}, Matches: []string{"d"}}
-	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false)
+	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

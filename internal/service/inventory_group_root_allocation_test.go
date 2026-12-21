@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiv1"
@@ -58,7 +59,7 @@ func TestQueryGroupsFilesystemRootAllocationIsUnknown(t *testing.T) {
 func TestGroupListingCountsFilesystemRootAllocation(t *testing.T) {
 	ctx := t.Context()
 	location := listingWithRootAllocation(t, t.TempDir(), new(int64(4096)))
-	opened, err := openLocalDataset(ctx, location, recordedLimits)
+	opened, err := openLocalDataset(ctx, location, seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}

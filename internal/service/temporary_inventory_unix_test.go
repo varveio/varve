@@ -63,7 +63,7 @@ func TestTemporaryInventoryReadsWhatTheListingFinds(t *testing.T) {
 		if target != root {
 			defer target.Close()
 		}
-		source := &listingSource{summaryRows: 100}
+		source := &liveReads{limits: &listingLimits{summaryRows: 100}}
 		summary, _, err := source.temporaryPatterns(t.Context(), extid.StorageID{Type: extid.Filesystem}, target, filepath.Join(folder, path), 0)
 		return summary.Total.Count, err
 	}

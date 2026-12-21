@@ -127,7 +127,7 @@ func TestBrowseRowsAreARefreshsFigures(t *testing.T) {
 		t.Fatalf("root device = (%v, %v)", root, err)
 	}
 	page, _ := inventory.Page(ctx, listing.PageRequest{Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, usage.NewBounds(inventory, root))
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, usage.NewBounds(inventory, root), maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestBrowseRowsBelowAStoppingDirectoryAreUncounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, _ := inventory.Page(ctx, listing.PageRequest{Prefix: []byte("m/"), Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, bounds)
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, bounds, maxLinkedFiles)
 	if err != nil || len(totals) != 1 || totals[0] != nil {
 		t.Fatalf("rows in m = (%+v, %v), want m/d uncounted", totals, err)
 	}
@@ -192,9 +192,7 @@ func TestBrowseRowsBelowAStoppingDirectoryAreUncounted(t *testing.T) {
 // names are more: the limit is on files.
 func TestBrowseKeepsTotalsWithinTheHardLinkLimit(t *testing.T) {
 	ctx := context.Background()
-	limit := maxLinkedFiles
-	maxLinkedFiles = 2
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	linkedFiles := 2
 
 	device := uint64(7)
 	entries := []listing.Entry{measuredEntry("h/", 512, &device, 1, 1, false)}
@@ -208,7 +206,7 @@ func TestBrowseKeepsTotalsWithinTheHardLinkLimit(t *testing.T) {
 	inventory := reversedInventory{entries: entries}
 
 	page, _ := inventory.Page(ctx, listing.PageRequest{Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil)
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil, linkedFiles)
 	if err != nil || totals[0] == nil || totals[0].Count != 2 || totals[0].Bytes == nil || *totals[0].Bytes != 512+2*4096 {
 		t.Fatalf("h = (%+v, %v), want its two files of six names", totals, err)
 	}
@@ -220,9 +218,7 @@ func TestBrowseKeepsTotalsWithinTheHardLinkLimit(t *testing.T) {
 // folder keeps its count, its bytes unknown, as a refresh truncates it.
 func TestBrowseSpendsNoHardLinkSlotOnAnUncountedName(t *testing.T) {
 	ctx := context.Background()
-	limit := maxLinkedFiles
-	maxLinkedFiles = 2
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	linkedFiles := 2
 
 	device := uint64(7)
 	unsized := measuredEntry("h/c", 0, &device, 2, 12, false)
@@ -239,7 +235,7 @@ func TestBrowseSpendsNoHardLinkSlotOnAnUncountedName(t *testing.T) {
 		t.Fatalf("refresh of h = (%+v, %v), want its two files", refreshed, err)
 	}
 	page, _ := inventory.Page(ctx, listing.PageRequest{Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil)
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil, linkedFiles)
 	if err != nil || totals[0] == nil || totals[0].Count != 2 || totals[0].Bytes != nil {
 		t.Fatalf("h = (%+v, %v), want two files with unknown bytes", totals, err)
 	}
@@ -271,7 +267,7 @@ func TestBrowseKeepsALengthBesideAnUnknownAllocation(t *testing.T) {
 	}}
 
 	page, _ := inventory.Page(ctx, listing.PageRequest{Limit: 50})
-	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil)
+	totals, err := directoryMeasures(ctx, ctx, inventory, page.Entries, nil, maxLinkedFiles)
 	if err != nil || len(totals) != 3 {
 		t.Fatalf("totals = (%+v, %v)", totals, err)
 	}

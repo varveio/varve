@@ -31,10 +31,10 @@ func TestEntriesDefaultInventory(t *testing.T) {
 				t.Fatal(err)
 			}
 			record := compose(store, home, "test", nil)
-			record.bucketChildren.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+			record.reads().setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 				t.Error("opened a live lister")
 				return nil, errors.New("unexpected live listing")
-			}
+			})
 			backend := record.backend()
 			t.Cleanup(func() {
 				if err := closeAfterListings(backend, record.close)(); err != nil {

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
@@ -148,7 +149,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 
 	// Give the paging reader its own browser over the already configured store.
 	store := record.store
-	source := newListingSource(store)
+	source := newListingReads(store, "")
 	defer source.Close()
 	service := teststorage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
 
@@ -240,7 +241,7 @@ func TestLatestRetentionDuringAdmission(t *testing.T) {
 	}
 
 	lease, err := browser.acquireWith(t.Context(), inventorySource{}, id, handle, func(ctx context.Context, handle storage.InventoryHandleRecord, _ inventorySource, _ *objfile.ByteCache) (*swathListing, error) {
-		listing, err := openLocalDataset(ctx, handle.Location, recordedLimits)
+		listing, err := openLocalDataset(ctx, handle.Location, seekparquet.Limits{})
 		if err != nil {
 			t.Fatal(err)
 		}

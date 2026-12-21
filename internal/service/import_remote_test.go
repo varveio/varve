@@ -306,10 +306,10 @@ func TestImportRemotePartChecksShareTheAllowance(t *testing.T) {
 	}
 
 	least := int64(partChecks * fixtureS3PartIndexBytes)
-	if _, err := (importListings{indexAllowance: least}).ReadListing(t.Context(), "s3://datasets/run/", binding); err != nil {
+	if _, err := (importListings{limits: &listingLimits{importIndex: least}}).ReadListing(t.Context(), "s3://datasets/run/", binding); err != nil {
 		t.Errorf("import within %d bytes: %v", least, err)
 	}
-	if _, err := (importListings{indexAllowance: least - 1}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrIndexLimit) {
+	if _, err := (importListings{limits: &listingLimits{importIndex: least - 1}}).ReadListing(t.Context(), "s3://datasets/run/", binding); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("import within %d bytes = %v, want ErrIndexLimit", least-1, err)
 	}
 }
@@ -387,7 +387,7 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, err := readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil); !errors.Is(err, storage.ErrIndexLimit) {
+	if _, err := readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil, maxLinkedFiles); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("import of the folder = %v, want ErrIndexLimit", err)
 	}
 }

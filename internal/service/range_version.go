@@ -93,7 +93,11 @@ type rangeCapture interface {
 type versionObserver struct {
 	versionRanges
 	inventories *inventoryBrowser
-	binding     storage.RefreshBinding
+	limits      *listingLimits
+	// beforeWalk runs as an armed read starts its walk
+	// (resolverOptions.beforeWalk); nil for none.
+	beforeWalk func()
+	binding    storage.RefreshBinding
 
 	// armed is the capture of the read in flight; nil between reads.
 	armed *versionCapture
@@ -110,12 +114,15 @@ type versionObserver struct {
 // versionCapture is one read's capture: the version of the inventory it was
 // armed against, held open, and the version its walk is written into.
 type versionCapture struct {
-	id        extid.StorageID
-	path      string
-	inventory storage.InventoryInUse
-	handle    storage.InventoryHandleRecord
-	source    inventorySource
-	lease     *inventoryLease
+	limits *listingLimits
+	// beforeWalk runs as the read starts its walk; nil for none.
+	beforeWalk func()
+	id         extid.StorageID
+	path       string
+	inventory  storage.InventoryInUse
+	handle     storage.InventoryHandleRecord
+	source     inventorySource
+	lease      *inventoryLease
 
 	// versions is the inventory's owner lock, held shared while swath
 	// writes the version and its figures are measured, so that a removal of
@@ -195,7 +202,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 	if err != nil {
 		return nil, errors.Join(err, versions.Close())
 	}
-	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions}
+	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions, limits: observer.limits, beforeWalk: observer.beforeWalk}
 	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
 		capture.release()
 		observer.versionRanges.disarm()
@@ -226,12 +233,13 @@ func (capture *versionCapture) open(ctx context.Context, ranges versionRanges, m
 	capture.listed = listed
 
 	capture.version = &rangePrepare{
-		location:  capture.handle.Location,
-		base:      strings.ToLower(capture.handle.ManifestSHA256),
-		volumeID:  capture.handle.VolumeID,
-		unlock:    capture.unlockVersions,
-		required:  mode != storage.CaptureWhole,
-		ownOutput: ownOutput,
+		location:   capture.handle.Location,
+		base:       strings.ToLower(capture.handle.ManifestSHA256),
+		volumeID:   capture.handle.VolumeID,
+		unlock:     capture.unlockVersions,
+		required:   mode != storage.CaptureWhole,
+		ownOutput:  ownOutput,
+		beforeWalk: capture.beforeWalk,
 	}
 	capture.version.allowUnread, capture.version.allowOtherDevice = recordedPlaces(mode, capture.source.kind == "local")
 	capture.captured, err = ranges.arm(ctx, capture.path, listed, capture.version)

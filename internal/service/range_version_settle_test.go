@@ -762,7 +762,7 @@ func TestFilesystemSettlementWithNestedMounts(t *testing.T) {
 			if test.settles {
 				totals := func(rows replacementInventory) storage.InventoryTotals {
 					t.Helper()
-					full, err := tallyFilesystemScope(ctx, rows, int64(len(rows.entries)), nil, new(listedDevice))
+					full, err := tallyFilesystemScope(ctx, rows, int64(len(rows.entries)), nil, new(listedDevice), maxLinkedFiles)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -810,11 +810,9 @@ func TestFilesystemSettlementTallyLimits(t *testing.T) {
 	})
 
 	t.Run("contents_page", func(t *testing.T) {
-		previous := maxLinkedFiles
-		maxLinkedFiles = inventory.MaxLinkedFiles
-		t.Cleanup(func() { maxLinkedFiles = previous })
+		linkedFiles := inventory.MaxLinkedFiles
 
-		page, err := measurePage(t.Context(), reversedInventory{}, []string{"p/f/"}, nil)
+		page, err := measurePage(t.Context(), reversedInventory{}, []string{"p/f/"}, nil, linkedFiles)
 		if err != nil {
 			t.Fatal(err)
 		}

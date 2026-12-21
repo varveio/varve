@@ -63,7 +63,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 					return ctx, func() {}, nil
 				}
 			}
-			source := newListingSource(store.Store)
+			source := newListingReads(store.Store, "")
 			t.Cleanup(func() { _ = source.Close() })
 			service := teststorage.New(store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 			answer, err := service.PathPatterns(t.Context(), record.id, "data", request)

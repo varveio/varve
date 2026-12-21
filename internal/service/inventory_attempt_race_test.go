@@ -20,7 +20,7 @@ import (
 func (record *listerRecord) withListerOver(t *testing.T, store storage.InventoryListStore) {
 	t.Helper()
 	backend := record.backend
-	backend.Lister = newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home)
+	backend.Lister = newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home, nil)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.backend = backend
 	record.serve = wiredServer(t, backend)

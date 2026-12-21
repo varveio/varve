@@ -33,7 +33,7 @@ func (calls *bucketCalls) Begin(objfile.Request) func(objfile.RequestResult) {
 func (*bucketCalls) BatchPlanned(int64, int64, int64) {}
 func (*bucketCalls) CacheHit(int64)                   {}
 
-func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID) (swathsource.Lister, error) {
+func (source *liveReads) openBucketRead(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID) (swathsource.Lister, error) {
 	if !bucket.Provider.Known() || bucket.UnreadSettings {
 		return nil, storage.ProviderNotListable(id, bucket.Provider)
 	}
@@ -50,7 +50,7 @@ func (source *listingSource) openBucketRead(ctx context.Context, bucket storage.
 
 // PublicGCSLocation describes a transient GCS Bucket through the same unsigned
 // provider binding used to list it. Public bindings ignore emulator endpoints.
-func (source *listingSource) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
+func (source *liveReads) PublicGCSLocation(ctx context.Context, bucket storage.BucketRecord) (storage.BucketLocation, error) {
 	lister, err := source.openLive(ctx, bucket, true)
 	if err != nil {
 		return storage.BucketLocation{}, err
@@ -115,7 +115,7 @@ func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkReques
 }
 
 // LiveBucketUsage folds a live prefix listing through the usage engine.
-func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
 		return usage.Result{}, storage.LiveRead{}, err
@@ -154,7 +154,7 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 
 // LiveBucketPatterns lists once and replays the same bounded set of names
 // for discovery and recount. Neither pass persists storage rows.
-func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
+func (source *liveReads) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
 		return pathshape.Summary{}, storage.LiveRead{}, err
@@ -169,8 +169,8 @@ func (source *listingSource) LiveBucketPatterns(ctx context.Context, bucket stor
 	var rows []row
 	_, err = walk.Walk(ctx, listing.WalkRequest{Prefix: []byte(path), Workers: 1}, func(batch listing.WalkBatch) error {
 		for _, entry := range batch.Entries {
-			if int64(len(rows)) == source.summaryRows {
-				return summaryRowsExceeded(source.summaryRows+1, source.summaryRows)
+			if int64(len(rows)) == source.limits.summaryRowLimit() {
+				return summaryRowsExceeded(source.limits.summaryRowLimit()+1, source.limits.summaryRowLimit())
 			}
 			key, ok := strings.CutPrefix(string(entry.Key), path)
 			if !ok {

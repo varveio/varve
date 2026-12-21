@@ -193,7 +193,7 @@ func TestInventoryRefreshLeaseOutlivesHandleReplacement(t *testing.T) {
 	first, second := copySwathTestDataset(t, directory), copySwathTestDataset(t, directory)
 	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
 	t.Cleanup(func() { _ = browser.Close() })
-	resolver := newRefreshObserverResolver("1", browser)
+	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	region, pathStyle := "us-east-1", false
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: &region, UsePathStyle: &pathStyle})
@@ -248,7 +248,7 @@ func summarizeRoot(ctx context.Context, dataset *reader.Dataset) error {
 
 func TestInventoryRefreshOpenFailuresAreUnavailable(t *testing.T) {
 	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
-	resolver := newRefreshObserverResolver("1", browser)
+	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-bucket"})
 	if err != nil {

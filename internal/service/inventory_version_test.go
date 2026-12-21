@@ -325,15 +325,11 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 }
 
 // versionRows is how many rows a walk of the version handle names hands
-// on, and how many its entries commit (committedRows).
+// on, and how many its manifest's parts commit.
 func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int64) {
 	t.Helper()
-	opened, err := openRecordedDataset(t.Context(), handle, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = opened.Close() }()
-	inventory, err := swathsource.OpenInventory(opened.dataset)
+	dataset := openSnapshot(t, handle.Location, handle.ManifestSHA256)
+	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +343,11 @@ func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int
 	if _, err := inventory.Walk(t.Context(), listing.WalkRequest{}, count); err != nil {
 		t.Fatal(err)
 	}
-	return walked, committedRows(opened.dataset.Metadata())
+	var committed int64
+	for _, part := range dataset.Metadata().Manifest.Parts {
+		committed += part.Rows
+	}
+	return walked, committed
 }
 
 // retainedFixtureBytes sums the fixture's manifests and the Parquet
@@ -469,14 +469,14 @@ func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			appendByte(t, test.file)
 			handle := test.record.handle(t)
-			if _, err := openRecordedDataset(t.Context(), handle, nil); !errors.Is(err, errRefusedInventory) {
+			if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
 				t.Fatalf("open = %v, want a refusal", err)
 			}
 			binding, err := test.record.lister.store.InventoryAttachmentBinding(t.Context(), test.record.id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store))
+			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store), resolverOptions{})
 			_, err = resolver.ResolveInventory(t.Context(), test.record.id, binding, handle)
 			assertRefusedHandleCause(t, err, "not the attached dataset")
 		})
@@ -532,7 +532,7 @@ func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
 		t.Fatalf("leased %s, want the later version %s", lease.handle.ManifestSHA256, later)
 	}
 
-	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store))
+	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store), resolverOptions{})
 	if _, err := resolver.ResolveInventory(t.Context(), record.id, binding, read); !errors.Is(err, storage.ErrInventoryVersionChanged) {
 		t.Fatalf("refresh from the removed version = %v, want the version changed", err)
 	}
@@ -551,7 +551,7 @@ func (record versionedRecord) reopened(t *testing.T) error {
 		t.Fatal(err)
 	}
 
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil)
+	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, datasetReads{})
 	if err == nil {
 		_ = listing.Close()
 	}
@@ -633,7 +633,7 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 
 	later := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, root, "dir/")
 	handle.ManifestSHA256, handle.PublishedAt = later.ManifestSHA256, later.PublishedAt
-	if _, err := openRecordedDataset(t.Context(), handle, nil); !errors.Is(err, errRefusedInventory) {
+	if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
 		t.Fatalf("open = %v, want a refusal", err)
 	}
 }
@@ -773,7 +773,7 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 // INVENTORY_NOT_USABLE and the reason index_too_large, not as unreadable.
 func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
 	record := newVersionedRecord(t)
-	lowerRecordedIndexLimit(t)
+	lowerRecordedIndexLimit(record.lister.limits)
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
 	if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" || at(answer, "error.details.reason") != "index_too_large" {
 		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)

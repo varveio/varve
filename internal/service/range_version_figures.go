@@ -57,7 +57,7 @@ func (capture *versionCapture) figures(ctx context.Context, read storage.PathRea
 	read = endedWithWalk(read, version.Summary)
 	handle := capture.handle
 	handle.ManifestSHA256, handle.PublishedAt = version.ManifestSHA256, version.PublishedAt
-	next, err := openRecordedDataset(ctx, handle, nil)
+	next, err := openRecordedDataset(ctx, handle, nil, capture.limits.recordedReads())
 	if err != nil {
 		return versionFigures{}, err
 	}
@@ -336,7 +336,7 @@ func (measure versionMeasure) hasRootAllocation() bool {
 func (measure versionMeasure) walkTotals(ctx context.Context, figures *versionFigures) error {
 	source := measure.capture.source
 	metadata := measure.metadata
-	walked, err := walkFigures(ctx, measure.next, source.kind == "local", nil, source.root, manifestRootAllocatedBytes(metadata))
+	walked, err := walkFigures(ctx, measure.next, source.kind == "local", nil, source.root, manifestRootAllocatedBytes(metadata), measure.capture.limits.linkedFileLimit())
 	if err != nil {
 		return err
 	}

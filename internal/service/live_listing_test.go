@@ -18,10 +18,10 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
 	providerCalls := 0
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return liveObjectLister(), nil
-	}
+	})
 
 	created, err := harness.record.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, LiveListing: new(false), Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-bucket", Region: "us-east-1"})})
 	if err != nil || created.Storage.LiveListing {
