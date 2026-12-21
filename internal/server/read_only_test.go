@@ -291,6 +291,19 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 		}
 	})
 
+	// The reads a read-only server refuses, written out: the walk above
+	// takes what to expect from readOnlyAnswers, so it cannot tell that
+	// one of these was turned into a read it answers.
+	for _, operation := range []string{
+		"listPublicBucketEntries", "getPublicBucketUsage", "getPublicBucketPathPatterns",
+		"listCloudAccounts", "getCloudAccount",
+		"getMachineUsage", "listMachineMounts", "checkMachineFilesystemMarkers",
+	} {
+		if readOnlyAnswers[operation] {
+			t.Errorf("a read-only server answers %s, which reads past the record", operation)
+		}
+	}
+
 	if after := recordFilesDigest(t, record.database); after != before {
 		t.Error("the record's files changed on a read-only server")
 	}
@@ -596,4 +609,28 @@ func (listing *liveCounting) ListBucketChildren(ctx context.Context, bucket stor
 		listing.live++
 	}
 	return listing.memoryPrefixes.ListBucketChildren(ctx, bucket, request)
+}
+
+// A read-only server shows no inventory's location, in a list or alone:
+// it is a folder of the server's machine or the URI the listing is kept at.
+func TestReadOnlyShowsNoInventoryLocation(t *testing.T) {
+	kept := "/home/lab/.varveio/inventories/bk_d6jc2s8fctc5g3p2m7g0/inv_d6jc2s8fctc5g3p2m7h0"
+
+	listed, err := readOnlyAnswer(apiv1.ListInventories200JSONResponse{Items: []apiv1.Inventory{{Location: &kept}, {Location: &kept}}, Total: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, inventory := range listed.(apiv1.ListInventories200JSONResponse).Items {
+		if inventory.Location != nil {
+			t.Errorf("item %d of the list shows its location %q", index, *inventory.Location)
+		}
+	}
+
+	one, err := readOnlyAnswer(apiv1.GetInventory200JSONResponse{Location: &kept})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location := one.(apiv1.GetInventory200JSONResponse).Location; location != nil {
+		t.Errorf("the inventory shows its location %q", *location)
+	}
 }

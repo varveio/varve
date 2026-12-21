@@ -194,3 +194,30 @@ func TestBodyLimitLeavesOutTheCursorAlone(t *testing.T) {
 		}
 	}
 }
+
+// A body is refused, before it is read as its operation's, when its media
+// type is not the operation's: a PATCH takes a merge patch and nothing
+// else, and any other body JSON.
+func TestBodyMediaTypeIsItsOperations(t *testing.T) {
+	for _, test := range []struct {
+		method, target, media string
+		refused               string
+	}{
+		{http.MethodPatch, "/api/v1/record/machine", "application/json", "expected Content-Type application/merge-patch+json"},
+		{http.MethodPatch, "/api/v1/record/machine", "text/plain", "expected Content-Type application/merge-patch+json"},
+		{http.MethodPatch, "/api/v1/record/machine", "", "expected Content-Type application/merge-patch+json"},
+		{http.MethodPatch, "/api/v1/record/machine", "application/merge-patch+json", ""},
+		{http.MethodPatch, "/api/v1/record/machine", "application/merge-patch+json; charset=utf-8", ""},
+		{http.MethodPost, "/api/v1/storage/work/paths", "application/merge-patch+json", "expected Content-Type application/json"},
+		{http.MethodPost, "/api/v1/storage/work/paths", "application/json", ""},
+	} {
+		response, envelope := serveTyped(t, test.method, test.target, test.media, `{}`)
+		refused := response.Code == http.StatusBadRequest && strings.HasPrefix(envelope.Error.Message, "expected Content-Type")
+		if test.refused == "" && refused {
+			t.Errorf("%s %s as %q: refused for its media type: %s", test.method, test.target, test.media, envelope.Error.Message)
+		}
+		if test.refused != "" && (!refused || envelope.Error.Message != test.refused) {
+			t.Errorf("%s %s as %q: HTTP %d %q, want 400 %q", test.method, test.target, test.media, response.Code, envelope.Error.Message, test.refused)
+		}
+	}
+}
