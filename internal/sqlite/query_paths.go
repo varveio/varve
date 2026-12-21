@@ -341,6 +341,11 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 		}
 		_, automatic := rule.automatic[candidate.Path]
 		if automatic && rule.unlisted {
+			// A match the list leaves out: counted here, so the query
+			// need not match the storage again (countOmittedAutomatic).
+			if only == "" {
+				result.OmittedAutomatic++
+			}
 			continue
 		}
 		deferred := rule.deferred(candidate.Path, row, only)

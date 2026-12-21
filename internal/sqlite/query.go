@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 
@@ -122,7 +123,9 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		}
 	}
 
-	if request.Filter.LeaveOutAutomatic {
+	// A grouped query counted the automatic registrations it left out as
+	// it read its members (drainGroupMembers).
+	if request.Filter.LeaveOutAutomatic && !grouped {
 		result.OmittedAutomatic, err = countOmittedAutomatic(ctx, tx, resources, request)
 		if err != nil {
 			return storage.PathQueryResult{}, err
@@ -139,15 +142,49 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 // countOmittedAutomatic counts the automatic registrations the request's
 // filter would match if it did not leave them out.
 func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (int64, error) {
+	// A filter that asks for manual registrations alone leaves none out.
+	if needsOwnMetadata(request.Filter) || request.Filter.Automatic != nil && !*request.Filter.Automatic {
+		return 0, nil
+	}
+	// Only a Bucket has automatic registrations (PublishFigures).
+	buckets := slices.DeleteFunc(slices.Clone(resources), func(resource selectedStorage) bool { return resource.ID.Type != extid.Bucket })
+	if len(buckets) == 0 {
+		return 0, nil
+	}
 	automatic := true
 	request.Filter.LeaveOutAutomatic = false
 	request.Filter.Automatic = &automatic
 	var count int64
-	err := forEachMatch(ctx, tx, resources, request, nil, func(selectedStorage, string, *storageTags) error {
+	err := forEachMatch(ctx, tx, buckets, request, nil, func(selectedStorage, string, *storageTags) error {
 		count++
 		return nil
 	})
 	return count, err
+}
+
+// needsOwnMetadata reports whether every row the filter matches carries a
+// tag or an attribute set on the path itself, under a key outside
+// storage.ReservedKeyPrefix. No automatic registration carries one:
+// writing one makes the registration manual (the promotion triggers of
+// migration 00004). Such a filter matches no automatic registration, so
+// countOmittedAutomatic need not read the storage a second time.
+func needsOwnMetadata(filter storage.PathFilter) bool {
+	for key := range filter.DirectTags {
+		if !strings.HasPrefix(key, storage.ReservedKeyPrefix) {
+			return true
+		}
+	}
+	if filter.Condition == nil {
+		return false
+	}
+	terms, _ := filter.Condition.AttributeConjuncts()
+	for _, term := range terms {
+		if !strings.HasPrefix(term.Key, storage.ReservedKeyPrefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // selectedStorage is one storage resource a query reads. Scope, when set,
