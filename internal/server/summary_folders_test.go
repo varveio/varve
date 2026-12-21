@@ -71,7 +71,7 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
 		t.Fatal(err)
 	}
-	backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Usages: repeatedFolders{}}, nil, nil)
+	backend.Service = storage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: repeatedFolders{}}, nil, nil)
 	client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
 	if err != nil {
 		t.Fatal(err)

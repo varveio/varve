@@ -11,13 +11,12 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
 
 type statusRequest struct {
-	snapshot    sqlite.StatusRequest
+	snapshot    storage.StatusRequest
 	unplaced    apiv1.RecordStatusHereState
 	under       *apiv1.RecordScope
 	tags        apiv1.TagFilter
@@ -91,7 +90,7 @@ func readStatusRequest(params apiv1.GetRecordParams) (statusRequest, error) {
 }
 
 type statusPlacement struct {
-	storage        *sqlite.StatusPlace
+	storage        *storage.StatusPlace
 	machine        *storage.MachineScope
 	ownMachinePath string
 	unplaced       apiv1.RecordStatusHereState
@@ -110,7 +109,7 @@ func statusScope(field string, value json.Marshaler) (statusPlacement, error) {
 		id, err := extid.ParseStorageID(*raw)
 		path := *members["path"]
 		if err == nil && storagepath.Valid(id, path) {
-			return statusPlacement{storage: &sqlite.StatusPlace{StorageID: id, Path: path}}, nil
+			return statusPlacement{storage: &storage.StatusPlace{StorageID: id, Path: path}}, nil
 		}
 	}
 	if id := members["id"]; id != nil {
@@ -135,7 +134,7 @@ func statusScope(field string, value json.Marshaler) (statusPlacement, error) {
 	return statusPlacement{}, invalid
 }
 
-func recordStatus(snapshot sqlite.StatusSnapshot, request statusRequest) (*apiv1.RecordStatus, error) {
+func recordStatus(snapshot storage.StatusSnapshot, request statusRequest) (*apiv1.RecordStatus, error) {
 	answer := &apiv1.RecordStatus{}
 	answer.Counts.FilesystemCount = snapshot.Counts.FilesystemCount
 	answer.Counts.BucketCount = snapshot.Counts.BucketCount
@@ -165,7 +164,7 @@ func recordStatus(snapshot sqlite.StatusSnapshot, request statusRequest) (*apiv1
 	return answer, nil
 }
 
-func writeStatusHere(answer *apiv1.RecordStatus, snapshot sqlite.StatusSnapshot, unplaced apiv1.RecordStatusHereState) {
+func writeStatusHere(answer *apiv1.RecordStatus, snapshot storage.StatusSnapshot, unplaced apiv1.RecordStatusHereState) {
 	answer.Here.State = unplaced
 	if snapshot.Place == nil {
 		return
@@ -190,7 +189,7 @@ func writeStatusHere(answer *apiv1.RecordStatus, snapshot sqlite.StatusSnapshot,
 	}
 }
 
-func statusWirePlace(place sqlite.StatusPlace) apiv1.StoragePath {
+func statusWirePlace(place storage.StatusPlace) apiv1.StoragePath {
 	return apiv1.StoragePath{StorageID: place.StorageID.String(), Path: place.Path}
 }
 
@@ -200,7 +199,7 @@ func newStatusSection[T any](field **T) *T {
 	return *field
 }
 
-func writeStatusConventions(answer *apiv1.RecordStatus, snapshot sqlite.StatusSnapshot, request statusRequest) error {
+func writeStatusConventions(answer *apiv1.RecordStatus, snapshot storage.StatusSnapshot, request statusRequest) error {
 	conventions := newStatusSection(&answer.Conventions)
 	conventions.Under = request.under
 	conventions.Tags = request.tags

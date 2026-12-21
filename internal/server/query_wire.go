@@ -110,7 +110,8 @@ func anyTermIn(text string, terms []string) bool {
 	return false
 }
 
-// foldASCII lowers ASCII letters only, as SQLite's LIKE compares them.
+// foldASCII lowers ASCII letters only: free text matches only those in
+// either case (api/v1/spec/api/schemas/PathFilter.md).
 func foldASCII(text string) string {
 	folded := []byte(text)
 	for index, char := range folded {

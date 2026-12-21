@@ -37,7 +37,7 @@ func TestConcurrentTagWritesOfOnePathBothSurvive(t *testing.T) {
 		return time.Now()
 	}
 	interleaved := record
-	interleaved.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
+	interleaved.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
 	interleaved.handler = NewAPIHandler(interleaved.backend)
 
 	bodies := []string{`{"tags": {"owner": "dana"}}`, `{"tags": {"stage": "raw"}}`}

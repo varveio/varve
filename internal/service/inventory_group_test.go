@@ -89,11 +89,12 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
+	store := recordStore(t, backend)
 	recorded, _, err := backend.Inventories.Import(ctx, selected, storage.InventoryImportRequest{Location: location})
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding, err := backend.Store.InventoryAttachmentBinding(ctx, selected)
+	binding, err := store.InventoryAttachmentBinding(ctx, selected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	}
 	handle.AttachedAt = time.Now()
 	handle.InventoryID = &recorded.ID
-	if _, err := backend.Store.AttachInventoryHandle(ctx, selected, handle, nil); err != nil {
+	if _, err := store.AttachInventoryHandle(ctx, selected, handle, nil); err != nil {
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {

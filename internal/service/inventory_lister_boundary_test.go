@@ -96,7 +96,7 @@ func TestCreateJoinsTheLiveListingBeforeItChecksTheSource(t *testing.T) {
 	record := newListerRecord(t)
 	source := refusingSource{refuse: &atomic.Bool{}, refused: &atomic.Int32{}}
 	backend := record.backend
-	backend.Lister = newInventoryLister(backend.Store, backend.Service, backend.Refresher, record.home, record.home).CheckingSource(source)
+	backend.Lister = newInventoryLister(record.store, backend.Service, backend.Refresher, record.home, record.home).CheckingSource(source)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -151,7 +151,7 @@ func TestCreateThatLosesTheInsertJoinsTheWinnerAndLeavesNothing(t *testing.T) {
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 	id := workID(t, record)
-	store := heldInsertStore{InventoryListStore: record.backend.Store, first: &atomic.Bool{}, reached: make(chan struct{}, 1), release: make(chan struct{})}
+	store := heldInsertStore{InventoryListStore: record.store, first: &atomic.Bool{}, reached: make(chan struct{}, 1), release: make(chan struct{})}
 	backend := record.backend
 	lister := newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home)
 	t.Cleanup(func() { _ = lister.Close(context.Background()) })

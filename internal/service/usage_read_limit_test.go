@@ -26,7 +26,7 @@ func uncountedRecord(t *testing.T, files int64) *listerRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, files)
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, files)
 	for _, body := range storedPaths {
 		if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", body, status, answer)

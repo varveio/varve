@@ -98,7 +98,7 @@ func TestRefreshCredentialDeadline(t *testing.T) {
 				resolver.cancel = cancel
 			}
 			backend := record.backend
-			backend.Refresher = storage.NewRefresher(backend.Store, resolver, backend.Service, nil)
+			backend.Refresher = storage.NewRefresher(record.store, resolver, backend.Service, nil)
 			backend.Observer = backend.Refresher
 			request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/storage/archive/"+tc.route, strings.NewReader(tc.body))
 			request.Header.Set("Content-Type", "application/json")
@@ -140,7 +140,7 @@ func TestListEntriesCredentialDeadline(t *testing.T) {
 			resolver.cancel = cancel
 			status, code, reason = 499, apiv1.ErrorCodeCANCELED, ""
 		}
-		backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{resolver}}, nil, nil)
+		backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{resolver}}, nil, nil)
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/entries?source=live", nil)
 
 		response := httptest.NewRecorder()

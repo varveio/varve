@@ -458,7 +458,7 @@ func TestStatusDoesNotCountAVersionsFiguresAsNewer(t *testing.T) {
 	ctx := t.Context()
 	newer := func() int64 {
 		t.Helper()
-		status, err := record.store.ReadStatus(ctx, StatusRequest{})
+		status, err := record.store.ReadStatus(ctx, storage.StatusRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}

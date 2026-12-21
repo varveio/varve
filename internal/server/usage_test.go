@@ -264,7 +264,7 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	manifest := strings.Repeat("a", 64)
-	_, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: published,
 		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
@@ -272,7 +272,7 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 		t.Fatal(err)
 	}
 
-	repository := inventoryInUse{Store: record.backend.Store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
+	repository := inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
 	objects.publishedAt = published
 	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
 
@@ -373,7 +373,7 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 		Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region,
 	})
 	inventory, listedAt, manifest := extid.Payload{1, 2, 3}, time.Now().UTC(), strings.Repeat("a", 64)
-	_, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: listedAt,
 		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: listedAt, ManifestSHA256: manifest},
 	})
@@ -381,7 +381,7 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	repository := inventoryInUse{Store: record.backend.Store, id: bucket, handle: storage.InventoryHandleRecord{
+	repository := inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{
 		InventoryID: &inventory, PublishedAt: listedAt, ManifestSHA256: manifest, ListingFinishedAt: &listedAt,
 	}}
 	source := objectWithoutLengthInventory{}

@@ -68,7 +68,7 @@ func ask(cache *answerCache, read http.Handler, pattern, method, target, body st
 // to the answer of the first, headers and body, without reading again;
 // the order of a query's parameters does not matter.
 func TestReadOnlyAnswersARepeatedReadFromWhatItKept(t *testing.T) {
-	cache, read := newAnswerCache(recordVersion(nil)), &countingRead{}
+	cache, read := newAnswerCache(unchangingVersion), &countingRead{}
 	first := ask(cache, read, usagePattern, http.MethodGet, "/api/v1/storage/work/usage?path=atlas%2F&depth=1", "")
 	again := ask(cache, read, usagePattern, http.MethodGet, "/api/v1/storage/work/usage?depth=1&path=atlas%2F", "")
 
@@ -86,7 +86,7 @@ func TestReadOnlyAnswersARepeatedReadFromWhatItKept(t *testing.T) {
 // TestReadOnlyKeepsEachQueryBodyApart holds two queries of paths, alike
 // but for their bodies, to answers of their own.
 func TestReadOnlyKeepsEachQueryBodyApart(t *testing.T) {
-	cache, read := newAnswerCache(recordVersion(nil)), &countingRead{}
+	cache, read := newAnswerCache(unchangingVersion), &countingRead{}
 	bodies := []string{`{"filter":{"query":"team:atlas"}}`, `{"filter":{"query":"team:vega"}}`}
 	for range 2 {
 		for _, body := range bodies {
@@ -120,7 +120,7 @@ func TestReadOnlyKeepsNoAnswerButACompleteSuccess(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cache, read := newAnswerCache(recordVersion(nil)), &countingRead{answer: answer}
+			cache, read := newAnswerCache(unchangingVersion), &countingRead{answer: answer}
 			for range 2 {
 				ask(cache, read, usagePattern, http.MethodGet, "/api/v1/storage/work/usage", "")
 			}
@@ -137,7 +137,7 @@ func TestReadOnlyKeepsNoAnswerButACompleteSuccess(t *testing.T) {
 // not a read; source=inventory names the read with no source.
 func TestReadOnlyKeepsNoTimedOrLiveRead(t *testing.T) {
 	for _, query := range []string{"max_duration_seconds=5", "source=live", "anonymous=true", "source=inventory&source=live", "path=%zz"} {
-		cache, read := newAnswerCache(recordVersion(nil)), &countingRead{}
+		cache, read := newAnswerCache(unchangingVersion), &countingRead{}
 		for range 2 {
 			ask(cache, read, usagePattern, http.MethodGet, "/api/v1/storage/work/usage?"+query, "")
 		}
@@ -146,7 +146,7 @@ func TestReadOnlyKeepsNoTimedOrLiveRead(t *testing.T) {
 		}
 	}
 
-	cache, read := newAnswerCache(recordVersion(nil)), &countingRead{}
+	cache, read := newAnswerCache(unchangingVersion), &countingRead{}
 	for range 2 {
 		ask(cache, read, "PATCH /api/v1/storage/{storage}/path", http.MethodPatch, "/api/v1/storage/work/path?path=a", `{}`)
 	}
@@ -154,7 +154,7 @@ func TestReadOnlyKeepsNoTimedOrLiveRead(t *testing.T) {
 		t.Errorf("a write was answered from what was kept")
 	}
 
-	cache, read = newAnswerCache(recordVersion(nil)), &countingRead{}
+	cache, read = newAnswerCache(unchangingVersion), &countingRead{}
 	for range 2 {
 		ask(cache, read, usagePattern, http.MethodGet, "/api/v1/storage/work/usage?source=inventory", "")
 	}
@@ -174,7 +174,7 @@ func TestReadOnlyReadsIdenticalRequestsAtOnceOnce(t *testing.T) {
 		<-release
 		_, _ = w.Write([]byte(`{"total":42}`))
 	}}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 	const target = "/api/v1/storage/work/usage?path=atlas%2F"
 	asking := func(waiting chan<- struct{}) string {
 		r := httptest.NewRequest(http.MethodGet, target, nil)
@@ -275,7 +275,7 @@ func TestReadOnlyReadsOnForThoseWhoWait(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"total":42}`))
 	}}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 	const target = "/api/v1/storage/work/usage?path=atlas%2F"
 	asking := func(ctx context.Context, waiting chan<- struct{}) string {
 		r := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
@@ -436,6 +436,58 @@ func TestReadOnlyKeepsNoQueryThatReadsNow(t *testing.T) {
 	}
 }
 
+// unchangingVersion is the version of a record that never changes: an
+// answer is kept for as long as the cache is.
+func unchangingVersion(context.Context) (int64, error) {
+	return 0, nil
+}
+
+// TestReadOnlyWithoutARecordVersionKeepsNoAnswer serves a read-only
+// backend with no RecordVersion: a read asked again after another
+// connection wrote the record is read again, as it is not when the version
+// source says the record never changes.
+func TestReadOnlyWithoutARecordVersionKeepsNoAnswer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		version func(context.Context) (int64, error)
+		want    string
+	}{
+		"no version source": {version: nil, want: "again"},
+		"unchanging":        {version: unchangingVersion, want: "first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := newMachineRecord(t)
+			storageID, _ := record.addFilesystem(t, "lab")
+			off := false
+			if _, err := record.client(t).RegisterPathWithResponse(t.Context(), storageID, apiv1.CreatePathRequest{Path: "atlas", Refresh: &off}); err != nil {
+				t.Fatal(err)
+			}
+			backend := readOnlyBeside(t, record)
+			backend.RecordVersion = tc.version
+			handler := NewHandler(backend)
+			description := func() string {
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodPost, "/api/v1/paths/query", strings.NewReader(`{"filter":{"query":"path:atlas"}}`))
+				r.Header.Set("Content-Type", "application/json")
+				handler.ServeHTTP(w, r)
+				var page apiv1.PathQueryResult
+				if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Description == nil {
+					t.Fatalf("query = %d %s", w.Code, w.Body)
+				}
+				return *page.Items[0].Description
+			}
+
+			record.exec(t, "UPDATE paths SET description = ? WHERE path = 'atlas'", "first")
+			if got := description(); got != "first" {
+				t.Fatalf("description = %q", got)
+			}
+			record.exec(t, "UPDATE paths SET description = ? WHERE path = 'atlas'", "again")
+			if got := description(); got != tc.want {
+				t.Errorf("description after a write = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // readOnlyBeside is record's backend as a read-only server reads it: over
 // a store of its own, opened read-only, beside the writer.
 func readOnlyBeside(t *testing.T, record *machineRecord) Backend {
@@ -448,6 +500,7 @@ func readOnlyBeside(t *testing.T, record *machineRecord) Backend {
 	backend := record.backend
 	backend.ReadOnly = true
 	backend.Store = store
+	backend.RecordVersion = store.DataVersion
 	return backend
 }
 
@@ -528,7 +581,7 @@ func TestReadOnlyEndsAStuckRead(t *testing.T) {
 		<-r.Context().Done()
 		writeError(w, apierr.New(apierr.CodeCanceled, "canceled", nil))
 	}}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 
 	done := make(chan struct{})
 	go func() {
@@ -560,7 +613,7 @@ func TestReadOnlyEndsAReadNoOneWaitsFor(t *testing.T) {
 			_, _ = w.Write([]byte(`{}`))
 		}
 	}}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 	const target = "/api/v1/storage/work/usage?path=atlas%2F"
 	asking := func(ctx context.Context) {
 		r := httptest.NewRequest(http.MethodGet, target, nil).WithContext(ctx)
@@ -614,7 +667,7 @@ func TestReadOnlyForgetsTheRequestsThatLeft(t *testing.T) {
 		<-release
 		_, _ = w.Write([]byte(`{}`))
 	}}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 	const target = "/api/v1/storage/work/usage?path=atlas%2F"
 
 	done := make(chan struct{})

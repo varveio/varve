@@ -58,6 +58,23 @@ re-exports its names.
 [Service](../../internal/service) wires those components into the in-process backend.
 It also adapts live and saved listings for browsing, usage, grouping and range updates.
 
+The server reads the record through `Store`, the type of `Backend.Store`, which it
+declares in [store.go](../../internal/server/store.go). Its methods are grouped by kind
+of read: storages, machines, cloud accounts, paths, tags, path queries, inventories and
+status. Writes go through the storage service.
+
+[A test](../../internal/server/store_imports_test.go) fails if a production file of the
+server, or of a package of this module it imports directly or through others, imports
+the SQLite adapter or one of the SQLite drivers the test lists. It reads no package of
+another module, and it cannot see SQLite-specific behavior behind portable types. The
+server's tests may still build their fixtures over SQLite. Service composes the backend
+over the SQLite store.
+
+The SQLite adapter marks a failure of the record itself, such as a busy store or a full
+disk, with [apierr.RecordFailure](../../internal/apierr/record_failure.go), and the
+server logs it. A read-only server keeps its answers only when the backend supplies
+`RecordVersion`. `varve serve --read-only` supplies SQLite's data version.
+
 OS operations on a local disk belong in [localfs](../../internal/localfs). Mount tables
 and APFS firmlinks live in [mounts](../../internal/mounts). Windows handle operations
 and file URI parsing have their own packages. [winhandle](../../internal/winhandle) ·

@@ -95,7 +95,7 @@ func found(path string, kind observation.Kind, coverage observation.Coverage) ob
 
 // readBy makes the record's first observations read through reader.
 func (record *testRecord) readBy(reader stubReader) {
-	record.backend.Observer = storage.NewRefresher(record.backend.Store, reader, record.backend.Service, nil)
+	record.backend.Observer = storage.NewRefresher(record.store, reader, record.backend.Service, nil)
 }
 
 // useInventory puts an imported inventory of id that lists everything in
@@ -120,7 +120,7 @@ func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID
 		ImportedAt: listed,
 		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
 	}
-	if _, _, err := record.backend.Store.InsertExternalInventory(t.Context(), row); err != nil {
+	if _, _, err := record.store.InsertExternalInventory(t.Context(), row); err != nil {
 		t.Fatal(err)
 	}
 
@@ -131,7 +131,7 @@ func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID
 		Handle:      storage.InventoryHandleRecord{Location: location, PublishedAt: listed, ManifestSHA256: manifest},
 		Read:        storage.PathRead{StorageID: id, Source: storage.ObservationSourceInventory, InventoryID: &inventoryID, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
 	}
-	if result, err := record.backend.Store.PutInventoryInUse(t.Context(), use, listed); err != nil || result.Refusal != nil {
+	if result, err := record.store.PutInventoryInUse(t.Context(), use, listed); err != nil || result.Refusal != nil {
 		t.Fatalf("put inventory in use = (%+v, %v)", result, err)
 	}
 }
@@ -183,7 +183,7 @@ func TestFirstObservationOfABucket(t *testing.T) {
 	}
 
 	off := false
-	if err := record.backend.Store.SetLiveListing(t.Context(), id, off, time.Now()); err != nil {
+	if err := record.store.SetLiveListing(t.Context(), id, off, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	readsBefore := reads
@@ -211,7 +211,7 @@ func TestFirstObservationNeverReadsAnInventoryWithoutItsID(t *testing.T) {
 	record := newTestRecord(t)
 	record.readBy(stubReader{liveFilesystem: liveFilesystem{localfs.NewSource("test")}})
 	handle := storage.InventoryHandleRecord{Location: "/listings/old", PublishedAt: time.Now().UTC(), ManifestSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", AttachedAt: time.Now().UTC()}
-	if _, err := record.backend.Store.AttachInventoryHandle(t.Context(), record.id, handle, nil); err != nil {
+	if _, err := record.store.AttachInventoryHandle(t.Context(), record.id, handle, nil); err != nil {
 		t.Fatal(err)
 	}
 	client := localClient(t, record.backend)
@@ -234,7 +234,7 @@ func TestRepeatRootRegistrationSkipsObservation(t *testing.T) {
 			record := newTestRecord(t)
 			reads := 0
 			record.readBy(stubReader{liveFilesystem: liveFilesystem{localfs.NewSource("test")}, live: &reads})
-			if err := record.backend.Store.SetLiveListing(t.Context(), record.id, true, time.Now()); err != nil {
+			if err := record.store.SetLiveListing(t.Context(), record.id, true, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			client := localClient(t, record.backend)

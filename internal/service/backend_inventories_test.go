@@ -21,6 +21,7 @@ import (
 
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -29,7 +30,10 @@ import (
 type wiredRecord struct {
 	handler http.Handler
 	backend server.Backend
-	home    Home
+	// store is the record's store, which backend reads, for writes the
+	// API does not make.
+	store *sqlite.Store
+	home  Home
 }
 
 func newWiredRecord(t *testing.T) wiredRecord {
@@ -45,7 +49,7 @@ func newWiredRecord(t *testing.T) wiredRecord {
 		}
 	})
 
-	return wiredRecord{handler: responsecheck.Handler(t, NewAPIHandler(backend)), backend: backend, home: home}
+	return wiredRecord{handler: responsecheck.Handler(t, NewAPIHandler(backend)), backend: backend, store: recordStore(t, backend), home: home}
 }
 
 // call sends one request and decodes the answer's JSON object.

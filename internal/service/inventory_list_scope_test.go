@@ -45,7 +45,7 @@ func (store *keyHeldStore) ActiveInventory(ctx context.Context, id extid.Storage
 // storage's inventory pending.
 func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 	record := newListerRecord(t)
-	store := &keyHeldStore{InventoryListStore: record.backend.Store, held: make(chan struct{}), reused: make(chan extid.StorageID)}
+	store := &keyHeldStore{InventoryListStore: record.store, held: make(chan struct{}), reused: make(chan extid.StorageID)}
 	record.withListerOver(t, store)
 	work := record.workID(t)
 	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
@@ -81,7 +81,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: other, RequestedAt: time.Now()}); err != nil || !created {
+	if _, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: other, RequestedAt: time.Now()}); err != nil || !created {
 		t.Fatalf("record other's inventory: %v, %v", created, err)
 	}
 

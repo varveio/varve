@@ -124,7 +124,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	handle := storage.InventoryHandleRecord{InventoryID: &inventoryID, Location: t.TempDir(), AttachedAt: finished, PublishedAt: finished, ManifestSHA256: digest}
 	inUse := storage.InventoryInUse{ID: inventoryID, Completed: true, ListingStartedAt: &started, ListingFinishedAt: &finished}
-	_, _, err := record.backend.Store.InsertExternalInventory(ctx, storage.ExternalInventory{
+	_, _, err := record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventoryID, StorageID: id, Location: handle.Location, ImportedAt: started,
 		Result: storage.InventoryResult{
 			Coverage: storage.InventoryCoverageFull, ListingStartedAt: &started,
@@ -135,17 +135,17 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := record.backend.Store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
+	if _, err := record.store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	resolver := boundaryInventoryResolver{inventory: localfs.Inventory{Lister: inventoryRowsWithBoundary(), ListedAt: finished}}
-	refresher := storage.NewRefresher(record.backend.Store, resolver, record.backend.Service, nil)
+	refresher := storage.NewRefresher(record.store, resolver, record.backend.Service, nil)
 	read, err := refresher.ReadInventory(ctx, id, "data", inUse, handle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settled, err := record.backend.Store.PublishPathRefresh(ctx, id, read)
+	settled, err := record.store.PublishPathRefresh(ctx, id, read)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -263,7 +263,7 @@ func TestSwathAdmissionRefusals(t *testing.T) {
 			} else {
 				selected.assertImportRefused(t, id, directory, test.importReason)
 			}
-			_, found, err := selected.backend.Store.GetInventoryHandle(ctx, id)
+			_, found, err := selected.store.GetInventoryHandle(ctx, id)
 			if err != nil || found {
 				t.Fatalf("refused attach recorded a handle: (%+v, %v)", found, err)
 			}

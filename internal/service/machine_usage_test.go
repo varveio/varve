@@ -178,7 +178,7 @@ func TestMachineUsageCombinesItsFilesystems(t *testing.T) {
 
 	// Tag and kind panels are machine analysis data. Check the same
 	// mounted tally directly to check its per-mount registration boundaries.
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	var mounts []storage.UsageMount
 	for _, id := range []string{rootID, teamID, emptyID, unlistedID, otherID, volumeID} {
@@ -505,7 +505,7 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 		t.Fatalf("reference %+v at %v with inputs %+v, want the inventory of %s at %v", got.ObservedFrom, got.ObservedAt, got.Inputs, early.ID, earlyFinish)
 	}
 
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	mounts := []storage.UsageMount{
 		machineTestMount(t, record, early, "a"),
@@ -631,7 +631,7 @@ func TestMachineUsageOfListingOfOnePrefixIsTruncated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	atRoot, err := source.MachineUsage(t.Context(), []storage.UsageMount{machineTestMount(t, record, disk, "")},
 		usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
@@ -682,7 +682,7 @@ func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, found, err := record.backend.Store.GetInventoryHandle(t.Context(), id)
+	handle, found, err := record.store.GetInventoryHandle(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +690,7 @@ func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, 
 	if !found {
 		return mount
 	}
-	registrations, err := record.backend.Store.ListUsageRegistrations(t.Context(), id, "")
+	registrations, err := record.store.ListUsageRegistrations(t.Context(), id, "")
 	if err != nil {
 		t.Fatal(err)
 	}

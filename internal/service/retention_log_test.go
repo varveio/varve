@@ -39,7 +39,7 @@ func TestAServerLogsARetentionFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = selected.Close() })
-	record := &listerRecord{backend: selected.backend, serve: wiredServer(t, selected.backend), home: home, work: work}
+	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(work)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}

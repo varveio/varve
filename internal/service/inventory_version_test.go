@@ -94,7 +94,7 @@ func (record versionedRecord) list(t *testing.T) string {
 
 func (record versionedRecord) handle(t *testing.T) storage.InventoryHandleRecord {
 	t.Helper()
-	handle, attached, err := record.lister.backend.Store.GetInventoryHandle(t.Context(), record.id)
+	handle, attached, err := record.lister.store.GetInventoryHandle(t.Context(), record.id)
 	if err != nil || !attached {
 		t.Fatalf("handle = %v, %v", attached, err)
 	}
@@ -115,7 +115,7 @@ func (record versionedRecord) version(t *testing.T) string {
 	version := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
 	files, bytes := int64(4), int64(5117)
 	totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-	publishInventoryVersion(t, record.lister.backend.Store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
+	publishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
 	return version.ManifestSHA256
 }
 
@@ -472,11 +472,11 @@ func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
 			if _, err := openRecordedDataset(t.Context(), handle, nil); !errors.Is(err, errRefusedInventory) {
 				t.Fatalf("open = %v, want a refusal", err)
 			}
-			binding, err := test.record.lister.backend.Store.InventoryAttachmentBinding(t.Context(), test.record.id)
+			binding, err := test.record.lister.store.InventoryAttachmentBinding(t.Context(), test.record.id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.backend.Store))
+			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store))
 			_, err = resolver.ResolveInventory(t.Context(), test.record.id, binding, handle)
 			assertRefusedHandleCause(t, err, "not the attached dataset")
 		})
@@ -512,7 +512,7 @@ func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := record.lister.backend.Store
+	store := record.lister.store
 	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
 	if err != nil {
 		t.Fatal(err)
@@ -542,7 +542,7 @@ func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
 // (reopenSwathListing), and closes it.
 func (record versionedRecord) reopened(t *testing.T) error {
 	t.Helper()
-	binding, err := record.lister.backend.Store.InventoryAttachmentBinding(t.Context(), record.id)
+	binding, err := record.lister.store.InventoryAttachmentBinding(t.Context(), record.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,7 +620,7 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, _, err := wired.backend.Store.GetInventoryHandle(context.Background(), id)
+	handle, _, err := wired.store.GetInventoryHandle(context.Background(), id)
 	if err != nil || handle.Managed {
 		t.Fatalf("handle = %+v, %v, want an external one", handle, err)
 	}
@@ -741,7 +741,7 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := record.lister.backend.Store
+	store := record.lister.store
 	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
 	if err != nil {
 		t.Fatal(err)

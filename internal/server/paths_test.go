@@ -44,7 +44,10 @@ func TestMain(m *testing.M) {
 // testRecord is a real record in a temporary folder with one Filesystem,
 // work, whose folder holds atlas/README.md and atlas/runs/42/result.txt.
 type testRecord struct {
-	backend  Backend
+	backend Backend
+	// store is the record's store, which backend reads, for writes the
+	// API does not make.
+	store    *sqlite.Store
 	id       extid.StorageID
 	root     string
 	volumeID *storage.VolumeID
@@ -96,6 +99,7 @@ func newTestRecordWithClock(t *testing.T, now func() time.Time) testRecord {
 
 	return testRecord{
 		backend:  Backend{Service: service, Store: store, Observer: refresher},
+		store:    store,
 		id:       id,
 		root:     root,
 		volumeID: created.Resource.Filesystem.VolumeID,
@@ -346,7 +350,7 @@ func (resolver tickAfterRegistration) Resolve(ctx context.Context, id extid.Stor
 func TestUpdatedAtIgnoresRefresh(t *testing.T) {
 	record := newTestRecord(t)
 	reader := tickAfterRegistration{liveFilesystem{localfs.NewSource("test")}}
-	record.backend.Observer = storage.NewRefresher(record.backend.Store, reader, record.backend.Service, nil)
+	record.backend.Observer = storage.NewRefresher(record.store, reader, record.backend.Service, nil)
 	client := localClient(t, record.backend)
 	ctx := t.Context()
 

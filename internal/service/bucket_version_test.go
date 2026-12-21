@@ -97,7 +97,7 @@ func (record bucketRecord) list(t *testing.T) string {
 
 func (record bucketRecord) handle(t *testing.T) storage.InventoryHandleRecord {
 	t.Helper()
-	handle, attached, err := record.lister.backend.Store.GetInventoryHandle(t.Context(), record.id)
+	handle, attached, err := record.lister.store.GetInventoryHandle(t.Context(), record.id)
 	if err != nil || !attached {
 		t.Fatalf("handle = %v, %v", attached, err)
 	}
@@ -407,7 +407,7 @@ func TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
 			if settled := settledFromSaved(*prepared); !maps.Equal(settled, test.settled) {
 				t.Fatalf("settled from saved figures = %v, want %v", settled, test.settled)
 			}
-			if _, err := record.lister.backend.Store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
+			if _, err := record.lister.store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
 				t.Fatal(err)
 			}
 			record.sameAsFreshListing(t, []string{test.path, "a/", "e/", ""}, nil)
@@ -527,7 +527,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", EndpointURL: record.store.url, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: io.Discard}); err != nil {
 			t.Fatalf("listing: %v", err)
 		}
-		store := record.lister.backend.Store
+		store := record.lister.store
 		binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
 		if err != nil {
 			t.Fatal(err)
@@ -586,7 +586,7 @@ func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
 		ctx := t.Context()
 		record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
 		record.store.put("a/b/more", 53, "STANDARD")
-		store := record.lister.backend.Store
+		store := record.lister.store
 		before := record.handle(t)
 		files := folderFiles(t, before.Location)
 
@@ -634,8 +634,8 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 	record.store.put("a/b/one", 1, "STANDARD")
 	backend := record.lister.backend
 
-	held := &holdingStore{Store: backend.Store, reached: make(chan struct{}), release: make(chan struct{})}
-	browser := newInventoryBrowser(backend.Store)
+	held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
+	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
 	loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser), backend.Service, nil)
 

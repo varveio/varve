@@ -91,7 +91,7 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 	inventory := extid.Payload{4, 5, 6}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
-	repository := &inventoryInUse{Store: record.backend.Store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &finished}}
+	repository := &inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &finished}}
 	size, files, subtreeSize := int64(1024), int64(310), int64(8246337208)
 	stats := &storage.ListingStats{Count: files, Bytes: &subtreeSize}
 	listing := memoryPrefixes{at: published, children: []storage.BucketChild{
@@ -177,7 +177,7 @@ func TestListEntriesOfAFilesystemFromItsInventory(t *testing.T) {
 	inventory := extid.Payload{4, 5, 6}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
-	repository := inventoryInUse{Store: record.backend.Store, id: record.id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &finished}}
+	repository := inventoryInUse{Store: record.store, id: record.id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &finished}}
 	length, blocks := int64(19), int64(4096)
 	listing := memoryFolders{unread: 2, folders: map[string][]storage.FilesystemEntry{
 		"atlas": {
@@ -263,8 +263,8 @@ func TestListEntriesCarryAnUnwritableTimeAsUnknown(t *testing.T) {
 		service  *storage.Service
 		wantName string
 	}{
-		{"Filesystem file", "work", "atlas", storage.New(inventoryInUse{Store: record.backend.Store, id: record.id, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: files}, nil, nil), "f"},
-		{"Bucket object", "archive", "atlas/", storage.New(inventoryInUse{Store: record.backend.Store, id: bucket, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: objects}, nil, nil), "o"},
+		{"Filesystem file", "work", "atlas", storage.New(inventoryInUse{Store: record.store, id: record.id, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: files}, nil, nil), "f"},
+		{"Bucket object", "archive", "atlas/", storage.New(inventoryInUse{Store: record.store, id: bucket, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: objects}, nil, nil), "o"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := localClient(t, Backend{Service: test.service, Store: record.backend.Store})

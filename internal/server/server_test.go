@@ -258,3 +258,20 @@ func TestRecordFailureIsLogged(t *testing.T) {
 		t.Fatalf("status %d, log %q", w.Code, log.String())
 	}
 }
+
+// TestARecordFailureOfAnyStoreIsLogged answers a request that meets a
+// failure any store marked as the record's own (apierr.RecordFailure), not
+// only the local record's, and checks that the server logs it.
+func TestARecordFailureOfAnyStoreIsLogged(t *testing.T) {
+	var log bytes.Buffer
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/record", nil)
+	request = request.WithContext(context.WithValue(request.Context(), loggerKey{}, slog.New(slog.NewTextHandler(&log, nil))))
+
+	failed := apierr.Wrap(apierr.CodeUnavailable, "check the record's disk", nil, apierr.RecordFailure(errors.New("disk I/O error")))
+	w := httptest.NewRecorder()
+	operationError(w, request, failed)
+
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(log.String(), "record failure") || !strings.Contains(log.String(), "disk I/O error") {
+		t.Fatalf("status %d, log %q", w.Code, log.String())
+	}
+}

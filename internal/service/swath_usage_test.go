@@ -263,7 +263,7 @@ func TestFilesystemInventorySpace(t *testing.T) {
 	unmeasured := localDatasetAt(t, localFixture, root)
 	editManifest(t, unmeasured, func(manifest map[string]any) { delete(swathExtension(manifest), "filesystem") })
 	seedGroupInventory(t, selected.backend, id, unmeasured)
-	read, attached, err := selected.backend.Store.GetInventoryHandle(ctx, id)
+	read, attached, err := selected.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || read.Space != nil {
 		t.Fatalf("filesystem without a measurement = (%+v, %v), want an inventory with no space", read, err)
 	}
@@ -280,7 +280,7 @@ func TestFilesystemInventorySpace(t *testing.T) {
 	seedGroupInventory(t, selected.backend, id, dataset)
 	want := usage.FilesystemSpace{TotalBytes: 994610155520, FreeBytes: 185973387264, AvailableBytes: 180000000000, MeasuredAt: time.Date(2026, 11, 13, 13, 44, 48, 0, time.UTC)}
 
-	read, attached, err = selected.backend.Store.GetInventoryHandle(ctx, id)
+	read, attached, err = selected.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || read.Space == nil {
 		t.Fatalf("filesystem = (%+v, %v), want its inventory's space", read, err)
 	}
@@ -311,7 +311,7 @@ func TestBucketInventoryKeepsNoFilesystemSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inventory, attached, err := selected.backend.Store.GetInventoryHandle(ctx, id)
+	inventory, attached, err := selected.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || inventory.Space != nil {
 		t.Fatalf("inventory = (%+v, %v, %v), want one with no filesystem space", inventory, attached, err)
 	}

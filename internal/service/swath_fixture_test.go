@@ -30,7 +30,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
-	storesqlite "github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -552,7 +552,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 // attached the dataset before inventories were rows. It returns the
 // stored handle.
 func attachBucketHandle(ctx context.Context, databasePath string, id extid.StorageID, location string) (storage.InventoryHandleRecord, error) {
-	store, err := storesqlite.Open(ctx, databasePath)
+	store, err := sqlite.Open(ctx, databasePath)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
 	}
@@ -572,10 +572,12 @@ func attachBucketHandle(ctx context.Context, databasePath string, id extid.Stora
 
 // v1Record is a record served through the handler the command line
 // builds (NewAPIHandler over OpenBackend), with the v1 client over it, the
-// backend behind it and its home.
+// backend behind it, the record's store, for writes the API does not make,
+// and its home.
 type v1Record struct {
 	client  *apiv1.ClientWithResponses
 	backend server.Backend
+	store   *sqlite.Store
 	home    Home
 }
 
@@ -608,7 +610,18 @@ func v1Over(t *testing.T, backend server.Backend, home Home) *v1Record {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &v1Record{client: client, backend: backend, home: home}
+	return &v1Record{client: client, backend: backend, store: recordStore(t, backend), home: home}
+}
+
+// recordStore is the record's SQLite store, which backend reads, for
+// writes the API does not make.
+func recordStore(t testing.TB, backend server.Backend) *sqlite.Store {
+	t.Helper()
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok || store == nil {
+		t.Fatalf("the backend reads %T, not the record's SQLite store", backend.Store)
+	}
+	return store
 }
 
 // unexpectedResponse is the error for a response with no body of the

@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -40,7 +41,7 @@ func TestInventoryShowWaitReportsRefusedUse(t *testing.T) {
 
 	listing := extid.Payload{0xe3, 1}
 	now := time.Now().UTC()
-	if _, created, err := backend.Store.InsertPendingInventory(ctx, storage.PendingInventory{ID: listing, StorageID: id, RequestedAt: now}); err != nil || !created {
+	if _, created, err := recordStore(t, backend).InsertPendingInventory(ctx, storage.PendingInventory{ID: listing, StorageID: id, RequestedAt: now}); err != nil || !created {
 		t.Fatalf("pending: created %t, %v", created, err)
 	}
 	count := int64(1)
@@ -58,7 +59,7 @@ func TestInventoryShowWaitReportsRefusedUse(t *testing.T) {
 			Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable},
 		},
 	}
-	if settled, _, err := backend.Store.SettleListing(ctx, settlement, "", nil); err != nil || !settled {
+	if settled, _, err := recordStore(t, backend).SettleListing(ctx, settlement, "", nil); err != nil || !settled {
 		t.Fatalf("settle: settled %t, %v", settled, err)
 	}
 	inventoryID := extid.NewInventoryID(listing).String()
@@ -261,4 +262,15 @@ func TestInventoryShowInterruptedReasonBeforeResume(t *testing.T) {
 			"Interrupted because:  process_lost\n" +
 			"Resume:               checkpoint_available\n",
 	})
+}
+
+// recordStore is the record's own store, which service.OpenBackend
+// composes backend over, for writes the API does not make.
+func recordStore(t testing.TB, backend server.Backend) *sqlite.Store {
+	t.Helper()
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		t.Fatalf("backend reads %T, not the record's own store", backend.Store)
+	}
+	return store
 }

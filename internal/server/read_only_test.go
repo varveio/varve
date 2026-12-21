@@ -259,7 +259,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 	}
 	record.backend.ReadOnly = true
 	trip := &machineTripwire{}
-	record.backend.Service = storage.New(record.backend.Store, trip.machine(), storage.Readers{}, nil, nil)
+	record.backend.Service = storage.New(record.store, trip.machine(), storage.Readers{}, nil, nil)
 	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
 		trip.read("mount table")
 		return nil, nil
@@ -521,7 +521,7 @@ func TestReadOnlyListsNoStorageLive(t *testing.T) {
 	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region, AWSProfile: new("lab-readonly")})
 	inventory := extid.Payload{4, 5, 6}
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
-	repository := &inventoryInUse{Store: record.backend.Store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &published}}
+	repository := &inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &published}}
 	listing := &liveCounting{memoryPrefixes: memoryPrefixes{at: published, children: []storage.BucketChild{
 		{Path: "atlas/notes.txt", Type: storage.EntryKindObject, ExactBytes: new(int64(1024))},
 	}}}

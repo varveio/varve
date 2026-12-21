@@ -308,7 +308,7 @@ func TestListPathsShowsVarvesOwnPaths(t *testing.T) {
 	record := newQueryRecord(t)
 	record.register(t, "work", "home", `,"refresh":false`)
 	record.register(t, "work", "home/db", `,"refresh":false`)
-	if _, err := record.backend.Store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
+	if _, err := record.store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

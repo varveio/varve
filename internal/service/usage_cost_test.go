@@ -322,7 +322,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 		t.Fatal(err)
 	}
 	bucket := extid.StorageID{ID: typed}
-	store := record.backend.Store
+	store := record.store
 	binding, err := store.InventoryAttachmentBinding(ctx, bucket)
 	if err != nil {
 		t.Fatal(err)

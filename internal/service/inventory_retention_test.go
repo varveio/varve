@@ -146,7 +146,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	record.useLatestRetention(t)
 
 	// Give the paging reader its own browser over the already configured store.
-	store := record.backend.Store
+	store := record.store
 	source := newListingSource(store)
 	defer source.Close()
 	service := storage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
@@ -231,7 +231,7 @@ func TestLatestRetentionDuringAdmission(t *testing.T) {
 	}
 	record.useLatestRetention(t)
 
-	browser := newInventoryBrowser(record.backend.Store)
+	browser := newInventoryBrowser(record.store)
 	defer browser.Close()
 	handle, found, err := browser.handle(t.Context(), id)
 	if err != nil || !found || handle.Location != folder {

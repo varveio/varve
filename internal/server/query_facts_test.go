@@ -182,7 +182,7 @@ func newFactsRecord(t *testing.T) (queryRecord, *strings.Replacer) {
 	record := queryRecord{testRecord: base, handler: responsecheck.Handler(t, NewHandler(base.backend))}
 	slug, region := "archive", "us-east-1"
 	bucket := addTestBucket(t, base.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
-	if _, err := base.backend.Store.PatchTags(ctx, base.id.Owner(), "", map[string]string{"owner": "dana", "pipeline": "sigma"}, clock); err != nil {
+	if _, err := base.store.PatchTags(ctx, base.id.Owner(), "", map[string]string{"owner": "dana", "pipeline": "sigma"}, clock); err != nil {
 		t.Fatal(err)
 	}
 
@@ -211,7 +211,7 @@ func newFactsRecord(t *testing.T) (queryRecord, *strings.Replacer) {
 			StorageID: id, Path: path, Source: observed.Source, BeganAt: observed.ObservedAt, EndedAt: observed.ObservedAt,
 			LeftOut: true, Found: map[string]storage.ObservationRecord{path: observed},
 		}
-		if result, err := base.backend.Store.PublishPathRefresh(ctx, id, read); err != nil || result.UpdatedCount != 1 {
+		if result, err := base.store.PublishPathRefresh(ctx, id, read); err != nil || result.UpdatedCount != 1 {
 			t.Fatalf("refresh %s = %+v, %v", path, result, err)
 		}
 	}

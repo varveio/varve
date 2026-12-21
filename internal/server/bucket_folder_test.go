@@ -172,6 +172,7 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 		t.Cleanup(func() { _ = store.Close() })
 		served, record := backend(store)
 		served.ReadOnly = true
+		served.RecordVersion = store.DataVersion
 		return localClient(t, served), record
 	}
 

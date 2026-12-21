@@ -179,7 +179,7 @@ func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path string, mode storage.CaptureMode, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
 	t.Helper()
 	ctx := t.Context()
-	store := lister.backend.Store
+	store := lister.store
 
 	binding, err := store.InventoryListingBinding(ctx, id)
 	if err != nil {
@@ -266,7 +266,7 @@ func settledFromSaved(update storage.InventoryVersionUpdate) map[string]bool {
 
 func (record versionedRecord) publish(t *testing.T, prepared *storage.InventoryVersionUpdate) {
 	t.Helper()
-	if _, err := record.lister.backend.Store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
+	if _, err := record.lister.store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -408,7 +408,7 @@ func TestFolderRefreshMeasuresParentsAgainWhenAGuardFails(t *testing.T) {
 func (record versionedRecord) measuredFromInventory(t *testing.T, path string) storage.ObservationRecord {
 	t.Helper()
 	ctx := t.Context()
-	store := record.lister.backend.Store
+	store := record.lister.store
 	binding, err := store.InventoryListingBinding(ctx, record.id)
 	if err != nil {
 		t.Fatal(err)
@@ -805,8 +805,8 @@ func TestFolderRefreshLosesARaceAndWalksAgain(t *testing.T) {
 			backend := record.lister.backend
 			earlier := record.files(t)
 
-			held := &holdingStore{Store: backend.Store, reached: make(chan struct{}), release: make(chan struct{})}
-			browser := newInventoryBrowser(backend.Store)
+			held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
+			browser := newInventoryBrowser(record.lister.store)
 			t.Cleanup(func() { _ = browser.Close() })
 			loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser), backend.Service, nil)
 
@@ -874,8 +874,8 @@ func TestFolderRefreshGivesUpAfterItsAttempts(t *testing.T) {
 	before, files := record.handle(t), record.files(t)
 	backend := record.lister.backend
 
-	refusing := &refusingStore{Store: backend.Store}
-	browser := newInventoryBrowser(backend.Store)
+	refusing := &refusingStore{Store: record.lister.store}
+	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
 	refresher := storage.NewRefresher(refusing, newRefreshObserverResolver("test", browser), backend.Service, nil)
 
@@ -920,8 +920,8 @@ func TestFolderRefreshReadsAgainForAPathRegisteredAboveIt(t *testing.T) {
 	backend := record.lister.backend
 
 	files := record.files(t)
-	registering := &registeringStore{Store: backend.Store, register: func() { record.register(t, "other", false) }}
-	browser := newInventoryBrowser(backend.Store)
+	registering := &registeringStore{Store: record.lister.store, register: func() { record.register(t, "other", false) }}
+	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
 	refresher := storage.NewRefresher(registering, newRefreshObserverResolver("test", browser), backend.Service, nil)
 
@@ -951,7 +951,7 @@ func TestFolderRefreshLeavesAnImportedInventoryAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _, err := wired.backend.Store.GetInventoryHandle(t.Context(), id)
+	before, _, err := wired.store.GetInventoryHandle(t.Context(), id)
 	if err != nil || before.Managed {
 		t.Fatalf("handle = %+v, %v, want an imported one", before, err)
 	}
@@ -974,7 +974,7 @@ func TestFolderRefreshLeavesAnImportedInventoryAlone(t *testing.T) {
 	if result.Source != storage.EntrySourceLive || row.Observation.Source != storage.ObservationSourceLive {
 		t.Errorf("the refresh answered %s and saved a figure from %s, want a live read's", result.Source, row.Observation.Source)
 	}
-	after, _, err := wired.backend.Store.GetInventoryHandle(t.Context(), id)
+	after, _, err := wired.store.GetInventoryHandle(t.Context(), id)
 	if err != nil || after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Errorf("handle = %s, %v, want it left at %s", after.ManifestSHA256, err, before.ManifestSHA256)
 	}
@@ -1576,7 +1576,7 @@ func TestFolderRefreshSetsTheInventoryCoverage(t *testing.T) {
 		version := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
 		files, bytes := int64(4), int64(5117)
 		totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-		publishInventoryVersion(t, record.lister.backend.Store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", handle.PublishedAt.Add(-time.Second), version.PublishedAt)
+		publishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", handle.PublishedAt.Add(-time.Second), version.PublishedAt)
 		if coverage := record.inventoryCoverage(t); coverage != "truncated" {
 			t.Fatalf("coverage before = %q, want truncated", coverage)
 		}
@@ -1632,7 +1632,7 @@ func TestFolderRefreshSetsTheInventoryCoverage(t *testing.T) {
 		version := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
 		files, bytes := int64(4), int64(5117)
 		totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-		publishInventoryVersion(t, record.lister.backend.Store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", handle.PublishedAt.Add(-time.Second), version.PublishedAt)
+		publishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", handle.PublishedAt.Add(-time.Second), version.PublishedAt)
 		if unread := unreadOnly(); unread != nil {
 			t.Fatalf("unread entries alone, after a version that states none = %v, want none", unread)
 		}
@@ -1763,7 +1763,7 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 // metadata is the metadata of the inventory in use of record.
 func (record versionedRecord) metadata(t *testing.T) reader.Metadata {
 	t.Helper()
-	binding, err := record.lister.backend.Store.InventoryAttachmentBinding(t.Context(), record.id)
+	binding, err := record.lister.store.InventoryAttachmentBinding(t.Context(), record.id)
 	if err != nil {
 		t.Fatal(err)
 	}

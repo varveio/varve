@@ -330,7 +330,7 @@ func TestListEntriesRefusals(t *testing.T) {
 	})
 	client := localClient(t, record.backend)
 	bucketBackend := record.backend
-	bucketBackend.Service = storage.New(record.backend.Store, storage.Machine{}, storage.Readers{Buckets: liveBucketLookup{}}, nil, nil)
+	bucketBackend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: liveBucketLookup{}}, nil, nil)
 	bucketClient := localClient(t, bucketBackend)
 	ctx := t.Context()
 	text := func(value string) *string { return &value }

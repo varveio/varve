@@ -155,7 +155,11 @@ func TestStatusProductionView(t *testing.T) {
 	})
 
 	now := time.Now()
-	if _, _, err := backend.Store.CreateBucket(t.Context(), storage.BucketRecord{
+	store, err := recordStore(backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CreateBucket(t.Context(), storage.BucketRecord{
 		ID: extid.Payload{1}, Slug: "archive", Provider: storage.BucketProviderGCS,
 		Namespace: "gcs", Name: "status-archive", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {

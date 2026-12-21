@@ -20,9 +20,9 @@ import (
 // the same page, member for member, costs included, sized by sums.
 func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	service := storage.New(record.backend.Store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
+	service := storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
 	_, summed, reset := countReads(browseHarness{source: source}, nil)
 
 	levels := []string{"", "a/", "a/b/", "n/", "q/"}

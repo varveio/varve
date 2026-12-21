@@ -101,7 +101,7 @@ func TestInventoryCompletedCoverageText(t *testing.T) {
 			t.Fatal(err)
 		}
 		pending := storage.PendingInventory{ID: payload, StorageID: storageID, RequestedAt: now}
-		if _, inserted, err := backend.Store.InsertPendingInventory(t.Context(), pending); err != nil || !inserted {
+		if _, inserted, err := recordStore(t, backend).InsertPendingInventory(t.Context(), pending); err != nil || !inserted {
 			t.Fatalf("record the abandoned attempt: inserted %t, %v", inserted, err)
 		}
 

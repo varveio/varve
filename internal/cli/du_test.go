@@ -27,6 +27,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -230,7 +231,11 @@ func useFixtureCoverage(ctx context.Context, home service.Home, id extid.Storage
 	if err != nil {
 		return err
 	}
-	_, _, err = backend.Store.InsertExternalInventory(ctx, storage.ExternalInventory{
+	store, err := recordStore(backend)
+	if err != nil {
+		return errors.Join(err, closeRecord())
+	}
+	_, _, err = store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID:         inventoryID,
 		StorageID:  id,
 		Location:   location,
@@ -258,4 +263,14 @@ func useFixtureCoverage(ctx context.Context, home service.Home, id extid.Storage
 		err = fmt.Errorf("put the inventory in use: %d %s", updated.StatusCode(), updated.Body)
 	}
 	return errors.Join(err, closeRecord())
+}
+
+// recordStore is the record's own store, which service.OpenBackend
+// composes backend over, for writes the API does not make.
+func recordStore(backend server.Backend) (*sqlite.Store, error) {
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		return nil, fmt.Errorf("backend reads %T, not the record's own store", backend.Store)
+	}
+	return store, nil
 }
