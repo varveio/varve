@@ -4,7 +4,9 @@
 package cli
 
 import (
+	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -41,6 +43,47 @@ func TestRegistrationTableReceiptRendersObservation(t *testing.T) {
 	runAgainst(t, server, "register", "work:runs").check(t, commandRun{
 		stdout: "work:runs is already registered\n" + receiptFields,
 	})
+}
+
+// register sends the tags and attributes its flags give, an attribute
+// from --attr as text and one from --attr-json as its JSON value, and
+// leaves out a member no flag gave.
+func TestRegisterSendsItsMetadata(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{nil, `{}`},
+		{[]string{"--tag", "team=core"}, `{"tags":{"team":"core"}}`},
+		{[]string{"--attr", "run=7"}, `{"attributes":{"run":"7"}}`},
+		{[]string{"--attr-json", "run=7"}, `{"attributes":{"run":7}}`},
+		{[]string{"--attr", "stage=raw", "--attr-json", "final=true", "--tag", "team=core"}, `{"tags":{"team":"core"},"attributes":{"stage":"raw","final":true}}`},
+	} {
+		server, stand := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/work": {ok(standInStorage)},
+			"POST /api/v1/storage/" + receiptStorage + "/paths": {
+				{http.StatusCreated, `{"created":true,"changed":true,"registration":` + receiptPath + `,"refresh":{"outcome":"skipped"}}`},
+			},
+		})
+		if got := runAgainst(t, server, append([]string{"register", "work:runs"}, test.args...)...); got.exit != exitDone {
+			t.Fatalf("%q: exit %d: %s", test.args, got.exit, got.stderr)
+		}
+
+		var sent, want struct {
+			Tags       map[string]string `json:"tags"`
+			Attributes map[string]any    `json:"attributes"`
+		}
+		body := stand.sent[len(stand.sent)-1].body
+		if err := json.Unmarshal([]byte(body), &sent); err != nil {
+			t.Fatalf("%q: %v in %s", test.args, err, body)
+		}
+		if err := json.Unmarshal([]byte(test.want), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(sent, want) {
+			t.Errorf("%q: sent %s, want the metadata %s", test.args, body, test.want)
+		}
+	}
 }
 
 func TestMetadataMutationTableReceiptRendersCompleteState(t *testing.T) {

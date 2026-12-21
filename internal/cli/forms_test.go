@@ -17,10 +17,32 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
-func TestKeyJSONRefusesTrailingDelimiter(t *testing.T) {
-	for _, input := range []string{"seed=1]", "seed=1}"} {
+// A KEY=JSON value is one JSON value, with nothing after it.
+func TestKeyJSONRefusesWhatFollowsTheValue(t *testing.T) {
+	for _, input := range []string{"seed=1]", "seed=1}", "seed=1 2", `seed="a" "b"`} {
 		if _, _, err := parseKeyJSON(input); err != errForm {
 			t.Errorf("%s: got %v, want errForm", input, err)
+		}
+	}
+}
+
+// KEY=VALUE splits at the first "=": the key is not empty, and the value
+// may be, or may hold another "=".
+func TestKeyValueForm(t *testing.T) {
+	for _, test := range []struct {
+		input, key, value string
+		err               error
+	}{
+		{"team=core", "team", "core", nil},
+		{"team=", "team", "", nil},
+		{"team=a=b", "team", "a=b", nil},
+		{"=core", "", "", errForm},
+		{"=", "", "", errForm},
+		{"team", "", "", errForm},
+		{"", "", "", errForm},
+	} {
+		if key, value, err := parseKeyValue(test.input); key != test.key || value != test.value || err != test.err {
+			t.Errorf("%q: got %q, %q, %v; want %q, %q, %v", test.input, key, value, err, test.key, test.value, test.err)
 		}
 	}
 }
