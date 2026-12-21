@@ -149,6 +149,9 @@ identity, cancellation, cleanup and publication order, and machine output.
   path for a new migration. For containment, symlink handling, transactional
   publication or concurrency ordering, add a focused test and seek an
   independent review. Use a barrier to establish a required interleaving.
+- Write tests as [CONTRIBUTING.md](CONTRIBUTING.md#write-a-test) says: one
+  owner layer per behavior, a table before a new test, and the tests a new
+  table covers deleted with it.
 - Show that a new regression test fails without the fix and passes with
   it. Use race, stress and platform checks when the risk or release calls
   for them.
