@@ -5,11 +5,10 @@ package server
 
 import (
 	"context"
-	"runtime/debug"
+	"errors"
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/buildinfo"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
@@ -22,7 +21,7 @@ const apiVersion = "1.0.0"
 // while it has none, the slug the machine would be given. It also reports
 // this build and its features. Asking creates nothing.
 func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordRequestObject) (apiv1.GetRecordResponseObject, error) {
-	if !ops.servesStorage() || ops.backend.Home == "" {
+	if !ops.servesStorage() || (ops.backend.Home == "" && !ops.backend.NoHome) {
 		return nil, errNotImplemented
 	}
 	if view := request.Params.View; view != nil && !view.Valid() {
@@ -33,13 +32,21 @@ func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordReq
 		return nil, err
 	}
 
-	info, _ := debug.ReadBuildInfo()
-	server := serverBuild(buildinfo.Stamp(ops.backend.Build).Settled(info))
+	server := serverBuild(ops.backend.Build)
+	if ops.backend.Name != "" {
+		server.Name = &ops.backend.Name
+	}
 	server.Features = ops.featuresWithPathPatterns()
-	record := apiv1.Record{HomePath: &ops.backend.Home, Server: server}
+	record := apiv1.Record{Server: server}
+	if !ops.backend.NoHome {
+		record.HomePath = &ops.backend.Home
+	}
 	var own *storage.MachineRecord
 	if request.Params.View != nil {
 		snapshot, err := ops.backend.Store.ReadStatus(ctx, status.snapshot)
+		if errors.Is(err, storage.ErrMachineNotFound) && status.snapshot.Machine != nil {
+			return nil, machineNotFound(status.snapshot.Machine.ID.String())
+		}
 		if err != nil {
 			return nil, domainError(err, "")
 		}
@@ -75,7 +82,7 @@ func (ops *operations) GetRecord(ctx context.Context, request apiv1.GetRecordReq
 // serverBuild is the wire form of a settled stamp, the values varve
 // version prints, with no features: a commit or a build time the stamp
 // does not know is null.
-func serverBuild(build buildinfo.Stamp) apiv1.Server {
+func serverBuild(build BuildStamp) apiv1.Server {
 	name, version, api := "varve", build.Version, apiVersion
 	answer := apiv1.Server{Name: &name, Version: &version, APIVersion: &api}
 	if build.Commit != "" && build.Commit != "unknown" {

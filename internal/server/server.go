@@ -24,8 +24,9 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// BuildStamp carries the executable's release flags before fallback metadata
-// is resolved for display.
+// BuildStamp is the build of the executable serving a backend, settled by
+// its composer (buildinfo.Stamp.Settled): getRecord reports it as given
+// and reads nothing of the executable itself.
 type BuildStamp struct {
 	Version string
 	Commit  string
@@ -35,7 +36,7 @@ type BuildStamp struct {
 // Backend is the domain and record the handler serves. A handler built
 // from the zero Backend answers every operation NOT_IMPLEMENTED.
 type Backend struct {
-	// Build is the release stamp of the executable serving this backend.
+	// Build is the settled build of the executable serving this backend.
 	Build BuildStamp
 
 	// ReadOnly refuses with READ_ONLY, before its handler runs, every
@@ -72,8 +73,23 @@ type Backend struct {
 	Refresher *storage.Refresher
 
 	// Home is the record's home on the server's machine, as getRecord
-	// reports it; "" leaves getRecord NOT_IMPLEMENTED.
+	// reports it; "" leaves getRecord NOT_IMPLEMENTED, unless NoHome.
 	Home string
+
+	// NoHome says the record is kept on no machine's disk, as a server
+	// that holds records in a database keeps them: getRecord answers
+	// home_path null. Home is then "".
+	NoHome bool
+
+	// Name is the server's name, as getRecord reports it; "" is "varve".
+	Name string
+
+	// Features, when not nil, are the features getRecord reports in place
+	// of this build's: what the server composed over this backend serves.
+	// path-patterns is added when the Service supports it, and a
+	// read-only server leaves out what it refuses, as for this build's.
+	// Each is reported once.
+	Features []string
 
 	// ListingHome is Home with every symbolic link in its path resolved
 	// once, when the backend is composed, as the lister resolved it: the
@@ -103,21 +119,27 @@ type Backend struct {
 	// InventoryDeleter deletes an inventory and what its lister wrote;
 	// nil leaves deleteInventory NOT_IMPLEMENTED.
 	InventoryDeleter *storage.InventoryDeleter
-
-	// CursorKey is the secret from which the key that encrypts a
-	// cursor's anchor, a registration's key in place of a long path
-	// (pathAnchor), is derived, and is used for nothing else. Handlers
-	// that must take each other's cursors share one secret of at least 32
-	// random bytes; nil gives each handler a secret of its own, so such a
-	// cursor holds only while the handler that issued it serves.
-	CursorKey []byte
 }
 
 type operations struct {
 	backend Backend
-	// anchors seals the anchors of cursors, under Backend.CursorKey or a
-	// random key of the handler's own.
+	// anchors seals the anchors of cursors (newOperations).
 	anchors anchorSealer
+}
+
+// newOperations serves backend. The key that encrypts a cursor's anchor,
+// a registration's key in place of a long path (pathAnchor), is derived
+// from the Service's cursor secret, so handlers over services given one
+// secret take each other's cursors. A backend without a Service, which
+// serves only reads of the record, seals them under a key of its own,
+// for the handler's life (NewLoggedHandler); NewBoundHandler refuses one.
+func newOperations(backend Backend) *operations {
+	if backend.Service == nil {
+		var key [32]byte
+		rand.Read(key[:])
+		return &operations{backend: backend, anchors: newAnchorSealer(key)}
+	}
+	return &operations{backend: backend, anchors: newAnchorSealer(backend.Service.PathAnchorKey())}
 }
 
 var errNotImplemented = apierr.New(apierr.CodeNotImplemented, "operation is not implemented", nil)
@@ -132,13 +154,19 @@ func NewHandler(backend Backend) http.Handler {
 // cause, a failure of the record or files a deletion left, is logged to
 // logger.
 func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
-	mux := http.NewServeMux()
-	cursorKey := backend.CursorKey
-	if len(cursorKey) == 0 {
-		cursorKey = make([]byte, 32)
-		rand.Read(cursorKey)
+	return newHandler(backend, newOperations(backend), nil, logger)
+}
+
+// newHandler mounts served under /api/v1. backend gives what is fixed
+// for the handler's life, ReadOnly and RecordVersion; bind, when not nil,
+// gives each request, before it is routed, the operations that serve it
+// (NewBoundHandler). A nil logger is the default logger.
+func newHandler(backend Backend, served apiv1.StrictServerInterface, bind func(*http.Request) (*operations, error), logger *slog.Logger) http.Handler {
+	if logger == nil {
+		logger = slog.Default()
 	}
-	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend, anchors: newAnchorSealer(cursorKey)}, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
+	mux := http.NewServeMux()
+	strict := apiv1.NewStrictHandlerWithOptions(served, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: operationError,
 	})
@@ -158,6 +186,19 @@ func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 		r = r.WithContext(context.WithValue(r.Context(), loggerKey{}, logger))
 		w := &startedWriter{ResponseWriter: original}
 		defer recoverPanic(w, r)
+		if bind != nil {
+			bound, err := bind(r)
+			if failure := (*apierr.Error)(nil); errors.As(err, &failure) {
+				logRecordFailure(r.Context(), failure)
+				WriteListenerRefusal(w, failure)
+				return
+			}
+			if err != nil {
+				operationError(w, r, err)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), boundOpsKey{}, bound))
+		}
 
 		// ServeMux cleans the escaped path and preserves a trailing slash.
 		escaped := r.URL.EscapedPath()

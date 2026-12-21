@@ -349,3 +349,26 @@ func TestBucketLiveListingDefaultPreservesExistingSetting(t *testing.T) {
 		t.Fatalf("repeated Bucket live_listing = %t, want stored false", repeated.LiveListing)
 	}
 }
+
+// TestBucketLocationIsLookedUpByTheServicesReader: lookup_location asks
+// the service's location reader: the region it finds is the Bucket's, and
+// a refusal it answers is the addition's answer.
+func TestBucketLocationIsLookedUpByTheServicesReader(t *testing.T) {
+	asked, region := "us-east-1", "eu-west-2"
+	bucket := storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Region: &asked, LookupLocation: true}
+	found := testServiceWith(t, storage.Machine{}, storage.Readers{Locations: func(context.Context, storage.BucketRecord) (storage.BucketLocation, error) {
+		return storage.BucketLocation{Region: &region}, nil
+	}})
+	resource, _, err := found.AddBucket(t.Context(), bucket)
+	if err != nil || resource.Bucket.Region == nil || *resource.Bucket.Region != region {
+		t.Fatalf("a Bucket whose region the reader finds = %+v, %v", resource.Bucket, err)
+	}
+
+	refused := testServiceWith(t, storage.Machine{}, storage.Readers{Locations: storage.NoLocationLookup})
+	_, _, err = refused.AddBucket(t.Context(), bucket)
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidRequest || failure.Details()["field"] != "lookup_location" {
+		t.Fatalf("a lookup the server refuses = %v, want INVALID_REQUEST of lookup_location", err)
+	}
+	assertNothingCreated(t, refused)
+}

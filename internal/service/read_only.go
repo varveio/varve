@@ -43,11 +43,11 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 // storage, whatever request reaches it: its inventories are read only
 // where they are local, never from an object store (localOnly); no Bucket
 // is opened live (refuseLive); the service has no reader of this machine,
-// its disks and their mounts included; and it reads every storage with
+// its name, disks and mounts included; and it reads every storage with
 // live listing off (noLiveListing). It keeps less of each inventory it
 // opens (readOnlyReads).
 func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
-	record := composeOver(store, noLiveListing{store}, storage.Machine{}, home, version, logger)
+	record := composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, home, version, logger)
 	record.bucketChildren.inventories.localOnly = true
 	record.bucketChildren.openLive = refuseLive
 	record.bucketChildren.inventories.reads = readOnlyReads

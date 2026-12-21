@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // patchStorage sends a merge patch of the storage and decodes the answer.
@@ -264,7 +265,7 @@ func TestUpdateStorageNamingTheInventoryInUseChecksItAgain(t *testing.T) {
 		return time.Now()
 	}
 	interleaved := record
-	interleaved.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
+	interleaved.backend.Service = teststorage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
 	interleaved.handler = NewAPIHandler(interleaved.backend)
 
 	status, answer := interleaved.patchStorage(t, "work", `{"inventory_id": "`+first+`", "description": "updated"}`)

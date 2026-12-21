@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func linkedDirectoryPage(t *testing.T, filesBefore, limit int) apiv1.EntryPage {
@@ -123,7 +124,7 @@ func TestInventoryNamePageBytes(t *testing.T) {
 				seedGroupInventory(t, h.record.backend, id, localDatasetAt(t, fixture, root))
 			}
 			backend := h.record.backend
-			backend.Service = storage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source, h.source}}, nil, nil)
+			backend.Service = teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source, h.source}}, nil, nil)
 			full := NewAPIHandler(backend)
 			selected := NewAPIHandler(h.record.backend)
 			// Each service signs its own cursors, so each follows its own and
@@ -184,7 +185,7 @@ func TestInventoryContinuationReusesUnknownRootDevice(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	service := storage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: h.source}, nil, nil)
+	service := teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: h.source}, nil, nil)
 	var scans int
 	h.source.openInventory = func(ds *reader.Dataset) (swathsource.Inventory, error) {
 		inv, err := swathsource.OpenInventory(ds)

@@ -26,6 +26,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -68,13 +69,14 @@ func newTestRecordWithClock(t *testing.T, now func() time.Time) testRecord {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	service := storage.New(store, storage.Machine{
+	service := teststorage.New(store, storage.Machine{
 		Files:     localfs.Inspector{},
 		Children:  localfs.NewSource("test"),
 		Locate:    localfs.CurrentMountLocator(),
 		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
 		MountTops: localfs.CurrentMountTops(),
 	}, storage.Readers{}, now, nil)
+
 	refresher := storage.NewRefresher(store, liveFilesystem{localfs.NewSource("test")}, service, nil)
 
 	root := t.TempDir()

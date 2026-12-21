@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -498,7 +499,7 @@ func (fixture settleFixture) listed(t *testing.T, id extid.Payload) {
 func TestEveryWriterKeepsOneFolderInUse(t *testing.T) {
 	ctx := context.Background()
 	fixture := newSettleFixture(t)
-	service := storage.New(fixture.store, storage.Machine{}, storage.Readers{}, func() time.Time { return inventoryTestTime }, nil)
+	service := teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, func() time.Time { return inventoryTestTime }, nil)
 	events := func() {
 		t.Helper()
 		if _, _, err := service.WriteResourceOwnFolders(ctx, fixture.home, &fixture.bucket); err != nil {

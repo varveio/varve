@@ -117,7 +117,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 	skipped := bucket.LookupLocation && bucket.Provider != BucketProviderS3 && bucket.Provider != BucketProviderGCS
 	if bucket.LookupLocation && !skipped {
 		storageID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: id}}
-		location, err := readBucketLocation(ctx, record)
+		location, err := s.locations(ctx, record)
 		if err != nil {
 			return Resource{}, false, false, BucketUnreachable(storageID, err)
 		}

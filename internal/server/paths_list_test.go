@@ -288,7 +288,7 @@ func TestListPathsCursorBindsItsRequest(t *testing.T) {
 	// The fingerprint is not secret: a cursor built for the request but
 	// ending where none of its pages ends is refused all the same.
 	params := apiv1.ListPathsParams{UnderPath: ptr("atlas"), NearestDescendants: ptr(true), Limit: ptr(1)}
-	_, request, _, err := pathList(record.id, params, newAnchorSealer(nil))
+	_, request, _, err := pathList(record.id, params, newAnchorSealer([32]byte{}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,8 +18,8 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// OpenStampedServer opens a long-running server with the executable's
-// release stamp available to its backend.
+// OpenStampedServer opens a long-running server reporting build, the
+// executable's settled build (server.BuildStamp).
 func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, logger *slog.Logger) (*Server, error) {
 	selected, err := OpenServer(ctx, home, build.Version, logger)
 	if err != nil {
@@ -123,14 +124,14 @@ type composition struct {
 }
 
 // compose builds the domain over store, the record of home: this
-// machine's mounts, markers and boot disk, the Bucket children and the
-// removal of what the lister wrote, and the refresher whose resolver
-// reads a Filesystem, a Bucket and an inventory, which moves swath's
-// CURRENT in a managed listing to each version it publishes
-// (currentKeeping). The
-// lister's files, their remover and the server's and the store's later
-// reads of a managed listing all start from the one home resolved here
-// (listingRoot).
+// machine's name, mounts, markers and boot disk, the provider's lookup of
+// a new Bucket's location, a cursor secret of this process, the Bucket
+// children and the removal of what the lister wrote, and the refresher
+// whose resolver reads a Filesystem, a Bucket and an inventory, which
+// moves swath's CURRENT in a managed listing to each version it publishes
+// (currentKeeping). The lister's files, their remover and the server's
+// and the store's later reads of a managed listing all start from the one
+// home resolved here (listingRoot).
 // Inventory browsing logs to logger, which may be nil.
 func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
 	return composeOver(store, store, thisMachine(version), home, version, logger)
@@ -144,11 +145,18 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 	bucketChildren := newListingSource(store)
 	bucketChildren.recordHome = string(home)
 	bucketChildren.inventories.setLogger(logger)
-	service := storage.New(repository, machine, storage.Readers{
+	// The service's cursors hold while this process serves the record.
+	cursorSecret := make([]byte, storage.MinCursorSecret)
+	rand.Read(cursorSecret)
+	service, err := storage.New(repository, machine, storage.Readers{
 		Buckets:      bucketChildren,
 		Usages:       bucketChildren,
 		ListingFiles: files,
-	}, nil, nil)
+		Locations:    storage.ProviderLocations,
+	}, cursorSecret, nil, nil)
+	if err != nil {
+		panic(err) // a composition of this package states all New requires
+	}
 
 	resolver := newRefreshObserverResolver(version, bucketChildren.inventories)
 	refresher := storage.NewRefresher(currentKeeping{store}, resolver, service, nil)

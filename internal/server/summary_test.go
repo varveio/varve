@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func TestInventoryPathPatterns(t *testing.T) {
@@ -72,7 +73,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 			// A second service over the same record reads the timestamp
 			// inventory in place of the attached one.
 			timestamped := backend
-			timestamped.Service = storage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: timestampInventory{}}, nil, nil)
+			timestamped.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: timestampInventory{}}, nil, nil)
 			timestampClient, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(timestamped)))
 			if err != nil {
 				t.Fatal(err)

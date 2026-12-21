@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // volumeDisk takes every folder for the top of a mount whose marker names
@@ -71,7 +72,7 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 	device.Store(own)
 	machine := thisMachine("test")
 	machine.Markers = volumeDisk{id: id.String(), device: device}
-	service := storage.New(store, machine, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, machine, storage.Readers{}, nil, nil)
 	refresher := storage.NewRefresher(store, compose(store, record.home, "test", nil).resolver, service, nil)
 
 	backend := record.backend

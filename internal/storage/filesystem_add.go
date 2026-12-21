@@ -354,6 +354,10 @@ func (s *Service) mountedFolder(ctx context.Context, folder, field string) (moun
 	if slices.Contains(strings.Split(filepath.ToSlash(folder), "/"), "..") {
 		return mountedFolder{}, invalidBucketMember(field, `has a ".." component`)
 	}
+	if s.files == nil {
+		// A service that inspects no disk finds no folder's mount.
+		return mountedFolder{}, errNoMountLookup()
+	}
 	cleaned := filepath.Clean(folder)
 	locator := fileLocator(filepath.ToSlash(cleaned))
 	inspected, err := s.files.InspectFilesystem(locator)

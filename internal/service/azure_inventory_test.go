@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/objprice"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -40,7 +41,7 @@ func createAzureTestContainer(t *testing.T, databasePath, storageAccount, name s
 	defer func() { _ = store.Close() }()
 
 	slug := storageAccount + "-" + name
-	service := storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	return addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderAzure, Name: name, Slug: &slug, StorageAccount: storageAccount, LiveListing: new(false)})
 }
 

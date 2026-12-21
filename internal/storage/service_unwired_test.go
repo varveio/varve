@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -21,7 +22,7 @@ import (
 func TestServiceWithOnlyARecord(t *testing.T) {
 	ctx := context.Background()
 	wired := testServiceWith(t, storage.Machine{Locate: everyFolderIsATop, Markers: &aliasDisk{}}, storage.Readers{})
-	unwired := storage.New(storeOf(t, wired), storage.Machine{}, storage.Readers{}, nil, nil)
+	unwired := teststorage.New(storeOf(t, wired), storage.Machine{}, storage.Readers{}, nil, nil)
 
 	folder := t.TempDir()
 	if err := os.Mkdir(filepath.Join(folder, "target"), 0o755); err != nil {
@@ -48,7 +49,7 @@ func TestServiceWithOnlyARecord(t *testing.T) {
 	bucketID := addTestBucket(t, unwired, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), LiveListing: &live})
 
 	t.Run("storage usage report", func(t *testing.T) {
-		inUse := storage.New(handleInUse{storeOf(t, wired)}, storage.Machine{}, storage.Readers{}, nil, nil)
+		inUse := teststorage.New(handleInUse{storeOf(t, wired)}, storage.Machine{}, storage.Readers{}, nil, nil)
 		_, err := inUse.Summarize(ctx, filesystem, "", storage.UsageQuery{Depth: 1})
 		wantAPIError(t, err, apierr.CodeUnavailable, "storage usage report producer is unavailable")
 	})

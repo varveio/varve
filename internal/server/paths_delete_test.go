@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func deletePath(t *testing.T, client *apiv1.ClientWithResponses, storageParam, path string, force *bool) (*apiv1.UnregisterPathResponse, error) {
@@ -197,7 +198,7 @@ func TestDeletePathUnanswerableKeepsTheRow(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	service := storage.New(store, storage.Machine{
+	service := teststorage.New(store, storage.Machine{
 		Files:     localfs.Inspector{},
 		Children:  localfs.NewSource("test"),
 		Locate:    localfs.CurrentMountLocator(),

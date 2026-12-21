@@ -21,6 +21,8 @@ func TestRecordStatusView(t *testing.T) {
 	const (
 		location = "location=%7B%22unplaced%22%3A%22unavailable%22%7D"
 		under    = "under=%7B%22storage_id%22%3A%22fs_d6jc2s8fctc5g3p2m7g0%22%2C%22path%22%3A%22atlas%22%7D"
+		// A machine the record does not have.
+		elsewhere = "location=%7B%22id%22%3A%22mch_d6jc2s8fctc5g3p2m7g0%22%2C%22path%22%3A%22%2Fwork%22%7D"
 	)
 
 	for _, tc := range []struct {
@@ -34,6 +36,7 @@ func TestRecordStatusView(t *testing.T) {
 		{"/api/v1/record?tag=team%3Datlas", http.StatusBadRequest, apiv1.ErrorCodeINVALIDREQUEST},
 		{"/api/v1/record?view=counts", http.StatusBadRequest, apiv1.ErrorCodeINVALIDREQUEST},
 		{"/api/v1/record/status?include=conventions", http.StatusNotFound, apiv1.ErrorCodeNOTFOUND},
+		{"/api/v1/record?view=status&" + elsewhere, http.StatusNotFound, apiv1.ErrorCodeMACHINENOTFOUND},
 	} {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.target, nil)
 		response := httptest.NewRecorder()

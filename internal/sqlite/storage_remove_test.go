@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -97,7 +98,7 @@ func writeTestHome(t *testing.T, store *Store, holder extid.StorageID, home stri
 }
 
 func (record removalRecord) remove(id extid.StorageID, force bool) (storage.StorageRemoval, error) {
-	return storage.New(record.store, storage.Machine{}, storage.Readers{}, nil, nil).RemoveStorage(context.Background(), storage.StorageRef{ID: &id}, record.home, force)
+	return teststorage.New(record.store, storage.Machine{}, storage.Readers{}, nil, nil).RemoveStorage(context.Background(), storage.StorageRef{ID: &id}, record.home, force)
 }
 
 // paths are the registered paths of id, in path order.

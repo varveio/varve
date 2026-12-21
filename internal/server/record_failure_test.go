@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // failingStore is the record's store, but for the reads and writes that
@@ -105,7 +106,7 @@ func failingRecord(t *testing.T, fail func(call, path string) error) (http.Handl
 	record := newTestRecord(t)
 	store := &failingStore{Store: record.store, fail: fail}
 	record.backend.Store = store
-	record.backend.Service = storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	record.backend.Observer = storage.NewRefresher(store, liveFilesystem{localfs.NewSource("test")}, record.backend.Service, nil)
 	var log bytes.Buffer
 	return NewLoggedHandler(record.backend, slog.New(slog.NewTextHandler(&log, nil))), &log

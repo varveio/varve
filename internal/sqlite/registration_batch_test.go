@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func batchItem(path string, tags map[string]string) storage.PathBatchItem {
@@ -79,7 +80,7 @@ func TestRegistrationBatchAppliesItemsIndependently(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	description := "benchmark output"
 	described := batchItem("runs/b", nil)
 	described.Patch.Description = &description
@@ -233,7 +234,7 @@ func testBatchReceiptFencesReplacement(t *testing.T, registeredAt, replacementAt
 func TestRegistrationBatchAtomicWritesNothingOnValidationFailure(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 
 	outcomes, err := service.ApplyPathBatch(context.Background(), id, storage.PathBatch{
 		Atomic: true,
@@ -256,7 +257,7 @@ func TestRegistrationBatchAtomicWritesNothingOnValidationFailure(t *testing.T) {
 func TestRegistrationBatchAtomicRollsBackLateWriteFailure(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	injectInsertFailure(t, store, "runs/boom")
 
 	outcomes, err := service.ApplyPathBatch(context.Background(), id, storage.PathBatch{
@@ -281,7 +282,7 @@ func TestRegistrationBatchAtomicRollsBackLateWriteFailure(t *testing.T) {
 func TestRegistrationBatchIsolatesLateWriteFailureByDefault(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	injectInsertFailure(t, store, "runs/boom")
 
 	outcomes, err := service.ApplyPathBatch(context.Background(), id, storage.PathBatch{Items: []storage.PathBatchItem{
@@ -301,7 +302,7 @@ func TestRegistrationBatchDryRunReportsOutcomesWithoutWriting(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	if _, err := service.ApplyPathBatch(ctx, id, storage.PathBatch{Items: []storage.PathBatchItem{
 		batchItem("runs/same", map[string]string{"project": "alpha"}),
 		batchItem("runs/changed", map[string]string{"project": "alpha"}),
@@ -338,7 +339,7 @@ func TestRegistrationBatchDryRunReportsOutcomesWithoutWriting(t *testing.T) {
 func TestRegistrationBatchRejectsBatchLevelProblemsWithoutWriting(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	tooMany := make([]storage.PathBatchItem, storage.MaxPathBatchItems+1)
 	for index := range tooMany {
 		tooMany[index] = batchItem(fmt.Sprintf("runs/%d", index), nil)
@@ -368,7 +369,7 @@ func TestRegistrationBatchDryRunMatchesApplyAtMergedAttributeLimit(t *testing.T)
 	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	// Each value is within the 4 KiB per-value limit; sixteen fit within the
 	// 64 KiB merged limit and a seventeenth exceeds it.
 	value := strings.Repeat("x", 4000)
@@ -416,7 +417,7 @@ func TestRegistrationBatchKeepsLiteralBucketPathsAndRoot(t *testing.T) {
 	}
 	addTestBucket(t, store, record)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	items := []storage.PathBatchItem{batchItem("runs", nil), batchItem("runs/", nil), batchItem("", nil)}
 
 	outcomes, err := service.ApplyPathBatch(ctx, id, storage.PathBatch{Items: items})
@@ -436,7 +437,7 @@ func TestRegistrationBatchAppliesMaximumBatch(t *testing.T) {
 
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 	items := make([]storage.PathBatchItem, storage.MaxPathBatchItems)
 	for index := range items {
 		items[index] = batchItem(fmt.Sprintf("runs/%04d", index), map[string]string{"project": "alpha"})
@@ -506,7 +507,7 @@ func TestRegistrationBatchesFromTwoProcessesSerialize(t *testing.T) {
 			}
 
 			request := storage.PathBatch{Items: items, Atomic: writer < 2}
-			outcomes, err := storage.New(store, storage.Machine{}, storage.Readers{}, now, nil).ApplyPathBatch(writersCtx, id, request)
+			outcomes, err := teststorage.New(store, storage.Machine{}, storage.Readers{}, now, nil).ApplyPathBatch(writersCtx, id, request)
 			held.Do(func() { arrived <- writer })
 			if err == nil && !engaged {
 				err = fmt.Errorf("writer %d returned before its write", writer)

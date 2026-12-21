@@ -45,7 +45,7 @@ func connectHome(ctx context.Context, open openRecord, note func(string)) (*apiv
 			note(upgradedSentence(from, to))
 		}
 	}
-	backend.Build = releaseStamp()
+	backend.Build = settledStamp()
 
 	client, err := apiclient.Local(service.NewAPIHandler(backend))
 	if err != nil {

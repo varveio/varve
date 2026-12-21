@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestRefreshBodyRulesBeforeQuery sends refreshPath, with no path in the
@@ -140,7 +141,7 @@ func TestListEntriesCredentialDeadline(t *testing.T) {
 			resolver.cancel = cancel
 			status, code, reason = 499, apiv1.ErrorCodeCANCELED, ""
 		}
-		backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{resolver}}, nil, nil)
+		backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{resolver}}, nil, nil)
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/entries?source=live", nil)
 
 		response := httptest.NewRecorder()

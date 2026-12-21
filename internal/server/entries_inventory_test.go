@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // inventoryInUse is the record with one inventory in use for one storage.
@@ -100,7 +101,7 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 		{Path: "atlas/notes.txt", Type: storage.EntryKindObject, ExactBytes: &size},
 		{Path: "atlas/\xff", Type: storage.EntryKindObject, ExactBytes: &size},
 	}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
 	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
 
 	path, limit, budget := "atlas/", 2, 1
@@ -188,7 +189,7 @@ func TestListEntriesOfAFilesystemFromItsInventory(t *testing.T) {
 			{Key: []byte("atlas/runs/42"), Kind: "file", Size: &blocks},
 		},
 	}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
 	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
 
 	path, budget := "atlas", 1
@@ -263,8 +264,8 @@ func TestListEntriesCarryAnUnwritableTimeAsUnknown(t *testing.T) {
 		service  *storage.Service
 		wantName string
 	}{
-		{"Filesystem file", "work", "atlas", storage.New(inventoryInUse{Store: record.store, id: record.id, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: files}, nil, nil), "f"},
-		{"Bucket object", "archive", "atlas/", storage.New(inventoryInUse{Store: record.store, id: bucket, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: objects}, nil, nil), "o"},
+		{"Filesystem file", "work", "atlas", teststorage.New(inventoryInUse{Store: record.store, id: record.id, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: files}, nil, nil), "f"},
+		{"Bucket object", "archive", "atlas/", teststorage.New(inventoryInUse{Store: record.store, id: bucket, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: objects}, nil, nil), "o"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := localClient(t, Backend{Service: test.service, Store: record.backend.Store})

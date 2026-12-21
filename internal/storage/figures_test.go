@@ -84,7 +84,7 @@ func TestAnalyzeInventoryChecksInOrder(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			repository := &figuresRepository{source: test.source, published: test.published}
 			listing := &figuresListing{failed: test.read}
-			service := New(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
+			service := newTestService(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
 
 			_, err := service.AnalyzeInventory(t.Context(), test.id, FiguresOptions{})
 			var refusal *apierr.Error
@@ -122,7 +122,7 @@ func TestAnalyzeInventoryTimesWithTheRawClock(t *testing.T) {
 		}
 		return start.Add(300 * time.Nanosecond)
 	}
-	service := New(repository, Machine{}, Readers{Buckets: &figuresListing{}}, clock, nil)
+	service := newTestService(repository, Machine{}, Readers{Buckets: &figuresListing{}}, clock, nil)
 
 	analysis, err := service.AnalyzeInventory(t.Context(), bucket, FiguresOptions{})
 	if err != nil {

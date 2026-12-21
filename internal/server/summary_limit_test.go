@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // heldPatterns is a Bucket's inventory of three keys whose summary read
@@ -121,7 +122,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 	}
 
 	repository := inventoryInUse{Store: record.store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 
 	return Backend{Service: service, Store: record.backend.Store}
 }
@@ -334,7 +335,7 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 		finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 		handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
 		repository := storedLate{inventoryInUse{Store: record.store, id: bucket, handle: handle}, stored, new(0), 2 * patternsLimit}
-		backend.Service = storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: movedOnce{}}, nil, nil)
+		backend.Service = teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: movedOnce{}}, nil, nil)
 		response, err := localClient(t, backend).GetPathPatternsWithResponse(t.Context(), "archive", nil)
 		if err != nil || response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil || *response.JSON200.Subtree.FileCount != 1 {
 			t.Fatalf("status %d, error %v", response.StatusCode(), err)

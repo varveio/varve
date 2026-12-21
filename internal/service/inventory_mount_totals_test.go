@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -126,7 +127,7 @@ func TestLiveFilesystemEntriesMountCount(t *testing.T) {
 		backend := record.backend
 		machine := thisMachine("test")
 		machine.Children = unclassifiableFilesystemChildren{}
-		backend.Service = storage.New(record.store, machine, storage.Readers{}, nil, nil)
+		backend.Service = teststorage.New(record.store, machine, storage.Readers{}, nil, nil)
 		live := v1Over(t, backend, record.home)
 		response, err := live.client.ListEntriesWithResponse(t.Context(), id, params)
 		if err != nil {
@@ -240,9 +241,10 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		return mountTotalRows{rows}, nil
 	}
 	backend, store := record.backend, record.store
-	backend.Service = storage.New(store, thisMachine("test"), storage.Readers{
+	backend.Service = teststorage.New(store, thisMachine("test"), storage.Readers{
 		Buckets: source, Usages: source,
 	}, nil, nil)
+
 	record = v1Over(t, backend, record.home)
 
 	t.Run("entries", func(t *testing.T) {
@@ -336,9 +338,10 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 				// The fixture changes rows under one inventory ID. Use a fresh
 				// service so each case reads its own rows instead of a cached level.
 				testBackend := backend
-				testBackend.Service = storage.New(store, thisMachine("test"), storage.Readers{
+				testBackend.Service = teststorage.New(store, thisMachine("test"), storage.Readers{
 					Buckets: source, Usages: source,
 				}, nil, nil)
+
 				handler := wiredRecord{handler: NewAPIHandler(testBackend)}
 				operations := []string{"entries"}
 				if !test.unknownKind {
@@ -561,7 +564,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return mountTotalRows{listedRows{parent, mount}}, nil
 	}
-	backend.Service = storage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Service = teststorage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
 	record = v1Over(t, backend, record.home)
 	machine := filesystemSettings(t, disk).MachineID
 

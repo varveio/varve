@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -149,7 +150,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	store := record.store
 	source := newListingSource(store)
 	defer source.Close()
-	service := storage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
+	service := teststorage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
 
 	held := make(chan struct{})
 	proceed := make(chan struct{})

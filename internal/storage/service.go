@@ -5,10 +5,12 @@ package storage
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -48,11 +50,17 @@ type Service struct {
 	// listingFiles removes what Varve's lister wrote for a removed
 	// storage's inventories.
 	listingFiles ListingFilesRemover
+
+	locations BucketLocationReader
+
+	// pathAnchorKey seals the anchors of the server's path cursors
+	// (PathAnchorKey).
+	pathAnchorKey [32]byte
 }
 
 // Machine is what a service reads of the machine it runs on. A nil member
-// leaves what it serves unavailable, each with its own answer; a nil
-// Hostname reads the host name from the operating system.
+// leaves what it serves unavailable, each with its own answer, except
+// Hostname, which New requires.
 type Machine struct {
 	Files     FilesystemInspector
 	Children  FilesystemChildrenSource
@@ -60,53 +68,133 @@ type Machine struct {
 	Markers   MarkerDisk
 	MountTops MountTops
 	BootDisk  BootDisk
-	Hostname  func() (string, error)
+
+	// Hostname names the machine the service runs on, from which the slug
+	// of the record's own machine is offered: os.Hostname for a service
+	// on the machine it records, NoHostname for one that runs on no
+	// machine of the record.
+	Hostname func() (string, error)
+}
+
+// NoHostname is the Hostname of a service that runs on no machine of the
+// record it serves: it offers no slug from a host name.
+func NoHostname() (string, error) {
+	return "", errors.New("the service runs on no machine of the record")
 }
 
 // Readers are what a service reads and removes of Buckets and inventories.
-// A nil member leaves what it serves unavailable, each with its own answer.
+// A nil member leaves what it serves unavailable, each with its own answer,
+// except Locations, which New requires.
 type Readers struct {
 	Buckets      BucketChildrenSource
 	Usages       StorageUsageSource
 	ListingFiles ListingFilesRemover
+
+	// Locations looks up where a Bucket being added is kept, for
+	// lookup_location: ProviderLocations asks the Bucket's provider from
+	// this process, NoLocationLookup refuses every lookup.
+	Locations BucketLocationReader
 }
 
+// BucketLocationReader reads where a Bucket being added is kept. A
+// *BucketUnreachableError it returns answers the addition
+// STORAGE_UNREACHABLE; an *apierr.Error is its answer as it is.
+type BucketLocationReader func(context.Context, BucketRecord) (BucketLocation, error)
+
+// ProviderLocations is the BucketLocationReader that asks the Bucket's
+// provider, from this process, with the Bucket's access mode, endpoint and
+// profile: S3's region, or GCS's location.
+func ProviderLocations(ctx context.Context, record BucketRecord) (BucketLocation, error) {
+	return readBucketLocation(ctx, record)
+}
+
+// NoLocationLookup is the BucketLocationReader of a server that looks up
+// no Bucket's location: an addition must state it.
+func NoLocationLookup(context.Context, BucketRecord) (BucketLocation, error) {
+	return BucketLocation{}, apierr.New(apierr.CodeInvalidRequest,
+		`"lookup_location" is not available on this server: give the Bucket's location in its settings`,
+		map[string]any{"field": "lookup_location"})
+}
+
+// MinCursorSecret is the least length of a service's cursor secret.
+const MinCursorSecret = 32
+
 // New constructs a storage service over repository, reading machine and
-// readers. A nil now reads the system clock and a nil random reads
+// readers. The keys that authenticate the cursors of its listings of
+// entries, and the server's path-anchor key (PathAnchorKey), are derived from
+// cursorSecret, at least MinCursorSecret random bytes, and it is used for
+// nothing else: services that must take each other's cursors are given
+// one secret. A nil now reads the system clock and a nil random reads
 // crypto/rand.
-func New(repository Repository, machine Machine, readers Readers, now func() time.Time, random io.Reader) *Service {
+//
+// What the service would otherwise take from the process that runs it has
+// no default: New refuses a machine without Hostname, readers without
+// Locations and a short cursor secret, so that a composition states each.
+func New(repository Repository, machine Machine, readers Readers, cursorSecret []byte, now func() time.Time, random io.Reader) (*Service, error) {
+	var missing []error
+	if machine.Hostname == nil {
+		missing = append(missing, errors.New("storage: Machine.Hostname is required: os.Hostname, or NoHostname for a service on no machine of the record"))
+	}
+	if readers.Locations == nil {
+		missing = append(missing, errors.New("storage: Readers.Locations is required: ProviderLocations, or NoLocationLookup"))
+	}
+	if len(cursorSecret) < MinCursorSecret {
+		missing = append(missing, fmt.Errorf("storage: the cursor secret has %d bytes, fewer than %d", len(cursorSecret), MinCursorSecret))
+	}
+	if len(missing) > 0 {
+		return nil, errors.Join(missing...)
+	}
+
 	if now == nil {
 		now = time.Now
 	}
 	if random == nil {
 		random = rand.Reader
 	}
-	hostname := machine.Hostname
-	if hostname == nil {
-		hostname = os.Hostname
-	}
-
-	var publicCursorKey, entryCursorKey [32]byte
-	rand.Read(publicCursorKey[:])
-	rand.Read(entryCursorKey[:])
 	return &Service{
-		publicCursorKey: publicCursorKey,
-		entryCursorKey:  entryCursorKey,
+		publicCursorKey: cursorKey(cursorSecret, publicCursorKeyLabel),
+		entryCursorKey:  cursorKey(cursorSecret, entryCursorKeyLabel),
 
-		usages:       readers.Usages,
-		repository:   repository,
-		files:        machine.Files,
-		children:     machine.Children,
-		bucketSource: readers.Buckets,
-		now:          now,
-		random:       random,
-		hostname:     hostname,
-		locateMount:  machine.Locate,
-		markers:      machine.Markers,
-		mountTops:    machine.MountTops,
-		bootDisk:     machine.BootDisk,
-		listingFiles: readers.ListingFiles,
+		usages:        readers.Usages,
+		repository:    repository,
+		files:         machine.Files,
+		children:      machine.Children,
+		bucketSource:  readers.Buckets,
+		now:           now,
+		random:        random,
+		hostname:      machine.Hostname,
+		locateMount:   machine.Locate,
+		markers:       machine.Markers,
+		mountTops:     machine.MountTops,
+		bootDisk:      machine.BootDisk,
+		listingFiles:  readers.ListingFiles,
+		locations:     readers.Locations,
+		pathAnchorKey: cursorKey(cursorSecret, pathAnchorKeyLabel),
+	}, nil
+}
+
+// The labels under which a service's cursor keys are derived from its
+// cursor secret, one for each kind of cursor.
+const (
+	publicCursorKeyLabel = "varve entries cursor: public bucket"
+	entryCursorKeyLabel  = "varve entries cursor: recorded storage"
+	pathAnchorKeyLabel   = "varve path cursor anchor v1"
+)
+
+// PathAnchorKey is the key, derived from the service's cursor secret, that
+// seals the anchor of a path cursor, a registration's key in place of a
+// long path: services given one secret give one key.
+func (s *Service) PathAnchorKey() [32]byte {
+	return s.pathAnchorKey
+}
+
+// cursorKey is the key for label derived from secret with HKDF-SHA256.
+func cursorKey(secret []byte, label string) [32]byte {
+	derived, err := hkdf.Key(sha256.New, secret, nil, label, 32)
+	if err != nil {
+		panic(err) // only for a key longer than HKDF-SHA256 can derive
 	}
+	return [32]byte(derived)
 }
 
 // LiveListingOff refuses a live read of a resource whose live listing is

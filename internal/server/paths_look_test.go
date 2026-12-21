@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -98,7 +99,7 @@ func (foldingLook) LookAtPath(_ context.Context, _, path string) (string, error)
 // spelling the disk returns.
 func TestOneFolderIsOnePath(t *testing.T) {
 	record := newTestRecord(t)
-	record.backend.Service = storage.New(record.store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(record.store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
 	client := localClient(t, record.backend)
 	ctx := t.Context()
 

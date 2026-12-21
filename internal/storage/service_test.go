@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func TestAncestorIteratorNearestFirst(t *testing.T) {
@@ -82,7 +83,7 @@ func testServiceWith(t *testing.T, machine storage.Machine, readers storage.Read
 	now := func() time.Time { return time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC) }
 	machine.Files = localfs.Inspector{}
 	machine.Children = localfs.NewSource("test")
-	service := storage.New(store, machine, readers, now, bytes.NewReader(random))
+	service := teststorage.New(store, machine, readers, now, bytes.NewReader(random))
 	testStores.Store(service, store)
 
 	return service
@@ -107,5 +108,30 @@ func assertCode(t *testing.T, err error, want apierr.Code) {
 	var portable *apierr.Error
 	if !errors.As(err, &portable) || portable.Code() != want {
 		t.Fatalf("error = %v, want %s", err, want)
+	}
+}
+
+// TestNewRefusesWhatACompositionLeavesOut: New gives no default for what a
+// service would otherwise take from the process that runs it.
+func TestNewRefusesWhatACompositionLeavesOut(t *testing.T) {
+	machine := storage.Machine{Hostname: storage.NoHostname}
+	readers := storage.Readers{Locations: storage.NoLocationLookup}
+	secret := make([]byte, storage.MinCursorSecret)
+	if _, err := storage.New(nil, machine, readers, secret, nil, nil); err != nil {
+		t.Fatalf("a complete composition = %v", err)
+	}
+
+	for name, tc := range map[string]struct {
+		machine storage.Machine
+		readers storage.Readers
+		secret  []byte
+	}{
+		"no host name":          {storage.Machine{}, readers, secret},
+		"no location reader":    {machine, storage.Readers{}, secret},
+		"a short cursor secret": {machine, readers, secret[:storage.MinCursorSecret-1]},
+	} {
+		if service, err := storage.New(nil, tc.machine, tc.readers, tc.secret, nil, nil); err == nil || service != nil {
+			t.Errorf("%s: New = %v, %v, want a refusal", name, service, err)
+		}
 	}
 }

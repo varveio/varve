@@ -5339,7 +5339,7 @@ export interface components {
          *     }
          */
         Record: {
-            /** @description The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other. */
+            /** @description The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), from a server that keeps the record on no machine's disk, and from no other. */
             home_path: string | null;
             /** @description The record's own machine; null until something needs it, which is the first Filesystem added or `updateRecordMachine`. */
             own_machine: (components["schemas"]["Machine"] | components["schemas"]["NullValue"]) | null;

@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // truncatingSource records each live read and reports every path it is
@@ -73,7 +74,7 @@ func newRegistrationBucket(t *testing.T, liveListing bool, source storage.Refres
 	}
 
 	clock := func() time.Time { return now }
-	refresher := storage.NewRefresher(store, source, storage.New(store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+	refresher := storage.NewRefresher(store, source, teststorage.New(store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
 	return registrationBucket{store: store, id: id, now: now, refresher: refresher}
 }
 
@@ -418,7 +419,7 @@ func TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange(t *testing.T) {
 			}
 		}
 		clock := func() time.Time { return fixture.now }
-		refresher := storage.NewRefresher(store, resolver, storage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+		refresher := storage.NewRefresher(store, resolver, teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
 
 		if _, err := refresher.ObserveFirst(ctx, fixture.id, "dir", 0, true); !errors.Is(err, storage.ErrRegistrationGone) {
 			t.Fatalf("registered again %t: observation = %v, want ErrRegistrationGone", again, err)

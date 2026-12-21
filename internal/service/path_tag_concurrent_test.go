@@ -15,6 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // Two acknowledged writes of different tags to one path both survive
@@ -37,7 +38,7 @@ func TestConcurrentTagWritesOfOnePathBothSurvive(t *testing.T) {
 		return time.Now()
 	}
 	interleaved := record
-	interleaved.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
+	interleaved.backend.Service = teststorage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
 	interleaved.handler = NewAPIHandler(interleaved.backend)
 
 	bodies := []string{`{"tags": {"owner": "dana"}}`, `{"tags": {"stage": "raw"}}`}

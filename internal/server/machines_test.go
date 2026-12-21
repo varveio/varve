@@ -29,6 +29,7 @@ import (
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // testHome is the home the test record reports; nothing is written there.
@@ -70,7 +71,7 @@ func newMachineRecordOn(t *testing.T, host string) *machineRecord {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	service := storage.New(store, storage.Machine{
+	service := teststorage.New(store, storage.Machine{
 		Files:     localfs.Inspector{},
 		Children:  localfs.NewSource("test"),
 		Locate:    localfs.CurrentMountLocator(),
@@ -838,7 +839,7 @@ func TestCheckMachineFilesystemMarkers(t *testing.T) {
 	// A second service over the same record reads those tops in place of
 	// this machine's.
 	checking := record.backend
-	checking.Service = storage.New(record.store, supplied, storage.Readers{}, nil, nil)
+	checking.Service = teststorage.New(record.store, supplied, storage.Readers{}, nil, nil)
 	checker, err := apiclient.Local(responsecheck.Handler(t, NewHandler(checking)))
 	if err != nil {
 		t.Fatal(err)

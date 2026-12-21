@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // largePatterns is a Bucket's inventory of three objects under big/, read
@@ -198,7 +199,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	repository := storedAt{inventoryInUse{Store: record.store, id: bucket, handle: handle}, "kept/", stored}
 	source := heldLarge{newLargePatterns(false, false), make(chan struct{}, 2), make(chan struct{})}
 	source.objects["kept/a"] = 1
-	backend := Backend{Service: storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil), Store: record.backend.Store, ReadOnly: true}
+	backend := Backend{Service: teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil), Store: record.backend.Store, ReadOnly: true}
 	client := localClient(t, backend)
 	ask := func(path string, readLarge bool) error {
 		params := &apiv1.GetPathPatternsParams{Path: &path}

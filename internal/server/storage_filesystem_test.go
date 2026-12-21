@@ -27,6 +27,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -157,7 +158,7 @@ func newDiskRecord(t *testing.T, tops ...string) diskRecord {
 	locate := func(_ context.Context, directory string) (mounts.Location, error) {
 		return record.locate(directory), nil
 	}
-	service := storage.New(record.adds, storage.Machine{
+	service := teststorage.New(record.adds, storage.Machine{
 		Files:    localfs.Inspector{},
 		Children: localfs.NewSource("test"),
 		Locate:   locate,
@@ -168,6 +169,7 @@ func newDiskRecord(t *testing.T, tops ...string) diskRecord {
 			creates: record.creates,
 		},
 	}, storage.Readers{}, nil, nil)
+
 	refresher := storage.NewRefresher(record.adds, liveFilesystem{localfs.NewSource("test")}, service, nil)
 	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store, Observer: refresher, FilesystemAdded: record.adds.filesystemAdded}))
 
@@ -691,13 +693,14 @@ func TestAddFilesystemReportsMountCheckSkipped(t *testing.T) {
 	top := filepath.Join(record.dir, "disk")
 	inside := record.path(t, "disk/inside")
 	store := record.adds.Store
-	service := storage.New(store, storage.Machine{
+	service := teststorage.New(store, storage.Machine{
 		Files:   localfs.Inspector{},
 		Markers: localfs.MarkerDisk{},
 		Locate: func(context.Context, string) (mounts.Location, error) {
 			return mounts.Location{}, mounts.ErrNoLookup
 		},
 	}, storage.Readers{}, nil, nil)
+
 	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store}))
 
 	record.refused(t, http.MethodPost, "/api/v1/storage", body(folder(inside, `"write_marker": true`)),

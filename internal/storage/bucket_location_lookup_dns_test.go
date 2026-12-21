@@ -34,7 +34,7 @@ func TestAddGCSBucketHostNotFound(t *testing.T) {
 	const timeout = 600 * time.Millisecond
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
-	service := New(nil, Machine{}, Readers{}, nil, nil)
+	service := newTestService(nil, Machine{}, Readers{}, nil, nil)
 	start := time.Now()
 	_, _, err := service.AddBucket(ctx, NewBucket{
 		Provider:       BucketProviderGCS,

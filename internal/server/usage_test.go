@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testwalk"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
@@ -274,7 +275,7 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 
 	repository := inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
 	objects.publishedAt = published
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
 
 	return Backend{Service: service, Store: record.backend.Store}, bucket, inventory, finished
 }
@@ -385,7 +386,7 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 		InventoryID: &inventory, PublishedAt: listedAt, ManifestSHA256: manifest, ListingFinishedAt: &listedAt,
 	}}
 	source := objectWithoutLengthInventory{}
-	service := storage.New(repository, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
 	response, err := client.GetUsageWithResponse(t.Context(), slug, &apiv1.GetUsageParams{Path: new("no-length"), Depth: new(0)})
 	if err != nil {

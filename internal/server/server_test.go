@@ -275,3 +275,54 @@ func TestARecordFailureOfAnyStoreIsLogged(t *testing.T) {
 		t.Fatalf("status %d, log %q", w.Code, log.String())
 	}
 }
+
+// TestRecordReportsTheBackendsNameAndFeatures: getRecord reports the name
+// and features the backend declares in place of this build's.
+func TestRecordReportsTheBackendsNameAndFeatures(t *testing.T) {
+	backend := newTestRecord(t).backend
+	backend.Home = t.TempDir()
+	backend.Name, backend.Features = "other-server", []string{"query.groups"}
+	response := httptest.NewRecorder()
+	NewHandler(backend).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/record", nil))
+
+	var record apiv1.Record
+	if err := json.Unmarshal(response.Body.Bytes(), &record); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("record = %d %s: %v", response.Code, response.Body, err)
+	}
+	if *record.Server.Name != "other-server" || strings.Join(record.Server.Features, ",") != "query.groups" {
+		t.Fatalf("record server = %s, want other-server with query.groups alone", response.Body)
+	}
+}
+
+// TestRecordReportsEachFeatureOnce: features a backend declares twice, or
+// declares as well as the record finds, are reported once, in the order
+// first given.
+func TestRecordReportsEachFeatureOnce(t *testing.T) {
+	backend := newTestRecord(t).backend
+	backend.Home = t.TempDir()
+	backend.Features = []string{"query.groups", "path-patterns", "query.groups"}
+	response := httptest.NewRecorder()
+	NewHandler(backend).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/record", nil))
+
+	var record apiv1.Record
+	if err := json.Unmarshal(response.Body.Bytes(), &record); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("record = %d %s: %v", response.Code, response.Body, err)
+	}
+	if got := strings.Join(record.Server.Features, ","); got != "query.groups,path-patterns" {
+		t.Fatalf("record features = %s, want query.groups,path-patterns", got)
+	}
+}
+
+// TestRecordKeptOnNoMachine: a backend whose record is on no machine's
+// disk answers getRecord with home_path null.
+func TestRecordKeptOnNoMachine(t *testing.T) {
+	backend := newTestRecord(t).backend
+	backend.NoHome = true
+	response := httptest.NewRecorder()
+	NewHandler(backend).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/record", nil))
+
+	var record map[string]json.RawMessage
+	if err := json.Unmarshal(response.Body.Bytes(), &record); err != nil || response.Code != http.StatusOK || string(record["home_path"]) != "null" {
+		t.Fatalf("record = %d %s, want home_path null", response.Code, response.Body)
+	}
+}

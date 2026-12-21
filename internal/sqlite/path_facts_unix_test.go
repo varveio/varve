@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"golang.org/x/sys/unix"
 )
 
@@ -64,7 +65,7 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	now := time.Date(2026, 11, 26, 12, 0, 0, 123456789, time.UTC)
 	registered := time.Date(2026, 11, 26, 12, 0, 0, 123456000, time.UTC)
 	clock := func() time.Time { return now }
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, clock, nil)
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, clock, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
 	locator := (&url.URL{Scheme: "file", Path: root}).String()
 	if _, _, err := store.CreateFilesystem(ctx, storage.FilesystemRecord{
