@@ -63,13 +63,6 @@ func TestParseSiteAcceptsEveryMemberAlone(t *testing.T) {
 		`{"read_only":{"controls":"hide","save_message":"kept for later"}}`,
 		`{"read_only":{"controls":"show"}}`,
 		"\xef\xbb\xbf" + `{"notice":{"text":"after a byte order mark"}}`,
-		// Other members keep the decoder's leniency: a name in any case,
-		// null as absent, the last of a repeated member.
-		`{"Notice":{"Text":"Public"}}`,
-		`{"notice":{"text":"t","links":null,"button":null}}`,
-		`{"notice":{"text":"P","links":[null],"links":[]}}`,
-		`{"read_only":{"controls":null}}`,
-		`{"notice":null,"page":{"title":"t"}}`,
 	} {
 		if _, err := parseSite([]byte(file)); err != nil {
 			t.Errorf("%s: %v", file, err)
@@ -91,7 +84,19 @@ func TestParseSiteRefusals(t *testing.T) {
 		{"a list", `[]`, "the file must be one JSON object"},
 		{"null", `null`, "the file must be one JSON object"},
 		{"two values", `{} {}`, "the file must be one JSON object"},
-		{"an unknown member", `{"notice":{"text":"t","html":"<b>"}}`, `unknown member "html"`},
+		{"an unknown member", `{"notice":{"text":"t","html":"<b>"}}`, `unknown member "notice.html"`},
+		{"a notice in another case", `{"Notice":{"text":"Public"}}`, `unknown member "Notice"`},
+		{"a notice text in another case", `{"notice":{"Text":"Public"}}`, `unknown member "notice.Text"`},
+		{"a link label in another case", `{"footer":{"links":[{"label":"a","url":"https://example.org"},{"Label":"Terms","url":"https://example.org/terms"}]}}`, `unknown member "footer.links[1].Label"`},
+		{"a null notice", `{"notice":null,"page":{"title":"t"}}`, "notice must not be null"},
+		{"null notice links", `{"notice":{"text":"t","links":null}}`, "notice.links must not be null"},
+		{"a null notice button", `{"notice":{"text":"t","button":null}}`, "notice.button must not be null"},
+		{"a null link", `{"notice":{"text":"P","links":[null],"links":[]}}`, "notice.links[0] must not be null"},
+		{"null controls", `{"read_only":{"controls":null}}`, "read_only.controls must not be null"},
+		{"a null save message", `{"read_only":{"save_message":null}}`, "read_only.save_message must not be null"},
+		{"repeated notice links", `{"notice":{"text":"P","links":[],"links":[]}}`, "notice.links is given twice"},
+		{"a repeated footer", `{"footer":{"text":"a"},"footer":{"text":"b"}}`, "footer is given twice"},
+		{"a repeated link url", `{"footer":{"links":[{"label":"l","url":"https://example.org","url":"https://example.com"}]}}`, "footer.links[0].url is given twice"},
 		{"a member of the wrong type", `{"notice":{"text":7}}`, "notice.text has the wrong type"},
 		{"a member of a link of the wrong type", `{"footer":{"links":[{"label":"l","url":true}]}}`, "footer.links[0].url has the wrong type"},
 		{"a notice without text", `{"notice":{"links":[]}}`, "notice.text must not be empty"},
@@ -163,7 +168,7 @@ func TestLoadSiteNamesTheFile(t *testing.T) {
 	}
 
 	refused := write("refused.json", `{"notice":{"text":"t","color":"red"}}`)
-	if _, err := LoadSite(refused); err == nil || err.Error() != "site file "+refused+`: unknown member "color"` {
+	if _, err := LoadSite(refused); err == nil || err.Error() != "site file "+refused+`: unknown member "notice.color"` {
 		t.Fatalf("refused file: %v", err)
 	}
 
