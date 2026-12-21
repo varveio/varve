@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 
@@ -122,7 +123,9 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		}
 	}
 
-	if request.Filter.LeaveOutAutomatic {
+	// A grouped query counted the automatic registrations it left out as
+	// it read its members (drainGroupMembers).
+	if request.Filter.LeaveOutAutomatic && !grouped {
 		result.OmittedAutomatic, err = countOmittedAutomatic(ctx, tx, resources, request)
 		if err != nil {
 			return storage.PathQueryResult{}, err
@@ -139,14 +142,16 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 // countOmittedAutomatic counts the automatic registrations the request's
 // filter would match if it did not leave them out.
 func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (int64, error) {
-	if needsOwnMetadata(request.Filter) {
+	// Only a Bucket has automatic registrations (PublishFigures).
+	buckets := slices.DeleteFunc(slices.Clone(resources), func(resource selectedStorage) bool { return resource.ID.Type != extid.Bucket })
+	if len(buckets) == 0 || needsOwnMetadata(request.Filter) {
 		return 0, nil
 	}
 	automatic := true
 	request.Filter.LeaveOutAutomatic = false
 	request.Filter.Automatic = &automatic
 	var count int64
-	err := forEachMatch(ctx, tx, resources, request, nil, func(selectedStorage, string, *storageTags) error {
+	err := forEachMatch(ctx, tx, buckets, request, nil, func(selectedStorage, string, *storageTags) error {
 		count++
 		return nil
 	})
