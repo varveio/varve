@@ -52,8 +52,9 @@ var errFlightLimit = errors.New("the read reached the server's time limit")
 // reads, so that a read asked again is answered without reading an
 // inventory again. Such a server changes nothing, so an answer stays true
 // while the record does; another process may still write the record, and
-// an answer is kept and given only for the data_version it was read at
-// (sqlite.Store.DataVersion), read with no lock held. The files of an
+// an answer is kept and given only for the record version it was read at
+// (Backend.RecordVersion; locally sqlite.Store.DataVersion), read with no
+// lock held. A backend with no RecordVersion gets no cache. The files of an
 // inventory in use are taken never to change in place: another inventory
 // is put in use by a write of the record.
 //
@@ -104,9 +105,7 @@ type answerFlight struct {
 }
 
 // newAnswerCache returns the cache of a read-only server whose record's
-// data_version version reads. A read-only server over the empty record it
-// makes for a home without one keeps no answers: that store writes, and
-// reads no data_version; it has nothing costly to answer.
+// version the function version reads.
 func newAnswerCache(version func(context.Context) (int64, error)) *answerCache {
 	return &answerCache{
 		version: version,

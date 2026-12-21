@@ -34,7 +34,7 @@ func TestRelinkWritesNewRegistrations(t *testing.T) {
 	registerTime := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	relinkTime := time.Date(2026, 11, 28, 17, 30, 0, 0, time.UTC)
 	now := registerTime
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, func() time.Time { return now }, nil)
+	record.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, func() time.Time { return now }, nil)
 	record.backend.Observer = nil
 	client := localClient(t, record.backend)
 	ctx := t.Context()
@@ -103,9 +103,9 @@ func TestRelinkReadsOnlyTheLook(t *testing.T) {
 	}
 
 	disk := &reportingDisk{t: t}
-	service := storage.New(record.backend.Store, storage.Machine{Files: disk, Children: disk}, storage.Readers{}, nil, nil)
+	service := storage.New(record.store, storage.Machine{Files: disk, Children: disk}, storage.Readers{}, nil, nil)
 	record.backend.Service = service
-	record.backend.Observer = storage.NewRefresher(record.backend.Store, disk, service, nil)
+	record.backend.Observer = storage.NewRefresher(record.store, disk, service, nil)
 	record.backend.Refresher = record.backend.Observer
 	client = localClient(t, record.backend)
 
@@ -137,14 +137,14 @@ func TestRelinkMovesPathsRegisteredDuringTheLooks(t *testing.T) {
 	added := []string{"atlas/runs/43", "atlas/runs/44", "atlas/runs/45"}
 	disk := &reportingDisk{t: t, duringLook: func(path string) string {
 		if path == "atlas-2026" && len(added) > 0 {
-			if _, err := record.backend.Store.RegisterPathWithMetadata(ctx, record.id, added[0], storage.RegisterPathInput{}, time.Now()); err != nil {
+			if _, err := record.store.RegisterPathWithMetadata(ctx, record.id, added[0], storage.RegisterPathInput{}, time.Now()); err != nil {
 				t.Error(err)
 			}
 			added = added[1:]
 		}
 		return ""
 	}}
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
+	record.backend.Service = storage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
 	client = localClient(t, record.backend)
 
 	result := relinked(t, client, "atlas", "atlas-2026")
@@ -185,7 +185,7 @@ func TestRelinkLooksAgainWhenTheDiskRespellsAMovedPath(t *testing.T) {
 		spellings = spellings[1:]
 		return spelling
 	}}
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
+	record.backend.Service = storage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
 	client = localClient(t, record.backend)
 
 	result := relinked(t, client, "atlas", "new")

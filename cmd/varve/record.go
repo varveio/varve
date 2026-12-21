@@ -40,8 +40,10 @@ func connectHome(ctx context.Context, open openRecord, note func(string)) (*apiv
 	if err != nil {
 		return nil, nil, err
 	}
-	if from, to, ok := backend.Store.Upgraded(); ok {
-		note(upgradedSentence(from, to))
+	if record, ok := backend.Store.(upgradedRecord); ok {
+		if from, to, upgraded := record.Upgraded(); upgraded {
+			note(upgradedSentence(from, to))
+		}
 	}
 	backend.Build = releaseStamp()
 
@@ -50,6 +52,12 @@ func connectHome(ctx context.Context, open openRecord, note func(string)) (*apiv
 		return nil, nil, errors.Join(err, closeRecord())
 	}
 	return client, closeRecord, nil
+}
+
+// upgradedRecord is a record whose open may have upgraded it in place, as
+// the local record's does (sqlite.Store.Upgraded).
+type upgradedRecord interface {
+	Upgraded() (from, to int64, ok bool)
 }
 
 // upgradedSentence says that an open upgraded the record from schema

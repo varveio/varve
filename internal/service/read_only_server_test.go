@@ -633,7 +633,7 @@ func newLocalReadOnly(t *testing.T) (served, *heldPages) {
 		inventory, err := swathsource.OpenInventory(dataset)
 		return heldInventory{Inventory: inventory, held: held}, err
 	}
-	selected := readOnlyServer(server.BuildStamp{Version: "test"}, server.Backend{Service: record.service, Store: record.store, Home: string(home), ListingHome: string(record.listingFiles.home)}, record.close)
+	selected := readOnlyServer(server.BuildStamp{Version: "test"}, record)
 	t.Cleanup(func() { _ = selected.Close() })
 	return served{handler: responsecheck.Handler(t, NewAPIHandler(selected.backend)), base: "/api/v1/storage/" + created.ID}, held
 }

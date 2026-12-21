@@ -46,7 +46,10 @@ func wantTestServer(t *testing.T) string {
 // machineRecord is a real record in a temporary folder with no machine
 // yet, on a host named Lab-Box, whose mount table is entries.
 type machineRecord struct {
-	backend  Backend
+	backend Backend
+	// store is the record's store, which backend reads, for writes the
+	// API does not make.
+	store    *sqlite.Store
 	database string
 	entries  []mounts.Entry
 }
@@ -76,7 +79,7 @@ func newMachineRecordOn(t *testing.T, host string) *machineRecord {
 		Hostname:  func() (string, error) { return host, nil },
 	}, storage.Readers{}, nil, nil)
 
-	record := &machineRecord{database: database}
+	record := &machineRecord{store: store, database: database}
 	record.backend = Backend{
 		Build:   testBuild,
 		Service: service,
@@ -835,7 +838,7 @@ func TestCheckMachineFilesystemMarkers(t *testing.T) {
 	// A second service over the same record reads those tops in place of
 	// this machine's.
 	checking := record.backend
-	checking.Service = storage.New(record.backend.Store, supplied, storage.Readers{}, nil, nil)
+	checking.Service = storage.New(record.store, supplied, storage.Readers{}, nil, nil)
 	checker, err := apiclient.Local(responsecheck.Handler(t, NewHandler(checking)))
 	if err != nil {
 		t.Fatal(err)

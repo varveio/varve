@@ -180,7 +180,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
 	inventory, manifest := extid.Payload{1, 2, 3}, strings.Repeat("a", 64)
 	finished, files := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC), int64(3)
-	if _, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+	if _, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: finished,
 		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest, FileCount: &files},
 	}); err != nil {
@@ -195,7 +195,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
-	repository := storedAt{inventoryInUse{Store: record.backend.Store, id: bucket, handle: handle}, "kept/", stored}
+	repository := storedAt{inventoryInUse{Store: record.store, id: bucket, handle: handle}, "kept/", stored}
 	source := heldLarge{newLargePatterns(false, false), make(chan struct{}, 2), make(chan struct{})}
 	source.objects["kept/a"] = 1
 	backend := Backend{Service: storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil), Store: record.backend.Store, ReadOnly: true}

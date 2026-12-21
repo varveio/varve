@@ -200,7 +200,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 			t.Fatalf("import with saved root allocation = %+v, %v", imported, err)
 		}
 
-		store := selected.backend.Store
+		store := selected.store
 		binding, err := store.InventoryListingBinding(ctx, id)
 		if err != nil {
 			t.Fatal(err)

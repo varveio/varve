@@ -270,7 +270,7 @@ func TestAFirstObservationKeepsOneLiveDeadline(t *testing.T) {
 			}
 		},
 	}}
-	record.backend.Observer = storage.NewRefresher(record.backend.Store, reader, record.backend.Service, func() time.Time { return clock })
+	record.backend.Observer = storage.NewRefresher(record.store, reader, record.backend.Service, func() time.Time { return clock })
 	client := localClient(t, record.backend)
 
 	created, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas"})

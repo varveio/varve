@@ -335,11 +335,11 @@ func recordRefusedListing(t *testing.T, record *listerRecord, storageID extid.St
 		t.Fatal(err)
 	}
 
-	_, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
+	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
 	if err != nil || !created {
 		t.Fatalf("record the listing: %v, %v", created, err)
 	}
-	if started, err := record.backend.Store.StartInventoryAttempt(t.Context(), id, 1, time.Now()); err != nil || !started {
+	if started, err := record.store.StartInventoryAttempt(t.Context(), id, 1, time.Now()); err != nil || !started {
 		t.Fatalf("start its attempt: %v, %v", started, err)
 	}
 	return extid.NewInventoryID(id).String()

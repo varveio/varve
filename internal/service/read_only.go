@@ -36,9 +36,7 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 		return nil, apierr.New(apierr.CodeUnavailable, message, nil)
 	}
 
-	record := composeReadOnly(store, home, build.Version, logger)
-	backend := server.Backend{Service: record.service, Store: record.store, Home: string(home), ListingHome: string(record.listingFiles.home)}
-	return readOnlyServer(build, backend, record.close), nil
+	return readOnlyServer(build, composeReadOnly(store, home, build.Version, logger)), nil
 }
 
 // composeReadOnly is compose for a read-only server, which reads no
@@ -150,19 +148,22 @@ func filesystemNotLive(filesystem storage.FilesystemRecord, err error) (storage.
 	return filesystem, err
 }
 
-// readOnlyServer serves the reads of backend read-only, with none of its
-// writers.
-func readOnlyServer(build server.BuildStamp, backend server.Backend, closeRecord func() error) *Server {
+// readOnlyServer serves the reads of record read-only, with none of its
+// writers, and keeps its answers while the record's data_version stays as
+// it is.
+func readOnlyServer(build server.BuildStamp, record composition) *Server {
 	return &Server{
 		backend: server.Backend{
-			Build:       build,
-			ReadOnly:    true,
-			Service:     backend.Service,
-			Store:       backend.Store,
-			Home:        backend.Home,
-			ListingHome: backend.ListingHome,
+			Build:         build,
+			ReadOnly:      true,
+			Service:       record.service,
+			Store:         record.store,
+			RecordVersion: record.store.DataVersion,
+			Home:          string(record.home),
+			ListingHome:   string(record.listingFiles.home),
 		},
+		store:              record.store,
 		registerOwnFolders: func(context.Context) {},
-		closeRecord:        closeRecord,
+		closeRecord:        record.close,
 	}
 }

@@ -64,14 +64,14 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	}
 	path := oneFilesystemListing(t, filesystemSettings(t, disk).Path)
 	inventoryID := attachSummaryFixture(t, record, disk, path)
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
 	}
 
 	backend := record.backend
-	backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	client := v1Over(t, backend, record.home).client
 
 	describe := func(t *testing.T, scope string) *apiv1.PathPatterns {
@@ -319,13 +319,13 @@ func listingClient(t *testing.T, rows []listing.Entry) (*apiv1.ClientWithRespons
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return reversedInventory{entries: rows}, nil
 	}
 	backend := record.backend
-	backend.Service = storage.New(backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	return v1Over(t, backend, record.home).client, disk
 }
 
@@ -335,7 +335,7 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 	t.Helper()
 	ctx := t.Context()
 	id := storageIDOf(t, disk)
-	binding, err := record.backend.Store.InventoryAttachmentBinding(ctx, id)
+	binding, err := record.store.InventoryAttachmentBinding(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = record.backend.Store.InsertExternalInventory(ctx, storage.ExternalInventory{
+	_, _, err = record.store.InsertExternalInventory(ctx, storage.ExternalInventory{
 		ID: inventoryID, StorageID: id, Location: path, Snapshot: handle.Snapshot, ImportedAt: when,
 		Result: storage.InventoryResult{
 			Coverage: storage.InventoryCoverageFull, ListingFinishedAt: when, ManifestSHA256: handle.ManifestSHA256,
@@ -359,7 +359,7 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 		t.Fatal(err)
 	}
 	handle.AttachedAt, handle.InventoryID = when, &inventoryID
-	if _, err := record.backend.Store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
+	if _, err := record.store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
 		t.Fatal(err)
 	}
 	return extid.NewInventoryID(inventoryID).String()
@@ -369,9 +369,9 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	service := storage.New(record.backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	id := storageIDOf(t, disk)
 
 	for _, tc := range []struct {
@@ -419,14 +419,14 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	record := openV1Record(t)
 	disk := record.addFilesystem(t, t.TempDir())
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	source.summaryRows = 1
 	held := make(chan struct{})
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return heldRootDiscovery{held: held}, nil
 	}
-	service := storage.New(record.backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -472,14 +472,14 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	var opened int
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		opened++
 		return nil, errors.New("the listing reader was opened")
 	}
-	service := storage.New(record.backend.Store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	for _, recorded := range []struct {
 		path  string
 		files int64

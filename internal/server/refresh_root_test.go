@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/swathlist"
 )
 
@@ -145,6 +146,17 @@ func openTestBackend(t *testing.T) server.Backend {
 		}
 	})
 	return backend
+}
+
+// recordStore is the record's own store, which service.OpenBackend
+// composes backend over, for writes the API does not make.
+func recordStore(t *testing.T, backend server.Backend) *sqlite.Store {
+	t.Helper()
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		t.Fatalf("backend reads %T, not the record's own store", backend.Store)
+	}
+	return store
 }
 
 func addRefreshFilesystem(t *testing.T, serve http.Handler, slug, path string, marker bool) apiv1.Storage {

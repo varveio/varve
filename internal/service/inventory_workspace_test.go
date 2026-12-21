@@ -168,7 +168,7 @@ func TestBucketInventoryAgainstFakeGCSServer(t *testing.T) {
 	}
 
 	files := swathlist.NewInventoryFiles(record.home.InventoriesDirectory(), id.String(), settled.ID)
-	handle, attached, err := record.backend.Store.GetInventoryHandle(ctx, id)
+	handle, attached, err := record.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || handle.Location != files.Folder() || storage.ManifestDigest(handle.ManifestSHA256) != result.ManifestDigest {
 		t.Fatalf("attached handle = (%+v, %v, %v), want %s", handle, attached, err, files.Folder())
 	}

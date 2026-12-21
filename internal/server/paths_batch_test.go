@@ -283,7 +283,7 @@ func TestABatchLooksAtEveryPathItRegisters(t *testing.T) {
 // that the disk spells as one path are one path given twice.
 func TestABatchTakesTheDiskSpelling(t *testing.T) {
 	record := newTestRecord(t)
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
+	record.backend.Service = storage.New(record.store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
 	client := localClient(t, record.backend)
 
 	result := applied(t, client, "work", `{"items":[{"path":"atlas"},{"path":"ATLAS","tags":{"stage":"raw"}}]}`)

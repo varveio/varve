@@ -17,77 +17,56 @@ import (
 	"github.com/varveio/varve/internal/storagepath"
 )
 
-// StatusPlace identifies a path inside one storage.
-type StatusPlace struct {
-	StorageID extid.StorageID
-	Path      string
-}
-
-// StatusRequest specifies which placement facts the status snapshot should read.
-type StatusRequest struct {
-	Place          *StatusPlace
-	Machine        *storage.MachineScope
-	OwnMachinePath string
-	Examples       *storage.PathFilter
-	ExampleTags    map[string][]string
-}
-
-// StatusSnapshot holds the record's status facts from a single read transaction.
-type StatusSnapshot struct {
-	OwnMachine        *storage.MachineRecord
-	Counts            sqlcgen.ReadStatusCountsRow
-	Activity          sqlcgen.ReadStatusActivityRow
-	ExampleStorage    *extid.StorageID
-	Place             *StatusPlace
-	Nearest           *StatusPlace
-	NearestTags       []storage.TagRecord
-	StorageSlug       *string
-	PlaceAddress      *string
-	NearestAddress    *string
-	Examples          []storage.PathRecord
-	ExampleTags       map[string][]storage.TagRecord
-	LocalExampleCount int
-	MoreExamples      bool
-	ExamplesError     error
-}
-
 // ReadStatus reads only retained record data and leaves inventory state alone.
-func (store *Store) ReadStatus(ctx context.Context, request StatusRequest) (_ StatusSnapshot, err error) {
+func (store *Store) ReadStatus(ctx context.Context, request storage.StatusRequest) (_ storage.StatusSnapshot, err error) {
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return StatusSnapshot{}, classify(err)
+		return storage.StatusSnapshot{}, classify(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	queries := sqlcgen.New(tx)
 	own, err := readStatusOwnMachine(ctx, queries)
 	if err != nil {
-		return StatusSnapshot{}, err
+		return storage.StatusSnapshot{}, err
 	}
 	folders, err := ownFolders(ctx, queries)
 	if err != nil {
-		return StatusSnapshot{}, err
+		return storage.StatusSnapshot{}, err
 	}
 
-	result := StatusSnapshot{OwnMachine: own}
-	result.Counts, err = queries.ReadStatusCounts(ctx, jsonArgument(folders))
+	result := storage.StatusSnapshot{OwnMachine: own}
+	counts, err := queries.ReadStatusCounts(ctx, jsonArgument(folders))
 	if err != nil {
-		return StatusSnapshot{}, classify(err)
+		return storage.StatusSnapshot{}, classify(err)
 	}
-	if result.Counts.NewerObservationStorageCount > 0 {
-		id, err := storageID(result.Counts.ExampleStorageKind, result.Counts.ExampleStorageID)
+	result.Counts = storage.StatusCounts{
+		FilesystemCount:              counts.FilesystemCount,
+		BucketCount:                  counts.BucketCount,
+		RegisteredPathCount:          counts.RegisteredPathCount,
+		NeverRefreshedPathCount:      counts.NeverRefreshedPathCount,
+		NewerObservationStorageCount: counts.NewerObservationStorageCount,
+	}
+	if counts.NewerObservationStorageCount > 0 {
+		id, err := storageID(counts.ExampleStorageKind, counts.ExampleStorageID)
 		if err != nil {
-			return StatusSnapshot{}, err
+			return storage.StatusSnapshot{}, err
 		}
 		result.ExampleStorage = &id
 	}
-	result.Activity, err = queries.ReadStatusActivity(ctx)
+	activity, err := queries.ReadStatusActivity(ctx)
 	if err != nil {
-		return StatusSnapshot{}, classify(err)
+		return storage.StatusSnapshot{}, classify(err)
+	}
+	result.Activity = storage.StatusActivity{
+		PendingCount:     activity.PendingCount,
+		RunningCount:     activity.RunningCount,
+		CancelingCount:   activity.CancelingCount,
+		InterruptedCount: activity.InterruptedCount,
 	}
 
 	if err := readStatusPlace(ctx, queries, request, &result); err != nil {
-		return StatusSnapshot{}, err
+		return storage.StatusSnapshot{}, err
 	}
 	if request.Examples != nil {
 		result.ExamplesError = readStatusExamples(ctx, tx, request, &result)
@@ -112,7 +91,7 @@ func readStatusOwnMachine(ctx context.Context, queries *sqlcgen.Queries) (*stora
 	return &machine, nil
 }
 
-func readStatusPlace(ctx context.Context, queries *sqlcgen.Queries, request StatusRequest, result *StatusSnapshot) error {
+func readStatusPlace(ctx context.Context, queries *sqlcgen.Queries, request storage.StatusRequest, result *storage.StatusSnapshot) error {
 	place := request.Place
 	scope := request.Machine
 	if request.OwnMachinePath != "" && result.OwnMachine != nil {
@@ -152,7 +131,7 @@ func readStatusPlace(ctx context.Context, queries *sqlcgen.Queries, request Stat
 		if err != nil {
 			return err
 		}
-		result.Nearest = &StatusPlace{StorageID: place.StorageID, Path: path}
+		result.Nearest = &storage.StatusPlace{StorageID: place.StorageID, Path: path}
 		result.NearestTags = state.Tags
 		break
 	}
@@ -160,7 +139,7 @@ func readStatusPlace(ctx context.Context, queries *sqlcgen.Queries, request Stat
 	return readStatusAddresses(ctx, queries, result)
 }
 
-func readStatusAddresses(ctx context.Context, queries *sqlcgen.Queries, result *StatusSnapshot) error {
+func readStatusAddresses(ctx context.Context, queries *sqlcgen.Queries, result *storage.StatusSnapshot) error {
 	resource, err := getResource(ctx, queries, result.Place.StorageID)
 	if err != nil {
 		return err
@@ -210,7 +189,7 @@ func statusMachineAddress(machine storagepath.Machine, index int, fs *storage.Fi
 	return nil
 }
 
-func statusMachinePlace(ctx context.Context, queries *sqlcgen.Queries, scope storage.MachineScope) (*StatusPlace, error) {
+func statusMachinePlace(ctx context.Context, queries *sqlcgen.Queries, scope storage.MachineScope) (*storage.StatusPlace, error) {
 	if _, err := machineByID(ctx, queries, scope.ID.Payload[:]); err != nil {
 		return nil, err
 	}
@@ -228,7 +207,7 @@ func statusMachinePlace(ctx context.Context, queries *sqlcgen.Queries, scope sto
 		return nil, err
 	}
 
-	return &StatusPlace{StorageID: id, Path: relative}, nil
+	return &storage.StatusPlace{StorageID: id, Path: relative}, nil
 }
 
 func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id extid.Payload) (storagepath.Machine, []sqlcgen.ListMachineScopeFilesystemsRow, error) {
@@ -255,7 +234,7 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 
 const statusCandidateLimit = 6
 
-func readStatusExamples(ctx context.Context, tx *sql.Tx, request StatusRequest, result *StatusSnapshot) error {
+func readStatusExamples(ctx context.Context, tx *sql.Tx, request storage.StatusRequest, result *storage.StatusSnapshot) error {
 	filter := *request.Examples
 	var pairs []pathPair
 	explicitScope := len(filter.StorageIDs) > 0 || filter.Machine != nil
@@ -309,7 +288,7 @@ func readStatusExamples(ctx context.Context, tx *sql.Tx, request StatusRequest, 
 	return nil
 }
 
-func selectStatusExamples(ctx context.Context, tx *sql.Tx, filter storage.PathFilter, tags map[string][]string, outside *StatusPlace, limit int) ([]pathPair, error) {
+func selectStatusExamples(ctx context.Context, tx *sql.Tx, filter storage.PathFilter, tags map[string][]string, outside *storage.StatusPlace, limit int) ([]pathPair, error) {
 	resources, err := selectedStorages(ctx, tx, filter)
 	if err != nil {
 		return nil, err
@@ -336,7 +315,7 @@ func selectStatusExamples(ctx context.Context, tx *sql.Tx, filter storage.PathFi
 	return pairs, nil
 }
 
-func statusCandidatePaths(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter storage.PathFilter, tags map[string][]string, outside *StatusPlace, described bool, limit int) ([]string, error) {
+func statusCandidatePaths(ctx context.Context, tx *sql.Tx, resource selectedStorage, filter storage.PathFilter, tags map[string][]string, outside *storage.StatusPlace, described bool, limit int) ([]string, error) {
 	// sqlc cannot compose the resource scope and effective tag predicates.
 	var statement strings.Builder
 	statement.WriteString(`SELECT path FROM paths WHERE storage_pk = ?

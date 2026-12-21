@@ -160,10 +160,10 @@ func TestRemovingAWholeMemberKeepsVarveKeys(t *testing.T) {
 	client := localClient(t, record.backend)
 	patched(t, client, "work", "atlas", `{"tags":{"project":"atlas"},"attributes":{"seed":7}}`)
 	now := time.Now()
-	if _, err := record.backend.Store.PatchTags(t.Context(), record.id.Owner(), "atlas", map[string]string{"varve.contents": "inventories"}, now); err != nil {
+	if _, err := record.store.PatchTags(t.Context(), record.id.Owner(), "atlas", map[string]string{"varve.contents": "inventories"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := record.backend.Store.SetPathAttributes(t.Context(), record.id, "atlas", map[string]storage.AttributeValue{"varve.inventory_id": "inv_x"}, now); err != nil {
+	if _, err := record.store.SetPathAttributes(t.Context(), record.id, "atlas", map[string]storage.AttributeValue{"varve.inventory_id": "inv_x"}, now); err != nil {
 		t.Fatal(err)
 	}
 

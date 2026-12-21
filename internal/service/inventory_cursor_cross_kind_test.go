@@ -34,7 +34,7 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 	}
 	handle := func(id extid.StorageID) storage.InventoryHandleRecord {
 		t.Helper()
-		value, found, err := backend.Store.GetInventoryHandle(ctx, id)
+		value, found, err := harness.record.store.GetInventoryHandle(ctx, id)
 		if err != nil || !found {
 			t.Fatalf("inventory handle for %s: found %t, error %v", id, found, err)
 		}

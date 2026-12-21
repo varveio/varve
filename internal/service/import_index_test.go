@@ -74,7 +74,7 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	id := record.addGCSBucket(t, "fixture-gcs")
 	location := gcsListing(t)
 	backend := record.backend
-	backend.Inventories = storage.NewInventoryImporter(backend.Store, importListings{indexAllowance: fixtureGCSIndexBytes - 1}, backend.Refresher, record.home.InventoriesDirectory(), nil, nil)
+	backend.Inventories = storage.NewInventoryImporter(record.store, importListings{indexAllowance: fixtureGCSIndexBytes - 1}, backend.Refresher, record.home.InventoriesDirectory(), nil, nil)
 	record.handler = NewAPIHandler(backend)
 
 	status, answer := record.importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})

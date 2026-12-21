@@ -23,6 +23,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/testtemp"
@@ -171,9 +172,11 @@ const (
 )
 
 // listerRecord is a record opened by the production constructor, its
-// handler, and the folder of its Filesystem work.
+// handler, and the folder of its Filesystem work. store is the record's
+// store, which backend reads, for writes the API does not make.
 type listerRecord struct {
 	backend     server.Backend
+	store       *sqlite.Store
 	closeRecord func() error
 	serve       func(method, target, body string) (int, map[string]any)
 	home        Home
@@ -188,7 +191,7 @@ func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &listerRecord{backend: backend, closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work}
+	record := &listerRecord{backend: backend, store: recordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work}
 	t.Cleanup(func() { _ = closeRecord() })
 
 	if status, _ := record.serve(http.MethodGet, "/api/v1/storage/work", ""); status == http.StatusOK {
@@ -435,7 +438,7 @@ func TestSettlementTagsTheStorageFolderAsItIsNamedWhenItSettles(t *testing.T) {
 	}
 	defer db.Close()
 	backend := record.backend
-	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: backend.Store, db: db}, backend.Service, backend.Refresher, record.home, record.home)
+	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: record.store, db: db}, backend.Service, backend.Refresher, record.home, record.home)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -540,11 +543,11 @@ func TestTheListingStaysInTheFolderItsInventoryWasHeldIn(t *testing.T) {
 	backend := record.backend
 	own, valid := ownHome(record.home)
 	runner := swappingRunner{
-		swathLister: swathLister{home: record.home, bindings: record.backend.Store},
+		swathLister: swathLister{home: record.home, bindings: record.store},
 		elsewhere:   elsewhere,
 		link:        func(target, path string) { testtemp.DirectoryLink(t, target, path) },
 	}
-	backend.Lister = storage.NewInventoryLister(backend.Store, backend.Service, runner, own, valid)
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -598,8 +601,8 @@ func TestCreateInventoryWhoseListerCannotStartFails(t *testing.T) {
 	record := newListerRecord(t)
 	backend := record.backend
 	own, valid := ownHome(record.home)
-	runner := unloggableRunner{swathLister{home: record.home, bindings: record.backend.Store}}
-	backend.Lister = storage.NewInventoryLister(backend.Store, backend.Service, runner, own, valid)
+	runner := unloggableRunner{swathLister{home: record.home, bindings: record.store}}
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -829,7 +832,7 @@ func (record *listerRecord) recordOrphan(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	_, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
+	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
 	if err != nil || !created {
 		t.Fatalf("record the orphan: %v, %v", created, err)
 	}
@@ -897,12 +900,12 @@ func TestAListingWhoseFolderIsRenamedOnceRecordedIsSettledFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := swathLister{home: record.home, bindings: record.backend.Store}.Hold(storageID, id)
+	held, err := swathLister{home: record.home, bindings: record.store}.Hold(storageID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer held.Release()
-	if _, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()}); err != nil || !created {
+	if _, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()}); err != nil || !created {
 		t.Fatalf("record the held inventory: %v, %v", created, err)
 	}
 	folder := filepath.Join(record.home.InventoriesDirectory(), storageID.String())
@@ -936,6 +939,11 @@ func carryListingUntilKilled(home Home) int {
 		fmt.Println(err)
 		return 1
 	}
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		fmt.Printf("the backend reads %T, not the record's SQLite store\n", backend.Store)
+		return 1
+	}
 	handler := NewAPIHandler(backend)
 
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/storage/work/inventories", http.NoBody)
@@ -956,7 +964,7 @@ func carryListingUntilKilled(home Home) int {
 	}
 
 	for {
-		record, err := backend.Store.ActiveManagedInventories(ctx)
+		record, err := store.ActiveManagedInventories(ctx)
 		if err == nil && len(record) == 1 && record[0].Status == storage.InventoryRunning {
 			break
 		}
@@ -992,7 +1000,7 @@ func TestAListingRecordedAfterTheSweepIsSettledBeforeItIsAnswered(t *testing.T) 
 				t.Fatal(err)
 			}
 			backend := record.backend
-			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.backend.Store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home)
+			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home)
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 
@@ -1052,7 +1060,7 @@ func TestReadsThatKeepMeetingDeadListingsAreRetried(t *testing.T) {
 			record := newListerRecord(t)
 			record.recordOrphan(t)
 			backend := record.backend
-			backend.Lister = newInventoryLister(orphaningStore{record.backend.Store}, backend.Service, backend.Refresher, record.home, record.home)
+			backend.Lister = newInventoryLister(orphaningStore{record.store}, backend.Service, backend.Refresher, record.home, record.home)
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 
@@ -1072,7 +1080,7 @@ func TestReadsThatKeepMeetingDeadListingsAreRetried(t *testing.T) {
 
 func TestInspectCanceledBindingRead(t *testing.T) {
 	record := openV1Record(t)
-	lister := swathLister{home: record.home, bindings: record.backend.Store}
+	lister := swathLister{home: record.home, bindings: record.store}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
 	if err := os.MkdirAll(filepath.Join(string(record.home), inventoriesDirectoryName, bucket.String()), 0o700); err != nil {
 		t.Fatal(err)

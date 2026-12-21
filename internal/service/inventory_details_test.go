@@ -44,7 +44,7 @@ func TestInventoryShowsPendingStageAndSupervision(t *testing.T) {
 func TestInventoryReportsStartingStage(t *testing.T) {
 	record := newListerRecord(t)
 	store := heldInventoryStart{
-		InventoryListStore: record.backend.Store,
+		InventoryListStore: record.store,
 		entered:            make(chan struct{}),
 		release:            make(chan struct{}),
 	}
@@ -105,7 +105,7 @@ func TestInventoryShowsUnsupervisedProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	started, err := record.backend.Store.StartInventoryAttempt(t.Context(), payload.Payload, 1, now)
+	started, err := record.store.StartInventoryAttempt(t.Context(), payload.Payload, 1, now)
 	if err != nil || !started {
 		t.Fatalf("start attempt = %t, %v", started, err)
 	}

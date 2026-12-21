@@ -28,19 +28,19 @@ func TestInventoryResumeClearsOldCancelRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := storage.PendingInventory{ID: payload, StorageID: storageID, RequestedAt: now}
-	if _, inserted, err := backend.Store.InsertPendingInventory(ctx, pending); err != nil || !inserted {
+	if _, inserted, err := recordStore(t, backend).InsertPendingInventory(ctx, pending); err != nil || !inserted {
 		t.Fatalf("insert pending = (%t, %v)", inserted, err)
 	}
-	if ok, err := backend.Store.StartInventoryAttempt(ctx, payload, 1, now); err != nil || !ok {
+	if ok, err := recordStore(t, backend).StartInventoryAttempt(ctx, payload, 1, now); err != nil || !ok {
 		t.Fatalf("start attempt = (%t, %v)", ok, err)
 	}
-	if _, ok, err := backend.Store.RequestListingCancel(ctx, payload, now); err != nil || !ok {
+	if _, ok, err := recordStore(t, backend).RequestListingCancel(ctx, payload, now); err != nil || !ok {
 		t.Fatalf("request cancel = (%t, %v)", ok, err)
 	}
 
 	ended := storage.ListingSettlement{ID: payload, StorageID: storageID, Attempt: 1, CancelSeen: true, Status: storage.InventoryInterrupted, FinishedAt: now}
 	noFolders := func(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolderRow { return nil }
-	if ok, _, err := backend.Store.SettleListing(ctx, ended, "", noFolders); err != nil || !ok {
+	if ok, _, err := recordStore(t, backend).SettleListing(ctx, ended, "", noFolders); err != nil || !ok {
 		t.Fatalf("interrupt attempt = (%t, %v)", ok, err)
 	}
 
@@ -79,7 +79,7 @@ func TestInventoryCancelDoesNotCountSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending := storage.PendingInventory{ID: payload, StorageID: storageID, RequestedAt: time.Now()}
-	if _, inserted, err := backend.Store.InsertPendingInventory(t.Context(), pending); err != nil || !inserted {
+	if _, inserted, err := recordStore(t, backend).InsertPendingInventory(t.Context(), pending); err != nil || !inserted {
 		t.Fatalf("insert pending = (%t, %v)", inserted, err)
 	}
 

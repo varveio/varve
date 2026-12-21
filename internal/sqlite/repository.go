@@ -231,7 +231,7 @@ func classifyRecordError(err error, path string) error {
 	default:
 		return err
 	}
-	return apierr.Wrap(apierr.CodeUnavailable, message, nil, recordFailure{err})
+	return apierr.Wrap(apierr.CodeUnavailable, message, nil, apierr.RecordFailure(err))
 }
 
 // folderRefusal reports whether err is a refusal to open or write the
@@ -247,24 +247,6 @@ func folderRefusal(err error) bool {
 	}
 	return primary == sqlite3.SQLITE_READONLY || primary == sqlite3.SQLITE_CANTOPEN ||
 		errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
-}
-
-// recordFailure marks a cause that classifyRecordError found to be a
-// failure of the record itself. It reads and unwraps as the cause.
-type recordFailure struct {
-	error
-}
-
-func (failure recordFailure) Unwrap() error {
-	return failure.error
-}
-
-// IsRecordFailure reports whether err is a failure of the record itself:
-// its store busy, its disk full or failing, or its folder or file not
-// writable.
-func IsRecordFailure(err error) bool {
-	var failure recordFailure
-	return errors.As(err, &failure)
 }
 
 func isConstraint(err error) bool {

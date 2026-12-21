@@ -371,7 +371,7 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 		swathExtension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": "lab/"}
 	})
 	serveSwathFixture(t, dataset)
-	binding, err := record.backend.Store.InventoryAttachmentBinding(ctx, storageIDOf(t, disk))
+	binding, err := record.store.InventoryAttachmentBinding(ctx, storageIDOf(t, disk))
 	if err != nil {
 		t.Fatal(err)
 	}

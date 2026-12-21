@@ -19,6 +19,9 @@ import (
 type Server struct {
 	backend server.Backend
 
+	// store is the record backend reads, which Upgraded asks.
+	store *sqlite.Store
+
 	// registerOwnFolders writes Varve's own rows as a server start does
 	// (ownFolders.RegisterAll); Run runs it in the background.
 	registerOwnFolders func(context.Context)
@@ -47,6 +50,7 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 	backend.Lister.LoggingTo(slog.Default())
 	return &Server{
 		backend:            backend,
+		store:              store,
 		registerOwnFolders: newOwnFolders(home, record.service, logger).RegisterAll,
 		closeRecord:        record.close,
 	}, nil
@@ -55,7 +59,7 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 // Upgraded reports the schema versions the open upgraded the record
 // between, as sqlite.Store.Upgraded does.
 func (selected *Server) Upgraded() (from, to int64, ok bool) {
-	return selected.backend.Store.Upgraded()
+	return selected.store.Upgraded()
 }
 
 // Handler is the v1 API over the record, logging to the default logger

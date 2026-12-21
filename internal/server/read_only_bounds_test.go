@@ -122,7 +122,7 @@ func TestReadOnlyReadsAtMostItsScansAtOnce(t *testing.T) {
 func TestReadOnlyReadsNoHostName(t *testing.T) {
 	record := newMachineRecord(t)
 	asked := false
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Hostname: func() (string, error) {
+	record.backend.Service = storage.New(record.store, storage.Machine{Hostname: func() (string, error) {
 		asked = true
 		return "lab-box", nil
 	}}, storage.Readers{}, nil, nil)

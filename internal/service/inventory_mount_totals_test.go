@@ -126,7 +126,7 @@ func TestLiveFilesystemEntriesMountCount(t *testing.T) {
 		backend := record.backend
 		machine := thisMachine("test")
 		machine.Children = unclassifiableFilesystemChildren{}
-		backend.Service = storage.New(backend.Store, machine, storage.Readers{}, nil, nil)
+		backend.Service = storage.New(record.store, machine, storage.Readers{}, nil, nil)
 		live := v1Over(t, backend, record.home)
 		response, err := live.client.ListEntriesWithResponse(t.Context(), id, params)
 		if err != nil {
@@ -207,7 +207,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	mount.AllocatedBytes = new(int64(8192))
 	empty := dirRow("empty/")
 	empty.Device = device
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
@@ -239,8 +239,8 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		}
 		return mountTotalRows{rows}, nil
 	}
-	backend := record.backend
-	backend.Service = storage.New(backend.Store, thisMachine("test"), storage.Readers{
+	backend, store := record.backend, record.store
+	backend.Service = storage.New(store, thisMachine("test"), storage.Readers{
 		Buckets: source, Usages: source,
 	}, nil, nil)
 	record = v1Over(t, backend, record.home)
@@ -336,7 +336,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 				// The fixture changes rows under one inventory ID. Use a fresh
 				// service so each case reads its own rows instead of a cached level.
 				testBackend := backend
-				testBackend.Service = storage.New(backend.Store, thisMachine("test"), storage.Readers{
+				testBackend.Service = storage.New(store, thisMachine("test"), storage.Readers{
 					Buckets: source, Usages: source,
 				}, nil, nil)
 				handler := wiredRecord{handler: NewAPIHandler(testBackend)}
@@ -552,7 +552,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	mount := dirRow("mnt/data/")
 	mount.Device = new(*device ^ 1)
 	backend := record.backend
-	source := newListingSource(backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
@@ -561,7 +561,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return mountTotalRows{listedRows{parent, mount}}, nil
 	}
-	backend.Service = storage.New(backend.Store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Service = storage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
 	record = v1Over(t, backend, record.home)
 	machine := filesystemSettings(t, disk).MachineID
 

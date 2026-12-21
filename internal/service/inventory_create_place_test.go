@@ -52,7 +52,7 @@ func TestCreateInventoryListsThePlaceItChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), placeA)
-	store := heldActiveStore{InventoryListStore: record.backend.Store, once: &sync.Once{}, held: make(chan struct{}), release: make(chan struct{})}
+	store := heldActiveStore{InventoryListStore: record.store, once: &sync.Once{}, held: make(chan struct{}), release: make(chan struct{})}
 	record.withListerOver(t, store)
 	releaseOnce := sync.OnceFunc(func() { close(store.release) })
 	t.Cleanup(releaseOnce)

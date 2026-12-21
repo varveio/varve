@@ -154,7 +154,7 @@ func TestPlainWalkAroundTheInventorysFolderReadsWhatIsGone(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	store := folder.backend.Store
+	store := folder.store
 	_, work := folder.serve(http.MethodGet, "/api/v1/storage/work", "")
 	id, err := extid.ParseStorageID(work["id"].(string))
 	if err != nil {

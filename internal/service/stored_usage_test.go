@@ -134,7 +134,7 @@ func storedRecord(t *testing.T) (*listerRecord, extid.StorageID) {
 		t.Fatal(err)
 	}
 	bucket := extid.StorageID{ID: typed}
-	useStoredListing(t, record.backend.Store, bucket, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	useStoredListing(t, record.store, bucket, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
 	for _, body := range storedPaths {
 		if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", body, status, answer)
@@ -319,7 +319,7 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 // refused, and at it the new listing is read.
 func TestStoredUsageAfterAnotherInventory(t *testing.T) {
 	record, bucket := storedRecord(t)
-	useStoredListing(t, record.backend.Store, bucket, storedListing(t, []storedObject{{"z/1", 7, "STANDARD", "2026-11-01T00:00:00Z"}}), 2, 1)
+	useStoredListing(t, record.store, bucket, storedListing(t, []storedObject{{"z/1", 7, "STANDARD", "2026-11-01T00:00:00Z"}}), 2, 1)
 
 	withScanLimit(t, 0)
 	status, answer := usageOf(t, record, "", "")
@@ -476,7 +476,7 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
 	withScanLimit(t, 1)
 
 	status, answer = record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"q/"}`)
@@ -708,7 +708,7 @@ func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 	for index := range 300 {
 		objects = append(objects, storedObject{fmt.Sprintf("f%03d/x", index), int64(1000 + index), "STANDARD", "2026-11-01T00:00:00Z"})
 	}
-	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, int64(len(objects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, int64(len(objects)))
 	countFigures(t, record)
 
 	withScanLimit(t, 0)
@@ -745,7 +745,7 @@ func TestAnInventoryCountSumsTheLengthsOfAnImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
 	result := func() map[string]any {
 		t.Helper()
 		status, page := record.serve("GET", "/api/v1/inventories?storage=priced", "")
@@ -865,7 +865,7 @@ func TestAUsageReportListsTheFirstChildFolders(t *testing.T) {
 	for index := range objects {
 		objects[index] = storedObject{fmt.Sprintf("f%03d/x", index), int64(folders - index), "STANDARD", "2026-01-01T00:00:00Z"}
 	}
-	useStoredListing(t, record.backend.Store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, folders)
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, folders)
 
 	for _, sort := range []string{"size", "name", "files"} {
 		status, answer := usageOf(t, record, "", "depth=1&sort="+sort)

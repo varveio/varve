@@ -317,7 +317,7 @@ func TestRenameStorage(t *testing.T) {
 	// rows that only look like it: another storage's folder, and a tag a
 	// person could write.
 	now := time.Now()
-	store := record.backend.Store
+	store := record.store
 	own := "inventories/" + archiveID.String()
 	other := "inventories/" + results["id"].(string)
 	for path, tags := range map[string]map[string]string{
@@ -504,7 +504,7 @@ func TestUpdateFilesystemWithoutASlug(t *testing.T) {
 	root := t.TempDir()
 	locator := fileuri.FromPath(root)
 	now := time.Now().UTC()
-	added, _, err := record.backend.Store.CreateFilesystem(ctx, storage.FilesystemRecord{
+	added, _, err := record.store.CreateFilesystem(ctx, storage.FilesystemRecord{
 		ID: extid.Payload{1}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
 	}, storage.OwnMachine{})
 	if err != nil || added.Slug != nil {
@@ -535,7 +535,7 @@ func TestUpdateFilesystemWithoutASlug(t *testing.T) {
 // the root and none that Varve did, as the path patch does.
 func TestUpdateStorageClearKeepsVarvesTags(t *testing.T) {
 	record := newPatchRecord(t)
-	if _, err := record.backend.Store.RegisterPath(t.Context(), record.id, "", map[string]string{"varve.inventory": "kept", "site": "lab-2"}, time.Now()); err != nil {
+	if _, err := record.store.RegisterPath(t.Context(), record.id, "", map[string]string{"varve.inventory": "kept", "site": "lab-2"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	wantJSON(t, record.get(t, "work")["tags"], `{"varve.inventory": "kept", "site": "lab-2"}`)
@@ -565,7 +565,7 @@ func TestListStorageWithoutSlugsPagesEachOnce(t *testing.T) {
 	now := time.Now().UTC()
 	for _, payload := range []byte{2, 1} {
 		locator := fileuri.FromPath(t.TempDir())
-		if _, _, err := record.backend.Store.CreateFilesystem(ctx, storage.FilesystemRecord{
+		if _, _, err := record.store.CreateFilesystem(ctx, storage.FilesystemRecord{
 			ID: extid.Payload{payload}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
 		}, storage.OwnMachine{}); err != nil {
 			t.Fatal(err)
@@ -598,7 +598,7 @@ func TestListStorageWithoutSlugsPagesEachOnce(t *testing.T) {
 
 func TestRemoveStorageReturnsSelectedInventory(t *testing.T) {
 	record := newPatchRecord(t)
-	inventory := (&testRecord{backend: record.backend}).useInventory(t, record.id)
+	inventory := (&testRecord{backend: record.backend, store: record.store}).useInventory(t, record.id)
 
 	updated := record.patch(t, "work", `{"live_listing":false}`)
 	receipt := updated["inventory_use"]

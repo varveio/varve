@@ -317,7 +317,7 @@ func decodeError(t *testing.T, status int, data []byte) apiv1.ErrorBody {
 func (record socketRecord) state(t *testing.T) []string {
 	t.Helper()
 	var state []string
-	store := record.selected.backend.Store
+	store := record.selected.store
 	filesystems, err := store.ListFilesystems(t.Context())
 	if err != nil {
 		t.Fatal(err)

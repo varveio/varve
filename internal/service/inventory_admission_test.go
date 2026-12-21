@@ -35,7 +35,7 @@ func TestInventoryAdmissionByEntity(t *testing.T) {
 	otherFilesystem := storageIDOf(t, other)
 	attached := func() storage.InventoryHandleRecord {
 		t.Helper()
-		handle, ok, err := record.backend.Store.GetInventoryHandle(ctx, filesystem)
+		handle, ok, err := record.store.GetInventoryHandle(ctx, filesystem)
 		if err != nil || !ok {
 			t.Fatalf("Filesystem inventory = (%+v, %t, %v)", handle, ok, err)
 		}

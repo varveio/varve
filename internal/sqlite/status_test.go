@@ -49,7 +49,7 @@ func TestStatusMachineAndCountsShareSnapshot(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	reader := &Store{db: db}
 
-	first, err := reader.ReadStatus(ctx, StatusRequest{})
+	first, err := reader.ReadStatus(ctx, storage.StatusRequest{})
 	if !connector.ran || writeErr != nil {
 		t.Fatalf("first Filesystem creation did not commit between reads: run=%t, error=%v", connector.ran, writeErr)
 	}
@@ -58,7 +58,7 @@ func TestStatusMachineAndCountsShareSnapshot(t *testing.T) {
 			first.OwnMachine, first.Counts.FilesystemCount, err)
 	}
 
-	next, err := reader.ReadStatus(ctx, StatusRequest{})
+	next, err := reader.ReadStatus(ctx, storage.StatusRequest{})
 	if err != nil || next.OwnMachine == nil || next.OwnMachine.ID != testOwnMachine.ID || next.Counts.FilesystemCount != 1 {
 		t.Fatalf("next status machine=%+v, Filesystems=%d, error=%v; want own machine, 1, nil",
 			next.OwnMachine, next.Counts.FilesystemCount, err)
@@ -81,21 +81,21 @@ func TestHostedLocatorDoesNotSupplyBootPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var sharePlace *StatusPlace
+	var sharePlace *storage.StatusPlace
 	if storagepath.NativeWindows {
-		sharePlace = &StatusPlace{StorageID: id, Path: "Library"}
+		sharePlace = &storage.StatusPlace{StorageID: id, Path: "Library"}
 	}
 	for _, test := range []struct {
 		name string
 		path string
-		want *StatusPlace
+		want *storage.StatusPlace
 	}{
 		{"firmlink", "/Library", nil},
 		{"share", "/remote/other/Library", sharePlace},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			scope := &storage.MachineScope{ID: extid.NewMachineID(testOwnMachine.ID), Path: test.path}
-			snapshot, err := store.ReadStatus(ctx, StatusRequest{Machine: scope})
+			snapshot, err := store.ReadStatus(ctx, storage.StatusRequest{Machine: scope})
 			if err != nil || !reflect.DeepEqual(snapshot.Place, test.want) {
 				t.Errorf("status at %q = (%+v, %v), want %+v", test.path, snapshot.Place, err, test.want)
 			}
@@ -137,8 +137,8 @@ func TestStatusLeavesOutAnAddressThatIsNotUTF8(t *testing.T) {
 
 	id := added.Resource.ID()
 	scope := &storage.MachineScope{ID: extid.NewMachineID(testOwnMachine.ID), Path: "/mnt/\xff/run"}
-	snapshot, err := store.ReadStatus(ctx, StatusRequest{Machine: scope})
-	if want := (&StatusPlace{StorageID: id, Path: "run"}); err != nil || !reflect.DeepEqual(snapshot.Place, want) || snapshot.PlaceAddress != nil {
+	snapshot, err := store.ReadStatus(ctx, storage.StatusRequest{Machine: scope})
+	if want := (&storage.StatusPlace{StorageID: id, Path: "run"}); err != nil || !reflect.DeepEqual(snapshot.Place, want) || snapshot.PlaceAddress != nil {
 		t.Fatalf("status = (place %+v, address %v, %v), want place %+v and no address", snapshot.Place, snapshot.PlaceAddress, err, want)
 	}
 	if snapshot.Nearest == nil || snapshot.Nearest.Path != "" || snapshot.NearestAddress != nil {

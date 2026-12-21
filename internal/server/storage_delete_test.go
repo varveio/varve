@@ -34,7 +34,7 @@ func newDeleteRecord(t *testing.T) patchRecord {
 func (record patchRecord) register(t *testing.T, id extid.StorageID, path string, tags map[string]string) {
 	t.Helper()
 	input := storage.RegisterPathInput{Tags: tags}
-	if _, err := record.backend.Store.RegisterPathWithMetadata(t.Context(), id, path, input, time.Now().UTC()); err != nil {
+	if _, err := record.store.RegisterPathWithMetadata(t.Context(), id, path, input, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -130,7 +130,7 @@ func TestDeleteStorageWhileListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listing, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{
+	listing, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{
 		ID:          extid.Payload{0xa0, 1},
 		StorageID:   id,
 		RequestedAt: time.Now().UTC(),

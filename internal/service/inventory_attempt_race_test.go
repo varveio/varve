@@ -65,7 +65,7 @@ func TestCancelAnswersCancelingWhenTheSettlementFollowsAtOnce(t *testing.T) {
 	skipWithoutSIGTERM(t)
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
-	record.withListerOver(t, settleOnReadStore{record.backend.Store})
+	record.withListerOver(t, settleOnReadStore{record.store})
 	id := record.startListing(t)
 
 	status, answer := record.attempt(t, id, "cancel")
@@ -91,7 +91,7 @@ func (settledFirstStore) InsertPendingInventory(context.Context, storage.Pending
 // answer is UNAVAILABLE, to be asked again, and never an empty inventory.
 func TestACreateThatFindsNoListingToJoinAsksAgain(t *testing.T) {
 	record := newListerRecord(t)
-	record.withListerOver(t, settledFirstStore{record.backend.Store})
+	record.withListerOver(t, settledFirstStore{record.store})
 
 	status, answer := record.create(t, "")
 	wantError(t, "createInventory with nothing to join", status, answer, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
@@ -158,7 +158,7 @@ func TestTheLoserOfTwoResumesIsRefusedForWhatTheWinnerMadeIt(t *testing.T) {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 	store := &heldCheckStore{
-		InventoryListStore: record.backend.Store,
+		InventoryListStore: record.store,
 		checking:           make(chan struct{}),
 		release:            make(chan struct{}),
 		retried:            make(chan struct{}),
@@ -260,7 +260,7 @@ func TestAResumeThatReadTheInventoryBeforeAnotherRanToItsEndIsRefusedForItsStatu
 	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
-	store := pausedReadStore{InventoryListStore: record.backend.Store, made: &atomic.Bool{}, read: make(chan struct{}), release: make(chan struct{})}
+	store := pausedReadStore{InventoryListStore: record.store, made: &atomic.Bool{}, read: make(chan struct{}), release: make(chan struct{})}
 	record.withListerOver(t, store)
 
 	held := make(chan reply, 1)

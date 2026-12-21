@@ -421,7 +421,7 @@ func (record *listerRecord) recordOrphanOf(t *testing.T, slug string) extid.Payl
 		t.Fatal(err)
 	}
 
-	_, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
+	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: id, StorageID: storageID, RequestedAt: time.Now()})
 	if err != nil || !created {
 		t.Fatalf("record the orphan: %v, %v", created, err)
 	}

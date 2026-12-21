@@ -98,8 +98,8 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 			if !errors.As(failed, &portable) || portable.Code() != apierr.CodeUnavailable || !strings.Contains(portable.Message(), hint) {
 				t.Errorf("expected UNAVAILABLE mentioning %q, got %v", hint, failed)
 			}
-			if !IsRecordFailure(failed) {
-				t.Errorf("IsRecordFailure(%v) = false", failed)
+			if !apierr.IsRecordFailure(failed) {
+				t.Errorf("apierr.IsRecordFailure(%v) = false", failed)
 			}
 			var sqliteErr *driver.Error
 			if !errors.As(failed, &sqliteErr) {
@@ -167,7 +167,7 @@ func TestClassifyRecordErrorFromTheSystem(t *testing.T) {
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeUnavailable || portable.Message() != tc.want {
 			t.Errorf("%v: expected UNAVAILABLE %q, got %v", tc.cause, tc.want, err)
 		}
-		if !errors.Is(err, tc.cause) || !IsRecordFailure(err) {
+		if !errors.Is(err, tc.cause) || !apierr.IsRecordFailure(err) {
 			t.Errorf("%v: identity lost in %v", tc.cause, err)
 		}
 	}
@@ -222,7 +222,7 @@ func TestClassifyRecordErrorFromSQLiteIO(t *testing.T) {
 	if !errors.As(err, &portable) || portable.Code() != apierr.CodeUnavailable || portable.Message() != want {
 		t.Errorf("expected UNAVAILABLE %q, got %v", want, err)
 	}
-	if !errors.As(err, &sqliteErr) || !IsRecordFailure(err) {
+	if !errors.As(err, &sqliteErr) || !apierr.IsRecordFailure(err) {
 		t.Errorf("identity lost in %v", err)
 	}
 }

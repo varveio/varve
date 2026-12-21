@@ -418,7 +418,7 @@ func TestCloudAccountProviderForms(t *testing.T) {
 // transaction begins: the patch finds no cloud account by that slug and
 // leaves the renamed one as it was.
 func TestCloudAccountWriteResolvesItsSlugInItsTransaction(t *testing.T) {
-	store := newTestRecord(t).backend.Store
+	store := newTestRecord(t).store
 	var between func()
 	service := storage.New(store, storage.Machine{}, storage.Readers{}, func() time.Time {
 		// The domain reads the clock before the repository's transaction.

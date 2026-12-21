@@ -118,7 +118,7 @@ func TestInventoryDistinguishesStartingAndImporting(t *testing.T) {
 	defer cancel()
 
 	record := newTestRecord(t)
-	store := inventoryPhaseStore{Store: record.backend.Store, starting: newInventoryPhaseBarrier(), settling: newInventoryPhaseBarrier()}
+	store := inventoryPhaseStore{Store: record.store, starting: newInventoryPhaseBarrier(), settling: newInventoryPhaseBarrier()}
 	process := &inventoryPhaseProcess{publishing: newInventoryPhaseBarrier(), importing: newInventoryPhaseBarrier()}
 	backend := record.backend
 	backend.Home = t.TempDir()

@@ -225,7 +225,7 @@ func TestARefusalAfterTheInventoryIsInUseIsNotRecorded(t *testing.T) {
 		t.Fatalf("updateStorage = %d %v", status, answer)
 	}
 	refusal := storage.InventoryError{Code: "INVENTORY_NOT_USABLE", Details: map[string]any{"reason": storage.UseRefusedUnreadable}}
-	if err := record.backend.Store.RecordInventoryUseRefusal(t.Context(), id.Payload, refusal); err != nil {
+	if err := record.store.RecordInventoryUseRefusal(t.Context(), id.Payload, refusal); err != nil {
 		t.Fatal(err)
 	}
 	if status, answer := record.patchStorage(t, "work", `{"inventory_id": null}`); status != http.StatusOK {
@@ -264,7 +264,7 @@ func TestUpdateStorageNamingTheInventoryInUseChecksItAgain(t *testing.T) {
 		return time.Now()
 	}
 	interleaved := record
-	interleaved.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
+	interleaved.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
 	interleaved.handler = NewAPIHandler(interleaved.backend)
 
 	status, answer := interleaved.patchStorage(t, "work", `{"inventory_id": "`+first+`", "description": "updated"}`)

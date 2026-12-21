@@ -220,7 +220,7 @@ func OpenReadOnly(ctx context.Context, path string) (*Store, bool, error) {
 	store, exists, err := openReadOnly(ctx, path)
 	if folderRefusal(err) && missingSidecar(path) {
 		message := fmt.Sprintf("the record %s cannot be opened read-only: a read of it needs %s-wal and %s-shm beside it, and its folder holds neither and cannot be written to create them. Create both files there, or open the record once where its folder is writable", path, filepath.Base(path), filepath.Base(path))
-		return nil, exists, apierr.Wrap(apierr.CodeUnavailable, message, nil, recordFailure{err})
+		return nil, exists, apierr.Wrap(apierr.CodeUnavailable, message, nil, apierr.RecordFailure(err))
 	}
 	return store, exists, classifyRecordError(err, path)
 }

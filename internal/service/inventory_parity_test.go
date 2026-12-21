@@ -47,7 +47,7 @@ func TestInventoryListFollowsPagesAndFilters(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(folder, interrupted), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, created, err := record.backend.Store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: payload, StorageID: record.workID(t), RequestedAt: now})
+	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: payload, StorageID: record.workID(t), RequestedAt: now})
 	if err != nil || !created {
 		t.Fatalf("insert pending inventory = %t, %v", created, err)
 	}
@@ -91,7 +91,7 @@ func TestInventoryReportsPublishingPhase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started, err := record.backend.Store.StartInventoryAttempt(t.Context(), payload.Payload, 1, time.Now().UTC())
+	started, err := record.store.StartInventoryAttempt(t.Context(), payload.Payload, 1, time.Now().UTC())
 	if err != nil || !started {
 		t.Fatalf("start attempt = %t, %v", started, err)
 	}

@@ -295,7 +295,7 @@ func TestVarvesOwnPathsAreLeftOutOfTheWholeRecord(t *testing.T) {
 	record.register(t, "work", "home", `,"tags":{"project":"varve"},"refresh":false`)
 	record.register(t, "work", "home-other", `,"refresh":false`)
 	record.register(t, "work", "home/db", `,"refresh":false`)
-	if _, err := record.backend.Store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
+	if _, err := record.store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

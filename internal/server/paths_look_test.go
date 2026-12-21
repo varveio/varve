@@ -98,7 +98,7 @@ func (foldingLook) LookAtPath(_ context.Context, _, path string) (string, error)
 // spelling the disk returns.
 func TestOneFolderIsOnePath(t *testing.T) {
 	record := newTestRecord(t)
-	record.backend.Service = storage.New(record.backend.Store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
+	record.backend.Service = storage.New(record.store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
 	client := localClient(t, record.backend)
 	ctx := t.Context()
 

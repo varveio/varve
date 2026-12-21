@@ -476,7 +476,7 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
 	backend := record.backend
-	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: backend.Store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
+	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -511,7 +511,7 @@ func TestSavedInventoryReadsAfterVolumeSwap(t *testing.T) {
 	record := newListerRecord(t)
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
 	backend := record.backend
-	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: backend.Store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
+	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 	inventory := record.completedInventory(t)

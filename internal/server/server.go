@@ -21,7 +21,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -43,16 +42,26 @@ type Backend struct {
 	// operation that is not a read of the record (readOnlyAnswers) and
 	// every read that asks for a storage live. getRecord then reports
 	// read_only and no live.* or inventory.create feature; each storage
-	// is reported with its stored live_listing. The handler then keeps its
-	// answers to reads (answerCache) while the record's data_version stays
-	// as it is.
+	// is reported with its stored live_listing. With a RecordVersion, the
+	// handler then keeps its answers to reads (answerCache) while that
+	// version stays as it is.
 	ReadOnly bool
 
 	// Service writes registered paths and owns their validation.
 	Service *storage.Service
 
-	// Store reads what the record holds, each read in one snapshot.
-	Store *sqlite.Store
+	// Store reads what the record holds, each read in one snapshot. A
+	// backend without a store leaves Store nil, the interface itself, and
+	// the operations that read it are NOT_IMPLEMENTED. A nil pointer of a
+	// store's type is not an absent store: each read through it fails.
+	Store Store
+
+	// RecordVersion reads the version of the record a ReadOnly handler
+	// keeps its answers for (answerCache): an answer is kept and given
+	// only while the version reads the same. A request whose version read
+	// fails is answered from the record, neither from nor into the kept
+	// answers, which stay. nil keeps no answers.
+	RecordVersion func(context.Context) (int64, error)
 
 	// Observer gives a path a call registers its first observation; nil
 	// takes none.
@@ -125,8 +134,8 @@ func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 	noOperation := refuseRoute(mux)
 	mux.HandleFunc("/", noOperation)
 	var answers *answerCache
-	if backend.ReadOnly {
-		answers = newAnswerCache(recordVersion(backend.Store))
+	if backend.ReadOnly && backend.RecordVersion != nil {
+		answers = newAnswerCache(backend.RecordVersion)
 	}
 
 	return apiHandler{readOnly: backend.ReadOnly, Handler: http.HandlerFunc(func(original http.ResponseWriter, r *http.Request) {
@@ -206,15 +215,6 @@ func WriteTimeout(api http.Handler) time.Duration {
 		return ReadOnlyWriteTimeout
 	}
 	return 0
-}
-
-// recordVersion reads the data_version of store's record; without a store
-// there is no record to change.
-func recordVersion(store *sqlite.Store) func(context.Context) (int64, error) {
-	if store == nil {
-		return func(context.Context) (int64, error) { return 0, nil }
-	}
-	return store.DataVersion
 }
 
 // startedWriter notes whether the answer to a request has begun.
@@ -338,7 +338,7 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 			cause = err
 		}
 		requestLogger(r.Context()).ErrorContext(r.Context(), "unexpected server error", "request_id", *requestID, "error", cause.Error())
-	} else if sqlite.IsRecordFailure(failure) {
+	} else if apierr.IsRecordFailure(failure) {
 		requestLogger(r.Context()).ErrorContext(r.Context(), "record failure", "message", failure.Message(), "error", failure.Unwrap().Error())
 	}
 

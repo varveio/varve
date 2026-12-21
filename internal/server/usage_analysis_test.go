@@ -537,14 +537,14 @@ func filesystemAnalysisClient(t *testing.T, listing storage.StorageUsageSource) 
 	inventory := extid.Payload{4, 5, 6}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	manifest := strings.Repeat("a", 64)
-	_, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: record.id, Location: t.TempDir(), ImportedAt: finished,
 		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	repository := &inventoryInUse{Store: record.backend.Store, id: record.id, handle: storage.InventoryHandleRecord{
+	repository := &inventoryInUse{Store: record.store, id: record.id, handle: storage.InventoryHandleRecord{
 		InventoryID: &inventory, ListingFinishedAt: &finished, ManifestSHA256: manifest,
 	}}
 	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: listing}, nil, nil)

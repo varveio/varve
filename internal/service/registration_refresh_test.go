@@ -46,7 +46,7 @@ func TestRepeatRegistrationKeepsNewerLiveObservation(t *testing.T) {
 			path: {Kind: observation.KindPrefix, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 1, SizeBytes: new(int64(100))}},
 		},
 	}
-	published, err := selected.backend.Store.PublishPathRefresh(ctx, id, live)
+	published, err := selected.store.PublishPathRefresh(ctx, id, live)
 	if err != nil || published.UpdatedCount != 1 {
 		t.Fatalf("live publication = (%+v, %v), want one update", published, err)
 	}

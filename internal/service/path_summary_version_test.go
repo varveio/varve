@@ -34,7 +34,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 	for _, point := range []string{"before record", "before listing"} {
 		t.Run(point, func(t *testing.T) {
 			record := newVersionedRecord(t)
-			store := &summaryVersionStore{Store: record.lister.backend.Store}
+			store := &summaryVersionStore{Store: record.lister.store}
 			h := record.handle(t)
 			// The first version has only b.bin in data/ and a gap.
 			if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {

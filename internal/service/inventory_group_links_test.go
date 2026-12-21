@@ -48,7 +48,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 	}
 
 	handler := NewAPIHandler(record.backend)
-	source := newListingSource(record.backend.Store)
+	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)
@@ -58,7 +58,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 		return zeroParentAllocation{inventory}, nil
 	}
 	backend := record.backend
-	backend.Service = storage.New(backend.Store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Service = storage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
 	client, err := apiclient.Local(NewAPIHandler(backend))
 	if err != nil {
 		t.Fatal(err)

@@ -112,7 +112,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 	inventory := extid.Payload{1, 2, 3}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 	manifest := strings.Repeat("a", 64)
-	_, _, err := record.backend.Store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+	_, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 		ID: inventory, StorageID: id, Location: t.TempDir(), ImportedAt: finished,
 		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
 	})
@@ -120,7 +120,7 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 		t.Fatal(err)
 	}
 
-	repository := inventoryInUse{Store: record.backend.Store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
+	repository := inventoryInUse{Store: record.store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
 	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 
 	return Backend{Service: service, Store: record.backend.Store}
@@ -333,7 +333,7 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 		inventory, manifest := extid.Payload{1, 2, 3}, strings.Repeat("a", 64)
 		finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 		handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
-		repository := storedLate{inventoryInUse{Store: record.backend.Store, id: bucket, handle: handle}, stored, new(0), 2 * patternsLimit}
+		repository := storedLate{inventoryInUse{Store: record.store, id: bucket, handle: handle}, stored, new(0), 2 * patternsLimit}
 		backend.Service = storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: movedOnce{}}, nil, nil)
 		response, err := localClient(t, backend).GetPathPatternsWithResponse(t.Context(), "archive", nil)
 		if err != nil || response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil || *response.JSON200.Subtree.FileCount != 1 {

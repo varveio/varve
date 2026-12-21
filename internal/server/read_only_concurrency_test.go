@@ -59,7 +59,7 @@ func TestReadOnlyEndsAKeptReadAtTheReadLimit(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 
 	w := ask(cache, gatedRead(gate, stuck), usagePattern, http.MethodGet, "/api/v1/storage/work/usage", "")
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "took longer") {
@@ -95,7 +95,7 @@ func TestReadOnlySharesAnAnswerItsFirstClientCannotTake(t *testing.T) {
 			operationError(w, httptest.NewRequest(http.MethodGet, "/", nil), err)
 		}
 	}
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 	const target = "/api/v1/storage/work/usage?path=atlas%2F"
 
 	done := make(chan struct{})
@@ -128,7 +128,7 @@ func TestReadOnlySharesAnAnswerItsFirstClientCannotTake(t *testing.T) {
 func TestReadOnlyGivesNoTurnToAClientGone(t *testing.T) {
 	gate := newScanGate(1, 1)
 	var admitted atomic.Int32
-	cache := newAnswerCache(recordVersion(nil))
+	cache := newAnswerCache(unchangingVersion)
 
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -181,7 +181,7 @@ func TestReadOnlySharesNoPassingFailure(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"total":42}`))
 		}
-		cache := newAnswerCache(recordVersion(nil))
+		cache := newAnswerCache(unchangingVersion)
 		const target = "/api/v1/storage/work/usage?path=atlas%2F"
 
 		var wait sync.WaitGroup

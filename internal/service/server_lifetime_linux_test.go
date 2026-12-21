@@ -37,7 +37,7 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = selected.backend.Lister.Close(context.Background()) })
 
-	record := &listerRecord{backend: selected.backend, serve: wiredServer(t, selected.backend), home: home, work: work}
+	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": "`+work+`"}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}
