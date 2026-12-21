@@ -83,34 +83,6 @@ npm run verify --prefix ui   # type check and UI tests
 make ui-check                # rebuild the bundle and test the embedded UI
 ```
 
-### Write a test
-
-A test is kept as long as the code it tests, so write the one that earns its place.
-
-1. Name the behavior the test holds in place, and see it fail when that behavior breaks before you commit it.
-2. Test a behavior at the layer that owns it, once:
-
-   | Layer | Owns |
-   |---|---|
-   | `usage` | Aggregation and its limits |
-   | `storage` | Lifecycle and totals invariants |
-   | `sqlite` | Constraints, triggers, queries and upgrades |
-   | `service` | Wiring, publication, cancellation and races, not arithmetic again |
-   | `server` | HTTP mapping |
-   | `cli` | Parsing, request building and rendering, never a real record |
-   | `acceptance` | What a user sees: flows, output and exit codes |
-
-3. Do not repeat in Go what a scenario already owns, unless the Go test isolates a fault or a race that acceptance cannot reach.
-4. Take expected values from the contract, from the inputs or from an independent model, never from the function under test.
-5. Assert through the package's exported boundary. Name an unexported function only where its comment states a contract.
-6. A fix extends a table or a property. Three or more variants of one flow are one table. Arithmetic and state-machine invariants get a seeded property test against a naive oracle.
-7. When a table or an invariant lands, delete the tests it covers in the same change. When a design is replaced, its tests go with it.
-8. Use the package's fixture builder. Do not add a second record builder or fake server.
-9. Order events with barriers and injected clocks, not sleeps. Poll only at a real process boundary.
-10. A negative test asserts the specific error and that stored state is unchanged. An upgrade test starts from a populated older record.
-11. Add no hook to production code for a test.
-12. Have someone other than the author read new tests for three things: the owner layer, whether the test survives a refactor, and whether it would catch a plausible bug. Deleting tests needs the same second read.
-
 ## Generated code
 
 For files marked `// Code generated ... DO NOT EDIT.`, edit their source and regenerate.
@@ -140,7 +112,8 @@ the other handwritten edits and regenerate.
 - Open a pull request against `main` with one purpose: one behavior or one
   focused correction.
 - Add the smallest test that would catch a regression in the changed behavior,
-  as [*Write a test*](#write-a-test) says.
+  at the layer that owns it: see
+  [How Varve is tested](docs/internals/testing.md#write-a-test).
 - Format Go with `gofmt` and follow standard Go idiom.
 - Do not add a dependency without agreeing it in the issue first.
 - Do not commit local databases, inventories or listings, credentials, real

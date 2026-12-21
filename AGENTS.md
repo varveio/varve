@@ -38,6 +38,7 @@ Start with [docs/README.md](docs/README.md).
 | Local path walking or aggregation | `docs/concepts/targets.md`, `docs/guide/known-limits.md` |
 | Browser UI | `docs/concepts/server.md` |
 | Build, generation or release | `CONTRIBUTING.md`, `RELEASING.md` |
+| Writing, changing or deleting a test | `docs/internals/testing.md`: the owner layer of each behavior, and the rules for a test |
 | Acceptance, or writing a scenario | `acceptance/README.md`: a scenario is one behavior, written for a person to read (*Add a scenario*) |
 
 ## Product floor
@@ -149,9 +150,11 @@ identity, cancellation, cleanup and publication order, and machine output.
   path for a new migration. For containment, symlink handling, transactional
   publication or concurrency ordering, add a focused test and seek an
   independent review. Use a barrier to establish a required interleaving.
-- Write tests as [CONTRIBUTING.md](CONTRIBUTING.md#write-a-test) says: one
-  owner layer per behavior, a table before a new test, and the tests a new
-  table covers deleted with it.
+- Tests come with the change and follow
+  [How Varve is tested](docs/internals/testing.md#write-a-test). Put a test at
+  the layer that owns the behavior. Extend a table before adding a test, and
+  delete the tests a new table covers. Do not delete or weaken a test without
+  saying what still covers the behavior.
 - Show that a new regression test fails without the fix and passes with
   it. Use race, stress and platform checks when the risk or release calls
   for them.
