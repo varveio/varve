@@ -29,20 +29,6 @@
 
 *697 TiB across 477,714 objects in the public [1000 Genomes](https://registry.opendata.aws/1000-genomes/) S3 bucket, saved in 5.1 s on a 16-vCPU Arm VM (1,039 LIST requests, about half a cent at list price). `COST/MO` estimates monthly storage for current objects at S3 list prices, excluding older versions, requests, egress, and discounts ([how costs are estimated](docs/concepts/cost-estimates.md)); `REG` marks registered paths (here the bucket root and `phase3/`).*
 
-<a id="patterns"></a>
-
-## Summarize repeating file-name patterns
-
-![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
-
-*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone. Patterns describe the names that were sampled; they are not selection globs ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
-
-## Record who owns it and explore in a browser
-
-![Varve browser UI on the 697 TiB 1000 Genomes bucket showing 26 registered paths sorted by size with saved descriptions, data-type facet chips, and inline tag pills for assembly, data-type, kind, and phase](docs/guide/images/varve-registered-1000genomes.png)
-
-*Attach descriptions and inheritable `key=value` tags in your local SQLite record, search them with `varve search`, or browse registered paths with tag facets, filters, and cost breakdowns in [`varve ui`](docs/guide/open-the-browser.md). Try the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core), or query it from the CLI with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`; when pointed at a server, writes go to the server's record ([The server](docs/concepts/server.md)).*
-
 ## Install
 
 **Homebrew (macOS and Linux)**
@@ -75,7 +61,15 @@ varve summary 1000genomes:1000G_2504_high_coverage/
 
 Creating an inventory or running live `du`/`summary` talks to S3 (your own buckets incur provider LIST requests; see [what a listing costs](docs/concepts/inventories.md#what-a-listing-costs)). By default Varve keeps a new listing and the one it replaces and deletes its other ended listings; run `varve storage edit 1000genomes --inventory-retention all` first to keep every listing. See [Add a bucket](docs/guide/add-a-bucket.md) for your own AWS, GCS, Azure, or S3-compatible buckets.
 
-### Tag paths and group costs by owner
+<a id="patterns"></a>
+
+## Summarize repeating file-name patterns
+
+![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
+
+*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone. Patterns describe the names that were sampled; they are not selection globs ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
+
+## Tag paths and group costs by owner
 
 Attach a description and `owner` tag to `phase3/`, run `inventory analyze` to roll stored sizes up across every registered path, and total the whole bucket by owner:
 
@@ -100,6 +94,16 @@ note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.
 ```
 
 Tags inherit down the tree unless a nested path overrides the same key, and every object counts once ($5,549 + $10,862 = $16,411). The `—` row totals the 197,600 untagged objects. Descriptions and tags persist in your local SQLite record across every re-listing ([grouped figures](docs/internals/grouped-figures.md) · [tag from another tool](docs/guide/tag-from-another-tool.md)).
+
+## Explore your record in a browser
+
+<p align="center">
+  <a href="docs/guide/images/varve-registered-1000genomes.png">
+    <img src="docs/guide/images/varve-registered-1000genomes.png" width="80%" alt="Varve browser UI on the 697 TiB 1000 Genomes bucket showing 26 registered paths sorted by size with saved descriptions, data-type facet chips, and inline tag pills for assembly, data-type, kind, and phase">
+  </a>
+</p>
+
+*Search saved descriptions and tags with `varve search`, or browse registered paths with tag facets, filters, and cost breakdowns in [`varve ui`](docs/guide/open-the-browser.md). Try the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core), or query it from the CLI with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`; when pointed at a server, writes go to the server's record ([The server](docs/concepts/server.md)).*
 
 ## Your own disk
 
