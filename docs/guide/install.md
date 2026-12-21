@@ -23,8 +23,8 @@ It replaces any existing `~/.local/bin/varve`.
 curl -fsSL https://varve.io/install.sh | sh
 ```
 
-To install a specific release or choose another directory, set `VARVE_VERSION` or `VARVE_INSTALL_DIR` on `sh` (for example `curl -fsSL https://varve.io/install.sh | VARVE_VERSION=v0.4.0 sh`).
-Add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file (`~/.zshrc` or `~/.bashrc`) if `~/.local/bin` is not already on your `PATH`.
+To install a specific release or choose another directory, set `VARVE_VERSION` or `VARVE_INSTALL_DIR` on `sh` (for example `curl -fsSL https://varve.io/install.sh | VARVE_VERSION=v0.3.0 sh`).
+Add `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file (`~/.zshrc` or `~/.bashrc`), and run it in your current shell before checking `varve version`, if `~/.local/bin` is not already on your `PATH`.
 
 ### Release archive (manual download, or Windows)
 
