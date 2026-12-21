@@ -73,15 +73,22 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	}, testOwnMachine); err != nil {
 		t.Fatal(err)
 	}
+	writes := map[string]storage.PathWrite{}
 	for _, path := range []string{"folder", "folder/empty", "folder/file"} {
-		if _, err := service.CreatePath(ctx, id, path, storage.PathPatch{Description: new("sample")}); err != nil {
+		write, err := service.CreatePath(ctx, id, path, storage.PathPatch{Description: new("sample")})
+		if err != nil {
 			t.Fatal(err)
 		}
+		writes[path] = write
+	}
+	written := writes["folder"].State
+	if written.Registration == nil || written.RegistrationKey == 0 || !written.Registration.RegisteredAt.Equal(registered) {
+		t.Fatalf("folder registration = %+v, key %d, want one registered at %v", written.Registration, written.RegistrationKey, registered)
 	}
 
 	now = registered.Add(time.Hour)
 	refresher := storage.NewRefresher(store, localObservationResolver{}, service, clock)
-	if _, err := refresher.ObserveFirst(ctx, id, "folder", registered, true); err != nil {
+	if _, err := refresher.ObserveFirst(ctx, id, "folder", written.RegistrationKey, true); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Hour)

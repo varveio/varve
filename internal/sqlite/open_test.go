@@ -566,7 +566,7 @@ func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store,
 		Exact:      exact,
 		ObservedAt: observedAt,
 	}
-	claim, err := store.ClaimFirstObservation(context.Background(), id, path, time.Time{})
+	claim, err := store.ClaimFirstObservation(context.Background(), id, path, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

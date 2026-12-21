@@ -65,6 +65,11 @@ type cloudAccountReader interface {
 // nearest registered path above a path, and a page of them.
 type pathReader interface {
 	GetRegisteredPath(ctx context.Context, id extid.StorageOrMachineID, path string) (storage.PathRecord, error)
+	// GetMetadataState reads path's registration, with its key
+	// (storage.RegistrationKey), and the direct tags above it in one
+	// snapshot. The key is nonzero whenever the registration is a
+	// storage's row: a handler compares it with the key a write's
+	// transaction read to tell that registration from one made since.
 	GetMetadataState(ctx context.Context, id extid.StorageOrMachineID, path string) (storage.MetadataState, error)
 
 	// NearestRegisteredAncestor returns the nearest path above path that

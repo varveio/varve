@@ -26,14 +26,13 @@ var ErrAlreadyObserved = errors.New("storage: path already has an observation")
 // removed, or removed and made again by another call, before it published.
 var ErrRegistrationGone = errors.New("storage: the registration is no longer registered")
 
-// FirstObservationClaim is an unobserved registered path as a first
-// observation found it: the registration and refresh generation its
-// publication must still find, and the inventory handle attached then,
-// which selects its source.
+// FirstObservationClaim is a registered path as a first observation, or a
+// replacing read, found it: the registration, by its key, and the refresh
+// generation its publication must still find, and the inventory handle
+// attached then, which selects its source. The path is unobserved unless
+// the claim allowed replacing an observation.
 type FirstObservationClaim struct {
-	// RegistrationKey identifies the repository row for this registration.
-	RegistrationKey int64
-	RegisteredAt    time.Time
+	RegistrationKey RegistrationKey
 	Generation      int64
 	Handle          InventoryHandleRecord
 	Attached        bool

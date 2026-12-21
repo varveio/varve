@@ -103,8 +103,12 @@ func TestSettlingTheHoldersListingReadsItsFolderOutsideTheTransaction(t *testing
 	if !slices.Equal(asked, []string{"home/inventories"}) {
 		t.Fatalf("read again = %v, want [home/inventories]", asked)
 	}
-	if !slices.Equal(folders.Registered, []string{"home/inventories"}) {
-		t.Fatalf("registered = %v, want [home/inventories]", folders.Registered)
+	committed, err := fixture.store.GetMetadataState(t.Context(), fixture.holder.Owner(), "home/inventories")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folders.Registered) != 1 || folders.Registered[0].Path != "home/inventories" || committed.RegistrationKey == 0 || folders.Registered[0].Key != committed.RegistrationKey {
+		t.Fatalf("registered = %v, want home/inventories with the key %d it committed", folders.Registered, committed.RegistrationKey)
 	}
 	after, err := fixture.store.RegisteredPathsUnder(t.Context(), fixture.holder, "")
 	if err != nil {

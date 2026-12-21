@@ -223,31 +223,31 @@ func (lister *InventoryLister) settleAttempt(ctx context.Context, record Invento
 		}
 		if settled {
 			lister.removeDropped(ctx, record.ID, folders.Dropped)
-			lister.observeRegistered(ctx, record.ID, folders, settlement.FinishedAt)
+			lister.observeRegistered(ctx, record.ID, folders)
 			return nil
 		}
 	}
 	return nil
 }
 
-// observeRegistered gives each path the settlement of the inventory
-// settled registered, at registeredAt, the first observation registerPath
-// describes (ObserveFirst), after that settlement has committed and what
-// its retention deleted has been removed, so that no live read counts
-// those files. A first observation that fails leaves the registration as
-// committed and the path unobserved, as registerPath leaves one: why is
-// logged (LoggingTo). A lister that puts no listing in use (PuttingInUse)
-// has no refresher to observe with, and observes nothing.
-func (lister *InventoryLister) observeRegistered(ctx context.Context, settled extid.Payload, folders SettledFolders, registeredAt time.Time) {
+// observeRegistered takes the first observation registerPath describes
+// (ObserveFirst) of each folder that settling the inventory settled
+// registered, claiming the registration by its key. It runs after the
+// settlement has committed and what its retention deleted has been
+// removed, so that no live read counts those files. A first observation
+// that fails leaves the path registered and unobserved, as registerPath
+// does, and is logged (LoggingTo). A lister that puts no listing in use
+// (PuttingInUse) has no refresher, and observes nothing.
+func (lister *InventoryLister) observeRegistered(ctx context.Context, settled extid.Payload, folders SettledFolders) {
 	refresher := lister.use.refresher
 	if refresher == nil {
 		return
 	}
 
 	for _, registered := range folders.Registered {
-		_, err := refresher.ObserveFirst(ctx, folders.Holder, registered, registeredAt, true)
+		_, err := refresher.ObserveFirst(ctx, folders.Holder, registered.Path, registered.Key, true)
 		if err != nil && lister.logger != nil {
-			lister.logger.ErrorContext(ctx, "first observation of a folder registered at settlement failed", "inventory_id", extid.NewInventoryID(settled).String(), "path", registered, "error", err.Error())
+			lister.logger.ErrorContext(ctx, "first observation of a folder registered at settlement failed", "inventory_id", extid.NewInventoryID(settled).String(), "path", registered.Path, "error", err.Error())
 		}
 	}
 }

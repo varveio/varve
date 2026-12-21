@@ -47,7 +47,7 @@ func TestExternalInventoryThatLeftSomethingOutTruncatesWhatItFound(t *testing.T)
 		t.Fatalf("path after the refused refresh = (%+v, %v), want it unobserved", visible.Observation, err)
 	}
 
-	first, err := refresher.ObserveFirst(ctx, fixture.id, "visible", registered, false)
+	first, err := refresher.ObserveFirst(ctx, fixture.id, "visible", registrationKey(t, fixture.store, fixture.id, "visible"), false)
 	if err != nil || first == nil || first.Coverage != reconcile.CoverageTruncated {
 		t.Fatalf("first read = (%+v, %v), want a truncated observation", first, err)
 	}

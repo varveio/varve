@@ -20,8 +20,8 @@ import (
 // addition's place, lets the addition judge it and recheck the mount, and
 // then adds a new one there or records on the one found that it requires
 // its marker, and registers the addition's folder, all in one write
-// transaction; a refusal writes nothing. It answers the Filesystem read
-// back in that transaction.
+// transaction; a refusal writes nothing. It answers the Filesystem and the
+// folder's state read back in that transaction.
 func (store *Store) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -61,12 +61,16 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 	}
 
 	folderCreated := false
+	var folderState storage.MetadataState
 	if addition.Folder != "" {
 		registered, err := registerPath(ctx, queries, storagePK, storage.RegistrationWrite{Path: addition.Folder}, addition.Now)
 		if err != nil {
 			return storage.FilesystemAdded{}, err
 		}
 		folderCreated = registered.Created
+		if folderState, err = metadataState(ctx, queries, filesystemID(id).Owner(), addition.Folder); err != nil {
+			return storage.FilesystemAdded{}, err
+		}
 	}
 	resource, err := readResource(ctx, queries, filesystemID(id))
 	if err != nil {
@@ -77,7 +81,7 @@ func (store *Store) AddFilesystem(ctx context.Context, addition storage.Filesyst
 		return storage.FilesystemAdded{}, classify(err)
 	}
 
-	return storage.FilesystemAdded{Resource: resource, Created: !found, FolderCreated: folderCreated}, nil
+	return storage.FilesystemAdded{Resource: resource, Created: !found, FolderCreated: folderCreated, FolderState: folderState}, nil
 }
 
 // filesystemAtPlace reads the Filesystem of the record's own machine at

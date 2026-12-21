@@ -85,6 +85,11 @@ type FilesystemAdded struct {
 	// and FolderCreated whether the call registered it.
 	Folder        string
 	FolderCreated bool
+	// FolderState is the folder's state as the add's transaction left it,
+	// its registration and RegistrationKey included; empty for the top.
+	// The answer is that registration, and its first observation claims
+	// it by key, whatever another call has registered at the folder since.
+	FolderState MetadataState
 	// Marker is what was done with the marker, nil unless it was asked for.
 	Marker *MarkerWrite
 }

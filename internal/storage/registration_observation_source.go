@@ -27,18 +27,21 @@ type RegistrationRead struct {
 }
 
 // ObserveFirst takes and publishes the first observation of a registration.
-func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, live bool) (*ObservationRecord, error) {
-	return service.ObserveRegistration(ctx, id, path, registeredAt, RegistrationRead{Live: live})
+func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, path string, key RegistrationKey, live bool) (*ObservationRecord, error) {
+	return service.ObserveRegistration(ctx, id, path, key, RegistrationRead{Live: live})
 }
 
 // ObserveRegistration reads one registered path from the inventory in use,
 // falling back to a bounded live read when live is allowed. It publishes only
-// to the same registration at the claimed refresh generation. With replace,
-// it can overwrite an existing observation. It retries source selection if
-// the attached inventory changes, and returns nil if nothing is published.
+// to one registration at the claimed refresh generation: the one key names
+// when it is not zero, else the one its first claim finds. Every later
+// claim asks for that registration by its key, so another registration at
+// the path, or none, is ErrRegistrationGone. With replace, it can
+// overwrite an existing observation. It retries source selection if the
+// attached inventory changes, and returns nil if nothing is published.
 // A read from the inventory reads the keys at or under the path, whatever
 // their number, for as long as that takes.
-func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, options RegistrationRead) (*ObservationRecord, error) {
+func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, key RegistrationKey, options RegistrationRead) (*ObservationRecord, error) {
 	if err := validatePath(id, path); err != nil {
 		return nil, err
 	}
@@ -47,13 +50,14 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 	replace := options.Replace
 	var generation int64
 	for attempt := range registrationAttempts {
-		claim, err := service.repository.ClaimRegistrationObservation(ctx, id, path, registeredAt, replace)
+		claim, err := service.repository.ClaimRegistrationObservation(ctx, id, path, key, replace)
 		if errors.Is(err, ErrAlreadyObserved) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
 		}
+		key = claim.RegistrationKey
 
 		// Selecting a new inventory must not let this read supersede a
 		// refresh that published after the initial claim.
@@ -128,7 +132,7 @@ func (reader *firstReader) read(ctx context.Context, claim FirstObservationClaim
 // recheck claims the path again and reports ErrInventoryHandleChanged when
 // the inventory attached is no longer the one claim found, or still none.
 func (reader *firstReader) recheck(ctx context.Context, claim FirstObservationClaim, replace bool) error {
-	current, err := reader.service.repository.ClaimRegistrationObservation(ctx, reader.id, reader.path, claim.RegisteredAt, replace)
+	current, err := reader.service.repository.ClaimRegistrationObservation(ctx, reader.id, reader.path, claim.RegistrationKey, replace)
 	if err != nil {
 		return err
 	}

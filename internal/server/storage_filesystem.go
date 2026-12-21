@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -25,6 +26,9 @@ func (ops *operations) createFilesystem(ctx context.Context, request storage.New
 	}
 	if ops.backend.FilesystemAdded != nil {
 		ops.backend.FilesystemAdded(ctx, added.Resource.ID())
+		if added.FolderState, err = ops.sameRegistration(ctx, added.Resource.ID(), added.Folder, added.FolderState); err != nil {
+			return nil, err
+		}
 	}
 	result, err := ops.filesystemAddResult(ctx, added, refresh)
 	if err != nil {
@@ -37,6 +41,24 @@ func (ops *operations) createFilesystem(ctx context.Context, request storage.New
 	return apiv1.AddStorage200JSONResponse(result), nil
 }
 
+// sameRegistration is path's state as stored now when it is still the
+// registration left, by key, so that the answer has what registering
+// Varve's own folders wrote on it; otherwise, another call having removed
+// or replaced it, it is left. A path left unregistered stays so.
+func (ops *operations) sameRegistration(ctx context.Context, id extid.StorageID, path string, left storage.MetadataState) (storage.MetadataState, error) {
+	if left.RegistrationKey == 0 {
+		return left, nil
+	}
+	state, err := ops.backend.Store.GetMetadataState(ctx, id.Owner(), path)
+	if err != nil {
+		return storage.MetadataState{}, domainError(err, id.String())
+	}
+	if state.RegistrationKey != left.RegistrationKey {
+		return left, nil
+	}
+	return state, nil
+}
+
 // filesystemAddResult is the answer to an add: the folder's registration,
 // with its first observation when this call registered it and refresh
 // allows one; the marker's outcome; and the storage as it is stored after
@@ -45,7 +67,7 @@ func (ops *operations) filesystemAddResult(ctx context.Context, added storage.Fi
 	id := added.Resource.ID()
 	result := apiv1.CreateStorageResult{Created: added.Created, Marker: markerOutcome(added.Marker)}
 	if added.Folder != "" {
-		write := storage.PathWrite{Path: added.Folder, Created: added.FolderCreated, Changed: added.FolderCreated}
+		write := storage.PathWrite{Path: added.Folder, Created: added.FolderCreated, Changed: added.FolderCreated, State: added.FolderState, StateRead: true}
 		registration, err := ops.writeResult(ctx, id.String(), id, write, refresh, false)
 		if err != nil {
 			return apiv1.CreateStorageResult{}, err

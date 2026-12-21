@@ -149,10 +149,10 @@ func inventoryIDValue(payload []byte) (extid.Payload, error) {
 }
 
 // writeOwnFolderRows writes rows in the Filesystem that holds the home and
-// returns the paths this write registered. A registered row whose direct
+// returns the registrations this write made. A registered row whose direct
 // attributes, read in this transaction, the write does not admit
 // (OwnFolderRow.Admits) is left untouched.
-func writeOwnFolderRows(ctx context.Context, queries *sqlcgen.Queries, place storage.OwnFolderPlace, rows []storage.OwnFolderRow, now time.Time) ([]string, error) {
+func writeOwnFolderRows(ctx context.Context, queries *sqlcgen.Queries, place storage.OwnFolderPlace, rows []storage.OwnFolderRow, now time.Time) ([]storage.SettledRegistration, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -161,7 +161,7 @@ func writeOwnFolderRows(ctx context.Context, queries *sqlcgen.Queries, place sto
 		return nil, err
 	}
 
-	var registered []string
+	var registered []storage.SettledRegistration
 	for _, row := range rows {
 		admitted, err := admitsOwnFolderRow(ctx, queries, holderPK, row)
 		if err != nil {
@@ -175,9 +175,14 @@ func writeOwnFolderRows(ctx context.Context, queries *sqlcgen.Queries, place sto
 		if err != nil {
 			return nil, err
 		}
-		if created {
-			registered = append(registered, row.Path)
+		if !created {
+			continue
 		}
+		written, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: holderPK, Path: row.Path})
+		if err != nil {
+			return nil, classify(err)
+		}
+		registered = append(registered, storage.SettledRegistration{Path: row.Path, Key: storage.RegistrationKey(written.RegistrationPk)})
 	}
 	return registered, nil
 }

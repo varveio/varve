@@ -238,14 +238,41 @@ type AttributeValue = any
 // ancestor tags needed to resolve effective metadata at its address.
 type MetadataState struct {
 	Registration *PathRecord
-	Tags         []TagRecord
+	// RegistrationKey is Registration's key; zero when Registration is nil
+	// or is a machine's root, which has no registration of its own.
+	RegistrationKey RegistrationKey
+	Tags            []TagRecord
 }
 
+// RegistrationKey identifies one registration of a path: the row that a
+// write registering an unregistered path creates, until the path is
+// unregistered. A store gives each registration a nonzero key that no
+// other registration of the record has had or will have, through
+// migrations and sequence maintenance too, so a path unregistered and
+// registered again has a new key even when the two registrations have the
+// same registered_at. A PostgreSQL store can use a BIGINT identity that it
+// never resets or reuses. Zero is no registration. The key means nothing
+// outside the store that gave it and is never shown.
+//
+// The key identifies the row, not a person's act of registering it.
+// Converting an automatic registration to a manual one resets its times
+// and observation and advances its generation but keeps its key, as does
+// any other write to a registered path. So a claim by an automatic
+// registration's key finds the manual registration made from it, and so
+// does the read after an independent batch. A caller that needs the
+// registration it holds to be the same act of registering must also check
+// the RegistrationMethod, or the registered_at, of what it finds. No
+// caller does today: the writes that convert read their key after the
+// conversion, and nothing else claims an automatic registration.
+type RegistrationKey int64
+
 // RegistrationWriteResult reports one batch write. Created means the write
-// registered a previously absent path. State is the path's state read in
-// the write's own transaction, so a later call cannot change it. Err is set
-// only for a failed independent write; an atomic batch reports failure as
-// RegistrationWriteError.
+// registered a previously absent path. State is the path's state, with its
+// RegistrationKey, as the write's own transaction read it, or after an
+// independent batch the read after the whole batch of that same
+// registration (PathRepository.ApplyRegistrations): a later call cannot
+// change it. Err is set only for a failed independent write; an atomic
+// batch reports failure as RegistrationWriteError.
 type RegistrationWriteResult struct {
 	Created         bool
 	MetadataChanged bool
@@ -387,20 +414,30 @@ type RefreshRepository interface {
 
 	// ClaimRegistrationObservation reads, in one transaction, a
 	// registered path's registration, refresh generation and the inventory
-	// handle attached then. It fences nothing. A path that has an
-	// observation is ErrAlreadyObserved unless replace is true, and an absent one
-	// ErrPathRecordNotFound. A registeredAt that is not zero is the
-	// registration the claim must find: another one at the path, or none,
-	// is ErrRegistrationGone.
-	ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, replace bool) (FirstObservationClaim, error)
+	// handle attached then, with its key (FirstObservationClaim). It
+	// fences nothing. A nonzero key is the registration the claim must
+	// find, and is checked first: another one at the path, or none, is
+	// ErrRegistrationGone, even when that other one has an observation.
+	// Then a path that has an observation is ErrAlreadyObserved unless
+	// replace is true, and, for a zero key, an absent one is
+	// ErrPathRecordNotFound. A row whose stored registered_at is
+	// malformed fails the claim. An implementation compares keys, never
+	// registration times, which two registrations can share.
+	ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key RegistrationKey, replace bool) (FirstObservationClaim, error)
 
-	// PublishRegistrationObservation writes record to path, in one transaction,
-	// only while the path is still the claimed registration at the claimed
-	// generation. With replace it advances the generation. Otherwise it
-	// requires an unobserved row. It reports whether it wrote; a
-	// registration gone since the claim is ErrRegistrationGone. It writes only while the attached
-	// inventory is still the claimed one, or still none, and returns
-	// ErrInventoryHandleChanged otherwise.
+	// PublishRegistrationObservation writes record to path, in one
+	// transaction, only while the path is still the claimed registration,
+	// by its key, at the claimed generation. With replace it advances the
+	// generation. Otherwise it requires an unobserved row. It reports
+	// whether it wrote; a registration gone since the claim is
+	// ErrRegistrationGone. It writes only while the attached inventory is
+	// still the claimed one, or still none, and returns
+	// ErrInventoryHandleChanged otherwise. Each of these checks MUST still
+	// hold when the write commits: under PostgreSQL's READ COMMITTED, a
+	// conditional UPDATE whose WHERE clause carries them, or row locks
+	// (SELECT ... FOR UPDATE) on the path's row and the storage's
+	// attachment taken before they are read, not a read followed by an
+	// unconditional write.
 	PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
 
 	// InventoryListingBinding returns the binding a live read of the

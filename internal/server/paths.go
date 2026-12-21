@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -346,15 +345,20 @@ func (ops *operations) pathWriteResult(ctx context.Context, storageParam string,
 }
 
 // writtenPath is the registration a write left, as its transaction read
-// it; a write that did not read it, such as add_mount's folder, is read as
-// stored now. An automatic registration, which only a write that removes
-// leaves so, is a folder that is not registered: nil.
+// it: nil when it found the path unregistered and left it so, whatever
+// another call has written since. A write that did not read it is read as
+// stored now. An automatic registration,
+// which only a write that removes leaves so, is a folder that is not
+// registered: nil.
 func (ops *operations) writtenPath(ctx context.Context, storageParam string, id extid.StorageID, write storage.PathWrite) (*apiv1.Path, error) {
 	var registered *apiv1.Path
 	var err error
-	if write.State.Registration == nil {
+	switch {
+	case !write.StateRead:
 		registered, err = ops.readPath(ctx, storageParam, id, write.Path)
-	} else {
+	case write.State.Registration == nil:
+		return nil, nil
+	default:
 		var written apiv1.Path
 		written, err = pathFromRecord(*write.State.Registration, write.State.Tags)
 		registered = &written
@@ -373,17 +377,8 @@ func (ops *operations) observeRegistration(ctx context.Context, storageParam str
 		return nil, nil
 	}
 
-	record, err := ops.backend.Observer.ObserveRegistration(ctx, id, write.Path, registeredAt(write.State), read)
+	record, err := ops.backend.Observer.ObserveRegistration(ctx, id, write.Path, write.State.RegistrationKey, read)
 	return ops.publishedObservation(ctx, storageParam, id, write.Path, record, err)
-}
-
-// registeredAt is when the registration a write left was made, zero when
-// the write did not read it.
-func registeredAt(state storage.MetadataState) time.Time {
-	if state.Registration == nil {
-		return time.Time{}
-	}
-	return state.Registration.RegisteredAt
 }
 
 // publishedObservation is the observation a first observation published,

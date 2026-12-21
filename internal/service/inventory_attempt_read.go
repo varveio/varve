@@ -64,18 +64,18 @@ func (store *settlingStore) SettleListing(ctx context.Context, settlement storag
 // ClaimFirstObservation claims through the record opened for writing:
 // the lister's only first observations are of the folders its settlement
 // registered (InventoryLister), and they are published there.
-func (store *settlingStore) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time) (storage.FirstObservationClaim, error) {
-	return store.ClaimRegistrationObservation(ctx, id, path, registeredAt, false)
+func (store *settlingStore) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey) (storage.FirstObservationClaim, error) {
+	return store.ClaimRegistrationObservation(ctx, id, path, key, false)
 }
 
 // ClaimRegistrationObservation claims through the record opened for writing.
-func (store *settlingStore) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, replace bool) (storage.FirstObservationClaim, error) {
+func (store *settlingStore) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey, replace bool) (storage.FirstObservationClaim, error) {
 	writable, err := store.openWritable(ctx)
 	if err != nil {
 		return storage.FirstObservationClaim{}, err
 	}
 	defer store.inUse.Done()
-	return writable.ClaimRegistrationObservation(ctx, id, path, registeredAt, replace)
+	return writable.ClaimRegistrationObservation(ctx, id, path, key, replace)
 }
 
 // PublishFirstObservation publishes through the record opened for writing.
