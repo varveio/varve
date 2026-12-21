@@ -1549,7 +1549,7 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 
 	record.current = record.list(t)
 	record.refresh(t, "other", storage.PathRefreshRequest{})
-	if !recordsPlaces(record.metadata(t)) {
+	if !slices.ContainsFunc(record.metadata(t).RefreshedRanges, func(refreshed reader.RefreshedRange) bool { return refreshed.Partial() }) {
 		t.Fatal("the refresh of other wrote no range that records its place")
 	}
 	if handle := record.handle(t); handle.UnreadEntriesOnly != nil {
@@ -1566,18 +1566,6 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 // metadata is the metadata of the inventory in use of record.
 func (record versionedRecord) metadata(t *testing.T) reader.Metadata {
 	t.Helper()
-	binding, err := record.lister.store.InventoryAttachmentBinding(t.Context(), record.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, datasetReads{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = listing.Close() }()
-	return listing.Metadata()
+	handle := record.handle(t)
+	return openSnapshot(t, handle.Location, handle.ManifestSHA256).Metadata()
 }

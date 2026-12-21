@@ -325,15 +325,11 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 }
 
 // versionRows is how many rows a walk of the version handle names hands
-// on, and how many its entries commit (committedRows).
+// on, and how many its manifest's parts commit.
 func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int64) {
 	t.Helper()
-	opened, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = opened.Close() }()
-	inventory, err := swathsource.OpenInventory(opened.dataset)
+	dataset := openSnapshot(t, handle.Location, handle.ManifestSHA256)
+	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +343,11 @@ func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int
 	if _, err := inventory.Walk(t.Context(), listing.WalkRequest{}, count); err != nil {
 		t.Fatal(err)
 	}
-	return walked, committedRows(opened.dataset.Metadata())
+	var committed int64
+	for _, part := range dataset.Metadata().Manifest.Parts {
+		committed += part.Rows
+	}
+	return walked, committed
 }
 
 // retainedFixtureBytes sums the fixture's manifests and the Parquet

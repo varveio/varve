@@ -64,7 +64,7 @@ func TestImportNamesOnlyFoldersSumsNoLength(t *testing.T) {
 		t.Fatalf("fixture listing: %v", err)
 	}
 	editManifest(t, location, func(manifest map[string]any) {
-		swathExtension(manifest)["collected"] = map[string]any{"metadata": namesTier, "columns": []any{}}
+		swathExtension(manifest)["collected"] = map[string]any{"metadata": "names", "columns": []any{}}
 	})
 
 	imported, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location, Use: new(false)})

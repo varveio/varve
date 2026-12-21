@@ -25,9 +25,11 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/reader/view"
+	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -486,6 +488,43 @@ type fixtureObject struct {
 	Key      []byte
 	Size     int64
 	Modified *time.Time
+}
+
+// openSnapshot is the version of the listing at location whose manifest
+// digest names, as swath's reader opens it; "" names the version swath's
+// own commands open (reader.OpenDir). The dataset closes when the test
+// ends.
+func openSnapshot(t *testing.T, location, digest string) *reader.Dataset {
+	t.Helper()
+	var dataset *reader.Dataset
+	var err error
+	if digest == "" {
+		dataset, err = reader.OpenDir(t.Context(), location, seekparquet.OpenOptions{})
+	} else {
+		dataset, err = reader.OpenDirSnapshot(t.Context(), location, digest, seekparquet.OpenOptions{})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dataset.Close() })
+	return dataset
+}
+
+// swathRootDevice is the device swath reads for the directory at the absolute
+// path root, opened as a refresh opens a Filesystem's root; nil when it
+// is not known.
+func swathRootDevice(t *testing.T, root string) *uint64 {
+	t.Helper()
+	opened, err := localfs.OpenDirectory(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = opened.Close() }()
+	facts, err := swathlocal.ReadRootFacts(t.Context(), opened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return facts.Device
 }
 
 // fixtureObjects returns every object of a current-object dataset, in key

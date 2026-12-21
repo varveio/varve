@@ -226,14 +226,14 @@ func TestSwathAdmissionRefusals(t *testing.T) {
 				manifest["schema_id"] = "swath/s3-versions/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 			})
-		}, versionsRefusal, "not_a_listing", ""},
+		}, "contains versions or generations", "not_a_listing", ""},
 		{"versions dataset", "fixture-bucket", func(t *testing.T, directory string) {
 			editManifest(t, directory, func(manifest map[string]any) {
 				manifest["schema_id"] = "swath/gcs-generations/v1"
 				manifest["key"].(map[string]any)["unique"] = false
 				manifest["parts"] = []any{}
 			})
-		}, versionsRefusal, "not_a_listing", ""},
+		}, "contains versions or generations", "not_a_listing", ""},
 		{"no publication time", "fixture-bucket", func(t *testing.T, directory string) {
 			editManifest(t, directory, func(manifest map[string]any) { delete(swathExtension(manifest), "published_at") })
 		}, "published_at", "", "unreadable"},

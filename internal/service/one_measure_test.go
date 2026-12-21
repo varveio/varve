@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,7 +216,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = observer.(*filesystemInventoryObserver).Close() })
+		t.Cleanup(func() { _ = observer.(io.Closer).Close() })
 
 		results, err := observer.ObserveMany(ctx, observation.Target{}, []string{""}, observation.Limits{})
 		if err != nil || len(results) != 1 || !results[0].Meaningful {

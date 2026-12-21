@@ -43,13 +43,8 @@ func (disk volumeDisk) ReadTop(_ context.Context, directory string) (storage.Top
 // on that disk.
 func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *atomic.Uint64) {
 	t.Helper()
-	opened, err := os.Open(record.work)
-	if err != nil {
-		t.Fatal(err)
-	}
-	own, known := openedDirectoryDevice(opened)
-	_ = opened.Close()
-	if !known {
+	own := swathRootDevice(t, record.work)
+	if own == nil {
 		t.Fatal("could not identify the volume of the test Filesystem")
 	}
 	id := record.workID(t)
@@ -69,7 +64,7 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	device := &atomic.Uint64{}
-	device.Store(own)
+	device.Store(*own)
 	machine := thisMachine("test")
 	machine.Markers = volumeDisk{id: id.String(), device: device}
 	service := teststorage.New(store, machine, storage.Readers{}, nil, nil)

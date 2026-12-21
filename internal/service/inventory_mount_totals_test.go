@@ -147,7 +147,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
 	id, root := record.inventoryFilesystemID(t)
-	device := openedRootDevice(ctx, root)
+	device := swathRootDevice(t, root)
 	if device == nil {
 		t.Skip("test filesystem has no device identity")
 	}
@@ -177,12 +177,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	if settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
 		t.Fatalf("settled inventory = %+v, want it completed and in use", settled)
 	}
-	opened, release, err := openImportListing(ctx, *settled.Location, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rootFacts := opened.dataset.Metadata().RootDirectory
-	release()
+	rootFacts := openSnapshot(t, *settled.Location, "").Metadata().RootDirectory
 
 	wantRootTotal := int64(4096)
 	if rootFacts != nil && rootFacts.AllocatedBytes != nil {
@@ -541,7 +536,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
 	disk, root := record.inventoryFilesystem(t)
-	device := openedRootDevice(ctx, root)
+	device := swathRootDevice(t, root)
 	if device == nil {
 		t.Skip("test filesystem has no device identity")
 	}
