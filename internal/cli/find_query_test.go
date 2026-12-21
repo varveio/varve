@@ -55,6 +55,8 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 		{[]string{"find", "--refresh-status", "never", "--refresh-status", "absent"}, `refresh:never,absent`},
 		{[]string{"find", "--min-size", "1K", "--max-file-size", "2K"}, `size:>=1024 file_size:<=2048`},
 		{[]string{"find", "--registered-since", "2026-01-02T03:04:05Z", "--modified-before", "2026-02-01T00:00:00Z"}, `registered:>=2026-01-02T03:04:05Z modified:<2026-02-01T00:00:00Z`},
+		{[]string{"find", "--refreshed-since", "2026-01-02T03:04:05Z", "--refreshed-before", "2026-02-01T00:00:00Z"}, `refreshed:>=2026-01-02T03:04:05Z refreshed:<2026-02-01T00:00:00Z`},
+		{[]string{"find", "--registered-before", "2026-02-01T00:00:00Z", "--modified-since", "2026-01-02T03:04:05Z"}, `registered:<2026-02-01T00:00:00Z modified:>=2026-01-02T03:04:05Z`},
 		{[]string{"find", "--tag", "team=core", "-q", "env:prod OR env:dev"}, `team:"core" (env:prod OR env:dev)`},
 		{[]string{"find", "--tag", "team=core", "-q", "(env:prod OR env:dev) x"}, `team:"core" (env:prod OR env:dev) x`},
 		{[]string{"search", "atlas", "env:prod"}, `"atlas" "env:prod"`},
@@ -67,6 +69,31 @@ func TestFindFlagsWriteQueryText(t *testing.T) {
 
 	if body, query := sentQuery(t, "find", "-o", "json", "--include-varve"); query != "" || !strings.Contains(body, `"include_varve":true`) {
 		t.Errorf("--include-varve alone sends %s", body)
+	}
+}
+
+// find refuses, before any request, two flags that cannot be used
+// together and a flag given without the one it needs.
+func TestFindRefusesFlagsThatDoNotCombine(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--limit", "5", "--all"}, "--limit and --all cannot be used together"},
+		{[]string{"--group-by", "team", "--limit", "5"}, "--group-by and --limit cannot be used together"},
+		{[]string{"--group-by", "team", "--all"}, "--group-by and --all cannot be used together"},
+		{[]string{"--group-by", "team", "--sort", "size"}, "--group-by and --sort cannot be used together"},
+		{[]string{"--group-sort", "files"}, "--group-sort needs --group-by"},
+		{[]string{"--group-limit", "1"}, "--group-limit needs --group-by"},
+	} {
+		server, stand := serveRoutes(t, nil)
+		runAgainst(t, server, append([]string{"find"}, test.args...)...).check(t, commandRun{
+			stderr: "error: " + test.want + "\n  see: varve find --help\n",
+			exit:   exitUsage,
+		})
+		if len(stand.sent) != 0 {
+			t.Errorf("%q: sent %d requests, want none", test.args, len(stand.sent))
+		}
 	}
 }
 
