@@ -139,7 +139,7 @@ func TestOpenDatasetMissing(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	empty := t.TempDir()
 	for name, location := range map[string]string{"gone": gone, "no manifest": empty} {
-		listing, err := openDataset(t.Context(), location, nil, nil)
+		listing, err := openDataset(t.Context(), location, nil, nil, datasetReads{})
 		if !errors.Is(err, errDatasetMissing) {
 			_ = listing.Close()
 			t.Errorf("%s: openDataset = %v, want errDatasetMissing", name, err)

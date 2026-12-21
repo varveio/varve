@@ -28,6 +28,8 @@ import (
 type swathLister struct {
 	home     Home
 	bindings listingBindings
+	// limits bound the read of a listing that ended; nil is the default.
+	limits *listingLimits
 }
 
 // listingBindings reads the binding a storage's inventory is read with,
@@ -43,9 +45,9 @@ type listingBindings interface {
 // completes in use, reading it from its folder under root, below which
 // the read follows no link. The root of each listing of a Filesystem it
 // starts is checked first (rootCheck).
-func newInventoryLister(store storage.InventoryListStore, service *storage.Service, refresher *storage.Refresher, home, root Home) *storage.InventoryLister {
+func newInventoryLister(store storage.InventoryListStore, service *storage.Service, refresher *storage.Refresher, home, root Home, limits *listingLimits) *storage.InventoryLister {
 	own, valid := ownHome(home)
-	lister := storage.NewInventoryLister(store, service, swathLister{home: root, bindings: store}, own, valid)
+	lister := storage.NewInventoryLister(store, service, swathLister{home: root, bindings: store, limits: limits}, own, valid)
 
 	// A root check produces no observation, so its source has no producer
 	// version.
@@ -71,7 +73,7 @@ func (lister swathLister) Hold(storageID extid.StorageID, id extid.Payload) (sto
 		return nil, errors.Join(err, ownership.Abandon(), workspace.Close())
 	}
 
-	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files}, ownership: ownership}, nil
+	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, limits: lister.limits}, ownership: ownership}, nil
 }
 
 // Inspect opens the storage's folder of inventories rooted in the home, as
@@ -91,7 +93,7 @@ func (lister swathLister) Inspect(ctx context.Context, storageID extid.StorageID
 	if err != nil {
 		return nil, errors.Join(err, workspace.Close())
 	}
-	return folderInspection{workspaceEvidence{workspace: workspace, files: workspace.Files(extid.NewInventoryID(id).String()), azure: azure}}, nil
+	return folderInspection{workspaceEvidence{workspace: workspace, files: workspace.Files(extid.NewInventoryID(id).String()), azure: azure, limits: lister.limits}}, nil
 }
 
 // azureContainer reports whether the stored binding of storageID is an
@@ -144,6 +146,9 @@ type workspaceEvidence struct {
 	// refusal alone is not_listable: set by Run from its target, and by
 	// Inspect from the storage's stored binding.
 	azure bool
+
+	// limits bound the read of the listing; nil is the default.
+	limits *listingLimits
 }
 
 // Outcome reads the report swath wrote for attempt, for a listing no
@@ -246,7 +251,7 @@ func (evidence workspaceEvidence) readListing(ctx context.Context, binding stora
 	if beginImport != nil {
 		beginImport()
 	}
-	return readOpenedListing(ctx, listing, source, root.Name(), true, volumeID)
+	return readOpenedListing(ctx, listing, source, root.Name(), true, volumeID, evidence.limits.linkedFileLimit())
 }
 
 // unopenedListing is the error of err, met opening the listing in an

@@ -80,7 +80,7 @@ func (lister swathLister) Reopen(storageID extid.StorageID, id extid.Payload) (s
 	if err != nil {
 		return nil, errors.Join(err, ownership.Release(), workspace.Close())
 	}
-	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files}, ownership: ownership, carriesOn: carriesOn}, nil
+	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, limits: lister.limits}, ownership: ownership, carriesOn: carriesOn}, nil
 }
 
 func reopenError(err error) error {

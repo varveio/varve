@@ -59,7 +59,7 @@ func TestTemporaryInventoryCleanup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			source := &liveReads{summaryRows: tc.limit}
+			source := &liveReads{limits: &listingLimits{summaryRows: tc.limit}}
 			held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 			defer close(release)
 			ctx = storage.WithLiveProgress(ctx, func(update storage.LiveProgress) {

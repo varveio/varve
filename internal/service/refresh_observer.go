@@ -33,6 +33,9 @@ type liveResolver struct {
 	// inventories, which may be nil, holds the inventory in use that a
 	// live read is written into (versionObserver).
 	inventories *inventoryBrowser
+	// limits bound what a live read written into the inventory in use
+	// holds; nil is the default.
+	limits      *listingLimits
 	volumeProbe interface {
 		ReadVolumeID(context.Context, *os.File) (*storage.VolumeID, error)
 	}
@@ -45,6 +48,9 @@ type liveResolver struct {
 // inventory, and reads an inventory's publication.
 type inventoryResolver struct {
 	version string
+	// limits bound what a read of a recorded inventory holds; nil is the
+	// default.
+	limits *listingLimits
 	// inventories, which may be nil, serves attached runs.
 	inventories *inventoryBrowser
 }
@@ -98,7 +104,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 			return nil, err
 		}
 		ranges := &filesystemRanges{BoundSource: bound, binding: binding, version: resolver.version}
-		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, binding: binding}, nil
+		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
 	case storage.RefreshBindingBucket:
 		if id.Type != extid.Bucket {
 			return nil, errors.New("refresh observer: storage ID does not match bucket binding")
@@ -111,7 +117,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 		if err != nil {
 			return nil, err
 		}
-		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, binding: binding}, nil
+		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
 	default:
 		return nil, errors.New("refresh observer: unsupported binding")
 	}
@@ -135,7 +141,7 @@ func (resolver *liveResolver) ResolveSwath(ctx context.Context, id extid.Storage
 	if err != nil {
 		return nil, storage.InventoryRun{}, err
 	}
-	listing, err := openSwathListing(ctx, request.Directory, source)
+	listing, err := openSwathListing(ctx, request.Directory, source, resolver.limits.recordedReads())
 	if err != nil {
 		return nil, storage.InventoryRun{}, err
 	}

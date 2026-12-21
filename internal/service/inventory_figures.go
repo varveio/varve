@@ -50,7 +50,7 @@ func (source *listingSource) readFigures(ctx context.Context, id extid.StorageID
 
 	opened := lease.listing
 	if !remoteLocation(figures.Handle.Location) {
-		opened, err = reopenSwathListing(ctx, figures.Handle, binding, lease.entry.cache)
+		opened, err = reopenSwathListing(ctx, figures.Handle, binding, lease.entry.cache, source.limits.recordedReads())
 		if err != nil {
 			return usage.Figures{}, source.inventories.admissionError(ctx, figures.Handle, err)
 		}

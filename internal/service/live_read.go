@@ -35,9 +35,8 @@ type liveReads struct {
 	// listing of a Filesystem's path patterns when it is writable
 	// (temporaryInventoryBase).
 	recordHome string
-	// summaryRows is the most entries a summary reads under its path
-	// (summaryRowLimit); a test lowers it.
-	summaryRows int64
+	// limits bound what a read holds; nil is the default.
+	limits *listingLimits
 }
 
 // newLiveReads builds the live reads of the record in recordHome.
@@ -46,8 +45,7 @@ func newLiveReads(recordHome string) *liveReads {
 		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
 			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
 		},
-		recordHome:  recordHome,
-		summaryRows: summaryRowLimit,
+		recordHome: recordHome,
 	}
 }
 

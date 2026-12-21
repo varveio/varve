@@ -328,7 +328,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 // on, and how many its entries commit (committedRows).
 func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int64) {
 	t.Helper()
-	opened, err := openRecordedDataset(t.Context(), handle, nil)
+	opened, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			appendByte(t, test.file)
 			handle := test.record.handle(t)
-			if _, err := openRecordedDataset(t.Context(), handle, nil); !errors.Is(err, errRefusedInventory) {
+			if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
 				t.Fatalf("open = %v, want a refusal", err)
 			}
 			binding, err := test.record.lister.store.InventoryAttachmentBinding(t.Context(), test.record.id)
@@ -551,7 +551,7 @@ func (record versionedRecord) reopened(t *testing.T) error {
 		t.Fatal(err)
 	}
 
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil)
+	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, datasetReads{})
 	if err == nil {
 		_ = listing.Close()
 	}
@@ -633,7 +633,7 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 
 	later := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, root, "dir/")
 	handle.ManifestSHA256, handle.PublishedAt = later.ManifestSHA256, later.PublishedAt
-	if _, err := openRecordedDataset(t.Context(), handle, nil); !errors.Is(err, errRefusedInventory) {
+	if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
 		t.Fatalf("open = %v, want a refusal", err)
 	}
 }
@@ -773,7 +773,7 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 // INVENTORY_NOT_USABLE and the reason index_too_large, not as unreadable.
 func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
 	record := newVersionedRecord(t)
-	lowerRecordedIndexLimit(t)
+	lowerRecordedIndexLimit(record.lister.limits)
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
 	if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" || at(answer, "error.details.reason") != "index_too_large" {
 		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)

@@ -42,9 +42,7 @@ func linkedDirectoryPage(t *testing.T, filesBefore, limit int) apiv1.EntryPage {
 	if got := record.listInventory(t, id.String()); !got.InUse {
 		t.Fatal(got)
 	}
-	old := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = old })
+	record.limits.linkedFiles = 1
 	page, err := record.entries(t.Context(), id.String(), apiv1.ListEntriesParams{Limit: &limit})
 	if err != nil {
 		t.Fatal(err)

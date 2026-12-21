@@ -34,12 +34,14 @@ type wiredRecord struct {
 	// API does not make.
 	store *sqlite.Store
 	home  Home
+	// limits are the listingLimits of the record's composition.
+	limits *listingLimits
 }
 
 func newWiredRecord(t *testing.T) wiredRecord {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +51,7 @@ func newWiredRecord(t *testing.T) wiredRecord {
 		}
 	})
 
-	return wiredRecord{handler: responsecheck.Handler(t, NewAPIHandler(backend)), backend: backend, store: recordStore(t, backend), home: home}
+	return wiredRecord{handler: responsecheck.Handler(t, NewAPIHandler(backend)), backend: backend, store: recordStore(t, backend), home: home, limits: composed.limits}
 }
 
 // call sends one request and decodes the answer's JSON object.

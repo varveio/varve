@@ -114,7 +114,7 @@ func bucketPrefixDataset(t *testing.T, prefix, uri string, empty bool) string {
 func TestReopenBucketPrefixChecksRecordedScope(t *testing.T) {
 	dataset := bucketPrefixDataset(t, "lab/", "gs://fixture-gcs/lab/", true)
 	ctx := t.Context()
-	opened, err := openDataset(ctx, dataset, nil, nil)
+	opened, err := openDataset(ctx, dataset, nil, nil, datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestReopenBucketPrefixChecksRecordedScope(t *testing.T) {
 	}
 
 	source := bucketInventorySource(storage.BucketProviderGCS, "", "fixture-gcs")
-	reopened, err := reopenSwathListing(ctx, handle, source, nil)
+	reopened, err := reopenSwathListing(ctx, handle, source, nil, datasetReads{})
 	if err != nil {
 		t.Fatalf("reopen recorded prefix: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestReopenBucketPrefixChecksRecordedScope(t *testing.T) {
 	}
 
 	handle.ScopePrefix = "other/"
-	if reopened, err := reopenSwathListing(ctx, handle, source, nil); err == nil {
+	if reopened, err := reopenSwathListing(ctx, handle, source, nil, datasetReads{}); err == nil {
 		_ = reopened.Close()
 		t.Fatal("reopened lab/ as other/")
 	}

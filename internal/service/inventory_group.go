@@ -53,7 +53,7 @@ func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageI
 	}
 	opened := lease.listing
 	if !remoteLocation(lease.handle.Location) {
-		opened, err = reopenSwathListing(ctx, lease.handle, binding, lease.entry.cache)
+		opened, err = reopenSwathListing(ctx, lease.handle, binding, lease.entry.cache, source.limits.recordedReads())
 		if err != nil {
 			return nil, source.inventories.admissionError(ctx, lease.handle, err)
 		}
@@ -80,7 +80,7 @@ func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.St
 		manifest = inventorySourcePrefix(binding, selection.Handle, metadata)
 	}
 	for {
-		own, err := groupListing(ctx, id, selection, inventory, bounds, manifest, manifestRootAllocatedBytes(metadata), unreadEntries(metadata), leftOut, namesOnly)
+		own, err := groupListing(ctx, id, selection, inventory, bounds, manifest, manifestRootAllocatedBytes(metadata), unreadEntries(metadata), leftOut, namesOnly, source.limits.linkedFileLimit())
 		if err != nil || bounds == nil {
 			return own, err
 		}
@@ -112,7 +112,7 @@ func (source *listingSource) inventoryGroupCoverage(ctx context.Context, handle 
 // A figure is truncated where the listing could not read an entry it would
 // own, and everywhere when leftOut, the inventory having left something out.
 // Its newest time is nil when an entry it counts has none.
-func groupListing(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, inventory swathsource.Inventory, bounds *usage.Bounds, manifest string, rootAllocated *int64, unread int64, leftOut, namesOnly bool) (map[string]*storage.GroupOwn, error) {
+func groupListing(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, inventory swathsource.Inventory, bounds *usage.Bounds, manifest string, rootAllocated *int64, unread int64, leftOut, namesOnly bool, linkedFiles int) (map[string]*storage.GroupOwn, error) {
 	own := make(map[string]*storage.GroupOwn, len(selection.Paths))
 	for _, path := range selection.Paths {
 		own[path] = nil
@@ -190,7 +190,7 @@ func groupListing(ctx context.Context, id extid.StorageID, selection storage.Gro
 			if linkedFile(entry) || (!namesOnly && entry.Kind != listing.KindDir && entry.Links != nil && *entry.Links > 1 && entry.Device != nil && entry.Inode != nil) {
 				key := [2]uint64{*entry.Device, *entry.Inode}
 				prior, seen := links[key]
-				if !seen && len(links) >= maxLinkedFiles {
+				if !seen && len(links) >= linkedFiles {
 					return multiNameLimit(id, selection.Handle.InventoryID)
 				}
 				depth := 0

@@ -217,7 +217,7 @@ func localDatasetAt(t *testing.T, fixture, root string) string {
 // handle attachment would store for it.
 func fixtureHandle(t *testing.T, directory string) storage.InventoryHandleRecord {
 	t.Helper()
-	listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"))
+	listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket"), datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +529,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
 	}
-	listing, err := openSwathListing(ctx, location, source)
+	listing, err := openSwathListing(ctx, location, source, datasetReads{})
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
 	}
@@ -541,8 +541,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 	}
 
 	handle := storage.InventoryHandleRecord{Location: location, PublishedAt: listing.published, ManifestSHA256: listing.manifest, Snapshot: snapshot}
-	resolver := refreshObserverResolver{}
-	handle.Space, err = resolver.ListingSpace(ctx, handle)
+	handle.Space, err = newRefreshObserverResolver("test", nil).ListingSpace(ctx, handle)
 	return handle, err
 }
 
@@ -579,6 +578,9 @@ type v1Record struct {
 	backend server.Backend
 	store   *sqlite.Store
 	home    Home
+	// limits are the listingLimits of the record's composition, nil
+	// for a backend opened elsewhere.
+	limits *listingLimits
 }
 
 // openV1Record opens a new record in a temporary home.
@@ -591,7 +593,7 @@ func openV1Record(t *testing.T) *v1Record {
 // The record closes when the test ends.
 func openV1RecordAt(t *testing.T, home Home) *v1Record {
 	t.Helper()
-	backend, closeRecord, err := OpenBackend(context.Background(), home, "test")
+	composed, backend, closeRecord, err := openComposition(context.Background(), home, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -600,7 +602,9 @@ func openV1RecordAt(t *testing.T, home Home) *v1Record {
 			t.Error(err)
 		}
 	})
-	return v1Over(t, backend, home)
+	record := v1Over(t, backend, home)
+	record.limits = composed.limits
+	return record
 }
 
 // v1Over is the v1 record over a backend the caller opened and closes.

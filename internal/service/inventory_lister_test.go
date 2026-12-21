@@ -181,17 +181,20 @@ type listerRecord struct {
 	serve       func(method, target, body string) (int, map[string]any)
 	home        Home
 	work        string
+	// limits are the listingLimits of the record's composition, nil
+	// for a server opened elsewhere.
+	limits *listingLimits
 }
 
 // openListerRecord opens the record of home, adding the Filesystem work at
 // the folder work when it is not recorded yet.
 func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	t.Helper()
-	backend, closeRecord, err := OpenBackend(t.Context(), home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &listerRecord{backend: backend, store: recordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work}
+	record := &listerRecord{backend: backend, store: recordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work, limits: composed.limits}
 	t.Cleanup(func() { _ = closeRecord() })
 
 	if status, _ := record.serve(http.MethodGet, "/api/v1/storage/work", ""); status == http.StatusOK {
@@ -438,7 +441,7 @@ func TestSettlementTagsTheStorageFolderAsItIsNamedWhenItSettles(t *testing.T) {
 	}
 	defer db.Close()
 	backend := record.backend
-	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: record.store, db: db}, backend.Service, backend.Refresher, record.home, record.home)
+	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: record.store, db: db}, backend.Service, backend.Refresher, record.home, record.home, nil)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -1000,7 +1003,7 @@ func TestAListingRecordedAfterTheSweepIsSettledBeforeItIsAnswered(t *testing.T) 
 				t.Fatal(err)
 			}
 			backend := record.backend
-			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home)
+			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home, nil)
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 
@@ -1060,7 +1063,7 @@ func TestReadsThatKeepMeetingDeadListingsAreRetried(t *testing.T) {
 			record := newListerRecord(t)
 			record.recordOrphan(t)
 			backend := record.backend
-			backend.Lister = newInventoryLister(orphaningStore{record.store}, backend.Service, backend.Refresher, record.home, record.home)
+			backend.Lister = newInventoryLister(orphaningStore{record.store}, backend.Service, backend.Refresher, record.home, record.home, nil)
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 

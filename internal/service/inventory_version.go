@@ -28,13 +28,8 @@ var errManifestMissing = errors.New("the manifest of the recorded version does n
 // that version. A managed inventory on this machine is opened at that
 // version (openFolderVersion), whose manifest swath's reader opens by its
 // SHA-256; any other at its manifest.json, the only version it has, whose
-// SHA-256 is checked against the handle's here.
-func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache) (*swathListing, error) {
-	return openRecordedDatasetWith(ctx, handle, cache, recordedReads())
-}
-
-// openRecordedDatasetWith is openRecordedDataset read as reads says.
-func openRecordedDatasetWith(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
+// SHA-256 is checked against the handle's here. It reads as reads says.
+func openRecordedDataset(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
 	if remoteLocation(handle.Location) || !handle.Managed {
 		return openRecordedManifest(ctx, handle, cache, reads)
 	}
@@ -54,7 +49,7 @@ func openRecordedDatasetWith(ctx context.Context, handle storage.InventoryHandle
 // manifest (openDataset) and refuses it when that manifest is not the one
 // handle records.
 func openRecordedManifest(ctx context.Context, handle storage.InventoryHandleRecord, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
-	listing, err := openDatasetWith(ctx, handle.Location, handle.Snapshot, cache, reads)
+	listing, err := openDataset(ctx, handle.Location, handle.Snapshot, cache, reads)
 	if err != nil {
 		return nil, err
 	}

@@ -8,14 +8,11 @@ import (
 	"testing"
 )
 
-// lowerRecordedIndexLimit lets a recorded dataset opened again keep one
-// byte of key indexes, so that its first read past the manifest meets the
-// index limit.
-func lowerRecordedIndexLimit(t *testing.T) {
-	t.Helper()
-	saved := recordedLimits
-	t.Cleanup(func() { recordedLimits = saved })
-	recordedLimits.IndexMemory = 1
+// lowerRecordedIndexLimit lets a recorded dataset opened again under
+// limits keep one byte of key indexes, so that its first read past the
+// manifest meets the index limit.
+func lowerRecordedIndexLimit(limits *listingLimits) {
+	limits.recordedIndex = 1
 }
 
 // TestImportWithUseMeetsTheIndexLimit imports a listing that putting in
@@ -25,7 +22,7 @@ func lowerRecordedIndexLimit(t *testing.T) {
 func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 	record := newWiredRecord(t)
 	record.addGCSBucket(t, "fixture-gcs")
-	lowerRecordedIndexLimit(t)
+	lowerRecordedIndexLimit(record.limits)
 
 	status, answer := record.importing(t, "fixture-gcs", map[string]any{"location": gcsListing(t)})
 	if status != http.StatusCreated {
@@ -63,11 +60,11 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	}
 
 	// A backend opened afresh opens the inventory again, within the lower limit.
-	lowerRecordedIndexLimit(t)
-	backend, closeRecord, err := OpenBackend(t.Context(), record.home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), record.home, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
+	lowerRecordedIndexLimit(composed.limits)
 	t.Cleanup(func() { _ = closeRecord() })
 	fresh := wiredRecord{handler: NewAPIHandler(backend), backend: backend, home: record.home}
 

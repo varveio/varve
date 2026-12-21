@@ -187,7 +187,9 @@ func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	}
 	browser := newInventoryBrowser(store)
 	t.Cleanup(func() { _ = browser.Close() })
-	source, err := newRefreshObserverResolver("test", browser).Resolve(ctx, id, binding)
+	resolver := newRefreshObserverResolver("test", browser)
+	resolver.liveResolver.limits, resolver.inventoryResolver.limits = lister.limits, lister.limits
+	source, err := resolver.Resolve(ctx, id, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1115,9 +1117,7 @@ func (record versionedRecord) unread(t *testing.T, path string) int64 {
 // has more rows than the hard-link limit.
 func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t *testing.T) {
 	record := newVersionedRecord(t)
-	limit := maxLinkedFiles
-	maxLinkedFiles = 3
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	record.lister.limits.linkedFiles = 3
 
 	record.lockFolder(t, "data/locked")
 	record.current = record.list(t)
@@ -1213,9 +1213,7 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 		}
 	}
 
-	limit := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	record.lister.limits.linkedFiles = 1
 
 	record.current = record.list(t)
 	record.register(t, "data/sub", false)
@@ -1637,9 +1635,9 @@ func TestFolderRefreshSetsTheInventoryCoverage(t *testing.T) {
 			t.Fatalf("unread entries alone, after a version that states none = %v, want none", unread)
 		}
 
-		limit := maxLinkedFiles
-		maxLinkedFiles = 3
-		t.Cleanup(func() { maxLinkedFiles = limit })
+		limit := record.lister.limits.linkedFiles
+		record.lister.limits.linkedFiles = 3
+		t.Cleanup(func() { record.lister.limits.linkedFiles = limit })
 		record.write(t, "data/more.txt", 3)
 		record.refresh(t, "data", storage.PathRefreshRequest{})
 		if after := record.handle(t); after.ManifestSHA256 == version.ManifestSHA256 || after.UnreadEntriesOnly == nil || *after.UnreadEntriesOnly != 1 {
@@ -1710,9 +1708,7 @@ func TestFolderReadFromALocatedListingWithAnotherShortfallIsTruncated(t *testing
 			t.Skipf("no hard links here: %v", err)
 		}
 	}
-	limit := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	record.lister.limits.linkedFiles = 1
 
 	record.current = record.list(t)
 	if handle := record.handle(t); handle.UnreadEntriesOnly != nil {
@@ -1740,9 +1736,7 @@ func TestFolderReadFromALocatedListingWithAPartialRangeAndAnotherShortfall(t *te
 			t.Skipf("no hard links here: %v", err)
 		}
 	}
-	limit := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	record.lister.limits.linkedFiles = 1
 
 	record.current = record.list(t)
 	record.refresh(t, "other", storage.PathRefreshRequest{})
@@ -1771,7 +1765,7 @@ func (record versionedRecord) metadata(t *testing.T) reader.Metadata {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil)
+	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}

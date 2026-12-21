@@ -58,12 +58,12 @@ func TestImportIndexBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader := importListings{indexAllowance: fixtureGCSIndexBytes}
+	reader := importListings{limits: &listingLimits{importIndex: fixtureGCSIndexBytes}}
 	read, err := reader.ReadListing(t.Context(), location, binding)
 	if err != nil || read.FileCount != 1109 {
 		t.Errorf("at the allowance: files = %d, error = %v, want 1109 files", read.FileCount, err)
 	}
-	reader.indexAllowance--
+	reader.limits.importIndex--
 	if _, err := reader.ReadListing(t.Context(), location, binding); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("one byte below: error = %v, want ErrIndexLimit", err)
 	}
@@ -73,9 +73,7 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	record := newWiredRecord(t)
 	id := record.addGCSBucket(t, "fixture-gcs")
 	location := gcsListing(t)
-	backend := record.backend
-	backend.Inventories = storage.NewInventoryImporter(record.store, importListings{indexAllowance: fixtureGCSIndexBytes - 1}, backend.Refresher, record.home.InventoriesDirectory(), nil, nil)
-	record.handler = NewAPIHandler(backend)
+	record.limits.importIndex = fixtureGCSIndexBytes - 1
 
 	status, answer := record.importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
 	if page := record.inventories(t, ""); page["total"] != float64(0) {
@@ -91,7 +89,7 @@ func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader := importListings{indexAllowance: 1}
+	reader := importListings{limits: &listingLimits{importIndex: 1}}
 	if _, err := reader.ReadListing(ctx, location, binding); !errors.Is(err, storage.ErrIndexLimit) {
 		t.Errorf("one-byte import: error = %v, want ErrIndexLimit", err)
 	}
@@ -109,7 +107,7 @@ func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 		t.Errorf("openFolderListing schema: %v", err)
 	}
 
-	opened, err := openDataset(ctx, location, nil, nil)
+	opened, err := openDataset(ctx, location, nil, nil, datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}

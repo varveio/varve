@@ -170,7 +170,7 @@ func (ranges *filesystemRanges) listing(measure versionMeasure, rows swathsource
 	listed := withUnread(localfs.Inventory{
 		Lister:             rows,
 		RootAllocatedBytes: manifestRootAllocatedBytes(metadata),
-		MaxLinkedFiles:     maxLinkedFiles,
+		MaxLinkedFiles:     measure.capture.limits.linkedFileLimit(),
 		ListedAt:           measure.readAt,
 		OpenRootDevice:     rootDeviceOpener(ranges.binding, measure.capture.source.root),
 	}, metadata, inventoryGaps(rows), measure.capture.handle.UnreadEntriesOnly != nil)

@@ -26,7 +26,7 @@ func TestFilesystemInventoryReadRefusesInvalidParquet(t *testing.T) {
 	root := t.TempDir()
 	location := localDatasetAt(t, localFixture, root)
 	binding := inventorySource{kind: "local", root: root, schema: reader.LocalV1, resource: "Filesystem"}
-	opened, err := openSwathListing(ctx, location, binding)
+	opened, err := openSwathListing(ctx, location, binding, datasetReads{})
 	if err != nil {
 		t.Fatal(err)
 	}

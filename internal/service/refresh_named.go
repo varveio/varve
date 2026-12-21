@@ -48,7 +48,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 		return nil, err
 	}
 
-	listing, err := openRecordedDataset(ctx, handle, nil)
+	listing, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
 	if err != nil {
 		return nil, err
 	}

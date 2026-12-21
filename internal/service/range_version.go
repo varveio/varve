@@ -93,6 +93,7 @@ type rangeCapture interface {
 type versionObserver struct {
 	versionRanges
 	inventories *inventoryBrowser
+	limits      *listingLimits
 	binding     storage.RefreshBinding
 
 	// armed is the capture of the read in flight; nil between reads.
@@ -110,6 +111,7 @@ type versionObserver struct {
 // versionCapture is one read's capture: the version of the inventory it was
 // armed against, held open, and the version its walk is written into.
 type versionCapture struct {
+	limits    *listingLimits
 	id        extid.StorageID
 	path      string
 	inventory storage.InventoryInUse
@@ -195,7 +197,7 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 	if err != nil {
 		return nil, errors.Join(err, versions.Close())
 	}
-	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions}
+	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions, limits: observer.limits}
 	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
 		capture.release()
 		observer.versionRanges.disarm()

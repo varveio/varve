@@ -45,7 +45,7 @@ type inventoryObserver struct {
 // its manifest says, refusing a manifest other than the one handle names
 // (storage.ListingPublication).
 func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle)
+	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -58,7 +58,7 @@ func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handl
 // ListingSpace returns the pinned Filesystem listing's recorded volume space,
 // or nil for a Bucket listing or one without a complete measurement.
 func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle)
+	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +68,8 @@ func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle stor
 	return filesystemSpace(metadata), nil
 }
 
-func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord) (reader.Metadata, error) {
-	listing, err := openRecordedDataset(ctx, handle, nil)
+func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord, reads datasetReads) (reader.Metadata, error) {
+	listing, err := openRecordedDataset(ctx, handle, nil, reads)
 	if err != nil {
 		return reader.Metadata{}, err
 	}
@@ -109,7 +109,7 @@ func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding stora
 		return resolver.ListingVolumeMatches(ctx, binding, handle.VolumeID)
 	}
 
-	opened, err := openRecordedDataset(ctx, handle, nil)
+	opened, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
 	if err != nil {
 		return false, err
 	}
@@ -224,7 +224,7 @@ func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id exti
 	if storage.UnsignedInventoryRead(ctx) && remoteLocation(handle.Location) {
 		// A shared listing can own an authenticated client. Retire this
 		// private listing after acquisition. Its lease closes the client.
-		browser = newInventoryBrowser(browser.handles)
+		browser = browser.private()
 		defer browser.Close()
 	}
 	lease, err := browser.acquire(ctx, source, id, handle)
@@ -299,11 +299,11 @@ func rootDeviceOpener(binding storage.RefreshBinding, root string) func(context.
 // and stored version of the manifest the handle records, so opening the
 // object through the pins (one metadata request) proves it is still that
 // one, or fails as reading it would (objfile.ErrObjectChanged).
-func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord) error {
+func recheckManifest(ctx context.Context, handle storage.InventoryHandleRecord, reads datasetReads) error {
 	if remoteLocation(handle.Location) && len(handle.Snapshot) != 0 {
 		return recheckPinnedManifest(ctx, handle)
 	}
-	current, err := openRecordedDataset(ctx, handle, nil)
+	current, err := openRecordedDataset(ctx, handle, nil, reads)
 	if err != nil {
 		return err
 	}

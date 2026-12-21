@@ -61,7 +61,7 @@ func TestGroupNewestIsUnknownWithAnUndatedFile(t *testing.T) {
 		"undated last":  {undated, dated},
 		"undated first": {dated, undated},
 	} {
-		own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false)
+		own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false, maxLinkedFiles)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestGroupListedPaths(t *testing.T) {
 	}}
 	for _, test := range cases {
 		selection := storage.GroupInventory{Paths: test.matches, Matches: test.matches}
-		own, err := groupListing(t.Context(), test.id, selection, reversedInventory{entries: test.entries}, nil, "", nil, 0, false, false)
+		own, err := groupListing(t.Context(), test.id, selection, reversedInventory{entries: test.entries}, nil, "", nil, 0, false, false, maxLinkedFiles)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestGroupLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
 		{Key: []byte("data/odd"), Kind: listing.KindUnknown, AllocatedBytes: new(int64(4096))},
 	}
 
-	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false)
+	own, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries}, nil, "", nil, 0, false, false, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestGroupLeavesOutWhatTheListingCannotIdentify(t *testing.T) {
 		t.Fatalf("figure = %+v (%v bytes on disk), want data/a alone, 4096 bytes on disk, truncated", figure, deref(figure.AllocatedBytes))
 	}
 
-	names, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries[:3]}, nil, "", nil, 0, false, true)
+	names, err := groupListing(t.Context(), id, selection, reversedInventory{entries: entries[:3]}, nil, "", nil, 0, false, true, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

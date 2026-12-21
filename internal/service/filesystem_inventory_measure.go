@@ -22,8 +22,52 @@ import (
 
 // maxLinkedFiles is how many hard-linked files one contents page holds
 // back to count in key order, the limit a refresh's tally sets on the
-// files it remembers. A variable so that a test can lower it.
-var maxLinkedFiles = 1_000_000
+// files it remembers, unless a composition's listingLimits say less.
+const maxLinkedFiles = 1_000_000
+
+// listingLimits bound what the reads of a listing hold. A composition
+// shares one among the readers it builds (composeOver); nil, or a zero
+// field, is the default.
+type listingLimits struct {
+	// linkedFiles is how many hard-linked files a read holds back to
+	// count once (maxLinkedFiles).
+	linkedFiles int
+	// summaryRows is the most entries a summary reads under its path
+	// (summaryRowLimit).
+	summaryRows int64
+	// importIndex is the key indexes an import keeps
+	// (importIndexCeiling).
+	importIndex int64
+	// recordedIndex is the key indexes a read of a recorded dataset,
+	// opened again, keeps; zero is the reader's default (recordedReads).
+	recordedIndex int64
+}
+
+// linkedFileLimit is limits' bound on the hard-linked files a read holds
+// back.
+func (limits *listingLimits) linkedFileLimit() int {
+	if limits == nil || limits.linkedFiles == 0 {
+		return maxLinkedFiles
+	}
+	return limits.linkedFiles
+}
+
+// summaryRowLimit is limits' bound on the entries a summary reads under
+// its path.
+func (limits *listingLimits) summaryRowLimit() int64 {
+	if limits == nil || limits.summaryRows == 0 {
+		return summaryRowLimit
+	}
+	return limits.summaryRows
+}
+
+// importIndexLimit is limits' bound on the key indexes an import keeps.
+func (limits *listingLimits) importIndexLimit() int64 {
+	if limits == nil || limits.importIndex == 0 {
+		return importIndexCeiling
+	}
+	return limits.importIndex
+}
 
 // errTooManyLinkedFiles stops a page's totals past maxLinkedFiles.
 var errTooManyLinkedFiles = errors.New("local: more hard-linked files than a refresh remembers")
@@ -70,7 +114,7 @@ func translateInventoryKey(from, to string, key []byte) []byte {
 // alone, its files counted by name with unknown bytes and length. Every
 // directory is nil when the time limit ends before they are counted. scope
 // is the key of the directory the page lists.
-func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice) ([]*directoryTotal, error) {
+func directoryTotals(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, page []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]*directoryTotal, error) {
 	if collectedTier(metadata) != namesTier {
 		bounds, err := measureBounds(limited, inventory, metadata, scope, root)
 		switch {
@@ -79,7 +123,7 @@ func directoryTotals(ctx, limited context.Context, inventory swathsource.Invento
 		case err != nil:
 			return nil, err
 		}
-		return directoryMeasures(ctx, limited, inventory, page, bounds)
+		return directoryMeasures(ctx, limited, inventory, page, bounds, linkedFiles)
 	}
 
 	summaries, err := folderSummaries(ctx, limited, inventory, page, fileNames)
@@ -196,8 +240,8 @@ func mountCoverageComplete(metadata reader.Metadata, scope []byte) bool {
 // the measure needs, where a refresh truncates; the length when a file is
 // left out or has none (listingMeasure). Every directory is uncounted
 // when the time limit ends, or when the page holds more hard-linked files
-// than a refresh remembers.
-func directoryMeasures(ctx, limited context.Context, inventory swathsource.Inventory, page []listing.Entry, bounds *usage.Bounds) ([]*directoryTotal, error) {
+// than a refresh remembers (linkedFiles).
+func directoryMeasures(ctx, limited context.Context, inventory swathsource.Inventory, page []listing.Entry, bounds *usage.Bounds, linkedFiles int) ([]*directoryTotal, error) {
 	totals := make([]*directoryTotal, len(page))
 	var keys []string
 	for _, entry := range page {
@@ -212,7 +256,7 @@ func directoryMeasures(ctx, limited context.Context, inventory swathsource.Inven
 	var measured *pageMeasure
 	for {
 		var err error
-		measured, err = measurePage(limited, inventory, keys, bounds)
+		measured, err = measurePage(limited, inventory, keys, bounds, linkedFiles)
 		if err == nil && bounds != nil {
 			var again bool
 			again, err = bounds.Settle(limited)
@@ -266,19 +310,22 @@ type pageMeasure struct {
 	linked     []listing.Entry
 	inodes     map[[2]uint64]struct{}
 	plain      []listing.Entry
+
+	// linkedFiles is how many distinct hard-linked files it holds back.
+	linkedFiles int
 }
 
 // measurePage walks each directory of keys and feeds the tally. The names
 // of hard-linked files are held back and fed last, in key order, so that
 // each directory counts a file under its smallest name, as a refresh
 // reading the listing in key order does, whatever order the walk hands
-// them over in.
-func measurePage(ctx context.Context, inventory swathsource.Inventory, keys []string, bounds *usage.Bounds) (*pageMeasure, error) {
-	tally, err := du.New(du.Options{Prefixes: keys, MaxInodes: maxLinkedFiles})
+// them over in. It holds back at most linkedFiles distinct files.
+func measurePage(ctx context.Context, inventory swathsource.Inventory, keys []string, bounds *usage.Bounds, linkedFiles int) (*pageMeasure, error) {
+	tally, err := du.New(du.Options{Prefixes: keys, MaxInodes: linkedFiles})
 	if err != nil {
 		return nil, err
 	}
-	measured := &pageMeasure{tally: tally, unresolved: map[string]bool{}, ownRow: map[string]bool{}, inodes: map[[2]uint64]struct{}{}}
+	measured := &pageMeasure{tally: tally, unresolved: map[string]bool{}, ownRow: map[string]bool{}, inodes: map[[2]uint64]struct{}{}, linkedFiles: linkedFiles}
 
 	var kept []listing.Entry
 	for _, key := range keys {
@@ -347,11 +394,11 @@ func linkedFile(entry listing.Entry) bool {
 }
 
 // holdBack copies a hard-linked file's name to count later, refusing more
-// distinct files than maxLinkedFiles.
+// distinct files than linkedFiles.
 func (measured *pageMeasure) holdBack(entry listing.Entry) error {
 	id := [2]uint64{*entry.Device, *entry.Inode}
 	if _, remembered := measured.inodes[id]; !remembered {
-		if len(measured.inodes) >= maxLinkedFiles {
+		if len(measured.inodes) >= measured.linkedFiles {
 			return errTooManyLinkedFiles
 		}
 		measured.inodes[id] = struct{}{}

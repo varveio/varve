@@ -122,7 +122,7 @@ func startBrowserOpen(t *testing.T, browser *inventoryBrowser, source inventoryS
 		defer close(done)
 		var err error
 		lease, err = browser.acquireWith(ctx, source, id, handle, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-			listing, err := reopenSwathListing(ctx, handle, source, cache)
+			listing, err := reopenSwathListing(ctx, handle, source, cache, datasetReads{})
 			if err != nil {
 				return nil, err
 			}
@@ -337,7 +337,7 @@ func TestInventoryBrowserClosesAReplacedInventoryFirst(t *testing.T) {
 	next := fixtureHandle(t, copySwathTestDataset(t, swathFixture(t, s3Fixture)))
 	lease, err := browser.acquireWith(t.Context(), source, id, next, func(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
 		untilClosed(t, old.listing)
-		return reopenSwathListing(ctx, handle, source, cache)
+		return reopenSwathListing(ctx, handle, source, cache, datasetReads{})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -359,4 +359,29 @@ func untilClosed(t *testing.T, listing *swathListing) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// A private browser, which an unsigned read of a remote inventory reads
+// through, opens a recorded dataset with its browser's limits and shares
+// none of its open inventories.
+func TestAPrivateBrowserReadsWithItsBrowsersLimits(t *testing.T) {
+	browser := newInventoryBrowser(noHandles{})
+	t.Cleanup(func() { _ = browser.Close() })
+	browser.limits = &listingLimits{recordedIndex: 1}
+
+	private := browser.private()
+	t.Cleanup(func() { _ = private.Close() })
+	if private.limits != browser.limits {
+		t.Errorf("a private browser reads with the limits %+v, want its browser's %+v", private.limits, browser.limits)
+	}
+	if private == browser || len(private.open) != 0 {
+		t.Errorf("a private browser shares its browser's open inventories")
+	}
+}
+
+// noHandles is a record with no inventory in use.
+type noHandles struct{}
+
+func (noHandles) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	return storage.InventoryHandleRecord{}, false, nil
 }

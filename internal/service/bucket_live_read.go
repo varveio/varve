@@ -169,8 +169,8 @@ func (source *liveReads) LiveBucketPatterns(ctx context.Context, bucket storage.
 	var rows []row
 	_, err = walk.Walk(ctx, listing.WalkRequest{Prefix: []byte(path), Workers: 1}, func(batch listing.WalkBatch) error {
 		for _, entry := range batch.Entries {
-			if int64(len(rows)) == source.summaryRows {
-				return summaryRowsExceeded(source.summaryRows+1, source.summaryRows)
+			if int64(len(rows)) == source.limits.summaryRowLimit() {
+				return summaryRowsExceeded(source.limits.summaryRowLimit()+1, source.limits.summaryRowLimit())
 			}
 			key, ok := strings.CutPrefix(string(entry.Key), path)
 			if !ok {

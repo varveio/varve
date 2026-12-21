@@ -90,7 +90,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 					entry = *found.Entry
 				}
 			}
-			result.Items, err = measuredFilesystemEntries(ctx, limited, inventory, entry.Key, []listing.Entry{entry}, metadata, root)
+			result.Items, err = measuredFilesystemEntries(ctx, limited, inventory, entry.Key, []listing.Entry{entry}, metadata, root, source.limits.linkedFileLimit())
 			if err != nil {
 				return false, err
 			}
@@ -154,7 +154,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 		if request.DeferTotals {
 			result.Items, err = filesystemEntries(ctx, inventory, page.Entries, nil, mounts, root)
 		} else {
-			result.Items, err = measuredFilesystemEntries(ctx, limited, inventory, level, page.Entries, metadata, root)
+			result.Items, err = measuredFilesystemEntries(ctx, limited, inventory, level, page.Entries, metadata, root, source.limits.linkedFileLimit())
 		}
 		if err == nil && result.FolderUnreadEntries != nil && *result.FolderUnreadEntries > 0 {
 			markPlaces(inventory, level, result.Items)
@@ -212,7 +212,7 @@ func (source *listingSource) TotalFilesystemInventoryDirectories(ctx context.Con
 		var err error
 		manifest := inventorySourcePrefix(location, handle, metadata)
 		level := translateInventoryKey(handle.ScopePrefix, manifest, []byte(directoryKey(path)))
-		entries, err = measuredFilesystemEntries(ctx, limited, inventory, level, selected, metadata, root)
+		entries, err = measuredFilesystemEntries(ctx, limited, inventory, level, selected, metadata, root, source.limits.linkedFileLimit())
 		restoreFilesystemEntryKeys(entries, manifest, handle.ScopePrefix)
 		return false, err
 	}
@@ -220,8 +220,8 @@ func (source *listingSource) TotalFilesystemInventoryDirectories(ctx context.Con
 	return entries, err
 }
 
-func measuredFilesystemEntries(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, entries []listing.Entry, metadata reader.Metadata, root rootDevice) ([]storage.FilesystemEntry, error) {
-	totals, err := directoryTotals(ctx, limited, inventory, scope, entries, metadata, root)
+func measuredFilesystemEntries(ctx, limited context.Context, inventory swathsource.Inventory, scope []byte, entries []listing.Entry, metadata reader.Metadata, root rootDevice, linkedFiles int) ([]storage.FilesystemEntry, error) {
+	totals, err := directoryTotals(ctx, limited, inventory, scope, entries, metadata, root, linkedFiles)
 	if err != nil {
 		return nil, err
 	}

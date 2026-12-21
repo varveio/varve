@@ -70,7 +70,7 @@ func TestImportTallyKeepsRecordedRootAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dataset.Close()
-	figures, err := walkFigures(t.Context(), dataset, true, nil, "", manifestRootAllocatedBytes(dataset.Metadata()))
+	figures, err := walkFigures(t.Context(), dataset, true, nil, "", manifestRootAllocatedBytes(dataset.Metadata()), maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestImportTallyCountsAFilesystemAsARefreshDoes(t *testing.T) {
 		link,
 	}
 
-	figures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil)
+	figures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestImportTallyCountsAFilesystemAsARefreshDoes(t *testing.T) {
 		t.Fatalf("figures = %+v (size %v, allocated %v)", figures, figures.size, figures.allocated)
 	}
 
-	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries))+1, nil)
+	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries))+1, nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestImportTallyCountsAFilesystemAsARefreshDoes(t *testing.T) {
 
 	unallocated := length(measuredEntry("g", 0, &device, 1, 4, false), 3)
 	unallocated.AllocatedBytes = nil
-	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: append(entries, unallocated)}}, true, int64(len(entries))+1, nil)
+	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: append(entries, unallocated)}}, true, int64(len(entries))+1, nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestImportTallyCountsAFilesystemAsARefreshDoes(t *testing.T) {
 	}
 
 	unsized := measuredEntry("h", 8, &device, 1, 5, false)
-	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: append(entries, unsized)}}, true, int64(len(entries))+1, nil)
+	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: append(entries, unsized)}}, true, int64(len(entries))+1, nil, maxLinkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +144,7 @@ func TestImportTallyCountsAFilesystemAsARefreshDoes(t *testing.T) {
 // walk out of key order would stop elsewhere: at a, having counted d, c
 // and b.
 func TestImportTallyStopsAtTheLinkLimitAsARefreshDoes(t *testing.T) {
-	limit := maxLinkedFiles
-	maxLinkedFiles = 2
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	linkedFiles := 2
 
 	device := uint64(7)
 	length := func(entry listing.Entry, size int64) listing.Entry {
@@ -163,7 +161,7 @@ func TestImportTallyStopsAtTheLinkLimitAsARefreshDoes(t *testing.T) {
 		length(measuredEntry("d", 10000, &device, 1, 4, false), 8),
 	}
 
-	figures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil)
+	figures, err := tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil, linkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +171,7 @@ func TestImportTallyStopsAtTheLinkLimitAsARefreshDoes(t *testing.T) {
 
 	unsized := measuredEntry("00", 5, &device, 1, 8, false)
 	entries = append(entries[:1], append([]listing.Entry{unsized}, entries[1:]...)...)
-	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil)
+	figures, err = tallyListing(t.Context(), wholeWalk{reversedInventory{entries: entries}}, true, int64(len(entries)), nil, linkedFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,9 +201,7 @@ func (inventory canceledAtTheLimit) Walk(ctx context.Context, request listing.Wa
 // A tally whose context is canceled as the link limit stops it is
 // canceled, not settled with the figures taken before the stop.
 func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
-	limit := maxLinkedFiles
-	maxLinkedFiles = 1
-	t.Cleanup(func() { maxLinkedFiles = limit })
+	linkedFiles := 1
 
 	device := uint64(7)
 	entries := []listing.Entry{
@@ -216,7 +212,7 @@ func TestImportTallyAtTheLinkLimitHonorsCancellation(t *testing.T) {
 	defer cancel()
 
 	inventory := canceledAtTheLimit{wholeWalk{reversedInventory{entries: entries}}, cancel}
-	figures, err := tallyListing(ctx, inventory, true, int64(len(entries)), nil)
+	figures, err := tallyListing(ctx, inventory, true, int64(len(entries)), nil, linkedFiles)
 	if ctx.Err() == nil {
 		t.Fatal("the key-order walk never met the limit")
 	}
@@ -263,7 +259,7 @@ func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			read, err := readOpenedListing(t.Context(), opened, source, dataset, true, nil)
+			read, err := readOpenedListing(t.Context(), opened, source, dataset, true, nil, maxLinkedFiles)
 			release()
 			if err != nil || read.Full != test.full {
 				t.Errorf("kept to one filesystem %t, exclusions %s: full = %t (%v), want %t", filtered, test.name, read.Full, err, test.full)
@@ -335,7 +331,7 @@ func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			imported, err := readOpenedListing(t.Context(), opened, source, "", true, nil)
+			imported, err := readOpenedListing(t.Context(), opened, source, "", true, nil, maxLinkedFiles)
 			if err != nil || imported.Full {
 				t.Errorf("imported listing full = %t (%v), want truncated", imported.Full, err)
 			}
@@ -434,7 +430,7 @@ func TestManagedListingChecksVolumeIDWithoutDevice(t *testing.T) {
 				}
 				return test.live, nil
 			}
-			read, err := readOpenedListing(t.Context(), opened, source, dataset, true, recorded)
+			read, err := readOpenedListing(t.Context(), opened, source, dataset, true, recorded, maxLinkedFiles)
 			if !probed {
 				t.Fatalf("settlement did not probe native root %q", root)
 			}
@@ -476,7 +472,7 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
 	backend := record.backend
-	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
+	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome), nil)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -511,7 +507,7 @@ func TestSavedInventoryReadsAfterVolumeSwap(t *testing.T) {
 	record := newListerRecord(t)
 	listed := &storage.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "11111111-1111-4111-8111-111111111111"}
 	backend := record.backend
-	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome))
+	backend.Lister = newInventoryLister(listingVolumeStore{InventoryListStore: record.store, id: listed}, backend.Service, backend.Refresher, record.home, Home(backend.ListingHome), nil)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 	inventory := record.completedInventory(t)
@@ -582,7 +578,7 @@ func TestExternalInventoryReadsFirstManifestWithMalformedCurrent(t *testing.T) {
 	}
 
 	handle := storage.InventoryHandleRecord{Location: directory, ManifestSHA256: digest}
-	reopened, err := openRecordedDataset(t.Context(), handle, nil)
+	reopened, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{})
 	if err != nil {
 		t.Fatalf("reopen manifest.json beside malformed CURRENT: %v", err)
 	}

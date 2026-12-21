@@ -25,9 +25,8 @@ import (
 // listings of ten times as many keys the engine's first pass took 3.2 to 3.5
 // seconds and both passes 17 to 20, growing linearly; at this limit a summary
 // reads for a few seconds at most, well inside getPathPatterns's 30, which
-// still decides below it. It is a variable so that a test of a whole
-// backend can lower it before opening one.
-var summaryRowLimit int64 = 1_000_000
+// still decides below it, unless a composition's listingLimits say less.
+const summaryRowLimit int64 = 1_000_000
 
 // summaryRowsExceeded is PATH_PATTERNS_READ_LIMIT for a read that had read
 // entries, more than limit; entries is a lower bound of those under the
@@ -74,10 +73,10 @@ var errPatternsCut = errors.New("summary read stopped at its share of the time")
 // before the listing is opened. It reads the version handle names alone:
 // where that version is gone, it refuses with storage.ErrInventoryMoved.
 func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, error) {
-	if recorded > source.summaryRows {
-		return pathshape.Summary{}, recordedRowsExceeded(recorded, source.summaryRows)
+	if recorded > source.limits.summaryRowLimit() {
+		return pathshape.Summary{}, recordedRowsExceeded(recorded, source.limits.summaryRowLimit())
 	}
-	summary, _, err := source.bucketPatterns(ctx, bucket, id, handle, path, source.summaryRows, false)
+	summary, _, err := source.bucketPatterns(ctx, bucket, id, handle, path, source.limits.summaryRowLimit(), false)
 	return summary, err
 }
 

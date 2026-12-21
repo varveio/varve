@@ -74,16 +74,16 @@ func (listing *swathListing) Metadata() reader.Metadata {
 // checked (reader.Dataset.CheckSchema), which opens each one through the
 // remote source, so its snapshot holds the manifest and every part before a
 // handle records it.
-func openSwathListing(ctx context.Context, location string, source inventorySource) (*swathListing, error) {
-	return admitSwathListing(ctx, location, nil, source, source.acceptWhole)
+func openSwathListing(ctx context.Context, location string, source inventorySource, reads datasetReads) (*swathListing, error) {
+	return admitSwathListing(ctx, location, nil, source, source.acceptWhole, reads)
 }
 
 // admitSwathListing opens the dataset at location and admits it when its
 // schema is source's, accept passes its manifest, and every part checks
 // against the schema. When snapshot holds a remote dataset's recorded pins,
 // every read goes through them.
-func admitSwathListing(ctx context.Context, location string, snapshot []byte, source inventorySource, accept func(reader.Metadata) error) (*swathListing, error) {
-	listing, err := checkSwathListing(ctx, location, snapshot, source, accept)
+func admitSwathListing(ctx context.Context, location string, snapshot []byte, source inventorySource, accept func(reader.Metadata) error, reads datasetReads) (*swathListing, error) {
+	listing, err := checkSwathListing(ctx, location, snapshot, source, accept, reads)
 	var portable *apierr.Error
 	if errors.As(err, &portable) {
 		return nil, portable
@@ -94,8 +94,8 @@ func admitSwathListing(ctx context.Context, location string, snapshot []byte, so
 	return listing, nil
 }
 
-func checkSwathListing(ctx context.Context, location string, snapshot []byte, source inventorySource, accept func(reader.Metadata) error) (*swathListing, error) {
-	listing, err := openDataset(ctx, location, snapshot, nil)
+func checkSwathListing(ctx context.Context, location string, snapshot []byte, source inventorySource, accept func(reader.Metadata) error, reads datasetReads) (*swathListing, error) {
+	listing, err := openDataset(ctx, location, snapshot, nil, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -130,17 +130,12 @@ func checkSwathListing(ctx context.Context, location string, snapshot []byte, so
 // and is never re-pinned. Every part's footer is then checked, as at
 // admission, but for a dataset whose parts are already proven
 // (checkOpenedParts). A remote dataset keeps the bytes it reads in cache,
-// which may be nil.
-func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-	return reopenSwathListingWith(ctx, handle, source, cache, recordedReads())
-}
-
-// reopenSwathListingWith is reopenSwathListing read as reads says.
-func reopenSwathListingWith(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
+// which may be nil. It reads as reads says.
+func reopenSwathListing(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
 	if err := checkHandleShape(handle); err != nil {
 		return nil, err
 	}
-	listing, err := openRecordedDatasetWith(ctx, handle, cache, reads)
+	listing, err := openRecordedDataset(ctx, handle, cache, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -207,20 +202,19 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 	return handle.Managed && !remoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
-// recordedLimits are the reader's limits on a recorded dataset, opened
-// again to be read (openDataset, openFolderVersion): its defaults. Tests
-// can substitute them.
-var recordedLimits = seekparquet.Limits{}
-
 // datasetReads say how a recorded dataset opened again is read: with the
 // reader's limits.
 type datasetReads struct {
 	limits seekparquet.Limits
 }
 
-// recordedReads are the datasetReads of any server: recordedLimits.
-func recordedReads() datasetReads {
-	return datasetReads{limits: recordedLimits}
+// recordedReads are limits' datasetReads of a recorded dataset opened
+// again: the reader's defaults, but for a lower recordedIndex.
+func (limits *listingLimits) recordedReads() datasetReads {
+	if limits == nil {
+		return datasetReads{}
+	}
+	return datasetReads{limits: seekparquet.Limits{IndexMemory: limits.recordedIndex}}
 }
 
 // openDataset opens the dataset at location, reading only its manifest: a
@@ -228,13 +222,8 @@ func recordedReads() datasetReads {
 // which refuses a link anywhere in location, or a remote dataset through a
 // source that pins each file it opens, restored from snapshot when one is
 // given, and keeps the bytes it reads in cache, which may be nil. It reads
-// with recordedLimits.
-func openDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache) (*swathListing, error) {
-	return openDatasetWith(ctx, location, snapshot, cache, recordedReads())
-}
-
-// openDatasetWith is openDataset read as reads says.
-func openDatasetWith(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
+// as reads says.
+func openDataset(ctx context.Context, location string, snapshot []byte, cache *objfile.ByteCache, reads datasetReads) (*swathListing, error) {
 	if !remoteLocation(location) {
 		return openLocalDataset(ctx, location, reads.limits)
 	}

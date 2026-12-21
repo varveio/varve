@@ -34,14 +34,21 @@ func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, 
 // composes the v1 server's backend over it. The caller calls the function
 // returned once, on every path out; it closes the record.
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
+	_, backend, closeRecord, err := openComposition(ctx, home, version)
+	return backend, closeRecord, err
+}
+
+// openComposition opens the record of home as OpenBackend does, and
+// returns the composition the backend serves beside it.
+func openComposition(ctx context.Context, home Home, version string) (composition, server.Backend, func() error, error) {
 	store, err := sqlite.Open(ctx, home.DatabasePath())
 	if err != nil {
-		return server.Backend{}, nil, err
+		return composition{}, server.Backend{}, nil, err
 	}
 
 	record := compose(store, home, version, nil)
 	backend := record.backend()
-	return backend, closeAfterListings(backend, record.close), nil
+	return record, backend, closeAfterListings(backend, record.close), nil
 }
 
 // OpenReadBackend is OpenBackend for a caller that only reads: it creates
@@ -61,7 +68,7 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
 		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
-		backend.Lister = newInventoryLister(settling, record.service, refresher, home, Home(backend.ListingHome))
+		backend.Lister = newInventoryLister(settling, record.service, refresher, home, Home(backend.ListingHome), record.limits)
 		closeRecord := func() error {
 			return errors.Join(settling.closeWritable(), record.close())
 		}
@@ -120,6 +127,7 @@ type composition struct {
 	listingFiles   listingFiles
 	bucketChildren *listingSource
 	liveReads      *liveReads
+	limits         *listingLimits
 	service        *storage.Service
 	resolver       *refreshObserverResolver
 	refresher      *storage.Refresher
@@ -161,6 +169,7 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 	}
 
 	resolver := newRefreshObserverResolver(version, bucketChildren.inventories)
+	resolver.liveResolver.limits, resolver.inventoryResolver.limits = reads.limits(), reads.limits()
 	refresher := storage.NewRefresher(currentKeeping{store}, resolver, service, nil)
 
 	return composition{
@@ -169,6 +178,7 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 		listingFiles:   files,
 		bucketChildren: bucketChildren,
 		liveReads:      reads.liveReads,
+		limits:         reads.limits(),
 		service:        service,
 		resolver:       resolver,
 		refresher:      refresher,
@@ -189,9 +199,20 @@ type listingReads struct {
 }
 
 // newListingReads builds the listing source over handles and the live
-// reads of the record in recordHome.
+// reads of the record in recordHome, which share one listingLimits.
 func newListingReads(handles inventoryHandleReader, recordHome string) listingReads {
-	return listingReads{listingSource: newListingSource(handles), liveReads: newLiveReads(recordHome)}
+	reads := listingReads{listingSource: newListingSource(handles), liveReads: newLiveReads(recordHome)}
+	limits := &listingLimits{}
+	reads.listingSource.limits, reads.liveReads.limits = limits, limits
+	if reads.listingSource.inventories != nil {
+		reads.listingSource.inventories.limits = limits
+	}
+	return reads
+}
+
+// limits are the listingLimits the reads share.
+func (reads listingReads) limits() *listingLimits {
+	return reads.listingSource.limits
 }
 
 // setOpenLive makes both open a Bucket's live lister with open.
@@ -210,7 +231,7 @@ func (reads listingReads) setOpenLive(open func(ctx context.Context, bucket stor
 func (record composition) backend() server.Backend {
 	home := record.home
 	root := record.listingFiles.home
-	lister := newInventoryLister(record.store, record.service, record.refresher, home, root)
+	lister := newInventoryLister(record.store, record.service, record.refresher, home, root, record.limits)
 
 	return server.Backend{
 		Service:     record.service,
@@ -222,7 +243,7 @@ func (record composition) backend() server.Backend {
 		Mounts:      mounts.Read,
 
 		FilesystemAdded:  newOwnFolders(home, record.service, nil).FilesystemAdded,
-		Inventories:      storage.NewInventoryImporter(record.store, importListings{}, record.refresher, home.InventoriesDirectory(), nil, nil),
+		Inventories:      storage.NewInventoryImporter(record.store, importListings{limits: record.limits}, record.refresher, home.InventoriesDirectory(), nil, nil),
 		Lister:           lister,
 		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.listingFiles, string(home)),
 	}

@@ -77,7 +77,7 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 
 	backend := record.backend
 	backend.Refresher = refresher
-	backend.Lister = newInventoryLister(store, service, refresher, record.home, Home(backend.ListingHome))
+	backend.Lister = newInventoryLister(store, service, refresher, record.home, Home(backend.ListingHome), nil)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 	return record, device

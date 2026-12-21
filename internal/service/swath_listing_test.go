@@ -39,7 +39,7 @@ func TestSwathFixtureObservationsMatchExpectations(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			directory := swathFixture(t, fixture.name)
 			expected := loadFixtureExpectation(t, fixture.name)
-			listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProvider(fixture.provider), "", fixture.bucket))
+			listing, err := openSwathListing(context.Background(), directory, bucketInventorySource(storage.BucketProvider(fixture.provider), "", fixture.bucket), datasetReads{})
 			if err != nil {
 				t.Fatal(err)
 			}
