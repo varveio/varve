@@ -170,14 +170,22 @@ func (settled SettledInventory) Retains() bool {
 }
 
 // SettledFolders is what the settling transaction leaves to do after it
-// commits: the first observation of each path it registered in Holder, the
-// Filesystem that holds the home (zero when none does), and the files of
-// each inventory retention deleted. Nothing of either is done before the
-// commit.
+// commits: the first observation of each registration it made in Holder,
+// the Filesystem that holds the home (zero when none does), and the files
+// of each inventory retention deleted. Nothing of either is done before
+// the commit.
 type SettledFolders struct {
 	Holder     extid.StorageID
-	Registered []string
+	Registered []SettledRegistration
 	Dropped    []ListingFiles
+}
+
+// SettledRegistration is a path the settling transaction registered and
+// the key of that registration, which its first observation must still
+// find.
+type SettledRegistration struct {
+	Path string
+	Key  RegistrationKey
 }
 
 // InventoryFolder is the absolute folder of a managed inventory under the

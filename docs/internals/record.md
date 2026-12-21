@@ -238,10 +238,12 @@ source. The type comes from the table or storage kind.
 [ID encoding](../../internal/extid/extid.go)
 
 A re-registration must get a fresh `registration_pk` even when its path and timestamp
-match the old row. Preserve the `sqlite_sequence` high-water mark if you copy or
-rebuild `paths`. Otherwise an outstanding observation claim could write into a
-replacement registration.
-[TestFirstObservationRejectsReplacementWithSameRegistrationTime](../../internal/sqlite/first_observation_test.go)
+match the old row. It is the registration key that batch receipts and observation
+claims compare. Preserve the `sqlite_sequence` high-water mark if you copy or
+rebuild `paths`. Otherwise a receipt could take a replacement's metadata, or an
+observation claim could write into a replacement registration.
+[TestFirstObservationRejectsReplacementWithSameRegistrationTime and TestFirstObservationClaimRejectsReplacementWithSameRegistrationTime](../../internal/sqlite/first_observation_test.go) ·
+[TestNonAtomicBatchReceiptFencesReplacement](../../internal/sqlite/registration_batch_test.go)
 
 Machine names and storage slugs share one namespace for target resolution. Insert and
 update triggers also prevent reuse of a machine ID payload by a storage or vice versa.

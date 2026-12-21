@@ -61,8 +61,13 @@ type PathWrite struct {
 	Created bool
 	Changed bool
 	// State is the path's state as the write's transaction left it, its
-	// registration included; empty when the write did not read it.
+	// registration included, when StateRead. A nil registration is then a
+	// path that the write's transaction found unregistered and left so,
+	// whatever another call has written since.
 	State MetadataState
+	// StateRead reports that the write's transaction read State. A write
+	// that did not read it leaves State empty.
+	StateRead bool
 }
 
 // PathLook looks at a path on a Filesystem's disk before a write may
@@ -120,7 +125,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 		return PathWrite{}, fmt.Errorf("storage: path write gave %d results", len(results))
 	}
 
-	return PathWrite{Path: write.Path, Created: results[0].Created, Changed: results[0].Created || results[0].MetadataChanged, State: results[0].State}, nil
+	return PathWrite{Path: write.Path, Created: results[0].Created, Changed: results[0].Created || results[0].MetadataChanged, State: results[0].State, StateRead: true}, nil
 }
 
 // preparePathWrite checks the whole patch, looks on the disk at a path that

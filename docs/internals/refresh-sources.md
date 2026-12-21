@@ -116,7 +116,9 @@ observation still leaves the local new-path spelling and symlink checks in place
 
 Claim the registration and its attached handle in one read transaction. Measure outside
 that transaction. The conditional update checks the registration key, generation and
-attachment.
+attachment. The claim asks for the registration key the write's own transaction read,
+never a registration time, which a replacement can share. A claim that names no key
+asks for the key its first claim found on every retry.
 
 An explicit repeat also checks observation time. A repeat that finds an older inventory
 figure skips publication and does no live walk. Rechecking a changed attachment must

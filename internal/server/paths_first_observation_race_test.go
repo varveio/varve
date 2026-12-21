@@ -64,7 +64,7 @@ func TestAFirstObservationLandsOnlyOnItsRegistration(t *testing.T) {
 		}
 	}
 
-	_, err = record.backend.Observer.ObserveFirst(t.Context(), record.id, "atlas", time.Unix(1, 0), false)
+	_, err = record.backend.Observer.ObserveFirst(t.Context(), record.id, "atlas", storage.RegistrationKey(-1), false)
 	if !errors.Is(err, storage.ErrRegistrationGone) {
 		t.Fatalf("a claim of another registration = %v, want ErrRegistrationGone", err)
 	}

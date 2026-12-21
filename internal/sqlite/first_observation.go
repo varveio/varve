@@ -17,15 +17,16 @@ import (
 
 // ClaimFirstObservation reads, in one transaction, an unobserved registered
 // path's registration, refresh generation and the inventory handle
-// attached then. A nonzero registeredAt requires the row to have that
-// registration timestamp. It fences nothing.
-func (store *Store) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time) (storage.FirstObservationClaim, error) {
-	return store.ClaimRegistrationObservation(ctx, id, path, registeredAt, false)
+// attached then. A nonzero key requires the path to still have that
+// registration. It fences nothing.
+func (store *Store) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey) (storage.FirstObservationClaim, error) {
+	return store.ClaimRegistrationObservation(ctx, id, path, key, false)
 }
 
 // ClaimRegistrationObservation claims a registration at its current generation
-// and inventory handle. With replace, an existing observation can be replaced.
-func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, registeredAt time.Time, replace bool) (storage.FirstObservationClaim, error) {
+// and inventory handle. A nonzero key is the registration_pk the row must
+// have. With replace, an existing observation can be replaced.
+func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey, replace bool) (storage.FirstObservationClaim, error) {
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return storage.FirstObservationClaim{}, classify(err)
@@ -38,7 +39,7 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 		return storage.FirstObservationClaim{}, err
 	}
 	row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: path})
-	if errors.Is(err, sql.ErrNoRows) && !registeredAt.IsZero() {
+	if errors.Is(err, sql.ErrNoRows) && key != 0 {
 		return storage.FirstObservationClaim{}, storage.ErrRegistrationGone
 	}
 	if errors.Is(err, sql.ErrNoRows) {
@@ -47,20 +48,20 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 	if err != nil {
 		return storage.FirstObservationClaim{}, classify(err)
 	}
-	if !registeredAt.IsZero() && row.RegisteredAt != formatTime(registeredAt) {
+	if key != 0 && storage.RegistrationKey(row.RegistrationPk) != key {
 		return storage.FirstObservationClaim{}, storage.ErrRegistrationGone
 	}
 	if row.ObservedAt != nil && !replace {
 		return storage.FirstObservationClaim{}, storage.ErrAlreadyObserved
 	}
-
-	claimed, valid := nullableTime(row.RegisteredAt)
-	if !valid {
+	// The key identifies the registration; a malformed registered_at still
+	// makes the row one the claim refuses, as every reader of it does.
+	if _, valid := nullableTime(row.RegisteredAt); !valid {
 		return storage.FirstObservationClaim{}, errors.New("stored registration time is invalid")
 	}
+
 	claim := storage.FirstObservationClaim{
-		RegistrationKey: row.RegistrationPk,
-		RegisteredAt:    claimed,
+		RegistrationKey: storage.RegistrationKey(row.RegistrationPk),
 		Generation:      row.RefreshGeneration,
 	}
 	handle, err := queries.GetInventoryHandle(ctx, storagePK)
@@ -143,7 +144,7 @@ func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, s
 	if err != nil {
 		return classify(err)
 	}
-	if row.RegistrationPk != claim.RegistrationKey {
+	if storage.RegistrationKey(row.RegistrationPk) != claim.RegistrationKey {
 		return storage.ErrRegistrationGone
 	}
 	return nil

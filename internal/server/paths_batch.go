@@ -113,7 +113,7 @@ func (ops *operations) observeBatch(ctx context.Context, storageParam string, id
 		}
 
 		write := outcome.Write
-		write.State = outcome.State
+		write.State, write.StateRead = outcome.State, true
 		observed[index].observation, observed[index].err = ops.observeRegistration(ctx, storageParam, id, write, true, storage.RegistrationRead{Live: live, Replace: replace, Anonymous: anonymous})
 	}
 

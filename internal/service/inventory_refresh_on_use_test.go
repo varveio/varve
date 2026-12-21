@@ -80,7 +80,7 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 // claim to name the inventory attached now.
 func claimFirstObservation(t *testing.T, store *sqlite.Store, id extid.StorageID, path string) storage.FirstObservationClaim {
 	t.Helper()
-	claim, err := store.ClaimFirstObservation(context.Background(), id, path, time.Time{})
+	claim, err := store.ClaimFirstObservation(context.Background(), id, path, 0)
 	if err != nil || !claim.Attached {
 		t.Fatalf("claim %q = (%+v, %v), want one against the attached inventory", path, claim, err)
 	}

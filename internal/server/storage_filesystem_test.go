@@ -44,11 +44,16 @@ type diskRecord struct {
 	adds     *pausedAdds
 }
 
-// pausedAdds is the record's store with a step, after, run once each
-// Filesystem add has committed and before the add does anything more.
+// pausedAdds is the record's store with steps run during an add: after,
+// once each Filesystem add has committed and before the add does anything
+// more; ownFolders, as the server's registration of Varve's own folders
+// after each add; and published, after each first observation the add's
+// folder gets is published and before the add answers.
 type pausedAdds struct {
 	*sqlite.Store
-	after func()
+	after      func()
+	ownFolders func(context.Context, extid.StorageID)
+	published  func()
 }
 
 func (store *pausedAdds) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
@@ -58,6 +63,22 @@ func (store *pausedAdds) AddFilesystem(ctx context.Context, addition storage.Fil
 	}
 
 	return added, err
+}
+
+func (store *pausedAdds) PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
+	published, err := store.Store.PublishRegistrationObservation(ctx, id, path, claim, record, replace)
+	if err == nil && published && store.published != nil {
+		store.published()
+	}
+
+	return published, err
+}
+
+// filesystemAdded runs ownFolders, when the test set it.
+func (store *pausedAdds) filesystemAdded(ctx context.Context, id extid.StorageID) {
+	if store.ownFolders != nil {
+		store.ownFolders(ctx, id)
+	}
 }
 
 // markerCreates stands in front of the marker reader and writer: fail
@@ -147,8 +168,8 @@ func newDiskRecord(t *testing.T, tops ...string) diskRecord {
 			creates: record.creates,
 		},
 	}, storage.Readers{}, nil, nil)
-	refresher := storage.NewRefresher(store, liveFilesystem{localfs.NewSource("test")}, service, nil)
-	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store, Observer: refresher}))
+	refresher := storage.NewRefresher(record.adds, liveFilesystem{localfs.NewSource("test")}, service, nil)
+	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store, Observer: refresher, FilesystemAdded: record.adds.filesystemAdded}))
 
 	return record
 }

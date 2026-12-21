@@ -109,14 +109,14 @@ func TestRegistrationLiveReadIsBoundedAndPublishesTruncation(t *testing.T) {
 	source := &truncatingSource{}
 	bucket := newRegistrationBucket(t, true, source, "runs/", "later/")
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, false); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), false); err != nil {
 		t.Fatal(err)
 	}
 	if len(source.limits) != 0 {
 		t.Fatalf("live reads for a batch item = %+v, want none", source.limits)
 	}
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(source.limits) != 1 || source.limits[0] != (observation.Limits{MaxDuration: 5 * time.Second}) {
@@ -130,7 +130,7 @@ func TestRegistrationLiveReadIsBoundedAndPublishesTruncation(t *testing.T) {
 	if err := bucket.store.SetLiveListing(ctx, bucket.id, false, bucket.now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "later/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "later/", registrationKey(t, bucket.store, bucket.id, "later/"), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(source.limits) != 1 {
@@ -172,7 +172,7 @@ func TestRegistrationLiveReadGivesWayToAnInventoryAttachedMidRead(t *testing.T) 
 		return err
 	}
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(source.paths) != 2 {
@@ -191,7 +191,7 @@ func TestRegistrationGivesWayToARefreshPublishedMidRead(t *testing.T) {
 		return err
 	}
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := bucket.store.GetRegisteredPath(ctx, bucket.id.Owner(), "runs/")
@@ -213,7 +213,7 @@ func TestRegistrationObservesThePathAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(source.paths, [][]string{{"runs/"}}) {
@@ -236,12 +236,24 @@ func TestRegistrationOfAnObservedPathReadsNothing(t *testing.T) {
 	bucket := newRegistrationBucket(t, true, source, "runs/")
 	bucket.observeFully(t, "runs/")
 
-	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", bucket.now, true); err != nil {
+	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
 		t.Fatal(err)
 	}
 	if len(source.paths) != 0 {
 		t.Fatalf("reads of an observed path = %v, want none", source.paths)
 	}
+}
+
+// registrationKey is the key of path's registration in store, which a
+// store gives every registration: a zero key, which claims whatever
+// registration the path has, fails the test.
+func registrationKey(t *testing.T, store *storesqlite.Store, id extid.StorageID, path string) storage.RegistrationKey {
+	t.Helper()
+	state, err := store.GetMetadataState(context.Background(), id.Owner(), path)
+	if err != nil || state.Registration == nil || state.RegistrationKey == 0 {
+		t.Fatalf("registration of %q = %+v, key %d, %v", path, state.Registration, state.RegistrationKey, err)
+	}
+	return state.RegistrationKey
 }
 
 // putInUse puts an imported inventory of id, of its own listing, which
@@ -343,7 +355,7 @@ func TestRegistrationRereadsAnInventoryReplacedMidRead(t *testing.T) {
 				resolver.swap = func() {}
 			}
 
-			if _, err := fixture.refresher(resolver).ObserveFirst(ctx, fixture.id, "dir", fixture.now, live); err != nil {
+			if _, err := fixture.refresher(resolver).ObserveFirst(ctx, fixture.id, "dir", registrationKey(t, fixture.store, fixture.id, "dir"), live); err != nil {
 				t.Fatal(err)
 			}
 			dir, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "dir")
@@ -353,6 +365,73 @@ func TestRegistrationRereadsAnInventoryReplacedMidRead(t *testing.T) {
 			if resolver.live != 0 {
 				t.Fatalf("missing %t, live %t: live reads = %d, want none", missing, live, resolver.live)
 			}
+		}
+	}
+}
+
+// claimHook is the record's store with a step, before, run ahead of
+// each claim of a first observation after the first.
+type claimHook struct {
+	*storesqlite.Store
+	claims int
+	before func()
+}
+
+func (store *claimHook) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey, replace bool) (storage.FirstObservationClaim, error) {
+	store.claims++
+	if store.claims > 1 {
+		store.before()
+	}
+	return store.Store.ClaimRegistrationObservation(ctx, id, path, key, replace)
+}
+
+// TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange observes a
+// path by no key: its read of the inventory in use puts another in use,
+// so the publish is refused and the source chosen again, and before the
+// next claim another call removes the path, or removes and registers it
+// again unobserved. The retry claims the registration its first claim
+// found, by its key, and publishes nothing: ErrRegistrationGone.
+func TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange(t *testing.T) {
+	for _, again := range []bool{true, false} {
+		ctx := context.Background()
+		fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
+		if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+			t.Fatal(err)
+		}
+		first := putInUse(t, fixture.store, fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour))
+		resolver := &swappingInventory{first: first.Location}
+		resolver.swap = func() {
+			putInUse(t, fixture.store, fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute))
+			resolver.swap = func() {}
+		}
+		store := &claimHook{Store: fixture.store, before: func() {}}
+		store.before = func() {
+			store.before = func() {}
+			if _, err := fixture.store.UnregisterPath(ctx, storage.NamedStorage{ID: fixture.id}, "dir", true, func(storage.MetadataState) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if !again {
+				return
+			}
+			if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clock := func() time.Time { return fixture.now }
+		refresher := storage.NewRefresher(store, resolver, storage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+
+		if _, err := refresher.ObserveFirst(ctx, fixture.id, "dir", 0, true); !errors.Is(err, storage.ErrRegistrationGone) {
+			t.Fatalf("registered again %t: observation = %v, want ErrRegistrationGone", again, err)
+		}
+		if store.claims != 2 {
+			t.Fatalf("registered again %t: %d claims, want 2", again, store.claims)
+		}
+		if !again {
+			continue
+		}
+		dir, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "dir")
+		if err != nil || dir.Observation != nil {
+			t.Fatalf("the other call's registration = (%+v, %v), want it unobserved", dir.Observation, err)
 		}
 	}
 }
@@ -378,7 +457,7 @@ func TestRegistrationPublishesNothingForAnInventoryMiss(t *testing.T) {
 	}}
 
 	for _, live := range []bool{false, true} {
-		if _, err := fixture.refresher(missing).ObserveFirst(ctx, fixture.id, "gone", fixture.now.Add(-2*time.Hour), live); err != nil {
+		if _, err := fixture.refresher(missing).ObserveFirst(ctx, fixture.id, "gone", registrationKey(t, fixture.store, fixture.id, "gone"), live); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -398,7 +477,7 @@ func TestRegistrationOnAnotherMachineWithoutAnInventoryReadsNothing(t *testing.T
 		t.Fatal(err)
 	}
 
-	if _, err := fixture.refresher(inventoryStubResolver{}).ObserveFirst(ctx, fixture.id, "dir", fixture.now, true); err != nil {
+	if _, err := fixture.refresher(inventoryStubResolver{}).ObserveFirst(ctx, fixture.id, "dir", registrationKey(t, fixture.store, fixture.id, "dir"), true); err != nil {
 		t.Fatalf("registration on another machine = %v, want nothing read and no error", err)
 	}
 	dir, err := fixture.store.GetRegisteredPath(ctx, fixture.id.Owner(), "dir")

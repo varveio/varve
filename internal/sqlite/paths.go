@@ -104,6 +104,7 @@ func metadataState(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		}
 		record.Attributes = attributes
 		state.Registration = &record
+		state.RegistrationKey = storage.RegistrationKey(row.RegistrationPk)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return storage.MetadataState{}, classify(err)
 	}
@@ -189,8 +190,9 @@ func (store *Store) RegisterPathWithMetadata(ctx context.Context, id extid.Stora
 
 // ApplyRegistrations writes a batch of registrations to one storage resource,
 // each in its own transaction. A failed write is reported in its result and
-// does not affect the others. Receipts for registrations still present
-// use a snapshot after the whole batch so later writes can affect inherited tags.
+// does not affect the others. A receipt whose registration still has its
+// key after the whole batch is read again then, so that it holds the tags
+// later writes set above it.
 func (store *Store) ApplyRegistrations(ctx context.Context, id extid.StorageID, writes []storage.RegistrationWrite, now time.Time) ([]storage.RegistrationWriteResult, error) {
 	storagePK, err := getStoragePK(ctx, sqlcgen.New(store.db), id)
 	if err != nil {
@@ -230,8 +232,8 @@ func (store *Store) readBatchReceipts(ctx context.Context, id extid.StorageID, w
 		}
 		// Keep the committed state if the registration was removed or
 		// replaced before the snapshot, so its observation stays fenced.
-		committed := result.State.Registration
-		if state.Registration != nil && committed != nil && state.Registration.RegisteredAt.Equal(committed.RegisteredAt) {
+		// A replacement can have the same registered_at, never the same key.
+		if state.RegistrationKey != 0 && state.RegistrationKey == result.State.RegistrationKey {
 			result.State = state
 		}
 	}
@@ -264,8 +266,8 @@ func (store *Store) applyRegistration(ctx context.Context, id extid.StorageID, s
 
 // ApplyRegistrationsAtomically writes a batch of registrations to one storage
 // resource in one transaction, which also reads each path's state after
-// every write. A write failure rolls back every write and returns
-// RegistrationWriteError naming the failed write.
+// every write, one that wrote nothing included. A write failure rolls back
+// every write and returns RegistrationWriteError naming the failed write.
 func (store *Store) ApplyRegistrationsAtomically(ctx context.Context, id extid.StorageID, writes []storage.RegistrationWrite, now time.Time) ([]storage.RegistrationWriteResult, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
