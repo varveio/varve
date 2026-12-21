@@ -1195,8 +1195,8 @@ export interface components {
         ErrorCode: "INVALID_REQUEST" | "INVALID_PATH" | "INVALID_KEY" | "INVALID_CURSOR" | "SLUG_REQUIRED" | "INVALID_INVENTORY" | "UNAUTHORIZED" | "FORBIDDEN" | "READ_ONLY" | "NOT_FOUND" | "STORAGE_NOT_FOUND" | "MACHINE_NOT_FOUND" | "CLOUD_ACCOUNT_NOT_FOUND" | "PATH_NOT_REGISTERED" | "INVENTORY_NOT_FOUND" | "PATH_HAS_METADATA" | "PATH_ALREADY_REGISTERED" | "PATH_IS_ROOT" | "INVENTORY_REQUIRED" | "SLUG_IN_USE" | "STORAGE_CONFLICT" | "STORAGE_NOT_EMPTY" | "NOT_A_MOUNT" | "MARKER_CONFLICT" | "STORAGE_UNREACHABLE" | "ON_OTHER_MACHINE" | "CLOUD_ACCOUNT_CONFLICT" | "CLOUD_ACCOUNT_IN_USE" | "INVENTORY_ACTIVE" | "INVENTORY_IN_USE" | "INVENTORY_NOT_USABLE" | "INVENTORY_NOT_RESUMABLE" | "INVENTORY_CONFLICT" | "STORAGE_NOT_LISTABLE" | "INCOMPLETE_COVERAGE" | "PATH_PATTERNS_TIME_LIMIT" | "PATH_PATTERNS_READ_LIMIT" | "USAGE_READ_LIMIT" | "SORT_READ_LIMIT" | "REGISTRATION_LIMIT" | "LISTING_FAILED" | "CANCELED" | "INTERNAL" | "NOT_IMPLEMENTED" | "UNAVAILABLE";
         /**
          * Format: date-time
-         * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
-         * @example 2026-11-25T16:48:41.192735911Z
+         * @description An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
+         * @example 2026-11-25T16:48:41.192735000Z
          */
         Timestamp: string;
         /**
@@ -1427,7 +1427,7 @@ export interface components {
          * @example {
          *       "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *       "path": "atlas",
-         *       "registered_at": "2026-11-18T10:02:11.482019334Z",
+         *       "registered_at": "2026-11-18T10:02:11.482019000Z",
          *       "updated_at": "2026-11-19T08:30:00.120000000Z",
          *       "description": "Atlas: retrieval experiments",
          *       "tags": {
@@ -1454,7 +1454,7 @@ export interface components {
          *       "attributes": {},
          *       "registration_method": "manual",
          *       "observation": {
-         *         "observed_at": "2026-11-25T16:48:41.192735911Z",
+         *         "observed_at": "2026-11-25T16:48:41.192735000Z",
          *         "source": "live",
          *         "inventory_id": null,
          *         "kind": "directory",
@@ -1545,7 +1545,7 @@ export interface components {
          *
          *     The full rules are in spec/api/schemas/Observation.md, beside this file.
          * @example {
-         *       "observed_at": "2026-11-25T16:48:43.007311250Z",
+         *       "observed_at": "2026-11-25T16:48:43.007311000Z",
          *       "source": "live",
          *       "inventory_id": null,
          *       "kind": "directory",
@@ -1704,8 +1704,8 @@ export interface components {
          *       "registration": {
          *         "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *         "path": "atlas/tmp",
-         *         "registered_at": "2026-11-25T16:50:02.000481772Z",
-         *         "updated_at": "2026-11-25T16:50:02.000481772Z",
+         *         "registered_at": "2026-11-25T16:50:02.000481000Z",
+         *         "updated_at": "2026-11-25T16:50:02.000481000Z",
          *         "description": null,
          *         "tags": {},
          *         "effective_tags": {
@@ -2110,8 +2110,8 @@ export interface components {
          *               "without_stored_totals_count": 0,
          *               "totals_in_ancestor_count": 0,
          *               "truncated_count": 0,
-         *               "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
-         *               "newest_observed_at": "2026-11-25T16:48:41.192735911Z"
+         *               "oldest_observed_at": "2026-11-25T16:48:41.192735000Z",
+         *               "newest_observed_at": "2026-11-25T16:48:41.192735000Z"
          *             },
          *             {
          *               "value": "scratch",
@@ -2130,8 +2130,8 @@ export interface components {
          *               "without_stored_totals_count": 0,
          *               "totals_in_ancestor_count": 0,
          *               "truncated_count": 0,
-         *               "oldest_observed_at": "2026-11-25T16:48:43.007311250Z",
-         *               "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
+         *               "oldest_observed_at": "2026-11-25T16:48:43.007311000Z",
+         *               "newest_observed_at": "2026-11-25T16:48:43.007311000Z"
          *             }
          *           ]
          *         }
@@ -2504,8 +2504,8 @@ export interface components {
          *       "without_stored_totals_count": 0,
          *       "totals_in_ancestor_count": 0,
          *       "truncated_count": 0,
-         *       "oldest_observed_at": "2026-11-25T16:48:41.192735911Z",
-         *       "newest_observed_at": "2026-11-25T16:48:43.007311250Z"
+         *       "oldest_observed_at": "2026-11-25T16:48:41.192735000Z",
+         *       "newest_observed_at": "2026-11-25T16:48:43.007311000Z"
          *     }
          */
         PathSummary: {
@@ -2796,7 +2796,7 @@ export interface components {
          *       "listing": {
          *         "source": "live",
          *         "inventory_id": null,
-         *         "observed_at": "2026-11-25T16:51:10.000912004Z",
+         *         "observed_at": "2026-11-25T16:51:10.000912000Z",
          *         "coverage": "full"
          *       },
          *       "warnings": []
@@ -4441,8 +4441,8 @@ export interface components {
          *       "inventory_retention": "two",
          *       "inventory_id": null,
          *       "inventory_use": null,
-         *       "created_at": "2026-11-18T10:02:11.482019334Z",
-         *       "updated_at": "2026-11-18T10:05:40.006120933Z",
+         *       "created_at": "2026-11-18T10:02:11.482019000Z",
+         *       "updated_at": "2026-11-18T10:05:40.006120000Z",
          *       "settings": {
          *         "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *         "path": "/mnt/work",
@@ -4852,8 +4852,8 @@ export interface components {
          *         "inventory_retention": "two",
          *         "inventory_id": null,
          *         "inventory_use": null,
-         *         "created_at": "2026-11-19T11:41:37.905220118Z",
-         *         "updated_at": "2026-11-19T11:41:37.905220118Z",
+         *         "created_at": "2026-11-19T11:41:37.905220000Z",
+         *         "updated_at": "2026-11-19T11:41:37.905220000Z",
          *         "protocol": "s3",
          *         "cloud_account_id": "ca_d6jc2tgfctc5g3p2m7h0",
          *         "anonymous": false,
@@ -5001,8 +5001,8 @@ export interface components {
          *         "inventory_retention": "two",
          *         "inventory_id": null,
          *         "inventory_use": null,
-         *         "created_at": "2026-11-18T10:02:11.482019334Z",
-         *         "updated_at": "2026-11-18T10:05:40.006120933Z",
+         *         "created_at": "2026-11-18T10:02:11.482019000Z",
+         *         "updated_at": "2026-11-18T10:05:40.006120000Z",
          *         "settings": {
          *           "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *           "path": "/mnt/work",
@@ -5067,8 +5067,8 @@ export interface components {
          *         "inventory_retention": "two",
          *         "inventory_id": null,
          *         "inventory_use": null,
-         *         "created_at": "2026-11-18T10:02:11.482019334Z",
-         *         "updated_at": "2026-11-26T09:14:03.550871246Z",
+         *         "created_at": "2026-11-18T10:02:11.482019000Z",
+         *         "updated_at": "2026-11-26T09:14:03.550871000Z",
          *         "settings": {
          *           "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *           "path": "/mnt/work",
@@ -5315,8 +5315,8 @@ export interface components {
          *           "owner": "dana"
          *         },
          *         "filesystem_count": 1,
-         *         "created_at": "2026-11-18T10:02:11.482019334Z",
-         *         "updated_at": "2026-11-18T10:07:15.300412008Z"
+         *         "created_at": "2026-11-18T10:02:11.482019000Z",
+         *         "updated_at": "2026-11-18T10:07:15.300412000Z"
          *       },
          *       "default_machine_slug": null,
          *       "server": {
@@ -5401,8 +5401,8 @@ export interface components {
          *         "owner": "dana"
          *       },
          *       "filesystem_count": 1,
-         *       "created_at": "2026-11-18T10:02:11.482019334Z",
-         *       "updated_at": "2026-11-18T10:07:15.300412008Z"
+         *       "created_at": "2026-11-18T10:02:11.482019000Z",
+         *       "updated_at": "2026-11-18T10:07:15.300412000Z"
          *     }
          */
         Machine: {
@@ -5650,8 +5650,8 @@ export interface components {
          *         "profile": "lab-readonly"
          *       },
          *       "bucket_count": 1,
-         *       "created_at": "2026-11-19T11:40:02.730118406Z",
-         *       "updated_at": "2026-11-19T11:40:55.018334671Z"
+         *       "created_at": "2026-11-19T11:40:02.730118000Z",
+         *       "updated_at": "2026-11-19T11:40:55.018334000Z"
          *     }
          */
         CloudAccount: {
@@ -5744,8 +5744,8 @@ export interface components {
          *           "profile": null
          *         },
          *         "bucket_count": 0,
-         *         "created_at": "2026-11-19T11:40:02.730118406Z",
-         *         "updated_at": "2026-11-19T11:40:02.730118406Z"
+         *         "created_at": "2026-11-19T11:40:02.730118000Z",
+         *         "updated_at": "2026-11-19T11:40:02.730118000Z"
          *       },
          *       "created": true
          *     }
@@ -5810,10 +5810,10 @@ export interface components {
          *       "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0",
          *       "scope_prefix": null,
          *       "anonymous": false,
-         *       "created_at": "2026-11-24T02:58:07.114093220Z",
+         *       "created_at": "2026-11-24T02:58:07.114093000Z",
          *       "attempt": 1,
-         *       "attempt_started_at": "2026-11-24T02:58:07.530118406Z",
-         *       "finished_at": "2026-11-24T03:10:04.871200316Z",
+         *       "attempt_started_at": "2026-11-24T02:58:07.530118000Z",
+         *       "finished_at": "2026-11-24T03:10:04.871200000Z",
          *       "cancel_requested_at": null,
          *       "resumable": false,
          *       "progress": null,
@@ -6062,7 +6062,7 @@ export interface components {
          *         "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
          *         "scope_prefix": null,
          *         "anonymous": false,
-         *         "created_at": "2026-11-26T09:14:02.660127045Z",
+         *         "created_at": "2026-11-26T09:14:02.660127000Z",
          *         "attempt": 1,
          *         "attempt_started_at": null,
          *         "finished_at": null,
@@ -6093,11 +6093,11 @@ export interface components {
          *         "location": "/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0",
          *         "scope_prefix": null,
          *         "anonymous": false,
-         *         "created_at": "2026-11-26T09:14:02.660127045Z",
+         *         "created_at": "2026-11-26T09:14:02.660127000Z",
          *         "attempt": 1,
-         *         "attempt_started_at": "2026-11-26T09:14:03.018440771Z",
+         *         "attempt_started_at": "2026-11-26T09:14:03.018440000Z",
          *         "finished_at": null,
-         *         "cancel_requested_at": "2026-11-26T09:21:40.730016294Z",
+         *         "cancel_requested_at": "2026-11-26T09:21:40.730016000Z",
          *         "resumable": false,
          *         "progress": null,
          *         "result": null,
@@ -6391,8 +6391,8 @@ export interface components {
          *       "registration": {
          *         "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
          *         "path": "atlas/tmp",
-         *         "registered_at": "2026-11-25T16:50:02.000481772Z",
-         *         "updated_at": "2026-11-25T16:50:02.000481772Z",
+         *         "registered_at": "2026-11-25T16:50:02.000481000Z",
+         *         "updated_at": "2026-11-25T16:50:02.000481000Z",
          *         "description": null,
          *         "tags": {},
          *         "effective_tags": {
@@ -6415,7 +6415,7 @@ export interface components {
          *         "attributes": {},
          *         "registration_method": "manual",
          *         "observation": {
-         *           "observed_at": "2026-11-26T09:02:31.550012873Z",
+         *           "observed_at": "2026-11-26T09:02:31.550012000Z",
          *           "source": "live",
          *           "inventory_id": null,
          *           "kind": "directory",
@@ -6440,7 +6440,7 @@ export interface components {
          *       },
          *       "source": "live",
          *       "inventory_id": null,
-         *       "observed_at": "2026-11-26T09:02:31.550012873Z",
+         *       "observed_at": "2026-11-26T09:02:31.550012000Z",
          *       "updated_count": 1,
          *       "unchanged_count": 0,
          *       "unchanged": []

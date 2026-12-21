@@ -198,11 +198,11 @@ func (lister *InventoryLister) settleAttempt(ctx context.Context, record Invento
 			return err
 		}
 		if state.CancelRequested && record.CancelRequestedAt == nil {
-			requested := lister.now().UTC()
+			requested := Instant(lister.now())
 			record.CancelRequestedAt = &requested
 		}
 
-		settlement := ListingSettlement{ID: record.ID, StorageID: record.StorageID, Attempt: attempt, CancelSeen: state.CancelRequested, FinishedAt: lister.now().UTC(), By: by}
+		settlement := ListingSettlement{ID: record.ID, StorageID: record.StorageID, Attempt: attempt, CancelSeen: state.CancelRequested, FinishedAt: Instant(lister.now()), By: by}
 		settlement.Status, settlement.Result, settlement.ListingError = listingEnd(record, stop)
 		if settlement.Status == InventoryInterrupted {
 			settlement.InterruptionReason = stop.interruptionReason()
@@ -428,8 +428,8 @@ func listingFailure(outcome ListingOutcome) *InventoryError {
 	return &InventoryError{Code: listingFailed, Details: details}
 }
 
-// listingResult is a completed listing's result: full only when it left
-// nothing out.
+// listingResult is a completed listing's result, its times Instants: full
+// only when it left nothing out.
 func listingResult(listing ImportedListing) *InventoryResult {
 	coverage := InventoryCoverageTruncated
 	if listing.Full {
@@ -444,8 +444,8 @@ func listingResult(listing ImportedListing) *InventoryResult {
 		SizeBytes:         listing.SizeBytes,
 		AllocatedBytes:    listing.AllocatedBytes,
 		LeftOut:           listing.LeftOut,
-		ListingStartedAt:  listing.ListingStartedAt,
-		ListingFinishedAt: *listing.ListingFinishedAt,
+		ListingStartedAt:  InstantPtr(listing.ListingStartedAt),
+		ListingFinishedAt: Instant(*listing.ListingFinishedAt),
 		ManifestSHA256:    listing.ManifestSHA256,
 		VolumeID:          listing.VolumeID,
 	}

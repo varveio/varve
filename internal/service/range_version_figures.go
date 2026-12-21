@@ -47,14 +47,14 @@ type versionFigures struct {
 }
 
 // figures prepares what version, the one swath wrote of the read's walk,
-// publishes. The read is the walk's, at the listing's time precision and
-// ended when the walk ended (endedWithWalk). Each registered path above it
-// and the inventory's totals are settled from the rows the version
-// replaces when the guards of settleSaved hold, and are otherwise measured
-// again from the new version's rows, as a refresh from the inventory
-// measures them.
+// publishes. The read is the walk's, ended when the walk ended
+// (endedWithWalk); its times, like the listing's, are storage.Instants.
+// Each registered path above it and the inventory's totals are settled
+// from the rows the version replaces when the guards of settleSaved hold,
+// and are otherwise measured again from the new version's rows, as a
+// refresh from the inventory measures them.
 func (capture *versionCapture) figures(ctx context.Context, read storage.PathRead, ancestors []storage.SavedAncestor, version refresh.Result, ranges versionRanges) (versionFigures, error) {
-	read = endedWithWalk(atListingPrecision(read), version.Summary)
+	read = endedWithWalk(read, version.Summary)
 	handle := capture.handle
 	handle.ManifestSHA256, handle.PublishedAt = version.ManifestSHA256, version.PublishedAt
 	next, err := openRecordedDataset(ctx, handle, nil)
@@ -230,7 +230,7 @@ func listedKind(kind observation.Kind) (listed listing.Kind, local bool) {
 func sameEntry(exact storage.ExactRecord, entry listing.Entry) bool {
 	return sameKnown(exact.SizeBytes, entry.Size) &&
 		sameKnown(exact.AllocatedBytes, entry.AllocatedBytes) &&
-		sameTime(exact.ModifiedAt, cutToMicrosecond(entry.LastModified))
+		sameTime(exact.ModifiedAt, storage.InstantPtr(entry.LastModified))
 }
 
 // sameKnown reports whether two optional values agree where both are known.
@@ -376,7 +376,7 @@ func datasetBytes(metadata reader.Metadata) *int64 {
 }
 
 // endedWithWalk is read ended when the walk swath wrote into the version
-// finished, cut to the microsecond, when that is earlier than the read's
+// finished, as an Instant, when that is earlier than the read's
 // end: the read's figures are those of the version, which swath publishes
 // after its walk, so a figure written into the inventory in use is never
 // newer than that inventory's publication.
@@ -385,43 +385,11 @@ func endedWithWalk(read storage.PathRead, walk listing.WalkSummary) storage.Path
 	if finished == nil {
 		return read
 	}
-	ended := finished.UTC().Truncate(time.Microsecond)
+	ended := storage.Instant(*finished)
 	if ended.Before(read.EndedAt) && !ended.Before(read.BeganAt) {
 		read.EndedAt = ended
 	}
 	return read
-}
-
-// atListingPrecision is read with every file time cut to the microsecond,
-// the precision an inventory stores: a figure settled into the inventory
-// is then never newer than the one a reader of the inventory computes for
-// a directory above it.
-func atListingPrecision(read storage.PathRead) storage.PathRead {
-	found := make(map[string]storage.ObservationRecord, len(read.Found))
-	for path, record := range read.Found {
-		if record.Exact != nil {
-			exact := *record.Exact
-			exact.ModifiedAt = cutToMicrosecond(exact.ModifiedAt)
-			record.Exact = &exact
-		}
-		if record.Stats != nil {
-			stats := *record.Stats
-			stats.ModifiedAt = cutToMicrosecond(stats.ModifiedAt)
-			record.Stats = &stats
-		}
-		found[path] = record
-	}
-	read.Found = found
-	return read
-}
-
-// cutToMicrosecond is value cut to the microsecond, nil for nil.
-func cutToMicrosecond(value *time.Time) *time.Time {
-	if value == nil {
-		return nil
-	}
-	cut := value.Truncate(time.Microsecond)
-	return &cut
 }
 
 // countRange counts the keys of the range the version replaced, those

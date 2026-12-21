@@ -27,6 +27,10 @@ func (localObservationResolver) Resolve(_ context.Context, _ extid.StorageID, bi
 	return localfs.NewSource("test").Bind(locator)
 }
 
+// TestLivePathFactsAndMetadataClock refreshes a folder live and records
+// what it found, and the clock's times as the record's: a clock given to
+// the nanosecond is kept to the microsecond, and so is the file's modified
+// time where the filesystem keeps nanoseconds.
 func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
@@ -46,9 +50,19 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	if err := os.Link(file, filepath.Join(folder, "second-link")); err != nil {
 		t.Fatal(err)
 	}
+	modified := time.Date(2026, 11, 25, 16, 48, 41, 192735911, time.UTC)
+	if err := os.Chtimes(file, modified, modified); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keptNanoseconds := info.ModTime().Equal(modified)
 
-	registered := time.Date(2026, 11, 26, 12, 0, 0, 123, time.UTC)
-	now := registered
+	// The clock gives nanoseconds; the record keeps the microsecond.
+	now := time.Date(2026, 11, 26, 12, 0, 0, 123456789, time.UTC)
+	registered := time.Date(2026, 11, 26, 12, 0, 0, 123456000, time.UTC)
 	clock := func() time.Time { return now }
 	service := storage.New(store, storage.Machine{}, storage.Readers{}, clock, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
@@ -90,6 +104,9 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	if entry == nil || entry.SizeBytes == nil || *entry.SizeBytes != 3 || entry.AllocatedBytes == nil || *entry.AllocatedBytes != fileBlocks {
 		t.Fatalf("file entry = %+v, want size 3 and allocation %d", entry, fileBlocks)
 	}
+	if cut := time.Date(2026, 11, 25, 16, 48, 41, 192735000, time.UTC); entry.ModifiedAt == nil || keptNanoseconds && !entry.ModifiedAt.Equal(cut) {
+		t.Fatalf("file modified at %v, want the file's time cut to the microsecond, %v", entry.ModifiedAt, cut)
+	}
 
 	folderRecord := read("folder")
 	stats := folderRecord.Observation.Stats
@@ -106,12 +123,12 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	if !folderRecord.UpdatedAt.Equal(registered) {
 		t.Fatalf("updated_at after refresh = %v, want %v", folderRecord.UpdatedAt, registered)
 	}
-	now = now.Add(time.Hour)
+	now = time.Date(2026, 11, 26, 15, 0, 0, 987654321, time.UTC)
 	if _, err := service.UpdatePath(ctx, id, "folder", storage.PathPatch{Tags: map[string]*string{"project": new("one")}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := read("folder").UpdatedAt; !got.Equal(now) {
-		t.Fatalf("updated_at after tag write = %v, want %v", got, now)
+	if got, want := read("folder").UpdatedAt, time.Date(2026, 11, 26, 15, 0, 0, 987654000, time.UTC); !got.Equal(want) {
+		t.Fatalf("updated_at after tag write = %v, want %v", got, want)
 	}
 }
 

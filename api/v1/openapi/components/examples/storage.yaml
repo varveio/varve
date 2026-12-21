@@ -12,8 +12,8 @@ StorageWork:
     inventory_retention: two
     inventory_id: null
     inventory_use: null
-    created_at: '2026-11-18T10:02:11.482019334Z'
-    updated_at: '2026-11-18T10:05:40.006120933Z'
+    created_at: '2026-11-18T10:02:11.482019000Z'
+    updated_at: '2026-11-18T10:05:40.006120000Z'
     settings:
       machine_id: mch_d6jc2rofctc5g3p2m7f0
       path: /mnt/work
@@ -39,9 +39,9 @@ StorageArchive:
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
       manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
       published_at: '2026-11-24T03:10:04.512000000Z'
-      put_in_use_at: '2026-11-24T03:10:04.871200316Z'
-    created_at: '2026-11-19T11:41:37.905220118Z'
-    updated_at: '2026-11-19T11:43:10.402771935Z'
+      put_in_use_at: '2026-11-24T03:10:04.871200000Z'
+    created_at: '2026-11-19T11:41:37.905220000Z'
+    updated_at: '2026-11-19T11:43:10.402771000Z'
     protocol: s3
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
     anonymous: false
@@ -72,8 +72,8 @@ StoragePageStory:
       inventory_retention: two
       inventory_id: null
       inventory_use: null
-      created_at: '2026-11-18T09:12:40.118201933Z'
-      updated_at: '2026-11-18T09:12:40.118201933Z'
+      created_at: '2026-11-18T09:12:40.118201000Z'
+      updated_at: '2026-11-18T09:12:40.118201000Z'
       settings:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/photos
@@ -96,9 +96,9 @@ StoragePageStory:
         location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
         manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         published_at: '2026-11-24T03:10:04.512000000Z'
-        put_in_use_at: '2026-11-24T03:10:04.871200316Z'
-      created_at: '2026-11-19T11:41:37.905220118Z'
-      updated_at: '2026-11-19T11:43:10.402771935Z'
+        put_in_use_at: '2026-11-24T03:10:04.871200000Z'
+      created_at: '2026-11-19T11:41:37.905220000Z'
+      updated_at: '2026-11-19T11:43:10.402771000Z'
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
@@ -126,8 +126,8 @@ StoragePageStory:
       inventory_retention: two
       inventory_id: null
       inventory_use: null
-      created_at: '2026-11-18T10:02:11.482019334Z'
-      updated_at: '2026-11-18T10:05:40.006120933Z'
+      created_at: '2026-11-18T10:02:11.482019000Z'
+      updated_at: '2026-11-18T10:05:40.006120000Z'
       settings:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
@@ -171,8 +171,8 @@ CreateStorageResultFolder:
       inventory_retention: two
       inventory_id: null
       inventory_use: null
-      created_at: '2026-11-18T10:02:11.482019334Z'
-      updated_at: '2026-11-18T10:02:11.482019334Z'
+      created_at: '2026-11-18T10:02:11.482019000Z'
+      updated_at: '2026-11-18T10:02:11.482019000Z'
       settings:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
@@ -187,15 +187,15 @@ CreateStorageResultFolder:
       registration:
         storage_id: fs_d6jc2s8fctc5g3p2m7g0
         path: atlas
-        registered_at: '2026-11-18T10:02:11.482019334Z'
-        updated_at: '2026-11-18T10:02:11.482019334Z'
+        registered_at: '2026-11-18T10:02:11.482019000Z'
+        updated_at: '2026-11-18T10:02:11.482019000Z'
         description: null
         tags: {}
         effective_tags: {}
         attributes: {}
         registration_method: manual
         observation:
-          observed_at: '2026-11-18T10:02:12.911340562Z'
+          observed_at: '2026-11-18T10:02:12.911340000Z'
           source: live
           inventory_id: null
           kind: directory
@@ -235,8 +235,8 @@ CreateStorageResultBucket:
       inventory_retention: two
       inventory_id: null
       inventory_use: null
-      created_at: '2026-11-19T11:41:37.905220118Z'
-      updated_at: '2026-11-19T11:41:37.905220118Z'
+      created_at: '2026-11-19T11:41:37.905220000Z'
+      updated_at: '2026-11-19T11:41:37.905220000Z'
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
@@ -273,9 +273,9 @@ CreateStorageResultRepeat:
         location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
         manifest_digest: sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2
         published_at: '2026-11-24T03:10:04.512000000Z'
-        put_in_use_at: '2026-11-24T03:10:04.871200316Z'
-      created_at: '2026-11-19T11:41:37.905220118Z'
-      updated_at: '2026-11-19T11:43:10.402771935Z'
+        put_in_use_at: '2026-11-24T03:10:04.871200000Z'
+      created_at: '2026-11-19T11:41:37.905220000Z'
+      updated_at: '2026-11-19T11:43:10.402771000Z'
       protocol: s3
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
@@ -323,8 +323,8 @@ StorageWorkRenamed:
     inventory_retention: two
     inventory_id: null
     inventory_use: null
-    created_at: '2026-11-18T10:02:11.482019334Z'
-    updated_at: '2026-11-26T09:02:17.660913482Z'
+    created_at: '2026-11-18T10:02:11.482019000Z'
+    updated_at: '2026-11-26T09:02:17.660913000Z'
     settings:
       machine_id: mch_d6jc2rofctc5g3p2m7f0
       path: /mnt/work
@@ -350,8 +350,8 @@ StorageRemovalWork:
       inventory_retention: two
       inventory_id: null
       inventory_use: null
-      created_at: '2026-11-18T10:02:11.482019334Z'
-      updated_at: '2026-11-18T10:05:40.006120933Z'
+      created_at: '2026-11-18T10:02:11.482019000Z'
+      updated_at: '2026-11-18T10:05:40.006120000Z'
       settings:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work

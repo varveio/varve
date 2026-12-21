@@ -14,7 +14,7 @@ MachineRefreshDevbox:
         location: /home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf9a8fctc5g3p2m7kg
         scope_prefix: null
         anonymous: false
-        created_at: '2026-11-26T09:30:00.214500918Z'
+        created_at: '2026-11-26T09:30:00.214500000Z'
         attempt: 1
         attempt_started_at: null
         finished_at: null

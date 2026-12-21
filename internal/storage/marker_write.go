@@ -38,7 +38,7 @@ func (s *Service) writeAddedMarker(ctx context.Context, added FilesystemAdded, m
 
 	var write MarkerWrite
 	id := added.Resource.ID()
-	resource, err := s.repository.UpdateStorage(ctx, StorageRef{ID: &id}, s.now().UTC(), func(current Resource, record RecordLookup) (Resource, error) {
+	resource, err := s.repository.UpdateStorage(ctx, StorageRef{ID: &id}, Instant(s.now()), func(current Resource, record RecordLookup) (Resource, error) {
 		write = s.markAddedPlace(ctx, current, mounted, record.Filesystem)
 		if write.Outcome == MarkerWriteFailed {
 			return Resource{}, errMarkerNotCreated
@@ -157,7 +157,7 @@ func foundMarkerRefusal(found TopMarker, record FilesystemRecord, named Filesyst
 // marker in place, which the next call finds and records.
 func (s *Service) WriteStorageMarker(ctx context.Context, ref StorageRef, force bool) (Resource, MarkerWrite, error) {
 	var write MarkerWrite
-	resource, err := s.repository.UpdateStorage(ctx, ref, s.now().UTC(), func(current Resource, record RecordLookup) (Resource, error) {
+	resource, err := s.repository.UpdateStorage(ctx, ref, Instant(s.now()), func(current Resource, record RecordLookup) (Resource, error) {
 		var err error
 		write, err = s.markRecordedPlace(ctx, current, record, force)
 		if err != nil {

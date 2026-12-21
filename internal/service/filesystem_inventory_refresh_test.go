@@ -36,13 +36,10 @@ func observationOf(t *testing.T, selected *v1Record, id extid.StorageID, path st
 }
 
 // publishedFigures is everything a refresh publishes for one registered
-// path, as text, so two refreshes of one tree compare whole. With listed,
-// it gives each modification time to the microsecond, as a live refresh's
-// expectation of an inventory's: a swath listing records no finer time,
-// and the contract pads a time a source gave with less precision with
-// zeros (`Timestamp` in api/v1/openapi.yaml), so a live refresh keeps
-// nanoseconds an inventory cannot.
-func publishedFigures(t *testing.T, selected *v1Record, id extid.StorageID, path string, listed bool) string {
+// path, as text, so two refreshes of one tree compare whole: a live
+// refresh keeps each modification time to the microsecond, as a swath
+// listing records it (storage.Instant).
+func publishedFigures(t *testing.T, selected *v1Record, id extid.StorageID, path string) string {
 	t.Helper()
 
 	observation := observationOf(t, selected, id, path)
@@ -50,43 +47,13 @@ func publishedFigures(t *testing.T, selected *v1Record, id extid.StorageID, path
 		return "null"
 	}
 
-	exact, stats := observation.Exact, observation.Stats
-	if listed && exact != nil {
-		copied := *exact
-		copied.ModifiedAt = toListedPrecision(copied.ModifiedAt)
-		exact = &copied
-	}
-	if listed {
-		stats = statsToListedPrecision(stats)
-	}
 	return asJSON(t, map[string]any{
 		"kind":       observation.Kind,
-		"exact":      exact,
-		"stats":      stats,
+		"exact":      observation.Exact,
+		"stats":      observation.Stats,
 		"coverage":   observation.Coverage,
 		"exclusions": exclusionsOf(observation),
 	})
-}
-
-// toListedPrecision is a modification time to the microsecond, as a
-// swath listing records it, or nil for none.
-func toListedPrecision(modified *time.Time) *time.Time {
-	if modified == nil {
-		return nil
-	}
-	truncated := modified.Truncate(time.Microsecond)
-	return &truncated
-}
-
-// statsToListedPrecision is a directory's stats with its newest time to the
-// microsecond, as a swath listing records it, or nil for none.
-func statsToListedPrecision(stats *storage.StatsRecord) *storage.StatsRecord {
-	if stats == nil {
-		return nil
-	}
-	copied := *stats
-	copied.ModifiedAt = toListedPrecision(copied.ModifiedAt)
-	return &copied
 }
 
 // observationSource is where a registered path's observation was read
@@ -194,7 +161,7 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceLive), tops...)
 	live := map[string]string{}
 	for _, path := range paths {
-		live[path] = publishedFigures(t, selected, id, path, true)
+		live[path] = publishedFigures(t, selected, id, path)
 	}
 
 	listInUse(t, selected, id)
@@ -212,7 +179,7 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 		if source, _ := observationSource(t, selected, id, path); source != storage.ObservationSourceInventory {
 			t.Fatalf("%q observation source = %q, want the inventory", path, source)
 		}
-		if listed := publishedFigures(t, selected, id, path, false); listed != live[path] {
+		if listed := publishedFigures(t, selected, id, path); listed != live[path] {
 			t.Errorf("%q from the inventory = %s\n\tlive = %s", path, listed, live[path])
 		}
 	}
@@ -371,7 +338,7 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	for _, path := range []string{"one", "one/locked"} {
 		assertObserved(t, "live "+path, liveObservations[path], observation.CoverageTruncated, unreadLive)
 		assertObserved(t, "listed "+path, listedObservations[path], observation.CoverageTruncated, unreadListed)
-		if asJSON(t, listedObservations[path].Stats) != asJSON(t, statsToListedPrecision(liveObservations[path].Stats)) {
+		if asJSON(t, listedObservations[path].Stats) != asJSON(t, liveObservations[path].Stats) {
 			t.Errorf("%q stats from the listing = %+v, live = %+v", path, listedObservations[path].Stats, liveObservations[path].Stats)
 		}
 	}
@@ -383,7 +350,7 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	// from it is full, as the live read gives it.
 	assertObserved(t, "live two", liveObservations["two"], observation.CoverageFull, exclusions{})
 	assertObserved(t, "listed two", listedObservations["two"], observation.CoverageFull, exclusions{})
-	if asJSON(t, listedObservations["two"].Stats) != asJSON(t, statsToListedPrecision(liveObservations["two"].Stats)) {
+	if asJSON(t, listedObservations["two"].Stats) != asJSON(t, liveObservations["two"].Stats) {
 		t.Errorf("sibling stats from the listing = %+v, live = %+v", listedObservations["two"].Stats, liveObservations["two"].Stats)
 	}
 

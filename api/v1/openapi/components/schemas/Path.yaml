@@ -83,7 +83,7 @@ properties:
 example:
   storage_id: fs_d6jc2s8fctc5g3p2m7g0
   path: atlas
-  registered_at: '2026-11-18T10:02:11.482019334Z'
+  registered_at: '2026-11-18T10:02:11.482019000Z'
   updated_at: '2026-11-19T08:30:00.120000000Z'
   description: 'Atlas: retrieval experiments'
   tags:
@@ -105,7 +105,7 @@ example:
   attributes: {}
   registration_method: manual
   observation:
-    observed_at: '2026-11-25T16:48:41.192735911Z'
+    observed_at: '2026-11-25T16:48:41.192735000Z'
     source: live
     inventory_id: null
     kind: directory

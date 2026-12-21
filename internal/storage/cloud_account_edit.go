@@ -68,7 +68,7 @@ func (s *Service) AddCloudAccount(ctx context.Context, request NewCloudAccount) 
 		return CloudAccountRecord{}, false, err
 	}
 
-	now := s.now().UTC()
+	now := Instant(s.now())
 	id, err := extid.NewPayload(now, s.random)
 	if err != nil {
 		return CloudAccountRecord{}, false, fmt.Errorf("generate cloud account ID: %w", err)
@@ -115,7 +115,7 @@ func (s *Service) EditCloudAccount(ctx context.Context, ref CloudAccountRef, edi
 		return CloudAccountRecord{}, err
 	}
 
-	return s.repository.EditCloudAccount(ctx, ref, s.now().UTC(), func(current CloudAccountRecord, accounts []CloudAccountRecord) (CloudAccountRecord, error) {
+	return s.repository.EditCloudAccount(ctx, ref, Instant(s.now()), func(current CloudAccountRecord, accounts []CloudAccountRecord) (CloudAccountRecord, error) {
 		return applyCloudAccountEdit(current, accounts, edit)
 	})
 }

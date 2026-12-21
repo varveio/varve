@@ -42,7 +42,7 @@ func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id ex
 		return usage.Result{}, facts, err
 	}
 	if facts.Kind == nil || *facts.Kind != storage.EntryKindDirectory || facts.Issue != nil {
-		facts.Finished = time.Now().UTC()
+		facts.Finished = storage.Instant(time.Now())
 		return usage.Result{}, facts, nil
 	}
 
@@ -58,7 +58,7 @@ func (source *listingSource) LiveUsage(ctx context.Context, root *os.File, id ex
 		return usage.Result{}, facts, liveReadError(ctx, err)
 	}
 
-	facts.Finished = time.Now().UTC()
+	facts.Finished = storage.Instant(time.Now())
 	return result, facts, ctx.Err()
 }
 
@@ -175,7 +175,7 @@ func liveTarget(ctx context.Context, lister swathsource.Lister, device *uint64, 
 			facts.Issue = new(storage.EntryIssueNestedMount)
 		}
 		if entry.Kind == listing.KindFile {
-			facts.Entry = &storage.EntryExact{SizeBytes: entry.Size, AllocatedBytes: entry.AllocatedBytes, ModifiedAt: entry.LastModified}
+			facts.Entry = &storage.EntryExact{SizeBytes: entry.Size, AllocatedBytes: entry.AllocatedBytes, ModifiedAt: storage.InstantPtr(entry.LastModified)}
 		}
 		return facts, nil
 	default:

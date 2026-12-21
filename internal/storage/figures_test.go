@@ -101,3 +101,34 @@ func TestAnalyzeInventoryChecksInOrder(t *testing.T) {
 		})
 	}
 }
+
+// AnalyzeInventory times its analysis with the clock as read, not cut to
+// the microsecond: cutting would drop the monotonic reading that keeps an
+// elapsed time right when the wall clock steps back.
+func TestAnalyzeInventoryTimesWithTheRawClock(t *testing.T) {
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	inventory := extid.Payload{3}
+	repository := &figuresRepository{source: FiguresSource{Handle: InventoryHandleRecord{InventoryID: &inventory, Location: "/listings/a", ManifestSHA256: "m"}}}
+
+	// Every read after the first is 300ns later, so the elapsed time is
+	// 300ns from the raw clock and a whole number of microseconds from a
+	// cut one, whatever the first read's nanoseconds.
+	start := time.Now()
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 1 {
+			return start
+		}
+		return start.Add(300 * time.Nanosecond)
+	}
+	service := New(repository, Machine{}, Readers{Buckets: &figuresListing{}}, clock, nil)
+
+	analysis, err := service.AnalyzeInventory(t.Context(), bucket, FiguresOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if analysis.Elapsed != 300*time.Nanosecond {
+		t.Errorf("elapsed = %v, want 300ns", analysis.Elapsed)
+	}
+}

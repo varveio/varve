@@ -25,11 +25,12 @@ func (read listingRead) ReadListing(context.Context, string, RefreshBinding) (Im
 // TestImportRefusesAListingThatEndsInTheFuture refuses a listing that
 // began or ended more than 5 minutes after the server's clock with
 // ends_in_future, in words that give the manifest's time, and admits one
-// exactly 5 minutes late. A listing refused for an earlier reason is
+// exactly 5 minutes late, or late by less than the microsecond the record
+// keeps (Instant). A listing refused for an earlier reason is
 // refused for that reason first.
 func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	late := now.Add(5*time.Minute + time.Nanosecond)
+	late := now.Add(5*time.Minute + time.Microsecond)
 	id, err := extid.ParseStorageID("fs_ck000000041061050o3g")
 	if err != nil {
 		t.Fatal(err)
@@ -46,25 +47,30 @@ func TestImportRefusesAListingThatEndsInTheFuture(t *testing.T) {
 			finished: late,
 			whole:    true,
 			reason:   "ends_in_future",
-			message:  "the listing says it ended at 2026-11-27T12:05:00.000000001Z, later than now",
+			message:  "the listing says it ended at 2026-11-27T12:05:00.000001000Z, later than now",
 		},
 		"began and ended late": {
 			started:  late,
 			finished: late.Add(time.Hour),
 			whole:    true,
 			reason:   "ends_in_future",
-			message:  "the listing says it ended at 2026-11-27T13:05:00.000000001Z, later than now",
+			message:  "the listing says it ended at 2026-11-27T13:05:00.000001000Z, later than now",
 		},
 		"began late, ended within the allowance": {
 			started:  late,
 			finished: now,
 			whole:    true,
 			reason:   "ends_in_future",
-			message:  "the listing says it began at 2026-11-27T12:05:00.000000001Z, later than now",
+			message:  "the listing says it began at 2026-11-27T12:05:00.000001000Z, later than now",
 		},
 		"ended exactly 5 minutes late": {
 			started:  now.Add(5 * time.Minute),
 			finished: now.Add(5 * time.Minute),
+			whole:    true,
+		},
+		"ended less than a microsecond late": {
+			started:  now,
+			finished: late.Add(-time.Nanosecond),
 			whole:    true,
 		},
 		"ended late, of one prefix": {

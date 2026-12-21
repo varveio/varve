@@ -194,7 +194,7 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		if err != nil {
 			return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
 		}
-		handle.PublishedAt = published.UTC()
+		handle.PublishedAt = Instant(published)
 
 		space, err := publication.ListingSpace(ctx, handle)
 		if err != nil {

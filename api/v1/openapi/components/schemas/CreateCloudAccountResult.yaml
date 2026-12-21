@@ -19,6 +19,6 @@ example:
     aws:
       profile: null
     bucket_count: 0
-    created_at: '2026-11-19T11:40:02.730118406Z'
-    updated_at: '2026-11-19T11:40:02.730118406Z'
+    created_at: '2026-11-19T11:40:02.730118000Z'
+    updated_at: '2026-11-19T11:40:02.730118000Z'
   created: true

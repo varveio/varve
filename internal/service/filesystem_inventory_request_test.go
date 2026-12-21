@@ -79,24 +79,28 @@ func TestFilesystemInventoryRefusesAPathThatIsNotUTF8(t *testing.T) {
 
 // TestFilesystemImportRefusesAFinishTimeItCannotRecord refuses a dataset
 // whose listing finished at a time outside the years the record carries,
-// and records nothing.
+// at the zero time the record reads as absent, or in the microsecond after
+// it, which the record would keep as the zero time; and records nothing.
 func TestFilesystemImportRefusesAFinishTimeItCannotRecord(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
 	id, root := selected.inventoryFilesystemID(t)
-	dataset := localDatasetAt(t, localFixture, root)
-	editManifest(t, dataset, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = "9999-12-31T23:59:59-01:00"
-	})
 
-	_, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
-	var refused *apierr.Error
-	if !errors.As(err, &refused) || refused.Code() != apierr.CodeInvalidInventory || refused.Details()["reason"] != "not_a_listing" {
-		t.Fatalf("import of an unrecordable finish time = %v, want INVALID_INVENTORY/not_a_listing", err)
+	for _, finished := range []string{"9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00Z", "0001-01-01T00:00:00.000000001Z"} {
+		dataset := localDatasetAt(t, localFixture, root)
+		editManifest(t, dataset, func(manifest map[string]any) {
+			swathExtension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = finished
+		})
+
+		_, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
+		var refused *apierr.Error
+		if !errors.As(err, &refused) || refused.Code() != apierr.CodeInvalidInventory || refused.Details()["reason"] != "not_a_listing" {
+			t.Errorf("import of a listing finished at %s = %v, want INVALID_INVENTORY/not_a_listing", finished, err)
+		}
 	}
 	page, err := selected.client.ListInventoriesWithResponse(ctx, &apiv1.ListInventoriesParams{Storage: new(id.String())})
 	if err != nil || page.JSON200 == nil || page.JSON200.Total != 0 {
-		t.Fatalf("inventories after the refused import = (%+v, %v)", page, err)
+		t.Fatalf("inventories after the refused imports = (%+v, %v)", page, err)
 	}
 }
 

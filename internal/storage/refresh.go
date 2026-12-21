@@ -75,16 +75,16 @@ func (service *Refresher) resolveSource(ctx context.Context, id extid.StorageID,
 }
 
 // ObservationOf is the observation a refresh publishes for what an
-// observer found at one path.
+// observer found at one path. Its times are Instants.
 func ObservationOf(result observation.Result) ObservationRecord {
 	return observationRecord(result)
 }
 
 func observationRecord(result observation.Result) ObservationRecord {
-	record := ObservationRecord{Kind: result.Kind, Coverage: result.Coverage, UnreadEntriesOnly: result.UnreadEntriesOnly, ObservedAt: result.ObservedAt, PermissionDeniedCount: result.Exclusions.PermissionDenied, NestedMountCount: result.Exclusions.NestedMount, SymlinkCount: result.Exclusions.Symlink, BudgetCount: result.Exclusions.Budget, IOErrorCount: result.Exclusions.IOError}
+	record := ObservationRecord{Kind: result.Kind, Coverage: result.Coverage, UnreadEntriesOnly: result.UnreadEntriesOnly, ObservedAt: Instant(result.ObservedAt), PermissionDeniedCount: result.Exclusions.PermissionDenied, NestedMountCount: result.Exclusions.NestedMount, SymlinkCount: result.Exclusions.Symlink, BudgetCount: result.Exclusions.Budget, IOErrorCount: result.Exclusions.IOError}
 	if result.Exact != nil {
 		exact := result.Exact
-		record.Exact = &ExactRecord{Bytes: exact.Bytes, SizeBytes: &exact.Bytes, ModifiedAt: exact.ModifiedAt}
+		record.Exact = &ExactRecord{Bytes: exact.Bytes, SizeBytes: &exact.Bytes, ModifiedAt: InstantPtr(exact.ModifiedAt)}
 		if result.Kind == observation.KindFile {
 			record.Exact.SizeBytes = exact.SizeBytes
 			record.Exact.AllocatedBytes = &exact.Bytes
@@ -92,7 +92,7 @@ func observationRecord(result observation.Result) ObservationRecord {
 	}
 	if result.Stats != nil {
 		stats := result.Stats
-		record.Stats = &StatsRecord{Count: stats.Count, Bytes: stats.Bytes, ModifiedAt: stats.ModifiedAt, LeftOut: LeftOut{UnsizedFiles: stats.UnsizedFiles, UnmeasuredEntries: stats.UnmeasuredEntries}}
+		record.Stats = &StatsRecord{Count: stats.Count, Bytes: stats.Bytes, ModifiedAt: InstantPtr(stats.ModifiedAt), LeftOut: LeftOut{UnsizedFiles: stats.UnsizedFiles, UnmeasuredEntries: stats.UnmeasuredEntries}}
 		record.Stats.SizeBytes = observation.Known(stats.Bytes, stats.Count-stats.UnsizedFiles, stats.UnsizedFiles)
 		if result.Kind == observation.KindDirectory {
 			// Each file a directory counts has its space on disk (du).

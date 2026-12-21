@@ -44,8 +44,8 @@ example:
     inventory_retention: two
     inventory_id: null
     inventory_use: null
-    created_at: '2026-11-19T11:41:37.905220118Z'
-    updated_at: '2026-11-19T11:41:37.905220118Z'
+    created_at: '2026-11-19T11:41:37.905220000Z'
+    updated_at: '2026-11-19T11:41:37.905220000Z'
     protocol: s3
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
     anonymous: false

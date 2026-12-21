@@ -284,7 +284,12 @@ automatic, so a later analysis can remove it. Stop it before the first open of
 the new release.
 
 Use the adapter's fixed UTC text format so timestamp comparisons retain subsecond
-order. [Schema checks](../../internal/sqlite/open_schema.go) ·
+order. Every instant reaches the adapter cut to the microsecond
+([storage.Instant](../../internal/storage/instant.go)). A record written by an earlier
+release holds nanoseconds; the adapter reads, compares and answers them as stored, and
+the fixed width keeps them in order with the newer ones. So an old observation at
+`.123456789` reads as later than a new read cut to `.123456000`, though the new read's
+clock gave `.123456900`. [Schema checks](../../internal/sqlite/open_schema.go) ·
 [Timestamp writer](../../internal/sqlite/repository.go) ·
 [Open refusal tests](../../internal/sqlite/open_existing_refusal_test.go)
 

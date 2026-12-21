@@ -279,9 +279,11 @@ var (
 )
 
 // RecordableTime reports whether a time taken from a dataset's manifest can
-// be recorded: the record keeps times as RFC 3339 text, which carries only
-// the years 1 to 9999 in UTC. A manifest time outside them is read as absent.
+// be recorded: the record keeps times to the microsecond as RFC 3339 text,
+// which carries only the years 1 to 9999 in UTC, and reads the zero time as
+// absent. A manifest time outside those years, or one the cut to the
+// microsecond leaves at the zero time, is read as absent.
 func RecordableTime(value time.Time) bool {
 	year := value.UTC().Year()
-	return !value.IsZero() && year >= 1 && year <= 9999
+	return !value.Truncate(time.Microsecond).IsZero() && year >= 1 && year <= 9999
 }

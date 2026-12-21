@@ -108,7 +108,7 @@ func (lister *InventoryLister) runStartingAttempt(ctx, write context.Context, pr
 	if starting, err := lister.store.MarkInventoryStarting(write, record.ID, attempt); err != nil || !starting {
 		return false
 	}
-	if started, err := lister.store.StartInventoryAttempt(write, record.ID, attempt, lister.now().UTC()); err != nil || !started {
+	if started, err := lister.store.StartInventoryAttempt(write, record.ID, attempt, Instant(lister.now())); err != nil || !started {
 		return false
 	}
 

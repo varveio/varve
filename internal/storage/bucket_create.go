@@ -109,7 +109,7 @@ func (s *Service) AddBucketWithReceipt(ctx context.Context, bucket NewBucket) (R
 		return Resource{}, false, false, err
 	}
 
-	now := s.now().UTC()
+	now := Instant(s.now())
 	id, err := extid.NewPayload(now, s.random)
 	if err != nil {
 		return Resource{}, false, false, fmt.Errorf("generate bucket ID: %w", err)

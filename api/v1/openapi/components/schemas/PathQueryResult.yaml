@@ -80,8 +80,8 @@ example:
           without_stored_totals_count: 0
           totals_in_ancestor_count: 0
           truncated_count: 0
-          oldest_observed_at: '2026-11-25T16:48:41.192735911Z'
-          newest_observed_at: '2026-11-25T16:48:41.192735911Z'
+          oldest_observed_at: '2026-11-25T16:48:41.192735000Z'
+          newest_observed_at: '2026-11-25T16:48:41.192735000Z'
         - value: scratch
           path_count: 1
           file_count: 1204
@@ -98,5 +98,5 @@ example:
           without_stored_totals_count: 0
           totals_in_ancestor_count: 0
           truncated_count: 0
-          oldest_observed_at: '2026-11-25T16:48:43.007311250Z'
-          newest_observed_at: '2026-11-25T16:48:43.007311250Z'
+          oldest_observed_at: '2026-11-25T16:48:43.007311000Z'
+          newest_observed_at: '2026-11-25T16:48:43.007311000Z'

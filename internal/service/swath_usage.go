@@ -230,12 +230,13 @@ func (input usageListing) readRowEvidence(ctx context.Context, request usage.Req
 	}
 
 	for i, summary := range summaries {
-		*finishes[i] = summary.Evidence.Finished
+		*finishes[i] = storage.InstantPtr(summary.Evidence.Finished)
 	}
 	return nil
 }
 
-// keyReadFinish dates one listed key from its refresh range or the listing.
+// keyReadFinish dates one listed key from its refresh range or the listing,
+// as an Instant.
 func (input usageListing) keyReadFinish(key []byte) *time.Time {
 	key = translateInventoryKey(input.recorded, input.manifest, key)
 	ranges := input.metadata.RefreshedRanges
@@ -243,10 +244,10 @@ func (input usageListing) keyReadFinish(key []byte) *time.Time {
 		return bytes.Compare(ranges[i].EndKey, key) > 0
 	})
 	if i < len(ranges) && bytes.Compare(ranges[i].StartKey, key) <= 0 {
-		return &ranges[i].ListingFinishedAt
+		return new(storage.Instant(ranges[i].ListingFinishedAt))
 	}
 	if input.metadata.Coverage != nil {
-		return input.metadata.Coverage.ListingFinishedAt
+		return storage.InstantPtr(input.metadata.Coverage.ListingFinishedAt)
 	}
 
 	return nil

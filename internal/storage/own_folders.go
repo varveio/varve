@@ -289,5 +289,5 @@ func inUseTags(inUse bool) map[string]string {
 // that finds the place and reads the record. It reports false, having
 // written nothing, when added does not hold the home. It never refreshes.
 func (s *Service) WriteOwnFolders(ctx context.Context, home OwnHome, added extid.StorageID) (bool, error) {
-	return s.repository.WriteOwnFolders(ctx, home, added, s.now().UTC())
+	return s.repository.WriteOwnFolders(ctx, home, added, Instant(s.now()))
 }

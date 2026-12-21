@@ -309,7 +309,7 @@ func (importer *InventoryImporter) use(ctx context.Context, id extid.StorageID, 
 		return err
 	}
 
-	_, err = importer.store.PutInventoryInUse(ctx, use, importer.now().UTC())
+	_, err = importer.store.PutInventoryInUse(ctx, use, Instant(importer.now()))
 	return err
 }
 
@@ -329,6 +329,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 	case err != nil:
 		return ImportedListing{}, err
 	}
+	listing.ListingStartedAt, listing.ListingFinishedAt = InstantPtr(listing.ListingStartedAt), InstantPtr(listing.ListingFinishedAt)
 
 	switch {
 	case listing.ListingStartedAt == nil || listing.ListingFinishedAt == nil || !validSHA256(listing.ManifestSHA256):
@@ -352,7 +353,7 @@ func (importer *InventoryImporter) checkListing(ctx context.Context, id extid.St
 // time is not moved back to now: an observation is never given a time
 // that has not come, nor one that would keep every later reading out.
 func (importer *InventoryImporter) checkNotInFuture(id extid.StorageID, shown string, listing ImportedListing) error {
-	latest := importer.now().Add(futureAllowance)
+	latest := Instant(importer.now()).Add(futureAllowance)
 
 	var said string
 	switch {
@@ -369,7 +370,7 @@ func (importer *InventoryImporter) checkNotInFuture(id extid.StorageID, shown st
 
 // record writes the new external inventory.
 func (importer *InventoryImporter) record(ctx context.Context, id extid.StorageID, location string, listing ImportedListing) (InventoryRecord, bool, error) {
-	now := importer.now().UTC()
+	now := Instant(importer.now())
 	inventoryID, err := extid.NewPayload(now, importer.random)
 	if err != nil {
 		return InventoryRecord{}, false, err

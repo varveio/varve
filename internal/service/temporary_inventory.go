@@ -79,7 +79,7 @@ func (source *listingSource) temporaryPatterns(ctx context.Context, id extid.Sto
 		storage.ReportLiveProgress(ctx, progress)
 	}
 	result, listErr := command.List(listCtx, options)
-	facts.Finished = time.Now().UTC()
+	facts.Finished = storage.Instant(time.Now())
 	if ctx.Err() != nil {
 		return summary, facts, ctx.Err()
 	}

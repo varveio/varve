@@ -348,7 +348,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 		page.InventoryID = handle.InventoryID
 		page.ObservedAt = listingFinishedAt(handle)
 	} else if page.ObservedAt.IsZero() {
-		page.ObservedAt = s.now().UTC()
+		page.ObservedAt = Instant(s.now())
 	}
 	if source == EntrySourceLive && id.Type == extid.Filesystem && (read.liveMountCount > 0 || read.mountCountKnown()) {
 		page.NestedMountCount = &read.liveMountCount
@@ -807,7 +807,7 @@ func filesystemLevel(ctx, levelCtx context.Context, id extid.StorageID, path str
 		if stop, err := levelEnded(ctx, levelCtx, err); stop || err != nil {
 			return level{truncated: stop}, err
 		}
-		result.observedAt = listed.ObservedAt
+		result.observedAt = Instant(listed.ObservedAt)
 		result.unreadEntries = listed.UnreadEntries
 		result.folderUnread = listed.FolderUnreadEntries
 		result.excludedBelow = result.excludedBelow || listed.ExcludedBelow
@@ -868,7 +868,7 @@ func (s *Service) bucketLevel(ctx context.Context, id extid.StorageID, bucket Bu
 		if listed.Source != want {
 			return level{}, apierr.New(apierr.CodeInternal, "the Bucket reader served another source than the one chosen", nil)
 		}
-		result.observedAt = listed.ObservedAt
+		result.observedAt = Instant(listed.ObservedAt)
 		result.unreadEntries = listed.UnreadEntries
 		result.excludedBelow = result.excludedBelow || listed.Incomplete
 		if listed.Truncated {
@@ -926,7 +926,7 @@ func filesystemEntry(id extid.StorageID, scope string, listed FilesystemEntry) (
 	}
 
 	if entry.Kind == EntryKindFile {
-		entry.Exact = &EntryExact{SizeBytes: listed.Length, AllocatedBytes: listed.Size, ModifiedAt: listingTime(listed.LastModified)}
+		entry.Exact = &EntryExact{SizeBytes: listed.Length, AllocatedBytes: listed.Size, ModifiedAt: listedTime(listed.LastModified)}
 	}
 	entry.setDirectoryTotals(listed)
 	return entry, nil
@@ -937,7 +937,7 @@ func filesystemEntry(id extid.StorageID, scope string, listed FilesystemEntry) (
 func (entry *Entry) setDirectoryTotals(listed FilesystemEntry) {
 	entry.SubtreeMultiNameLimit = listed.SubtreeMultiNameLimit
 	if stats := listed.Stats; entry.Kind == EntryKindDirectory && stats != nil && entry.Issue == nil {
-		entry.Subtree = &EntrySubtree{Files: stats.Count, SizeBytes: listed.SubtreeLength, AllocatedBytes: stats.Bytes, ModifiedAt: listingTime(stats.ModifiedAt), LeftOut: stats.LeftOut}
+		entry.Subtree = &EntrySubtree{Files: stats.Count, SizeBytes: listed.SubtreeLength, AllocatedBytes: stats.Bytes, ModifiedAt: listedTime(stats.ModifiedAt), LeftOut: stats.LeftOut}
 	}
 }
 
@@ -980,7 +980,7 @@ func bucketEntry(id extid.StorageID, scope string, child BucketChild) (Entry, er
 		entry.Path = &path
 	}
 	if child.ExactBytes != nil || child.Type == EntryKindObject {
-		entry.Exact = &EntryExact{SizeBytes: child.ExactBytes, ModifiedAt: listingTime(child.ExactModifiedAt)}
+		entry.Exact = &EntryExact{SizeBytes: child.ExactBytes, ModifiedAt: listedTime(child.ExactModifiedAt)}
 	}
 	if child.Type == EntryKindPrefix || child.Navigable {
 		entry.Kind = EntryKindPrefix
@@ -988,7 +988,7 @@ func bucketEntry(id extid.StorageID, scope string, child BucketChild) (Entry, er
 			entry.Kind = EntryKindObjectAndPrefix
 		}
 		if stats := child.ListingStats; stats != nil {
-			entry.Subtree = &EntrySubtree{Files: stats.Count, SizeBytes: stats.Bytes, ModifiedAt: listingTime(stats.ModifiedAt), LeftOut: stats.LeftOut}
+			entry.Subtree = &EntrySubtree{Files: stats.Count, SizeBytes: stats.Bytes, ModifiedAt: listedTime(stats.ModifiedAt), LeftOut: stats.LeftOut}
 		}
 	}
 

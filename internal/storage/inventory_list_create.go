@@ -92,7 +92,7 @@ func (lister *InventoryLister) activeInventory(ctx context.Context, id extid.Sto
 // that this process carries it is taken before the row is written, so no
 // reader ever settles a listing that is only starting.
 func (lister *InventoryLister) start(ctx context.Context, id extid.StorageID, target ListingTarget) (InventoryRecord, bool, error) {
-	requestedAt := lister.now().UTC()
+	requestedAt := Instant(lister.now())
 	inventoryID, err := extid.NewPayload(requestedAt, lister.random)
 	if err != nil {
 		return InventoryRecord{}, false, err

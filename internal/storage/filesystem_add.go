@@ -194,7 +194,7 @@ func (s *Service) AddFilesystem(ctx context.Context, request NewFilesystem) (Fil
 // which syncs the recorded Filesystem's own marker found there before the
 // add records that it requires it.
 func (s *Service) filesystemAddition(ctx context.Context, request NewFilesystem, mounted mountedFolder, description *string, tags map[string]string) (FilesystemAddition, error) {
-	now := s.now().UTC()
+	now := Instant(s.now())
 	id, err := extid.NewPayload(now, s.random)
 	if err != nil {
 		return FilesystemAddition{}, fmt.Errorf("generate filesystem ID: %w", err)

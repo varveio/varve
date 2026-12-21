@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathrun"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -382,14 +383,13 @@ func reachedScopeEnd(coverage reader.Coverage) bool {
 		coverage.Filters != nil && swathlist.ExcludesNothing(coverage.Exclusions)
 }
 
-// recordableTime is a manifest's time in UTC, or nil when it is absent or
-// outside the years the record writes.
+// recordableTime is a manifest's time as an Instant, or nil when the record
+// cannot keep it (swathrun.RecordableTime).
 func recordableTime(value *time.Time) *time.Time {
-	if value == nil || value.IsZero() || value.UTC().Year() < 1 || value.UTC().Year() > 9999 {
+	if value == nil || !swathrun.RecordableTime(*value) {
 		return nil
 	}
-	utc := value.UTC()
-	return &utc
+	return new(storage.Instant(*value))
 }
 
 // listingFigures are the figures of a whole listing; whole is false when

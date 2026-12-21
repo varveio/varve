@@ -143,7 +143,7 @@ func (s *Service) registerAutomatic(source FiguresSource, options FiguresOptions
 	}
 	publication.Register, publication.Unregister, publication.Remethod = plan.register, plan.unregister, plan.remethod
 	publication.Planned = source.Automatic
-	publication.RegisteredAt = s.now()
+	publication.RegisteredAt = Instant(s.now())
 
 	leaves := make(map[string]bool, len(plan.paths))
 	for _, path := range plan.paths {

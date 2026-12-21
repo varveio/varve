@@ -92,7 +92,8 @@ func (lister *InventoryLister) importingAttempt(id extid.Payload, attempt int64)
 	return attempt > 0 && listing != nil && listing.importing == attempt
 }
 
-// WithProgress answers record with the current attempt's latest sample.
+// WithProgress answers record with the current attempt's latest sample,
+// its time an Instant.
 func (lister *InventoryLister) WithProgress(record InventoryRecord) InventoryRecord {
 	if !record.Status.Listing() || record.Ownership != InventoryManaged || record.AttemptStartedAt == nil {
 		return record
@@ -104,8 +105,15 @@ func (lister *InventoryLister) WithProgress(record InventoryRecord) InventoryRec
 		readProgress = details.DetailedInventoryProgress
 	}
 	progress := readProgress(record.StorageID, record.ID)
-	if progress != nil && !progress.UpdatedAt.Before(*record.AttemptStartedAt) {
-		record.Progress = progress
+	if progress == nil {
+		return record
+	}
+	// Both cut: an attempt an earlier release started keeps its
+	// nanoseconds, and a sample taken in its microsecond is the attempt's.
+	sample := *progress
+	sample.UpdatedAt = Instant(sample.UpdatedAt)
+	if !sample.UpdatedAt.Before(Instant(*record.AttemptStartedAt)) {
+		record.Progress = &sample
 	}
 	return record
 }

@@ -99,7 +99,7 @@ func (s *Service) relinkOnce(ctx context.Context, named NamedStorage, path, toPa
 		return nil, err
 	}
 
-	moved, err := s.repository.RelinkPath(ctx, named, moves, s.now().UTC(), func(current []RelinkSource) error {
+	moved, err := s.repository.RelinkPath(ctx, named, moves, Instant(s.now()), func(current []RelinkSource) error {
 		if err := checkRelinkKeys(current); err != nil {
 			return err
 		}

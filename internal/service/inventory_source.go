@@ -245,7 +245,8 @@ func filesystemSpace(metadata reader.Metadata) *usage.FilesystemSpace {
 	if space == nil || space.TotalBytes == nil || space.FreeBytes == nil || space.AvailableBytes == nil || space.MeasuredAt == nil {
 		return nil
 	}
-	if *space.TotalBytes <= 0 || *space.FreeBytes < 0 || *space.AvailableBytes < 0 || !swathrun.RecordableTime(*space.MeasuredAt) {
+	measured := storage.Instant(*space.MeasuredAt)
+	if *space.TotalBytes <= 0 || *space.FreeBytes < 0 || *space.AvailableBytes < 0 || !swathrun.RecordableTime(measured) {
 		return nil
 	}
 
@@ -253,7 +254,7 @@ func filesystemSpace(metadata reader.Metadata) *usage.FilesystemSpace {
 		TotalBytes:     *space.TotalBytes,
 		FreeBytes:      *space.FreeBytes,
 		AvailableBytes: *space.AvailableBytes,
-		MeasuredAt:     *space.MeasuredAt,
+		MeasuredAt:     measured,
 	}
 }
 

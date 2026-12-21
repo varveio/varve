@@ -112,7 +112,7 @@ func checkSwathListing(ctx context.Context, location string, snapshot []byte, so
 		return nil, errors.Join(err, listing.Close())
 	}
 
-	listing.published = metadata.PublishedAt.UTC()
+	listing.published = storage.Instant(*metadata.PublishedAt)
 	listing.manifest = manifestSHA256(metadata)
 	return listing, nil
 }
@@ -122,9 +122,10 @@ func checkSwathListing(ctx context.Context, location string, snapshot []byte, so
 // remote dataset through a source restored from the recorded pins, which
 // refuses any file whose stored version changed. The opening refuses a
 // manifest that is not the handle's; the dataset must still agree with the
-// recorded scope and source, and its publication time must be the handle's,
-// so a local directory replaced since it was attached is refused rather
-// than served under the old handle.
+// recorded scope and source, and its publication time must be the handle's
+// to the microsecond (storage.Instant), so a local directory replaced
+// since it was attached is refused rather than served under the old
+// handle.
 // A snapshot of another encoding is refused with objfile.ErrInvalidSnapshot
 // and is never re-pinned. Every part's footer is then checked, as at
 // admission, but for a dataset whose parts are already proven
@@ -150,7 +151,7 @@ func reopenSwathListingWith(ctx context.Context, handle storage.InventoryHandleR
 	case metadata.SchemaID != source.schema:
 		err = refuseInventory("schema %s, expected %s", metadata.SchemaID, source.schema)
 	case err != nil:
-	case !metadata.PublishedAt.Equal(handle.PublishedAt):
+	case !storage.Instant(*metadata.PublishedAt).Equal(storage.Instant(handle.PublishedAt)):
 		err = refuseInventory("not the attached dataset: published_at %s, attached %s", metadata.PublishedAt.UTC().Format(time.RFC3339Nano), handle.PublishedAt.UTC().Format(time.RFC3339Nano))
 	default:
 		err = checkOpenedParts(ctx, listing, handle)

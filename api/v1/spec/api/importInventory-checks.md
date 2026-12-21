@@ -32,7 +32,7 @@ A refusal records nothing.
 4. `digest_mismatch` — The manifest's digest is not `expected_manifest_digest`.
 5. `other_storage` — The listing does not identify this [Bucket](#match-the-storage) or [Filesystem](importInventory-prefix.md#place-the-filesystem-folder).
 6. `scoped` — The listing identifies this storage but describes a part other than [one recordable folder or key prefix](importInventory-prefix.md#a-listing-of-one-prefix-imported). When a listing of part of a Filesystem is refused only because it was not kept to one filesystem, so that a listing of the same part kept to one filesystem would pass this check, the details also carry `cause` `not_one_filesystem`.
-7. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock.
+7. `ends_in_future` — The manifest says the listing began or ended more than 5 minutes after the time on the server's clock. The check compares the times truncated to the microsecond ([Times](wire-rules.md#times)).
 
 At the storage identity check, a Filesystem listing must show that its root is the Filesystem's `path` or a folder placed inside this Filesystem.
 A root that cannot be shown to be one of the two is `other_storage` too.
@@ -58,8 +58,8 @@ A read of one key decodes only the rows that can hold it, so in a part whose key
 ## Report a future time
 
 No listing ended later than now. The 5 minutes allow for a clock that runs ahead where the listing was made.
-If the final check finds the beginning or end more than 5 minutes ahead of the server's clock, the server refuses the import. It records nothing and never moves the time back to now, so no observation gets a future time.
-The `message` gives the time the manifest states in the [Times](wire-rules.md#times) format.
+If the final check finds the beginning or end more than 5 minutes ahead of the server's clock, both truncated to the microsecond, the server refuses the import. It records nothing and never moves the time back to now, so no observation gets a future time.
+The `message` gives the time the manifest states, truncated to the microsecond, in the [Times](wire-rules.md#times) format.
 
 | Time beyond the 5 minutes at the final listing check | Example message |
 |---|---|
