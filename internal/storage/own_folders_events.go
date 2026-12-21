@@ -42,7 +42,7 @@ func (s *Service) WriteResourceOwnFolders(ctx context.Context, home OwnHome, res
 		}
 		return rows
 	}
-	return s.repository.WriteResourceOwnFolders(ctx, home.Directory, resource, plan, s.now().UTC())
+	return s.repository.WriteResourceOwnFolders(ctx, home.Directory, resource, plan, Instant(s.now()))
 }
 
 // fixedRows are recordRows and inventories with what it holds while it is

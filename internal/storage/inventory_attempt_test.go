@@ -86,3 +86,27 @@ func TestAResumeThatTakesTheFolderAfterTheDeadlineIsRefusedForTheStatusItFinds(t
 		t.Fatalf("Resume = %v", err)
 	}
 }
+
+// sampledRunner reports one progress sample.
+type sampledRunner struct {
+	ListingRunner
+	sample InventoryProgress
+}
+
+func (runner sampledRunner) Progress(extid.StorageID, extid.Payload) *InventoryProgress {
+	return &runner.sample
+}
+
+// WithProgress answers a listing's progress sample to the microsecond,
+// and keeps one taken in the microsecond its attempt started, though an
+// earlier release recorded the start with nanoseconds.
+func TestWithProgressIsToTheMicrosecond(t *testing.T) {
+	started := time.Date(2026, 12, 1, 10, 0, 0, 123456500, time.UTC)
+	want := time.Date(2026, 12, 1, 10, 0, 0, 123456000, time.UTC)
+	lister := &InventoryLister{runner: sampledRunner{sample: InventoryProgress{EntryCount: 3, UpdatedAt: started.Add(289)}}}
+
+	record := lister.WithProgress(InventoryRecord{Status: InventoryRunning, Ownership: InventoryManaged, AttemptStartedAt: &started})
+	if record.Progress == nil || record.Progress.EntryCount != 3 || !record.Progress.UpdatedAt.Equal(want) {
+		t.Fatalf("progress = %+v, want 3 entries at %v", record.Progress, want)
+	}
+}

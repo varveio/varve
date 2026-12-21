@@ -76,7 +76,7 @@ func (lister *InventoryLister) Cancel(ctx context.Context, id extid.Payload) (In
 
 	// The answer is the row the request's own write left, so it is the
 	// canceling inventory and never a settlement that follows it.
-	canceling, requested, err := lister.store.RequestListingCancel(ctx, id, lister.now().UTC())
+	canceling, requested, err := lister.store.RequestListingCancel(ctx, id, Instant(lister.now()))
 	if err != nil {
 		return InventoryChange{}, err
 	}

@@ -90,8 +90,9 @@ func (s *session) measuredAfter(ctx context.Context, storage apiv1.Storage, filt
 		ids := []apiv1.StorageID{id}
 		filter.StorageIds = &ids
 	}
-	// A Timestamp has nanosecond precision, so the first instant after
-	// listed is a nanosecond later.
+	// A Timestamp has nine fractional digits, and a record kept before
+	// Varve cut instants to the microsecond holds all nine, so the first
+	// instant after listed is a nanosecond later.
 	refreshed := timeTerm("refreshed", ">=", listed.Add(time.Nanosecond))
 	text := refreshed
 	if filter.Query != nil {

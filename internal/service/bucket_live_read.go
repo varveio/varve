@@ -99,7 +99,7 @@ func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkReques
 		emitted = emit(batch)
 		return emitted
 	})
-	walk.facts.Finished, walk.facts.Unread = time.Now().UTC(), summary.Unread
+	walk.facts.Finished, walk.facts.Unread = storage.Instant(time.Now()), summary.Unread
 	walk.counts.APICalls = new(calls.count.Load())
 	storage.ReportLiveProgress(ctx, walk.counts)
 	switch {
@@ -127,14 +127,14 @@ func (source *listingSource) LiveBucketUsage(ctx context.Context, bucket storage
 		if bucket.PublicEndpoint() && err == nil && found.State == listing.LookupUnknown {
 			err = found.Reason
 		}
-		facts := storage.LiveRead{Finished: time.Now().UTC()}
+		facts := storage.LiveRead{Finished: storage.Instant(time.Now())}
 		if err != nil {
 			return usage.Result{}, facts, liveChildrenError(ctx, id, bucket, err)
 		}
 		if exactBucketObject(found, path) {
 			facts.Kind = new(storage.EntryKindObject)
 			facts.ObjectClass = storageClass(found.Entry.StorageClass)
-			facts.Entry = &storage.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: found.Entry.LastModified}
+			facts.Entry = &storage.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: storage.InstantPtr(found.Entry.LastModified)}
 		}
 		return usage.Result{}, facts, nil
 	}

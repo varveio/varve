@@ -74,7 +74,10 @@ func (s Stamp) Settled(info *debug.BuildInfo) Stamp {
 	return s
 }
 
+// wireText is at as an answer gives an instant: cut to the microsecond, as
+// storage.Instant cuts every instant Varve answers.
 func wireText(at time.Time) string {
+	at = at.UTC().Truncate(time.Microsecond)
 	text, err := wire.Time{Time: at}.MarshalText()
 	if err != nil {
 		return at.UTC().Format(time.RFC3339Nano)

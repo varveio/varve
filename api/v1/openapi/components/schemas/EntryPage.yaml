@@ -74,6 +74,6 @@ example:
   listing:
     source: live
     inventory_id: null
-    observed_at: '2026-11-25T16:51:10.000912004Z'
+    observed_at: '2026-11-25T16:51:10.000912000Z'
     coverage: full
   warnings: []

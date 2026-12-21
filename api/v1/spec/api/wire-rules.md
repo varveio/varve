@@ -30,9 +30,10 @@ An absent parameter is an absent member, and the parameter says what that means.
 
 ## Times
 
-An answer always writes a time in RFC 3339 in UTC with nine fractional digits, as in `2026-11-25T16:48:41.192735911Z`.
-Nothing a source gave is rounded away, and two times compare as text.
-A request spells a time as a `TimestampInput`.
+An answer always writes a time in RFC 3339 in UTC with nine fractional digits, as in `2026-11-25T16:48:41.192735000Z`.
+Varve truncates every time it keeps to the microsecond, its own and those a source gave, so the last three digits are zeros. It never rounds a time up.
+A time that an earlier release recorded keeps the digits it was recorded with. Two times compare as text.
+A request spells a time as a `TimestampInput`, which is read as given.
 
 ## IDs and slugs
 

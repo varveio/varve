@@ -14,7 +14,7 @@ CreateInventoryResultStarted:
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
       scope_prefix: null
       anonymous: false
-      created_at: '2026-11-26T09:14:02.660127045Z'
+      created_at: '2026-11-26T09:14:02.660127000Z'
       attempt: 1
       attempt_started_at: null
       finished_at: null
@@ -37,9 +37,9 @@ CreateInventoryResultJoined:
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
       scope_prefix: null
       anonymous: false
-      created_at: '2026-11-26T09:14:02.660127045Z'
+      created_at: '2026-11-26T09:14:02.660127000Z'
       attempt: 1
-      attempt_started_at: '2026-11-26T09:14:03.018440771Z'
+      attempt_started_at: '2026-11-26T09:14:03.018440000Z'
       finished_at: null
       cancel_requested_at: null
       resumable: false
@@ -74,10 +74,10 @@ ImportInventoryResultImported:
       scope_prefix: null
       anonymous: false
       storage_match: name_only
-      created_at: '2026-11-21T08:00:12.400913557Z'
+      created_at: '2026-11-21T08:00:12.400913000Z'
       attempt: null
       attempt_started_at: null
-      finished_at: '2026-11-21T08:00:12.400913557Z'
+      finished_at: '2026-11-21T08:00:12.400913000Z'
       cancel_requested_at: null
       resumable: false
       progress: null
@@ -110,10 +110,10 @@ InventoryArchiveInUse:
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0
     scope_prefix: null
     anonymous: false
-    created_at: '2026-11-24T02:58:07.114093220Z'
+    created_at: '2026-11-24T02:58:07.114093000Z'
     attempt: 1
-    attempt_started_at: '2026-11-24T02:58:07.530118406Z'
-    finished_at: '2026-11-24T03:10:04.871200316Z'
+    attempt_started_at: '2026-11-24T02:58:07.530118000Z'
+    finished_at: '2026-11-24T03:10:04.871200000Z'
     cancel_requested_at: null
     resumable: false
     progress: null
@@ -144,11 +144,11 @@ InventoryChangeResultCanceling:
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
       scope_prefix: null
       anonymous: false
-      created_at: '2026-11-26T09:14:02.660127045Z'
+      created_at: '2026-11-26T09:14:02.660127000Z'
       attempt: 1
-      attempt_started_at: '2026-11-26T09:14:03.018440771Z'
+      attempt_started_at: '2026-11-26T09:14:03.018440000Z'
       finished_at: null
-      cancel_requested_at: '2026-11-26T09:21:40.730016294Z'
+      cancel_requested_at: '2026-11-26T09:21:40.730016000Z'
       resumable: false
       progress: *id003
       result: null
@@ -172,10 +172,10 @@ InventoryArchiveInterrupted:
     location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
     scope_prefix: null
     anonymous: false
-    created_at: '2026-11-26T09:14:02.660127045Z'
+    created_at: '2026-11-26T09:14:02.660127000Z'
     attempt: 1
-    attempt_started_at: '2026-11-26T09:14:03.018440771Z'
-    finished_at: '2026-11-26T09:20:15.412907338Z'
+    attempt_started_at: '2026-11-26T09:14:03.018440000Z'
+    finished_at: '2026-11-26T09:20:15.412907000Z'
     cancel_requested_at: null
     resumable: true
     progress: null
@@ -196,7 +196,7 @@ InventoryChangeResultResumed:
       location: /home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0
       scope_prefix: null
       anonymous: false
-      created_at: '2026-11-26T09:14:02.660127045Z'
+      created_at: '2026-11-26T09:14:02.660127000Z'
       attempt: 2
       attempt_started_at: null
       finished_at: null

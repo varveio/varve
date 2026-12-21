@@ -108,7 +108,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 		}
 	}
 
-	results, err := s.repository.ApplyRegistrationsAtomically(ctx, id, []RegistrationWrite{write}, s.now().UTC())
+	results, err := s.repository.ApplyRegistrationsAtomically(ctx, id, []RegistrationWrite{write}, Instant(s.now()))
 	var attributed *RegistrationWriteError
 	if errors.As(err, &attributed) {
 		err = attributed.Err

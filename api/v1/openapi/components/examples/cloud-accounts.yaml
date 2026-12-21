@@ -12,8 +12,8 @@ CloudAccountLabAws:
     aws:
       profile: lab-readonly
     bucket_count: 1
-    created_at: '2026-11-19T11:40:02.730118406Z'
-    updated_at: '2026-11-19T11:40:55.018334671Z'
+    created_at: '2026-11-19T11:40:02.730118000Z'
+    updated_at: '2026-11-19T11:40:55.018334000Z'
 CloudAccountLabAwsRemoved:
   summary: The cloud account `lab-aws` as it was when it was removed
   description: No Bucket belonged to it any more, or the removal would have been refused.
@@ -29,8 +29,8 @@ CloudAccountLabAwsRemoved:
     aws:
       profile: lab-readonly
     bucket_count: 0
-    created_at: '2026-11-19T11:40:02.730118406Z'
-    updated_at: '2026-11-19T11:43:52.114906377Z'
+    created_at: '2026-11-19T11:40:02.730118000Z'
+    updated_at: '2026-11-19T11:43:52.114906000Z'
 CloudAccountPageStory:
   summary: The record's one cloud account
   value:
@@ -46,8 +46,8 @@ CloudAccountPageStory:
       aws:
         profile: lab-readonly
       bucket_count: 1
-      created_at: '2026-11-19T11:40:02.730118406Z'
-      updated_at: '2026-11-19T11:40:55.018334671Z'
+      created_at: '2026-11-19T11:40:02.730118000Z'
+      updated_at: '2026-11-19T11:40:55.018334000Z'
     total: 1
     next_cursor: null
 CreateCloudAccountRequestAws:
@@ -71,8 +71,8 @@ CreateCloudAccountResultAdded:
       aws:
         profile: null
       bucket_count: 0
-      created_at: '2026-11-19T11:40:02.730118406Z'
-      updated_at: '2026-11-19T11:40:02.730118406Z'
+      created_at: '2026-11-19T11:40:02.730118000Z'
+      updated_at: '2026-11-19T11:40:02.730118000Z'
     created: true
 CreateCloudAccountResultRepeat:
   summary: The same request again changes nothing
@@ -89,8 +89,8 @@ CreateCloudAccountResultRepeat:
       aws:
         profile: lab-readonly
       bucket_count: 1
-      created_at: '2026-11-19T11:40:02.730118406Z'
-      updated_at: '2026-11-19T11:40:55.018334671Z'
+      created_at: '2026-11-19T11:40:02.730118000Z'
+      updated_at: '2026-11-19T11:40:55.018334000Z'
     created: false
 CloudAccountPatchTag:
   summary: Tag the cloud account and name the profile that reads its Buckets

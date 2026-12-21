@@ -27,8 +27,8 @@ example:
   registration:
     storage_id: fs_d6jc2s8fctc5g3p2m7g0
     path: atlas/tmp
-    registered_at: '2026-11-25T16:50:02.000481772Z'
-    updated_at: '2026-11-25T16:50:02.000481772Z'
+    registered_at: '2026-11-25T16:50:02.000481000Z'
+    updated_at: '2026-11-25T16:50:02.000481000Z'
     description: null
     tags: {}
     effective_tags:

@@ -11,8 +11,10 @@ import (
 // childrenSortPageSize is how many entries one read of a level asks for.
 const childrenSortPageSize = 200
 
-// listingTime is a listed modification time as a response carries it: nil
-// when it is outside the years 1 to 9999, which RFC 3339 cannot carry.
+// listingTime is a stored modification time as a response carries it: nil
+// when it is outside the years 1 to 9999, which RFC 3339 cannot carry. It
+// keeps the digits the record holds, an earlier release's nanoseconds
+// among them.
 func listingTime(modified *time.Time) *time.Time {
 	if modified == nil {
 		return nil
@@ -21,6 +23,12 @@ func listingTime(modified *time.Time) *time.Time {
 		return nil
 	}
 	return modified
+}
+
+// listedTime is a modification time a listing or a live read gives, as a
+// response carries it: an Instant, nil as for listingTime.
+func listedTime(modified *time.Time) *time.Time {
+	return listingTime(InstantPtr(modified))
 }
 
 // childrenMaterializationContext bounds one level's read by duration; zero

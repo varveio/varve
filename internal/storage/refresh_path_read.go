@@ -465,9 +465,9 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 		limits.MaxEntries = *request.MaxEntries
 	}
 
-	began := service.now().UTC()
+	began := Instant(service.now())
 	results, err := service.observe(ctx, &read, observer, limits, scope)
-	ended := service.now().UTC()
+	ended := Instant(service.now())
 	var failure *apierr.Error
 	switch {
 	case errors.As(err, &failure) && failure.Code() == apierr.CodeNoMeaningfulResult:
@@ -498,10 +498,10 @@ func (service *Refresher) readLive(ctx context.Context, target pathStorage, path
 	return read, nil
 }
 
-// readWindow is when a live read began and ended: as its observer timed
-// its walk or listing, from the start of the first to the end of the
-// last, stop included; else as sampled around the call when the observer
-// gave no times.
+// readWindow is when a live read began and ended, as Instants: as its
+// observer timed its walk or listing, from the start of the first to the
+// end of the last, stop included; else as sampled around the call when the
+// observer gave no times.
 func readWindow(results []observation.TargetResult, began, ended time.Time) (time.Time, time.Time) {
 	var first, last time.Time
 	for _, result := range results {
@@ -515,7 +515,7 @@ func readWindow(results []observation.TargetResult, began, ended time.Time) (tim
 	if first.IsZero() || last.IsZero() {
 		return began, ended
 	}
-	return first.UTC(), last.UTC()
+	return Instant(first), Instant(last)
 }
 
 // maxReadAttempts is how many reads one refresh makes at most when paths

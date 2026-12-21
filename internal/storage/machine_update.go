@@ -55,7 +55,7 @@ func (s *Service) UpdateMachine(ctx context.Context, id extid.Payload, update Ma
 		return MachineRecord{}, err
 	}
 
-	return s.repository.UpdateMachine(ctx, id, update, s.now().UTC())
+	return s.repository.UpdateMachine(ctx, id, update, Instant(s.now()))
 }
 
 // UpdateRecordMachine applies update to the record's own machine,
@@ -69,7 +69,7 @@ func (s *Service) UpdateRecordMachine(ctx context.Context, update MachineUpdate)
 		return MachineRecord{}, err
 	}
 
-	now := s.now().UTC()
+	now := Instant(s.now())
 	value, err := extid.NewPayload(now, s.random)
 	if err != nil {
 		return MachineRecord{}, fmt.Errorf("generate machine ID: %w", err)

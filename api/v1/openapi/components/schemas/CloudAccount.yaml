@@ -86,5 +86,5 @@ example:
   aws:
     profile: lab-readonly
   bucket_count: 1
-  created_at: '2026-11-19T11:40:02.730118406Z'
-  updated_at: '2026-11-19T11:40:55.018334671Z'
+  created_at: '2026-11-19T11:40:02.730118000Z'
+  updated_at: '2026-11-19T11:40:55.018334000Z'

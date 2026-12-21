@@ -2029,7 +2029,7 @@ type BootVolumeGroup struct {
 //
 // The full rules are in spec/api/schemas/CloudAccount.md, beside this file.
 //
-// Example: {"aws":{"profile":"lab-readonly"},"bucket_count":1,"created_at":"2026-11-19T11:40:02.730118406Z","description":"The lab's shared AWS account","id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{"billing":"grant-7"},"updated_at":"2026-11-19T11:40:55.018334671Z"}
+// Example: {"aws":{"profile":"lab-readonly"},"bucket_count":1,"created_at":"2026-11-19T11:40:02.730118000Z","description":"The lab's shared AWS account","id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{"billing":"grant-7"},"updated_at":"2026-11-19T11:40:55.018334000Z"}
 type CloudAccount struct {
 	// Aws Set for an `aws` cloud account; null for any other.
 	Aws *AWSAccountSettings `json:"aws"`
@@ -2037,9 +2037,9 @@ type CloudAccount struct {
 	// BucketCount How many Buckets belong to it. It can be removed only when this is zero.
 	BucketCount int64 `json:"bucket_count"`
 
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 	//
-	// Example: 2026-11-25T16:48:41.192735911Z
+	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
 
 	// Description Free text about the cloud account; null when there is none.
@@ -2071,9 +2071,9 @@ type CloudAccount struct {
 	// Tags The tags set on the cloud account. They apply to it alone.
 	Tags Tags `json:"tags"`
 
-	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+	// UpdatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 	//
-	// Example: 2026-11-25T16:48:41.192735911Z
+	// Example: 2026-11-25T16:48:41.192735000Z
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
@@ -2145,7 +2145,7 @@ type CreateCloudAccountRequest struct {
 
 // CreateCloudAccountResult What adding a cloud account did, with the stored state.
 //
-// Example: {"cloud_account":{"aws":{"profile":null},"bucket_count":0,"created_at":"2026-11-19T11:40:02.730118406Z","description":null,"id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{},"updated_at":"2026-11-19T11:40:02.730118406Z"},"created":true}
+// Example: {"cloud_account":{"aws":{"profile":null},"bucket_count":0,"created_at":"2026-11-19T11:40:02.730118000Z","description":null,"id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{},"updated_at":"2026-11-19T11:40:02.730118000Z"},"created":true}
 type CreateCloudAccountResult struct {
 	// CloudAccount The level a provider bills and grants access by, recorded so that
 	// Buckets can say which they belong to.
@@ -2153,7 +2153,7 @@ type CreateCloudAccountResult struct {
 	// The full rules are in spec/api/schemas/CloudAccount.md, beside this file.
 	//
 	//
-	// Example: {"aws":{"profile":"lab-readonly"},"bucket_count":1,"created_at":"2026-11-19T11:40:02.730118406Z","description":"The lab's shared AWS account","id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{"billing":"grant-7"},"updated_at":"2026-11-19T11:40:55.018334671Z"}
+	// Example: {"aws":{"profile":"lab-readonly"},"bucket_count":1,"created_at":"2026-11-19T11:40:02.730118000Z","description":"The lab's shared AWS account","id":"ca_d6jc2tgfctc5g3p2m7h0","name":"Lab AWS","provider":"aws","provider_account_id":"123456789012","slug":"lab-aws","tags":{"billing":"grant-7"},"updated_at":"2026-11-19T11:40:55.018334000Z"}
 	CloudAccount CloudAccount `json:"cloud_account"`
 
 	// Created True when this call added the cloud account; false when it was already recorded.
@@ -2168,7 +2168,7 @@ type CreateInventoryRequest struct {
 
 // CreateInventoryResult An inventory, and whether this call recorded it. It is the answer of every call that starts or attaches a listing.
 //
-// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127045Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"created":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":null,"cancel_requested_at":null,"created_at":"2026-11-26T09:14:02.660127000Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"pending","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type CreateInventoryResult struct {
 	// Created True when this call recorded the inventory; false when it was there already: a listing on its way that the call joined, or a listing imported before.
 	Created bool `json:"created"`
@@ -2187,7 +2187,7 @@ type CreateInventoryResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118406Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093220Z","error":null,"finished_at":"2026-11-24T03:10:04.871200316Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -2262,7 +2262,7 @@ type CreateStorageRequest struct {
 
 // CreateStorageResult What adding a storage did, with the stored state.
 //
-// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220118Z","description":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"protocol":"s3","settings":{"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"},"slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220118Z","uri":"s3://example-archive"}}
+// Example: {"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"cloud_account_id":"ca_d6jc2tgfctc5g3p2m7h0","created_at":"2026-11-19T11:41:37.905220000Z","description":null,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"bucket","live_listing":false,"pricing":{"currency":"USD","dimensions":{},"price_basis":"provider","rates_as_of":"2026-11-24","region":"eu-west-1","service":"aws-s3"},"protocol":"s3","settings":{"bucket":"example-archive","endpoint_url":null,"path_style":false,"profile":null,"region":"eu-west-1"},"slug":"archive","tags":{},"updated_at":"2026-11-19T11:41:37.905220000Z","uri":"s3://example-archive"}}
 type CreateStorageResult struct {
 	// Created True when this call added the storage; false when it was already recorded.
 	Created bool `json:"created"`
@@ -2281,7 +2281,7 @@ type CreateStorageResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019334Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120933Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 
@@ -2413,7 +2413,7 @@ type EntryListing struct {
 
 // EntryPage One page of the entries directly inside a folder or under a key prefix.
 //
-// Example: {"hidden_automatic_count":0,"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912004Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
+// Example: {"hidden_automatic_count":0,"items":[],"listing":{"coverage":"full","inventory_id":null,"observed_at":"2026-11-25T16:51:10.000912000Z","source":"live"},"next_cursor":null,"path":"atlas/runs","total":0,"warnings":[]}
 type EntryPage struct {
 	// HiddenAutomaticCount How many entries of the page are automatic registrations (`Path.registration_method`) whose `registration` the page hides, leaving it null, as it does unless `include_automatic` is true; 0 when it gives them. Each is the folder it is, with its figures.
 	HiddenAutomaticCount int64   `json:"hidden_automatic_count"`
@@ -2798,7 +2798,7 @@ type ImportInventoryRequest struct {
 //
 // The full rules are in spec/api/schemas/Inventory.md, beside this file.
 //
-// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118406Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093220Z","error":null,"finished_at":"2026-11-24T03:10:04.871200316Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 type Inventory struct {
 	// Anonymous True when a Bucket was listed without credentials, as asked or because its `Storage.anonymous` is true. False for a Filesystem and for an external inventory.
 	Anonymous bool `json:"anonymous"`
@@ -2969,7 +2969,7 @@ type InventoryAnalysisPatternsPatternCounts string
 
 // InventoryChangeResult An inventory, and whether this call changed it. It is the answer of `cancelInventory` and of `resumeInventory`.
 //
-// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440771Z","cancel_requested_at":"2026-11-26T09:21:40.730016294Z","created_at":"2026-11-26T09:14:02.660127045Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
+// Example: {"changed":true,"inventory":{"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-26T09:14:03.018440000Z","cancel_requested_at":"2026-11-26T09:21:40.730016000Z","created_at":"2026-11-26T09:14:02.660127000Z","error":null,"finished_at":null,"id":"inv_d6jf8q0fctc5g3p2m7k0","in_use":false,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jf8q0fctc5g3p2m7k0","ownership":"managed","progress":null,"result":null,"resumable":false,"scope_prefix":null,"status":"canceling","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}}
 type InventoryChangeResult struct {
 	// Changed True when this call did what it asks for: `cancelInventory` recorded the request to stop (`cancel_requested_at`), or `resumeInventory` started the attempt. False when the inventory is answered as the call found it: `canceling` already, or ended. Settling a listing that had stopped, which any call does first (`createInventory`, *Who carries the listing* in spec/api/createInventory.md), is not this call's change.
 	Changed bool `json:"changed"`
@@ -2988,7 +2988,7 @@ type InventoryChangeResult struct {
 	// The full rules are in spec/api/schemas/Inventory.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118406Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093220Z","error":null,"finished_at":"2026-11-24T03:10:04.871200316Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
+	// Example: {"anonymous":false,"attempt":1,"attempt_started_at":"2026-11-24T02:58:07.530118000Z","cancel_requested_at":null,"created_at":"2026-11-24T02:58:07.114093000Z","error":null,"finished_at":"2026-11-24T03:10:04.871200000Z","id":"inv_d6jd41gfctc5g3p2m7j0","in_use":true,"location":"/home/dana/.varveio/inventories/bk_d6jc2u0fctc5g3p2m7hg/inv_d6jd41gfctc5g3p2m7j0","ownership":"managed","progress":null,"result":{"allocated_bytes":null,"coverage":"full","file_count":48210,"listing_finished_at":"2026-11-24T03:10:00.000000000Z","listing_started_at":"2026-11-24T02:58:07.912000000Z","manifest_digest":"sha256:9b2f6c1d7a40e8355f0c94d1b6a2e7738c5d0f1e4a69b3c27d8e5f60a1b4c9d2","size_bytes":1318554959872,"unmeasured_entries":0,"unsized_files":0},"resumable":false,"scope_prefix":null,"status":"completed","storage_id":"bk_d6jc2u0fctc5g3p2m7hg","use_error":null}
 	Inventory Inventory `json:"inventory"`
 }
 
@@ -3131,11 +3131,11 @@ type Key = string
 
 // Machine A machine: an environment in which the paths of its Filesystems are valid. It may be a container, and it is neither a host name nor a piece of hardware. It is a plain resource, not a storage: it has no paths, and its description and tags are its own. Nothing inherits a machine's tags, not its Filesystems and not their paths.
 //
-// Example: {"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"}
+// Example: {"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"}
 type Machine struct {
-	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+	// CreatedAt An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 	//
-	// Example: 2026-11-25T16:48:41.192735911Z
+	// Example: 2026-11-25T16:48:41.192735000Z
 	CreatedAt Timestamp `json:"created_at"`
 
 	// Description Free text about the machine; null when there is none.
@@ -3642,7 +3642,7 @@ type NullValue = any
 //
 // The full rules are in spec/api/schemas/Observation.md, beside this file.
 //
-// Example: {"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311250Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
+// Example: {"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:43.007311000Z","source":"live","subtree":{"allocated_bytes":52144021504,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","size_bytes":52143817216,"unmeasured_entries":0,"unsized_files":0}}
 type Observation struct {
 	// Coverage `full` when every in-scope entry was read. A verified folder at the top of another mount and its contents are outside the Filesystem. `truncated` when the read stopped early or left something out; its figures are then a lower bound. It says which entries were read, not which of their facts the listing records: a listing that read every entry and records no lengths is `full`, with a null `size_bytes`. A `size_bytes` that is null is not known under either value, and is no lower bound. Where the only known reason for `truncated` is entries that were counted and could not be read, `unread_entries_only` beside it says so and how many (`UnreadEntriesOnly`).
 	//
@@ -3682,7 +3682,7 @@ type OpaqueStorageSettings map[string]any
 
 // Path A registered path: an address in one storage that someone chose to record, with what they wrote about it and what Varve last measured there, or a folder of a Bucket that an inventory analysis registered on its own (`registration_method`). It is identified by its storage and its path and has no ID of its own. What a person wrote (`description`, `tags`, `attributes`) and what Varve measured (`observation`) are kept apart; a refresh never changes the first, and an edit never changes the second.
 //
-// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735911Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019334Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
+// Example: {"attributes":{},"description":"Atlas: retrieval experiments","effective_tags":{"project":{"inherited":false,"inherited_from":null,"value":"atlas"},"retention":{"inherited":false,"inherited_from":null,"value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"full","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":0,"symlink":2},"inventory_id":null,"kind":"directory","observed_at":"2026-11-25T16:48:41.192735000Z","source":"live","subtree":{"allocated_bytes":214749413376,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","size_bytes":214748364800,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas","registered_at":"2026-11-18T10:02:11.482019000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{"project":"atlas","retention":"keep"},"updated_at":"2026-11-19T08:30:00.120000000Z"}
 type Path struct {
 	// Attributes Attribute values by key. Each key is a `Key`. One path's complete attributes, as their canonical JSON object with keys included, are at most 64 KiB.
 	//
@@ -4607,7 +4607,7 @@ type PathQueryItem struct {
 
 // PathQueryResult The answer to a `PathQuery`.
 //
-// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735911Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep","without_stored_totals_count":0},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:43.007311250Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch","without_stored_totals_count":0}]}},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":2}
+// Example: {"groups":{"retention":{"basis":"subtree","overlaps":true,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"total_values":2,"values":[{"allocated_bytes":214749413376,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":5310,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:41.192735000Z","oldest_observed_at":"2026-11-25T16:48:41.192735000Z","path_count":1,"size_bytes":214748364800,"size_unknown_count":0,"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"keep","without_stored_totals_count":0},{"allocated_bytes":52144021504,"allocation_unknown_count":0,"cost_unknown_count":1,"estimated_storage_cost":null,"file_count":1204,"last_modified_at":"2026-11-20T09:12:44.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311000Z","oldest_observed_at":"2026-11-25T16:48:43.007311000Z","path_count":1,"size_bytes":52143817216,"size_unknown_count":0,"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"value":"scratch","without_stored_totals_count":0}]}},"items":[],"next_cursor":null,"omitted_automatic_count":0,"total":2}
 type PathQueryResult struct {
 	// AttributeKeys With `attribute_keys` in `include`, every attribute key set on a matching path, in key order comparing bytes. Absent otherwise.
 	AttributeKeys *[]AttributeKeySummary `json:"attribute_keys,omitempty"`
@@ -4646,7 +4646,7 @@ type PathSort = string
 //
 // The full rules are in spec/api/schemas/PathQuery.md#summary.
 //
-// Example: {"allocated_bytes":266893434880,"allocation_unknown_count":0,"basis":"subtree","cost_unknown_count":2,"estimated_storage_cost":null,"file_count":6514,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311250Z","oldest_observed_at":"2026-11-25T16:48:41.192735911Z","path_count":2,"size_bytes":266892181016,"size_unknown_count":0,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"without_stored_totals_count":0}
+// Example: {"allocated_bytes":266893434880,"allocation_unknown_count":0,"basis":"subtree","cost_unknown_count":2,"estimated_storage_cost":null,"file_count":6514,"last_modified_at":"2026-11-24T22:15:03.000000000Z","newest_observed_at":"2026-11-25T16:48:43.007311000Z","oldest_observed_at":"2026-11-25T16:48:41.192735000Z","path_count":2,"size_bytes":266892181016,"size_unknown_count":0,"storages":[{"basis":"subtree","pricing":null,"storage_id":"fs_d6jc2s8fctc5g3p2m7g0"}],"totals_in_ancestor_count":0,"truncated_count":0,"unmeasured_entries":0,"unobserved_count":0,"unsized_files":0,"without_stored_totals_count":0}
 type PathSummary struct {
 	AllocatedBytes         *int64 `json:"allocated_bytes"`
 	AllocationUnknownCount int64  `json:"allocation_unknown_count"`
@@ -5027,7 +5027,7 @@ type PathUsageFields struct {
 
 // PathWriteResult What a register or an edit did, with the stored state.
 //
-// Example: {"changed":true,"created":true,"refresh":{"error":null,"outcome":"skipped","source":null},"registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":null,"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"}}
+// Example: {"changed":true,"created":true,"refresh":{"error":null,"outcome":"skipped","source":null},"registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":null,"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481000Z"}}
 type PathWriteResult struct {
 	// Changed True when this call changed anything that is stored.
 	Changed bool `json:"changed"`
@@ -5060,7 +5060,7 @@ type PublicBucketUsage = URIUsage
 
 // Record Where the server keeps the record, the machine it runs on, and the server that answers.
 //
-// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019334Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412008Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
+// Example: {"default_machine_slug":null,"home_path":"/home/dana/.varveio","own_machine":{"created_at":"2026-11-18T10:02:11.482019000Z","description":"The lab's shared dev box","filesystem_count":1,"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"devbox","tags":{"owner":"dana"},"updated_at":"2026-11-18T10:07:15.300412000Z"},"server":{"api_version":"1.0.0","built_at":"2026-11-17T09:41:07.000000000Z","commit":"2f36aba415cc7d0e9b1a4c86f3d5e2a7190b8c4d","features":["live.filesystem","live.s3","live.gcs","live.azure_blob","inventory.create","query.groups","path-patterns"],"name":"varve","read_only":false,"version":"0.1.0"}}
 type Record struct {
 	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
@@ -5273,7 +5273,7 @@ type RefreshRequest struct {
 
 // RefreshResult What one refresh published. `updated_count` and `unchanged_count` together are the number of registered paths the read served: the path named, when it is registered, and every registered path it is above.
 //
-// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012873Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012873Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481772Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481772Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
+// Example: {"inventory_id":null,"observed_at":"2026-11-26T09:02:31.550012000Z","registration":{"attributes":{},"description":null,"effective_tags":{"project":{"inherited":true,"inherited_from":"atlas","value":"atlas"},"retention":{"inherited":true,"inherited_from":"atlas","value":"keep"},"site":{"inherited":true,"inherited_from":"","value":"lab-2"}},"observation":{"coverage":"truncated","entry":null,"exclusions":{"io_error":0,"nested_mount":0,"over_budget":0,"permission_denied":1,"symlink":0},"inventory_id":null,"kind":"directory","observed_at":"2026-11-26T09:02:31.550012000Z","source":"live","subtree":{"allocated_bytes":73728,"file_count":18,"last_modified_at":"2026-11-25T18:20:00.000000000Z","size_bytes":40960,"unmeasured_entries":0,"unsized_files":0}},"path":"atlas/tmp","registered_at":"2026-11-25T16:50:02.000481000Z","registration_method":"manual","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","tags":{},"updated_at":"2026-11-25T16:50:02.000481000Z"},"source":"live","target":{"path":"atlas/tmp","storage_id":"fs_d6jc2s8fctc5g3p2m7g0"},"unchanged":[],"unchanged_count":0,"updated_count":1}
 type RefreshResult struct {
 	// Coverage Whether this live read left anything out at or under the path named, when `registration` is null: `truncated` makes the `subtree` figures lower bounds. Otherwise the member is left out (`refreshPath`, *What the answer says of the folder* in spec/api/refreshPath-unregistered-folder.md).
 	Coverage *Coverage `json:"coverage,omitempty"`
@@ -5455,7 +5455,7 @@ type Space struct {
 //
 // The full rules are in spec/api/schemas/Storage.md, beside this file.
 //
-// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019334Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120933Z","uri":"file:///mnt/work"}
+// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 type Storage struct {
 	// Anonymous True for a public Bucket, which Varve reads without
 	// credentials; false for a Bucket added without it, and
@@ -5670,7 +5670,7 @@ type StorageProtocol string
 
 // StorageRemoval What removing a storage took out of the record, and what it left where it was.
 //
-// Example: {"external_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019334Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120933Z","uri":"file:///mnt/work"}}
+// Example: {"external_inventory_locations":[],"inventory_count":0,"marker_path":null,"path_count":2,"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}}
 type StorageRemoval struct {
 	// ExternalInventoryLocations Where the imported inventories among them are kept. Varve did not write those and has not touched them; empty when there are none.
 	ExternalInventoryLocations []string `json:"external_inventory_locations"`
@@ -5788,9 +5788,9 @@ type TagValueSummary struct {
 // Example: {"project":"atlas","retention":"keep"}
 type Tags map[string]TagValue
 
-// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+// Timestamp An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 //
-// Example: 2026-11-25T16:48:41.192735911Z
+// Example: 2026-11-25T16:48:41.192735000Z
 type Timestamp = wire.Time
 
 // UnchangedPath A registered path that a refresh served and left as it was.
@@ -6329,14 +6329,14 @@ type UsageTagValue struct {
 
 // UsageTimeBin One bin of `UsageTimeline`: the files last modified between `start` and `end`, as that schema says its bins are.
 type UsageTimeBin struct {
-	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+	// End An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 	//
-	// Example: 2026-11-25T16:48:41.192735911Z
+	// Example: 2026-11-25T16:48:41.192735000Z
 	End Timestamp `json:"end"`
 
-	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. A time that a source gave with less precision is padded with zeros. A request spells an instant as a `TimestampInput`.
+	// Start An instant in an answer: RFC 3339 in UTC with exactly nine fractional digits. Varve truncates an instant it keeps to the microsecond, never rounding it up, so the last three digits are zeros, and pads a time that a source gave with less precision with zeros. An instant that an earlier release recorded keeps the digits it was recorded with. A request spells an instant as a `TimestampInput`.
 	//
-	// Example: 2026-11-25T16:48:41.192735911Z
+	// Example: 2026-11-25T16:48:41.192735000Z
 	Start Timestamp `json:"start"`
 
 	// Subtree A count and the two sizes of some set of files. Which set is said
@@ -6383,7 +6383,7 @@ type WriteMarkerRequest struct {
 
 // WriteMarkerResult A Filesystem and what was done with its marker.
 //
-// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019334Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871246Z","uri":"file:///mnt/work"}}
+// Example: {"marker":{"error":null,"outcome":"written","path":"/mnt/work/.varveio-fs"},"storage":{"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":true,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-26T09:14:03.550871000Z","uri":"file:///mnt/work"}}
 type WriteMarkerResult struct {
 	// Marker What a call did with a Filesystem's marker file.
 	//
@@ -6395,7 +6395,7 @@ type WriteMarkerResult struct {
 	// The full rules are in spec/api/schemas/Storage.md, beside this file.
 	//
 	//
-	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019334Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120933Z","uri":"file:///mnt/work"}
+	// Example: {"anonymous":false,"cloud_account_id":null,"created_at":"2026-11-18T10:02:11.482019000Z","description":"Scratch disk of the lab's dev box","id":"fs_d6jc2s8fctc5g3p2m7g0","inventory_id":null,"inventory_retention":"two","inventory_use":null,"kind":"filesystem","live_listing":true,"pricing":null,"protocol":null,"settings":{"boot_volume_group":null,"machine_id":"mch_d6jc2rofctc5g3p2m7f0","marker_required":false,"path":"/mnt/work"},"slug":"work","tags":{"site":"lab-2"},"updated_at":"2026-11-18T10:05:40.006120000Z","uri":"file:///mnt/work"}
 	Storage Storage `json:"storage"`
 }
 

@@ -329,9 +329,9 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 
 	var results []RegistrationWriteResult
 	if atomic {
-		results, err = s.repository.ApplyRegistrationsAtomically(ctx, id, writes, s.now().UTC())
+		results, err = s.repository.ApplyRegistrationsAtomically(ctx, id, writes, Instant(s.now()))
 	} else {
-		results, err = s.repository.ApplyRegistrations(ctx, id, writes, s.now().UTC())
+		results, err = s.repository.ApplyRegistrations(ctx, id, writes, Instant(s.now()))
 	}
 	var attributed *RegistrationWriteError
 	if errors.As(err, &attributed) && ctx.Err() == nil {

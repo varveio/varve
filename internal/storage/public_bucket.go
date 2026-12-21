@@ -310,7 +310,7 @@ func (r *PublicBucketRead) Entries(ctx context.Context, request EntriesRequest) 
 			page.Pricing = cost.prices
 		}
 		if page.ObservedAt.IsZero() {
-			page.ObservedAt = r.service.now().UTC()
+			page.ObservedAt = Instant(r.service.now())
 		}
 		if page.Truncated {
 			return page, nil

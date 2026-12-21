@@ -178,15 +178,15 @@ func (s *Service) UpdateStorage(ctx context.Context, ref StorageRef, update Stor
 		if !ok {
 			return Resource{}, errors.New("storage update: the record cannot update Azure account pricing")
 		}
-		resource, err = pricing.UpdateStorageWithAzurePricing(ctx, ref, s.now().UTC(), change, update.Inventory, copyAzurePricing)
+		resource, err = pricing.UpdateStorageWithAzurePricing(ctx, ref, Instant(s.now()), change, update.Inventory, copyAzurePricing)
 	case update.Inventory == nil:
-		resource, err = s.repository.UpdateStorage(ctx, ref, s.now().UTC(), change)
+		resource, err = s.repository.UpdateStorage(ctx, ref, Instant(s.now()), change)
 	default:
 		selecting, ok := s.repository.(inventorySelecting)
 		if !ok {
 			return Resource{}, errors.New("storage update: the record cannot change the inventory in use")
 		}
-		resource, err = selecting.UpdateStorageSelecting(ctx, ref, s.now().UTC(), change, update.Inventory)
+		resource, err = selecting.UpdateStorageSelecting(ctx, ref, Instant(s.now()), change, update.Inventory)
 	}
 	if err != nil {
 		return Resource{}, updateStorageError(err)
