@@ -12,7 +12,9 @@ import (
 )
 
 // parsedQuery is a query of text over every storage, leaving automatic
-// registrations out, with its members set as the server sets them.
+// registrations out, with the members these tests use (tags, direct and
+// missing tags, condition) set as the server sets them; the server sets
+// others too.
 func parsedQuery(t *testing.T, text string) storage.PathQuery {
 	t.Helper()
 	request := storage.PathQuery{Limit: 200, SortField: storage.PathQuerySortPath}
@@ -107,6 +109,44 @@ func TestListedAndGroupedQueriesCountTheSameAutomatic(t *testing.T) {
 			}
 			if result.OmittedAutomatic != want {
 				t.Errorf("%q (summary %t) left out %d, want %d", text, summary, result.OmittedAutomatic, want)
+			}
+		}
+	}
+
+	// Grouped by a key, with and without the key's own filter left out of
+	// its groups (group_unfiltered): a row admitted only to that key's
+	// groups matches less than the whole filter, and is not counted.
+	for _, test := range []struct {
+		text       string
+		unfiltered []string
+		want       int64
+	}{
+		{"team:keep", nil, 1},
+		{"team:keep", []string{"team"}, 1},
+		{"team:k*", []string{"team"}, 1},
+		{"-team:*", []string{"team"}, 3},
+		{"direct:team:keep", []string{"team"}, 0},
+		{"direct:varve.kind:x", []string{"varve.kind"}, 1},
+		{"team:keep team:other", []string{"team"}, 0},
+	} {
+		for _, items := range []bool{true, false} {
+			request := parsedQuery(t, test.text)
+			request.GroupKeys = []string{"team", "varve.kind"}
+			request.GroupUnfilteredKeys = test.unfiltered
+			request.SkipItems = !items
+			result, err := record.store.QueryPaths(t.Context(), request)
+			if err != nil {
+				t.Fatalf("%q grouped (unfiltered %v): %v", test.text, test.unfiltered, err)
+			}
+			if result.OmittedAutomatic != test.want {
+				t.Errorf("%q grouped (unfiltered %v, items %t) left out %d, want %d", test.text, test.unfiltered, items, result.OmittedAutomatic, test.want)
+			}
+			// An automatic registration inside a match adds its totals as a
+			// folder that is not registered (addInside); none is a match.
+			for _, member := range result.GroupMembers {
+				if member.Automatic && !(member.Inside && member.AsFolder) {
+					t.Errorf("%q grouped: automatic %s is a match", test.text, member.Path)
+				}
 			}
 		}
 	}

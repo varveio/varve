@@ -142,9 +142,13 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 // countOmittedAutomatic counts the automatic registrations the request's
 // filter would match if it did not leave them out.
 func countOmittedAutomatic(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery) (int64, error) {
+	// A filter that asks for manual registrations alone leaves none out.
+	if needsOwnMetadata(request.Filter) || request.Filter.Automatic != nil && !*request.Filter.Automatic {
+		return 0, nil
+	}
 	// Only a Bucket has automatic registrations (PublishFigures).
 	buckets := slices.DeleteFunc(slices.Clone(resources), func(resource selectedStorage) bool { return resource.ID.Type != extid.Bucket })
-	if len(buckets) == 0 || needsOwnMetadata(request.Filter) {
+	if len(buckets) == 0 {
 		return 0, nil
 	}
 	automatic := true
