@@ -39,9 +39,9 @@
 
 ## Record who owns it and explore in a browser
 
-![Varve browser UI on the 697 TiB 1000 Genomes bucket filtered to ext:cram (142 TiB, 20%), showing ranked folders with saved descriptions and expanded Tags by cost bars for project and kind](docs/guide/images/varve-overview-1000genomes.png)
+![Varve browser UI on the 697 TiB 1000 Genomes bucket showing 26 registered paths sorted by size with saved descriptions, data-type facet chips, and inline tag pills for assembly, data-type, kind, and phase](docs/guide/images/varve-registered-1000genomes.png)
 
-*Attach descriptions and inheritable `key=value` tags in your local SQLite record, search them with `varve search`, or filter by tag, extension, file size, or modification time and break down costs by tag in [`varve ui`](docs/guide/open-the-browser.md). Try the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core), or query it from the CLI with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`; when pointed at a server, writes go to the server's record ([The server](docs/concepts/server.md)).*
+*Attach descriptions and inheritable `key=value` tags in your local SQLite record, search them with `varve search`, or browse registered paths with tag facets, filters, and cost breakdowns in [`varve ui`](docs/guide/open-the-browser.md). Try the hosted [59 TiB `nf-core` live demo](https://demo.varve.io/nf-core), or query it from the CLI with `VARVE_ENDPOINT=https://demo.varve.io/nf-core`; when pointed at a server, writes go to the server's record ([The server](docs/concepts/server.md)).*
 
 ## Install
 
