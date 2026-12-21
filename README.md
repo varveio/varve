@@ -15,7 +15,7 @@
   <a href="#install">Install</a> ·
   <a href="#patterns">Patterns</a> ·
   <a href="https://demo.varve.io/nf-core">Live 59 TiB demo</a> ·
-  <a href="https://preview-pattern-cinema.varve-io.pages.dev/preview/xray/essay/">Interactive 697 TiB essay</a> ·
+  <a href="https://varve.io/pathshape/intro/">Interactive 697 TiB essay</a> ·
   <a href="https://varve.io/docs">Docs</a>
 </p>
 
@@ -35,7 +35,7 @@
 
 ![varve summary s3://1000genomes/1000G_2504_high_coverage/ --anonymous showing 9 inferred patterns covering 99% of 6,659 files (49.3 TiB) with paired companion suffixes](docs/guide/images/summary-1000genomes.png)
 
-*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://preview-pattern-cinema.varve-io.pages.dev/preview/xray/essay/)).*
+*Inside the `1000G_2504_high_coverage/` row from the tree above (49.3 TiB, $1,161/mo), nine inferred patterns explain 99% of the files (6,624 of 6,659) and >99% of the bytes, pairing companion suffixes like `.cram` with `.cram.crai` from names alone ([Summarize file-name patterns](docs/guide/summarize-file-patterns.md) · standalone [Pathshape](https://github.com/varveio/pathshape) · [697 TiB visual essay](https://varve.io/pathshape/intro/)).*
 
 ## Record who owns it and explore in a browser
 
@@ -121,7 +121,7 @@ See [Add a disk](docs/guide/add-a-disk.md), [List a storage](docs/guide/list-a-s
 
 ## How it works
 
-- **Parallel bucket listing:** Powered by [Swath](https://github.com/varveio/swath), which splits key ranges dynamically across workers — 37M NOAA objects in 60.9 s on 4 vCPUs ([field guide](https://varve.io/swath/field-guide/)) and 1.09B objects in 238 s on 64 vCPUs ([`sentinel-cogs` run](https://github.com/varveio/swath/blob/v0.5.0-rc.6/docs/measurements/listing-runs.md#sentinel-cogs-2026-11-17)).
+- **Parallel bucket listing:** Powered by [Swath](https://github.com/varveio/swath), which splits key ranges dynamically across workers — 37M NOAA objects in 60.9 s on 4 vCPUs ([field guide](https://varve.io/swath/field-guide/)) and 1.10B objects in 207 s on 64 vCPUs ([measured runs](https://github.com/varveio/swath/blob/main/docs/measurements/listing-runs.md)).
 - **Plain Parquet inventories:** Listings use [SeekParquet](https://github.com/varveio/seekparquet) — sorted, key-disjoint Parquet parts queried directly with no database import and readable by DuckDB or pyarrow ([inventory selection](docs/internals/inventory-selection.md)).
 - **Pattern inference from names alone:** `varve summary` uses the two-pass engine published standalone as [Pathshape](https://github.com/varveio/pathshape) (Go library and CLI): Pass 1 samples names to learn frozen rules, Pass 2 recounts every file for exact counts and byte totals ([internals](docs/internals/file-patterns.md)).
 - **Local, typed record:** Your SQLite record and saved listings live in `~/.varveio` (Apache-2.0, no sign-up, no telemetry). The CLI, browser UI, and server share one [`api/v1/`](api/v1/) contract ([data model](docs/internals/model.md) · [back up](docs/guide/backup.md) · [restore](docs/guide/restore.md) · [known limits](docs/guide/known-limits.md)).
