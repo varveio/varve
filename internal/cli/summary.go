@@ -287,7 +287,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	}
 	options := pathshape.TableOptions{
 		Fields: fields, Truncated: lowerBound, Incomplete: r.Coverage == apiv1.CoverageTruncated,
-		Width: width, All: all,
+		Width: width, All: all, Color: a.color(),
 	}
 	if forced, _ := flags.GetBool("patterns"); forced {
 		options.View = pathshape.ViewLayouts

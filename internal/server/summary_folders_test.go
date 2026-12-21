@@ -101,7 +101,7 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if !ok || len(days.Fields) != 2 {
 		t.Fatalf("days row in %s", response.Body)
 	}
-	if f := days.Fields[0]; f.Name == nil || *f.Name != "day" || f.Type != apiv1.PathPatternFieldTypeVar {
+	if f := days.Fields[0]; f.Name == nil || *f.Name != "day" || f.Type != apiv1.PathPatternFieldTypeDateIso {
 		t.Fatalf("days key field = %+v", f)
 	}
 	if f := days.Fields[1]; f.Type != apiv1.PathPatternFieldTypeRelativePath || f.Distinct == nil || *f.Distinct != 16 || len(f.TopValues) == 0 {

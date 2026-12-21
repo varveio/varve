@@ -7198,7 +7198,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-Go module github.com/varveio/pathshape v0.1.1 (LICENSE)
+Go module github.com/varveio/pathshape v0.2.0 (LICENSE)
 
                                  Apache License
                            Version 2.0, January 2004
@@ -7249,8 +7249,8 @@ Go module github.com/varveio/pathshape v0.1.1 (LICENSE)
 
       "Contribution" shall mean any work of authorship, including
       the original version of the Work and any modifications or additions
-      to that Work or Derivative Works, that is intentionally submitted
-      to Licensor for inclusion in the Work by the copyright owner
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
       or by an individual or Legal Entity authorized to submit on behalf of
       the copyright owner. For the purposes of this definition, "submitted"
       means any form of electronic, verbal, or written communication sent
@@ -7403,7 +7403,7 @@ Go module github.com/varveio/pathshape v0.1.1 (LICENSE)
    limitations under the License.
 
 ================================================================================
-Go module github.com/varveio/pathshape v0.1.1 (NOTICE)
+Go module github.com/varveio/pathshape v0.2.0 (NOTICE)
 
 pathshape
 Copyright 2026 Varve Systems Ltd
