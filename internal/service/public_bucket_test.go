@@ -73,14 +73,14 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 				fmt.Fprint(w, `<ListBucketResult><Contents><Key>prefix/a</Key><Size>4</Size><StorageClass>STANDARD</StorageClass></Contents><Contents><Key>prefix/b</Key><Size>5</Size><StorageClass>STANDARD</StorageClass></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 			}))
 			defer provider.Close()
-			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
 					t.Fatal("unexpected transient binding")
 				}
 				opened = append(opened, *b.Region)
 				b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
-			}
+			})
 			read, err := h.inventories.ResolvePublicBucket(t.Context(), "s3://fixture-bucket/prefix/", "")
 			if err != nil || read.StorageID() != nil {
 				t.Fatalf("resolve: %+v, %v", read, err)
@@ -191,9 +191,9 @@ func TestPublicGCSPlacement(t *testing.T) {
 				}
 			}))
 			defer provider.Close()
-			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				return source.Open(ctx, storage.BucketURI(b), source.Options{Endpoint: provider.URL + "/storage/v1/", Anonymous: anon})
-			}
+			})
 			if test == "paging" {
 				checkPublicEntryPages(t, h, uri, "us-east4")
 			} else {
@@ -236,13 +236,13 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		fmt.Fprint(w, `<ListBucketResult><Contents><Key>atlas/a</Key><Size>9</Size><StorageClass>STANDARD_IA</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 	}))
 	defer provider.Close()
-	h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+	h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 		if !anon || !b.PublicEndpoint() {
 			t.Fatal("unexpected provider binding")
 		}
 		b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
 		return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
-	}
+	})
 	backend := h.record.backend
 	backend.Service = h.inventories
 	handler := responsecheck.Handler(t, NewAPIHandler(backend))
@@ -354,7 +354,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				fmt.Fprint(w, `{"kind":"storage#objects","items":[{"name":"atlas/file","bucket":"fixture-data","generation":"1700000000000000","etag":"fixture","size":"9","updated":"2025-01-01T00:00:00Z","storageClass":"STANDARD"}]}`)
 			}))
 			defer provider.Close()
-			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
 					t.Fatal("unexpected transient binding")
 				}
@@ -366,7 +366,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				}
 				options.Anonymous = anon
 				return source.Open(ctx, location, options)
-			}
+			})
 			read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
 			if err != nil {
 				t.Fatal(err)
@@ -413,13 +413,13 @@ func TestPublicBucketCLIErrors(t *testing.T) {
 				}
 			}))
 			defer provider.Close()
-			h.source.openLive = func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if tc.status == 0 {
 					return nil, listing.ErrUnavailable
 				}
 				b.EndpointURL, b.UsePathStyle = &provider.URL, new(true)
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
-			}
+			})
 			backend := h.record.backend
 			backend.Service = h.inventories
 			connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {

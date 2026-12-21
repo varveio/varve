@@ -16,9 +16,22 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
+// refreshObserverResolver is the refresher's resolver: it binds live and
+// Swath import observers and checks a listing against this machine's
+// volumes (liveResolver), and binds the observers of an inventory and
+// reads its publication (inventoryResolver).
 type refreshObserverResolver struct {
+	*liveResolver
+	*inventoryResolver
+}
+
+// liveResolver binds live and Swath import refresh observers, and checks a
+// Filesystem listing against the volume of its root on this machine.
+type liveResolver struct {
 	version     string
 	filesystems *localfs.Source
+	// inventories, which may be nil, holds the inventory in use that a
+	// live read is written into (versionObserver).
 	inventories *inventoryBrowser
 	volumeProbe interface {
 		ReadVolumeID(context.Context, *os.File) (*storage.VolumeID, error)
@@ -28,16 +41,27 @@ type refreshObserverResolver struct {
 	openLive func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)
 }
 
+// inventoryResolver binds the refresh observers of an attached or a named
+// inventory, and reads an inventory's publication.
+type inventoryResolver struct {
+	version string
+	// inventories, which may be nil, serves attached runs.
+	inventories *inventoryBrowser
+}
+
 // newRefreshObserverResolver binds live, Swath import, and attached-inventory
 // refresh observers. inventories, which may be nil, serves attached runs.
 func newRefreshObserverResolver(version string, inventories *inventoryBrowser) *refreshObserverResolver {
 	return &refreshObserverResolver{
-		version:     version,
-		filesystems: localfs.NewSource(version),
-		inventories: inventories,
-		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
-			return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
+		liveResolver: &liveResolver{
+			version:     version,
+			filesystems: localfs.NewSource(version),
+			inventories: inventories,
+			openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
+				return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
+			},
 		},
+		inventoryResolver: &inventoryResolver{version: version, inventories: inventories},
 	}
 }
 
@@ -45,7 +69,7 @@ func newRefreshObserverResolver(version string, inventories *inventoryBrowser) *
 // identity. A Filesystem's can also write its read of a folder, and a
 // Bucket's its read of a key prefix, into the storage's inventory in use
 // (versionObserver).
-func (resolver *refreshObserverResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
+func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
 	if ctx == nil {
 		return nil, errors.New("refresh observer: nil context")
 	}
@@ -97,7 +121,7 @@ func (resolver *refreshObserverResolver) Resolve(ctx context.Context, id extid.S
 // constructing a provider adapter and returns the run it opened. The import
 // is observed from the run's summary, as a refresh from an attached
 // inventory is, after a walk that checks every key.
-func (resolver *refreshObserverResolver) ResolveSwath(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, request storage.SwathImport) (observation.MultiSource, storage.InventoryRun, error) {
+func (resolver *liveResolver) ResolveSwath(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, request storage.SwathImport) (observation.MultiSource, storage.InventoryRun, error) {
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket {
 		return nil, storage.InventoryRun{}, errors.New("refresh observer: invalid Swath resolver")
 	}
@@ -131,7 +155,7 @@ func (resolver *refreshObserverResolver) ResolveSwath(ctx context.Context, id ex
 // provider that refused (unloadableCredentials, bucketProviderFailure).
 // An S3 directory bucket is STORAGE_NOT_LISTABLE before
 // the provider is asked anything.
-func (resolver *refreshObserverResolver) bindBucket(ctx context.Context, id extid.StorageID, configuration storage.BucketRefreshBinding) (*bucketObserver, error) {
+func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID, configuration storage.BucketRefreshBinding) (*bucketObserver, error) {
 	if storage.IsDirectoryBucket(configuration.Provider, configuration.Name) {
 		return nil, directoryBucketRefusal(id, configuration.Provider, configuration.Name)
 	}
@@ -174,6 +198,6 @@ func (source closableMultiSource) Close() error {
 }
 
 var (
-	_ storage.RefreshObserverResolver      = (*refreshObserverResolver)(nil)
-	_ storage.SwathRefreshObserverResolver = (*refreshObserverResolver)(nil)
+	_ storage.RefreshObserverResolver      = (*liveResolver)(nil)
+	_ storage.SwathRefreshObserverResolver = (*liveResolver)(nil)
 )

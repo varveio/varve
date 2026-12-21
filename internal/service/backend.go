@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathsource"
 )
 
 // OpenStampedServer opens a long-running server reporting build, the
@@ -118,6 +119,7 @@ type composition struct {
 	home           Home
 	listingFiles   listingFiles
 	bucketChildren *listingSource
+	liveReads      *liveReads
 	service        *storage.Service
 	resolver       *refreshObserverResolver
 	refresher      *storage.Refresher
@@ -142,15 +144,15 @@ func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger
 func composeOver(store *sqlite.Store, repository storage.Repository, machine storage.Machine, home Home, version string, logger *slog.Logger) composition {
 	files := listingFiles{home: listingRoot(home)}
 	store.SetListingHome(string(files.home))
-	bucketChildren := newListingSource(store)
-	bucketChildren.recordHome = string(home)
+	reads := newListingReads(store, string(home))
+	bucketChildren := reads.listingSource
 	bucketChildren.inventories.setLogger(logger)
 	// The service's cursors hold while this process serves the record.
 	cursorSecret := make([]byte, storage.MinCursorSecret)
 	rand.Read(cursorSecret)
 	service, err := storage.New(repository, machine, storage.Readers{
-		Buckets:      bucketChildren,
-		Usages:       bucketChildren,
+		Buckets:      reads,
+		Usages:       reads,
 		ListingFiles: files,
 		Locations:    storage.ProviderLocations,
 	}, cursorSecret, nil, nil)
@@ -166,10 +168,36 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 		home:           home,
 		listingFiles:   files,
 		bucketChildren: bucketChildren,
+		liveReads:      reads.liveReads,
 		service:        service,
 		resolver:       resolver,
 		refresher:      refresher,
 	}
+}
+
+// reads is what the composition's service reads storages through.
+func (record composition) reads() listingReads {
+	return listingReads{listingSource: record.bucketChildren, liveReads: record.liveReads}
+}
+
+// listingReads is what a service reads storages through (storage.Readers'
+// Buckets and Usages): inventories and a Bucket's children through the
+// listing source, and what a storage holds now through the live reads.
+type listingReads struct {
+	*listingSource
+	*liveReads
+}
+
+// newListingReads builds the listing source over handles and the live
+// reads of the record in recordHome.
+func newListingReads(handles inventoryHandleReader, recordHome string) listingReads {
+	return listingReads{listingSource: newListingSource(handles), liveReads: newLiveReads(recordHome)}
+}
+
+// setOpenLive makes both open a Bucket's live lister with open.
+func (reads listingReads) setOpenLive(open func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)) {
+	reads.listingSource.openLive = open
+	reads.liveReads.openLive = open
 }
 
 // backend is the v1 server's backend over the composition: its store,

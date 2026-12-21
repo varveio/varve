@@ -36,12 +36,12 @@ func TestR2BucketIsReadLive(t *testing.T) {
 	for key, size := range map[string]int64{"logs/2026/a.log": 5, "logs/2026/b.log": 7, "logs/x": 3, "logs.txt": 11, "other/y": 13} {
 		provider.put(key, size, "STANDARD")
 	}
-	record.bucketChildren.openLive = func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+	record.reads().setOpenLive(func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		if bucket.EndpointURL == nil || *bucket.EndpointURL != endpoint {
 			t.Errorf("a lister was opened at %v, want %s", bucket.EndpointURL, endpoint)
 		}
 		return swath.Open(ctx, "s3://"+bucket.Name, swath.Options{Endpoint: provider.url, Region: "auto", PathStyle: true, Anonymous: true, S3Compat: "r2"})
-	}
+	})
 
 	serve := wiredServer(t, record.backend())
 	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "lake", "region": "auto", "endpoint_url": "`+endpoint+`", "path_style": true}, "live_listing": true}`)

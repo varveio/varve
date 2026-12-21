@@ -49,7 +49,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 	}
 
 	handler := NewAPIHandler(record.backend)
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
 		inventory, err := swathsource.OpenInventory(dataset)

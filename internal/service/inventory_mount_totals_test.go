@@ -208,7 +208,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 	mount.AllocatedBytes = new(int64(8192))
 	empty := dirRow("empty/")
 	empty.Device = device
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)
@@ -555,7 +555,7 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	mount := dirRow("mnt/data/")
 	mount.Device = new(*device ^ 1)
 	backend := record.backend
-	source := newListingSource(record.store)
+	source := newListingReads(record.store, "")
 	t.Cleanup(func() {
 		if err := source.Close(); err != nil {
 			t.Error(err)

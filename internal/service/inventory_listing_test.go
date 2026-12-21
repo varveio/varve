@@ -40,7 +40,7 @@ type browseHarness struct {
 	database    string
 	record      *v1Record
 	inventories *storage.Service
-	source      *listingSource
+	source      listingReads
 }
 
 func newBrowseHarness(t *testing.T) browseHarness {
@@ -55,7 +55,7 @@ func newBrowseHarness(t *testing.T) browseHarness {
 		t.Fatalf("open store = (%t, %v)", found, err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	source := newListingSource(store)
+	source := newListingReads(store, "")
 	t.Cleanup(func() { _ = source.Close() })
 	machine := storage.Machine{
 		Files:    localfs.Inspector{},
@@ -449,10 +449,10 @@ func TestInventoryChildrenServeOnlyBucketsWithHandle(t *testing.T) {
 	harness := newBrowseHarness(t)
 	var cursors []*string
 	providerCalls := 0
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return recordingLister(&cursors), nil
-	}
+	})
 	directory := swathFixture(t, s3Fixture)
 	retained := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, retained, directory)
@@ -484,10 +484,10 @@ func TestInventoryChildrenServeOnlyBucketsWithHandle(t *testing.T) {
 func TestInventoryChildrenRefuseAChangedInventoryWithoutFallback(t *testing.T) {
 	harness := newBrowseHarness(t)
 	providerCalls := 0
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return liveObjectLister(), nil
-	}
+	})
 	copied := copySwathTestDataset(t, swathFixture(t, s3Fixture))
 	id := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, id, copied)
@@ -519,9 +519,9 @@ func assertRefusedHandle(t *testing.T, err error) {
 func TestInventoryChildrenCursorStaysWithItsProducer(t *testing.T) {
 	harness := newBrowseHarness(t)
 	var cursors []*string
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return recordingLister(&cursors), nil
-	}
+	})
 	directory := swathFixture(t, s3Fixture)
 	id := harness.bucket(t, "fixture-bucket")
 	live, err := contentsPage(harness, id, "", 1, nil)
@@ -903,9 +903,9 @@ func TestInventoryChildrenLogOneRecordPerPageWithoutListingContent(t *testing.T)
 func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	var cursors []*string
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return recordingLister(&cursors), nil
-	}
+	})
 	id := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, id, swathFixture(t, s3Fixture))
 

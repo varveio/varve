@@ -72,7 +72,7 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 			return completedPage(""), nil
 		}
 	}
-	harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return lookupPageLister{
 			pageLister: pageLister{page: page},
 			lookup: func(_ context.Context, key []byte) (listing.LookupResult, error) {
@@ -80,7 +80,7 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 				return listing.LookupResult{}, nil
 			},
 		}, nil
-	}
+	})
 
 	request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive)}
 	for path, want := range map[string]int{"": 0, "object/": 0, "missing/": 0, "prefix/": 1} {
@@ -119,12 +119,12 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 	for _, test := range bucketKeyLookupCases {
 		t.Run(test.name, func(t *testing.T) {
 			var keys []string
-			harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+			harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 				return lookupPageLister{lookup: func(ctx context.Context, key []byte) (listing.LookupResult, error) {
 					keys = append(keys, string(key))
 					return test.lookup(ctx, key)
 				}}, nil
-			}
+			})
 
 			request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive), MaxDuration: test.budget}
 			_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
@@ -136,10 +136,10 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 	}
 
 	t.Run("inventory requested without one in use", func(t *testing.T) {
-		harness.source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+		harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 			t.Fatal("opened live source for an inventory request")
 			return nil, nil
-		}
+		})
 		request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceInventory)}
 		_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
 		assertBucketKeyRefusal(t, err, "object", false, false)

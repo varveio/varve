@@ -50,7 +50,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 
 	size := int64(5)
 	var opened []storage.BucketRecord
-	record.bucketChildren.openLive = func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
+	record.reads().setOpenLive(func(_ context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
 		opened = append(opened, bucket)
 		return pageLister{page: func(request listing.PageRequest) (listing.Page, error) {
 			if string(request.Prefix) == "deep/" {
@@ -61,7 +61,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 				listing.Entry{Key: []byte("shots/"), Kind: listing.KindPrefix},
 			), nil
 		}}, nil
-	}
+	})
 	walk := &walkLister{batches: []listing.WalkBatch{{Entries: []listing.Entry{
 		{Key: []byte("shots/2026/x.jpg"), Kind: listing.KindObject, Size: &size},
 	}}}}

@@ -49,7 +49,7 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
 	record := composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, home, version, logger)
 	record.bucketChildren.inventories.localOnly = true
-	record.bucketChildren.openLive = refuseLive
+	record.reads().setOpenLive(refuseLive)
 	record.bucketChildren.inventories.reads = readOnlyReads
 	record.bucketChildren.usage = &readOnlyUsage
 	// A sort holds and sizes every entry of its level, each as a usage

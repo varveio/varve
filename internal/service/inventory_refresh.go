@@ -44,7 +44,7 @@ type inventoryObserver struct {
 // ListingPublishedAt reads when the listing handle names was published, as
 // its manifest says, refusing a manifest other than the one handle names
 // (storage.ListingPublication).
-func (resolver *refreshObserverResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
+func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
 	metadata, err := pinnedListingMetadata(ctx, handle)
 	if err != nil {
 		return time.Time{}, err
@@ -57,7 +57,7 @@ func (resolver *refreshObserverResolver) ListingPublishedAt(ctx context.Context,
 
 // ListingSpace returns the pinned Filesystem listing's recorded volume space,
 // or nil for a Bucket listing or one without a complete measurement.
-func (resolver *refreshObserverResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
+func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
 	metadata, err := pinnedListingMetadata(ctx, handle)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRe
 // fits a root on device (listingOnDevice), refusing a manifest other than
 // the one handle names (storage.ListingVolume). A failure for the index
 // limit is marked so (markIndexLimit).
-func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
+func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, device *uint64, rootID *storage.VolumeID) (bool, error) {
 	if storage.DifferentVolumeID(rootID, handle.VolumeID) {
 		return false, nil
 	}
@@ -127,7 +127,7 @@ func (resolver *refreshObserverResolver) ListingOnDevice(ctx context.Context, bi
 
 // ListingVolumeMatches compares the recorded listing identity with an opened
 // local root. Without either observation the existing checks decide.
-func (resolver *refreshObserverResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
+func (resolver *liveResolver) ListingVolumeMatches(ctx context.Context, binding storage.RefreshBinding, recorded *storage.VolumeID) (bool, error) {
 	if recorded == nil || !binding.OnThisMachine() {
 		return true, nil
 	}
@@ -145,7 +145,7 @@ func (resolver *refreshObserverResolver) ListingVolumeMatches(ctx context.Contex
 	return !storage.DifferentVolumeID(recorded, live), err
 }
 
-func (resolver *refreshObserverResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
+func (resolver *liveResolver) readVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
 	if resolver.volumeProbe != nil {
 		return resolver.volumeProbe.ReadVolumeID(ctx, root)
 	}
@@ -205,7 +205,7 @@ func listingOnDevice(ctx context.Context, inventory swathsource.Lister, device u
 // storage.ErrInventoryVersionChanged, and reads the record again. A
 // Bucket's run is observed through its summary; a Filesystem's, when it
 // feeds refresh (filesystemRefreshRefusal), by the live observer's rules.
-func (resolver *refreshObserverResolver) ResolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket && id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid inventory resolver")
 	}
@@ -577,5 +577,5 @@ func inventoryRefreshError(ctx context.Context, err error) error {
 var (
 	_ observation.MultiSource                  = (*inventoryObserver)(nil)
 	_ observation.MultiSource                  = (*filesystemInventoryObserver)(nil)
-	_ storage.InventoryRefreshObserverResolver = (*refreshObserverResolver)(nil)
+	_ storage.InventoryRefreshObserverResolver = (*inventoryResolver)(nil)
 )

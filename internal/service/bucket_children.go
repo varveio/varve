@@ -25,11 +25,11 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
-// listingSource serves Bucket and Filesystem inventory browsing, live Bucket
-// listings, and storage usages.
+// listingSource serves Bucket and Filesystem inventory browsing, a Bucket's
+// children listed live, and storage usages read from inventories; live
+// usage reports and path patterns are liveReads'.
 type listingSource struct {
 	inventories   *inventoryBrowser
-	recordHome    string
 	cursorKey     [32]byte
 	cursorErr     error
 	openLive      func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)

@@ -148,7 +148,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 
 	// Give the paging reader its own browser over the already configured store.
 	store := record.store
-	source := newListingSource(store)
+	source := newListingReads(store, "")
 	defer source.Close()
 	service := teststorage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
 
