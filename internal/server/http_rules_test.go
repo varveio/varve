@@ -163,3 +163,34 @@ func TestRequestTypeErrorNamesTheWireMember(t *testing.T) {
 		}
 	}
 }
+
+// A body past the budget is within it only by the length of its own
+// "cursor" member, spelled so, as the body writes it.
+func TestBodyLimitLeavesOutTheCursorAlone(t *testing.T) {
+	// body is `{"path":"…","NAME":VALUE}`, rest bytes long without that
+	// member.
+	body := func(rest int, name, value string) string {
+		return `{"path":"` + strings.Repeat("p", rest-len(`{"path":""}`)) + `","` + name + `":` + value + `}`
+	}
+	cursor := `"` + strings.Repeat("c", 500) + `"`
+
+	for _, test := range []struct {
+		name string
+		data string
+		want bool
+	}{
+		{"at the budget without a cursor", strings.Repeat(" ", maxBodyBytes), true},
+		{"over the budget without a cursor", `{"path":"` + strings.Repeat("p", maxBodyBytes) + `"}`, false},
+		{"at the budget besides its cursor", body(maxBodyBytes, "cursor", cursor), true},
+		{"one byte over besides its cursor", body(maxBodyBytes+1, "cursor", cursor), false},
+		{"a cursor in another case", body(maxBodyBytes, "CURSOR", cursor), false},
+		{"a cursor of invalid UTF-8", body(maxBodyBytes+100, "cursor", `"`+strings.Repeat("\xff", 500)+`"`), false},
+		{"a null cursor", body(maxBodyBytes, "cursor", "null"), false},
+		{"a cursor that is a number", body(maxBodyBytes, "cursor", strings.Repeat("7", 500)), false},
+		{"not an object", `[` + strings.Repeat(" ", maxBodyBytes) + `]`, false},
+	} {
+		if got := withinBodyLimit([]byte(test.data)); got != test.want {
+			t.Errorf("%s (%d bytes): within the limit = %v, want %v", test.name, len(test.data), got, test.want)
+		}
+	}
+}

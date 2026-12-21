@@ -53,17 +53,22 @@ type pathQuery struct {
 	// of one request reads the same; readsNow is set when it reads it.
 	now      time.Time
 	readsNow bool
+	// anchor is the cursor's anchor, nil when it carries its path.
+	anchor *pathAnchor
+	// anchors seals the anchor of a cursor of a page that ends at a long
+	// path.
+	anchors anchorSealer
 }
 
 // pathQueryFromWire checks every member of a queryPaths body against the
 // contract and returns it as the record reads it. now is what the filter's
 // query reads as now, unless the cursor carries the instant its first page
-// read.
-func pathQueryFromWire(body apiv1.PathQuery, now time.Time) (pathQuery, error) {
+// read. anchors seals the anchors of its cursors.
+func pathQueryFromWire(body apiv1.PathQuery, now time.Time, anchors anchorSealer) (pathQuery, error) {
 	// The cursor is refused after the rest of the body, whose own
 	// refusals come first.
 	cursor, now, cursorErr := decodePathCursor(body.Cursor, now)
-	query := pathQuery{request: storage.PathQuery{IncludeTags: true}, now: now}
+	query := pathQuery{request: storage.PathQuery{IncludeTags: true}, now: now, anchors: anchors}
 	query.request.Filter.LeaveOutOwn = true
 	query.request.Filter.LeaveOutAutomatic = true
 	var filter pathFilter

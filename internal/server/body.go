@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,10 +15,33 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/storage"
 )
 
-// maxBodyBytes is the most bytes a request body may have as it was sent.
+// maxBodyBytes is the most bytes a request body may have as it was sent,
+// but for the cursor of a continuation (maxContinuationCursor).
 const maxBodyBytes = 1 << 20
+
+// maxContinuationCursor is the most bytes a continuation's body may have
+// past maxBodyBytes, for its cursor alone, so that a request as long as
+// the limit can be continued with the same members and its cursor. It is
+// the longest cursor queryPaths issues for a bounded sort value: an
+// inline path of maxCursorPath bytes, each escaped in six, or an anchor,
+// which is shorter; an attribute's value, no longer than the path's
+// attributes; and the other members. A tag's value is not bounded, so a
+// cursor of a tag sort may be longer.
+var maxContinuationCursor = base64.RawURLEncoding.EncodedLen(6*maxCursorPath + storage.MaxAttributesBytes + cursorMembersLength)
+
+// cursorMemberSyntax is what a continuation's body spends on its cursor
+// member besides the cursor itself, as a body without whitespace writes
+// it after the members it repeats: `,"cursor":""`. Whitespace a client
+// puts around the member is counted against the limit.
+const cursorMemberSyntax = len(`,"cursor":""`)
+
+// continuations holds the operations whose body may carry a cursor.
+var continuations = map[string]bool{
+	"POST /api/v1/paths/query": true,
+}
 
 var errBodyTooLong = apierr.New(
 	apierr.CodeInvalidRequest,
@@ -87,9 +111,13 @@ func readBody(w, server http.ResponseWriter, r *http.Request, pattern string) bo
 	}
 
 	// Read the whole bounded body because the strict decoder stops after one value.
-	data, err := io.ReadAll(http.MaxBytesReader(server, r.Body, maxBodyBytes))
+	limit := int64(maxBodyBytes)
+	if continuations[pattern] {
+		limit += int64(maxContinuationCursor + cursorMemberSyntax)
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(server, r.Body, limit))
 	var tooLong *http.MaxBytesError
-	if errors.As(err, &tooLong) {
+	if errors.As(err, &tooLong) || (err == nil && !withinBodyLimit(data)) {
 		writeError(w, errBodyTooLong)
 		return false
 	}
@@ -105,6 +133,29 @@ func readBody(w, server http.ResponseWriter, r *http.Request, pattern string) bo
 	}
 
 	return true
+}
+
+// withinBodyLimit reports whether data, a body read within its operation's
+// limit, is no longer than maxBodyBytes once its cursor member, a
+// top-level "cursor" string with cursorMemberSyntax, is left out, so that
+// a first page exactly as long as the limit can be continued. A body past
+// maxBodyBytes that is not a JSON object is not.
+func withinBodyLimit(data []byte) bool {
+	if len(data) <= maxBodyBytes {
+		return true
+	}
+	// The member as the body spells it: a decoder into a struct would
+	// take "CURSOR" for it, and count a cursor of invalid UTF-8 longer
+	// than it is.
+	var members map[string]json.RawMessage
+	if json.Unmarshal(data, &members) != nil {
+		return false
+	}
+	cursor := members["cursor"]
+	if len(cursor) < 2 || cursor[0] != '"' {
+		return false
+	}
+	return len(data)-(len(cursor)-2)-cursorMemberSyntax <= maxBodyBytes
 }
 
 // checkBody refuses data, the body of r, in the order of the first checks

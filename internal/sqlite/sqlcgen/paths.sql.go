@@ -453,6 +453,35 @@ func (q *Queries) GetRegisteredPath(ctx context.Context, arg GetRegisteredPathPa
 	return i, err
 }
 
+const getRegistrationPath = `-- name: GetRegistrationPath :one
+SELECT
+  p.path,
+  p.registration_method
+FROM paths AS p
+JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+WHERE p.registration_pk = ?1
+  AND s.resource_kind = ?2
+  AND s.storage_id = ?3
+`
+
+type GetRegistrationPathParams struct {
+	RegistrationPk int64  `db:"registration_pk"`
+	ResourceKind   string `db:"resource_kind"`
+	StorageID      []byte `db:"storage_id"`
+}
+
+type GetRegistrationPathRow struct {
+	Path               string `db:"path"`
+	RegistrationMethod string `db:"registration_method"`
+}
+
+func (q *Queries) GetRegistrationPath(ctx context.Context, arg GetRegistrationPathParams) (GetRegistrationPathRow, error) {
+	row := q.db.QueryRowContext(ctx, getRegistrationPath, arg.RegistrationPk, arg.ResourceKind, arg.StorageID)
+	var i GetRegistrationPathRow
+	err := row.Scan(&i.Path, &i.RegistrationMethod)
+	return i, err
+}
+
 const getStoragePKWithSlug = `-- name: GetStoragePKWithSlug :one
 SELECT storage_pk
 FROM storage_resources

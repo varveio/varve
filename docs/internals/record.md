@@ -239,7 +239,9 @@ source. The type comes from the table or storage kind.
 
 A re-registration must get a fresh `registration_pk` even when its path and timestamp
 match the old row. It is the registration key that batch receipts and observation
-claims compare. Preserve the `sqlite_sequence` high-water mark if you copy or
+claims compare. A cursor whose page ends at a path longer than 1024 bytes carries
+the key and the path's digest in place of the path, encrypted under a key derived
+from the server's cursor key, so that it can be sent back. Preserve the `sqlite_sequence` high-water mark if you copy or
 rebuild `paths`. Otherwise a receipt could take a replacement's metadata, or an
 observation claim could write into a replacement registration.
 [TestFirstObservationRejectsReplacementWithSameRegistrationTime and TestFirstObservationClaimRejectsReplacementWithSameRegistrationTime](../../internal/sqlite/first_observation_test.go) ·

@@ -137,9 +137,9 @@ type preparedItem struct {
 type preparedBatch []preparedItem
 
 // preparePathBatch checks every item, the look at the disk included. A
-// refusal is that item's outcome; cancellation ends the batch. Two items
-// that the disk spells as one path are one path given twice, and the later
-// is refused.
+// refusal is that item's outcome; cancellation, and a failure of the record
+// itself, which is no item's, end the batch. Two items that the disk spells
+// as one path are one path given twice, and the later is refused.
 func (s *Service) preparePathBatch(ctx context.Context, id extid.StorageID, items []PathBatchItem) (preparedBatch, error) {
 	prepared := make(preparedBatch, len(items))
 	stored := make(map[string]int, len(items))
@@ -148,6 +148,9 @@ func (s *Service) preparePathBatch(ctx context.Context, id extid.StorageID, item
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if apierr.IsRecordFailure(err) {
+				return nil, err
 			}
 			prepared[index].outcome = refusedItem(err)
 			continue
@@ -305,7 +308,10 @@ func hasWritableKey[V any](values map[string]V) bool {
 // writePathBatch writes the valid items of a batch and reports each item's
 // outcome. An atomic batch writes in one transaction: a write that fails
 // rolls back every write, that item is invalid or failed, and the others
-// are skipped. The figures of a new path of a Bucket that another path of
+// are skipped; a failure of the record itself, in its one transaction,
+// fails the whole batch. An independent batch writes each item in its own
+// transaction, so a failed write, the record's own included, is that
+// item's outcome. The figures of a new path of a Bucket that another path of
 // the batch changes are published once the batch is written
 // (publishFiguresAfter).
 func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepared preparedBatch, atomic bool) ([]PathBatchOutcome, error) {
@@ -334,7 +340,7 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 		results, err = s.repository.ApplyRegistrations(ctx, id, writes, Instant(s.now()))
 	}
 	var attributed *RegistrationWriteError
-	if errors.As(err, &attributed) && ctx.Err() == nil {
+	if errors.As(err, &attributed) && ctx.Err() == nil && !apierr.IsRecordFailure(err) {
 		outcomes[indexes[attributed.Index]] = refusedItem(mapStorageNotFound(id, attributed.Err))
 		return outcomes, nil
 	}

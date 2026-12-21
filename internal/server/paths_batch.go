@@ -85,7 +85,7 @@ func (ops *operations) ApplyPathBatch(ctx context.Context, request apiv1.ApplyPa
 		Items:     make([]apiv1.PathBatchItemResult, len(outcomes)),
 	}
 	for index, outcome := range outcomes {
-		item, err := batchItemResult(request.Storage, id, body.Items[index].Path, outcome, batch.DryRun, observed[index])
+		item, err := batchItemResult(ctx, request.Storage, id, body.Items[index].Path, outcome, batch.DryRun, observed[index])
 		if err != nil {
 			return nil, err
 		}
@@ -130,14 +130,16 @@ func (ops *operations) registrationGone(ctx context.Context, storageParam string
 // batchItemResult is one item's answer: its status, why it was refused,
 // and for an item that was written the state its write left, with what
 // its first observation did.
-func batchItemResult(storageParam string, id extid.StorageID, path string, outcome storage.PathBatchOutcome, dryRun bool, observed firstObservation) (apiv1.PathBatchItemResult, error) {
+func batchItemResult(ctx context.Context, storageParam string, id extid.StorageID, path string, outcome storage.PathBatchOutcome, dryRun bool, observed firstObservation) (apiv1.PathBatchItemResult, error) {
 	item := apiv1.PathBatchItemResult{Path: path, Status: batchStatuses[outcome.Status]}
 	if outcome.Err != nil {
 		failure := outcome.Err
 		if !storagepath.Valid(id, path) {
 			failure = invalidPath(path)
 		}
-		body := errorBody(domainError(failure, storageParam))
+		failure = domainErrorWithContext(ctx, failure, storageParam)
+		logRecordFailure(ctx, failure)
+		body := errorBody(failure)
 		item.Error = &body
 		return item, nil
 	}
@@ -159,7 +161,7 @@ func batchItemResult(storageParam string, id extid.StorageID, path string, outco
 		Registration: &registered,
 		Created:      outcome.Write.Created,
 		Changed:      outcome.Write.Changed,
-		Refresh:      registrationRefresh(observed.observation, observed.err, storageParam),
+		Refresh:      registrationRefresh(ctx, observed.observation, observed.err, storageParam),
 	}
 
 	return item, nil

@@ -48,6 +48,16 @@ FROM paths
 WHERE storage_pk = ?
   AND path = ?;
 
+-- name: GetRegistrationPath :one
+SELECT
+  p.path,
+  p.registration_method
+FROM paths AS p
+JOIN storage_resources AS s ON s.storage_pk = p.storage_pk
+WHERE p.registration_pk = sqlc.arg(registration_pk)
+  AND s.resource_kind = sqlc.arg(resource_kind)
+  AND s.storage_id = sqlc.arg(storage_id);
+
 -- name: ListRegisteredDescendantPathsAtRoot :many
 SELECT path
 FROM paths

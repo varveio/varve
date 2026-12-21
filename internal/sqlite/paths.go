@@ -56,6 +56,26 @@ func (store *Store) GetRegisteredPath(ctx context.Context, id extid.StorageOrMac
 	return record, nil
 }
 
+// RegistrationPath returns the path and method of the registration of
+// storage id whose key is key, automatic or manual, and
+// storage.ErrPathRecordNotFound when id holds none: the path was
+// unregistered, or never had that key.
+func (store *Store) RegistrationPath(ctx context.Context, id extid.StorageID, key storage.RegistrationKey) (string, storage.RegistrationMethod, error) {
+	row, err := sqlcgen.New(store.db).GetRegistrationPath(ctx, sqlcgen.GetRegistrationPathParams{
+		RegistrationPk: int64(key),
+		ResourceKind:   ownerKind(id.Owner()),
+		StorageID:      id.Payload[:],
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", storage.ErrPathRecordNotFound
+	}
+	if err != nil {
+		return "", "", classify(err)
+	}
+
+	return row.Path, storage.RegistrationMethod(row.RegistrationMethod), nil
+}
+
 // GetMetadataState reads optional path authority and all ancestor direct tags
 // from one read-only snapshot.
 func (store *Store) GetMetadataState(ctx context.Context, id extid.StorageOrMachineID, path string) (storage.MetadataState, error) {

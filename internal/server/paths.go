@@ -333,7 +333,7 @@ func (ops *operations) pathWriteResult(ctx context.Context, storageParam string,
 			registered.Observation = observation
 		}
 		observeErr = domainErrorWithContext(ctx, observeErr, storageParam)
-		refresh = registrationRefresh(observation, observeErr, storageParam)
+		refresh = registrationRefresh(ctx, observation, observeErr, storageParam)
 	}
 
 	return apiv1.PathWriteResult{
@@ -397,11 +397,14 @@ func (ops *operations) publishedObservation(ctx context.Context, storageParam st
 // registrationRefresh says what the first observation did: failed when a
 // read was tried and gave no observation, succeeded when this call
 // published one, and skipped otherwise, which includes a source that had
-// nothing and a read that was not allowed.
-func registrationRefresh(observation *apiv1.Observation, observeErr error, storageParam string) apiv1.RegistrationRefresh {
+// nothing and a read that was not allowed. A failure of the record is
+// logged, as the refresh is best effort and the call goes on.
+func registrationRefresh(ctx context.Context, observation *apiv1.Observation, observeErr error, storageParam string) apiv1.RegistrationRefresh {
 	switch {
 	case observeErr != nil:
-		failure := errorBody(domainError(observeErr, storageParam))
+		mapped := domainErrorWithContext(ctx, observeErr, storageParam)
+		logRecordFailure(ctx, mapped)
+		failure := errorBody(mapped)
 		return apiv1.RegistrationRefresh{Outcome: apiv1.RegistrationRefreshOutcomeFailed, Error: &failure}
 	case observation != nil:
 		source := observation.Source

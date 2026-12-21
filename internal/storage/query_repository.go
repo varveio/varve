@@ -209,6 +209,13 @@ type PathQueryResult struct {
 	OmittedAutomatic int64
 	HasMore          bool
 	LastKey          PathQuerySortKey
+	// LastRegistration is the key of the last record's registration,
+	// read in the result's own snapshot. It is required, nonzero, whenever
+	// HasMore is set and Records are read, and keeps RegistrationKey's
+	// guarantees: a cursor ending at a long path carries it in place of
+	// the path. A zero key then is a failure of the store, which the
+	// server answers INTERNAL.
+	LastRegistration RegistrationKey
 	// StorageSlugs are the recorded slugs of the page's storages.
 	StorageSlugs map[string]*string
 	// GroupMembers are the rows that match the filter or contribute to a group.

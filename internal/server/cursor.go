@@ -5,11 +5,18 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -66,6 +73,118 @@ func (request listRequest) afterKey(cursor *string, issued func(string) bool) (s
 // after.
 func (request listRequest) next(after string) *string {
 	return encodeCursor(listCursor{Fingerprint: request.fingerprint(), After: after})
+}
+
+// maxCursorPath is the longest path a cursor carries itself. A longer one,
+// which may be nearly as long as a request body, is carried by its
+// registration's key and digest (pathAnchor), so that every path cursor
+// can be sent back in a body or a query string.
+const maxCursorPath = 1024
+
+// pathAnchor names the last path of a page by its registration's key and
+// the digest of the path, in place of the path. The key finds the path;
+// the digest makes the cursor continue after that exact path and nothing
+// else. A cursor carries it sealed (anchorSealer), so that neither member
+// can be read, and only the server that issued it can make one, for the
+// request it was issued for.
+type pathAnchor struct {
+	Key    storage.RegistrationKey `json:"k"`
+	Digest string                  `json:"d"`
+}
+
+// errNoLastRegistration is a page that has more without the key of its
+// last registration, which the store must give (Store.RegistrationPath).
+var errNoLastRegistration = errors.New("the store gave no registration key for the last path of a page that has more")
+
+// anchorOf is the anchor a cursor ending at path carries in its place, nil
+// when the path is short enough to carry itself.
+func anchorOf(path string, key storage.RegistrationKey) *pathAnchor {
+	if len(path) <= maxCursorPath {
+		return nil
+	}
+
+	return &pathAnchor{Key: key, Digest: pathDigest(path)}
+}
+
+func pathDigest(path string) string {
+	sum := sha256.Sum256([]byte(path))
+
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// path reads the path anchor names in storage id from store, with how it
+// was registered. A registration that is gone when the cursor is sent
+// back, or whose path is not the one the cursor was issued at, is
+// INVALID_CURSOR: the query starts again.
+func (anchor pathAnchor) path(ctx context.Context, store Store, id extid.StorageID) (string, storage.RegistrationMethod, error) {
+	path, method, err := store.RegistrationPath(ctx, id, anchor.Key)
+	if errors.Is(err, storage.ErrPathRecordNotFound) || errors.Is(err, storage.ErrStorageNotFound) {
+		return "", "", invalidCursor()
+	}
+	if err != nil {
+		return "", "", domainErrorWithContext(ctx, err, "")
+	}
+	if len(path) <= maxCursorPath || pathDigest(path) != anchor.Digest {
+		return "", "", invalidCursor()
+	}
+
+	return path, method, nil
+}
+
+// anchorKeyLabel derives the key that seals anchors from the cursor key,
+// so that the cursor key is used raw for nothing.
+const anchorKeyLabel = "varve path cursor anchor v1"
+
+// anchorSealer encrypts and authenticates a cursor's anchor with
+// AES-256-GCM, under a key derived from the handler's cursor key
+// (Backend.CursorKey) with HKDF-SHA256, and a random nonce. The
+// additional data is the binding of the request the cursor was issued
+// for, so the anchor opens only with that request.
+type anchorSealer struct {
+	aead cipher.AEAD
+}
+
+func newAnchorSealer(cursorKey []byte) anchorSealer {
+	key, err := hkdf.Key(sha256.New, cursorKey, nil, anchorKeyLabel, 32)
+	if err != nil {
+		panic(err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err)
+	}
+	return anchorSealer{aead: aead}
+}
+
+// seal is anchor encrypted for the request binding names: the nonce, then
+// the ciphertext and its tag, in base64url.
+func (sealer anchorSealer) seal(anchor pathAnchor, binding string) string {
+	data, _ := json.Marshal(anchor)
+	nonce := make([]byte, sealer.aead.NonceSize())
+	rand.Read(nonce)
+	return base64.RawURLEncoding.EncodeToString(sealer.aead.Seal(nonce, nonce, data, []byte(binding)))
+}
+
+// open is the anchor seal sealed for binding, false when it is not one:
+// not the encoder's spelling, sealed under another key or for another
+// request, or changed since.
+func (sealer anchorSealer) open(sealed, binding string) (pathAnchor, bool) {
+	data, err := base64.RawURLEncoding.DecodeString(sealed)
+	size := sealer.aead.NonceSize()
+	if err != nil || base64.RawURLEncoding.EncodeToString(data) != sealed || len(data) < size+sealer.aead.Overhead() {
+		return pathAnchor{}, false
+	}
+	plain, err := sealer.aead.Open(nil, data[:size], data[size:], []byte(binding))
+	var anchor pathAnchor
+	if err != nil || json.Unmarshal(plain, &anchor) != nil {
+		return pathAnchor{}, false
+	}
+	again, err := json.Marshal(anchor)
+	return anchor, err == nil && bytes.Equal(again, plain)
 }
 
 func encodeCursor(cursor any) *string {

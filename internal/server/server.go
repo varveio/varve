@@ -103,10 +103,21 @@ type Backend struct {
 	// InventoryDeleter deletes an inventory and what its lister wrote;
 	// nil leaves deleteInventory NOT_IMPLEMENTED.
 	InventoryDeleter *storage.InventoryDeleter
+
+	// CursorKey is the secret from which the key that encrypts a
+	// cursor's anchor, a registration's key in place of a long path
+	// (pathAnchor), is derived, and is used for nothing else. Handlers
+	// that must take each other's cursors share one secret of at least 32
+	// random bytes; nil gives each handler a secret of its own, so such a
+	// cursor holds only while the handler that issued it serves.
+	CursorKey []byte
 }
 
 type operations struct {
 	backend Backend
+	// anchors seals the anchors of cursors, under Backend.CursorKey or a
+	// random key of the handler's own.
+	anchors anchorSealer
 }
 
 var errNotImplemented = apierr.New(apierr.CodeNotImplemented, "operation is not implemented", nil)
@@ -122,7 +133,12 @@ func NewHandler(backend Backend) http.Handler {
 // logger.
 func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend}, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
+	cursorKey := backend.CursorKey
+	if len(cursorKey) == 0 {
+		cursorKey = make([]byte, 32)
+		rand.Read(cursorKey)
+	}
+	strict := apiv1.NewStrictHandlerWithOptions(&operations{backend: backend, anchors: newAnchorSealer(cursorKey)}, strictMiddlewares(backend), apiv1.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: operationError,
 	})
@@ -320,7 +336,14 @@ func invalidRequest(w http.ResponseWriter, _ *http.Request, err error) {
 	writeError(w, apierr.New(apierr.CodeInvalidRequest, requestMessage(err), requestDetails(err)))
 }
 
+// operationError answers an operation's failure, and logs it when it is
+// unexpected or a failure of the record. A failure that a context error
+// caused once the request's own context is done is the request's
+// cancellation, whatever classified it, and is not logged.
 func operationError(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil && isContextError(err) {
+		err = canceled(err)
+	}
 	var failure *apierr.Error
 	if !errors.As(err, &failure) {
 		failure = apierr.Wrap(apierr.CodeInternal, "internal error", nil, err)
@@ -338,11 +361,27 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 			cause = err
 		}
 		requestLogger(r.Context()).ErrorContext(r.Context(), "unexpected server error", "request_id", *requestID, "error", cause.Error())
-	} else if apierr.IsRecordFailure(failure) {
-		requestLogger(r.Context()).ErrorContext(r.Context(), "record failure", "message", failure.Message(), "error", failure.Unwrap().Error())
+	} else {
+		logRecordFailure(r.Context(), failure)
 	}
 
 	writeError(w, failure)
+}
+
+// logRecordFailure logs err to the request's logger when it is a failure
+// of the record (apierr.IsRecordFailure) that is not answered as the
+// request's cancellation: once for each failure, whether a request or
+// only one item or refresh of its answer failed.
+func logRecordFailure(ctx context.Context, err error) {
+	var failure *apierr.Error
+	if !apierr.IsRecordFailure(err) || !errors.As(err, &failure) || failure.Code() == apierr.CodeCanceled {
+		return
+	}
+	cause := err
+	if failure.Unwrap() != nil {
+		cause = failure.Unwrap()
+	}
+	requestLogger(ctx).ErrorContext(ctx, "record failure", "message", failure.Message(), "error", cause.Error())
 }
 
 // WriteListenerRefusal writes a v1 error for a request refused at the HTTP listener.
