@@ -27,54 +27,82 @@ contract permits and overwrites each once emit returns.
 The public CI also runs Go checks on macOS and Windows and acceptance tests on macOS.
 See [Windows arm64 lacks a native CI run](../guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
 
+## Before you write a test
+
+Read this before adding, changing or deleting a test. The rules apply to
+the tests a change adds or touches; older tests are brought in line when
+their package is next consolidated.
+
 ## Where a behavior is tested
 
-Each behavior has one owner layer and is tested there once.
+Each contract has one primary owner, and its cases live there.
 
-| Layer | Owns |
-|---|---|
-| `usage` | Aggregation and its limits |
-| `storage` | Lifecycle and totals invariants |
-| `sqlite` | Constraints, triggers, queries and upgrades |
-| `service` | Wiring, publication, cancellation and races, not arithmetic again |
-| `server` | HTTP mapping |
-| `cli` | Parsing, request building and rendering, never a real record |
-| `acceptance` | What a user sees: flows, output and exit codes |
+| Layer | Owns | Its tests do not |
+|---|---|---|
+| `usage` | Aggregation and its limits | Read a record or a listing |
+| `storage` | Lifecycle and totals invariants | Check SQL details |
+| `sqlite` | Constraints, triggers, queries and upgrades | Check domain rules again |
+| `service` | Wiring, publication, cancellation and races | Redo the arithmetic of `usage` or the rules of `storage` |
+| `server` | HTTP mapping: routes, parameters, statuses, wire fields | Check domain rules again |
+| `cli` | Parsing, request building and rendering | Open a record |
+| `acceptance` | What a user sees: flows, output and exit codes | Walk every edge case of a rule |
 
-A Go test repeats what a scenario owns only to isolate a fault or a race that
-acceptance cannot reach.
+A test at another layer is kept only when it catches a different failure,
+and it says which: a wiring fault, a race, a mapping.
 
 ## Write a test
 
-A test is kept as long as the code it tests, so write the one that earns its
-place.
+1. **It fails for the reason it names.** Break the behavior on purpose, see
+   the test fail, and put the fault and the failing line in the pull request.
+2. **Its expected values are exact and independent.** Write them as literals
+   or take them from the contract or a simple model. Assert the exact set and
+   count where the contract defines them.
+3. **It asserts through exported identifiers.** A test that names an
+   unexported one says which invariant it holds and why the exported
+   boundary cannot reach it.
+4. **A fix is a row before it is a function.** Extend the table for that
+   contract. Add a separate test only when its setup, action or assertion
+   differs, and say how.
+5. **It uses the package's fixture builder.** Extend the builder before
+   adding another for the same fixture.
+6. **It builds the order of events.** Use barriers and injected clocks. Poll
+   only at a real process boundary.
+7. **A negative test is specific.** It asserts the error the contract names
+   and what the record holds afterwards. An upgrade test starts from a
+   populated older record.
+8. **Production code takes its clock and its store as dependencies.** It has
+   no branch, method or flag that exists only for a test.
 
-1. **It can fail.** Name the behavior the test holds in place, and see it fail
-   when that behavior breaks before you commit it.
-2. **Its expected values are independent.** Take them from the contract, from
-   the inputs or from a simple model, never from the function under test.
-3. **It asserts through the exported boundary.** Name an unexported function
-   only where its comment states a contract.
-4. **A fix extends a table.** Three or more variants of one flow are one table.
-   Arithmetic and state-machine invariants get a seeded property test against
-   a naive oracle.
-5. **It replaces what it covers.** When a table or an invariant lands, delete
-   the tests it covers in the same change. When a design is replaced, its
-   tests go with it.
-6. **It uses the package's fixture builder.** Do not add a second record
-   builder or fake server.
-7. **It builds the order of events.** Use barriers and injected clocks, not
-   sleeps. Poll only at a real process boundary.
-8. **A negative test is specific.** It asserts the error and that stored state
-   is unchanged. An upgrade test starts from a populated older record.
-9. **Production code has no hook for it.**
+## Do not write
 
-## Review a test
+- An expected value computed by calling the function under test, or by a
+  copy of its code.
+- An assignment that overwrites a field of the result before comparing it.
+- `at least N`, or a substring match, where the contract defines the exact
+  set or the exact output.
+- A second fixture builder or fake server for a fixture the package already
+  builds.
+- A record on disk to test what the CLI parses, sorts or prints.
+- Thousands of objects to check a default.
+- `time.Sleep` to order events.
+- A file or a test named after a fix, a finding or a review round. Name it
+  after the behavior.
 
-Someone other than the author reads new tests for three things: the owner
-layer, whether the test survives a refactor, and whether it would catch a
-plausible bug. Deleting or weakening a test needs the same second read, and
-the pull request says what still covers the behavior.
+## Change or delete a test
+
+Tests are deleted and merged as the design moves: when a table lands, the
+tests it covers go in the same change, and when a design is replaced, its
+tests go with it.
+
+For each assertion a change removes or weakens, the pull request names the
+test and the case that still covers it, or the requirement that no longer
+holds. A passing suite is not that evidence. Where a package has a list of
+injected faults, the tests must catch as many of them after the change as
+before.
+
+Someone other than the author reads new tests and deletions for three
+things: the owner layer, whether the test survives a refactor, and whether
+it would catch a plausible bug.
 
 For how parallel listing behaves on large buckets, see the
 [Swath field guide](https://swath.varve.io/field-guide/) and

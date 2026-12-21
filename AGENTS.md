@@ -150,13 +150,16 @@ identity, cancellation, cleanup and publication order, and machine output.
   path for a new migration. For containment, symlink handling, transactional
   publication or concurrency ordering, add a focused test and seek an
   independent review. Use a barrier to establish a required interleaving.
-- Tests come with the change and follow
-  [How Varve is tested](docs/internals/testing.md#write-a-test). Put a test at
-  the layer that owns the behavior. Extend a table before adding a test, and
-  delete the tests a new table covers. Do not delete or weaken a test without
-  saying what still covers the behavior.
-- Show that a new regression test fails without the fix and passes with
-  it. Use race, stress and platform checks when the risk or release calls
+- Before adding, changing or deleting a test, read
+  [How Varve is tested](docs/internals/testing.md#before-you-write-a-test).
+- Test a behavior at the layer that owns it. A test at another layer says
+  which different failure it catches.
+- Add a fix as a row of an existing table, with exact expected values that
+  do not come from the code under test. Reuse the package's fixture builder.
+  Show that the test fails without the fix and passes with it.
+- For each assertion you remove or weaken, name in the pull request the test
+  that still covers it, or the requirement that no longer holds.
+- Use race, stress and platform checks when the risk or release calls
   for them.
 - Review the handwritten diff after formatting. Check for missing behavior
   and for changes that can be dropped. Report what ran and what did not.
