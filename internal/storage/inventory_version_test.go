@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // heldPublication holds the first refresh publication, after its read,
@@ -88,7 +89,7 @@ func TestRefreshFromAReplacedVersionReadsTheCurrentOne(t *testing.T) {
 	held := &heldPublication{Store: fixture.store, ready: make(chan storage.PathRead, 1), resume: make(chan struct{})}
 	resolver := &versionedInventory{files: map[string]int64{versionA: 2, versionB: 3}}
 	clock := func() time.Time { return fixture.now }
-	refresher := storage.NewRefresher(held, resolver, storage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+	refresher := storage.NewRefresher(held, resolver, teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
 
 	done := make(chan struct{})
 	var result storage.PathRefreshResult
@@ -220,7 +221,7 @@ func TestRefreshFromAVersionGoneBeforeItOpenedReadsTheCurrentOne(t *testing.T) {
 	}
 	resolver := &movedBeforeOpen{versionedInventory: &versionedInventory{files: map[string]int64{versionA: 2, versionB: 3}}, move: move}
 	clock := func() time.Time { return fixture.now }
-	refresher := storage.NewRefresher(fixture.store, resolver, storage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+	refresher := storage.NewRefresher(fixture.store, resolver, teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
 
 	if _, err := refresher.RefreshPath(ctx, fixture.id, "parent", storage.PathRefreshRequest{Source: new(storage.EntrySourceInventory)}); err != nil {
 		t.Fatal(err)

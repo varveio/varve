@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -911,7 +912,7 @@ func TestABatchPublishesPastAFailedPath(t *testing.T) {
 	lake := focusLake()
 	record := newLakeRecord(t, lake)
 	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
-	record.service = storage.New(failingPublisher{Store: record.store, path: "a/x.dat"}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
+	record.service = teststorage.New(failingPublisher{Store: record.store, path: "a/x.dat"}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
 	record.count(t)
 
 	outcomes, err := record.service.ApplyPathBatch(t.Context(), record.id, storage.PathBatch{Items: []storage.PathBatchItem{{Path: "k"}, {Path: "a/x.dat"}, {Path: "top.bin"}}})

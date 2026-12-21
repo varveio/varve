@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -58,7 +59,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 		return zeroParentAllocation{inventory}, nil
 	}
 	backend := record.backend
-	backend.Service = storage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Service = teststorage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
 	client, err := apiclient.Local(NewAPIHandler(backend))
 	if err != nil {
 		t.Fatal(err)

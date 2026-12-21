@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -128,6 +129,18 @@ func TestCreationRefusesASymlinkOrAFile(t *testing.T) {
 			t.Fatalf("creation at %q succeeded", spelling)
 		}
 	}
+}
+
+// TestCreationOnAServiceThatInspectsNoDisk refuses a Filesystem as not
+// implemented where the service has no inspector, as where it has no
+// mount lookup, rather than failing.
+func TestCreationOnAServiceThatInspectsNoDisk(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+
+	_, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: realDirectory(t)})
+	assertCode(t, err, apierr.CodeNotImplemented)
 }
 
 // TestCreationWhenTheMountCannotBeKnown creates unchecked, and says so,

@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -82,7 +83,7 @@ func newFilesystemInventoryFixture(t *testing.T, record storage.FilesystemRecord
 
 func (fixture filesystemInventoryFixture) refresher(resolver storage.RefreshObserverResolver) *storage.Refresher {
 	clock := func() time.Time { return fixture.now }
-	return storage.NewRefresher(fixture.store, resolver, storage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
+	return storage.NewRefresher(fixture.store, resolver, teststorage.New(fixture.store, storage.Machine{}, storage.Readers{}, clock, nil), clock)
 }
 
 func directoryObservation(path string, observedAt time.Time) observation.TargetResult {

@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -131,25 +130,16 @@ func (anchor pathAnchor) path(ctx context.Context, store Store, id extid.Storage
 	return path, method, nil
 }
 
-// anchorKeyLabel derives the key that seals anchors from the cursor key,
-// so that the cursor key is used raw for nothing.
-const anchorKeyLabel = "varve path cursor anchor v1"
-
 // anchorSealer encrypts and authenticates a cursor's anchor with
-// AES-256-GCM, under a key derived from the handler's cursor key
-// (Backend.CursorKey) with HKDF-SHA256, and a random nonce. The
-// additional data is the binding of the request the cursor was issued
-// for, so the anchor opens only with that request.
+// AES-256-GCM, under the handler's anchor key (newOperations), and a
+// random nonce. The additional data is the binding of the request the
+// cursor was issued for, so the anchor opens only with that request.
 type anchorSealer struct {
 	aead cipher.AEAD
 }
 
-func newAnchorSealer(cursorKey []byte) anchorSealer {
-	key, err := hkdf.Key(sha256.New, cursorKey, nil, anchorKeyLabel, 32)
-	if err != nil {
-		panic(err)
-	}
-	block, err := aes.NewCipher(key)
+func newAnchorSealer(key [32]byte) anchorSealer {
+	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		panic(err)
 	}

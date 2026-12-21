@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // Publish between the lookup of the selected handle and that of its coverage.
@@ -64,7 +65,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 			}
 			source := newListingSource(store.Store)
 			t.Cleanup(func() { _ = source.Close() })
-			service := storage.New(store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+			service := teststorage.New(store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 			answer, err := service.PathPatterns(t.Context(), record.id, "data", request)
 			if err != nil {
 				t.Fatal(err)

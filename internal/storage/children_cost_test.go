@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -50,7 +51,7 @@ func (handleInUse) GetInventoryHandle(context.Context, extid.StorageID) (storage
 // usage report rather than wrapping or going missing.
 func TestUsageFailsWhenItsEstimateOverflows(t *testing.T) {
 	store := openTestStore(context.Background(), t, filepath.Join(t.TempDir(), "varve.db"))
-	service := storage.New(handleInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: overflowingUsage{}}, nil, nil)
+	service := teststorage.New(handleInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: overflowingUsage{}}, nil, nil)
 	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
 
 	_, err := service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})

@@ -22,6 +22,7 @@ import (
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 func slashOr(data string) func(context.Context, string) (mounts.Location, error) {
@@ -138,7 +139,7 @@ func TestAGroupThatWouldPutTwoFilesystemsAtOnePlaceIsRefused(t *testing.T) {
 	machine := mountedMachine(everyFolderIsATop)
 	machine.Files = localfs.Inspector{}
 	machine.BootDisk = disk
-	booted := storage.New(storeOf(t, service), machine, storage.Readers{}, nil, nil)
+	booted := teststorage.New(storeOf(t, service), machine, storage.Readers{}, nil, nil)
 
 	_, err := booted.AddFilesystem(ctx, storage.NewFilesystem{Folder: data, MountOnly: true})
 	portableDetails(t, err, apierr.CodeFilesystemConflict)
@@ -220,7 +221,7 @@ func caseInsensitiveService(t *testing.T, markers func(*caseInsensitiveDisk) sto
 		BootDisk: disk,
 		Hostname: func() (string, error) { return testOwnMachine.Name, nil },
 	}
-	service := storage.New(store, machine, storage.Readers{}, nil, nil)
+	service := teststorage.New(store, machine, storage.Readers{}, nil, nil)
 	testStores.Store(service, store)
 
 	return service, store, volume, disk

@@ -61,7 +61,23 @@ It also adapts live and saved listings for browsing, usage, grouping and range u
 The server reads the record through `Store`, the type of `Backend.Store`, which it
 declares in [store.go](../../internal/server/store.go). Its methods are grouped by kind
 of read: storages, machines, cloud accounts, paths, tags, path queries, inventories and
-status. Writes go through the storage service.
+status. Writes go through the storage service. `NewLoggedHandler` serves one
+`Backend`. `NewBoundHandler` builds the routes once and serves each request over the
+`Backend` its bind function returns, for a server that holds many records. It refuses a
+read-only `Backend` and one without a `Service`, whose cursor secret seals its cursors. Its
+forwarding methods are generated from `apiv1.StrictServerInterface` by
+[boundgen](../../internal/server/boundgen).
+
+`storage.New` takes no default for what a service would otherwise take from the process
+that runs it. A composition must give the host name, the lookup of a new Bucket's location
+and a cursor secret, or `New` refuses it. The server derives its path-cursor key from that
+secret. Service gives this machine's name, the provider lookup and a secret of the process.
+The server reports the build its composer settled (`Backend.Build`); the `varve` command
+settles it once.
+[A test](../../internal/storage/local_reads_test.go) fails on a new read of the server's
+own disk, environment or provider clients in the server or storage packages, outside the
+list of existing reads it keeps with their reasons. Its doc comment says what it cannot
+see.
 
 [A test](../../internal/server/store_imports_test.go) fails if a production file of the
 server, or of a package of this module it imports directly or through others, imports

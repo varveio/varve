@@ -27,21 +27,15 @@ import (
 // anchor, whatever the path's length, the query's own members left out.
 const maxAnchoredCursor = 512
 
-// testCursorKey is the cursor key of a sealedRecord, so that a test can
-// seal an anchor the server never issued.
-var testCursorKey = []byte("0123456789abcdef0123456789abcdef")
-
 // longPath is a path under data, nearly as long as a request body may be,
 // that sorts between data/a and data/c.
 var longPath = "data/b" + strings.Repeat("x", 800<<10)
 
-// sealedRecord is a query record whose handler seals anchors under
-// testCursorKey, with data/a, longPath and data/c registered and tagged
-// team=blue.
+// sealedRecord is a query record, with data/a, longPath and data/c
+// registered and tagged team=blue.
 func sealedRecord(t *testing.T) queryRecord {
 	t.Helper()
 	base := newTestRecord(t)
-	base.backend.CursorKey = testCursorKey
 	record := queryRecord{testRecord: base, handler: responsecheck.Handler(t, NewHandler(base.backend))}
 	for _, path := range []string{"data/a", longPath, "data/c"} {
 		record.register(t, "work", path, `,"tags":{"team":"blue"},"refresh":false`)
@@ -207,7 +201,7 @@ func TestAnInlineCursorOfALongPathIsStillTaken(t *testing.T) {
 		t.Fatalf("the page after an inline long path = %.100s", paths(page))
 	}
 
-	_, request, _, err := pathList(record.id, apiv1.ListPathsParams{UnderPath: ptr("data"), Limit: ptr(1)}, testSealer)
+	_, request, _, err := pathList(record.id, apiv1.ListPathsParams{UnderPath: ptr("data"), Limit: ptr(1)}, record.sealer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +211,11 @@ func TestAnInlineCursorOfALongPathIsStillTaken(t *testing.T) {
 	}
 }
 
-// testSealer seals anchors as a sealedRecord's handler does.
-var testSealer = newAnchorSealer(testCursorKey)
+// sealer seals anchors as the record's handler does, so that a test can
+// seal an anchor the server never issued.
+func (record queryRecord) sealer() anchorSealer {
+	return newOperations(record.backend).anchors
+}
 
 // anchoredCursor is a queryPaths cursor whose anchor names key and the
 // digest of path, sealed by sealer for fingerprint and storage id.
@@ -293,18 +290,18 @@ func TestALongPathsCursorIsRefusedOnceItsRegistrationIsGone(t *testing.T) {
 		t.Fatal("the cursor after the long path has no anchor")
 	}
 	binding := anchorBinding(decoded.Fingerprint, decoded.StorageID)
-	anchor, opened := testSealer.open(decoded.Anchor, binding)
+	anchor, opened := record.sealer().open(decoded.Anchor, binding)
 	if !opened || anchor.Key != record.registrationKey(t, record.id, longPath) {
 		t.Fatalf("the anchor = %+v, %v", anchor, opened)
 	}
-	refused(anchoredCursor(testSealer, decoded.Fingerprint, binding, record.id, anchor.Key, longPath+"y"))
-	refused(anchoredCursor(testSealer, decoded.Fingerprint, binding, record.id, record.registrationKey(t, record.id, "data/c"), longPath))
-	refused(anchoredCursor(newAnchorSealer([]byte("another key of thirty-two bytes!")), decoded.Fingerprint, binding, record.id, anchor.Key, longPath))
-	refused(anchoredCursor(testSealer, decoded.Fingerprint, anchorBinding("another request", decoded.StorageID), record.id, anchor.Key, longPath))
+	refused(anchoredCursor(record.sealer(), decoded.Fingerprint, binding, record.id, anchor.Key, longPath+"y"))
+	refused(anchoredCursor(record.sealer(), decoded.Fingerprint, binding, record.id, record.registrationKey(t, record.id, "data/c"), longPath))
+	refused(anchoredCursor(newAnchorSealer([32]byte([]byte("another key of thirty-two bytes!"))), decoded.Fingerprint, binding, record.id, anchor.Key, longPath))
+	refused(anchoredCursor(record.sealer(), decoded.Fingerprint, anchorBinding("another request", decoded.StorageID), record.id, anchor.Key, longPath))
 	tampered := decoded
 	tampered.Anchor = decoded.Anchor[:20] + string(decoded.Anchor[20]^1) + decoded.Anchor[21:]
 	refused(*encodeCursor(tampered))
-	if page := record.query(t, fmt.Sprintf(`{%s,"cursor":%q}`, members, anchoredCursor(testSealer, decoded.Fingerprint, binding, record.id, anchor.Key, longPath))); paths(page) != "data/c" {
+	if page := record.query(t, fmt.Sprintf(`{%s,"cursor":%q}`, members, anchoredCursor(record.sealer(), decoded.Fingerprint, binding, record.id, anchor.Key, longPath))); paths(page) != "data/c" {
 		t.Fatalf("the page after a resealed anchor = %s", paths(page))
 	}
 
@@ -343,8 +340,8 @@ func TestAnAnchorOutsideItsQueryIsRefused(t *testing.T) {
 	}
 	fingerprint := issued.Fingerprint
 	for name, forged := range map[string]string{
-		"other_storage": anchoredCursor(testSealer, fingerprint, anchorBinding(fingerprint, otherID.String()), otherID, record.registrationKey(t, otherID, longPath), longPath),
-		"outside_under": anchoredCursor(testSealer, fingerprint, anchorBinding(fingerprint, record.id.String()), record.id, record.registrationKey(t, record.id, outside), outside),
+		"other_storage": anchoredCursor(record.sealer(), fingerprint, anchorBinding(fingerprint, otherID.String()), otherID, record.registrationKey(t, otherID, longPath), longPath),
+		"outside_under": anchoredCursor(record.sealer(), fingerprint, anchorBinding(fingerprint, record.id.String()), record.id, record.registrationKey(t, record.id, outside), outside),
 	} {
 		t.Run(name, func(t *testing.T) {
 			record.refused(t, http.MethodPost, "/api/v1/paths/query", fmt.Sprintf(`{%s,"cursor":%q}`, members, forged), apierr.CodeInvalidCursor, nil)
@@ -352,7 +349,7 @@ func TestAnAnchorOutsideItsQueryIsRefused(t *testing.T) {
 	}
 
 	// The same seal with an anchor in the query's scope is taken.
-	inScope := anchoredCursor(testSealer, fingerprint, anchorBinding(fingerprint, record.id.String()), record.id, record.registrationKey(t, record.id, longPath), longPath)
+	inScope := anchoredCursor(record.sealer(), fingerprint, anchorBinding(fingerprint, record.id.String()), record.id, record.registrationKey(t, record.id, longPath), longPath)
 	if page := record.query(t, fmt.Sprintf(`{%s,"cursor":%q}`, members, inScope)); paths(page) != "data/c" {
 		t.Fatalf("the page after the anchor in scope = %s", paths(page))
 	}

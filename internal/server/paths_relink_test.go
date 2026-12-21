@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -34,7 +35,7 @@ func TestRelinkWritesNewRegistrations(t *testing.T) {
 	registerTime := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	relinkTime := time.Date(2026, 11, 28, 17, 30, 0, 0, time.UTC)
 	now := registerTime
-	record.backend.Service = storage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, func() time.Time { return now }, nil)
+	record.backend.Service = teststorage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, func() time.Time { return now }, nil)
 	record.backend.Observer = nil
 	client := localClient(t, record.backend)
 	ctx := t.Context()
@@ -103,7 +104,7 @@ func TestRelinkReadsOnlyTheLook(t *testing.T) {
 	}
 
 	disk := &reportingDisk{t: t}
-	service := storage.New(record.store, storage.Machine{Files: disk, Children: disk}, storage.Readers{}, nil, nil)
+	service := teststorage.New(record.store, storage.Machine{Files: disk, Children: disk}, storage.Readers{}, nil, nil)
 	record.backend.Service = service
 	record.backend.Observer = storage.NewRefresher(record.store, disk, service, nil)
 	record.backend.Refresher = record.backend.Observer
@@ -144,7 +145,7 @@ func TestRelinkMovesPathsRegisteredDuringTheLooks(t *testing.T) {
 		}
 		return ""
 	}}
-	record.backend.Service = storage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
 	client = localClient(t, record.backend)
 
 	result := relinked(t, client, "atlas", "atlas-2026")
@@ -185,7 +186,7 @@ func TestRelinkLooksAgainWhenTheDiskRespellsAMovedPath(t *testing.T) {
 		spellings = spellings[1:]
 		return spelling
 	}}
-	record.backend.Service = storage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(record.store, storage.Machine{Files: disk}, storage.Readers{}, nil, nil)
 	client = localClient(t, record.backend)
 
 	result := relinked(t, client, "atlas", "new")

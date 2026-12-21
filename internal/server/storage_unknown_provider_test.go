@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestARecordWithAnUnknownProviderIsReadAndShown writes two live-listed
@@ -354,7 +355,7 @@ func providerText(provider *apiv1.StorageProtocol) string {
 // unknownProviderService is the storage service over store, without a
 // machine to read Filesystems on.
 func unknownProviderService(store *sqlite.Store) *storage.Service {
-	return storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+	return teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
 }
 
 // wantRefusalNaming fails unless err is the INVALID_REQUEST refusal of a

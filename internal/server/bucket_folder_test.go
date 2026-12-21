@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -143,7 +144,7 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, storage.New(store, storage.Machine{}, storage.Readers{}, nil, nil), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	for inventory, manifest := range map[extid.Payload]string{inv1: v1, inv2: v2} {
@@ -160,7 +161,7 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 	usages.publishedAt = published
 	backend := func(store *sqlite.Store) (Backend, *switchingInventory) {
 		repository := &switchingInventory{Store: store, id: bucket, handle: handle}
-		service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: keys, Usages: usages}, nil, nil)
+		service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: keys, Usages: usages}, nil, nil)
 		return Backend{Service: service, Store: store}, repository
 	}
 	writable, record := backend(store)

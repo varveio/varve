@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	_ "modernc.org/sqlite"
 )
 
@@ -39,7 +40,7 @@ func newMachineFixture(t *testing.T) machineFixture {
 	machine.Files = localfs.Inspector{}
 	machine.Children = localfs.NewSource("test")
 	machine.Hostname = func() (string, error) { return testOwnMachine.Name, nil }
-	service := storage.New(store, machine, storage.Readers{}, now, rand.Reader)
+	service := teststorage.New(store, machine, storage.Readers{}, now, rand.Reader)
 	refresher := storage.NewRefresher(store, filesystemResolver{source: localfs.NewSource("test")}, service, now)
 
 	directory := t.TempDir()

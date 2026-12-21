@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
-
-	"github.com/varveio/varve/internal/buildinfo"
 )
 
 // TestRecordNamesTheServersBuild holds getRecord to the server member: the
@@ -29,7 +27,7 @@ func TestRecordNamesTheServersBuild(t *testing.T) {
 	}
 	wantJSON(t, got.Server, wantTestServer(t))
 
-	unknown, err := json.Marshal(serverBuild(buildinfo.Stamp{Version: buildinfo.DevelopmentVersion, Commit: "unknown", Date: "unknown"}))
+	unknown, err := json.Marshal(serverBuild(BuildStamp{Version: "0.4.0-dev", Commit: "unknown", Date: "unknown"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,5 +42,30 @@ func TestRecordNamesTheServersBuild(t *testing.T) {
 	}
 	if doc.Info.Version != apiVersion {
 		t.Errorf("api_version = %q, the contract's info.version is %q", apiVersion, doc.Info.Version)
+	}
+}
+
+// TestRecordReadsNoBuildOfItsOwn: getRecord reports the build its
+// composer settled and reads nothing of the executable, so a build time
+// the stamp does not give is null.
+func TestRecordReadsNoBuildOfItsOwn(t *testing.T) {
+	record := newMachineRecord(t)
+	record.backend.Build = BuildStamp{Version: "1.4.2"}
+
+	answer, err := record.client(t).GetRecordWithResponse(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Server struct {
+			BuiltAt *string `json:"built_at"`
+			Commit  *string `json:"commit"`
+		}
+	}
+	if err := json.Unmarshal(answer.Body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Server.BuiltAt != nil || got.Server.Commit != nil {
+		t.Errorf("server of a stamp with no time or commit = %s, want built_at and commit null", answer.Body)
 	}
 }

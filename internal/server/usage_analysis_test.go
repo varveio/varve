@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -547,7 +548,7 @@ func filesystemAnalysisClient(t *testing.T, listing storage.StorageUsageSource) 
 	repository := &inventoryInUse{Store: record.store, id: record.id, handle: storage.InventoryHandleRecord{
 		InventoryID: &inventory, ListingFinishedAt: &finished, ManifestSHA256: manifest,
 	}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: listing}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: listing}, nil, nil)
 
 	return localClient(t, Backend{Service: service, Store: record.backend.Store}), repository
 }

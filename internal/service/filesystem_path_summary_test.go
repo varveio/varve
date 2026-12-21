@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -71,7 +72,7 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	}
 
 	backend := record.backend
-	backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	client := v1Over(t, backend, record.home).client
 
 	describe := func(t *testing.T, scope string) *apiv1.PathPatterns {
@@ -325,7 +326,7 @@ func listingClient(t *testing.T, rows []listing.Entry) (*apiv1.ClientWithRespons
 		return reversedInventory{entries: rows}, nil
 	}
 	backend := record.backend
-	backend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	return v1Over(t, backend, record.home).client, disk
 }
 
@@ -371,7 +372,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
 	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	id := storageIDOf(t, disk)
 
 	for _, tc := range []struct {
@@ -426,7 +427,7 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return heldRootDiscovery{held: held}, nil
 	}
-	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -479,7 +480,7 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		opened++
 		return nil, errors.New("the listing reader was opened")
 	}
-	service := storage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
 	for _, recorded := range []struct {
 		path  string
 		files int64

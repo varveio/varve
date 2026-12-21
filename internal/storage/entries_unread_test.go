@@ -31,7 +31,7 @@ func TestBucketPagesOfAnIncompleteInventory(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	for _, inventory := range []*unreadInventory{{unread: 3}, {incomplete: true}} {
 		inventory.manifest = "m"
-		service := New(inventory, Machine{}, Readers{Buckets: inventory}, nil, nil)
+		service := newTestService(inventory, Machine{}, Readers{Buckets: inventory}, nil, nil)
 		for _, sort := range []EntrySort{EntrySortName, EntrySortKind} {
 			page, err := service.ListEntries(t.Context(), id, "", EntriesRequest{Sort: sort, Limit: 10})
 			if err != nil || page.UnreadEntries != inventory.unread || page.ExcludedBelow != inventory.incomplete {

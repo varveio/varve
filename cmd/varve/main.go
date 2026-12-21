@@ -15,12 +15,15 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
+	"sync"
 	"syscall"
 
 	"github.com/spf13/cobra"
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/buildinfo"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/loopback"
 	"github.com/varveio/varve/internal/server"
@@ -55,6 +58,14 @@ func newRoot(stdout, stderr io.Writer, stop context.CancelFunc) *cobra.Command {
 func releaseStamp() server.BuildStamp {
 	return server.BuildStamp{Version: version, Commit: commit, Date: buildDate}
 }
+
+// settledStamp is releaseStamp with what it leaves unknown filled from
+// the executable's build (buildinfo.Stamp.Settled), read once: the build a
+// server built here reports.
+var settledStamp = sync.OnceValue(func() server.BuildStamp {
+	info, _ := debug.ReadBuildInfo()
+	return server.BuildStamp(buildinfo.Stamp(releaseStamp()).Settled(info))
+})
 
 // swathRunner runs the built-in swath command line for a person (varve
 // swath ARGS…, hidden) and ends the process as the swath binary does. swath
@@ -106,9 +117,9 @@ func runUI(ctx context.Context, stderr io.Writer, options browserui.Options, ver
 // when readOnly is set.
 func openServer(ctx context.Context, home service.Home, readOnly bool, logger *slog.Logger) (*service.Server, error) {
 	if readOnly {
-		return service.OpenReadOnlyServer(ctx, home, releaseStamp(), logger)
+		return service.OpenReadOnlyServer(ctx, home, settledStamp(), logger)
 	}
-	return service.OpenStampedServer(ctx, home, releaseStamp(), logger)
+	return service.OpenStampedServer(ctx, home, settledStamp(), logger)
 }
 
 // serve runs the owner-only socket and, with --listen, the loopback TCP

@@ -48,7 +48,7 @@ func TestKnownPrefixesFromALevelProfile(t *testing.T) {
 		{"another version", LevelFigures{Profile: &profile, Version: InventoryVersion{InventoryID: inventory, ManifestSHA256: "second"}}, nil},
 		{"no profile", LevelFigures{}, nil},
 	} {
-		s := New(levelRecord{figures: test.figures}, Machine{}, Readers{}, nil, nil)
+		s := newTestService(levelRecord{figures: test.figures}, Machine{}, Readers{}, nil, nil)
 		known, err := s.knownPrefixes(t.Context(), id, "lvl/", handle, asked, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestKnownPrefixesFromALevelProfile(t *testing.T) {
 	other := profile
 	other.Children.Top = []usage.ProfileChild{named("b/", 2)}
 	other.Children.Top[0].Classes = []usage.ProfileClass{{StorageClass: "STANDARD_IA", Files: 2, Bytes: 20, MinimumBytes: 1}}
-	s := New(levelRecord{figures: LevelFigures{Profile: &other, Version: version}}, Machine{}, Readers{}, nil, nil)
+	s := newTestService(levelRecord{figures: LevelFigures{Profile: &other, Version: version}}, Machine{}, Readers{}, nil, nil)
 	known, err := s.knownPrefixes(t.Context(), id, "lvl/", handle, asked, cost)
 	if prefix, ok := known["lvl/b/"]; err != nil || !ok || prefix.subtree.Files != 2 || prefix.cost != nil {
 		t.Fatalf("lvl/b/ counted at another minimum = %+v, %v, want its counts and no estimate", prefix, err)
@@ -110,7 +110,7 @@ func TestKnownPrefixesPriceEachChild(t *testing.T) {
 		child("u/", "STANDARD", minimum, 2, 1),
 		child("z/", "STANDARD_IA", minimum+1, 2, 0),
 	}}}
-	s := New(levelRecord{figures: LevelFigures{Profile: &profile, Version: version}}, Machine{}, Readers{}, nil, nil)
+	s := newTestService(levelRecord{figures: LevelFigures{Profile: &profile, Version: version}}, Machine{}, Readers{}, nil, nil)
 	known, err := s.knownPrefixes(t.Context(), id, "", handle, []string{"a/", "u/", "z/"}, cost)
 	if err != nil {
 		t.Fatal(err)

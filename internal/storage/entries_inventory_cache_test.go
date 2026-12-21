@@ -70,7 +70,7 @@ func pageOf(source EntrySource, items []BucketChild, req BucketChildrenRequest) 
 
 func TestInventoryFolderCache(t *testing.T) {
 	p := &pageInventory{manifest: "first"}
-	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
+	s := newTestService(p, Machine{}, Readers{Buckets: p}, nil, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	list := func(ctx context.Context, path string, req EntriesRequest) EntryPage {
 		t.Helper()
@@ -137,7 +137,7 @@ func TestInventoryFolderCache(t *testing.T) {
 // the same inventory is at another version: its rows may have moved.
 func TestEntriesCursorKeepsToItsInventoryVersion(t *testing.T) {
 	p := &pageInventory{inventory: &extid.Payload{7}, manifest: "first"}
-	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
+	s := newTestService(p, Machine{}, Readers{Buckets: p}, nil, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	request := EntriesRequest{Sort: EntrySortName, Limit: 1}
 	first, err := s.ListEntries(t.Context(), id, "", request)
@@ -188,7 +188,7 @@ func (p *pricedPageInventory) ListBucketChildren(_ context.Context, _ BucketReco
 
 func TestContentsPagePricing(t *testing.T) {
 	p := &pricedPageInventory{pageInventory: pageInventory{manifest: "first"}, region: "us-east-1"}
-	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
+	s := newTestService(p, Machine{}, Readers{Buckets: p}, nil, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	page, err := s.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortName, Limit: 4})
 	if err != nil {
@@ -270,10 +270,20 @@ func TestStoredTotalsAreOfTheVersionRead(t *testing.T) {
 }
 
 // TestEntryCursorIsAuthenticated refuses a cursor whose page size was
-// edited, as one issued for another request.
+// edited, as one issued for another request, and one a service given
+// another cursor secret issued; a service given the same secret takes it.
 func TestEntryCursorIsAuthenticated(t *testing.T) {
 	p := &pageInventory{inventory: &extid.Payload{7}, manifest: "first"}
-	s := New(p, Machine{}, Readers{Buckets: p}, nil, nil)
+	given := func(secret []byte) *Service {
+		t.Helper()
+		s, err := New(p, Machine{Hostname: NoHostname}, Readers{Buckets: p, Locations: NoLocationLookup}, secret, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	secret := bytes.Repeat([]byte{1}, 32)
+	s := given(secret)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
 	first, err := s.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 1})
 	if err != nil || first.NextCursor == nil {
@@ -288,5 +298,15 @@ func TestEntryCursorIsAuthenticated(t *testing.T) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
 		t.Fatalf("an edited cursor = %v, want INVALID_CURSOR", err)
+	}
+
+	same := given(secret)
+	if _, err := same.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 1, Cursor: first.NextCursor}); err != nil {
+		t.Fatalf("a cursor of a service given the same secret = %v", err)
+	}
+	other := given(bytes.Repeat([]byte{2}, 32))
+	_, err = other.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 1, Cursor: first.NextCursor})
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
+		t.Fatalf("a cursor of a service given another secret = %v, want INVALID_CURSOR", err)
 	}
 }

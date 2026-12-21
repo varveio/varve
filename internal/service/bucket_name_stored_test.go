@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestBucketNamePageFromStoredFigures lists the levels of a Bucket whose
@@ -22,7 +23,7 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
 	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	service := storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
+	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
 	_, summed, reset := countReads(browseHarness{source: source}, nil)
 
 	levels := []string{"", "a/", "a/b/", "n/", "q/"}

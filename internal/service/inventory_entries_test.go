@@ -14,6 +14,7 @@ import (
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // rawKeyLevel is an inventory whose root level is two objects, "notes.txt"
@@ -194,5 +195,5 @@ func usageingService(t *testing.T, harness browseHarness) *storage.Service {
 	machine := storage.Machine{Files: localfs.Inspector{}, Children: localfs.NewSource("1")}
 	readers := storage.Readers{Buckets: harness.source, Usages: harness.source}
 
-	return storage.New(store, machine, readers, nil, nil)
+	return teststorage.New(store, machine, readers, nil, nil)
 }

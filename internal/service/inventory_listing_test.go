@@ -29,6 +29,7 @@ import (
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -64,7 +65,7 @@ func newBrowseHarness(t *testing.T) browseHarness {
 	return browseHarness{
 		database:    database,
 		record:      record,
-		inventories: storage.New(store, machine, storage.Readers{Buckets: source, Usages: source}, nil, nil),
+		inventories: teststorage.New(store, machine, storage.Readers{Buckets: source, Usages: source}, nil, nil),
 		source:      source,
 	}
 }

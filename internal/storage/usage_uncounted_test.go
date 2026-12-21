@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -69,7 +70,7 @@ func TestUsageLeavingOutUnidentifiedEntriesIsALowerBound(t *testing.T) {
 	for _, unread := range []int64{0, 19} {
 		for _, uncounted := range []int64{0, 95} {
 			record := inventoryInUse{Store: store, unread: unread}
-			service := storage.New(record, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: uncountedUsage{uncounted: uncounted, unread: unread}}, nil, nil)
+			service := teststorage.New(record, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: uncountedUsage{uncounted: uncounted, unread: unread}}, nil, nil)
 			summary, err := service.Summarize(t.Context(), id, "", storage.UsageQuery{Depth: 1})
 			if err != nil {
 				t.Fatalf("%d unread, %d uncounted: %v, want the figures", unread, uncounted, err)

@@ -30,6 +30,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -259,7 +260,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 	}
 	record.backend.ReadOnly = true
 	trip := &machineTripwire{}
-	record.backend.Service = storage.New(record.store, trip.machine(), storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(record.store, trip.machine(), storage.Readers{}, nil, nil)
 	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
 		trip.read("mount table")
 		return nil, nil
@@ -525,7 +526,7 @@ func TestReadOnlyListsNoStorageLive(t *testing.T) {
 	listing := &liveCounting{memoryPrefixes: memoryPrefixes{at: published, children: []storage.BucketChild{
 		{Path: "atlas/notes.txt", Type: storage.EntryKindObject, ExactBytes: new(int64(1024))},
 	}}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
 	backend := Backend{Service: service, Store: record.backend.Store}
 
 	for _, readOnly := range []bool{false, true} {

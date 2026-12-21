@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/mounts"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // aliasDisk is a marker disk on which two directories are one directory,
@@ -155,7 +156,7 @@ func markerServiceOver(t *testing.T, repository storage.Repository, machine stor
 	now := func() time.Time { return time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC) }
 	machine.Files = aliasInspectorOf{}
 	machine.Hostname = func() (string, error) { return testOwnMachine.Name, nil }
-	service := storage.New(repository, machine, storage.Readers{}, now, rand.Reader)
+	service := teststorage.New(repository, machine, storage.Readers{}, now, rand.Reader)
 	if store, ok := repository.(*storesqlite.Store); ok {
 		testStores.Store(service, store)
 	}

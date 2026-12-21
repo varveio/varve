@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // recordedInventoryInUse is a record in which every storage has in use an
@@ -58,11 +59,11 @@ func (failingPatterns) BucketFiles(context.Context, storage.BucketRecord, extid.
 func TestPathPatternsKeepsTheIdentityOfASourceFailure(t *testing.T) {
 	ctx := t.Context()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
-	adder := storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
 
 	failure := apierr.New(apierr.CodeNotImplemented, "the inventory does not record the lengths needed for this usage report", nil)
-	service := storage.New(recordedInventoryInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: failingPatterns{err: failure}}, nil, nil)
+	service := teststorage.New(recordedInventoryInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: failingPatterns{err: failure}}, nil, nil)
 
 	_, err := service.PathPatterns(ctx, bucket, "", storage.PatternsRequest{})
 	var reported *apierr.Error
@@ -78,11 +79,11 @@ func TestPathPatternsKeepsTheIdentityOfASourceFailure(t *testing.T) {
 func TestPathPatternsAnswersARefusedListingAsUnreadable(t *testing.T) {
 	ctx := t.Context()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
-	adder := storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
 
 	refusal := apierr.New(apierr.CodeInvalidRequest, "attached Swath inventory is refused: not the attached dataset; re-attach a Swath dataset", nil)
-	service := storage.New(recordedInventoryInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: failingPatterns{err: refusal}}, nil, nil)
+	service := teststorage.New(recordedInventoryInUse{store}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: failingPatterns{err: refusal}}, nil, nil)
 
 	_, err := service.PathPatterns(ctx, bucket, "", storage.PatternsRequest{})
 	var reported *apierr.Error
@@ -160,7 +161,7 @@ type patternsTest struct {
 func newPatternsTest(t *testing.T) patternsTest {
 	t.Helper()
 	store := openTestStore(t.Context(), t, filepath.Join(t.TempDir(), "varve.db"))
-	adder := storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	adder := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	bucket := addTestBucket(t, adder, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
 	return patternsTest{store: store, bucket: bucket}
 }
@@ -169,7 +170,7 @@ func newPatternsTest(t *testing.T) patternsTest {
 // and source, noting in reads where its reading begins and ends.
 func (test patternsTest) layouts(ctx context.Context, repository countedInventoryInUse, source countedPatterns, path string, readLarge bool) (storage.Patterns, error) {
 	repository.recordedInventoryInUse = recordedInventoryInUse{test.store}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 	begin := func(ctx context.Context) (context.Context, func(), error) {
 		*source.reads = append(*source.reads, "begin")
 		return ctx, func() { *source.reads = append(*source.reads, "end") }, nil
@@ -350,7 +351,7 @@ func TestPathPatternsReadsASmallPathOverItsEstimate(t *testing.T) {
 			reads := []string{}
 			source := countedPatterns{files: &tc.files, reads: &reads, read: func(context.Context) error { return tc.read }}
 			repository := storedInventoryInUse{countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}, summary: encoded}
-			service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+			service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 			begin := func(ctx context.Context) (context.Context, func(), error) {
 				reads = append(reads, "begin")
 				return ctx, func() { reads = append(reads, "end") }, nil
@@ -390,7 +391,7 @@ func TestPathPatternsServesEarlierStoredSummaries(t *testing.T) {
 		reads := []string{}
 		source := countedPatterns{reads: &reads}
 		repository := storedInventoryInUse{countedInventoryInUse: countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}, summary: []byte(tc.summary)}
-		svc := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+		svc := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 		answer, err := svc.PathPatterns(t.Context(), test.bucket, "big/", storage.PatternsRequest{})
 		if err != nil || len(reads) != 0 {
 			t.Fatalf("%s: reads %v, error %v", tc.version, reads, err)
@@ -409,7 +410,7 @@ func TestPathPatternsMovedPastItsTime(t *testing.T) {
 	reads := []string{}
 	source := countedPatterns{files: new(int64(3)), reads: &reads, read: func(context.Context) error { return storage.ErrInventoryMoved }}
 	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 	begin := func(ctx context.Context) (context.Context, func(), error) {
 		reads = append(reads, "begin")
 		expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
@@ -433,7 +434,7 @@ func TestPathPatternsMovedTwicePastItsTime(t *testing.T) {
 		return storage.ErrInventoryMoved
 	}}
 	repository := countedInventoryInUse{recordedInventoryInUse: recordedInventoryInUse{test.store}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
 	begin := func(ctx context.Context) (context.Context, func(), error) {
 		reads = append(reads, "begin")
 		limited, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
@@ -489,7 +490,7 @@ func TestPathPatternsMovedBeforeTheStoredLookup(t *testing.T) {
 	}
 	reads := []string{}
 	repository := publishedDuringLookup{recordedInventoryInUse{test.store}, stored, new(false)}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
 	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
 	if err != nil || !answer.Stored || answer.Summary.Version != "stored" || len(reads) != 0 {
 		t.Fatalf("answer %+v, reads %v, error %v", answer.Summary, reads, err)
@@ -522,7 +523,7 @@ func TestPathPatternsReplacedByAnUnanalyzedVersion(t *testing.T) {
 	test := newPatternsTest(t)
 	reads := []string{}
 	repository := replacedByUnanalyzed{publishedDuringLookup{recordedInventoryInUse{test.store}, nil, new(false)}}
-	service := storage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: countedPatterns{reads: &reads}}, nil, nil)
 	answer, err := service.PathPatterns(t.Context(), test.bucket, "", storage.PatternsRequest{})
 	if err != nil || answer.Stored || !slices.Equal(reads, []string{"read"}) {
 		t.Fatalf("reads %v, error %v", reads, err)

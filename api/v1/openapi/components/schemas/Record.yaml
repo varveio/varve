@@ -11,7 +11,8 @@ properties:
       The record's home: an absolute path on the server's machine, as
       the server uses it. `~/.varveio` unless `VARVE_HOME` says
       otherwise. Null from a read-only server (*A read-only server*
-      in spec/api/schemas/Server.md), and from no other.
+      in spec/api/schemas/Server.md), from a server that keeps the
+      record on no machine's disk, and from no other.
   own_machine:
     oneOf:
       - $ref: 'Machine.yaml'

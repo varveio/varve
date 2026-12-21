@@ -32,6 +32,7 @@ func thisMachine(version string) storage.Machine {
 		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
 		MountTops: localfs.CurrentMountTops(),
 		BootDisk:  mounts.ThisBootDisk{},
+		Hostname:  os.Hostname,
 	}
 }
 

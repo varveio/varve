@@ -5065,7 +5065,7 @@ type Record struct {
 	// DefaultMachineSlug While `own_machine` is null: the slug it would be given now, which is the host's name in lowercase with every run of other characters replaced by `-`. Null when that gives no valid slug that is free, in which case whatever needs the machine is refused with `SLUG_REQUIRED` until `updateRecordMachine` gives it one. Null once the machine exists, and always null from a read-only server.
 	DefaultMachineSlug *string `json:"default_machine_slug"`
 
-	// HomePath The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), and from no other.
+	// HomePath The record's home: an absolute path on the server's machine, as the server uses it. `~/.varveio` unless `VARVE_HOME` says otherwise. Null from a read-only server (*A read-only server* in spec/api/schemas/Server.md), from a server that keeps the record on no machine's disk, and from no other.
 	HomePath *string `json:"home_path"`
 
 	// OwnMachine The record's own machine; null until something needs it, which is the first Filesystem added or `updateRecordMachine`.

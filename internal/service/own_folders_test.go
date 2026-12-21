@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -681,7 +682,7 @@ func addFilesystemWithoutOwnFolders(t *testing.T, home Home, directory string) e
 	}
 	defer store.Close()
 
-	service := storage.New(store, thisMachine("1"), storage.Readers{}, nil, nil)
+	service := teststorage.New(store, thisMachine("1"), storage.Readers{}, nil, nil)
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: directory})
 	if err != nil {
 		t.Fatal(err)
@@ -731,7 +732,7 @@ func TestARenameBeforeTheFolderWriteKeepsTheNewSlug(t *testing.T) {
 		renamed = true
 	}
 
-	service := storage.New(heldOwnFolderStore{Store: store, entry: rename}, thisMachine("1"), storage.Readers{}, nil, nil)
+	service := teststorage.New(heldOwnFolderStore{Store: store, entry: rename}, thisMachine("1"), storage.Readers{}, nil, nil)
 	if _, ok := newOwnFolders(home, service, nil).write(ctx, &target); !ok || !renamed {
 		t.Fatalf("the held folder write = %v, renamed = %v", ok, renamed)
 	}

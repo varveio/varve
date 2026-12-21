@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // labAWS is the story's cloud account as a request adds it.
@@ -420,14 +421,15 @@ func TestCloudAccountProviderForms(t *testing.T) {
 func TestCloudAccountWriteResolvesItsSlugInItsTransaction(t *testing.T) {
 	store := newTestRecord(t).store
 	var between func()
-	service := storage.New(store, storage.Machine{}, storage.Readers{}, func() time.Time {
-		// The domain reads the clock before the repository's transaction.
+	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, func() time.Time {
+
 		if pause := between; pause != nil {
 			between = nil
 			pause()
 		}
 		return time.Now()
 	}, nil)
+
 	client := localClient(t, Backend{Service: service, Store: store})
 	lab := addCloudAccount(t, client, labAWS)
 

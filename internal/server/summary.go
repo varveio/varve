@@ -33,10 +33,21 @@ var patternsLimit = 30 * time.Second
 // from any other that ends the read.
 var errPatternsLimit = errors.New("summary time limit")
 
+// featuresWithPathPatterns are the features getRecord reports, each once,
+// as the wire's uniqueItems asks, in the order first given.
 func (ops *operations) featuresWithPathPatterns() []string {
-	features := recordFeatures()
+	given := recordFeatures()
+	if ops.backend.Features != nil {
+		given = ops.backend.Features
+	}
 	if ops.backend.Service.SupportsPathPatterns() {
-		features = append(features, "path-patterns")
+		given = append(slices.Clip(given), "path-patterns")
+	}
+	features := make([]string, 0, len(given))
+	for _, feature := range given {
+		if !slices.Contains(features, feature) {
+			features = append(features, feature)
+		}
 	}
 	return features
 }

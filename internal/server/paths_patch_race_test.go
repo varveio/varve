@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // committedStore is the record's store, which runs committed once after its
@@ -46,7 +47,7 @@ func TestAPatchThatOnlyRemovesAnswersWhatItsTransactionSaw(t *testing.T) {
 			t.Errorf("register = %v", err)
 		}
 	}}
-	record.backend.Service = storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	client := localClient(t, record.backend)
 
 	removed := patched(t, client, "work", "atlas", `{"tags":{"team":null}}`)
@@ -69,7 +70,7 @@ func TestAWriteClaimsTheRegistrationItCommitted(t *testing.T) {
 	record := newTestRecord(t)
 	other := record.backend.Service
 	store := &committedStore{Store: record.store}
-	record.backend.Service = storage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
 	client := localClient(t, record.backend)
 	replaceAfterCommit := func(path string) {
 		description := "a replacement"

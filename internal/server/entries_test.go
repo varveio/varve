@@ -26,6 +26,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -330,7 +331,7 @@ func TestListEntriesRefusals(t *testing.T) {
 	})
 	client := localClient(t, record.backend)
 	bucketBackend := record.backend
-	bucketBackend.Service = storage.New(record.store, storage.Machine{}, storage.Readers{Buckets: liveBucketLookup{}}, nil, nil)
+	bucketBackend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: liveBucketLookup{}}, nil, nil)
 	bucketClient := localClient(t, bucketBackend)
 	ctx := t.Context()
 	text := func(value string) *string { return &value }

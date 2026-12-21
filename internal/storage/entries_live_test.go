@@ -73,7 +73,7 @@ func TestALiveListingChecksTheRecordItReads(t *testing.T) {
 	repository := &snapshotRepository{snapshots: []FilesystemRecord{old, moved}}
 	disk := &absentMarkerDisk{}
 	children := &recordingChildren{}
-	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
+	service := newTestService(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
 	_, err := service.liveFilesystemLevel(context.Background(), filesystemStorageID(old.ID), "", 0)
 
@@ -153,7 +153,7 @@ func TestALiveListingRequiresAMarkerWrittenAfterItsCapture(t *testing.T) {
 		},
 	}
 	children := &recordingChildren{}
-	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
+	service := newTestService(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
 	_, err := service.liveFilesystemLevel(context.Background(), filesystemStorageID(captured.ID), "", 0)
 
@@ -180,7 +180,7 @@ func TestLiveListingRejectsAnUnmountedUnmarkedDisk(t *testing.T) {
 	disk := &unmountingDisk{unmounted: true}
 	repository := &markerWriteRepository{captured: record, written: func() FilesystemRecord { return record }}
 	children := &recordingChildren{}
-	service := New(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
+	service := newTestService(repository, Machine{Markers: disk, Children: children}, Readers{}, nil, nil)
 
 	_, err := service.liveFilesystemLevel(t.Context(), filesystemStorageID(record.ID), "", 0)
 	var failure *apierr.Error
@@ -215,7 +215,7 @@ func TestLiveListingStopsWaitingForAStalledRoot(t *testing.T) {
 			repository := &snapshotRepository{snapshots: []FilesystemRecord{record}}
 			entered := make(chan struct{})
 			children := &recordingChildren{}
-			service := New(repository, Machine{Markers: stalledLiveRoot{entered: entered}, Children: children}, Readers{}, nil, nil)
+			service := newTestService(repository, Machine{Markers: stalledLiveRoot{entered: entered}, Children: children}, Readers{}, nil, nil)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

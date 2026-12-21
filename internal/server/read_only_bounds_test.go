@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // TestReadOnlyRefusesReadsPastItsBounds asks a read-only server for a usage
@@ -122,10 +123,11 @@ func TestReadOnlyReadsAtMostItsScansAtOnce(t *testing.T) {
 func TestReadOnlyReadsNoHostName(t *testing.T) {
 	record := newMachineRecord(t)
 	asked := false
-	record.backend.Service = storage.New(record.store, storage.Machine{Hostname: func() (string, error) {
+	record.backend.Service = teststorage.New(record.store, storage.Machine{Hostname: func() (string, error) {
 		asked = true
 		return "lab-box", nil
 	}}, storage.Readers{}, nil, nil)
+
 	record.backend.ReadOnly = true
 
 	answer, err := record.client(t).GetRecordWithResponse(t.Context(), nil)

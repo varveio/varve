@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // repeatedFolders is an inventory of two run folders that repeat 129 logs
@@ -71,7 +72,7 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
 		t.Fatal(err)
 	}
-	backend.Service = storage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: repeatedFolders{}}, nil, nil)
+	backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: repeatedFolders{}}, nil, nil)
 	client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
 	if err != nil {
 		t.Fatal(err)
