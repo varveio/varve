@@ -60,6 +60,7 @@ func (store *Store) ListPaths(ctx context.Context, list storage.PathList) (stora
 	}
 	if hasMore {
 		result.Last = page[len(page)-1]
+		result.LastRegistration = records[len(records)-1].Key
 	}
 	return result, nil
 }

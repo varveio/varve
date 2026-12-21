@@ -103,6 +103,10 @@ func canonicalAttributeValue(value AttributeValue) (AttributeValue, string, erro
 	return normalized, string(encoded), nil
 }
 
+// MaxAttributesBytes is the longest a path's attributes may be, as
+// CanonicalAttributesJSON encodes them.
+const MaxAttributesBytes = 64 << 10
+
 // CanonicalAttributesJSON returns the canonical complete-object encoding used
 // to enforce the per-path limit, including keys, escaping, and punctuation.
 func CanonicalAttributesJSON(attributes map[string]AttributeValue) ([]byte, error) {
@@ -115,7 +119,7 @@ func CanonicalAttributesJSON(attributes map[string]AttributeValue) ([]byte, erro
 	if err != nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "invalid attributes", nil)
 	}
-	if len(encoded) > 64<<10 {
+	if len(encoded) > MaxAttributesBytes {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "attributes exceed 64 KiB", nil)
 	}
 

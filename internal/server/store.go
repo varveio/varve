@@ -78,6 +78,19 @@ type pathReader interface {
 	NearestRegisteredAncestor(ctx context.Context, id extid.StorageOrMachineID, path string) (string, error)
 
 	ListPaths(ctx context.Context, list storage.PathList) (storage.PathListPage, error)
+
+	// RegistrationPath returns the path of the registration of id whose
+	// key is key, and how it was registered, for an automatic
+	// registration as for a manual one; storage.ErrPathRecordNotFound
+	// when id holds no registration with that key. The key is one a page
+	// gave (storage.PathQueryResult.LastRegistration,
+	// storage.PathListPage.LastRegistration) and keeps
+	// storage.RegistrationKey's guarantees. A cursor too long to carry its
+	// last path carries the key, and the path is read when the cursor is
+	// sent back: the cursor is valid if the registration is found then,
+	// and its page is read in a later snapshot, as every page after the
+	// first is.
+	RegistrationPath(ctx context.Context, id extid.StorageID, key storage.RegistrationKey) (string, storage.RegistrationMethod, error)
 }
 
 // tagReader lists the tag keys of registered paths and the values of one

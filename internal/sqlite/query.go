@@ -85,6 +85,9 @@ func (store *Store) QueryPaths(ctx context.Context, request storage.PathQuery) (
 		result.Total = page.Total
 		result.HasMore = page.HasMore
 		result.LastKey = page.LastKey
+		if page.HasMore && len(pageRecords) > 0 {
+			result.LastRegistration = pageRecords[len(pageRecords)-1].Key
+		}
 		result.StorageSlugs = make(map[string]*string)
 		for index, pageRecord := range pageRecords {
 			result.Records[index] = pageRecord.Record

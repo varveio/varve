@@ -104,6 +104,9 @@ type PathListPage struct {
 	Total   int64
 	HasMore bool
 	Last    PathPosition
+	// LastRegistration is the key of Last's registration, required
+	// whenever HasMore is set, as PathQueryResult.LastRegistration is.
+	LastRegistration RegistrationKey
 }
 
 // AtOrUnder reports whether path is at or under ancestor, by whole

@@ -19,6 +19,7 @@ In a patch an absent member is unchanged, null removes, and a value sets (JSON M
 
 A list takes `limit` and `cursor` and returns `items`, `total` and `next_cursor`.
 `next_cursor` is null on the last page. A cursor is opaque and is valid only with the request that issued it.
+For `listPaths`, `queryPaths` and `queryPathsGet`, a cursor ending at a path longer than 1024 bytes may return `INVALID_CURSOR` if that registration has since been removed, even if the path was registered again, or if the server that issued it has since stopped.
 
 ## Lists in the query string
 

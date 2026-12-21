@@ -252,7 +252,8 @@ type MetadataState struct {
 // registered again has a new key even when the two registrations have the
 // same registered_at. A PostgreSQL store can use a BIGINT identity that it
 // never resets or reuses. Zero is no registration. The key means nothing
-// outside the store that gave it and is never shown.
+// outside the store that gave it and never leaves the server in readable
+// form: a cursor whose page ends at a long path carries it encrypted.
 //
 // The key identifies the row, not a person's act of registering it.
 // Converting an automatic registration to a manual one resets its times

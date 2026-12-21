@@ -4,9 +4,11 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
@@ -17,11 +19,14 @@ import (
 
 // pathCursor records the last path, its ordering value and the fingerprint
 // of the query that issued it. Value is an attribute sort's number or
-// string, or a tag sort's string.
+// string, or a tag sort's string. A path longer than maxCursorPath is
+// carried by Anchor, sealed for the query and storage (anchorBinding),
+// and Path is then empty.
 type pathCursor struct {
 	Fingerprint string  `json:"f"`
 	StorageID   string  `json:"s"`
 	Path        string  `json:"p"`
+	Anchor      string  `json:"r,omitempty"`
 	Time        *string `json:"t"`
 	Number      *int64  `json:"n"`
 	Value       any     `json:"v,omitempty"`
@@ -36,8 +41,11 @@ var timeSorts = map[storage.PathQuerySortField]bool{
 	storage.PathQuerySortModifiedAt:   true,
 }
 
-func (query pathQuery) nextCursor(storageID, path string, key storage.PathQuerySortKey) *string {
+func (query pathQuery) nextCursor(storageID, path string, key storage.PathQuerySortKey, registration storage.RegistrationKey) *string {
 	cursor := pathCursor{Fingerprint: query.fingerprint, StorageID: storageID, Path: path, Number: key.Number, Value: key.Value}
+	if anchor := anchorOf(path, registration); anchor != nil {
+		cursor.Path, cursor.Anchor = "", query.anchors.seal(*anchor, anchorBinding(query.fingerprint, storageID))
+	}
 	if key.Time != nil {
 		cursor.Time = instantText(*key.Time)
 	}
@@ -46,6 +54,12 @@ func (query pathQuery) nextCursor(storageID, path string, key storage.PathQueryS
 	}
 
 	return encodeCursor(cursor)
+}
+
+// anchorBinding is what a queryPaths cursor's anchor is sealed for: the
+// query's fingerprint and the storage of its last path.
+func anchorBinding(fingerprint, storageID string) string {
+	return fingerprint + " " + storageID
 }
 
 func instantText(at time.Time) *string {
@@ -81,7 +95,8 @@ func decodePathCursor(raw *string, now time.Time) (*pathCursor, time.Time, error
 
 // readCursor reads a cursor this query issued, and refuses any other with
 // INVALID_CURSOR: one of another request, or one that carries a now when
-// the query reads none, or none when it reads one.
+// the query reads none, or none when it reads one. A cursor's anchor is
+// kept for anchorPath to read.
 func (query *pathQuery) readCursor(cursor pathCursor) error {
 	if cursor.Fingerprint != query.fingerprint || (cursor.Now != nil) != query.readsNow {
 		return invalidCursor()
@@ -89,6 +104,13 @@ func (query *pathQuery) readCursor(cursor pathCursor) error {
 	id, err := extid.ParseStorageID(cursor.StorageID)
 	if err != nil || !storagepath.Valid(id, cursor.Path) {
 		return invalidCursor()
+	}
+	if cursor.Anchor != "" {
+		anchor, opened := query.anchors.open(cursor.Anchor, anchorBinding(query.fingerprint, cursor.StorageID))
+		if !opened || cursor.Path != "" {
+			return invalidCursor()
+		}
+		query.anchor = &anchor
 	}
 
 	field := query.request.SortField
@@ -129,6 +151,37 @@ func (query *pathQuery) readCursor(cursor pathCursor) error {
 	query.request.AfterStorage = &id
 	query.request.AfterPath = cursor.Path
 	query.request.AfterKey = key
+	return nil
+}
+
+// anchorPath reads the path of the cursor's anchor from store, when it
+// carries one, as the path the page continues after. A registration the
+// query's scope cannot hold, by its storages, path, ancestor or automatic
+// registrations, is INVALID_CURSOR, as one that is gone is: the seal
+// already binds the cursor to the query, and this keeps a cursor from
+// telling of any registration the query could not list. The members of
+// the filter that a write can change, the path's tags and figures, are
+// left to the seek, as for any cursor.
+func (query *pathQuery) anchorPath(ctx context.Context, store Store) error {
+	if query.anchor == nil {
+		return nil
+	}
+	id := *query.request.AfterStorage
+	path, method, err := query.anchor.path(ctx, store, id)
+	if err != nil {
+		return err
+	}
+	filter := query.request.Filter
+	switch {
+	case filter.MatchNoStorage,
+		len(filter.StorageIDs) > 0 && !slices.Contains(filter.StorageIDs, id),
+		filter.Path != nil && path != *filter.Path,
+		filter.Ancestor != nil && (!storage.AtOrUnder(id, *filter.Ancestor, path) || (filter.StrictlyUnder && path == *filter.Ancestor)),
+		filter.LeaveOutAutomatic && method.Automatic():
+		return invalidCursor()
+	}
+	query.request.AfterPath = path
+
 	return nil
 }
 

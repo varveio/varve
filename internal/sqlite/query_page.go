@@ -22,6 +22,9 @@ type pagePathRecord struct {
 	StoragePK   int64
 	StorageSlug *string
 	Record      storage.PathRecord
+	// Key is the registration's key; zero for a record built from a path
+	// alone.
+	Key storage.RegistrationKey
 }
 
 func refetchPathRecords(ctx context.Context, tx *sql.Tx, pairs []pathPair) ([]pagePathRecord, error) {
@@ -69,6 +72,7 @@ func pathRecordsForPairs(ctx context.Context, tx *sql.Tx, pairs []pathPair) ([]p
 	}
 	statement.WriteString(`)
 SELECT
+  p.registration_pk,
   p.storage_pk,
   s.resource_kind,
   s.storage_id,
@@ -123,13 +127,14 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 
 	result := []pagePathRecord{}
 	for rows.Next() {
-		var storagePK int64
+		var key, storagePK int64
 		var kind string
 		var payload []byte
 		var slug *string
 		var path string
 		var row sqlcgen.GetRegisteredPathRow
 		if err := rows.Scan(
+			&key,
 			&storagePK,
 			&kind,
 			&payload,
@@ -173,7 +178,7 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, pagePathRecord{StoragePK: storagePK, StorageSlug: slug, Record: record})
+		result = append(result, pagePathRecord{StoragePK: storagePK, StorageSlug: slug, Record: record, Key: storage.RegistrationKey(key)})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, classify(err)

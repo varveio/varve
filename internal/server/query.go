@@ -118,8 +118,11 @@ func (ops *operations) QueryPaths(ctx context.Context, request apiv1.QueryPathsR
 	if request.Body == nil {
 		return nil, apierr.New(apierr.CodeInvalidRequest, "a request body is required", nil)
 	}
-	query, err := pathQueryFromWire(*request.Body, time.Now())
+	query, err := pathQueryFromWire(*request.Body, time.Now(), ops.anchors)
 	if err != nil {
+		return nil, err
+	}
+	if err := query.anchorPath(ctx, ops.backend.Store); err != nil {
 		return nil, err
 	}
 	if query.readsNow {
@@ -176,8 +179,11 @@ func (query pathQuery) answer(result storage.PathQueryResult) (apiv1.PathQueryRe
 		answer.Items = append(answer.Items, item)
 	}
 	if result.HasMore && len(answer.Items) > 0 {
+		if result.LastRegistration == 0 {
+			return apiv1.PathQueryResult{}, errNoLastRegistration
+		}
 		last := answer.Items[len(answer.Items)-1]
-		answer.NextCursor = query.nextCursor(last.StorageID, last.Path, result.LastKey)
+		answer.NextCursor = query.nextCursor(last.StorageID, last.Path, result.LastKey, result.LastRegistration)
 	}
 
 	if query.request.ListAttributeKeys {

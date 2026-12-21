@@ -33,6 +33,7 @@ In such an operation, what its own description refuses of a body that has passed
 
 On every operation a request body is at most 1 MiB (1,048,576 bytes as sent). This is the server's body budget.
 A body of exactly the budget passes the size check.
+A `queryPaths` body's `cursor` member is not counted against the budget: such a body passes when it is within the budget without the characters of its `cursor` string and the 12 of `,"cursor":""`, and within the budget and 95,927 bytes more with them, so that a continuation can repeat a request exactly as long as the budget. Whitespace around the member is counted.
 A tag value has no limit of its own: the budget is its bound.
 
 If the body exceeds the budget, refuse it with status 413 and `INVALID_REQUEST` whatever it holds.
