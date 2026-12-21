@@ -937,3 +937,51 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 		})
 	}
 }
+
+// TestSummaryNoTruncate verifies that --no-truncate passes unlimited width to
+// pathshape.WriteTable even when the terminal is narrow.
+func TestSummaryNoTruncate(t *testing.T) {
+	measure := func(count, size int64) apiv1.Measure {
+		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
+	}
+	longPattern := "very/deeply/nested/archive/directory/with/long/segment/names/2026-01-01/shard-{1}.parquet"
+	row := apiv1.PathPatternRow{
+		Pattern: longPattern,
+		Fields:  []apiv1.PathPatternField{{Placeholder: 1, Type: "counter", Min: new("0001"), Max: new("9999")}},
+		Matched: measure(100, 102400),
+	}
+	report := apiv1.PathPatterns{
+		Descriptors:      apiv1.Measure{FileCount: new(int64(0))},
+		Coverage:         apiv1.CoverageFull,
+		Subtree:          measure(100, 102400),
+		Direct:           measure(0, 0),
+		Covered:          measure(100, 102400),
+		Outside:          measure(0, 0),
+		SampledFileCount: 100,
+		Rows:             []apiv1.PathPatternRow{row},
+	}
+
+	render := func(noTruncate bool) string {
+		var stdout, stderr bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		a := &app{}
+		a.screen.width = 60
+		a.flags.noTruncate = noTruncate
+		if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+			t.Fatal(err)
+		}
+		return stdout.String()
+	}
+
+	narrow := render(false)
+	if !strings.Contains(narrow, "…") {
+		t.Fatalf("expected narrow summary without --no-truncate to truncate:\n%s", narrow)
+	}
+	full := render(true)
+	want := "very/deeply/nested/archive/directory/with/long/segment/names/2026-01-01/shard-{0001..9999 · endpoints}.parquet"
+	if !strings.Contains(full, want) {
+		t.Fatalf("--no-truncate still truncated the pattern:\n%s", full)
+	}
+}
