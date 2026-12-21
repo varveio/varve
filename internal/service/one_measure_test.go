@@ -211,7 +211,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 		}
 		browser := newInventoryBrowser(store)
 		t.Cleanup(func() { _ = browser.Close() })
-		observer, err := newRefreshObserverResolver("test", browser).ResolveInventory(ctx, id, binding, handle)
+		observer, err := newRefreshObserverResolver("test", browser, resolverOptions{}).ResolveInventory(ctx, id, binding, handle)
 		if err != nil {
 			t.Fatal(err)
 		}

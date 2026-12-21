@@ -35,7 +35,10 @@ type liveResolver struct {
 	inventories *inventoryBrowser
 	// limits bound what a live read written into the inventory in use
 	// holds; nil is the default.
-	limits      *listingLimits
+	limits *listingLimits
+	// beforeWalk, when set, runs as such a read starts its walk
+	// (resolverOptions).
+	beforeWalk  func()
 	volumeProbe interface {
 		ReadVolumeID(context.Context, *os.File) (*storage.VolumeID, error)
 	}
@@ -57,18 +60,32 @@ type inventoryResolver struct {
 
 // newRefreshObserverResolver binds live, Swath import, and attached-inventory
 // refresh observers. inventories, which may be nil, serves attached runs.
-func newRefreshObserverResolver(version string, inventories *inventoryBrowser) *refreshObserverResolver {
+func newRefreshObserverResolver(version string, inventories *inventoryBrowser, options resolverOptions) *refreshObserverResolver {
 	return &refreshObserverResolver{
 		liveResolver: &liveResolver{
 			version:     version,
 			filesystems: localfs.NewSource(version),
 			inventories: inventories,
+			limits:      options.limits,
+			beforeWalk:  options.beforeWalk,
 			openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &bucket, Anonymous: anonymous})
 			},
 		},
-		inventoryResolver: &inventoryResolver{version: version, inventories: inventories},
+		inventoryResolver: &inventoryResolver{version: version, inventories: inventories, limits: options.limits},
 	}
+}
+
+// resolverOptions are what a composition sets on the resolver it builds.
+type resolverOptions struct {
+	// limits bound what the resolver's reads hold; nil is the default.
+	limits *listingLimits
+
+	// beforeWalk, when set, runs as a read of a Filesystem's folder that
+	// is written into the inventory in use starts its walk, once every
+	// lookup of the read has ended. A server sets none; a composition that
+	// changes the tree at that moment sets one.
+	beforeWalk func()
 }
 
 // Resolve binds a refresh observer using the matching typed storage
@@ -104,7 +121,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 			return nil, err
 		}
 		ranges := &filesystemRanges{BoundSource: bound, binding: binding, version: resolver.version}
-		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
+		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, limits: resolver.limits, beforeWalk: resolver.beforeWalk, binding: binding}, nil
 	case storage.RefreshBindingBucket:
 		if id.Type != extid.Bucket {
 			return nil, errors.New("refresh observer: storage ID does not match bucket binding")
@@ -117,7 +134,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 		if err != nil {
 			return nil, err
 		}
-		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
+		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, limits: resolver.limits, beforeWalk: resolver.beforeWalk, binding: binding}, nil
 	default:
 		return nil, errors.New("refresh observer: unsupported binding")
 	}

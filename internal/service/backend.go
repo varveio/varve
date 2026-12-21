@@ -168,8 +168,7 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 		panic(err) // a composition of this package states all New requires
 	}
 
-	resolver := newRefreshObserverResolver(version, bucketChildren.inventories)
-	resolver.liveResolver.limits, resolver.inventoryResolver.limits = reads.limits(), reads.limits()
+	resolver := newRefreshObserverResolver(version, bucketChildren.inventories, resolverOptions{limits: reads.limits()})
 	refresher := storage.NewRefresher(currentKeeping{store}, resolver, service, nil)
 
 	return composition{

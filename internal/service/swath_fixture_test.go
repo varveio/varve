@@ -541,7 +541,7 @@ func checkInventory(ctx context.Context, binding storage.RefreshBinding, locatio
 	}
 
 	handle := storage.InventoryHandleRecord{Location: location, PublishedAt: listing.published, ManifestSHA256: listing.manifest, Snapshot: snapshot}
-	handle.Space, err = newRefreshObserverResolver("test", nil).ListingSpace(ctx, handle)
+	handle.Space, err = newRefreshObserverResolver("test", nil, resolverOptions{}).ListingSpace(ctx, handle)
 	return handle, err
 }
 

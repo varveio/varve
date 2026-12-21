@@ -56,6 +56,9 @@ func (ranges *filesystemRanges) arm(ctx context.Context, path string, listed swa
 	// reads that folder like any other, and no path there is left out by
 	// design.
 	capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
+		if prepare.beforeWalk != nil {
+			prepare.beforeWalk()
+		}
 		summary, err := prepare.walk(ctx, live, request, emit)
 		if prepare.plain || errors.Is(err, localfs.ErrWalkAgain) {
 			capture.LeftOut = nil

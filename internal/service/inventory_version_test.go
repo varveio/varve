@@ -476,7 +476,7 @@ func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store))
+			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store), resolverOptions{})
 			_, err = resolver.ResolveInventory(t.Context(), test.record.id, binding, handle)
 			assertRefusedHandleCause(t, err, "not the attached dataset")
 		})
@@ -532,7 +532,7 @@ func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
 		t.Fatalf("leased %s, want the later version %s", lease.handle.ManifestSHA256, later)
 	}
 
-	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store))
+	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store), resolverOptions{})
 	if _, err := resolver.ResolveInventory(t.Context(), record.id, binding, read); !errors.Is(err, storage.ErrInventoryVersionChanged) {
 		t.Fatalf("refresh from the removed version = %v, want the version changed", err)
 	}

@@ -340,7 +340,7 @@ func TestObsoleteInventoryHandlesAreRefusedWithRecovery(t *testing.T) {
 			source := newListingSource(staticHandleReader{handle: test.handle})
 			t.Cleanup(func() { _ = source.Close() })
 			_, browseErr := source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: id, Limit: 10})
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(staticHandleReader{handle: test.handle}))
+			resolver := newRefreshObserverResolver("1", newInventoryBrowser(staticHandleReader{handle: test.handle}), resolverOptions{})
 			_, refreshErr := resolver.ResolveInventory(ctx, id, binding, test.handle)
 			for operation, err := range map[string]error{"browse": browseErr, "refresh": refreshErr} {
 				t.Run(operation, func(t *testing.T) {

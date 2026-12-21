@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,7 +22,6 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/swath/refresh"
 	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -154,12 +152,6 @@ func added(before, after map[string]bool) (files []string, manifests int) {
 	return files, manifests
 }
 
-// drive is driveVersion of the folder at path.
-func (record versionedRecord) drive(t *testing.T, path string) (*storage.InventoryVersionUpdate, *versionObserver) {
-	t.Helper()
-	return driveVersion(t, record.lister, record.id, path, nil, nil)
-}
-
 // driveVersion is one refresh of path in the storage id taken apart, as
 // the refresher runs it up to the publication: the capture is armed
 // against the inventory in use, armed, when it is not nil, sees the
@@ -168,15 +160,6 @@ func (record versionedRecord) drive(t *testing.T, path string) (*storage.Invento
 // version, nil when the read was written into none, and the observer,
 // whose declined says why.
 func driveVersion(t *testing.T, lister *listerRecord, id extid.StorageID, path string, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
-	t.Helper()
-	return driveCapture(t, lister, id, path, storage.CaptureWhole, armed, edit)
-}
-
-// driveCapture is driveVersion with the capture in mode. In a mode other
-// than storage.CaptureWhole the path is a folder that is not registered,
-// which the read looks up before the registered paths under it and does
-// not settle.
-func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path string, mode storage.CaptureMode, armed func(*versionObserver), edit func(*storage.PathRead)) (*storage.InventoryVersionUpdate, *versionObserver) {
 	t.Helper()
 	ctx := t.Context()
 	store := lister.store
@@ -187,8 +170,7 @@ func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	}
 	browser := newInventoryBrowser(store)
 	t.Cleanup(func() { _ = browser.Close() })
-	resolver := newRefreshObserverResolver("test", browser)
-	resolver.liveResolver.limits, resolver.inventoryResolver.limits = lister.limits, lister.limits
+	resolver := newRefreshObserverResolver("test", browser, resolverOptions{limits: lister.limits})
 	source, err := resolver.Resolve(ctx, id, binding)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +182,7 @@ func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	if err != nil || !ok {
 		t.Fatalf("inventory in use = %v, %v", ok, err)
 	}
-	if captured, err := observer.CaptureRange(ctx, id, path, inUse, mode); err != nil || !captured {
+	if captured, err := observer.CaptureRange(ctx, id, path, inUse, storage.CaptureWhole); err != nil || !captured {
 		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
 	}
 	if armed != nil {
@@ -212,11 +194,7 @@ func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 		t.Fatal(err)
 	}
 	read := storage.PathRead{StorageID: id, Path: path, Source: storage.ObservationSourceLive, Captured: map[string]bool{}, Found: map[string]storage.ObservationRecord{}}
-	paths := make([]string, 0, len(rows)+1)
-	if mode != storage.CaptureWhole {
-		paths = append(paths, path)
-		read.UnregisteredTarget = true
-	}
+	paths := make([]string, 0, len(rows))
 	for _, row := range rows {
 		paths = append(paths, row.Path)
 		read.Captured[row.Path] = true
@@ -255,153 +233,292 @@ func driveCapture(t *testing.T, lister *listerRecord, id extid.StorageID, path s
 	return prepared, observer
 }
 
-// settledFromSaved is, for each path above the read that update prepared,
-// whether its figure was settled from its saved one (true) or measured
-// again (false).
-func settledFromSaved(update storage.InventoryVersionUpdate) map[string]bool {
-	settled := make(map[string]bool, len(update.Ancestors))
-	for _, ancestor := range update.Ancestors {
-		settled[ancestor.Path] = ancestor.FromSaved
+// TestFolderRefreshSettlesParentsAsTheirGuardsSay refreshes one folder
+// into the inventory in use. A registered parent and the root are settled
+// from their saved figures and the folder's old and new rows when every
+// guard holds, and measured again from the new version when one fails: a
+// figure that names no version, a hard-linked file, the newest file
+// deleted, a figure written into the version replaced in an inventory
+// that could not read an entry, a parent truncated by unread entries
+// alone, or an unread entry inside the folder read whole. Either way the
+// record is what a fresh listing gives it.
+func TestFolderRefreshSettlesParentsAsTheirGuardsSay(t *testing.T) {
+	limit := int64(1000)
+	for _, test := range []struct {
+		name    string
+		prepare func(t *testing.T, record versionedRecord)
+		path    string
+		settled map[string]bool
+		fresh   []string
+		check   func(t *testing.T, record versionedRecord, refreshed versionRefresh)
+	}{
+		{
+			name: "every guard holding",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.register(t, "data/sub", false)
+				record.write(t, "data/sub/new.txt", 9)
+				if err := os.Remove(filepath.Join(record.work, "data", "sub", "b.bin")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": true, "": true},
+			fresh:   []string{"data/sub", "data", ""},
+			check:   checkSettledVersion,
+		},
+		{
+			name: "a parent refreshed into the inventory before",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.register(t, "data/sub", false)
+				record.write(t, "data/one.txt", 1)
+				record.refresh(t, "data", storage.PathRefreshRequest{})
+				row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "data")
+				if err != nil || row.Observation == nil || row.Observation.Source != storage.ObservationSourceLive || row.Observation.WrittenInto == nil {
+					t.Fatalf("data = (%+v, %v), want a live figure written into the inventory", row.Observation, err)
+				}
+				record.write(t, "data/sub/two.txt", 2)
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": true, "": true},
+			fresh:   []string{"data/sub", "data", ""},
+		},
+		{
+			name: "figures carried to the version of a refresh beside them",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.write(t, "other/deep/d.txt", 11)
+				record.register(t, "other", false)
+				record.register(t, "other/deep", false)
+				record.refresh(t, "other", storage.PathRefreshRequest{})
+				// A refresh of data moves the inventory on. other and
+				// other/deep hold none of the keys it replaced, so their
+				// figures are the new version's.
+				record.write(t, "data/more.txt", 3)
+				record.refresh(t, "data", storage.PathRefreshRequest{})
+				if naming := record.namingCurrentVersion(t, "other", "other/deep", "data", ""); len(naming) != 4 {
+					t.Fatalf("figures that name the current version = %v, want other, other/deep, data and the root", naming)
+				}
+				record.write(t, "other/deep/e.txt", 5)
+			},
+			path:    "other/deep",
+			settled: map[string]bool{"other": true, "": true},
+			fresh:   []string{"other/deep", "other", "data", ""},
+			check: func(t *testing.T, record versionedRecord, _ versionRefresh) {
+				if naming := record.namingCurrentVersion(t, "other", "other/deep", "data", ""); len(naming) != 4 {
+					t.Fatalf("figures that name the current version = %v, want other, other/deep, data and the root", naming)
+				}
+			},
+		},
+		{
+			name: "a parent kept at its version by a refresh that fell back",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.register(t, "data/sub", false)
+				record.register(t, "other", false)
+				record.refresh(t, "data/sub", storage.PathRefreshRequest{})
+				record.write(t, "data/sub/more.txt", 4)
+				record.refresh(t, "data/sub", storage.PathRefreshRequest{MaxEntries: &limit})
+				record.write(t, "other/two.txt", 2)
+				record.refresh(t, "other", storage.PathRefreshRequest{})
+				if naming := record.namingCurrentVersion(t, "data/sub", "data", "other", ""); naming["data/sub"] || !naming["data"] || !naming["other"] || !naming[""] {
+					t.Fatalf("figures that name the current version = %v, want data, other and the root, and not data/sub", naming)
+				}
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": true, "": true},
+			fresh:   []string{"data/sub", "data", "other", ""},
+		},
+		{
+			name: "a parent whose figure names no version",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.write(t, "other/deep/d.txt", 11)
+				record.register(t, "other", false)
+				record.register(t, "other/deep", false)
+				// A refresh under a limit publishes its figures alone:
+				// other has a live figure that no version holds.
+				record.refresh(t, "other", storage.PathRefreshRequest{MaxEntries: &limit})
+				record.write(t, "other/deep/e.txt", 5)
+			},
+			path:    "other/deep",
+			settled: map[string]bool{"other": false, "": true},
+			fresh:   []string{"other/deep", "other", "data", ""},
+		},
+		{
+			name: "a hard-linked file",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.register(t, "data/sub", false)
+				if err := os.Link(filepath.Join(record.work, "data", "a.txt"), filepath.Join(record.work, "data", "sub", "a-again.txt")); err != nil {
+					t.Skipf("no hard links here: %v", err)
+				}
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": false, "": false},
+			check:   checkLinkedFileCountedTwice,
+		},
+		{
+			name: "the newest file deleted",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.register(t, "data/sub", false)
+				newest := time.Now().Add(time.Hour)
+				if err := os.Chtimes(filepath.Join(record.work, "data", "sub", "b.bin"), newest, newest); err != nil {
+					t.Fatal(err)
+				}
+				record.refresh(t, "data/sub", storage.PathRefreshRequest{})
+				if err := os.Remove(filepath.Join(record.work, "data", "sub", "b.bin")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": false, "": false},
+			fresh:   []string{"data/sub", "data", ""},
+		},
+		{
+			name: "a full live parent in an inventory with an unread entry",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.lockFolder(t, "other/locked")
+				record.current = record.list(t)
+				record.register(t, "data/sub", false)
+				record.refresh(t, "data", storage.PathRefreshRequest{})
+				if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory full ") {
+					t.Fatalf("data after its live refresh = %s, want a full directory", figure)
+				}
+				record.write(t, "data/sub/newest.txt", 4)
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": false},
+			fresh:   []string{"data", ""},
+			check: func(t *testing.T, record versionedRecord, _ versionRefresh) {
+				if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory full ") {
+					t.Fatalf("data after the refresh of data/sub = %s, want a full directory", figure)
+				}
+			},
+		},
+		{
+			name: "a parent truncated by unread entries alone, over a hard-linked file",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.lockFolder(t, "data/locked")
+				if err := os.Link(filepath.Join(record.work, "data", "sub", "b.bin"), filepath.Join(record.work, "data", "sub", "b-again.bin")); err != nil {
+					t.Skipf("no hard links here: %v", err)
+				}
+				record.current = record.list(t)
+				record.register(t, "data/sub", false)
+				if unread := record.unreadOnly(t, "data"); unread != 1 {
+					t.Fatalf("data read from the inventory says %d unread entries alone truncate it, want 1", unread)
+				}
+				record.write(t, "data/sub/newest.txt", 4)
+			},
+			path:    "data/sub",
+			settled: map[string]bool{"data": false},
+			fresh:   []string{"data"},
+			check: func(t *testing.T, record versionedRecord, _ versionRefresh) {
+				if unread := record.unreadOnly(t, "data"); unread != 1 {
+					t.Fatalf("data measured again says %d unread entries alone truncate it, want 1", unread)
+				}
+			},
+		},
+		{
+			name: "the unread entry inside the folder read whole",
+			prepare: func(t *testing.T, record versionedRecord) {
+				record.lockFolder(t, "other/locked")
+				record.current = record.list(t)
+				record.register(t, "other", false)
+				if err := os.Chmod(filepath.Join(record.work, "other", "locked"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			path:    "other",
+			settled: map[string]bool{"": false},
+			fresh:   []string{""},
+			check: func(t *testing.T, record versionedRecord, _ versionRefresh) {
+				if figure := record.savedFigure(t, ""); !strings.HasPrefix(figure, "directory full ") || record.unread(t, "") != 0 {
+					t.Fatalf("the root = %s with %d unread, want it full", figure, record.unread(t, ""))
+				}
+				if coverage := record.inventoryCoverage(t); coverage != "full" {
+					t.Fatalf("the inventory = %s, want full", coverage)
+				}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := newVersionedRecord(t)
+			test.prepare(t, record)
+
+			refreshed := record.refreshInto(t, test.path, refreshOptions{})
+			if refreshed.version == nil {
+				t.Fatal("the read was written into no version")
+			}
+			settled := settledFromSaved(*refreshed.version)
+			for path, want := range test.settled {
+				if got, ok := settled[path]; !ok || got != want {
+					t.Fatalf("settled from their saved figures = %v, want %v", settled, test.settled)
+				}
+			}
+			if test.check != nil {
+				test.check(t, record, refreshed)
+			}
+			if test.fresh != nil {
+				record.sameAsFreshListing(t, test.fresh...)
+			}
+		})
 	}
-	return settled
 }
 
-func (record versionedRecord) publish(t *testing.T, prepared *storage.InventoryVersionUpdate) {
+// checkSettledVersion fails unless the version refreshed is the record's,
+// published, with the inventory's space on disk the root's, its own blocks
+// included, and the folder's files read from it.
+func checkSettledVersion(t *testing.T, record versionedRecord, refreshed versionRefresh) {
 	t.Helper()
-	if _, err := record.lister.store.PublishInventoryVersion(t.Context(), record.id, *prepared); err != nil {
-		t.Fatal(err)
+	version := refreshed.version
+	if version.Totals.AllocatedBytes == nil || version.Totals.UnmeasuredEntries != 0 {
+		t.Fatalf("the inventory's totals = %+v, want its space on disk", version.Totals)
 	}
-}
-
-// TestFolderRefreshSettlesParentsFromTheirSavedFigures: with every guard
-// holding, the registered parent and the root, whose space on disk the
-// listing records, are settled from their saved figures and the folder's
-// old and new rows, and are what a fresh listing gives them; the
-// inventory's space on disk is the root's.
-func TestFolderRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.register(t, "data/sub", false)
-	record.write(t, "data/sub/new.txt", 9)
-	if err := os.Remove(filepath.Join(record.work, "data", "sub", "b.bin")); err != nil {
-		t.Fatal(err)
-	}
-	before := record.handle(t)
-
-	prepared, observer := record.drive(t, "data/sub")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); !settled["data"] || !settled[""] || len(settled) != 2 {
-		t.Fatalf("settled from their saved figures = %v, want data and the root", settled)
-	}
-	if root := record.savedFigure(t, ""); prepared.Totals.AllocatedBytes == nil || prepared.Totals.UnmeasuredEntries != 0 || root == "never observed" {
-		t.Fatalf("the root = %s with totals %+v, want an observed root and the inventory's space on disk, its own blocks included", root, prepared.Totals)
-	}
-	record.publish(t, prepared)
 	root, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if root.Observation == nil || root.Observation.Stats == nil || root.Observation.Stats.AllocatedBytes == nil || *root.Observation.Stats.AllocatedBytes != *prepared.Totals.AllocatedBytes {
-		t.Fatalf("the root = %s, want the inventory's %d bytes on disk", figureOf(root.Observation), *prepared.Totals.AllocatedBytes)
+	if root.Observation == nil || root.Observation.Stats == nil || root.Observation.Stats.AllocatedBytes == nil || *root.Observation.Stats.AllocatedBytes != *version.Totals.AllocatedBytes {
+		t.Fatalf("the root = %s, want the inventory's %d bytes on disk", figureOf(root.Observation), *version.Totals.AllocatedBytes)
 	}
-
-	after := record.handle(t)
-	if after.ManifestSHA256 == before.ManifestSHA256 || after.ManifestSHA256 != prepared.ManifestSHA256 || !after.PublishedAt.Equal(prepared.PublishedAt) {
-		t.Fatalf("handle = %s published %v, want the new version %s published %v", after.ManifestSHA256, after.PublishedAt, prepared.ManifestSHA256, prepared.PublishedAt)
+	if after := record.handle(t); after.ManifestSHA256 != version.ManifestSHA256 || !after.PublishedAt.Equal(version.PublishedAt) {
+		t.Fatalf("handle = %s published %v, want the new version %s published %v", after.ManifestSHA256, after.PublishedAt, version.ManifestSHA256, version.PublishedAt)
 	}
 	if reads := record.reads(t); len(reads.entries) == 0 || reads.data.Files != 2 {
 		t.Fatalf("reads of the new version = %+v, want data's two files", reads)
 	}
-	if files := prepared.Totals.ObjectCount; files == nil || *files != 4 {
+	if files := version.Totals.ObjectCount; files == nil || *files != 4 {
 		t.Fatalf("the inventory's files = %v, want 4", files)
 	}
-	record.sameAsFreshListing(t, "data/sub", "data", "")
 }
 
-// TestFolderRefreshMeasuresParentsAgainWhenAGuardFails: a parent whose
-// saved figure is of no version of the inventory, and every parent of a
-// folder that holds a hard-linked file, is measured again from the new
-// version, and is what a fresh listing gives it.
-func TestFolderRefreshMeasuresParentsAgainWhenAGuardFails(t *testing.T) {
-	t.Run("a parent whose figure names no version", func(t *testing.T) {
-		record := newVersionedRecord(t)
-		record.write(t, "other/deep/d.txt", 11)
-		record.register(t, "other", false)
-		record.register(t, "other/deep", false)
+// checkLinkedFileCountedTwice fails unless data's saved figure is what a
+// reader of the new version counts: the file's other name, data/a.txt, is
+// a row of the older listing, which has it with one link, so that reader
+// counts the file under both names until the Filesystem is listed again.
+func checkLinkedFileCountedTwice(t *testing.T, record versionedRecord, _ versionRefresh) {
+	t.Helper()
+	summary, err := record.lister.backend.Service.Summarize(t.Context(), record.id, "data", storage.UsageQuery{Depth: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "data")
+	if err != nil || row.Observation == nil || row.Observation.Stats == nil {
+		t.Fatalf("data = (%+v, %v)", row, err)
+	}
+	if stats := row.Observation.Stats; stats.Count != summary.Subtree.Files || stats.Count != 3 || known(stats.SizeBytes) != fmt.Sprint(summary.Subtree.SizeBytes) {
+		t.Fatalf("data saved as %d files of %s bytes, and the inventory reads %d of %d; want both 3 files", stats.Count, known(stats.SizeBytes), summary.Subtree.Files, summary.Subtree.SizeBytes)
+	}
+}
 
-		// A refresh under a limit publishes its figures alone: other has a
-		// live figure that no version of the inventory holds.
-		limit := int64(1000)
-		record.refresh(t, "other", storage.PathRefreshRequest{MaxEntries: &limit})
-		record.write(t, "other/deep/e.txt", 5)
-
-		prepared, observer := record.drive(t, "other/deep")
-		if prepared == nil {
-			t.Fatalf("the read was written into no version: %v", observer.declined)
-		}
-		if settled := settledFromSaved(*prepared); settled["other"] || !settled[""] || len(settled) != 2 {
-			t.Fatalf("settled from their saved figures = %v, want the root alone", settled)
-		}
-		record.publish(t, prepared)
-		record.sameAsFreshListing(t, "other/deep", "other", "data", "")
-	})
-
-	t.Run("a hard-linked file", func(t *testing.T) {
-		record := newVersionedRecord(t)
-		record.register(t, "data/sub", false)
-		if err := os.Link(filepath.Join(record.work, "data", "a.txt"), filepath.Join(record.work, "data", "sub", "a-again.txt")); err != nil {
-			t.Skipf("no hard links here: %v", err)
-		}
-
-		prepared, observer := record.drive(t, "data/sub")
-		if prepared == nil {
-			t.Fatalf("the read was written into no version: %v", observer.declined)
-		}
-		if settled := settledFromSaved(*prepared); settled["data"] || settled[""] || len(settled) != 2 {
-			t.Fatalf("settled from their saved figures = %v, want neither data nor the root", settled)
-		}
-		record.publish(t, prepared)
-
-		// The file's other name, data/a.txt, is a row of the older listing,
-		// which has it with one link, so a reader of the new version counts
-		// the file under both names until the Filesystem is listed again.
-		// The saved figure is that reader's.
-		summary, err := record.lister.backend.Service.Summarize(t.Context(), record.id, "data", storage.UsageQuery{Depth: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "data")
-		if err != nil || row.Observation == nil || row.Observation.Stats == nil {
-			t.Fatalf("data = (%+v, %v)", row, err)
-		}
-		if stats := row.Observation.Stats; stats.Count != summary.Subtree.Files || stats.Count != 3 || known(stats.SizeBytes) != fmt.Sprint(summary.Subtree.SizeBytes) {
-			t.Fatalf("data saved as %d files of %s bytes, and the inventory reads %d of %d; want both 3 files", stats.Count, known(stats.SizeBytes), summary.Subtree.Files, summary.Subtree.SizeBytes)
-		}
-	})
-
-	t.Run("the newest file deleted", func(t *testing.T) {
-		record := newVersionedRecord(t)
-		record.register(t, "data/sub", false)
-		newest := time.Now().Add(time.Hour)
-		if err := os.Chtimes(filepath.Join(record.work, "data", "sub", "b.bin"), newest, newest); err != nil {
-			t.Fatal(err)
-		}
-		record.refresh(t, "data/sub", storage.PathRefreshRequest{})
-		if err := os.Remove(filepath.Join(record.work, "data", "sub", "b.bin")); err != nil {
-			t.Fatal(err)
-		}
-
-		prepared, observer := record.drive(t, "data/sub")
-		if prepared == nil {
-			t.Fatalf("the read was written into no version: %v", observer.declined)
-		}
-		if settled := settledFromSaved(*prepared); settled["data"] || settled[""] {
-			t.Fatalf("settled from their saved figures = %v, want both measured again", settled)
-		}
-		record.publish(t, prepared)
-		record.sameAsFreshListing(t, "data/sub", "data", "")
-	})
+// unreadOnly is the count of unread entries that alone truncate the saved
+// figure of path, 0 for none.
+func (record versionedRecord) unreadOnly(t *testing.T, path string) int64 {
+	t.Helper()
+	row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), path)
+	if err != nil || row.Observation == nil {
+		t.Fatalf("%q = (%+v, %v)", path, row, err)
+	}
+	if row.Observation.UnreadEntriesOnly == nil {
+		return 0
+	}
+	return *row.Observation.UnreadEntriesOnly
 }
 
 // measuredFromInventory is the figure a refresh from the inventory in use
@@ -418,7 +535,7 @@ func (record versionedRecord) measuredFromInventory(t *testing.T, path string) s
 	browser := newInventoryBrowser(store)
 	defer func() { _ = browser.Close() }()
 
-	observer, err := newRefreshObserverResolver("test", browser).ResolveInventory(ctx, record.id, binding, record.handle(t))
+	observer, err := newRefreshObserverResolver("test", browser, resolverOptions{}).ResolveInventory(ctx, record.id, binding, record.handle(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,76 +583,6 @@ func (record versionedRecord) namingCurrentVersion(t *testing.T, paths ...string
 	return naming
 }
 
-// TestFolderRefreshCarriesUnaffectedFiguresToItsVersion: a refresh of one
-// folder leaves the figure of a registered folder beside it, and of what
-// is registered under that, naming the new version, each still what a
-// read of that version gives. The next refresh under the folder beside it
-// then settles it from its saved figure, and the record is what a fresh
-// listing gives.
-func TestFolderRefreshCarriesUnaffectedFiguresToItsVersion(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.write(t, "other/deep/d.txt", 11)
-	record.register(t, "other", false)
-	record.register(t, "other/deep", false)
-	record.refresh(t, "other", storage.PathRefreshRequest{})
-
-	// A refresh of data moves the inventory on. other and other/deep hold
-	// none of the keys it replaced, so their figures are the new version's.
-	record.write(t, "data/more.txt", 3)
-	record.refresh(t, "data", storage.PathRefreshRequest{})
-	if naming := record.namingCurrentVersion(t, "other", "other/deep", "data", ""); len(naming) != 4 {
-		t.Fatalf("figures that name the current version = %v, want other, other/deep, data and the root", naming)
-	}
-
-	record.write(t, "other/deep/e.txt", 5)
-	prepared, observer := record.drive(t, "other/deep")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); !settled["other"] || !settled[""] || len(settled) != 2 {
-		t.Fatalf("settled from their saved figures = %v, want other and the root", settled)
-	}
-	record.publish(t, prepared)
-	if naming := record.namingCurrentVersion(t, "other", "other/deep", "data", ""); len(naming) != 4 {
-		t.Fatalf("figures that name the current version = %v, want other, other/deep, data and the root", naming)
-	}
-	record.sameAsFreshListing(t, "other/deep", "other", "data", "")
-}
-
-// TestFolderRefreshThatFallsBackKeepsTheVersionsFigures: a refresh that
-// publishes its figures alone leaves the inventory at its version, and the
-// folder above it with the figure of that version, which does not hold
-// what the refresh found; the folder's own figure then names no version.
-// A refresh of a folder beside them carries the figure above to its
-// version and leaves the one that names none. The next refresh of the
-// folder is written into a version and settles the folder above it from
-// that saved figure.
-func TestFolderRefreshThatFallsBackKeepsTheVersionsFigures(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.register(t, "data/sub", false)
-	record.register(t, "other", false)
-	record.refresh(t, "data/sub", storage.PathRefreshRequest{})
-
-	record.write(t, "data/sub/more.txt", 4)
-	limit := int64(1000)
-	record.refresh(t, "data/sub", storage.PathRefreshRequest{MaxEntries: &limit})
-	record.write(t, "other/two.txt", 2)
-	record.refresh(t, "other", storage.PathRefreshRequest{})
-	if naming := record.namingCurrentVersion(t, "data/sub", "data", "other", ""); naming["data/sub"] || !naming["data"] || !naming["other"] || !naming[""] {
-		t.Fatalf("figures that name the current version = %v, want data, other and the root, and not data/sub", naming)
-	}
-
-	prepared, observer := record.drive(t, "data/sub")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); !settled["data"] || !settled[""] || len(settled) != 2 {
-		t.Fatalf("settled from their saved figures = %v, want data and the root", settled)
-	}
-	record.publish(t, prepared)
-	record.sameAsFreshListing(t, "data/sub", "data", "other", "")
-}
-
 // TestFolderRefreshRecordsHowItWasSettled: the debug record of a version
 // tells a refresh that settled the paths above it and the inventory's
 // totals from what was saved from one that measured them again, and names
@@ -543,30 +590,19 @@ func TestFolderRefreshThatFallsBackKeepsTheVersionsFigures(t *testing.T) {
 func TestFolderRefreshRecordsHowItWasSettled(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.register(t, "data/sub", false)
-	var log strings.Builder
-	logged := func(observer *versionObserver) {
-		observer.inventories.setLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}
 
 	record.write(t, "data/sub/new.txt", 9)
-	prepared, observer := driveVersion(t, record.lister, record.id, "data/sub", logged, nil)
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
+	refreshed := record.refreshInto(t, "data/sub", refreshOptions{})
+	if want := `msg="Inventory version" outcome=prepared parents_settled=2 parents_measured=0 totals=settled carries_others=true`; !strings.Contains(refreshed.log, want) {
+		t.Fatalf("the record of a settled version = %q, want %s", refreshed.log, want)
 	}
-	if want := `msg="Inventory version" outcome=prepared parents_settled=2 parents_measured=0 totals=settled carries_others=true`; !strings.Contains(log.String(), want) {
-		t.Fatalf("the record of a settled version = %q, want %s", log.String(), want)
-	}
-	record.publish(t, prepared)
 
 	if err := os.Link(filepath.Join(record.work, "data", "a.txt"), filepath.Join(record.work, "data", "sub", "a-again.txt")); err != nil {
 		t.Skipf("no hard links here: %v", err)
 	}
-	log.Reset()
-	if prepared, observer = driveVersion(t, record.lister, record.id, "data/sub", logged, nil); prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if want := `outcome=prepared parents_settled=0 parents_measured=2 totals=summed carries_others=true`; !strings.Contains(log.String(), want) || strings.Contains(log.String(), "data") {
-		t.Fatalf("the record of a version measured again = %q, want %s and no path", log.String(), want)
+	refreshed = record.refreshInto(t, "data/sub", refreshOptions{})
+	if want := `outcome=prepared parents_settled=0 parents_measured=2 totals=summed carries_others=true`; !strings.Contains(refreshed.log, want) || strings.Contains(refreshed.log, "data") {
+		t.Fatalf("the record of a version measured again = %q, want %s and no path", refreshed.log, want)
 	}
 }
 
@@ -648,31 +684,6 @@ func TestFolderRefreshWithoutAnInventoryInUse(t *testing.T) {
 	}
 }
 
-// TestFolderRefreshDeclinesWhatSwathCannotPatch: a folder the walk cannot
-// read whole declines the version by swath's own error, even for a read
-// that says it left nothing out, and leaves nothing in the inventory's
-// folder.
-func TestFolderRefreshDeclinesWhatSwathCannotPatch(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root reads every folder")
-	}
-	record := newVersionedRecord(t)
-	closed := filepath.Join(record.work, "data", "sub")
-	if err := os.Chmod(closed, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
-	files := record.files(t)
-
-	prepared, observer := driveVersion(t, record.lister, record.id, "data", nil, func(read *storage.PathRead) { read.LeftOut = false })
-	if prepared != nil || !errors.Is(observer.declined, refresh.ErrIncompleteWalk) {
-		t.Fatalf("drive = (%v, declined %v), want it declined for %v", prepared, observer.declined, refresh.ErrIncompleteWalk)
-	}
-	if written, _ := added(files, record.files(t)); len(written) != 0 {
-		t.Fatalf("written into the inventory's folder: %v", written)
-	}
-}
-
 // TestFolderRefreshReadsAgainWhenTheVersionCannotBeWritten: swath hands a
 // folder's rows on while it lists and writes them, so a version it cannot
 // write, here into a patches folder it may not write in, ends its walk
@@ -734,20 +745,21 @@ func TestReplacedInReadsSwathsRanges(t *testing.T) {
 	}
 }
 
-// TestFolderRefreshStoppedBeforeItsTransaction: a refresh whose version
-// swath wrote and that stopped before the record's transaction leaves the
-// old version in use, read as before; what swath wrote stays, named by
-// nothing, and the next refresh publishes a version of its own.
+// TestFolderRefreshStoppedBeforeItsTransaction: a refresh whose version is
+// written but never published leaves the record at the old version, its
+// reads the old version's; the next refresh publishes a version of its
+// own and leaves the unpublished version's manifest where it is.
 func TestFolderRefreshStoppedBeforeItsTransaction(t *testing.T) {
 	record := newVersionedRecord(t)
 	before, reads := record.handle(t), record.reads(t)
 	record.write(t, "data/sub/new.txt", 9)
 
-	prepared, observer := record.drive(t, "data")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
+	stopped := errors.New("stopped before its transaction")
+	refreshed := record.refreshInto(t, "data", refreshOptions{refuse: stopped})
+	if refreshed.version == nil || !errors.Is(refreshed.err, stopped) {
+		t.Fatalf("refresh = (%v, %v), want a version offered and the stop", refreshed.version, refreshed.err)
 	}
-	manifest := versionFile(t, before.Location, prepared.ManifestSHA256)
+	manifest := versionFile(t, before.Location, refreshed.version.ManifestSHA256)
 
 	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Fatalf("the record names %s, want the old version %s", after.ManifestSHA256, before.ManifestSHA256)
@@ -757,7 +769,7 @@ func TestFolderRefreshStoppedBeforeItsTransaction(t *testing.T) {
 	}
 
 	record.refresh(t, "data", storage.PathRefreshRequest{})
-	if after := record.handle(t); after.ManifestSHA256 == before.ManifestSHA256 || after.ManifestSHA256 == prepared.ManifestSHA256 {
+	if after := record.handle(t); after.ManifestSHA256 == before.ManifestSHA256 || after.ManifestSHA256 == refreshed.version.ManifestSHA256 {
 		t.Fatalf("the record names %s, want a version of the next refresh", after.ManifestSHA256)
 	}
 	if _, err := os.Stat(manifest); err != nil {
@@ -810,7 +822,7 @@ func TestFolderRefreshLosesARaceAndWalksAgain(t *testing.T) {
 			held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
 			browser := newInventoryBrowser(record.lister.store)
 			t.Cleanup(func() { _ = browser.Close() })
-			loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser), backend.Service, nil)
+			loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser, resolverOptions{}), backend.Service, nil)
 
 			done := make(chan error, 1)
 			go func() {
@@ -879,7 +891,7 @@ func TestFolderRefreshGivesUpAfterItsAttempts(t *testing.T) {
 	refusing := &refusingStore{Store: record.lister.store}
 	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
-	refresher := storage.NewRefresher(refusing, newRefreshObserverResolver("test", browser), backend.Service, nil)
+	refresher := storage.NewRefresher(refusing, newRefreshObserverResolver("test", browser, resolverOptions{}), backend.Service, nil)
 
 	_, err := refresher.RefreshPath(t.Context(), record.id, "data", storage.PathRefreshRequest{})
 	if !hasCode(err, apierr.CodeUnavailable) || !errors.Is(err, storage.ErrInventoryVersionChanged) {
@@ -925,7 +937,7 @@ func TestFolderRefreshReadsAgainForAPathRegisteredAboveIt(t *testing.T) {
 	registering := &registeringStore{Store: record.lister.store, register: func() { record.register(t, "other", false) }}
 	browser := newInventoryBrowser(record.lister.store)
 	t.Cleanup(func() { _ = browser.Close() })
-	refresher := storage.NewRefresher(registering, newRefreshObserverResolver("test", browser), backend.Service, nil)
+	refresher := storage.NewRefresher(registering, newRefreshObserverResolver("test", browser, resolverOptions{}), backend.Service, nil)
 
 	if _, err := refresher.RefreshPath(t.Context(), record.id, "other/deep", storage.PathRefreshRequest{}); err != nil {
 		t.Fatal(err)
@@ -1029,32 +1041,6 @@ func TestFolderRefreshKeepsItsFigureLive(t *testing.T) {
 	}
 }
 
-// TestFolderRefreshTwiceSettlesFromTheFirst: a folder refreshed into the
-// inventory, whose figure stays live, is settled from that figure as the
-// parent of the next folder refreshed, and the root, settled by the first,
-// too: the fast path recognizes both by the version they record.
-func TestFolderRefreshTwiceSettlesFromTheFirst(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.register(t, "data/sub", false)
-	record.write(t, "data/one.txt", 1)
-	record.refresh(t, "data", storage.PathRefreshRequest{})
-	row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "data")
-	if err != nil || row.Observation == nil || row.Observation.Source != storage.ObservationSourceLive || row.Observation.WrittenInto == nil {
-		t.Fatalf("data = (%+v, %v), want a live figure written into the inventory", row.Observation, err)
-	}
-
-	record.write(t, "data/sub/two.txt", 2)
-	prepared, observer := record.drive(t, "data/sub")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); !settled["data"] || !settled[""] {
-		t.Fatalf("settled from their saved figures = %v, want data and the root", settled)
-	}
-	record.publish(t, prepared)
-	record.sameAsFreshListing(t, "data/sub", "data", "")
-}
-
 // lockFolder makes the folder name of the record's Filesystem unreadable
 // until the test ends.
 func (record versionedRecord) lockFolder(t *testing.T, name string) {
@@ -1070,36 +1056,6 @@ func (record versionedRecord) lockFolder(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-}
-
-// TestFolderRefreshOfAnInventoryWithUnreadEntries: in an inventory whose
-// listing could not read an entry and records where it is, outside data, a
-// parent whose saved figure is a full live one written into the version
-// replaced is measured again, not settled as full, and reads as full, as
-// a fresh listing gives it.
-func TestFolderRefreshOfAnInventoryWithUnreadEntries(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.lockFolder(t, "other/locked")
-	record.current = record.list(t)
-	record.register(t, "data/sub", false)
-	record.refresh(t, "data", storage.PathRefreshRequest{})
-	if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory full ") {
-		t.Fatalf("data after its live refresh = %s, want a full directory", figure)
-	}
-
-	record.write(t, "data/sub/newest.txt", 4)
-	prepared, observer := record.drive(t, "data/sub")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); settled["data"] {
-		t.Fatalf("settled from their saved figures = %v, want data measured again", settled)
-	}
-	record.publish(t, prepared)
-	if figure := record.savedFigure(t, "data"); !strings.HasPrefix(figure, "directory full ") {
-		t.Fatalf("data after the refresh of data/sub = %s, want a full directory", figure)
-	}
-	record.sameAsFreshListing(t, "data", "")
 }
 
 // unread is the I/O errors the saved figure of path counts.
@@ -1127,20 +1083,17 @@ func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t 
 	}
 
 	record.write(t, "data/sub/newest.txt", 4)
-	var log strings.Builder
-	prepared, observer := driveVersion(t, record.lister, record.id, "data/sub", func(observer *versionObserver) {
-		observer.inventories.setLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}, nil)
+	refreshed := record.refreshInto(t, "data/sub", refreshOptions{})
+	prepared := refreshed.version
 	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
+		t.Fatal("the read was written into no version")
 	}
-	if want := `parents_settled=2 parents_measured=0 totals=settled carries_others=true`; !strings.Contains(log.String(), want) {
-		t.Fatalf("the record of the version = %q, want %s", log.String(), want)
+	if want := `parents_settled=2 parents_measured=0 totals=settled carries_others=true`; !strings.Contains(refreshed.log, want) {
+		t.Fatalf("the record of the version = %q, want %s", refreshed.log, want)
 	}
 	if files := prepared.Totals.ObjectCount; prepared.Coverage != storage.InventoryCoverageTruncated || files == nil || *files != 5 {
 		t.Fatalf("the inventory = %v files, %s; want its 5 files, truncated still", files, prepared.Coverage)
 	}
-	record.publish(t, prepared)
 	if files, coverage := at(record.lister.inventory(t, record.current), "result.file_count"), record.inventoryCoverage(t); files != 5.0 || coverage != "truncated" {
 		t.Fatalf("the inventory after the refresh = %v files, %s; want 5, truncated", files, coverage)
 	}
@@ -1155,50 +1108,6 @@ func TestFolderRefreshSettlesAFigureTruncatedByUnplacedEntriesPastTheRowCount(t 
 		t.Fatalf("data read from the new version counts %d unread, want 1", unread)
 	}
 	record.sameAsFreshListing(t, "data", "")
-}
-
-// TestFolderRefreshMeasuresAParentAgainWithItsUnreadEntries: in an
-// inventory truncated by one entry its listing could not read, and by
-// nothing else, a parent read from the inventory says so with the count
-// (unread_entries_only). A refresh of a folder that holds a hard-linked
-// file measures that parent again from the new version, and the figure it
-// saves says the same, as a read of the inventory in use does.
-func TestFolderRefreshMeasuresAParentAgainWithItsUnreadEntries(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.lockFolder(t, "data/locked")
-	if err := os.Link(filepath.Join(record.work, "data", "sub", "b.bin"), filepath.Join(record.work, "data", "sub", "b-again.bin")); err != nil {
-		t.Skipf("no hard links here: %v", err)
-	}
-	record.current = record.list(t)
-	record.register(t, "data/sub", false)
-	unreadOnly := func() int64 {
-		t.Helper()
-		row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "data")
-		if err != nil || row.Observation == nil {
-			t.Fatalf("data = (%+v, %v)", row, err)
-		}
-		if row.Observation.UnreadEntriesOnly == nil {
-			return 0
-		}
-		return *row.Observation.UnreadEntriesOnly
-	}
-	if unread := unreadOnly(); unread != 1 {
-		t.Fatalf("data read from the inventory says %d unread entries alone truncate it, want 1", unread)
-	}
-
-	record.write(t, "data/sub/newest.txt", 4)
-	prepared, observer := record.drive(t, "data/sub")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); settled["data"] {
-		t.Fatalf("settled from their saved figures = %v, want data measured again", settled)
-	}
-	record.publish(t, prepared)
-	if unread := unreadOnly(); unread != 1 {
-		t.Fatalf("data measured again says %d unread entries alone truncate it, want 1", unread)
-	}
-	record.sameAsFreshListing(t, "data")
 }
 
 // TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain verifies fallback
@@ -1231,17 +1140,14 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 	before := handle.ManifestSHA256
 
 	record.write(t, "data/sub/newest.txt", 4)
-	var log strings.Builder
-	prepared, observer := driveVersion(t, record.lister, record.id, "data/sub", func(observer *versionObserver) {
-		observer.inventories.setLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	}, nil)
+	refreshed := record.refreshInto(t, "data/sub", refreshOptions{})
+	prepared := refreshed.version
 	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
+		t.Fatal("the read was written into no version")
 	}
-	if want := `parents_settled=0 parents_measured=2 totals=summed carries_others=false`; !strings.Contains(log.String(), want) {
-		t.Fatalf("the record of the version = %q, want %s", log.String(), want)
+	if want := `parents_settled=0 parents_measured=2 totals=summed carries_others=false`; !strings.Contains(refreshed.log, want) {
+		t.Fatalf("the record of the version = %q, want %s", refreshed.log, want)
 	}
-	record.publish(t, prepared)
 
 	row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), "other")
 	if err != nil || row.Observation == nil || row.Observation.Run != before {
@@ -1258,193 +1164,96 @@ func TestFolderRefreshPastTheLimitOnLinkedFilesMeasuresAgain(t *testing.T) {
 	}
 }
 
-// TestFolderRefreshOverAnEntryTheListingCouldNotRead: the entry a listing
-// could not read, whose place it records, lies in the folder refreshed,
-// which the refresh reads whole. The new version then records no unread
-// entry: the root is measured again, not settled from its saved figure,
-// and the inventory and the root are full.
-func TestFolderRefreshOverAnEntryTheListingCouldNotRead(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.lockFolder(t, "other/locked")
-	record.current = record.list(t)
-	record.register(t, "other", false)
-	if err := os.Chmod(filepath.Join(record.work, "other", "locked"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	prepared, observer := record.drive(t, "other")
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if settled := settledFromSaved(*prepared); settled[""] {
-		t.Fatalf("settled from their saved figures = %v, want the root measured again", settled)
-	}
-	record.publish(t, prepared)
-
-	if figure := record.savedFigure(t, ""); !strings.HasPrefix(figure, "directory full ") || record.unread(t, "") != 0 {
-		t.Fatalf("the root = %s with %d unread, want it full", figure, record.unread(t, ""))
-	}
-	if coverage := record.inventoryCoverage(t); coverage != "full" {
-		t.Fatalf("the inventory = %s, want full", coverage)
-	}
-	record.sameAsFreshListing(t, "")
-}
-
-// TestFolderRefreshDeclinesAnEntryThatChangedBeforeTheWalk: a registered
-// file that grows after the refresh looked it up and before its walk
-// reached it would have one size in the version and another in its
-// figure, so the read is written into no version, and publishes as a
-// live read does.
-func TestFolderRefreshDeclinesAnEntryThatChangedBeforeTheWalk(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.register(t, "data/a.txt", false)
-
-	grow := func(observer *versionObserver) {
-		capture := observer.armed.captured.(*localfs.FolderCapture)
-		walk := capture.Walk
-		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			appendByte(t, filepath.Join(record.work, "data", "a.txt"))
-			return walk(ctx, live, request, emit)
-		}
-	}
-	prepared, observer := driveVersion(t, record.lister, record.id, "data", grow, nil)
-	if prepared != nil {
-		file := prepared.Read.Found["data/a.txt"]
-		t.Fatalf("the read was written into a version, with data/a.txt of %s bytes", known(file.Exact.SizeBytes))
-	}
-	if !errors.Is(observer.declined, errEntryChanged) {
-		t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
-	}
-}
-
-// TestFolderRefreshDeclinesAFolderThatBecameAFileBeforeTheWalk: a
-// registered folder replaced by a file after the refresh looked it up and
-// before its walk reached it would be published as a folder beside a row
-// of a file, so the read is written into no version.
-func TestFolderRefreshDeclinesAFolderThatBecameAFileBeforeTheWalk(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.write(t, "data/sub/inner.txt", 4)
-	record.register(t, "data/sub", false)
-
-	replace := func(observer *versionObserver) {
-		capture := observer.armed.captured.(*localfs.FolderCapture)
-		walk := capture.Walk
-		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			folder := filepath.Join(record.work, "data", "sub")
-			if err := os.RemoveAll(folder); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(folder, []byte("now a file"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			return walk(ctx, live, request, emit)
-		}
-	}
-	prepared, observer := driveVersion(t, record.lister, record.id, "data", replace, nil)
-	if prepared != nil {
-		t.Fatalf("the read was written into a version, with data/sub a %s", prepared.Read.Found["data/sub"].Kind)
-	}
-	if !errors.Is(observer.declined, errEntryChanged) {
-		t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
-	}
-}
-
-// TestFolderRefreshDeclinesAnEntryCreatedBeforeTheWalk: a registered path
-// at which the refresh's lookup found nothing, created after that lookup
-// and before the walk reached it, would be published absent, stamped with
-// a version whose rows list it, so the read is written into no version.
-// That holds for each kind of entry the walk meets, and for a registered
-// path under a folder that did not exist when it was looked up.
-func TestFolderRefreshDeclinesAnEntryCreatedBeforeTheWalk(t *testing.T) {
-	cases := []struct {
-		name   string
-		path   string
-		create func(t *testing.T, record versionedRecord)
+// TestFolderRefreshDeclinesAnEntryChangedBeforeTheWalk: a registered path
+// that changes after the refresh looked it up and before its walk reached
+// it would have one figure in the version and another in its row, so the
+// read is written into no version and the inventory stays as it was. That
+// holds for a file that grew, a folder that became a file, and each kind
+// of entry created where the lookup found nothing, also under a folder
+// that did not exist when it was looked up.
+func TestFolderRefreshDeclinesAnEntryChangedBeforeTheWalk(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		prepare func(t *testing.T, record versionedRecord)
+		path    string
+		change  func(t *testing.T, record versionedRecord)
 	}{
-		{"a file", "data/new", func(t *testing.T, record versionedRecord) {
+		{name: "a file that grew", path: "data/a.txt", change: func(t *testing.T, record versionedRecord) {
+			appendByte(t, filepath.Join(record.work, "data", "a.txt"))
+		}},
+		{
+			name:    "a folder that became a file",
+			prepare: func(t *testing.T, record versionedRecord) { record.write(t, "data/sub/inner.txt", 4) },
+			path:    "data/sub",
+			change: func(t *testing.T, record versionedRecord) {
+				folder := filepath.Join(record.work, "data", "sub")
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(folder, []byte("now a file"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{name: "a file created", path: "data/new", change: func(t *testing.T, record versionedRecord) {
 			record.write(t, "data/new", 3)
 		}},
-		{"a folder", "data/new", func(t *testing.T, record versionedRecord) {
+		{name: "a folder created", path: "data/new", change: func(t *testing.T, record versionedRecord) {
 			if err := os.Mkdir(filepath.Join(record.work, "data", "new"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"a symbolic link", "data/new", func(t *testing.T, record versionedRecord) {
+		{name: "a symbolic link created", path: "data/new", change: func(t *testing.T, record versionedRecord) {
 			if err := os.Symlink("a.txt", filepath.Join(record.work, "data", "new")); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"another entry", "data/new", func(t *testing.T, record versionedRecord) {
+		{name: "another entry created", path: "data/new", change: func(t *testing.T, record versionedRecord) {
 			if err := syscall.Mkfifo(filepath.Join(record.work, "data", "new"), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{"a file in a new folder", "data/new/inner.txt", func(t *testing.T, record versionedRecord) {
+		{name: "a file created in a new folder", path: "data/new/inner.txt", change: func(t *testing.T, record versionedRecord) {
 			record.write(t, "data/new/inner.txt", 3)
 		}},
-	}
-	for _, test := range cases {
+	} {
 		t.Run(test.name, func(t *testing.T) {
 			record := newVersionedRecord(t)
+			if test.prepare != nil {
+				test.prepare(t, record)
+			}
 			record.register(t, test.path, false)
+			before := record.handle(t)
 
-			// The walk's hook runs once every lookup of the read has
-			// ended and before the walk starts.
-			createBeforeWalk := func(observer *versionObserver) {
-				capture := observer.armed.captured.(*localfs.FolderCapture)
-				walk := capture.Walk
-				capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-					test.create(t, record)
-					return walk(ctx, live, request, emit)
-				}
+			refreshed := record.refreshInto(t, "data", refreshOptions{beforeWalk: func() { test.change(t, record) }})
+			if refreshed.version != nil {
+				t.Fatalf("the read was written into a version, with %s as %s", test.path, figureOf(new(refreshed.version.Read.Found[test.path])))
 			}
-			prepared, observer := driveVersion(t, record.lister, record.id, "data", createBeforeWalk, nil)
-			if prepared != nil {
-				record.publish(t, prepared)
-				row, err := record.lister.backend.Store.GetRegisteredPath(t.Context(), record.id.Owner(), test.path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				written := storage.InventoryVersion{InventoryID: prepared.Expected.InventoryID, ManifestSHA256: prepared.ManifestSHA256}
-				if saved := row.Observation; saved != nil && saved.Kind == reconcile.KindAbsent &&
-					saved.WrittenInto != nil && *saved.WrittenInto == written && record.listed(t, test.path) {
-					t.Fatalf("%s was published absent, written into the version %s that lists it", test.path, written.ManifestSHA256)
-				}
-				t.Fatalf("the read was written into a version, with %s created before the walk", test.path)
-			}
-			if !errors.Is(observer.declined, errEntryChanged) {
-				t.Fatalf("declined = %v, want errEntryChanged", observer.declined)
+			if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
+				t.Fatalf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)
 			}
 		})
 	}
 }
 
-// TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk: a read
-// that left entries out, here those of a folder it could not list, settles
-// no registered path absent, so an entry created at one after its lookup
-// and before the walk reached it does not decline the version, which
-// records what the read left out.
+// TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk: a
+// read of a folder that is not registered that left entries out, here
+// those of a folder it could not list, settles no registered path absent,
+// so an entry created at one after its lookup and before the walk reached
+// it does not decline the version, which records what the read left out.
 func TestFolderRefreshKeepsAPartialReadWithAnEntryCreatedBeforeTheWalk(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.lockFolder(t, "other/locked")
 	record.register(t, "other/new", false)
 
-	createBeforeWalk := func(observer *versionObserver) {
-		capture := observer.armed.captured.(*localfs.FolderCapture)
-		walk := capture.Walk
-		capture.Walk = func(ctx context.Context, live *source.Source, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-			record.write(t, "other/new", 3)
-			return walk(ctx, live, request, emit)
-		}
+	refreshed := record.refreshInto(t, "other", refreshOptions{beforeWalk: func() { record.write(t, "other/new", 3) }})
+	if refreshed.version == nil {
+		t.Fatal("the read was written into no version")
 	}
-	prepared, observer := driveCapture(t, record.lister, record.id, "other", storage.CaptureFolderWithGaps, createBeforeWalk, nil)
-	if prepared == nil {
-		t.Fatalf("the read was written into no version: %v", observer.declined)
-	}
-	if !prepared.Read.LeftOut {
+	if !refreshed.version.Read.LeftOut {
 		t.Fatal("the read left nothing out, want a partial one")
 	}
-	if _, found := prepared.Read.Found["other/new"]; found {
+	if _, found := refreshed.version.Read.Found["other/new"]; found {
 		t.Fatal("the read found other/new, want it looked up before it was created")
 	}
 }

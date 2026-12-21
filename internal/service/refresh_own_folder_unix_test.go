@@ -166,7 +166,7 @@ func TestPlainWalkAroundTheInventorysFolderReadsWhatIsGone(t *testing.T) {
 	}
 	browser := newInventoryBrowser(store)
 	t.Cleanup(func() { _ = browser.Close() })
-	resolved, err := newRefreshObserverResolver("test", browser).Resolve(ctx, id, binding)
+	resolved, err := newRefreshObserverResolver("test", browser, resolverOptions{}).Resolve(ctx, id, binding)
 	if err != nil {
 		t.Fatal(err)
 	}
