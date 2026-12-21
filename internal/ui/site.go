@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -113,7 +112,7 @@ func LoadSite(path string) (*Site, error) {
 func parseSite(data []byte) (*Site, error) {
 	// Editors on Windows begin a file with a byte order mark.
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	if err := checkPage(data); err != nil {
+	if err := checkShape("", data, siteFileShape); err != nil {
 		return nil, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -130,47 +129,82 @@ func parseSite(data []byte) (*Site, error) {
 	return site, site.validate()
 }
 
-// checkPage holds the page member to rules the decoder into Site does not
-// keep: it matches a member's name in any case, reads null as absent, and
-// takes the last of a repeated member. Each of page, page.title and
-// page.description is spelled exactly, given once and not null. checkPage
-// judges no other member, and leaves a file that is not a JSON object, and
-// a member of the wrong type, to the decoder.
-func checkPage(data []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	seen := false
-	return eachMember(decoder, func(name string, value json.RawMessage) error {
-		if !strings.EqualFold(name, "page") {
-			return nil
-		}
-		if err := checkMember("", name, value, []string{"page"}, &seen); err != nil {
-			return err
-		}
+// siteShape is the members a JSON object of the site file may have, or
+// the shape of each item of a list. A nil shape is a text.
+type siteShape struct {
+	members map[string]*siteShape
+	item    *siteShape
+}
 
-		var title, description bool
-		return eachMember(json.NewDecoder(bytes.NewReader(value)), func(name string, value json.RawMessage) error {
-			member := &title
-			if strings.EqualFold(name, "description") {
-				member = &description
+var (
+	siteLinkShape = &siteShape{members: map[string]*siteShape{"label": nil, "url": nil}}
+	siteLinks     = &siteShape{item: siteLinkShape}
+	siteFileShape = &siteShape{members: map[string]*siteShape{
+		"notice":    {members: map[string]*siteShape{"text": nil, "links": siteLinks, "button": siteLinkShape}},
+		"footer":    {members: map[string]*siteShape{"text": nil, "links": siteLinks}},
+		"page":      {members: map[string]*siteShape{"title": nil, "description": nil}},
+		"read_only": {members: map[string]*siteShape{"controls": nil, "save_message": nil}},
+	}}
+)
+
+// checkShape holds the value at where to rules the decoder into Site does
+// not keep: it matches a member's name in any case, reads null as absent,
+// and takes the last of a repeated member. Every member is spelled exactly
+// as shape lists it, given once and not null, and no item of a list is
+// null. checkShape leaves a file that is not a JSON object, and a member
+// of the wrong type, to the decoder.
+func checkShape(where string, data json.RawMessage, shape *siteShape) error {
+	if shape == nil {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if shape.item != nil {
+		return eachItem(decoder, func(index int, value json.RawMessage) error {
+			item := fmt.Sprintf("%s[%d]", where, index)
+			if string(value) == "null" {
+				return fmt.Errorf("%s must not be null", item)
 			}
 
-			return checkMember("page.", name, value, []string{"title", "description"}, member)
+			return checkShape(item, value, shape.item)
 		})
+	}
+
+	seen := make(map[string]bool)
+	return eachMember(decoder, func(name string, value json.RawMessage) error {
+		member := name
+		if where != "" {
+			member = where + "." + name
+		}
+		child, listed := shape.members[name]
+		switch {
+		case !listed:
+			return fmt.Errorf("unknown member %q", member)
+		case seen[name]:
+			return fmt.Errorf("%s is given twice", member)
+		case string(value) == "null":
+			return fmt.Errorf("%s must not be null", member)
+		}
+		seen[name] = true
+
+		return checkShape(member, value, child)
 	})
 }
 
-// checkMember refuses a member that is not one of names as spelled, that
-// seen says was given before, or that is null.
-func checkMember(where, name string, value json.RawMessage, names []string, seen *bool) error {
-	switch {
-	case !slices.Contains(names, name):
-		return fmt.Errorf("unknown member %q", where+name)
-	case *seen:
-		return fmt.Errorf("%s%s is given twice", where, name)
-	case string(value) == "null":
-		return fmt.Errorf("%s%s must not be null", where, name)
+// eachItem calls visit with each item of the JSON list decoder reads, in
+// order. It stops without an error where the input is not a list.
+func eachItem(decoder *json.Decoder, visit func(index int, value json.RawMessage) error) error {
+	if token, err := decoder.Token(); err != nil || token != json.Delim('[') {
+		return nil
 	}
-	*seen = true
+	for index := 0; decoder.More(); index++ {
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return nil
+		}
+		if err := visit(index, value); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
