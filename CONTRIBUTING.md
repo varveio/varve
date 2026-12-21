@@ -111,7 +111,9 @@ the other handwritten edits and regenerate.
   agreed before you write it.
 - Open a pull request against `main` with one purpose: one behavior or one
   focused correction.
-- Add the smallest test that would catch a regression in the changed behavior.
+- Add the smallest test that would catch a regression in the changed behavior,
+  at the layer that owns it: see
+  [How Varve is tested](docs/internals/testing.md#before-you-write-a-test).
 - Format Go with `gofmt` and follow standard Go idiom.
 - Do not add a dependency without agreeing it in the issue first.
 - Do not commit local databases, inventories or listings, credentials, real
