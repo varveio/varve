@@ -71,7 +71,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 		}
 	}
 
-	if err := writePathPublications(ctx, queries, storagePK, settled.Publications); err != nil {
+	if err := writePathPublications(ctx, queries, id.Type, storagePK, settled.Publications); err != nil {
 		return storage.PathRefreshResult{}, err
 	}
 	if err := writeVersionAncestors(ctx, queries, storagePK, update); err != nil {
@@ -159,12 +159,7 @@ func writeVersionAncestors(ctx context.Context, queries *sqlcgen.Queries, storag
 	if err != nil {
 		return err
 	}
-	for _, publication := range publications {
-		if err := queries.PublishPathObservation(ctx, pathObservationParams(storagePK, publication)); err != nil {
-			return classify(err)
-		}
-	}
-	return nil
+	return writePathPublications(ctx, queries, update.Read.StorageID.Type, storagePK, publications)
 }
 
 // ancestorState is a registered path's row as SettleAncestors reads it:
