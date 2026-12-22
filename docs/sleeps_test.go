@@ -25,7 +25,7 @@ import (
 // more calls than its entry, or with calls and no entry, fails. When a
 // directory needs fewer, lower or delete its entry.
 var testSleeps = map[string]int{
-	"cmd/varve":            3,
+	"cmd/varve":            1,
 	"internal/cli":         2,
 	"internal/listingread": 1,
 	"internal/server":      5,

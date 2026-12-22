@@ -5,13 +5,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/testtemp"
@@ -31,7 +31,7 @@ func TestServeAnnouncesHostilePathsEscaped(t *testing.T) {
 	socketDir := testtemp.SocketDirectory(t)
 	socket := filepath.Join(socketDir, "s\nvarve: forged")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := untilTestDeadline(t)
 	defer cancel()
 	var output strings.Builder
 	stderr := stderrProbe(func(p []byte) {
@@ -41,6 +41,9 @@ func TestServeAnnouncesHostilePathsEscaped(t *testing.T) {
 		}
 	})
 	status := cli.Run(ctx, newRoot(io.Discard, stderr, cancel), []string{"serve", "--socket", socket, "--listen", "127.0.0.1:0"})
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		t.Fatalf("serve did not announce its listeners before the test's deadline: exit %d, stderr %q", status, output.String())
+	}
 
 	want := regexp.MustCompile(`^varve: listening on ` + regexp.QuoteMeta(socketDir+`/s\u{A}varve: forged`) + `\n` +
 		`varve: listening on http://127\.0\.0\.1:\d+; token in ` + regexp.QuoteMeta(filepath.Dir(home)+`/home\u{202E}/serve-token`) + `\n$`)

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestUIUsesSelectedEndpoint(t *testing.T) {
@@ -64,7 +63,7 @@ func TestUIUsesSelectedEndpoint(t *testing.T) {
 				t.Setenv("VARVE_ENDPOINT", upstream.URL)
 			}
 
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := untilTestDeadline(t)
 			defer cancel()
 			output := make(uiLaunchOutput, 1)
 			done := make(chan error, 1)
@@ -83,7 +82,7 @@ func TestUIUsesSelectedEndpoint(t *testing.T) {
 			case err := <-done:
 				t.Errorf("UI exited before serving: %v", err)
 			case <-ctx.Done():
-				t.Error(ctx.Err())
+				t.Error("UI did not print its address before the test's deadline")
 				<-done
 			}
 
@@ -169,7 +168,7 @@ func TestUIVerboseLogsInventoryReads(t *testing.T) {
 
 	for _, mode := range [][]string{nil, {"--read-only"}} {
 		t.Run(strings.Join(append([]string{"ui"}, mode...), " "), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			ctx, cancel := untilTestDeadline(t)
 			defer cancel()
 			stderr := &logOutput{launch: make(chan string, 1)}
 			done := make(chan error, 1)
@@ -184,7 +183,7 @@ func TestUIVerboseLogsInventoryReads(t *testing.T) {
 			case err := <-done:
 				t.Fatalf("UI exited before serving: %v", err)
 			case <-ctx.Done():
-				t.Fatal(ctx.Err())
+				t.Fatalf("UI did not print its address before the test's deadline, stderr %q", stderr.String())
 			}
 
 			origin := strings.TrimSuffix(launch, "/")
