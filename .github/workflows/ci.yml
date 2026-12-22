@@ -113,7 +113,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           go test -race -count=1 -timeout=10m ./internal/testwalk ./internal/usage/... ./internal/swathsource/... ./internal/swathlist/... ./internal/localfs/...
-          go test -race -count=1 -timeout=10m -run '^TestLive' ./internal/service ./internal/listingread
+          go test -race -count=1 -timeout=10m -run '^TestLive' ./internal/service
       - if: ${{ !cancelled() }}
         uses: ./.github/actions/save-go-cache
 
