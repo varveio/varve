@@ -443,7 +443,8 @@ type RefreshRepository interface {
 	// conditional UPDATE whose WHERE clause carries them, or row locks
 	// (SELECT ... FOR UPDATE) on the path's row and the storage's
 	// attachment taken before they are read, not a read followed by an
-	// unconditional write.
+	// unconditional write. A record of a kind the storage cannot hold
+	// (observation.KindValidFor) is refused, and writes nothing.
 	PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
 
 	// InventoryListingBinding returns the binding a live read of the
@@ -466,7 +467,9 @@ type RefreshRepository interface {
 	// PublishPathRefresh settles read (PathRead.Settle) against path and
 	// the registered paths under it inside one write transaction and
 	// writes what it gives, or nothing when it refuses. A path named that
-	// is no longer registered is ErrPathRecordNotFound.
+	// is no longer registered is ErrPathRecordNotFound. An observation of
+	// a kind the storage cannot hold (observation.KindValidFor) refuses
+	// the read, as it refuses PublishRegistrationObservation.
 	PublishPathRefresh(ctx context.Context, id extid.StorageID, read PathRead) (PathRefreshResult, error)
 
 	// PublishNamedRefresh writes a refresh read from a listing named

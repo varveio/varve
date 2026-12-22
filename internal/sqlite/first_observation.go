@@ -74,7 +74,7 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 // advances the refresh generation.
 func (store *Store) PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
 	if !observation.KindValidFor(id.Type, record.Kind) {
-		return false, errors.New("observation kind is invalid for storage resource")
+		return false, errObservationKindInvalid
 	}
 	if record.Source != storage.ObservationSourceLive && record.Source != storage.ObservationSourceInventory {
 		return false, errors.New("observation source is invalid")

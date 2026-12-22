@@ -27,6 +27,7 @@ func testObservations(t *testing.T, open Open) {
 		{"RegisteredPathsUnder", testRegisteredPathsUnder},
 		{"PathRefresh", testPathRefresh},
 		{"PathRefreshRefused", testPathRefreshRefused},
+		{"KindRefused", testObservationKindRefused},
 		{"TimeOutOfRange", testObservationTimeOutOfRange},
 	})
 }
@@ -541,6 +542,86 @@ func testPathRefreshRefused(t *testing.T, open Open) {
 	wantSame(t, "runs/a/ from the inventory", r.observation(lake, "runs/a/"), &written)
 	if seen := r.observation(lake, "gone/x/"); seen != nil {
 		t.Errorf("gone/x/, beside the path read, = %s, want unobserved", format(seen))
+	}
+}
+
+// testObservationKindRefused publishes observations of a kind the storage
+// cannot hold (observation.KindValidFor): an object in a Filesystem and a
+// file in a Bucket. A refresh (PublishPathRefresh) with one such
+// observation among ones the storage can hold is refused and writes
+// nothing, each path it serves keeping what it had, and so is a
+// registration's observation (PublishRegistrationObservation). The record
+// still answers every read of the storage.
+func testObservationKindRefused(t *testing.T, open Open) {
+	r := newRecord(t, open)
+	disk := r.addFilesystem("file:///mnt/a", nil)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	earlier := map[extid.StorageID]storage.ObservationRecord{
+		disk: entry(observation.KindFile, 2, 70, new(int64(4096)), 1),
+		lake: entry(observation.KindObject, 2, 70, nil, 1),
+	}
+	for _, test := range []struct {
+		id extid.StorageID
+		// paths are the path read, the path of the observation the
+		// storage cannot hold, and a path observed before the read,
+		// which the read finds again.
+		paths     [3]string
+		good, bad storage.ObservationRecord
+	}{
+		{
+			id:    disk,
+			paths: [3]string{"a", "a/bad", "a/kept"},
+			good:  subtree(observation.KindDirectory, 0, 1, 10, new(int64(10)), 1),
+			bad:   entry(observation.KindObject, 0, 5, nil, 1),
+		},
+		{
+			id:    lake,
+			paths: [3]string{"runs/", "runs/bad", "runs/kept"},
+			good:  subtree(observation.KindPrefix, 0, 1, 10, nil, 1),
+			bad:   entry(observation.KindFile, 0, 5, new(int64(8)), 1),
+		},
+	} {
+		root, bad, kept := test.paths[0], test.paths[1], test.paths[2]
+		for _, path := range test.paths {
+			r.register(test.id, path, storage.RegisterPathInput{}, at(1))
+		}
+		r.observe(test.id, kept, earlier[test.id])
+
+		_, err := r.store.PublishPathRefresh(r.ctx(), test.id, storage.PathRead{
+			StorageID: test.id,
+			Path:      root,
+			Source:    storage.ObservationSourceLive,
+			BeganAt:   at(10),
+			EndedAt:   at(20),
+			Captured:  map[string]bool{root: true, bad: true, kept: true},
+			Found:     map[string]storage.ObservationRecord{root: test.good, bad: test.bad, kept: earlier[test.id]},
+		})
+		if err == nil {
+			t.Errorf("PublishPathRefresh of %s with a %s at %q = nil, want refused", test.id.Type, test.bad.Kind, bad)
+		}
+
+		claim, err := r.store.ClaimRegistrationObservation(r.ctx(), test.id, bad, 0, true)
+		if err != nil {
+			t.Fatalf("ClaimRegistrationObservation(%q) = %v", bad, err)
+		}
+		if published, err := r.store.PublishRegistrationObservation(r.ctx(), test.id, bad, claim, test.bad, true); err == nil || published {
+			t.Errorf("PublishRegistrationObservation of %s with a %s at %q = (%t, %v), want refused", test.id.Type, test.bad.Kind, bad, published, err)
+		}
+
+		page, err := r.store.ListPaths(r.ctx(), storage.PathList{Storage: test.id, Limit: 100})
+		if err != nil {
+			t.Fatalf("ListPaths(%s) after the refusals = %v", test.id.Type, err)
+		}
+		got := map[string]*storage.ObservationRecord{}
+		for _, record := range page.Records {
+			got[record.Path] = record.Observation
+		}
+		was := earlier[test.id]
+		wantSame(t, fmt.Sprintf("%s observations after the refusals", test.id.Type), got, map[string]*storage.ObservationRecord{"": nil, root: nil, bad: nil, kept: &was})
+	}
+
+	if _, err := r.store.QueryPaths(r.ctx(), storage.PathQuery{Limit: 100}); err != nil {
+		t.Errorf("QueryPaths after the refusals = %v", err)
 	}
 }
 
