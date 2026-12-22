@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -100,7 +101,7 @@ func TestEntryPageCountsAFolderWithoutItsRow(t *testing.T) {
 func TestBucketEntryPageRefusesAnOverflowingPrefix(t *testing.T) {
 	entries := []listing.Entry{{Key: []byte("p/"), Kind: listing.KindPrefix}}
 	overflow := []*listing.TargetSummary{{Entries: 2, BytesOverflow: true, Complete: true}}
-	items, err := bucketInventoryChildren(storage.BucketChildrenRequest{}, entries, nil, overflow, nil, nil)
+	items, err := bucketInventoryChildren(explore.BucketChildrenRequest{}, entries, nil, overflow, nil, nil)
 	if !errors.Is(err, errRefusedInventory) {
 		t.Fatalf("page = (%+v, %v), want the inventory refused", items, err)
 	}

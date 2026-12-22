@@ -21,7 +21,7 @@ import (
 	"github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
@@ -180,7 +180,7 @@ func TestMachineUsageCombinesItsFilesystems(t *testing.T) {
 	// mounted tally directly to check its per-mount registration boundaries.
 	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	var mounts []storage.UsageMount
+	var mounts []explore.UsageMount
 	for _, id := range []string{rootID, teamID, emptyID, unlistedID, otherID, volumeID} {
 		filesystem, err := record.getStorage(t.Context(), id)
 		if err != nil {
@@ -507,7 +507,7 @@ func TestMachineUsageUsesOldestListingFinish(t *testing.T) {
 
 	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	mounts := []storage.UsageMount{
+	mounts := []explore.UsageMount{
 		machineTestMount(t, record, early, "a"),
 		machineTestMount(t, record, late, "b"),
 	}
@@ -633,7 +633,7 @@ func TestMachineUsageOfListingOfOnePrefixIsTruncated(t *testing.T) {
 	}
 	source := newListingSource(record.store)
 	t.Cleanup(func() { _ = source.Close() })
-	atRoot, err := source.MachineUsage(t.Context(), []storage.UsageMount{machineTestMount(t, record, disk, "")},
+	atRoot, err := source.MachineUsage(t.Context(), []explore.UsageMount{machineTestMount(t, record, disk, "")},
 		usage.Request{Components: true, FilesystemMeasures: true}, func(key string) string { return "/" + key })
 	if err != nil {
 		t.Fatal(err)
@@ -675,7 +675,7 @@ func importMachineListing(t *testing.T, record *v1Record, parent, name string, f
 	return filesystem
 }
 
-func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, place string) storage.UsageMount {
+func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, place string) explore.UsageMount {
 	t.Helper()
 	id := storageIDOf(t, filesystem)
 	row, err := record.backend.Store.GetFilesystemByID(t.Context(), id.Payload)
@@ -686,7 +686,7 @@ func machineTestMount(t *testing.T, record *v1Record, filesystem apiv1.Storage, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	mount := storage.UsageMount{Filesystem: row, Path: place}
+	mount := explore.UsageMount{Filesystem: row, Path: place}
 	if !found {
 		return mount
 	}

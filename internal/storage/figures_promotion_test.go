@@ -16,7 +16,7 @@ import (
 // pausedListing answers a build's read with figures, running during, where
 // not nil, after the build took its snapshot and before it publishes.
 type pausedListing struct {
-	storage.InventoryReader
+	storage.FiguresCounter
 	figures usage.Figures
 	during  func()
 }
@@ -40,7 +40,7 @@ func TestAnalyzeInventoryCountsARegistrationMadeManualDuringTheRead(t *testing.T
 			"a/": {Own: usage.OwnFigures{Measure: usage.Measure{Objects: 1}}, Profile: usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1}}}},
 		},
 	}}
-	service := testServiceWith(t, storage.Machine{}, storage.Readers{Buckets: listing})
+	service := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: listing})
 	store := storeOf(t, service)
 	id := addTestBucket(t, service, s3Bucket("archive", "us-east-1"))
 	listed := time.Date(2026, 8, 13, 11, 0, 0, 0, time.UTC)

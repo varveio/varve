@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
@@ -31,7 +32,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 
 	_, err = contentsPage(harness, id, "", 10, nil)
 	assertLiveListingOff(t, err)
-	_, err = harness.inventories.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 10})
+	_, err = harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
 	assertLiveListingOff(t, err)
 	if providerCalls != 0 {
 		t.Fatalf("a Bucket with live listing off was listed live %d times", providerCalls)
@@ -42,7 +43,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 	if err != nil || page.Source != storage.EntrySourceInventory {
 		t.Fatalf("inventory page = (%+v, %v)", page, err)
 	}
-	entries, err := harness.inventories.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 10})
+	entries, err := harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil || entries.Source != storage.EntrySourceInventory {
 		t.Fatalf("inventory entries = (%+v, %v)", entries, err)
 	}
@@ -67,12 +68,12 @@ func TestFilesystemLiveListingIsOnUntilTurnedOff(t *testing.T) {
 	id := storageIDOf(t, created.Storage)
 
 	live := storage.EntrySourceLive
-	if _, err := harness.inventories.ListEntries(ctx, id, "", storage.EntriesRequest{Source: &live, Limit: 10}); err != nil {
+	if _, err := harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10}); err != nil {
 		t.Fatalf("live entries = %v", err)
 	}
 
 	harness.setLiveListing(t, id, false)
-	_, err = harness.inventories.ListEntries(ctx, id, "", storage.EntriesRequest{Source: &live, Limit: 10})
+	_, err = harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10})
 	assertLiveListingOff(t, err)
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	swath "github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -34,7 +35,7 @@ func TestR2BucketIsReadLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
+	record := compose(store, home, "test", newCursorSecret(), nil)
 
 	provider := newObjectStore(t, "lake")
 	for key, size := range map[string]int64{"logs/2026/a.log": 5, "logs/2026/b.log": 7, "logs/x": 3, "logs.txt": 11, "other/y": 13} {
@@ -57,12 +58,12 @@ func TestR2BucketIsReadLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	usage, err := record.service.SummarizeLive(ctx, id, "logs/", storage.UsageQuery{}, time.Minute, false)
+	usage, err := record.explore.SummarizeLive(ctx, id, "logs/", explore.UsageQuery{}, time.Minute, false)
 	if err != nil || usage.Subtree.Files != 3 || usage.Subtree.SizeBytes != 15 || usage.Truncated {
 		t.Errorf("live usage of logs/ = %+v, %v; want 3 files of 15 bytes", usage.Subtree, err)
 	}
 
-	layouts, _, err := record.service.LivePathPatterns(ctx, id, "logs/", time.Minute, false)
+	layouts, _, err := record.explore.LivePathPatterns(ctx, id, "logs/", time.Minute, false)
 	if err != nil || layouts.Total.Count != 3 || layouts.Total.Size != 15 {
 		t.Errorf("live patterns of logs/ = %+v, %v; want 3 files of 15 bytes", layouts.Total, err)
 	}

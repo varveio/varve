@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/server"
-	"github.com/varveio/varve/internal/storage"
 )
 
 // TestUsageReadMemory measures the memory the server process takes to
@@ -40,7 +40,7 @@ import (
 //	                ls --sort size asks for)
 //
 // The usage folder limits are chosen from what it measures
-// (storage.DefaultUsageFolderLimit, readOnlyUsage).
+// (explore.DefaultUsageFolderLimit, readOnlyUsage).
 func TestUsageReadMemory(t *testing.T) {
 	step, rest, _ := strings.Cut(os.Getenv("VARVE_USAGE_MEMORY"), ":")
 	argument, home, _ := strings.Cut(rest, ":")
@@ -117,7 +117,7 @@ func readManyFolders(t *testing.T, home, shape string) {
 		t.Fatalf("no shape %q", shape)
 	}
 	previous := readOnlyUsage
-	readOnlyUsage = storage.UsageLimits{Rows: storage.DefaultUsageReadLimit, Folders: 10_000_000}
+	readOnlyUsage = explore.UsageLimits{Rows: explore.DefaultUsageReadLimit, Folders: 10_000_000}
 	t.Cleanup(func() { readOnlyUsage = previous })
 	readOnly, err := OpenReadOnlyServer(t.Context(), Home(filepath.Join(home, "home")), server.BuildStamp{Version: "test"}, nil)
 	if err != nil {

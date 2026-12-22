@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
@@ -567,8 +568,8 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
-	scan, read := storage.ScanFileLimit, storage.UsageReadLimit
-	t.Cleanup(func() { storage.ScanFileLimit, storage.UsageReadLimit = scan, read })
+	scan, read := storage.ScanFileLimit, explore.UsageReadLimit
+	t.Cleanup(func() { storage.ScanFileLimit, explore.UsageReadLimit = scan, read })
 
 	record := newTestRecord(t)
 	home, connect := record.home, record.connect
@@ -679,7 +680,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 
 	// A request reads less than the path holds: refused, on a read-only
 	// server with no step that writes.
-	storage.UsageReadLimit = 1
+	explore.UsageReadLimit = 1
 	walk("uncounted, read-only, above a read", readOnly()...)
 	walk("uncounted, above a read")
 
@@ -698,9 +699,9 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	walkReads("uncounted again, above a read", [][]string{{"show", "archive:mixed/"}})
 
 	must("inventory", "analyze", "archive")
-	storage.UsageReadLimit = read
+	explore.UsageReadLimit = read
 	walk("counted")
-	storage.UsageReadLimit = 1
+	explore.UsageReadLimit = 1
 	walk("counted, above a read")
 	walk("counted, read-only, above a read", readOnly()...)
 
@@ -708,9 +709,9 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	// holds, each of one object, counted/ registered and counted: on a
 	// read-only server every step works, and no message advises what the
 	// walk shows refused.
-	storage.ScanFileLimit, storage.UsageReadLimit = scan, read
-	folders := storage.UsageFolderLimit
-	t.Cleanup(func() { storage.UsageFolderLimit = folders })
+	storage.ScanFileLimit, explore.UsageReadLimit = scan, read
+	folders := explore.UsageFolderLimit
+	t.Cleanup(func() { explore.UsageFolderLimit = folders })
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := r.URL.Query().Get("prefix")
 		fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>fixture-bucket</Name><Prefix>%s</Prefix><IsTruncated>false</IsTruncated>`, prefix)
@@ -728,7 +729,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	must("inventory", "create", "wide")
 	must("register", "wide:counted/", "--no-refresh")
 	must("inventory", "analyze", "wide")
-	storage.UsageFolderLimit = 20
+	explore.UsageFolderLimit = 20
 
 	// advice is what a refusal may advise in its sentence, with the read
 	// that would show it works.

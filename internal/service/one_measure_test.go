@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -56,7 +57,7 @@ func newMeasure(count int64, bytes *int64, newest *time.Time) measure {
 func browseMeasures(t *testing.T, selected *v1Record, id extid.StorageID, path string) map[string]measure {
 	t.Helper()
 
-	page, err := selected.backend.Service.ListEntries(context.Background(), id, path, storage.EntriesRequest{Limit: 100})
+	page, err := selected.backend.Explore.ListEntries(context.Background(), id, path, explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func browseMeasures(t *testing.T, selected *v1Record, id extid.StorageID, path s
 func usageMeasures(t *testing.T, selected *v1Record, id extid.StorageID, path string) (measure, map[string]measure) {
 	t.Helper()
 
-	summary, err := selected.backend.Service.Summarize(context.Background(), id, path, storage.UsageQuery{Depth: 1})
+	summary, err := selected.backend.Explore.Summarize(context.Background(), id, path, explore.UsageQuery{Depth: 1})
 	if err != nil || summary.Path != path {
 		t.Fatalf("%q usage report = (path %q, %v)", path, summary.Path, err)
 	}
@@ -140,7 +141,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 	// its own blocks and those of every row Browse lists in it; the link
 	// carries none.
 	rootOwn := spaceOnDisk(t, root)
-	rootPage, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+	rootPage, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 			wantRoot += *item.Subtree.AllocatedBytes
 		case item.Exact != nil && item.Exact.AllocatedBytes != nil:
 			wantRoot += *item.Exact.AllocatedBytes
-		case item.Kind == storage.EntryKindSymlink && item.Exact == nil:
+		case item.Kind == explore.EntryKindSymlink && item.Exact == nil:
 		default:
 			t.Fatalf("root Browse row %q = %+v, want space on disk", item.Key, item)
 		}
@@ -185,7 +186,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 
 	// The empty folder in the root is on the root's device, which one shows,
 	// so it is no mount point the listing stopped at, and its page is whole.
-	page, err := selected.backend.Service.ListEntries(ctx, id, "empty", storage.EntriesRequest{Limit: 100})
+	page, err := selected.backend.Explore.ListEntries(ctx, id, "empty", explore.EntriesRequest{Limit: 100})
 	if err != nil || page.Truncated || page.Total == nil || *page.Total != 0 {
 		t.Fatalf("Browse of the empty folder = (%+v, %v), want a whole page of nothing", page, err)
 	}
@@ -276,11 +277,11 @@ func TestFilesystemUnreadCountIsTheRuns(t *testing.T) {
 			t.Errorf("%q = %+v, want the run's 2 unread entries alone", path, observation)
 		}
 	}
-	page, err := selected.backend.Service.ListEntries(ctx, id, "dir", storage.EntriesRequest{Limit: 100})
+	page, err := selected.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Limit: 100})
 	if err != nil || page.UnreadEntries != 2 {
 		t.Fatalf("Browse unread entries = (%+v, %v), want the run's 2", page, err)
 	}
-	summary, err := selected.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	summary, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil || summary.UnreadEntries != 2 {
 		t.Fatalf("usage report unread = (%v, %v), want the run's 2", summary.UnreadEntries, err)
 	}

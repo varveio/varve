@@ -60,7 +60,7 @@ also skips folders whose device is unknown or differs from the inventory
 root's device. It skips their descendants too, even when the requested
 folder is inside one.
 [compute and claim](../../internal/service/filesystem_path_summary.go) ·
-[PathPatterns](../../internal/storage/path_summary.go) ·
+[PathPatterns](../../internal/explore/path_summary.go) ·
 [TestFilesystemPathPatterns, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
 
 ## How the rows are made
@@ -94,14 +94,14 @@ in `allocated_bytes` for measures and file examples.
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
   [compute and claim](../../internal/service/filesystem_path_summary.go) ·
-  [PathPatterns](../../internal/storage/path_summary.go) ·
+  [PathPatterns](../../internal/explore/path_summary.go) ·
   [TestFilesystemPathPatterns, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
 - An inventory-source request with no inventory in use gives `INVENTORY_REQUIRED` (`no_inventory`). A
   listing that cannot be read as recorded gives `INVENTORY_NOT_USABLE`
   (`unreadable`).
-  [PathPatterns](../../internal/storage/path_summary.go) ·
+  [PathPatterns](../../internal/explore/path_summary.go) ·
   [TestInventoryPathPatterns](../../internal/server/summary_external_test.go) ·
-  [TestPathPatternsAnswersARefusedListingAsUnreadable](../../internal/storage/path_summary_test.go)
+  [TestPathPatternsAnswersARefusedListingAsUnreadable](../../internal/explore/path_summary_test.go)
 - The read remembers up to 1,000,000 distinct files with several names
   (`maxLinkedFiles`). The next one gives `INVENTORY_NOT_USABLE`
   (`multi_name_limit`).
@@ -120,9 +120,9 @@ in `allocated_bytes` for measures and file examples.
   between them decides the summary again, once. A read-only server's
   turn among inventory reads, and the 30 seconds, begin when the listing
   is first read, its key index included (`PatternsRequest.Begin`).
-  [PathPatterns and patternsFileLimit](../../internal/storage/path_summary.go) ·
+  [PathPatterns and patternsFileLimit](../../internal/explore/path_summary.go) ·
   [LargeBucketPatterns and BucketFiles](../../internal/service/path_summary.go) ·
-  [TestPathPatternsOfALargePath](../../internal/storage/path_summary_test.go) ·
+  [TestPathPatternsOfALargePath](../../internal/explore/path_summary_test.go) ·
   [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_patterns_test.go) ·
   [TestSummaryOfALargeFolder](../../internal/server/summary_test.go)
 - The inventory read's 30-second deadline (`patternsLimit`) gives `PATH_PATTERNS_TIME_LIMIT`
@@ -164,10 +164,10 @@ answers it only where that read is refused: by a read-only server over
 an inventory in an object store, or for a listing that cannot be read.
 Counting against rules covers the root, each folder with nothing
 registered below it and each folder above that limit.
-[PathPatterns and listingRefused](../../internal/storage/path_summary.go) ·
+[PathPatterns and listingRefused](../../internal/explore/path_summary.go) ·
 [patternCountable](../../internal/storage/figures_patterns.go) ·
 [TestCountLeavesSmallPathsExact](../../internal/service/figures_patterns_test.go) ·
-[TestPathPatternsReadsASmallPathOverItsEstimate](../../internal/storage/path_summary_test.go)
+[TestPathPatternsReadsASmallPathOverItsEstimate](../../internal/explore/path_summary_test.go)
 
 A build sizes each path's sample so that the samples of every path hold
 at most about `patternBudget`, 4,000,000 names: about 0.8 GB at about 100

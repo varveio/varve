@@ -25,7 +25,7 @@ import (
 // the ones an inventory analysis stored, and no grouped query reads its
 // listing. Every matching figure is truncated when the inventory left
 // something out, as a usage report of a path from it is
-// (storage.Service.Summarize). A local listing is opened afresh, which
+// (explore.Service.Summarize). A local listing is opened afresh, which
 // checks every part. A failure for the index limit is marked so
 // (markIndexLimit).
 func (source *listingSource) ReadGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {

@@ -27,6 +27,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -87,7 +88,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 			}
 
 			before := recordBytes(t, h.database)
-			usage, err := read.Usage(t.Context(), storage.UsageQuery{Depth: 1}, 0)
+			usage, err := read.Usage(t.Context(), explore.UsageQuery{Depth: 1}, 0)
 			if !reflect.DeepEqual(opened, tc.want) {
 				t.Fatalf("opened regions %v, want %v", opened, tc.want)
 			}
@@ -122,7 +123,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 // Each page is a separate URI request with no explicit S3 region.
 func checkPublicEntryPages(t *testing.T, h browseHarness, uri, region string) {
 	t.Helper()
-	request := storage.EntriesRequest{Limit: 1, Sort: storage.EntrySortName}
+	request := explore.EntriesRequest{Limit: 1, Sort: explore.EntrySortName}
 	var firstCursor string
 	for _, name := range []string{"a", "b"} {
 		read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")
@@ -201,7 +202,7 @@ func TestPublicGCSPlacement(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				usage, err := read.Usage(t.Context(), storage.UsageQuery{}, time.Second)
+				usage, err := read.Usage(t.Context(), explore.UsageQuery{}, time.Second)
 				if err != nil || usage.Truncated || usage.Subtree.Files != 2 || usage.Pricing != nil || usage.Cost == nil || usage.Cost.UnpricedObjects != 2 {
 					t.Fatalf("usage = %+v, %v", usage, err)
 				}
@@ -244,7 +245,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
 	})
 	backend := h.record.backend
-	backend.Service = h.inventories
+	backend.Explore = h.inventories
 	handler := responsecheck.Handler(t, NewAPIHandler(backend))
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-server-token" {
@@ -314,7 +315,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	object, err := read.Usage(t.Context(), storage.UsageQuery{}, 0)
+	object, err := read.Usage(t.Context(), explore.UsageQuery{}, 0)
 	if err != nil || object.Subtree.Files != 0 || object.ObjectsAtMinimum != 1 ||
 		object.Cost == nil || object.Cost.BillableBytes != 131072 || len(object.Classes) != 1 {
 		t.Fatalf("exact object usage %+v, %v", object, err)
@@ -371,7 +372,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			usage, err := read.Usage(t.Context(), storage.UsageQuery{Depth: 1}, 0)
+			usage, err := read.Usage(t.Context(), explore.UsageQuery{Depth: 1}, 0)
 			if requests.Load() == 0 {
 				t.Fatal("no provider requests")
 			}
@@ -421,7 +422,7 @@ func TestPublicBucketCLIErrors(t *testing.T) {
 				return swathsource.Open(ctx, swathsource.Request{Bucket: &b, Anonymous: anon})
 			})
 			backend := h.record.backend
-			backend.Service = h.inventories
+			backend.Explore = h.inventories
 			connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 				client, err := apiclient.Local(NewAPIHandler(backend))
 				return client, func() error { return nil }, err

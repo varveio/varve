@@ -18,6 +18,7 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -344,7 +345,7 @@ func TestObsoleteInventoryHandlesAreRefusedWithRecovery(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			source := newListingSource(staticHandleReader{handle: test.handle})
 			t.Cleanup(func() { _ = source.Close() })
-			_, browseErr := source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: id, Limit: 10})
+			_, browseErr := source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: id, Limit: 10})
 			resolver := newRefreshObserverResolver("1", newInventoryBrowser(staticHandleReader{handle: test.handle}), resolverOptions{})
 			_, refreshErr := resolver.ResolveInventory(ctx, id, binding, test.handle)
 			for operation, err := range map[string]error{"browse": browseErr, "refresh": refreshErr} {

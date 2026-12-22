@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -54,11 +55,11 @@ func loadLocalExpectation(t *testing.T, name string) localExpectation {
 // expectation's rows: the files beneath it, their bytes, nil when one has no
 // size, and their newest time, nil when one has none or none is counted; nil
 // for an entry that is not a directory.
-func (expected localExpectation) directorySubtree(key string, kind storage.EntryKind) *storage.EntrySubtree {
-	if kind != storage.EntryKindDirectory {
+func (expected localExpectation) directorySubtree(key string, kind explore.EntryKind) *explore.EntrySubtree {
+	if kind != explore.EntryKindDirectory {
 		return nil
 	}
-	subtree := &storage.EntrySubtree{}
+	subtree := &explore.EntrySubtree{}
 	var bytes int64
 	var newest time.Time
 	sized, timed := true, true
@@ -99,7 +100,7 @@ func fixtureTime(value string) time.Time {
 
 // sameSubtree compares the files, bytes (subtreeBytes) and newest time of
 // two subtrees.
-func sameSubtree(got, want *storage.EntrySubtree) bool {
+func sameSubtree(got, want *explore.EntrySubtree) bool {
 	if got == nil || want == nil {
 		return got == want
 	}
@@ -115,7 +116,7 @@ func sameSubtree(got, want *storage.EntrySubtree) bool {
 
 // subtreeBytes is the one byte figure the fixtures' expectations give: the
 // space on disk when the listing recorded it, else the length.
-func subtreeBytes(subtree *storage.EntrySubtree) *int64 {
+func subtreeBytes(subtree *explore.EntrySubtree) *int64 {
 	if subtree.AllocatedBytes != nil {
 		return subtree.AllocatedBytes
 	}
@@ -166,7 +167,7 @@ func TestFilesystemInventoryContents(t *testing.T) {
 			}
 
 			for _, path := range []string{"a.txt", "link", "missing"} {
-				_, err := selected.backend.Service.ListEntries(ctx, id, path, storage.EntriesRequest{Limit: 100})
+				_, err := selected.backend.Explore.ListEntries(ctx, id, path, explore.EntriesRequest{Limit: 100})
 				var failure *apierr.Error
 				if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidPath {
 					t.Errorf("entries of %q = %v, want INVALID_PATH", path, err)
@@ -189,8 +190,8 @@ func TestFilesystemInventoryContents(t *testing.T) {
 
 // entryKey is a listed entry's key as the listing records it, a
 // directory's ending in "/".
-func entryKey(entry storage.Entry) string {
-	if entry.Kind == storage.EntryKindDirectory {
+func entryKey(entry explore.Entry) string {
+	if entry.Kind == explore.EntryKindDirectory {
 		return string(entry.Key) + "/"
 	}
 	return string(entry.Key)
@@ -198,12 +199,12 @@ func entryKey(entry storage.Entry) string {
 
 // listFilesystemInventory reads every entry of one level of a Filesystem
 // from its inventory, in pages of limit.
-func listFilesystemInventory(t *testing.T, selected *v1Record, id extid.StorageID, path string, limit int) []storage.Entry {
+func listFilesystemInventory(t *testing.T, selected *v1Record, id extid.StorageID, path string, limit int) []explore.Entry {
 	t.Helper()
-	var items []storage.Entry
+	var items []explore.Entry
 	var cursor *string
 	for {
-		page, err := selected.backend.Service.ListEntries(context.Background(), id, path, storage.EntriesRequest{Limit: limit, Cursor: cursor})
+		page, err := selected.backend.Explore.ListEntries(context.Background(), id, path, explore.EntriesRequest{Limit: limit, Cursor: cursor})
 		if err != nil {
 			t.Fatalf("entries of %q (limit %d): %v", path, limit, err)
 		}
@@ -223,9 +224,9 @@ func listFilesystemInventory(t *testing.T, selected *v1Record, id extid.StorageI
 
 // entryKinds maps swath's local entry kinds to the kinds a Filesystem
 // listing reports.
-var entryKinds = map[string]storage.EntryKind{"file": storage.EntryKindFile, "dir": storage.EntryKindDirectory, "symlink": storage.EntryKindSymlink}
+var entryKinds = map[string]explore.EntryKind{"file": explore.EntryKindFile, "dir": explore.EntryKindDirectory, "symlink": explore.EntryKindSymlink}
 
-func checkFilesystemEntry(t *testing.T, expected localExpectation, entry storage.Entry) {
+func checkFilesystemEntry(t *testing.T, expected localExpectation, entry explore.Entry) {
 	t.Helper()
 	key := entryKey(entry)
 	for _, want := range expected.Entries {
@@ -234,7 +235,7 @@ func checkFilesystemEntry(t *testing.T, expected localExpectation, entry storage
 		}
 		wantKind, ok := entryKinds[want.Kind]
 		if !ok {
-			wantKind = storage.EntryKindOther
+			wantKind = explore.EntryKindOther
 		}
 		if entry.Kind != wantKind {
 			t.Fatalf("%q kind = %v, want %s", key, entry.Kind, wantKind)
@@ -243,11 +244,11 @@ func checkFilesystemEntry(t *testing.T, expected localExpectation, entry storage
 			t.Fatalf("%q subtree = %+v, want %+v", key, entry.Subtree, wantSubtree)
 		}
 		switch {
-		case wantKind == storage.EntryKindFile && want.Size != nil:
+		case wantKind == explore.EntryKindFile && want.Size != nil:
 			if entry.Exact == nil || entry.Exact.AllocatedBytes == nil || *entry.Exact.AllocatedBytes != *want.Size || !equalTimeText(entry.Exact.ModifiedAt, want.LastModified) {
 				t.Fatalf("%q exact = %+v, want %d bytes at %v", key, entry.Exact, *want.Size, want.LastModified)
 			}
-		case wantKind == storage.EntryKindFile:
+		case wantKind == explore.EntryKindFile:
 			if entry.Exact != nil && entry.Exact.AllocatedBytes != nil {
 				t.Fatalf("%q exact = %+v, want no length", key, entry.Exact)
 			}
@@ -288,18 +289,18 @@ func TestFilesystemInventoryCursorsAndFailures(t *testing.T) {
 	id, root := selected.inventoryFilesystemID(t)
 	first := localDatasetAt(t, localFixture, root)
 	seedGroupInventory(t, selected.backend, id, first)
-	page, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 1})
+	page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1})
 	if err != nil || page.NextCursor == nil {
 		t.Fatalf("first page = (%+v, %v)", page, err)
 	}
-	if _, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); err != nil {
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); err != nil {
 		t.Fatalf("second page: %v", err)
 	}
-	if _, err := selected.backend.Service.ListEntries(ctx, id, "dir", storage.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("cursor in another directory = %v", err)
 	}
 	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localNamesFixture, root))
-	if _, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("stale cursor = %v", err)
 	}
 
@@ -311,7 +312,7 @@ func TestFilesystemInventoryCursorsAndFailures(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "only-in-the-tree"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+	listed, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err == nil {
 		t.Fatalf("unreadable inventory listed %+v", listed.Items)
 	}
@@ -338,7 +339,7 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 	moveToMachine(t, db, id.Payload, "laptop")
 
 	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localFixture, root))
-	page, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+	page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +363,7 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 func TestFilesystemInventoryStoppedAtMounts(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	browse := func(location, path string) storage.EntryPage {
+	browse := func(location, path string) explore.EntryPage {
 		t.Helper()
 		id, root := selected.inventoryFilesystemID(t)
 		dataset := localDatasetAt(t, localFixture, root)
@@ -372,7 +373,7 @@ func TestFilesystemInventoryStoppedAtMounts(t *testing.T) {
 			})
 		}
 		seedGroupInventory(t, selected.backend, id, dataset)
-		page, err := selected.backend.Service.ListEntries(ctx, id, path, storage.EntriesRequest{Limit: 100})
+		page, err := selected.backend.Explore.ListEntries(ctx, id, path, explore.EntriesRequest{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,12 +407,12 @@ func TestFilesystemInventoryExcludedEntryTruncatesItsAncestors(t *testing.T) {
 	seedGroupInventory(t, selected.backend, id, dataset)
 
 	for _, path := range []string{"", "dir", "dir/nested"} {
-		page, err := selected.backend.Service.ListEntries(ctx, id, path, storage.EntriesRequest{Limit: 100})
+		page, err := selected.backend.Explore.ListEntries(ctx, id, path, explore.EntriesRequest{Limit: 100})
 		if err != nil || len(page.Items) == 0 || page.Total == nil || page.Truncated || page.UnreadEntries != 0 || !page.ExcludedBelow {
 			t.Fatalf("level %q at or above the folder left out = (%+v, %v), want its rows with an excluded entry", path, page, err)
 		}
 	}
-	page, err := selected.backend.Service.ListEntries(ctx, id, "empty", storage.EntriesRequest{Limit: 100})
+	page, err := selected.backend.Explore.ListEntries(ctx, id, "empty", explore.EntriesRequest{Limit: 100})
 	if err != nil || page.Total == nil || page.ExcludedBelow {
 		t.Fatalf("disjoint sibling level = (%+v, %v), want no excluded entry", page, err)
 	}
@@ -487,7 +488,7 @@ func TestExcludedMountComparesDevices(t *testing.T) {
 func TestFilesystemInventoryDirectoryTotals(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	listing := func(fixture string, filters []any) map[string]*storage.EntrySubtree {
+	listing := func(fixture string, filters []any) map[string]*explore.EntrySubtree {
 		t.Helper()
 		id, root := selected.inventoryFilesystemID(t)
 		dataset := localDatasetAt(t, fixture, root)
@@ -497,11 +498,11 @@ func TestFilesystemInventoryDirectoryTotals(t *testing.T) {
 			})
 		}
 		seedGroupInventory(t, selected.backend, id, dataset)
-		page, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+		page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
-		subtrees := map[string]*storage.EntrySubtree{}
+		subtrees := map[string]*explore.EntrySubtree{}
 		for _, item := range page.Items {
 			subtrees[string(item.Key)] = item.Subtree
 		}

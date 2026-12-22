@@ -4,7 +4,6 @@
 package storage
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -16,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
-	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"golang.org/x/net/idna"
 )
@@ -74,16 +72,6 @@ func (cloudAccountMismatch) Is(target error) bool {
 	return target == ErrCloudAccountMismatch
 }
 
-// inventoryHandle reads the resource's attached inventory handle, nil
-// without one.
-func (s *Service) inventoryHandle(ctx context.Context, id extid.StorageID) (*InventoryHandleRecord, error) {
-	handle, attached, err := s.repository.GetInventoryHandle(ctx, id)
-	if err != nil || !attached {
-		return nil, err
-	}
-	return &handle, nil
-}
-
 // s3Namespace is the scope an S3 Bucket's name is unique in. One with no
 // endpoint is named within the AWS partition of its region: `aws-cn` for a
 // region that begins `cn-`, `aws-us-gov` for one that begins `us-gov-`, and
@@ -102,11 +90,11 @@ func s3Namespace(endpointURL, region *string) string {
 	}
 }
 
-// normalizeBucketLocation validates a GCS location and lowercases it, since
+// NormalizeGCSLocation validates a GCS location and lowercases it, since
 // GCS location names are case-insensitive. A location has a region and a
 // location type; only a dual-region may name its regions, and then two
 // different ones.
-func normalizeBucketLocation(location BucketLocation) (BucketLocation, error) {
+func NormalizeGCSLocation(location BucketLocation) (BucketLocation, error) {
 	if location.Region == nil || location.LocationType == nil {
 		return BucketLocation{}, apierr.New(apierr.CodeInvalidRequest, "a GCS bucket location needs a region and a location type", nil)
 	}
@@ -331,4 +319,53 @@ func ValidAzureContainerName(value string) bool {
 	}
 
 	return len(value) >= 3 && len(value) <= 63 && azureContainerPattern.MatchString(value)
+}
+
+// SplitBucketURI separates the Bucket address from its literal key. Key bytes
+// are never URL-decoded, path-cleaned or interpreted as endpoint settings.
+func SplitBucketURI(uri string) (root, path string, err error) {
+	scheme, rest, ok := strings.Cut(uri, "://")
+	protocol, known := ProtocolOfScheme(scheme)
+	if !ok || !known {
+		return "", "", invalidBucketMember("uri", "must name an S3, GCS or Azure Bucket")
+	}
+	name, path, _ := strings.Cut(rest, "/")
+	root = scheme + "://" + name
+	if protocol.NamespaceInAddress {
+		var container string
+		container, path, _ = strings.Cut(path, "/")
+		if !ValidAzureStorageAccount(name) || !ValidAzureContainerName(container) {
+			return "", "", invalidBucketMember("uri", "must name az://ACCOUNT/CONTAINER")
+		}
+		root += "/" + container
+	}
+	return root, path, nil
+}
+
+var awsRegionName = regexp.MustCompile(`^([a-z0-9]+-){2,}[0-9]+$`)
+
+// ValidAWSRegion checks the shape of an AWS region before using it to select
+// a provider endpoint, including regions reported by S3 redirects.
+func ValidAWSRegion(region string) bool {
+	return len(region) <= 63 && awsRegionName.MatchString(region)
+}
+
+// BucketPrices returns the price line for a Bucket's recorded settings, nil
+// when none applies, as for a provider no card prices (objprice.Lookup).
+func BucketPrices(bucket BucketRecord) (*objprice.Prices, error) {
+	facts := objprice.BucketFacts{
+		Provider:     string(bucket.Provider),
+		EndpointURL:  bucket.EndpointURL,
+		Region:       bucket.Region,
+		LocationType: bucket.LocationType,
+		DualRegions:  bucket.DualRegions,
+		AccountKind:  bucket.AccountKind,
+		Redundancy:   bucket.Redundancy,
+	}
+	if bucket.Provider == BucketProviderAzure {
+		// swath lists a flat namespace only.
+		facts.HierarchicalNamespace = new(false)
+	}
+
+	return objprice.Lookup(facts)
 }

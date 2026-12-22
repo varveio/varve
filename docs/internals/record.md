@@ -210,7 +210,7 @@ of a path in another branch, which a count by key does not follow.
 Readers take stored totals as absent unless the stamp matches. A usage
 report of the root or a registered path reads them, and where they do not
 answer it reads the listing only where that read takes at most
-`storage.UsageReadLimit` rows, by the record's count (`StoredFigures.files`)
+`explore.UsageReadLimit` rows, by the record's count (`StoredFigures.files`)
 or the inventory's key index (`usageReadRows`). Above it, a path that is
 not registered is answered whole from the entry for it among the child
 folders of the profile above (`StoredFigures.child`,
@@ -223,9 +223,9 @@ all, and then answers `UNAVAILABLE`. A read of the listing takes each folder
 it holds from one budget (`Request.FolderLimit`), and each worker's tally
 of a folder takes one, so one folder read by several workers counts more
 than once.
-[Summarize](../../internal/storage/usage_summary.go) ·
+[Summarize](../../internal/explore/usage_summary.go) ·
 [folderBudget](../../internal/usage/folders.go)
-[Usage from stored totals](../../internal/storage/stored_usage.go) ·
+[Usage from stored totals](../../internal/explore/stored_usage.go) ·
 [Answer](../../internal/usage/stored.go) ·
 [Reader](../../internal/sqlite/stored_figures.go)
 

@@ -41,7 +41,7 @@ type lakeObject struct {
 // of each read of one path, can refuse such reads, and can hold one at a
 // barrier.
 type fakeLake struct {
-	storage.InventoryReader
+	storage.FiguresCounter
 	objects []lakeObject
 
 	mu      sync.Mutex
@@ -49,10 +49,6 @@ type fakeLake struct {
 	refuse  bool
 	barrier func(path string)
 	counted func()
-}
-
-func (lake *fakeLake) ListBucketChildren(context.Context, storage.BucketRecord, storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
-	return storage.BucketChildrenResult{}, errors.New("fake lake: no children")
 }
 
 func (lake *fakeLake) ReadFigures(ctx context.Context, _ extid.StorageID, _ storage.FiguresSource, request usage.FiguresRequest) (usage.Figures, error) {
@@ -161,7 +157,7 @@ type lakeRecord struct {
 // as a whole listing of every object, ended after every object's time.
 func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	t.Helper()
-	service := testServiceWith(t, storage.Machine{}, storage.Readers{Buckets: lake})
+	service := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: lake})
 	store := storeOf(t, service)
 	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
 
@@ -748,7 +744,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 	})
 	t.Run("a listing of one prefix", func(t *testing.T) {
 		lake := focusLake()
-		kept := testServiceWith(t, storage.Machine{}, storage.Readers{Buckets: lake})
+		kept := testServiceWith(t, storage.Machine{}, storage.Readers{Figures: lake})
 		store := storeOf(t, kept)
 		id := addTestBucket(t, kept, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
 		imported := importedListing(id, extid.Payload{9}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
@@ -785,7 +781,7 @@ func TestCanceledRegistrationWritesNothing(t *testing.T) {
 	kept := newLakeRecord(t, lake)
 	var writes int
 	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
-	kept.service = teststorage.New(writeCounter{Store: kept.store, writes: &writes}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
+	kept.service = teststorage.New(writeCounter{Store: kept.store, writes: &writes}, storage.Machine{}, storage.Readers{Figures: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
 	kept.count(t)
 	counted := kept.figures(t)
 
@@ -906,7 +902,7 @@ func TestABatchPublishesPastAFailedPath(t *testing.T) {
 	lake := focusLake()
 	record := newLakeRecord(t, lake)
 	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
-	record.service = teststorage.New(failingPublisher{Store: record.store, path: "a/x.dat"}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
+	record.service = teststorage.New(failingPublisher{Store: record.store, path: "a/x.dat"}, storage.Machine{}, storage.Readers{Figures: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
 	record.count(t)
 
 	outcomes, err := record.service.ApplyPathBatch(t.Context(), record.id, storage.PathBatch{Items: []storage.PathBatchItem{{Path: "k"}, {Path: "a/x.dat"}, {Path: "top.bin"}}})

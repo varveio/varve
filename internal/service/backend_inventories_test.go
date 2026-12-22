@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -38,10 +39,13 @@ type wiredRecord struct {
 	limits *listingLimits
 }
 
+// newWiredRecord opens a new record composed with teststorage's cursor
+// secret, so that a test may serve a Service of teststorage's beside the
+// record's Explore.
 func newWiredRecord(t *testing.T) wiredRecord {
 	t.Helper()
 	home := Home(filepath.Join(t.TempDir(), "home"))
-	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test", teststorage.CursorSecret())
 	if err != nil {
 		t.Fatal(err)
 	}

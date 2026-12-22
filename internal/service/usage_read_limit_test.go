@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -64,7 +65,7 @@ func TestUsageOfAnUncountedLargeBucketReadsWhatEachPathHolds(t *testing.T) {
 // A counted Bucket whose root and registered folders hold more files than
 // an inventory analysis registers folders by (storage.ScanFileLimit) has
 // every request its stored totals cannot answer read from the listing,
-// where that read is within storage.UsageReadLimit: a deeper tree, a
+// where that read is within explore.UsageReadLimit: a deeper tree, a
 // filter, a tag, the largest view and an order the stored list of folders
 // does not give.
 func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
@@ -87,15 +88,15 @@ func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
 	}
 }
 
-// A read of more rows than storage.UsageReadLimit, as the inventory's key
+// A read of more rows than explore.UsageReadLimit, as the inventory's key
 // index counts them, is refused with that count, and with what answers
 // it: an inventory analysis where no stored totals are counted, whatever
 // the request; a smaller path of the same Bucket is read.
 func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
 	record := uncountedRecord(t, int64(len(storedObjects)))
-	read := storage.UsageReadLimit
-	storage.UsageReadLimit = 5
-	t.Cleanup(func() { storage.UsageReadLimit = read })
+	read := explore.UsageReadLimit
+	explore.UsageReadLimit = 5
+	t.Cleanup(func() { explore.UsageReadLimit = read })
 
 	for _, refused := range []struct {
 		path, query, reason string

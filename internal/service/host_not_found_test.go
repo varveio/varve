@@ -19,6 +19,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -77,7 +78,7 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 	want := map[string]any{"storage_id": id.String(), "reason": "host_not_found", "host": host}
 	started := time.Now()
 
-	_, err = record.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Source: new(storage.EntrySourceLive), Limit: 100})
+	_, err = record.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Source: new(storage.EntrySourceLive), Limit: 100})
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeStorageUnreachable || !reflect.DeepEqual(refusal.Details(), want) {
 		t.Errorf("path style %v: live listEntries = %v, want STORAGE_UNREACHABLE with details %v", pathStyle, err, want)

@@ -174,7 +174,7 @@ func classTotals(groups []ClassGroup) string {
 // (-bench 'UsageChildren/children=1000000/all=true' -benchtime 1x): the
 // heap a process took does not shrink. The heap is a part of the memory
 // of the process that Request.FolderLimit is chosen by
-// (storage.UsageFolderLimit).
+// (explore.UsageFolderLimit).
 func BenchmarkUsageChildren(b *testing.B) {
 	for _, children := range []int{100_000, 1_000_000} {
 		for _, all := range []bool{false, true} {

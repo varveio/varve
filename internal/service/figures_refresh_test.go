@@ -174,7 +174,7 @@ func ownCounts(rows map[string]string) map[string][2]int64 {
 
 // A refresh of a prefix of a Bucket whose figures are complete counts the
 // range its version replaces only through a service that reads
-// inventories (Readers.Buckets): through one that reads none, the version
+// inventories (Readers.Figures): through one that reads none, the version
 // carries no figures.
 func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
 	for _, test := range []struct {

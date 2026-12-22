@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
@@ -20,7 +21,7 @@ import (
 // usageAsked is what one usage report request asks besides its path: the
 // read the service makes, the order of its rows and the parts it answers.
 type usageAsked struct {
-	query storage.UsageQuery
+	query explore.UsageQuery
 	sort  apiv1.UsageSort
 	parts usageParts
 	// readsNow is set when the query reads the time now.
@@ -81,7 +82,7 @@ var usageResolutions = [...]string{"auto", "hour", "day", "week", "month", "quar
 // usageAskedOf reads the parameters getUsage and getMachineUsage
 // share, refusing any it cannot read before anything is looked up.
 func usageAskedOf(params apiv1.GetUsageParams) (usageAsked, error) {
-	asked := usageAsked{query: storage.UsageQuery{Depth: 1}, sort: apiv1.UsageSortSize, parts: usageParts{}}
+	asked := usageAsked{query: explore.UsageQuery{Depth: 1}, sort: apiv1.UsageSortSize, parts: usageParts{}}
 	if params.Depth != nil {
 		asked.query.Depth = *params.Depth
 		if asked.query.Depth < 0 {

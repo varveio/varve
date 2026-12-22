@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -392,7 +393,7 @@ func (source *listingSource) decodeFilesystemCursor(value *string) (filesystemIn
 	return cursor, nil
 }
 
-var _ storage.FilesystemInventoryChildrenSource = (*listingSource)(nil)
+var _ explore.FilesystemInventoryChildrenSource = (*listingSource)(nil)
 
 // directoryKey is the key of the directory row a Filesystem path names: ""
 // for the root, which has no row.

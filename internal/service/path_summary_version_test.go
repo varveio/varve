@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -50,7 +51,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 			// Repair the gap under the same inventory ID while the request is in progress.
 			var current string
 			publish := func() { current = record.version(t) }
-			var request storage.PatternsRequest
+			var request explore.PatternsRequest
 			if point == "before record" {
 				store.beforeRecord = publish
 			} else {
@@ -65,7 +66,7 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 			}
 			source := newListingReads(store.Store, "")
 			t.Cleanup(func() { _ = source.Close() })
-			service := teststorage.New(store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+			service := teststorage.NewExplore(store, explore.Readers{Usages: source}, nil)
 			answer, err := service.PathPatterns(t.Context(), record.id, "data", request)
 			if err != nil {
 				t.Fatal(err)

@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
@@ -267,7 +268,7 @@ func TestSummaryRefusesAFileOfItsInventory(t *testing.T) {
 }
 
 type fixedPatternsUsage struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 	summary pathshape.Summary
 }
 
@@ -385,7 +386,9 @@ func TestSummaryHTTPToCLIParity(t *testing.T) {
 			if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
 				t.Fatal(err)
 			}
-			backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: fixedPatternsUsage{summary: sum}}, nil, nil)
+			// The Service is given the cursor secret of the Explore beside it.
+			backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{}, nil, nil)
+			backend.Explore = teststorage.NewExplore(recordStore(t, backend), explore.Readers{Usages: fixedPatternsUsage{summary: sum}}, nil)
 			client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
 			if err != nil {
 				t.Fatal(err)

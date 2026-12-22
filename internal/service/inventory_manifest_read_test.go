@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -22,7 +23,7 @@ func TestBucketUsageRefusesChangedManifest(t *testing.T) {
 	id := testBucketStorageID()
 	handle.InventoryID = new(id.Payload)
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "fixture-bucket"}
-	request := storage.StorageUsageRequest{ID: id, Handle: &handle}
+	request := explore.StorageUsageRequest{ID: id, Handle: &handle}
 
 	warm := newListingSource(staticHandleReader{handle: handle})
 	t.Cleanup(func() { _ = warm.Close() })

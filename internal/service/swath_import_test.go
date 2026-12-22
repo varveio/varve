@@ -491,7 +491,7 @@ func TestCommittedPartialInventoryCannotActivateOnADifferentVolume(t *testing.T)
 		t.Fatal(err)
 	}
 	defer store.Close()
-	composed := compose(store, record.home, "test", nil)
+	composed := compose(store, record.home, "test", newCursorSecret(), nil)
 	live := &storage.VolumeID{Kind: listed.Kind, Value: "22222222-2222-4222-8222-222222222222"}
 	composed.resolver.volumeProbe = fixedVolumeProbe{id: live}
 	backend.Refresher = composed.refresher
@@ -523,7 +523,7 @@ func TestSavedInventoryReadsAfterVolumeSwap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	composed := compose(store, record.home, "test", nil)
+	composed := compose(store, record.home, "test", newCursorSecret(), nil)
 	t.Cleanup(func() { _ = composed.close() })
 	composed.resolver.volumeProbe = fixedVolumeProbe{id: &storage.VolumeID{Kind: listed.Kind, Value: "22222222-2222-4222-8222-222222222222"}}
 	backend.Refresher = composed.refresher

@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/pathshape"
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
@@ -71,7 +72,7 @@ var errPatternsCut = errors.New("summary read stopped at its share of the time")
 // recount. recorded is the files the inventory's record counts under path,
 // 0 where it counts none there; more than the summary reads is refused
 // before the listing is opened. It reads the version handle names alone:
-// where that version is gone, it refuses with storage.ErrInventoryMoved.
+// where that version is gone, it refuses with explore.ErrInventoryMoved.
 func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, error) {
 	if recorded > source.limits.summaryRowLimit() {
 		return pathshape.Summary{}, recordedRowsExceeded(recorded, source.limits.summaryRowLimit())
@@ -81,7 +82,7 @@ func (source *listingSource) BucketPatterns(ctx context.Context, bucket storage.
 }
 
 // LargeBucketPatterns is BucketPatterns with no limit on the entries read
-// (storage.PatternsRequest.ReadLarge). Where ctx has a deadline, the first
+// (explore.PatternsRequest.ReadLarge). Where ctx has a deadline, the first
 // pass stops once a largeFirstPassShare of the time left when the listing
 // is open is spent, before an entry that remains, and the recount reads
 // the entries it read, the first in key order: stopped says so, and the
@@ -95,7 +96,7 @@ func (source *listingSource) LargeBucketPatterns(ctx context.Context, bucket sto
 // one plan of the prefix's key span, which decodes at most the key pages
 // at its two ends. It is nil where the listing does not place them. It
 // counts the version handle names alone: where that version is gone, it
-// refuses with storage.ErrInventoryMoved.
+// refuses with explore.ErrInventoryMoved.
 func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error) {
 	lease, err := source.inventories.acquire(ctx, recordInventorySource(bucket), id, handle)
 	if err != nil {
@@ -103,7 +104,7 @@ func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.Buc
 	}
 	defer lease.release()
 	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
-		return nil, storage.ErrInventoryMoved
+		return nil, explore.ErrInventoryMoved
 	}
 
 	counts, err := datasetPrefixRows(lease.listing.dataset)(ctx, [][]byte{[]byte(path)})
@@ -129,7 +130,7 @@ func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.
 	}
 	defer listing.close()
 	if listing.version != handle.ManifestSHA256 {
-		return pathshape.Summary{}, false, storage.ErrInventoryMoved
+		return pathshape.Summary{}, false, explore.ErrInventoryMoved
 	}
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
 		return pathshape.Summary{}, false, err

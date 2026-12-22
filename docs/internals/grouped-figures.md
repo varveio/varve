@@ -7,7 +7,7 @@ the query reads. A storage with no inventory in use has only stored observations
 can overlap and have different dates. Preserve that distinction even if the results
 happen to agree for your fixture. No grouped query reads a Bucket's inventory.
 [PathGroup rules](../../api/v1/spec/api/schemas/PathGroup.md) ·
-[GroupPaths](../../internal/storage/path_query.go)
+[GroupPaths](../../internal/explore/group.go)
 
 ## A Bucket with an inventory in use
 
@@ -35,7 +35,7 @@ adds nothing. A path is listed when it or a registered path below it owns an obj
 an empty folder, or one whose files all belong to a deeper registration, keeps a
 measured zero.
 [storedGroupOwn](../../internal/sqlite/query_paths.go) ·
-[PriceGroupFigures](../../internal/storage/path_query.go) ·
+[PriceGroupFigures](../../internal/explore/group.go) ·
 [TestGroupedTotalsFromStoredFigures](../../internal/service/stored_usage_test.go)
 
 | Condition | Contribution |
@@ -89,7 +89,7 @@ Keep each contributing time when computing the oldest and newest. Add the known 
 and count omissions.
 
 An observation alone supplies no price. A value with no known cost retains a null cost.
-[TestGroupBySubtree, TestGroupBySubtreeWithAbsentParent and TestGroupBySubtreeWithUnknownLength](../../internal/storage/path_query_test.go)
+[TestGroupBySubtree, TestGroupBySubtreeWithAbsentParent and TestGroupBySubtreeWithUnknownLength](../../internal/explore/path_query_test.go)
 
 ## From the record alone
 
@@ -106,7 +106,7 @@ not, so the ownership rules above do not apply. A number counts in `count`, `sum
 `min` and `max`; any other value counts in `other_count`. A stored number is at most
 2^53 in size, so a sum cannot overflow.
 [Group members](../../internal/sqlite/query_paths.go) ·
-[addAttributes](../../internal/storage/path_query.go)
+[addAttributes](../../internal/explore/group.go)
 
 ## Columns
 
@@ -128,5 +128,5 @@ are not checked against each other.
 `include: summary` sets `Summary`, so the record reads the members even without
 `group_by`. `SummarizePaths` gives every member the null value and calls `GroupPaths`,
 so the summary follows the rules above as one value. A GroupOnly member is left out.
-[SummarizePaths](../../internal/storage/path_query.go) ·
+[SummarizePaths](../../internal/explore/group.go) ·
 [TestSummaryIsTheOneValueOfAllPaths](../../internal/service/inventory_group_attributes_test.go)

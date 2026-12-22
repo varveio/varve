@@ -23,6 +23,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/localstack"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	reconcile "github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -90,7 +91,7 @@ func TestBucketRefreshAgainstLocalStack(t *testing.T) {
 			t.Fatalf("register %q: %v", path, err)
 		}
 	}
-	contents := liveContents(t, ctx, record.backend.Service, storageID, "parent/", 1)
+	contents := liveContents(t, ctx, record.backend.Explore, storageID, "parent/", 1)
 	if want := []string{"prefix parent/child/", "object parent/sibling.bin"}; !reflect.DeepEqual(contents, want) {
 		t.Fatalf("live contents of parent/ = %q, want %q", contents, want)
 	}
@@ -203,11 +204,11 @@ func refreshedBucketPath(t *testing.T, ctx context.Context, record *v1Record, id
 
 // liveContents pages path's live entries, limit rows at a time, and returns
 // each row's kind and path.
-func liveContents(t *testing.T, ctx context.Context, service *storage.Service, id extid.StorageID, path string, limit int) []string {
+func liveContents(t *testing.T, ctx context.Context, service *explore.Service, id extid.StorageID, path string, limit int) []string {
 	t.Helper()
 
 	live := storage.EntrySourceLive
-	request := storage.EntriesRequest{Source: &live, Limit: limit}
+	request := explore.EntriesRequest{Source: &live, Limit: limit}
 	var rows []string
 	for {
 		page, err := service.ListEntries(ctx, id, path, request)

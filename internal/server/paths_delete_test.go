@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
 )
@@ -134,7 +135,7 @@ func TestDeletePathUnanswerableKeepsTheRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client := localClient(t, Backend{Service: service, Store: store})
+	client := localClient(t, Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store})
 	off := false
 	if _, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas", Refresh: &off}); err != nil {
 		t.Fatal(err)

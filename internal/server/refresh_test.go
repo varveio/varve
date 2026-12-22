@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -33,14 +34,14 @@ func (resolver credentialDeadlineResolver) Resolve(context.Context, extid.Storag
 }
 
 type credentialDeadlineChildren struct {
-	storage.InventoryReader
+	explore.InventoryReader
 	credentialDeadlineResolver
 }
 
 // ListBucketChildren returns the refusal produced when live credentials cannot load.
-func (source credentialDeadlineChildren) ListBucketChildren(ctx context.Context, _ storage.BucketRecord, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+func (source credentialDeadlineChildren) ListBucketChildren(ctx context.Context, _ storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	_, err := source.Resolve(ctx, request.ID, storage.RefreshBinding{})
-	return storage.BucketChildrenResult{}, storage.BucketUnreachable(request.ID, err)
+	return explore.BucketChildrenResult{}, storage.BucketUnreachable(request.ID, err)
 }
 
 // TestRefreshCredentialDeadline distinguishes a provider deadline during
@@ -121,7 +122,7 @@ func TestListEntriesCredentialDeadline(t *testing.T) {
 			resolver.cancel = cancel
 			status, code, reason = 499, apiv1.ErrorCodeCANCELED, ""
 		}
-		backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: credentialDeadlineChildren{credentialDeadlineResolver: resolver}}, nil, nil)
+		backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Buckets: credentialDeadlineChildren{credentialDeadlineResolver: resolver}}, nil)
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/storage/archive/entries?source=live", nil)
 
 		response := httptest.NewRecorder()

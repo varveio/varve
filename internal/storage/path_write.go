@@ -108,7 +108,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 		err = attributed.Err
 	}
 	if err != nil {
-		return PathWrite{}, mapStorageNotFound(id, err)
+		return PathWrite{}, MapStorageNotFound(id, err)
 	}
 	if len(results) != 1 {
 		return PathWrite{}, fmt.Errorf("storage: path write gave %d results", len(results))
@@ -123,7 +123,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 // write's path is the stored spelling. Edits of a registered path, and a
 // patch that only removes, read no storage.
 func (s *Service) preparePathWrite(ctx context.Context, id extid.StorageID, path string, patch PathPatch, register bool) (RegistrationWrite, MetadataState, error) {
-	if err := validatePath(id, path); err != nil {
+	if err := ValidatePath(id, path); err != nil {
 		return RegistrationWrite{}, MetadataState{}, err
 	}
 	input, err := pathPatchInput(patch)
@@ -133,7 +133,7 @@ func (s *Service) preparePathWrite(ctx context.Context, id extid.StorageID, path
 
 	state, err := s.repository.GetMetadataState(ctx, id.Owner(), path)
 	if err != nil {
-		return RegistrationWrite{}, MetadataState{}, mapStorageNotFound(id, err)
+		return RegistrationWrite{}, MetadataState{}, MapStorageNotFound(id, err)
 	}
 	if state.Registration == nil && register {
 		stored, err := s.lookAtNewPath(ctx, id, path)
@@ -143,7 +143,7 @@ func (s *Service) preparePathWrite(ctx context.Context, id extid.StorageID, path
 		if stored != path {
 			path = stored
 			if state, err = s.repository.GetMetadataState(ctx, id.Owner(), path); err != nil {
-				return RegistrationWrite{}, MetadataState{}, mapStorageNotFound(id, err)
+				return RegistrationWrite{}, MetadataState{}, MapStorageNotFound(id, err)
 			}
 		}
 	}
@@ -165,7 +165,7 @@ func (s *Service) lookAtNewPath(ctx context.Context, id extid.StorageID, path st
 	}
 	filesystem, err := s.repository.GetFilesystemByID(ctx, id.Payload)
 	if err != nil {
-		return "", mapStorageNotFound(id, err)
+		return "", MapStorageNotFound(id, err)
 	}
 	if !filesystem.OnRecordMachine {
 		return path, nil

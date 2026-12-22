@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/pathquery"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -49,10 +50,10 @@ func listSortFromWire(sort apiv1.PathListSort) (storage.PathSort, error) {
 }
 
 // groupSorts are the record's orders of a group's values, by group_sort.
-var groupSorts = map[apiv1.PathQueryGroupSort]storage.GroupSort{
-	apiv1.PathQueryGroupSortSize:     storage.GroupSortShownBytes,
-	apiv1.PathQueryGroupSortOnDisk:   storage.GroupSortAllocatedBytes,
-	apiv1.PathQueryGroupSortFileSize: storage.GroupSortSizeBytes,
-	apiv1.PathQueryGroupSortFiles:    storage.GroupSortFileCount,
-	apiv1.PathQueryGroupSortPaths:    storage.GroupSortPathCount,
+var groupSorts = map[apiv1.PathQueryGroupSort]explore.GroupSort{
+	apiv1.PathQueryGroupSortSize:     explore.GroupSortShownBytes,
+	apiv1.PathQueryGroupSortOnDisk:   explore.GroupSortAllocatedBytes,
+	apiv1.PathQueryGroupSortFileSize: explore.GroupSortSizeBytes,
+	apiv1.PathQueryGroupSortFiles:    explore.GroupSortFileCount,
+	apiv1.PathQueryGroupSortPaths:    explore.GroupSortPathCount,
 }

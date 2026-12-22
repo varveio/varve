@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -73,11 +74,17 @@ func openTestStore(t *testing.T) (*sqlite.Store, string) {
 func localMachine(hostname func() (string, error)) storage.Machine {
 	return storage.Machine{
 		Files:     localfs.Inspector{},
-		Children:  localfs.NewSource("test"),
 		Locate:    localfs.CurrentMountLocator(),
 		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
 		MountTops: localfs.CurrentMountTops(),
 		Hostname:  hostname,
+	}
+}
+
+func localExploreReaders() explore.Readers {
+	return explore.Readers{
+		Children: localfs.NewSource("test"),
+		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
 	}
 }
 
@@ -116,6 +123,7 @@ func newTestRecordWithClock(t *testing.T, now func() time.Time) testRecord {
 
 	store, database := openTestStore(t)
 	service := teststorage.New(store, localMachine(os.Hostname), storage.Readers{}, now, nil)
+	explorer := teststorage.NewExplore(store, localExploreReaders(), now)
 
 	refresher := storage.NewRefresher(store, liveFilesystem{source: localfs.NewSource("test")}, service, nil)
 
@@ -140,13 +148,29 @@ func newTestRecordWithClock(t *testing.T, now func() time.Time) testRecord {
 	id := created.Resource.ID()
 
 	return testRecord{
-		backend:  Backend{Service: service, Store: store, Observer: refresher},
+		backend:  Backend{Service: service, Explore: explorer, Store: store, Observer: refresher},
 		store:    store,
 		database: database,
 		id:       id,
 		root:     root,
 		volumeID: created.Resource.Filesystem.VolumeID,
 	}
+}
+
+// overSecret is a Backend over the record whose Service and Explore are
+// given secret as their cursor secret, as a composer that configures the
+// record's secret builds them, in place of the process's own.
+func (record testRecord) overSecret(t *testing.T, secret []byte) Backend {
+	t.Helper()
+	service, err := storage.New(record.store, localMachine(os.Hostname), storage.Readers{Locations: storage.NoLocationLookup}, secret, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explorer, err := explore.New(record.store, localExploreReaders(), secret, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Backend{Service: service, Explore: explorer, Store: record.store}
 }
 
 // liveFilesystem reads a Filesystem live, as the candidate binary does.
@@ -471,6 +495,7 @@ func newMachineRecordOn(t *testing.T, host string) *machineRecord {
 	record.backend = Backend{
 		Build:   testBuild,
 		Service: service,
+		Explore: teststorage.NewExplore(store, explore.Readers{}, nil),
 		Store:   store,
 		Home:    testHome,
 		Mounts:  func(context.Context) ([]mounts.Entry, error) { return record.entries, nil },
@@ -658,20 +683,21 @@ func newDiskRecord(t *testing.T, tops ...string) diskRecord {
 	locate := func(_ context.Context, directory string) (mounts.Location, error) {
 		return record.locate(directory), nil
 	}
+	markers := stagedDisk{
+		MarkerDisk: localfs.MarkerDisk{Locate: func(ctx context.Context, _ *os.File, directory string) (mounts.Location, error) {
+			return locate(ctx, directory)
+		}},
+		creates: record.creates,
+	}
 	service := teststorage.New(record.adds, storage.Machine{
-		Files:    localfs.Inspector{},
-		Children: localfs.NewSource("test"),
-		Locate:   locate,
-		Markers: stagedDisk{
-			MarkerDisk: localfs.MarkerDisk{Locate: func(ctx context.Context, _ *os.File, directory string) (mounts.Location, error) {
-				return locate(ctx, directory)
-			}},
-			creates: record.creates,
-		},
+		Files:   localfs.Inspector{},
+		Locate:  locate,
+		Markers: markers,
 	}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(record.adds, explore.Readers{Children: localfs.NewSource("test"), Roots: markers}, nil)
 
 	refresher := storage.NewRefresher(record.adds, liveFilesystem{source: localfs.NewSource("test")}, service, nil)
-	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store, Observer: refresher, FilesystemAdded: record.adds.filesystemAdded}))
+	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Explore: explorer, Store: store, Observer: refresher, FilesystemAdded: record.adds.filesystemAdded}))
 
 	return record
 }

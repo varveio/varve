@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/responsecheck"
@@ -276,7 +277,7 @@ func TestListEntriesNeverFollowsALink(t *testing.T) {
 // liveBucketLookup supplies the HTTP fixture's Bucket reader through the
 // same provider lister used by the local backend.
 type liveBucketLookup struct {
-	storage.InventoryReader
+	explore.InventoryReader
 }
 
 func (liveBucketLookup) BucketObjectPresent(ctx context.Context, _ extid.StorageID, bucket storage.BucketRecord, key string, _ *storage.InventoryHandleRecord, anonymous bool) (bool, error) {
@@ -311,7 +312,7 @@ func TestListEntriesRefusals(t *testing.T) {
 	})
 	client := localClient(t, record.backend)
 	bucketBackend := record.backend
-	bucketBackend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: liveBucketLookup{}}, nil, nil)
+	bucketBackend.Explore = teststorage.NewExplore(record.store, explore.Readers{Buckets: liveBucketLookup{}}, nil)
 	bucketClient := localClient(t, bucketBackend)
 	ctx := t.Context()
 	text := func(value string) *string { return &value }
@@ -448,24 +449,24 @@ func (record inventoryInUse) StoredFigures(ctx context.Context, id extid.Storage
 // observed the level at the inventory's publication. It refuses a read
 // given a live budget (liveBudget).
 type memoryPrefixes struct {
-	storage.InventoryReader
-	children []storage.BucketChild
+	explore.InventoryReader
+	children []explore.BucketChild
 	at       time.Time
 }
 
-func (listing memoryPrefixes) ListBucketChildren(ctx context.Context, _ storage.BucketRecord, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+func (listing memoryPrefixes) ListBucketChildren(ctx context.Context, _ storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	if request.Live {
-		return storage.BucketChildrenResult{}, errors.New("not read live")
+		return explore.BucketChildrenResult{}, errors.New("not read live")
 	}
 	if liveBudget(ctx) {
-		return storage.BucketChildrenResult{}, errors.New("an inventory's read was given the live budget")
+		return explore.BucketChildrenResult{}, errors.New("an inventory's read was given the live budget")
 	}
 	start := 0
 	if request.Cursor != nil {
 		start = int((*request.Cursor)[0] - '0')
 	}
 	end := min(start+2, len(listing.children))
-	result := storage.BucketChildrenResult{Items: listing.children[start:end], ObservedAt: listing.at, Source: storage.EntrySourceInventory}
+	result := explore.BucketChildrenResult{Items: listing.children[start:end], ObservedAt: listing.at, Source: storage.EntrySourceInventory}
 	if end < len(listing.children) {
 		next := string(rune('0' + end))
 		result.NextCursor = &next
@@ -492,14 +493,15 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 	repository := &inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &finished}}
 	size, files, subtreeSize := int64(1024), int64(310), int64(8246337208)
 	stats := &storage.ListingStats{Count: files, Bytes: &subtreeSize}
-	listing := memoryPrefixes{at: published, children: []storage.BucketChild{
-		{Path: "atlas/2026/", Type: storage.EntryKindPrefix, Navigable: true, ListingStats: stats},
-		{Path: "atlas/drafts/", Type: storage.EntryKindObject, Navigable: true, ExactBytes: &size, ListingStats: stats},
-		{Path: "atlas/notes.txt", Type: storage.EntryKindObject, ExactBytes: &size},
-		{Path: "atlas/\xff", Type: storage.EntryKindObject, ExactBytes: &size},
+	listing := memoryPrefixes{at: published, children: []explore.BucketChild{
+		{Path: "atlas/2026/", Type: explore.EntryKindPrefix, Navigable: true, ListingStats: stats},
+		{Path: "atlas/drafts/", Type: explore.EntryKindObject, Navigable: true, ExactBytes: &size, ListingStats: stats},
+		{Path: "atlas/notes.txt", Type: explore.EntryKindObject, ExactBytes: &size},
+		{Path: "atlas/\xff", Type: explore.EntryKindObject, ExactBytes: &size},
 	}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
-	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Buckets: listing}, nil)
+	client := localClient(t, Backend{Service: service, Explore: explorer, Store: record.backend.Store})
 
 	path, limit, budget := "atlas/", 2, 1
 	response, err := client.ListEntriesWithResponse(t.Context(), "archive", &apiv1.ListEntriesParams{Path: &path, Limit: &limit, MaxDurationSeconds: &budget})
@@ -547,13 +549,13 @@ func TestListEntriesOfABucketFromItsInventory(t *testing.T) {
 // whole listing could not read. It refuses a read given a live budget
 // (liveBudget).
 type memoryFolders struct {
-	storage.InventoryReader
+	explore.InventoryReader
 	folders map[string][]storage.FilesystemEntry
 	unread  int64
 }
 
-func (memoryFolders) ListBucketChildren(context.Context, storage.BucketRecord, storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
-	return storage.BucketChildrenResult{}, errors.New("no Bucket")
+func (memoryFolders) ListBucketChildren(context.Context, storage.BucketRecord, explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
+	return explore.BucketChildrenResult{}, errors.New("no Bucket")
 }
 
 func (listing memoryFolders) ListFilesystemInventoryChildren(ctx context.Context, _ storage.FilesystemRecord, handle storage.InventoryHandleRecord, request storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {
@@ -587,8 +589,9 @@ func TestListEntriesOfAFilesystemFromItsInventory(t *testing.T) {
 			{Key: []byte("atlas/runs/42"), Kind: "file", Size: &blocks},
 		},
 	}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
-	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Buckets: listing}, nil)
+	client := localClient(t, Backend{Service: service, Explore: explorer, Store: record.backend.Store})
 
 	path, budget := "atlas", 1
 	response, err := client.ListEntriesWithResponse(t.Context(), "work", &apiv1.ListEntriesParams{Path: &path, MaxDurationSeconds: &budget})
@@ -652,21 +655,21 @@ func TestListEntriesCarryAnUnwritableTimeAsUnknown(t *testing.T) {
 	files := memoryFolders{folders: map[string][]storage.FilesystemEntry{
 		"atlas": {{Key: []byte("atlas/f"), Kind: "file", Length: &size, Size: &size, LastModified: &modified}},
 	}}
-	objects := memoryPrefixes{at: published, children: []storage.BucketChild{
-		{Path: "atlas/o", Type: storage.EntryKindObject, ExactBytes: &size, ExactModifiedAt: &modified},
+	objects := memoryPrefixes{at: published, children: []explore.BucketChild{
+		{Path: "atlas/o", Type: explore.EntryKindObject, ExactBytes: &size, ExactModifiedAt: &modified},
 	}}
 	for _, test := range []struct {
 		name     string
 		storage  string
 		path     string
-		service  *storage.Service
+		explore  *explore.Service
 		wantName string
 	}{
-		{"Filesystem file", "work", "atlas", teststorage.New(inventoryInUse{Store: record.store, id: record.id, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: files}, nil, nil), "f"},
-		{"Bucket object", "archive", "atlas/", teststorage.New(inventoryInUse{Store: record.store, id: bucket, handle: handle}, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: objects}, nil, nil), "o"},
+		{"Filesystem file", "work", "atlas", teststorage.NewExplore(inventoryInUse{Store: record.store, id: record.id, handle: handle}, explore.Readers{Buckets: files}, nil), "f"},
+		{"Bucket object", "archive", "atlas/", teststorage.NewExplore(inventoryInUse{Store: record.store, id: bucket, handle: handle}, explore.Readers{Buckets: objects}, nil), "o"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			client := localClient(t, Backend{Service: test.service, Store: record.backend.Store})
+			client := localClient(t, Backend{Service: record.backend.Service, Explore: test.explore, Store: record.backend.Store})
 
 			response, err := client.ListEntriesWithResponse(t.Context(), test.storage, &apiv1.ListEntriesParams{Path: &test.path})
 			if err != nil {

@@ -15,8 +15,8 @@ import (
 	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/storage"
 )
 
 // Keep the route and its allowed query together.
@@ -40,7 +40,7 @@ func (ops *operations) featuresWithPathPatterns() []string {
 	if ops.backend.Features != nil {
 		given = ops.backend.Features
 	}
-	if ops.backend.Service.SupportsPathPatterns() {
+	if ops.backend.Explore != nil && ops.backend.Explore.SupportsPathPatterns() {
 		given = append(slices.Clip(given), "path-patterns")
 	}
 	features := make([]string, 0, len(given))
@@ -54,14 +54,14 @@ func (ops *operations) featuresWithPathPatterns() []string {
 
 // GetPathPatterns describes repeating patterns under a Bucket prefix in its
 // current inventory. The time limit covers the reading of the inventory's
-// listing, from when it may begin (storage.PatternsRequest.Begin): on a
+// listing, from when it may begin (explore.PatternsRequest.Begin): on a
 // read-only server, once the request has its turn among the reads of
 // inventories, which a wait that fails answers UNAVAILABLE. A caller that
 // gives up is answered CANCELED first, whatever the read returned, then a
 // read its own deadline ended, even one that finished after it,
 // PATH_PATTERNS_TIME_LIMIT, unless the read failed of itself.
 func (ops *operations) GetPathPatterns(ctx context.Context, request apiv1.GetPathPatternsRequestObject) (apiv1.GetPathPatternsResponseObject, error) {
-	if !ops.servesPaths() {
+	if !ops.servesExplore() {
 		return nil, errNotImplemented
 	}
 	live, budget, err := liveReadParams(request.Params.Source, request.Params.MaxDurationSeconds)
@@ -151,7 +151,7 @@ func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.Ge
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	summary, facts, err := ops.backend.Service.LivePathPatterns(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
+	summary, facts, err := ops.backend.Explore.LivePathPatterns(ctx, id, path, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	if err != nil {
 		return nil, domainErrorWithContext(ctx, patternsReadLimitAt(err, path), request.Storage)
 	}
@@ -161,7 +161,7 @@ func (ops *operations) getLivePathPatterns(ctx context.Context, request apiv1.Ge
 	return livePatternsResponse{report, ops.liveInventorySuggestion(ctx, id, true)}, nil
 }
 
-func livePatternReport(summary pathshape.Summary, facts storage.LiveRead, path string) apiv1.PathPatterns {
+func livePatternReport(summary pathshape.Summary, facts explore.LiveRead, path string) apiv1.PathPatterns {
 	report := patternReport(summary)
 	report.Path = path
 	report.ObservedAt = timestamp(facts.Finished)
@@ -202,11 +202,11 @@ func (ops *operations) getPathPatterns(ctx context.Context, request apiv1.GetPat
 	// A path without its final slash is decided first, taking its own turn
 	// where it reads the inventory to decide (admitOf); the summary then
 	// takes its turn only where it reads the listing (Begin).
-	var layouts storage.Patterns
+	var layouts explore.Patterns
 	err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
-		layouts, err = ops.backend.Service.PathPatterns(ctx, id, path, storage.PatternsRequest{
+		layouts, err = ops.backend.Explore.PathPatterns(ctx, id, path, explore.PatternsRequest{
 			ReadLarge: request.Params.ReadLarge != nil && *request.Params.ReadLarge,
 			Begin:     begin,
 		})

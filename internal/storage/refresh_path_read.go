@@ -75,7 +75,7 @@ func (service *Refresher) pathStorage(ctx context.Context, id extid.StorageID) (
 	if id.Type == extid.Filesystem {
 		filesystem, err := service.repository.GetFilesystemByID(ctx, id.Payload)
 		if errors.Is(err, ErrFilesystemNotFound) {
-			return pathStorage{}, mapStorageNotFound(id, ErrStorageNotFound)
+			return pathStorage{}, MapStorageNotFound(id, ErrStorageNotFound)
 		}
 		if err != nil {
 			return pathStorage{}, err
@@ -85,7 +85,7 @@ func (service *Refresher) pathStorage(ctx context.Context, id extid.StorageID) (
 
 	bucket, err := service.repository.GetBucketByID(ctx, id.Payload)
 	if errors.Is(err, ErrBucketNotFound) {
-		return pathStorage{}, mapStorageNotFound(id, ErrStorageNotFound)
+		return pathStorage{}, MapStorageNotFound(id, ErrStorageNotFound)
 	}
 	if err != nil {
 		return pathStorage{}, err
@@ -213,11 +213,16 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 	}, cause)
 }
 
-// inventoryUnreadable is the refusal of the inventory in use, whose
-// listing could not be opened or read for err: index_too_large when its key
-// indexes need more memory than a read keeps (ErrIndexLimit), else
-// unreadable.
-func inventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {
+// InventoryUnreadable classifies err, why the listing of inventory, the
+// inventory in use of id, could not be opened or read, as the refusal a
+// caller answers: an *apierr.Error with code INVENTORY_NOT_USABLE and the
+// details storage_id, inventory_id and reason. When errors.Is(err,
+// ErrIndexLimit), its key indexes need more memory than a read keeps: the
+// reason is UseRefusedIndexLimit and the refusal wraps ErrIndexLimit.
+// Otherwise, a nil err included, the reason is UseRefusedUnreadable and
+// err is dropped: the refusal wraps nothing, so neither err's identity
+// nor its message reaches the caller.
+func InventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {
 	if !errors.Is(err, ErrIndexLimit) {
 		return inventoryNotUsable(id, inventory)
 	}
@@ -298,7 +303,7 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 		if errors.Is(err, ErrNotOneFilesystem) {
 			return PathRead{}, inventoryReadRefusal(id, inventory.ID, ErrNotOneFilesystem)
 		}
-		return PathRead{}, inventoryUnreadable(id, inventory.ID, err)
+		return PathRead{}, InventoryUnreadable(id, inventory.ID, err)
 	}
 	defer closeObserver(observer)
 	if err := CheckInventoryScope(id, handle, path); err != nil {
@@ -324,7 +329,7 @@ func (service *Refresher) readInventory(ctx context.Context, id extid.StorageID,
 		if errors.Is(err, ErrPathRecordNotFound) {
 			return PathRead{}, err
 		}
-		return PathRead{}, inventoryUnreadable(id, inventory.ID, err)
+		return PathRead{}, InventoryUnreadable(id, inventory.ID, err)
 	}
 	read.captureResults(results)
 

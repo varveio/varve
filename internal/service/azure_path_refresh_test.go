@@ -164,5 +164,5 @@ func openAzurePathRefreshRecord(t *testing.T) composition {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return compose(store, home, "test", nil)
+	return compose(store, home, "test", newCursorSecret(), nil)
 }

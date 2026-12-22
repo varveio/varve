@@ -4,11 +4,51 @@
 package storage
 
 import (
-	"context"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
+
+// EntrySource is where a listing of entries or a refresh is read from.
+type EntrySource string
+
+const (
+	// EntrySourceLive reads the storage itself.
+	EntrySourceLive EntrySource = "live"
+	// EntrySourceInventory reads the inventory in use.
+	EntrySourceInventory EntrySource = "inventory"
+)
+
+// EntryIssue records why a filesystem listing skipped an entry or its contents.
+type EntryIssue string
+
+// Issues reported by filesystem readers.
+const (
+	EntryIssueError       EntryIssue = "entry_error"
+	EntryIssueNestedMount EntryIssue = "nested_mount"
+
+	// EntryIssuePermissionDenied and EntryIssueIOError mark a folder the
+	// listing recorded it could not read for that class of reason.
+	EntryIssuePermissionDenied EntryIssue = "permission_denied"
+	EntryIssueIOError          EntryIssue = "io_error"
+)
+
+// ListingStats holds the recursive totals a reader observed for a directory or prefix.
+// Bytes sums the values the listing records, and LeftOut counts what it
+// leaves out (reconcile.Known).
+type ListingStats struct {
+	Count      int64      `json:"count"`
+	Bytes      *int64     `json:"bytes"`
+	ModifiedAt *time.Time `json:"modified_at"`
+	LeftOut    `json:"-"`
+}
+
+// NotAFolder reports a lister's refusal when the selected path is a file
+// or object and has no contents to list.
+func NotAFolder() error {
+	return apierr.New(apierr.CodeNotAContainer, "selected path is not a container", map[string]any{"reason": "not_a_folder"})
+}
 
 // FilesystemInventoryDirectory keeps the listing fields needed to total a
 // selected directory and to recognize an empty mount point.
@@ -95,10 +135,4 @@ type FilesystemContentsResult struct {
 	// to a listing exclusion or an unresolved mount boundary. The rows
 	// are kept and the level's coverage is truncated.
 	ExcludedBelow bool
-}
-
-// FilesystemInventoryChildrenSource lists a Filesystem's contents from its
-// attached inventory, without reading the tree.
-type FilesystemInventoryChildrenSource interface {
-	ListFilesystemInventoryChildren(context.Context, FilesystemRecord, InventoryHandleRecord, FilesystemContentsRequest) (FilesystemContentsResult, error)
 }

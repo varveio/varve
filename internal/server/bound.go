@@ -18,13 +18,32 @@ import (
 // rather than a handler for each request. bind runs before the request is
 // routed. An *apierr.Error from bind is the request's answer, as it is;
 // any other error answers it as an internal error, logged to logger, or
-// to the default logger when logger is nil. The
-// handler keeps no answers: RecordVersion of a Backend bind gives is not
-// read. Cursors hold across requests whose Services were given one cursor
-// secret, and a cursor names no record: a composer that must refuse one
-// record's cursor on another gives each record's Service its own secret.
-// A record failure bind answers with is logged. A Backend the handler cannot serve as it asks is refused, never
-// served otherwise (errBoundReadOnly, errBoundWithoutService).
+// to the default logger when logger is nil. The handler keeps no answers:
+// RecordVersion of a Backend bind gives is not read.
+//
+// A cursor holds across requests only where bind gives each the same
+// cursor secret twice: to the Service (storage.New), whose key seals the
+// anchor of a path cursor (storage.Service.PathAnchorKey), and to Explore
+// (explore.New), whose keys authenticate the cursors of a listing of
+// entries, a public Bucket's included. A cursor of a Bucket level read in
+// name order from its inventory also carries a token of Explore's Bucket
+// reader (explore.Readers.Buckets), and holds only where that reader
+// accepts it. A cursor names no record: a composer that must refuse one
+// record's cursor on another gives each record its own secret, to both.
+//
+// The handler checks, for each Backend bind gives, that its Service and
+// Explore were given one secret (storage.CursorSecretID), and refuses one
+// whose two differ. It cannot check what no single Backend shows: that
+// the Backends it is given for one record across requests, or those that
+// other processes serving the same record build, were given that
+// record's secret. A composer whose record is served by several replicas
+// configures each with the same secret.
+//
+// A record failure bind answers with is logged. A Backend the handler
+// cannot serve as it asks is refused, never served otherwise, as an
+// internal error whose cause is logged (errBoundReadOnly,
+// errBoundWithoutService, errServiceWithoutExplore,
+// errCursorSecretsDiffer).
 func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Logger) http.Handler {
 	return newHandler(Backend{}, boundOperations{}, func(r *http.Request) (*operations, error) {
 		backend, err := bind(r)
@@ -38,7 +57,7 @@ func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Log
 			return nil, errBoundWithoutService
 		}
 		backend.RecordVersion = nil
-		return newOperations(backend), nil
+		return newOperations(backend)
 	}, logger)
 }
 
@@ -48,10 +67,10 @@ func NewBoundHandler(bind func(*http.Request) (Backend, error), logger *slog.Log
 var errBoundReadOnly = errors.New("NewBoundHandler cannot serve a read-only Backend")
 
 // errBoundWithoutService refuses a Backend without a Service from
-// NewBoundHandler's bind: a cursor the handler issues is sealed under a
-// key derived from the Service's cursor secret, and without one each
-// request would seal under a key of its own and refuse the cursor the
-// last one gave.
+// NewBoundHandler's bind: the anchor of a path cursor the handler issues
+// is sealed under a key derived from the Service's cursor secret, and
+// without one each request would seal under a key of its own and refuse
+// the cursor the last one gave.
 var errBoundWithoutService = errors.New("NewBoundHandler cannot serve a Backend without a Service")
 
 type boundOpsKey struct{}

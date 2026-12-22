@@ -38,7 +38,7 @@ tail starts at its root. Refuse a leading slash and drop repeated and trailing s
 
 A Bucket tail preserves key bytes, including repeated and trailing slashes.
 A tail without a final slash may still name its key prefix. A read decides, in
-[ResolvePath](../../internal/storage/bucket_folder.go), from the record and then the
+[ResolvePath](../../internal/explore/bucket_folder.go), from the record and then the
 inventory in use, and the server reads again where those facts changed under it
 (`readResolved`). A write takes its path exactly; a CLI command that adds learns the
 path with one read first, and one that removes sends the key as typed, through the

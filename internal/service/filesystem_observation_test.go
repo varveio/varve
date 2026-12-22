@@ -15,6 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -258,9 +259,9 @@ func (fixture filesystemObservationFixture) refresh(path string) apiv1.RefreshRe
 }
 
 // entries lists one level of the Filesystem live.
-func (fixture filesystemObservationFixture) entries(path string) (storage.EntryPage, error) {
+func (fixture filesystemObservationFixture) entries(path string) (explore.EntryPage, error) {
 	live := storage.EntrySourceLive
-	return fixture.record.backend.Service.ListEntries(context.Background(), fixture.id, path, storage.EntriesRequest{Source: &live, Limit: 100})
+	return fixture.record.backend.Explore.ListEntries(context.Background(), fixture.id, path, explore.EntriesRequest{Source: &live, Limit: 100})
 }
 
 func (fixture filesystemObservationFixture) readRecord(path string) storage.PathRecord {

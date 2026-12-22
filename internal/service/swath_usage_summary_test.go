@@ -15,7 +15,7 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/usage"
 )
@@ -136,7 +136,7 @@ func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 		return countedSummaries{inventory, &calls}, err
 	}
 
-	summary, err := harness.inventories.Summarize(t.Context(), id, "", storage.UsageQuery{Depth: 1})
+	summary, err := harness.inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestBucketUsageSummarizesItsInventory(t *testing.T) {
 	}
 
 	calls = 0
-	if _, err := harness.inventories.Summarize(t.Context(), id, "", storage.UsageQuery{Depth: 1, Parts: usage.PartSizes}); err != nil {
+	if _, err := harness.inventories.Summarize(t.Context(), id, "", explore.UsageQuery{Depth: 1, Parts: usage.PartSizes}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 0 {

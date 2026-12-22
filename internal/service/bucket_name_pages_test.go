@@ -24,10 +24,10 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 )
 
@@ -105,10 +105,10 @@ func wideLevel() map[string]int64 {
 
 // namePages lists path from the inventory in name order, limit entries a
 // page, following each page's cursor to the end.
-func namePages(t *testing.T, service *storage.Service, id extid.StorageID, path string, limit int) []storage.EntryPage {
+func namePages(t *testing.T, service *explore.Service, id extid.StorageID, path string, limit int) []explore.EntryPage {
 	t.Helper()
-	var pages []storage.EntryPage
-	request := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: limit}
+	var pages []explore.EntryPage
+	request := explore.EntriesRequest{Sort: explore.EntrySortName, Limit: limit}
 	for {
 		page, err := service.ListEntries(t.Context(), id, path, request)
 		if err != nil {
@@ -137,7 +137,7 @@ func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 	harness.importSwath(t, id, keyListing(t, wideLevel()))
 
 	for _, path := range []string{"", "p007/", "kept/", "x/", "a/", "e/"} {
-		whole, err := harness.inventories.ListEntries(t.Context(), id, path, storage.EntriesRequest{Sort: storage.EntrySortName, Descending: true, Limit: 1000})
+		whole, err := harness.inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Sort: explore.EntrySortName, Descending: true, Limit: 1000})
 		if err != nil || whole.NextCursor != nil || whole.Total == nil {
 			t.Fatalf("whole level %q = %+v, %v", path, whole, err)
 		}
@@ -145,7 +145,7 @@ func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 		slices.Reverse(want)
 
 		for _, limit := range []int{1, 7, 1000} {
-			var got []storage.Entry
+			var got []explore.Entry
 			pages := namePages(t, harness.inventories, id, path, limit)
 			for index, page := range pages {
 				got = append(got, page.Items...)
@@ -159,21 +159,21 @@ func TestBucketNamePagesAreTheLevelInOrder(t *testing.T) {
 		}
 	}
 
-	kinds := map[string]storage.EntryKind{}
+	kinds := map[string]explore.EntryKind{}
 	for _, entry := range namePages(t, harness.inventories, id, "", 1000)[0].Items {
 		kinds[string(entry.Key)] = entry.Kind
-		if (entry.Kind == storage.EntryKindPrefix || entry.Kind == storage.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
+		if (entry.Kind == explore.EntryKindPrefix || entry.Kind == explore.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
 			t.Errorf("small prefix %q is not sized", entry.Key)
 		}
 	}
-	for key, kind := range map[string]storage.EntryKind{"marker/": storage.EntryKindObject, "kept/": storage.EntryKindObjectAndPrefix, "p000/": storage.EntryKindPrefix, "o000": storage.EntryKindObject, "x?y": storage.EntryKindObject, "a b/": storage.EntryKindPrefix, "ü/": storage.EntryKindPrefix, "a": storage.EntryKindObject, "a/": storage.EntryKindPrefix, "a-1": storage.EntryKindObject, "a0": storage.EntryKindObject} {
+	for key, kind := range map[string]explore.EntryKind{"marker/": explore.EntryKindObject, "kept/": explore.EntryKindObjectAndPrefix, "p000/": explore.EntryKindPrefix, "o000": explore.EntryKindObject, "x?y": explore.EntryKindObject, "a b/": explore.EntryKindPrefix, "ü/": explore.EntryKindPrefix, "a": explore.EntryKindObject, "a/": explore.EntryKindPrefix, "a-1": explore.EntryKindObject, "a0": explore.EntryKindObject} {
 		if kinds[key] != kind {
 			t.Errorf("%q is a %q, want %q", key, kinds[key], kind)
 		}
 	}
 }
 
-func entryNames(entries []storage.Entry) string {
+func entryNames(entries []explore.Entry) string {
 	names := make([]string, len(entries))
 	for index, entry := range entries {
 		names[index] = string(entry.Name)
@@ -241,7 +241,7 @@ func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	harness.importSwath(t, id, keyListing(t, wideLevel()))
 	pages, summed, reset := countReads(harness, nil)
 
-	page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 5})
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 5})
 	if err != nil || len(page.Items) != 5 || page.NextCursor == nil || page.Total == nil || *page.Total <= 5 {
 		t.Fatalf("first page = %+v, %v", page, err)
 	}
@@ -251,7 +251,7 @@ func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
 	}
 
 	reset()
-	if _, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortKind, Limit: 5}); err != nil {
+	if _, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortKind, Limit: 5}); err != nil {
 		t.Fatal(err)
 	}
 	if len(*summed) < 120 {
@@ -281,11 +281,11 @@ func TestBucketNamePageSizesWhatIsCheap(t *testing.T) {
 	harness.source.sizeRows = 2
 	_, summed, _ := countReads(harness, nil)
 
-	page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Limit: 10})
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries := map[string]storage.Entry{}
+	entries := map[string]explore.Entry{}
 	for _, entry := range page.Items {
 		entries[string(entry.Key)] = entry
 	}
@@ -326,7 +326,7 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 	_, summed, _ := countReads(harness, func(key string) bool { return key == "s3/" })
 
 	started := time.Now()
-	page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Limit: 10})
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +346,7 @@ func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
 			t.Errorf("%q = %+v, want sized %t", entry.Key, entry, sized)
 		}
 	}
-	if kind := page.Items[3].Kind; kind != storage.EntryKindObjectAndPrefix {
+	if kind := page.Items[3].Kind; kind != explore.EntryKindObjectAndPrefix {
 		t.Errorf("s4/ is a %q, want an object and a prefix", kind)
 	}
 }
@@ -363,25 +363,25 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 	harness.importSwath(t, id, keyListing(t, wideLevel()))
 	harness.source.sizeRows = 3
 
-	page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortSize, Descending: true, Limit: 10})
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
 	if err != nil || len(page.Items) != 10 || string(page.Items[0].Key) != "p119/" || page.Items[0].Subtree == nil {
 		t.Fatalf("sort by size of the root, of more objects than a name page sums under a prefix = %+v, %v", page, err)
 	}
 
-	read := storage.UsageReadLimit
-	t.Cleanup(func() { storage.UsageReadLimit = read })
+	read := explore.UsageReadLimit
+	t.Cleanup(func() { explore.UsageReadLimit = read })
 	for _, limit := range []struct {
 		reason string
 		set    func(int64)
 	}{
-		{"files", func(limit int64) { storage.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
-		{"entries", func(limit int64) { storage.UsageReadLimit, harness.source.sortEntries = read, limit }},
+		{"files", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
+		{"entries", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = read, limit }},
 	} {
 		limit.set(3)
-		for _, request := range []storage.EntriesRequest{
-			{Sort: storage.EntrySortSize, Limit: 10},
-			{Sort: storage.EntrySortModified, Limit: 10, Descending: true},
-			{Sort: storage.EntrySortName, Limit: 10, Descending: true},
+		for _, request := range []explore.EntriesRequest{
+			{Sort: explore.EntrySortSize, Limit: 10},
+			{Sort: explore.EntrySortModified, Limit: 10, Descending: true},
+			{Sort: explore.EntrySortName, Limit: 10, Descending: true},
 		} {
 			_, err := harness.inventories.ListEntries(t.Context(), id, "", request)
 			var refusal *apierr.Error
@@ -391,11 +391,11 @@ func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
 			}
 		}
 
-		page, err := harness.inventories.ListEntries(t.Context(), id, "p002/", storage.EntriesRequest{Sort: storage.EntrySortSize, Descending: true, Limit: 10})
+		page, err := harness.inventories.ListEntries(t.Context(), id, "p002/", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
 		if err != nil || len(page.Items) != 3 || string(page.Items[0].Name) != "o2" {
 			t.Fatalf("%s: sort by size of p002/, 3 objects = %+v, %v", limit.reason, page, err)
 		}
-		if _, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 10}); err != nil {
+		if _, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 10}); err != nil {
 			t.Fatalf("%s: the root in name order = %v", limit.reason, err)
 		}
 	}
@@ -412,7 +412,7 @@ func TestBucketNamePageReportsACountingFailure(t *testing.T) {
 	entries := []listing.Entry{{Key: []byte("s4/"), Kind: listing.KindPrefix}}
 	objects := map[string]*listing.Entry{"s4/": {Key: []byte("s4/")}}
 
-	_, _, unsized, err := source.boundedSummaries(t.Context(), t.Context(), nil, rows, storage.BucketChildrenRequest{BoundedSums: true}, entries, objects)
+	_, _, unsized, err := source.boundedSummaries(t.Context(), t.Context(), nil, rows, explore.BucketChildrenRequest{BoundedSums: true}, entries, objects)
 	if !errors.Is(err, failure) {
 		t.Errorf("sizing = unsized %v, error %v, want the count's error", unsized, err)
 	}
@@ -439,7 +439,7 @@ func TestReadOnlyKeepsNoPageItsTimeCutShort(t *testing.T) {
 		t.Fatalf("open store = (%t, %v)", found, err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	handler := NewAPIHandler(server.Backend{ReadOnly: true, Service: harness.inventories, Store: store})
+	handler := NewAPIHandler(server.Backend{ReadOnly: true, Service: harness.record.backend.Service, Explore: harness.inventories, Store: store})
 	sized := func() bool {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, "/api/v1/storage/"+id.String()+"/entries?path=d/", nil)
@@ -473,7 +473,7 @@ func TestBucketNamePageTotalOfALevelOfAFewEntries(t *testing.T) {
 		id := harness.bucket(t, "fixture-bucket")
 		harness.importSwath(t, id, keyListing(t, sizes))
 
-		page, err := harness.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 100})
+		page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 100})
 		if err != nil || len(page.Items) != 100 || page.NextCursor == nil {
 			t.Fatalf("%d entries: first page = %d items, %v", entries, len(page.Items), err)
 		}

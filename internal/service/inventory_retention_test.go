@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -151,7 +152,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 	store := record.store
 	source := newListingReads(store, "")
 	defer source.Close()
-	service := teststorage.New(store, thisMachine("test"), storage.Readers{Buckets: source}, nil, nil)
+	service := teststorage.NewExplore(store, explore.Readers{Buckets: source}, nil)
 
 	held := make(chan struct{})
 	proceed := make(chan struct{})
@@ -163,7 +164,7 @@ func TestLatestRetentionWhilePaging(t *testing.T) {
 		return swathsource.OpenInventory(dataset)
 	}
 
-	request := storage.EntriesRequest{Limit: 1}
+	request := explore.EntriesRequest{Limit: 1}
 	type pageResult struct {
 		cursor *string
 		err    error

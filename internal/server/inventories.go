@@ -174,7 +174,7 @@ func (ops *operations) settleStopped(ctx context.Context, id *extid.StorageID) e
 
 // readSettled reads records with read, settling and reading them again
 // while one is active with no process carrying its listing, when this
-// server's lister carries managed listings (storage.ReadSettledBy).
+// server's lister carries managed listings (storage.InventoryLister.ReadSettledBy).
 func (ops *operations) readSettled(ctx context.Context, by storage.SettledBy, read func() ([]storage.InventoryRecord, error)) ([]storage.InventoryRecord, error) {
 	if ops.backend.Lister == nil {
 		return read()

@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -172,7 +173,7 @@ func TestRecordedBucketRedirects(t *testing.T) {
 			bucket.EndpointURL, bucket.UsePathStyle = &endpoint.URL, new(true)
 			source := newListingSource(nil)
 			defer source.Close()
-			_, err := source.ListBucketChildren(t.Context(), bucket, storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
+			_, err := source.ListBucketChildren(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 			var failure *apierr.Error
 			if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageUnreachable || failure.Details()["reason"] != tc.reason || tc.region != "" && failure.Details()["region"] != tc.region {
 				t.Fatalf("redirect returned %v, want %s %s", err, tc.reason, tc.region)

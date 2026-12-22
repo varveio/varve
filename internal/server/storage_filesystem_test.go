@@ -17,6 +17,7 @@ import (
 
 	swathlocal "github.com/varveio/swath/source/local"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -439,7 +440,7 @@ func TestAddFilesystemReportsMountCheckSkipped(t *testing.T) {
 		},
 	}, storage.Readers{}, nil, nil)
 
-	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store}))
+	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store}))
 
 	record.refused(t, http.MethodPost, "/api/v1/storage", body(folder(inside, `"write_marker": true`)),
 		http.StatusNotImplemented, "NOT_IMPLEMENTED", `{"mount_check_skipped": true}`)

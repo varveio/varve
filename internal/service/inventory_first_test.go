@@ -30,7 +30,7 @@ func TestEntriesDefaultInventory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			record := compose(store, home, "test", nil)
+			record := compose(store, home, "test", newCursorSecret(), nil)
 			record.reads().setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 				t.Error("opened a live lister")
 				return nil, errors.New("unexpected live listing")

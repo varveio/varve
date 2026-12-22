@@ -8,29 +8,29 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 )
 
-func (ops *operations) publicBucket(ctx context.Context, uri string, region *string, seconds *int) (storage.PublicBucketRead, time.Duration, error) {
-	if !ops.servesPaths() {
-		return storage.PublicBucketRead{}, 0, errNotImplemented
+func (ops *operations) publicBucket(ctx context.Context, uri string, region *string, seconds *int) (explore.PublicBucketRead, time.Duration, error) {
+	if !ops.servesExplore() {
+		return explore.PublicBucketRead{}, 0, errNotImplemented
 	}
 	_, budget, err := liveReadParams(new(apiv1.SourceLive), seconds)
 	if err != nil {
-		return storage.PublicBucketRead{}, 0, err
+		return explore.PublicBucketRead{}, 0, err
 	}
 	var selected string
 	if region != nil {
 		if *region == "" {
-			return storage.PublicBucketRead{}, 0, invalidParameter("s3_region", "s3_region must name an AWS region")
+			return explore.PublicBucketRead{}, 0, invalidParameter("s3_region", "s3_region must name an AWS region")
 		}
 		selected = *region
 	}
-	read, err := ops.backend.Service.ResolvePublicBucket(ctx, uri, selected)
+	read, err := ops.backend.Explore.ResolvePublicBucket(ctx, uri, selected)
 	return read, budget, domainErrorWithContext(ctx, err, uri)
 }
 
-func publicStorageID(r storage.PublicBucketRead) *string {
+func publicStorageID(r explore.PublicBucketRead) *string {
 	if id := r.StorageID(); id != nil {
 		return new(id.String())
 	}

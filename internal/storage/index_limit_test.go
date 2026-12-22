@@ -30,9 +30,9 @@ func TestIndexLimitRefusesUse(t *testing.T) {
 		"use of a marked failure":            {unreadable(ctx, id, inventory, marked), UseRefusedIndexLimit},
 		"use of another failure":             {unreadable(ctx, id, inventory, other), UseRefusedUnreadable},
 		"named read of a marked failure":     {namedUnreadable(ctx, id, inventory, marked), UseRefusedIndexLimit},
-		"read in use of a marked failure":    {inventoryUnreadable(id, inventory, marked), UseRefusedIndexLimit},
-		"read in use of another failure":     {inventoryUnreadable(id, inventory, other), UseRefusedUnreadable},
-		"use after a read in use refused it": {unreadable(ctx, id, inventory, inventoryUnreadable(id, inventory, marked)), UseRefusedIndexLimit},
+		"read in use of a marked failure":    {InventoryUnreadable(id, inventory, marked), UseRefusedIndexLimit},
+		"read in use of another failure":     {InventoryUnreadable(id, inventory, other), UseRefusedUnreadable},
+		"use after a read in use refused it": {unreadable(ctx, id, inventory, InventoryUnreadable(id, inventory, marked)), UseRefusedIndexLimit},
 	} {
 		refused := refusal(t, test.err)
 		if refused.Code() != apierr.CodeInventoryNotUsable || refused.Details()["reason"] != test.want {

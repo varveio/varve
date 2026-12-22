@@ -1,0 +1,130 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package explore_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/mounts"
+	storesqlite "github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
+)
+
+func openTestStore(ctx context.Context, t *testing.T, database string) *storesqlite.Store {
+	t.Helper()
+	store, err := storesqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func addTestBucket(t *testing.T, service *storage.Service, bucket storage.NewBucket) extid.StorageID {
+	t.Helper()
+	resource, _, err := service.AddBucket(t.Context(), bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resource.ID()
+}
+
+func stringPointer(value string) *string { return &value }
+
+func wantAPIError(t *testing.T, err error, code apierr.Code, message string) {
+	t.Helper()
+	var portable *apierr.Error
+	if !errors.As(err, &portable) || portable.Code() != code || portable.Message() != message {
+		t.Fatalf("error = %v, want %s %q", err, code, message)
+	}
+}
+
+// TestNewRequiresAStoreAndACursorSecret verifies that explore.New refuses
+// a nil store and a cursor secret shorter than storage.MinCursorSecret
+// bytes, and takes no reader.
+func TestNewRequiresAStoreAndACursorSecret(t *testing.T) {
+	secret := make([]byte, storage.MinCursorSecret)
+	store := struct{ explore.Store }{}
+	for _, test := range []struct {
+		name   string
+		store  explore.Store
+		secret []byte
+		ok     bool
+	}{
+		{"a store and a whole secret", store, secret, true},
+		{"no store", nil, secret, false},
+		{"a short secret", store, secret[:storage.MinCursorSecret-1], false},
+	} {
+		svc, err := explore.New(test.store, explore.Readers{}, test.secret, nil)
+		if got := err == nil && svc != nil; got != test.ok {
+			t.Errorf("New with %s = (%v, %v), want accepted %t", test.name, svc, err, test.ok)
+		}
+	}
+}
+
+// topMarkerDisk reports every directory as the top of its own mount with no
+// marker, for test fixtures that add a temporary folder as a Filesystem.
+type topMarkerDisk struct{ storage.MarkerDisk }
+
+func (topMarkerDisk) ReadTop(_ context.Context, dir string) (storage.TopMarker, error) {
+	return storage.TopMarker{Directory: dir, Location: mounts.Location{Point: dir}, State: storage.MarkerAbsent}, nil
+}
+
+// TestServiceWithOnlyARecord pins the answer of each optional dependency an
+// explore.Service lacks when built over a record and no readers.
+func TestServiceWithOnlyARecord(t *testing.T) {
+	ctx := t.Context()
+	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
+	everyTop := func(_ context.Context, dir string) (mounts.Location, error) {
+		return mounts.Location{Point: dir}, nil
+	}
+	writer := teststorage.New(store, storage.Machine{
+		Files:   localfs.Inspector{},
+		Locate:  everyTop,
+		Markers: topMarkerDisk{},
+	}, storage.Readers{}, nil, nil)
+	if _, err := writer.UpdateRecordMachine(ctx, storage.MachineUpdate{Slug: stringPointer("fixture-machine")}); err != nil {
+		t.Fatal(err)
+	}
+
+	live := true
+	added, err := writer.AddFilesystem(ctx, storage.NewFilesystem{Folder: t.TempDir(), LiveListing: &live})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filesystem := added.Resource.ID()
+	bucketID := addTestBucket(t, writer, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), LiveListing: &live})
+
+	unwired := teststorage.NewExplore(store, explore.Readers{}, nil)
+
+	t.Run("storage usage report", func(t *testing.T) {
+		inUse := teststorage.NewExplore(handleInUse{store}, explore.Readers{}, nil)
+		_, err := inUse.Summarize(ctx, filesystem, "", explore.UsageQuery{Depth: 1})
+		wantAPIError(t, err, apierr.CodeUnavailable, "storage usage report producer is unavailable")
+	})
+
+	t.Run("live Filesystem children", func(t *testing.T) {
+		_, err := unwired.ListEntries(ctx, filesystem, "", explore.EntriesRequest{Limit: 100})
+		wantAPIError(t, err, apierr.CodeUnavailable, "no live reader of a Filesystem is available")
+	})
+
+	t.Run("live Bucket children", func(t *testing.T) {
+		_, err := unwired.ListEntries(ctx, bucketID, "", explore.EntriesRequest{Limit: 100})
+		wantAPIError(t, err, apierr.CodeUnavailable, "no reader of a Bucket is available")
+	})
+
+	t.Run("path summary", func(t *testing.T) {
+		if unwired.SupportsPathPatterns() {
+			t.Fatal("SupportsPathPatterns() = true, want false")
+		}
+	})
+}

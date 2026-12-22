@@ -11,6 +11,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -24,7 +25,7 @@ const (
 // read from the inventory in use or live as the request and the storage
 // allow.
 func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntriesRequestObject) (apiv1.ListEntriesResponseObject, error) {
-	if !ops.servesPaths() {
+	if !ops.servesExplore() {
 		return nil, errNotImplemented
 	}
 	entries, err := entriesRequest(request.Params)
@@ -46,11 +47,11 @@ func (ops *operations) ListEntries(ctx context.Context, request apiv1.ListEntrie
 	// key is absent.
 	exact := *entries.Source == storage.EntrySourceLive || request.Params.Exact != nil && *request.Params.Exact
 
-	var page storage.EntryPage
+	var page explore.EntryPage
 	err = ops.readResolved(ctx, id, path, exact, entries.IncludeAutomatic, func(resolved string) (*extid.Payload, error) {
 		path = resolved
 		var err error
-		page, err = ops.backend.Service.ListEntries(ctx, id, path, entries)
+		page, err = ops.backend.Explore.ListEntries(ctx, id, path, entries)
 		return page.InventoryID, err
 	})
 	if err != nil {
@@ -82,12 +83,12 @@ func (response liveEntriesResponse) VisitListEntriesResponse(w http.ResponseWrit
 
 // entriesRequest checks the parameters the generated decoder reads as
 // plain values against the rules of their schemas.
-func entriesRequest(params apiv1.ListEntriesParams) (storage.EntriesRequest, error) {
-	request := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: defaultEntryLimit, Cursor: params.Cursor, IncludeAutomatic: params.IncludeAutomatic != nil && *params.IncludeAutomatic}
+func entriesRequest(params apiv1.ListEntriesParams) (explore.EntriesRequest, error) {
+	request := explore.EntriesRequest{Sort: explore.EntrySortName, Limit: defaultEntryLimit, Cursor: params.Cursor, IncludeAutomatic: params.IncludeAutomatic != nil && *params.IncludeAutomatic}
 	source := storage.EntrySourceInventory
 	if params.Source != nil {
 		if !params.Source.Valid() {
-			return storage.EntriesRequest{}, invalidParameter("source", "source must be live or inventory")
+			return explore.EntriesRequest{}, invalidParameter("source", "source must be live or inventory")
 		}
 		source = storage.EntrySource(*params.Source)
 	}
@@ -95,31 +96,31 @@ func entriesRequest(params apiv1.ListEntriesParams) (storage.EntriesRequest, err
 
 	if params.Anonymous != nil {
 		if source != storage.EntrySourceLive {
-			return storage.EntriesRequest{}, invalidParameter("anonymous", "anonymous needs source live")
+			return explore.EntriesRequest{}, invalidParameter("anonymous", "anonymous needs source live")
 		}
 		request.Anonymous = *params.Anonymous
 	}
 	if params.Sort != nil {
 		if !params.Sort.Valid() {
-			return storage.EntriesRequest{}, sortRefusal(*params.Sort, "sort is not a field entries are ordered by")
+			return explore.EntriesRequest{}, sortRefusal(*params.Sort, "sort is not a field entries are ordered by")
 		}
-		request.Sort = storage.EntrySort(*params.Sort)
+		request.Sort = explore.EntrySort(*params.Sort)
 	}
 	if params.Direction != nil {
 		if !params.Direction.Valid() {
-			return storage.EntriesRequest{}, invalidParameter("direction", "direction must be asc or desc")
+			return explore.EntriesRequest{}, invalidParameter("direction", "direction must be asc or desc")
 		}
 		request.Descending = *params.Direction == apiv1.DirectionDesc
 	}
 	if params.Limit != nil {
 		if *params.Limit < 1 || *params.Limit > maxEntryLimit {
-			return storage.EntriesRequest{}, invalidParameter("limit", "limit must be from 1 to 1000")
+			return explore.EntriesRequest{}, invalidParameter("limit", "limit must be from 1 to 1000")
 		}
 		request.Limit = *params.Limit
 	}
 	if seconds := params.MaxDurationSeconds; seconds != nil {
 		if *seconds < 1 {
-			return storage.EntriesRequest{}, invalidParameter("max_duration_seconds", "max_duration_seconds must be at least 1")
+			return explore.EntriesRequest{}, invalidParameter("max_duration_seconds", "max_duration_seconds must be at least 1")
 		}
 		request.MaxDuration = time.Duration(min(int64(*seconds), math.MaxInt64/int64(time.Second))) * time.Second
 	}

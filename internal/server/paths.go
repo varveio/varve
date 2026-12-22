@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -136,11 +137,11 @@ func (ops *operations) RegisterPath(ctx context.Context, request apiv1.RegisterP
 const readAttempts = 3
 
 // readResolved runs read, a read operation, for the path it answers for
-// when it is given path (storage.Service.ResolvePath), or for path as given
+// when it is given path (explore.Service.ResolvePath), or for path as given
 // with exact; read returns the inventory its answer names, nil for none.
 // An automatic registration decides the path only with includeAutomatic.
 // Where the inventory in use decided the path, it then checks that the
-// path still means what it did (storage.Service.Holds), which costs a read
+// path still means what it did (explore.Service.Holds), which costs a read
 // of the record where nothing else was put in use, and a lookup where
 // something was. Where the path's meaning changed, the read may have
 // answered for the wrong one, and it decides and reads again, at most
@@ -155,7 +156,7 @@ func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, pat
 	}
 	admit := admitOf(ctx)
 	for attempt := 1; ; attempt++ {
-		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, includeAutomatic, admit)
+		resolution, err := ops.backend.Explore.ResolvePath(ctx, id, path, includeAutomatic, admit)
 		if err != nil {
 			return err
 		}
@@ -167,7 +168,7 @@ func (ops *operations) readResolved(ctx context.Context, id extid.StorageID, pat
 		if ctx.Err() != nil || !resolution.Consulted() {
 			return readErr
 		}
-		held, err := ops.backend.Service.Holds(ctx, id, resolution, answered, admit)
+		held, err := ops.backend.Explore.Holds(ctx, id, resolution, answered, admit)
 		switch {
 		case err != nil:
 			return err
@@ -188,8 +189,8 @@ type scanAdmitKey struct{}
 // operation that takes its own among the reads of inventories
 // (inventoryReadAdmission), nil for none: deciding a path without its
 // final slash takes a turn where it reads, under the same rule.
-func admitOf(ctx context.Context) storage.Admit {
-	if admit, ok := ctx.Value(scanAdmitKey{}).(storage.Admit); ok {
+func admitOf(ctx context.Context) explore.Admit {
+	if admit, ok := ctx.Value(scanAdmitKey{}).(explore.Admit); ok {
 		return admit
 	}
 	if gate := inventoryReadGate(ctx); gate != nil {
@@ -202,6 +203,13 @@ func admitOf(ctx context.Context) storage.Admit {
 // path operations need.
 func (ops *operations) servesPaths() bool {
 	return ops.backend.Service != nil && ops.backend.Store != nil
+}
+
+// servesExplore reports whether the handler has the explore service and
+// record that read-only browsing, usage reports, patterns and public-bucket
+// operations need.
+func (ops *operations) servesExplore() bool {
+	return ops.backend.Explore != nil && ops.backend.Store != nil
 }
 
 // resolveStorage finds the Filesystem or Bucket a route names by its ID or
@@ -256,7 +264,7 @@ func (ops *operations) notRegistered(ctx context.Context, storageParam string, i
 // pathNotRegistered is PATH_NOT_REGISTERED for path with message, naming
 // the nearest registered path above it. With folder, it names in
 // folder_path the key prefix path+"/" where a read given path would answer
-// for it (storage.Service.ResolvePath), so that a client can name it
+// for it (explore.Service.ResolvePath), so that a client can name it
 // itself; a resolution that fails names none.
 func (ops *operations) pathNotRegistered(ctx context.Context, storageParam string, id extid.StorageID, path, message string, folder bool) error {
 	nearest, err := ops.backend.Store.NearestRegisteredAncestor(ctx, id.Owner(), path)
@@ -270,7 +278,7 @@ func (ops *operations) pathNotRegistered(ctx context.Context, storageParam strin
 		"nearest_registered_path": nearest,
 	}
 	if folder {
-		resolution, err := ops.backend.Service.ResolvePath(ctx, id, path, false, admitOf(ctx))
+		resolution, err := ops.backend.Explore.ResolvePath(ctx, id, path, false, admitOf(ctx))
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return domainError(ctxErr, storageParam)
 		}

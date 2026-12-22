@@ -17,6 +17,7 @@ import (
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -37,7 +38,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := backend.Service
+	selected := backend.Explore
 	defer func() { _ = closeClient() }()
 	id := storageIDOf(t, v1Over(t, backend, home).swathTestBucket(t, "fixture-bucket"))
 	location := "s3://datasets/run/"
@@ -73,7 +74,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 		t.Fatalf("attachment made %d HEAD requests, want the manifest read whole and parts opened at their manifest sizes", heads)
 	}
 
-	page := storage.EntriesRequest{Limit: 1}
+	page := explore.EntriesRequest{Limit: 1}
 	first, err := selected.ListEntries(ctx, id, "a/", page)
 	if err != nil || len(first.Items) != 1 || first.NextCursor == nil {
 		t.Fatalf("remote prefix contents = (%+v, %v)", first, err)
@@ -85,7 +86,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected = backend.Service
+	selected = backend.Explore
 	restarted, err := selected.ListEntries(ctx, id, "a/", page)
 	if err != nil || !reflect.DeepEqual(first.Items, restarted.Items) || restarted.Source != storage.EntrySourceInventory {
 		t.Fatalf("restarted contents = (%+v, %v)", restarted, err)
@@ -105,7 +106,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = freshBackend.Service.ListEntries(ctx, id, prefix, storage.EntriesRequest{Limit: 1000})
+		_, err = freshBackend.Explore.ListEntries(ctx, id, prefix, explore.EntriesRequest{Limit: 1000})
 		_ = closeFresh()
 		assertRefusedHandle(t, err)
 		kept, _, err := store.GetInventoryHandle(ctx, id)
@@ -122,7 +123,7 @@ func TestRemoteInventoryAttachmentPinsAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	untouched, err := freshBackend.Service.ListEntries(ctx, id, "a/", page)
+	untouched, err := freshBackend.Explore.ListEntries(ctx, id, "a/", page)
 	_ = closeFresh()
 	if err != nil || !reflect.DeepEqual(first.Items, untouched.Items) {
 		t.Fatalf("contents of an unchanged part beside a replaced one = (%+v, %v)", untouched, err)
@@ -160,7 +161,7 @@ func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected := backend.Service
+	selected := backend.Explore
 	defer func() { _ = closeClient() }()
 	id := storageIDOf(t, v1Over(t, backend, home).swathTestBucket(t, "fixture-bucket"))
 	location := "s3://datasets/run/"
@@ -171,7 +172,7 @@ func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 	browse := func() int {
 		t.Helper()
 		before := remote.partReads()
-		if _, err := selected.ListEntries(ctx, id, "a/", storage.EntriesRequest{Limit: 50}); err != nil {
+		if _, err := selected.ListEntries(ctx, id, "a/", explore.EntriesRequest{Limit: 50}); err != nil {
 			t.Fatal(err)
 		}
 		return remote.partReads() - before
@@ -187,7 +188,7 @@ func TestRemoteInventoryReadsStayWarm(t *testing.T) {
 
 	// The open inventory is refused once its manifest is replaced.
 	remote.replace("manifest.json", nil, `"manifest-v1b"`)
-	_, err = selected.ListEntries(ctx, id, "a/", storage.EntriesRequest{Limit: 50})
+	_, err = selected.ListEntries(ctx, id, "a/", explore.EntriesRequest{Limit: 50})
 	assertRefusedHandle(t, err)
 
 	remote.replace("manifest.json", nil, `"manifest-v2"`)
@@ -333,7 +334,7 @@ func TestSuspendedVersioningOverwriteIsRefused(t *testing.T) {
 	remote.replace("data/part-00001.parquet", slices.Clone(data), `"overwritten"`)
 	source := newListingSource(staticHandleReader{handle: handle})
 	t.Cleanup(func() { _ = source.Close() })
-	_, err = source.ListBucketChildren(ctx, storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}, storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 10})
+	_, err = source.ListBucketChildren(ctx, storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 10})
 	assertRefusedHandle(t, err)
 }
 
@@ -357,7 +358,7 @@ func TestRemoteInventoryRechecksOnItsOwnConnection(t *testing.T) {
 	}
 	browse := func() {
 		t.Helper()
-		if _, err := backend.Service.ListEntries(ctx, id, "a/", storage.EntriesRequest{Limit: 50}); err != nil {
+		if _, err := backend.Explore.ListEntries(ctx, id, "a/", explore.EntriesRequest{Limit: 50}); err != nil {
 			t.Fatal(err)
 		}
 	}

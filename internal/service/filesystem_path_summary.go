@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
@@ -37,7 +38,7 @@ func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem 
 	}
 	defer lease.release()
 	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
-		return pathshape.Summary{}, 0, false, storage.ErrInventoryMoved
+		return pathshape.Summary{}, 0, false, explore.ErrInventoryMoved
 	}
 
 	opened := lease.openInventory.listing

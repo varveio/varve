@@ -11,7 +11,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -29,8 +29,8 @@ func TestInventoryNextPageRefusesMovedListing(t *testing.T) {
 		t.Fatalf("import = (%+v, %v), want an inventory in use", imported.Inventory, err)
 	}
 
-	request := storage.EntriesRequest{Limit: 1}
-	page, err := record.backend.Service.ListEntries(ctx, id, "", request)
+	request := explore.EntriesRequest{Limit: 1}
+	page, err := record.backend.Explore.ListEntries(ctx, id, "", request)
 	if err != nil || len(page.Items) != 1 || page.NextCursor == nil {
 		t.Fatalf("first page has %d rows, cursor %v, error %v", len(page.Items), page.NextCursor, err)
 	}
@@ -40,7 +40,7 @@ func TestInventoryNextPageRefusesMovedListing(t *testing.T) {
 	}
 
 	request.Cursor = page.NextCursor
-	_, err = record.backend.Service.ListEntries(ctx, id, "", request)
+	_, err = record.backend.Explore.ListEntries(ctx, id, "", request)
 	want := map[string]any{"storage_id": id.String(), "inventory_id": string(imported.Inventory.ID), "reason": "unreadable"}
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || !reflect.DeepEqual(refusal.Details(), want) {

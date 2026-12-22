@@ -287,6 +287,27 @@ func invalidBucketFlag(field, flag, problem string) error {
 	return apierr.New(apierr.CodeInvalidRequest, flag+" "+problem, map[string]any{"field": field})
 }
 
+// NewPublicBucketRecord constructs the validated transient BucketRecord of
+// a provider Bucket that no record holds, read without credentials: the
+// Bucket name, or an Azure container in storageAccount, and an S3 Bucket's
+// region, "" for none. The record is anonymous, lists live, is named by its
+// URI (BucketURI) and restricts access to the provider service
+// (BucketRecord.PublicEndpoint).
+func NewPublicBucketRecord(provider BucketProvider, storageAccount, name, region string) (BucketRecord, error) {
+	bucket := NewBucket{Provider: provider, StorageAccount: storageAccount, Name: name, Anonymous: new(true)}
+	if region != "" {
+		bucket.Region = &region
+	}
+	record, err := bucket.binding()
+	if err != nil {
+		return BucketRecord{}, err
+	}
+	record.LiveListing = true
+	record.Slug = BucketURI(record)
+	record.publicEndpoint = true
+	return record, nil
+}
+
 // binding validates the provider's members and returns the Bucket's
 // identity and settings in their stored form. A public Bucket has no
 // credentials to state: anonymous is refused beside a profile or a cloud
@@ -380,7 +401,7 @@ func (bucket NewBucket) gcsBinding() (BucketRecord, error) {
 	default:
 		return BucketRecord{}, invalidBucketFlag("settings.location_type", "--gcs-location-type", "is not region, dual-region or multi-region")
 	}
-	location, err := normalizeBucketLocation(BucketLocation{Region: bucket.Region, LocationType: bucket.LocationType, DualRegions: bucket.DataLocations})
+	location, err := NormalizeGCSLocation(BucketLocation{Region: bucket.Region, LocationType: bucket.LocationType, DualRegions: bucket.DataLocations})
 	if err != nil {
 		// The location and its type are valid, so what is refused is the
 		// regions it names.

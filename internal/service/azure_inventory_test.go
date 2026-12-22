@@ -11,6 +11,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/objprice"
@@ -117,9 +118,9 @@ func TestAzureContainerReadsFromItsInventory(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
 	id := createAzureTestContainer(t, selected.home.DatabasePath(), "fixtureacct", "fixture-container")
-	service := selected.backend.Service
+	explorer := selected.backend.Explore
 
-	if _, err := service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100}); !hasCode(err, apierr.CodeInventoryRequired) {
+	if _, err := explorer.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100}); !hasCode(err, apierr.CodeInventoryRequired) {
 		t.Fatalf("entries without an inventory = %v, want INVENTORY_REQUIRED", err)
 	}
 
@@ -134,7 +135,7 @@ func TestAzureContainerReadsFromItsInventory(t *testing.T) {
 		}
 	}
 
-	page, err := service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+	page, err := explorer.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +154,7 @@ func TestAzureContainerReadsFromItsInventory(t *testing.T) {
 		t.Fatalf("contents lack %v", want)
 	}
 
-	result, err := service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	result, err := explorer.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

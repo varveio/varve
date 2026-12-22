@@ -13,7 +13,6 @@ import (
 	"io"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -24,28 +23,16 @@ import (
 
 // Service owns validation and ordering for sparse storage metadata operations.
 type Service struct {
-	publicCursorKey [32]byte
-	// entryCursorKey authenticates the cursors of every other listing of
-	// entries (EntriesRequest.cursorKey).
-	entryCursorKey [32]byte
-
-	usages       StorageUsageSource
-	repository   Repository
-	files        FilesystemInspector
-	children     FilesystemChildrenSource
-	bucketSource InventoryReader
-	now          func() time.Time
-	random       io.Reader
-	hostname     func() (string, error)
-	locateMount  MountLocator
-	markers      MarkerDisk
-	mountTops    MountTops
-	bootDisk     BootDisk
-
-	inventoryFolder struct {
-		mu   sync.Mutex
-		last *cachedInventoryLevel
-	}
+	repository  Repository
+	files       FilesystemInspector
+	figures     FiguresCounter
+	now         func() time.Time
+	random      io.Reader
+	hostname    func() (string, error)
+	locateMount MountLocator
+	markers     MarkerDisk
+	mountTops   MountTops
+	bootDisk    BootDisk
 
 	// listingFiles removes what Varve's lister wrote for a removed
 	// storage's inventories.
@@ -56,6 +43,9 @@ type Service struct {
 	// pathAnchorKey seals the anchors of the server's path cursors
 	// (PathAnchorKey).
 	pathAnchorKey [32]byte
+
+	// cursorSecretID identifies the cursor secret (CursorSecretID).
+	cursorSecretID [32]byte
 }
 
 // Machine is what a service reads of the machine it runs on. A nil member
@@ -63,7 +53,6 @@ type Service struct {
 // Hostname, which New requires.
 type Machine struct {
 	Files     FilesystemInspector
-	Children  FilesystemChildrenSource
 	Locate    MountLocator
 	Markers   MarkerDisk
 	MountTops MountTops
@@ -84,12 +73,9 @@ func NoHostname() (string, error) {
 
 // Readers are what a service reads and removes of Buckets and inventories.
 // A nil member leaves what it serves unavailable, each with its own answer,
-// except Locations, which New requires; a member that is not nil serves
-// every method of its interface. Varve's own compositions give Buckets
-// and Usages one reader, the read-only server's included.
+// except Locations, which New requires.
 type Readers struct {
-	Buckets      InventoryReader
-	Usages       StorageUsageSource
+	Figures      FiguresCounter
 	ListingFiles ListingFilesRemover
 
 	// Locations looks up where a Bucket being added is kept, for
@@ -122,8 +108,7 @@ func NoLocationLookup(context.Context, BucketRecord) (BucketLocation, error) {
 const MinCursorSecret = 32
 
 // New constructs a storage service over repository, reading machine and
-// readers. The keys that authenticate the cursors of its listings of
-// entries, and the server's path-anchor key (PathAnchorKey), are derived from
+// readers. The server's path-anchor key (PathAnchorKey) is derived from
 // cursorSecret, at least MinCursorSecret random bytes, and it is used for
 // nothing else: services that must take each other's cursors are given
 // one secret. A nil now reads the system clock and a nil random reads
@@ -154,40 +139,52 @@ func New(repository Repository, machine Machine, readers Readers, cursorSecret [
 		random = rand.Reader
 	}
 	return &Service{
-		publicCursorKey: cursorKey(cursorSecret, publicCursorKeyLabel),
-		entryCursorKey:  cursorKey(cursorSecret, entryCursorKeyLabel),
-
-		usages:        readers.Usages,
-		repository:    repository,
-		files:         machine.Files,
-		children:      machine.Children,
-		bucketSource:  readers.Buckets,
-		now:           now,
-		random:        random,
-		hostname:      machine.Hostname,
-		locateMount:   machine.Locate,
-		markers:       machine.Markers,
-		mountTops:     machine.MountTops,
-		bootDisk:      machine.BootDisk,
-		listingFiles:  readers.ListingFiles,
-		locations:     readers.Locations,
-		pathAnchorKey: cursorKey(cursorSecret, pathAnchorKeyLabel),
+		repository:     repository,
+		files:          machine.Files,
+		figures:        readers.Figures,
+		now:            now,
+		random:         random,
+		hostname:       machine.Hostname,
+		locateMount:    machine.Locate,
+		markers:        machine.Markers,
+		mountTops:      machine.MountTops,
+		bootDisk:       machine.BootDisk,
+		listingFiles:   readers.ListingFiles,
+		locations:      readers.Locations,
+		pathAnchorKey:  cursorKey(cursorSecret, pathAnchorKeyLabel),
+		cursorSecretID: CursorSecretID(cursorSecret),
 	}, nil
 }
 
-// The labels under which a service's cursor keys are derived from its
-// cursor secret, one for each kind of cursor.
-const (
-	publicCursorKeyLabel = "varve entries cursor: public bucket"
-	entryCursorKeyLabel  = "varve entries cursor: recorded storage"
-	pathAnchorKeyLabel   = "varve path cursor anchor v1"
-)
+// pathAnchorKeyLabel is the HKDF label under which a service's path-anchor
+// key is derived from its cursor secret.
+const pathAnchorKeyLabel = "varve path cursor anchor v1"
 
 // PathAnchorKey is the key, derived from the service's cursor secret, that
 // seals the anchor of a path cursor, a registration's key in place of a
 // long path: services given one secret give one key.
 func (s *Service) PathAnchorKey() [32]byte {
 	return s.pathAnchorKey
+}
+
+// CursorSecretID identifies the service's cursor secret, as the function
+// CursorSecretID does: an explore.Service given the same secret answers the
+// same identifier.
+func (s *Service) CursorSecretID() [32]byte {
+	return s.cursorSecretID
+}
+
+// cursorSecretIDLabel is the HKDF label under which CursorSecretID is derived
+// from a cursor secret, distinct from the label of every key.
+const cursorSecretIDLabel = "varve cursor secret identifier v1"
+
+// CursorSecretID identifies a cursor secret, so that a composer can check
+// that two services were given one (storage.New, explore.New): equal
+// secrets give equal identifiers. It is derived like their keys, with
+// HKDF-SHA256, under a label of its own, so it neither derives nor
+// verifies any cursor.
+func CursorSecretID(secret []byte) [32]byte {
+	return cursorKey(secret, cursorSecretIDLabel)
 }
 
 // cursorKey is the key for label derived from secret with HKDF-SHA256.
@@ -283,7 +280,9 @@ func requireStorageKind(id extid.StorageID) error {
 	return nil
 }
 
-func validatePath(id extid.StorageID, path string) error {
+// ValidatePath refuses an ID that is not a Filesystem's or a Bucket's, or
+// a path that is not canonical for that storage kind.
+func ValidatePath(id extid.StorageID, path string) error {
 	if err := requireStorageKind(id); err != nil {
 		return err
 	}
@@ -294,7 +293,10 @@ func validatePath(id extid.StorageID, path string) error {
 	return nil
 }
 
-func mapStorageNotFound(id extid.StorageID, err error) error {
+// MapStorageNotFound maps ErrStorageNotFound to the contract's
+// BUCKET_NOT_FOUND or FILESYSTEM_NOT_FOUND error for id; any other error
+// passes unchanged.
+func MapStorageNotFound(id extid.StorageID, err error) error {
 	if !errors.Is(err, ErrStorageNotFound) {
 		return err
 	}
@@ -318,16 +320,6 @@ func MapOtherMachine(err error) error {
 		"storage_id": extid.ID{Type: extid.Filesystem, Payload: other.FilesystemID}.String(),
 		"machine":    other.Machine,
 	})
-}
-
-// requireLocalFilesystem fails when record's locator is valid on another
-// machine.
-func requireLocalFilesystem(record FilesystemRecord) error {
-	if record.OnRecordMachine {
-		return nil
-	}
-
-	return MapOtherMachine(&OtherMachineError{FilesystemID: record.ID, Machine: record.Machine.Name})
 }
 
 // ownerKindName is the word for the kind of a slug's owner in a message.

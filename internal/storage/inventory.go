@@ -46,15 +46,15 @@ type InventoryHandleRecord struct {
 	ListingFinishedAt *time.Time
 }
 
-// sameVersion reports whether a snapshot read at inventory, nil for none,
-// and manifest is of the version handle, read before it, names: both of no
-// inventory, or of the same one, and at the same manifest. A read that
-// pinned handle reads again, or answers without the snapshot, where it is
-// not: the inventory in use moved between the two reads.
-func (handle InventoryHandleRecord) sameVersion(inventory *extid.Payload, manifest string) bool {
-	sameID := inventory == nil && handle.InventoryID == nil ||
-		inventory != nil && handle.InventoryID != nil && *inventory == *handle.InventoryID
-	return sameID && manifest == handle.ManifestSHA256
+// FinishedAt is when the listing of the inventory in use ended, in UTC,
+// and zero when the handle holds no such time. It is never the inventory's
+// publication time, which comes later.
+func (handle InventoryHandleRecord) FinishedAt() time.Time {
+	if handle.ListingFinishedAt == nil {
+		return time.Time{}
+	}
+
+	return handle.ListingFinishedAt.UTC()
 }
 
 // RefreshFrom is the refresh preference the record stores with a

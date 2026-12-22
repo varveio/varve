@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -72,7 +73,7 @@ func TestFilesystemPathPatterns(t *testing.T) {
 	}
 
 	backend := record.backend
-	backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	client := v1Over(t, backend, record.home).client
 
 	describe := func(t *testing.T, scope string) *apiv1.PathPatterns {
@@ -326,7 +327,7 @@ func listingClient(t *testing.T, rows []listing.Entry) (*apiv1.ClientWithRespons
 		return reversedInventory{entries: rows}, nil
 	}
 	backend := record.backend
-	backend.Service = teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	return v1Over(t, backend, record.home).client, disk
 }
 
@@ -371,7 +372,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 	attachSummaryFixture(t, record, disk, oneFilesystemListing(t, filesystemSettings(t, disk).Path))
 	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
-	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	id := storageIDOf(t, disk)
 
 	for _, tc := range []struct {
@@ -391,7 +392,7 @@ func TestFilesystemSummaryDeadlineDiscoveryProgress(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
-			_, err := service.PathPatterns(ctx, id, "", storage.PatternsRequest{})
+			_, err := service.PathPatterns(ctx, id, "", explore.PatternsRequest{})
 			select {
 			case <-held:
 			default:
@@ -426,11 +427,11 @@ func TestFilesystemSummaryRowLimitDuringDiscovery(t *testing.T) {
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return heldRootDiscovery{held: held}, nil
 	}
-	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	_, err := service.PathPatterns(ctx, storageIDOf(t, disk), "", storage.PatternsRequest{})
+	_, err := service.PathPatterns(ctx, storageIDOf(t, disk), "", explore.PatternsRequest{})
 	select {
 	case <-held:
 		t.Fatal("discovery asked for the second root page")
@@ -479,14 +480,14 @@ func TestPathPatternsRefusesARecordedCountUnread(t *testing.T) {
 		opened++
 		return nil, errors.New("the listing reader was opened")
 	}
-	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	for _, recorded := range []struct {
 		path  string
 		files int64
 	}{{"", inventory.Result.FileCount}, {"dir", 2}} {
 		path, files := recorded.path, recorded.files
 		source.limits().summaryRows = files - 1
-		_, err := service.PathPatterns(ctx, id, path, storage.PatternsRequest{})
+		_, err := service.PathPatterns(ctx, id, path, explore.PatternsRequest{})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit || refusal.Details()["entries_read"] != int64(0) ||
 			refusal.Details()["limit_entries"] != files-1 || refusal.Details()["file_count"] != files {

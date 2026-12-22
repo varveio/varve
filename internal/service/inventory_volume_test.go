@@ -65,10 +65,10 @@ func markedListerRecord(t *testing.T, record *listerRecord) (*listerRecord, *ato
 	t.Cleanup(func() { _ = store.Close() })
 	device := &atomic.Uint64{}
 	device.Store(*own)
-	machine := thisMachine("test")
+	machine := thisMachine()
 	machine.Markers = volumeDisk{id: id.String(), device: device}
 	service := teststorage.New(store, machine, storage.Readers{}, nil, nil)
-	refresher := storage.NewRefresher(store, compose(store, record.home, "test", nil).resolver, service, nil)
+	refresher := storage.NewRefresher(store, compose(store, record.home, "test", newCursorSecret(), nil).resolver, service, nil)
 
 	backend := record.backend
 	backend.Refresher = refresher
@@ -175,7 +175,7 @@ func TestInventoryUseChecksVolumeIDWithoutMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	composed := compose(store, record.home, "test", nil)
+	composed := compose(store, record.home, "test", newCursorSecret(), nil)
 	backend := record.backend
 	backend.Refresher = composed.refresher
 	serve := wiredServer(t, backend)

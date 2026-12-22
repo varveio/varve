@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
@@ -74,8 +75,8 @@ func (record *switchingInventory) use(inventory extid.Payload, manifest string) 
 // has at a key (InventoryBucketFolder), and counts its lookups. after, when
 // set, runs after each lookup has been answered, with its count.
 type keysInventory struct {
-	storage.InventoryReader
-	keys    map[string]map[string]storage.KeyInInventory
+	explore.InventoryReader
+	keys    map[string]map[string]explore.KeyInInventory
 	lookups atomic.Int32
 	after   func(lookup int32)
 	// hold, when set, is waited for before a lookup is answered, and each
@@ -84,11 +85,11 @@ type keysInventory struct {
 	entered chan struct{}
 }
 
-func (inventory *keysInventory) ListBucketChildren(context.Context, storage.BucketRecord, storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
-	return storage.BucketChildrenResult{}, errors.New("not listed")
+func (inventory *keysInventory) ListBucketChildren(context.Context, storage.BucketRecord, explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
+	return explore.BucketChildrenResult{}, errors.New("not listed")
 }
 
-func (inventory *keysInventory) InventoryBucketFolder(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, handle storage.InventoryHandleRecord, folder bool) (storage.KeyInInventory, error) {
+func (inventory *keysInventory) InventoryBucketFolder(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, handle storage.InventoryHandleRecord, folder bool) (explore.KeyInInventory, error) {
 	if inventory.hold != nil {
 		inventory.entered <- struct{}{}
 		<-inventory.hold
@@ -122,7 +123,7 @@ func (inventory *readingInventory) BucketPatterns(ctx context.Context, _ storage
 	return pathshape.Compute(ctx, func(visit func(string, int64) error) error { return visit("x", 1) })
 }
 
-func (inventory *readingInventory) BucketUsage(ctx context.Context, bucket storage.BucketRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (inventory *readingInventory) BucketUsage(ctx context.Context, bucket storage.BucketRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	inventory.reads.Add(1)
 	if inventory.during != nil {
 		inventory.during()
@@ -156,8 +157,9 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 	usages.publishedAt = published
 	backend := func(store *sqlite.Store) (Backend, *switchingInventory) {
 		repository := &switchingInventory{Store: store, id: bucket, handle: handle}
-		service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: keys, Usages: usages}, nil, nil)
-		return Backend{Service: service, Store: store}, repository
+		service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+		explorer := teststorage.NewExplore(repository, explore.Readers{Buckets: keys, Usages: usages}, nil)
+		return Backend{Service: service, Explore: explorer, Store: store}, repository
 	}
 	writable, record := backend(store)
 	readOnly := func() (*apiv1.ClientWithResponses, *switchingInventory) {
@@ -184,10 +186,10 @@ func objects(sizes map[string]int64) *readingInventory {
 // (api/v1/spec/api/wire-rules.md#a-bucket-path-without-its-final-slash).
 // inv1 at v1 has keys under a/ and no object a; v2 has the object a.
 func TestReadDecidesAgainWhenTheMeaningChanges(t *testing.T) {
-	folderOnly := storage.KeyInInventory{Absent: true, Folder: true}
+	folderOnly := explore.KeyInInventory{Absent: true, Folder: true}
 
 	t.Run("another version, with the object, put in use before the read", func(t *testing.T) {
-		keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
+		keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
 		usages := objects(map[string]int64{"a": 4, "a/x": 3})
 		client, record, _ := keysBackend(t, usages, keys)
 		keys.after = func(lookup int32) {
@@ -203,7 +205,7 @@ func TestReadDecidesAgainWhenTheMeaningChanges(t *testing.T) {
 	})
 
 	t.Run("a version that leaves the meaning as it was", func(t *testing.T) {
-		keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": folderOnly}}}
+		keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": folderOnly}}}
 		usages := objects(map[string]int64{"a/x": 3})
 		client, record, _ := keysBackend(t, usages, keys)
 		usages.during = func() { record.use(inv1, v2) }
@@ -218,7 +220,7 @@ func TestReadDecidesAgainWhenTheMeaningChanges(t *testing.T) {
 	})
 
 	t.Run("another inventory in use during the read, and then the first again", func(t *testing.T) {
-		keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
+		keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
 		usages := objects(map[string]int64{"a/x": 3})
 		client, record, _ := keysBackend(t, usages, keys)
 		// inv2 is put in use once a/ is decided, so that the first read of
@@ -250,7 +252,7 @@ func TestReadDecidesAgainWhenTheMeaningChanges(t *testing.T) {
 	})
 
 	t.Run("a meaning that keeps changing", func(t *testing.T) {
-		keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
+		keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folderOnly}, v2: {"a": {Object: true}}}}
 		usages := objects(map[string]int64{"a": 4, "a/x": 3})
 		client, record, _ := keysBackend(t, usages, keys)
 		keys.after = func(int32) {
@@ -293,7 +295,7 @@ func responseInventory(t *testing.T, id *apiv1.InventoryID) *extid.Payload {
 // proven and c/ registered, getUsage of c is of c/, and is kept; c/ being
 // registered, no page under it is read.
 func TestReadKeepsTheKeyTheInventoryCannotSayIsAbsent(t *testing.T) {
-	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{
+	keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{
 		v1: {"b": {}, "c": {Absent: true}},
 	}}
 	client, _, readOnlyClient := keysBackend(t, objects(map[string]int64{"b/x": 1, "c/x": 2}), keys)
@@ -335,8 +337,8 @@ func TestGetPathTakesATurnOnlyForItsLookup(t *testing.T) {
 	scanWait = 50 * time.Millisecond
 	t.Cleanup(func() { scanWait = previous })
 
-	folder := storage.KeyInInventory{Absent: true, Folder: true}
-	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"d": folder, "e": folder, "f": folder}}}
+	folder := explore.KeyInInventory{Absent: true, Folder: true}
+	keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"d": folder, "e": folder, "f": folder}}}
 	client, _, readOnlyClient := keysBackend(t, objects(map[string]int64{"d/x": 1, "e/x": 1, "f/x": 1}), keys)
 	if registered, err := client.RegisterPathWithResponse(t.Context(), "archive", apiv1.CreatePathRequest{Path: "k", Refresh: new(false)}); err != nil || registered.JSON201 == nil {
 		t.Fatalf("register k = %v %v", registered, err)
@@ -388,9 +390,9 @@ func TestGetPathTakesATurnToDecideAgain(t *testing.T) {
 	scanWait = 50 * time.Millisecond
 	t.Cleanup(func() { scanWait = previous })
 
-	folder := storage.KeyInInventory{Absent: true, Folder: true}
-	both := map[string]storage.KeyInInventory{"a": folder, "d": folder, "e": folder}
-	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: both, v2: both}}
+	folder := explore.KeyInInventory{Absent: true, Folder: true}
+	both := map[string]explore.KeyInInventory{"a": folder, "d": folder, "e": folder}
+	keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: both, v2: both}}
 	_, _, readOnlyClient := keysBackend(t, objects(map[string]int64{"a/x": 1, "d/x": 1, "e/x": 1}), keys)
 	readOnly, record := readOnlyClient()
 
@@ -438,8 +440,8 @@ func TestPatternsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
 	patternsLimit = time.Second
 	t.Cleanup(func() { patternsLimit = previous })
 
-	folder := storage.KeyInInventory{Absent: true, Folder: true}
-	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folder}, v2: {"a": folder}}}
+	folder := explore.KeyInInventory{Absent: true, Folder: true}
+	keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folder}, v2: {"a": folder}}}
 	usages := objects(map[string]int64{"a/x": 1})
 	client, record, _ := keysBackend(t, usages, keys)
 	var reads atomic.Int32
@@ -472,8 +474,8 @@ func TestPatternsDecidedAgainKeepTheirTimeLimit(t *testing.T) {
 // a/, past the entry limit: the refusal names a/ in details.path, beside
 // the details of the read.
 func TestPatternsReadLimitNamesItsPath(t *testing.T) {
-	folder := storage.KeyInInventory{Absent: true, Folder: true}
-	keys := &keysInventory{keys: map[string]map[string]storage.KeyInInventory{v1: {"a": folder}}}
+	folder := explore.KeyInInventory{Absent: true, Folder: true}
+	keys := &keysInventory{keys: map[string]map[string]explore.KeyInInventory{v1: {"a": folder}}}
 	usages := objects(map[string]int64{"a/x": 1})
 	client, _, _ := keysBackend(t, usages, keys)
 	usages.layouts = func(context.Context) error {

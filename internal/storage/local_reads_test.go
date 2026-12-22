@@ -16,13 +16,13 @@ import (
 )
 
 // localReads are the existing reads of the server's own disk, environment
-// or provider clients in the production files of internal/server and
-// internal/storage, each with the number of its references in that file.
-// A server composed over another store and other readers runs these
-// packages too, so what they read of the process belongs behind a reader
-// the composition gives (storage.Machine, storage.Readers, a Backend
-// member). Remove an entry when its read moves; add one only with the
-// reason it cannot.
+// or provider clients in the production files of internal/server,
+// internal/storage and internal/explore, each with the number of its
+// references in that file. A server composed over another store and other
+// readers runs these packages too, so what they read of the process belongs
+// behind a reader the composition gives (storage.Machine, storage.Readers,
+// explore.Readers, a Backend member). Remove an entry when its read moves;
+// add one only with the reason it cannot.
 var localReads = map[string]struct {
 	count  int
 	reason string
@@ -45,8 +45,8 @@ var localEntryPoints = map[string]bool{
 }
 
 // TestNoNewLocalReads fails on a reference, in a production file of
-// internal/server or internal/storage of any build, to one of these,
-// unless localReads lists it:
+// internal/server, internal/storage or internal/explore of any build, to
+// one of these, unless localReads lists it:
 //   - an os function that reads or changes the disk, the environment, the
 //     host or the process (an os type, error or mode, and os.SameFile,
 //     which compares what was read, pass);
@@ -90,7 +90,7 @@ func TestNoNewLocalReads(t *testing.T) {
 
 	found := map[string]int{}
 	files := token.NewFileSet()
-	for _, dir := range []string{"server", "storage"} {
+	for _, dir := range []string{"server", "storage", "explore"} {
 		entries, err := os.ReadDir(filepath.Join("..", dir))
 		if err != nil {
 			t.Fatal(err)

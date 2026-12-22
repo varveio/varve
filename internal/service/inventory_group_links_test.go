@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -59,7 +60,7 @@ func TestHardLinkOwnerMatchesUsage(t *testing.T) {
 		return zeroParentAllocation{inventory}, nil
 	}
 	backend := record.backend
-	backend.Service = teststorage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Usages: source}, nil)
 	client, err := apiclient.Local(NewAPIHandler(backend))
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +259,7 @@ func TestGroupRanksByKnownSpaceOnDisk(t *testing.T) {
 			Kind: observation.KindObject, Coverage: observation.CoverageFull, Exact: &storage.ExactRecord{SizeBytes: &size},
 		}, Values: []*string{new("bucket")}},
 	}
-	group, err := storage.GroupPaths(members, 0, storage.GroupSortAllocatedBytes, 1)
+	group, err := explore.GroupPaths(members, explore.GroupPrices{}, 0, explore.GroupSortAllocatedBytes, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

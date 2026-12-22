@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -49,7 +50,7 @@ func TestEntriesFromAnInventoryKeepAKeyThatIsNotUTF8(t *testing.T) {
 		return rawKeyLevel{inventory}, err
 	}
 
-	page, err := harness.inventories.ListEntries(context.Background(), id, "", storage.EntriesRequest{Limit: 10})
+	page, err := harness.inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestListEntriesInventoryBucketKeyLookup(t *testing.T) {
 				}}, err
 			}
 
-			request := storage.EntriesRequest{Limit: 10, MaxDuration: test.budget}
+			request := explore.EntriesRequest{Limit: 10, MaxDuration: test.budget}
 			_, err := harness.inventories.ListEntries(t.Context(), id, key, request)
 			assertBucketKeyRefusal(t, err, key, test.present, test.name == "absent")
 			if !reflect.DeepEqual(keys, []string{key}) {
@@ -112,7 +113,7 @@ func TestListEntriesInventoryBucketMarker(t *testing.T) {
 		}}, err
 	}
 
-	page, err := harness.inventories.ListEntries(t.Context(), id, "object/", storage.EntriesRequest{Limit: 10})
+	page, err := harness.inventories.ListEntries(t.Context(), id, "object/", explore.EntriesRequest{Limit: 10})
 	if err != nil || page.Source != storage.EntrySourceInventory || page.Truncated || page.Total == nil || *page.Total != 0 || len(page.Items) != 0 {
 		t.Fatalf("entries of object/ = %+v, %v, want a complete empty inventory level", page, err)
 	}
@@ -158,11 +159,11 @@ func TestEntriesAndSummaryReadTheInventoryTheyName(t *testing.T) {
 	expected := loadFixtureExpectation(t, s3Fixture)
 	bulkFiles, _ := expected.prefixTotals(t, "bulk/")
 
-	page, err := inventories.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+	page, err := inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var bulk *storage.Entry
+	var bulk *explore.Entry
 	for index := range page.Items {
 		if string(page.Items[index].Key) == "bulk/" {
 			bulk = &page.Items[index]
@@ -172,7 +173,7 @@ func TestEntriesAndSummaryReadTheInventoryTheyName(t *testing.T) {
 		t.Fatalf("bulk/ = %+v, want A's %d files", bulk, bulkFiles)
 	}
 
-	summary, err := inventories.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	summary, err := inventories.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestEntriesAndSummaryReadTheInventoryTheyName(t *testing.T) {
 // usageingService is a service over the harness's record that reads,
 // as the harness's does, live Buckets from its source, and also reads
 // usages and summaries of attached inventories from it.
-func usageingService(t *testing.T, harness browseHarness) *storage.Service {
+func usageingService(t *testing.T, harness browseHarness) *explore.Service {
 	t.Helper()
 	store, found, err := storesqlite.OpenRead(context.Background(), harness.database)
 	if err != nil || !found {
@@ -192,8 +193,7 @@ func usageingService(t *testing.T, harness browseHarness) *storage.Service {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	machine := storage.Machine{Files: localfs.Inspector{}, Children: localfs.NewSource("1")}
-	readers := storage.Readers{Buckets: harness.source, Usages: harness.source}
+	readers := explore.Readers{Children: localfs.NewSource("1"), Buckets: harness.source, Usages: harness.source}
 
-	return teststorage.New(store, machine, readers, nil, nil)
+	return teststorage.NewExplore(store, readers, nil)
 }

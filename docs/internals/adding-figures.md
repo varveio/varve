@@ -32,7 +32,7 @@ subtree beside it.
 
 A directory contributes blocks to space on disk and no file length. Bucket objects have
 lengths and no disk allocation.
-[Usage summary](../../internal/storage/usage_summary.go)
+[Usage summary](../../internal/explore/usage_summary.go)
 
 Keep a missing measurement distinct from an empty measured set. Sum known bytes and
 carry omitted-file or omitted-entry counts through to the response.
@@ -59,10 +59,10 @@ exclusive figure.
 
 Both live and saved Filesystem reports feed the usage tally. Check that `LiveUsage`
 supplies the same inputs the figure needs from a saved listing. Carry the tally's result into
-`storage.Summary` through `inventorySummary`, which both readers use. For an exact
+`explore.Summary` through `inventorySummary`, which both readers use. For an exact
 Bucket object, follow `bucketObjectSummary` in the same file.
 [LiveUsage](../../internal/service/live_read.go) ·
-[Usage summary](../../internal/storage/usage_summary.go)
+[Usage summary](../../internal/explore/usage_summary.go)
 
 For Filesystems, keep file length separate from allocation in folders, age and size
 bands, types, timelines and largest-file rows. An inspection folder includes directory
@@ -103,13 +103,13 @@ Carry the same coverage and null rules through the visible values and folded row
 - Include a registered child, an unregistered child and a direct file. Check exclusive shares against the whole population before display limits.
 - Give one file names in two children. Both can show 100% of the parent's file count. Check exclusive ownership separately. [TestFilesystemMeasurePartitionsHardLinks](../../internal/usage/links_test.go) · [Browser folder tests](../../ui/src/overview/folders.test.tsx)
 - Cap a pattern family and verify its omitted rows still contribute to the total. [pathshape](https://github.com/varveio/pathshape) · [Stored pattern tests](../../internal/storage/stored_patterns_test.go)
-- Mix a priced object below its class minimum with an unpriced object. Check the unrounded sum, the wire amount, and the displayed lower bound. [Storage cost tests](../../internal/storage/usage_cost_unsized_test.go) · [CLI cost tests](../../internal/cli/cost_test.go) · [Browser cost tests](../../ui/src/overview/cost.test.tsx)
+- Mix a priced object below its class minimum with an unpriced object. Check the unrounded sum, the wire amount, and the displayed lower bound. [Explore cost tests](../../internal/explore/usage_cost_unsized_test.go) · [CLI cost tests](../../internal/cli/cost_test.go) · [Browser cost tests](../../ui/src/overview/cost.test.tsx)
 - Compare live and saved Filesystem results on the same files. The parity test checks length, allocation, shared identities and coverage across both reads. [TestLiveUsageMatchesSavedFilesystem](../../internal/service/live_parity_linux_test.go)
 
 Run the package and renderer tests, then check generated output.
 
 ```sh
-go test -count=1 -p 2 ./internal/usage ./internal/storage ./internal/server ./internal/cli ./internal/service
+go test -count=1 -p 2 ./internal/usage ./internal/storage ./internal/explore ./internal/server ./internal/cli ./internal/service
 npm test --prefix ui
 make generate-check
 ```

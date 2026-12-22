@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
@@ -217,7 +218,7 @@ func TestFilesystemInventoryThatFeedsNoRefresh(t *testing.T) {
 				t.Fatalf("dir after the refused refresh = %+v, want no observation", observation)
 			}
 
-			page, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
+			page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 			if err != nil || page.Source != storage.EntrySourceInventory || len(page.Items) == 0 {
 				t.Fatalf("entries = (%+v, %v), want the listing still browsed", page, err)
 			}

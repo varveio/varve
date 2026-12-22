@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -19,7 +20,7 @@ import (
 // GetUsage answers the usage report of one folder or key prefix, read from
 // the requested source, with the parts and filters it asks for.
 func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageRequestObject) (apiv1.GetUsageResponseObject, error) {
-	if !ops.servesPaths() {
+	if !ops.servesExplore() {
 		return nil, errNotImplemented
 	}
 	asked, err := usageAskedOf(request.Params)
@@ -49,13 +50,13 @@ func (ops *operations) GetUsage(ctx context.Context, request apiv1.GetUsageReque
 	if request.Params.Path != nil {
 		path = *request.Params.Path
 	}
-	var summary storage.Summary
+	var summary explore.Summary
 	if live {
-		summary, err = ops.backend.Service.SummarizeLive(ctx, id, path, asked.query, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
+		summary, err = ops.backend.Explore.SummarizeLive(ctx, id, path, asked.query, budget, request.Params.Anonymous != nil && *request.Params.Anonymous)
 	} else {
 		err = ops.readResolved(ctx, id, path, request.Params.Exact != nil && *request.Params.Exact, false, func(resolved string) (*extid.Payload, error) {
 			var err error
-			summary, err = ops.backend.Service.Summarize(ctx, id, resolved, asked.query)
+			summary, err = ops.backend.Explore.Summarize(ctx, id, resolved, asked.query)
 			return summary.InventoryID, err
 		})
 	}
@@ -103,13 +104,13 @@ func (response usageResponse) VisitGetUsageResponse(w http.ResponseWriter) error
 }
 
 // usageFromDomain is the one mapping of a summary to the wire.
-func usageFromDomain(id extid.StorageID, summary storage.Summary) (apiv1.PathUsage, error) {
+func usageFromDomain(id extid.StorageID, summary explore.Summary) (apiv1.PathUsage, error) {
 	body, err := usageReport(summary)
 	body.StorageID = id.String()
 	return body, err
 }
 
-func usageReport(summary storage.Summary) (apiv1.PathUsage, error) {
+func usageReport(summary explore.Summary) (apiv1.PathUsage, error) {
 	if summary.ObservedAt.IsZero() {
 		return apiv1.PathUsage{}, unanswerable("observed_at")
 	}
@@ -201,7 +202,7 @@ func usageReport(summary storage.Summary) (apiv1.PathUsage, error) {
 	return body, nil
 }
 
-func usageLargestFromDomain(items []storage.SummaryLargest, measure func(storage.SummaryMeasure) apiv1.Measure) []apiv1.UsageLargestEntry {
+func usageLargestFromDomain(items []explore.SummaryLargest, measure func(storage.SummaryMeasure) apiv1.Measure) []apiv1.UsageLargestEntry {
 	result := make([]apiv1.UsageLargestEntry, 0, len(items))
 	for _, item := range items {
 		result = append(result, apiv1.UsageLargestEntry{
@@ -219,7 +220,7 @@ func usageLargestFromDomain(items []storage.SummaryLargest, measure func(storage
 	return result
 }
 
-func usageChildrenFromDomain(children []storage.SummaryChild, measure func(storage.SummaryMeasure) apiv1.Measure) []apiv1.UsageChild {
+func usageChildrenFromDomain(children []explore.SummaryChild, measure func(storage.SummaryMeasure) apiv1.Measure) []apiv1.UsageChild {
 	result := make([]apiv1.UsageChild, 0, len(children))
 	for _, child := range children {
 		address := usageAddress(child.Path)

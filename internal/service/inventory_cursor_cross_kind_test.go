@@ -10,6 +10,7 @@ import (
 
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -41,8 +42,8 @@ func TestInventoryCursorAcrossKinds(t *testing.T) {
 		return value
 	}
 	bucketHandle, fsHandle := handle(bucketID), handle(fsID)
-	bucketPage := func(cursor *string) (storage.BucketChildrenResult, error) {
-		return harness.source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
+	bucketPage := func(cursor *string) (explore.BucketChildrenResult, error) {
+		return harness.source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: bucketID, Handle: &bucketHandle, Limit: 1, Cursor: cursor})
 	}
 	fsPage := func(scope string, cursor *string) (storage.FilesystemContentsResult, error) {
 		return harness.source.ListFilesystemInventoryChildren(ctx, filesystem, fsHandle, storage.FilesystemContentsRequest{ID: fsID, Scope: scope, Limit: 1, Cursor: cursor})

@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/swath/source"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	reconcile "github.com/varveio/varve/internal/observation"
@@ -494,7 +495,7 @@ func checkSettledVersion(t *testing.T, record versionedRecord, refreshed version
 // counts the file under both names until the Filesystem is listed again.
 func checkLinkedFileCountedTwice(t *testing.T, record versionedRecord, _ versionRefresh) {
 	t.Helper()
-	summary, err := record.lister.backend.Service.Summarize(t.Context(), record.id, "data", storage.UsageQuery{Depth: 1})
+	summary, err := record.lister.backend.Explore.Summarize(t.Context(), record.id, "data", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/objprice"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -143,7 +143,7 @@ func TestAzureContainerCostFromItsStorageAccount(t *testing.T) {
 		t.Fatalf("eastus StorageV2 LRS prices = (%v, %v)", prices, err)
 	}
 
-	result, err := selected.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	result, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
