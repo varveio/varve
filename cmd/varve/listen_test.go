@@ -52,11 +52,13 @@ func (buffer *lockedBuffer) String() string {
 // test's -timeout: the context ends a tenth of the time left before the
 // test's deadline, so that one that never prints it fails its own test,
 // with what it did print, instead of running into the package's timeout.
+// A run with no timeout gets go test's default of ten minutes, so that it
+// still ends.
 func untilTestDeadline(t *testing.T) (context.Context, context.CancelFunc) {
 	t.Helper()
 	deadline, ok := t.Deadline()
 	if !ok {
-		return context.WithCancel(t.Context())
+		deadline = time.Now().Add(10 * time.Minute)
 	}
 
 	return context.WithDeadline(t.Context(), deadline.Add(-time.Until(deadline)/10))
