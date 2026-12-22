@@ -100,6 +100,7 @@ type ReadStatusCountsRow struct {
 	ExampleStorageID             []byte `db:"example_storage_id"`
 }
 
+// A build's registrations change no status count (pathcond.RegistrationMethod).
 func (q *Queries) ReadStatusCounts(ctx context.Context, ownFolders interface{}) (ReadStatusCountsRow, error) {
 	row := q.db.QueryRowContext(ctx, readStatusCounts, ownFolders)
 	var i ReadStatusCountsRow

@@ -6,14 +6,12 @@ package server
 import (
 	"database/sql"
 	"net/http"
-	"path/filepath"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
 )
@@ -36,17 +34,13 @@ func deleted(t *testing.T, client *apiv1.ClientWithResponses, storageParam, path
 	return *response.JSON200
 }
 
-func wantFailureDetails(t *testing.T, failure *apierr.Error, want map[string]any) {
-	t.Helper()
-	if !sameJSON(t, failure.Details(), want) {
-		t.Fatalf("details = %v, want %v", failure.Details(), want)
-	}
-}
-
 // TestDeletePathRefusesMetadataUnlessForced unregisters a path with a
-// description, tags and attributes: without force nothing changes and the
-// refusal names what it holds; with force its row goes, with what belongs
-// to it, and the path below stays and inherits from the root.
+// description, tags and attributes through each client: without force, or
+// with force=false, the answer is 409 PATH_HAS_METADATA with the details
+// storage names and the path is as it was; with force the answer is the
+// path as it was, and getPath then answers PATH_NOT_REGISTERED naming the
+// root as the nearest registered path. Storage's
+// TestUnregisterPathRefusals holds the refusal's message and details.
 func TestDeletePathRefusesMetadataUnlessForced(t *testing.T) {
 	for _, name := range []string{"local", "http"} {
 		t.Run(name, func(t *testing.T) {
@@ -54,20 +48,13 @@ func TestDeletePathRefusesMetadataUnlessForced(t *testing.T) {
 			client := clients(t, NewHandler(record.backend))[name]
 			storageID := record.id.String()
 
-			patched(t, client, "work", "", `{"tags": {"site": "lab-2"}}`)
 			patched(t, client, "work", "atlas", `{"description": "Atlas experiments", "tags": {"project": "atlas", "retention": "keep"}, "attributes": {"seed": 7, "git.commit": "a1b2c3d"}}`)
 			off := false
-			if _, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas/runs/42", Refresh: &off}); err != nil {
-				t.Fatal(err)
-			}
 			before := getPath(t, client, "atlas")
 
 			for _, force := range []*bool{nil, &off} {
 				_, err := deletePath(t, client, "work", "atlas", force)
 				failure := wantFailure(t, err, apierr.CodePathHasMetadata, http.StatusConflict)
-				if failure.Message() != "atlas has a description, 2 tags and 2 attributes; unregistering it would delete them" {
-					t.Fatalf("message = %q", failure.Message())
-				}
 				wantFailureDetails(t, failure, map[string]any{
 					"storage_id":     storageID,
 					"path":           "atlas",
@@ -89,18 +76,6 @@ func TestDeletePathRefusesMetadataUnlessForced(t *testing.T) {
 			_, err := client.GetPathWithResponse(t.Context(), "work", &apiv1.GetPathParams{Path: "atlas"})
 			failure := wantFailure(t, err, apierr.CodePathNotRegistered, http.StatusNotFound)
 			wantFailureDetails(t, failure, map[string]any{"storage_id": storageID, "path": "atlas", "nearest_registered_path": ""})
-
-			below := getPath(t, client, "atlas/runs/42")
-			site := below.EffectiveTags["site"]
-			if len(below.EffectiveTags) != 1 || !site.Inherited || site.InheritedFrom == nil || *site.InheritedFrom != "" || site.Value != "lab-2" {
-				t.Fatalf("the path below inherits %+v", below.EffectiveTags)
-			}
-
-			// Registered again, the path has nothing of what its row held.
-			again := patched(t, client, "work", "atlas", `{"tags": {"retention": "keep"}}`).Registration
-			if again.Description != nil || len(again.Attributes) != 0 || len(again.Tags) != 1 {
-				t.Fatalf("registered again = %+v", again)
-			}
 		})
 	}
 }
@@ -147,64 +122,12 @@ func TestDeletePathWithoutMetadata(t *testing.T) {
 	}
 }
 
-// TestUnregisterHoldsTheSlugInItsTransaction names the storage by a slug
-// that is not its own, as a rename between the handler's lookup and the
-// write would leave it: nothing is deleted.
-func TestUnregisterHoldsTheSlugInItsTransaction(t *testing.T) {
-	record := newTestRecord(t)
-	client := localClient(t, record.backend)
-	off := false
-	if _, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas", Refresh: &off}); err != nil {
-		t.Fatal(err)
-	}
-
-	err := record.backend.Service.UnregisterPath(t.Context(), storage.NamedStorage{ID: record.id, Slug: "renamed"}, "atlas", true, func(storage.MetadataState) error { return nil })
-	wantFailure(t, err, apierr.CodeFilesystemNotFound, http.StatusNotFound)
-	if atlas := getPath(t, client, "atlas"); atlas.Path != "atlas" {
-		t.Fatalf("atlas after the refusal = %+v", atlas)
-	}
-}
-
-// TestDeletePathRefusalListsEmptyKeys refuses a path whose only metadata is
-// a description: the keys it does not hold are empty lists, not null.
-func TestDeletePathRefusalListsEmptyKeys(t *testing.T) {
-	for _, name := range []string{"local", "http"} {
-		t.Run(name, func(t *testing.T) {
-			record := newTestRecord(t)
-			client := clients(t, NewHandler(record.backend))[name]
-			patched(t, client, "work", "atlas", `{"description": "Atlas experiments"}`)
-
-			_, err := deletePath(t, client, "work", "atlas", nil)
-			failure := wantFailure(t, err, apierr.CodePathHasMetadata, http.StatusConflict)
-			wantFailureDetails(t, failure, map[string]any{
-				"storage_id":     record.id.String(),
-				"path":           "atlas",
-				"description":    true,
-				"tag_keys":       []string{},
-				"attribute_keys": []string{},
-			})
-		})
-	}
-}
-
 // TestDeletePathUnanswerableKeepsTheRow deletes a path whose observation
 // the contract's Path cannot carry, one read from an inventory the record
 // does not name: the answer fails and the path stays registered.
 func TestDeletePathUnanswerableKeepsTheRow(t *testing.T) {
-	database := filepath.Join(t.TempDir(), "varve.db")
-	store, err := sqlite.Open(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	service := teststorage.New(store, storage.Machine{
-		Files:     localfs.Inspector{},
-		Children:  localfs.NewSource("test"),
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
-	}, storage.Readers{}, nil, nil)
+	store, database := openTestStore(t)
+	service := teststorage.New(store, localMachine(os.Hostname), storage.Readers{}, nil, nil)
 
 	slug := "work"
 	if _, err := service.AddFilesystem(t.Context(), storage.NewFilesystem{Folder: t.TempDir(), Slug: &slug}); err != nil {

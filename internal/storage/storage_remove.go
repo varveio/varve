@@ -32,8 +32,9 @@ type StorageRemoval struct {
 
 // RemovalSnapshot is what a removal's transaction reads before it deletes
 // anything: the storage, the place of Varve's own rows, nil when no
-// Filesystem holds the home, every registered path of the storage but its
-// root, and every inventory of the storage in the order it was recorded.
+// Filesystem holds the home, every manual registration of the storage but
+// its root, and every inventory of the storage in the order it was
+// recorded.
 type RemovalSnapshot struct {
 	Resource    Resource
 	Place       *OwnFolderPlace
@@ -172,9 +173,9 @@ func judgeRemoval(snapshot RemovalSnapshot, force bool) (RemovalPlan, error) {
 	return plan, nil
 }
 
-// countedPaths is the number of the storage's paths that count: every
-// registered path but the root, which the snapshot leaves out, and those
-// that are Varve's alone.
+// countedPaths is the number of the storage's paths that keep it from
+// being removed: those of the snapshot, which leaves out the root and the
+// automatic registrations, but those that are Varve's alone.
 func countedPaths(snapshot RemovalSnapshot) int64 {
 	var home *string
 	if place := snapshot.Place; place != nil && place.Filesystem == snapshot.Resource.ID() {

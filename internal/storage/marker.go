@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"os"
 
 	"github.com/varveio/varve/internal/mounts"
 )
@@ -101,6 +102,10 @@ type MarkerDisk interface {
 	// is the top of that mount, as ReadTop does, and keeps the inspected
 	// directory open.
 	OpenTop(ctx context.Context, directory string) (OpenedTop, error)
+	// OpenReadTop opens directory readable, finds its mount and reads its
+	// marker when it is the top of that mount, and returns the opened
+	// directory handle for live reads below it.
+	OpenReadTop(ctx context.Context, directory string) (*os.File, TopMarker, error)
 	// SyncMarker opens directory, requires its marker to name id, and
 	// syncs the marker and then the directory, so the marker and its name
 	// last; a marker naming another ID, or not one, is ErrMarkerChanged.

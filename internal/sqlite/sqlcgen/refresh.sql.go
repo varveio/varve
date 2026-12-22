@@ -141,33 +141,6 @@ func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []by
 	return i, err
 }
 
-const getInventoryVersionInUse = `-- name: GetInventoryVersionInUse :one
-SELECT
-  i.id,
-  i.manifest_sha256,
-  h.manifest_sha256 AS handle_manifest_sha256
-FROM storage_resources AS s
-JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
-JOIN inventory_handles AS h
-  ON h.storage_pk = s.storage_pk
-WHERE s.storage_pk = ?
-`
-
-type GetInventoryVersionInUseRow struct {
-	ID                   []byte         `db:"id"`
-	ManifestSha256       sql.NullString `db:"manifest_sha256"`
-	HandleManifestSha256 string         `db:"handle_manifest_sha256"`
-}
-
-func (q *Queries) GetInventoryVersionInUse(ctx context.Context, storagePk int64) (GetInventoryVersionInUseRow, error) {
-	row := q.db.QueryRowContext(ctx, getInventoryVersionInUse, storagePk)
-	var i GetInventoryVersionInUseRow
-	err := row.Scan(&i.ID, &i.ManifestSha256, &i.HandleManifestSha256)
-	return i, err
-}
-
 const getRefreshInventory = `-- name: GetRefreshInventory :one
 SELECT
   i.id,

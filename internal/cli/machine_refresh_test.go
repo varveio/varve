@@ -36,7 +36,7 @@ func TestMachineRefresh(t *testing.T) {
 		server, stand := serveRoutes(t, routes(ok(standInCompleted)))
 		runAgainst(t, server, "machine", "refresh").check(t, commandRun{
 			stdout: "media: error: media cannot be reached: nothing is mounted at its path\n" +
-				"work: inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB), in use\n",
+				"work: inv_d6jf8q0fctc5g3p2m7k0 completed (48,210 files, 1.2 TiB on disk), in use\n",
 			exit: 1,
 		})
 		sameWrites(t, stand, refreshMachineRoute)
@@ -102,45 +102,46 @@ func TestMachineRefresh(t *testing.T) {
 			exit:   2,
 		})
 	})
-}
 
-func TestRefreshMachineTSVRows(t *testing.T) {
-	const inventoryRead = "GET /api/v1/inventories/" + standInInventoryID
-	const location = "/runs/inventories/fs_d6jc2s8fctc5g3p2m7g0/" + standInInventoryID
-	const completed = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"managed","scope_prefix":null,"location":"` + location + `","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:01:00Z","in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"allocated_bytes":null,"unsized_files":0,"listing_started_at":"2026-11-19T14:00:01Z","listing_finished_at":"2026-11-19T14:00:59Z","manifest_digest":"sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6","artifact_state":"available"}}`
-	const row = standInInventoryID + "\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tmanaged\ttrue\t3\t12\t2026-11-19T14:01:00.000000000Z\tfull\t2026-11-19T14:00:00.000000000Z\t" + location + "\t0\t0\n"
-	const workRead = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
-	items := strings.Replace(machineRefreshItems, `"slug": "work"`, `"slug": null`, 1)
+	t.Run("TSV", func(t *testing.T) {
+		const inventoryRead = "GET /api/v1/inventories/" + standInInventoryID
+		const location = "/runs/inventories/fs_d6jc2s8fctc5g3p2m7g0/" + standInInventoryID
+		const completed = `{"id":"` + standInInventoryID + `","storage_id":"fs_d6jc2s8fctc5g3p2m7g0","status":"completed","ownership":"managed","scope_prefix":null,"location":"` + location + `","created_at":"2026-11-19T14:00:00Z","finished_at":"2026-11-19T14:01:00Z","in_use":true,"result":{"coverage":"full","file_count":3,"size_bytes":12,"allocated_bytes":null,"unsized_files":0,"listing_started_at":"2026-11-19T14:00:01Z","listing_finished_at":"2026-11-19T14:00:59Z","manifest_digest":"sha256:41c7d09e2b6a5f8830e1c4b7a9d2f6053b8e7c1a4d0f9e2b6c5a8371d4e0f9b6","artifact_state":"available"}}`
+		const row = standInInventoryID + "\tfs_d6jc2s8fctc5g3p2m7g0\t\\N\tcompleted\tmanaged\ttrue\t3\t12\t2026-11-19T14:01:00.000000000Z\tfull\t2026-11-19T14:00:00.000000000Z\t" + location + "\t0\t0\n"
+		const workRead = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
+		items := strings.Replace(machineRefreshItems, `"slug": "work"`, `"slug": null`, 1)
 
-	for _, tc := range []struct {
-		name   string
-		flag   []string
-		header string
-	}{
-		{name: "with header", header: inventoryListTSVHeader},
-		{name: "without header", flag: []string{"--no-header"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			const refresh = "POST /api/v1/machines/devbox/refresh"
-			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				refresh:       {{202, items}},
-				inventoryRead: {ok(completed)},
-				"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0": {ok(`{"id":"fs_d6jc2t0fctc5g3p2m7h0","slug":"media","kind":"filesystem","settings":{"path":"/mnt/media"}}`)},
+		for _, tc := range []struct {
+			name   string
+			flag   []string
+			header string
+		}{
+			{name: "with header", header: inventoryListTSVHeader},
+			{name: "without header", flag: []string{"--no-header"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				const refresh = "POST /api/v1/machines/devbox/refresh"
+				server, stand := serveRoutes(t, map[string][]standInAnswer{
+					refresh:       {{202, items}},
+					inventoryRead: {ok(completed)},
+					"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0": {ok(`{"id":"fs_d6jc2t0fctc5g3p2m7h0","slug":"media","kind":"filesystem","settings":{"path":"/mnt/media"}}`)},
+				})
+
+				args := append([]string{"machine", "refresh", "devbox", "-o", "tsv"}, tc.flag...)
+				runAgainst(t, server, args...).check(t, commandRun{
+					stdout: tc.header + row,
+					stderr: "error: media cannot be reached: nothing is mounted at its path\n",
+					exit:   1,
+				})
+				sameWrites(t, stand, refresh)
+				if got := len(stand.queries(inventoryRead)); got != 1 {
+					t.Errorf("getInventory requests = %d, want 1 during the wait", got)
+				}
+				if got := len(stand.queries(workRead)); got != 0 {
+					t.Errorf("storage reads for the inventory row = %d, want 0", got)
+				}
 			})
+		}
 
-			args := append([]string{"machine", "refresh", "devbox", "-o", "tsv"}, tc.flag...)
-			runAgainst(t, server, args...).check(t, commandRun{
-				stdout: tc.header + row,
-				stderr: "error: media cannot be reached: nothing is mounted at its path\n",
-				exit:   1,
-			})
-			sameWrites(t, stand, refresh)
-			if got := len(stand.queries(inventoryRead)); got != 1 {
-				t.Errorf("getInventory requests = %d, want 1 during the wait", got)
-			}
-			if got := len(stand.queries(workRead)); got != 0 {
-				t.Errorf("storage reads for the inventory row = %d, want 0", got)
-			}
-		})
-	}
+	})
 }

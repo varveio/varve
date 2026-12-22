@@ -6,7 +6,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 
 	"github.com/varveio/varve/internal/extid"
@@ -16,17 +15,17 @@ import (
 	"github.com/varveio/varve/internal/swathsource"
 )
 
-// refreshObserverResolver is the refresher's resolver: it binds live and
-// Swath import observers and checks a listing against this machine's
-// volumes (liveResolver), and binds the observers of an inventory and
-// reads its publication (inventoryResolver).
+// refreshObserverResolver is the refresher's resolver: it binds live
+// observers and checks a listing against this machine's volumes
+// (liveResolver), and binds the observers of an inventory and reads its
+// publication (inventoryResolver).
 type refreshObserverResolver struct {
 	*liveResolver
 	*inventoryResolver
 }
 
-// liveResolver binds live and Swath import refresh observers, and checks a
-// Filesystem listing against the volume of its root on this machine.
+// liveResolver binds live refresh observers, and checks a Filesystem
+// listing against the volume of its root on this machine.
 type liveResolver struct {
 	version     string
 	filesystems *localfs.Source
@@ -58,8 +57,8 @@ type inventoryResolver struct {
 	inventories *inventoryBrowser
 }
 
-// newRefreshObserverResolver binds live, Swath import, and attached-inventory
-// refresh observers. inventories, which may be nil, serves attached runs.
+// newRefreshObserverResolver binds live and attached-inventory refresh
+// observers. inventories, which may be nil, serves attached runs.
 func newRefreshObserverResolver(version string, inventories *inventoryBrowser, options resolverOptions) *refreshObserverResolver {
 	return &refreshObserverResolver{
 		liveResolver: &liveResolver{
@@ -140,38 +139,6 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 	}
 }
 
-// ResolveSwath binds a sorted local inventory to an existing Bucket without
-// constructing a provider adapter and returns the run it opened. The import
-// is observed from the run's summary, as a refresh from an attached
-// inventory is, after a walk that checks every key.
-func (resolver *liveResolver) ResolveSwath(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, request storage.SwathImport) (observation.MultiSource, storage.InventoryRun, error) {
-	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket {
-		return nil, storage.InventoryRun{}, errors.New("refresh observer: invalid Swath resolver")
-	}
-	if err := binding.Validate(); err != nil {
-		return nil, storage.InventoryRun{}, err
-	}
-	if _, ok := binding.Bucket(); !ok {
-		return nil, storage.InventoryRun{}, errors.New("refresh observer: Swath requires a Bucket binding")
-	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		return nil, storage.InventoryRun{}, err
-	}
-	listing, err := openSwathListing(ctx, request.Directory, source, resolver.limits.recordedReads())
-	if err != nil {
-		return nil, storage.InventoryRun{}, err
-	}
-	run := storage.InventoryRun{Location: request.Directory, PublishedAt: listing.published, ManifestSHA256: listing.manifest}
-
-	inventory, err := swathsource.OpenInventory(listing.dataset)
-	if err != nil {
-		return nil, storage.InventoryRun{}, errors.Join(swathImportError(ctx, err), listing.Close())
-	}
-	observer := &inventoryObserver{inventory: inventory, checkKeys: true, publishedAt: listing.published, version: resolver.version, readError: swathImportError}
-	return closableMultiSource{MultiSource: observer, close: listing.Close}, run, nil
-}
-
 // bindBucket opens a live lister of the Bucket for one refresh, in the
 // binding's access mode; the observer closes it. A lister that does not
 // open is UNAVAILABLE, or STORAGE_UNREACHABLE for credentials or a
@@ -203,24 +170,4 @@ func (resolver *liveResolver) bindBucket(ctx context.Context, id extid.StorageID
 	return &bucketObserver{lister: lister, version: resolver.version, provider: configuration.Provider, walkRefused: swathsource.WalkRefused(bucket)}, nil
 }
 
-type closableMultiSource struct {
-	observation.MultiSource
-	close func() error
-}
-
-func (source closableMultiSource) Close() error {
-	if source.close == nil {
-		return nil
-	}
-
-	if err := source.close(); err != nil {
-		return fmt.Errorf("close bucket refresh source: %w", err)
-	}
-
-	return nil
-}
-
-var (
-	_ storage.RefreshObserverResolver      = (*liveResolver)(nil)
-	_ storage.SwathRefreshObserverResolver = (*liveResolver)(nil)
-)
+var _ storage.RefreshObserverResolver = (*liveResolver)(nil)

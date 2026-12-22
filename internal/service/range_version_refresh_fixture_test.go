@@ -35,6 +35,10 @@ type refreshOptions struct {
 	request    storage.PathRefreshRequest
 	beforeWalk func()
 	refuse     error
+
+	// paths, when set, is the service the refresher asks in place of the
+	// record's.
+	paths storage.RefreshSupport
 }
 
 // offeringStore is the record's store as a composition's refresher
@@ -71,7 +75,11 @@ func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path st
 		resolved.beforeWalk = sync.OnceFunc(options.beforeWalk)
 	}
 	store := &offeringStore{currentKeeping: currentKeeping{lister.store}, refuse: options.refuse}
-	refresher := storage.NewRefresher(store, newRefreshObserverResolver("test", browser, resolved), lister.backend.Service, nil)
+	var paths storage.RefreshSupport = lister.backend.Service
+	if options.paths != nil {
+		paths = options.paths
+	}
+	refresher := storage.NewRefresher(store, newRefreshObserverResolver("test", browser, resolved), paths, nil)
 
 	result, err := refresher.RefreshPath(t.Context(), id, path, options.request)
 	if err != nil && options.refuse == nil {

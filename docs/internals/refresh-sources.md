@@ -130,5 +130,5 @@ A complete live miss can establish absence directly. A live miss before the read
 reaches the path fails as incomplete. The metadata write has already committed.
 
 - Inventory preference and live fallback share one fixture. [TestRegistrationTakesTheInventoryFiguresWhateverThePreference and TestRegistrationReadsLiveWhereNoInventoryHasThePath](../../internal/service/registration_figures_test.go)
-- Scope and root handling have separate guards. [TestRegistrationObservesThePathAlone](../../internal/storage/refresh_registration_test.go) · [TestRepeatRootRegistrationSkipsObservation](../../internal/server/paths_first_observation_test.go)
+- Scope and root handling have separate guards. [TestRegistrationObservesThePathAlone](../../internal/storage/refresh_registration_test.go) · [TestRepeatRootRegistrationSkipsObservation](../../internal/server/paths_test.go)
 - The repeat case checks the stored timestamp after the request. [TestRepeatRegistrationKeepsNewerLiveObservation](../../internal/service/registration_refresh_test.go)

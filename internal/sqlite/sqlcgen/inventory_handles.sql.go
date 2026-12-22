@@ -18,7 +18,6 @@ SELECT
   manifest_sha256,
   attached_at,
   snapshot,
-  refresh_from,
   filesystem_total_bytes,
   filesystem_free_bytes,
   filesystem_available_bytes,
@@ -59,7 +58,6 @@ type GetInventoryHandleRow struct {
 	ManifestSha256           string         `db:"manifest_sha256"`
 	AttachedAt               string         `db:"attached_at"`
 	Snapshot                 []byte         `db:"snapshot"`
-	RefreshFrom              string         `db:"refresh_from"`
 	FilesystemTotalBytes     sql.NullInt64  `db:"filesystem_total_bytes"`
 	FilesystemFreeBytes      sql.NullInt64  `db:"filesystem_free_bytes"`
 	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
@@ -79,7 +77,6 @@ func (q *Queries) GetInventoryHandle(ctx context.Context, storagePk int64) (GetI
 		&i.ManifestSha256,
 		&i.AttachedAt,
 		&i.Snapshot,
-		&i.RefreshFrom,
 		&i.FilesystemTotalBytes,
 		&i.FilesystemFreeBytes,
 		&i.FilesystemAvailableBytes,
@@ -122,51 +119,11 @@ func (q *Queries) GetInventoryHandleOwner(ctx context.Context, storagePk int64) 
 	return i, err
 }
 
-const setInventoryRefreshFrom = `-- name: SetInventoryRefreshFrom :one
+const setInventoryRefreshFrom = `-- name: SetInventoryRefreshFrom :exec
 UPDATE inventory_handles
 SET
   refresh_from = ?1
 WHERE inventory_handles.storage_pk = ?2
-RETURNING
-  (SELECT inventory_id FROM storage_resources AS s WHERE s.storage_pk = inventory_handles.storage_pk) AS inventory_id,
-  location,
-  published_at,
-  manifest_sha256,
-  attached_at,
-  snapshot,
-  refresh_from,
-  filesystem_total_bytes,
-  filesystem_free_bytes,
-  filesystem_available_bytes,
-  filesystem_measured_at,
-  -- sqlc names a subquery in RETURNING by its inner column alone.
-  (
-    SELECT inventories.observed_through AS listing_finished_at
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS listing_finished_at,
-  (
-    SELECT inventories.unread_entries_only AS unread_entries_only
-    FROM storage_resources AS s
-    JOIN inventories
-      ON inventories.storage_pk = s.storage_pk
-      AND inventories.id = s.inventory_id
-    WHERE s.storage_pk = inventory_handles.storage_pk
-  ) AS unread_entries_only,
-  (
-    SELECT EXISTS (
-      SELECT 1
-      FROM storage_resources AS s
-      JOIN inventories
-        ON inventories.storage_pk = s.storage_pk
-        AND inventories.id = s.inventory_id
-      WHERE s.storage_pk = inventory_handles.storage_pk
-        AND inventories.ownership = 'managed'
-    ) AS managed
-  ) AS managed
 `
 
 type SetInventoryRefreshFromParams struct {
@@ -174,43 +131,9 @@ type SetInventoryRefreshFromParams struct {
 	StoragePk   int64  `db:"storage_pk"`
 }
 
-type SetInventoryRefreshFromRow struct {
-	InventoryID              []byte         `db:"inventory_id"`
-	Location                 string         `db:"location"`
-	PublishedAt              string         `db:"published_at"`
-	ManifestSha256           string         `db:"manifest_sha256"`
-	AttachedAt               string         `db:"attached_at"`
-	Snapshot                 []byte         `db:"snapshot"`
-	RefreshFrom              string         `db:"refresh_from"`
-	FilesystemTotalBytes     sql.NullInt64  `db:"filesystem_total_bytes"`
-	FilesystemFreeBytes      sql.NullInt64  `db:"filesystem_free_bytes"`
-	FilesystemAvailableBytes sql.NullInt64  `db:"filesystem_available_bytes"`
-	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
-	ListingFinishedAt        sql.NullString `db:"listing_finished_at"`
-	UnreadEntriesOnly        sql.NullInt64  `db:"unread_entries_only"`
-	Managed                  bool           `db:"managed"`
-}
-
-func (q *Queries) SetInventoryRefreshFrom(ctx context.Context, arg SetInventoryRefreshFromParams) (SetInventoryRefreshFromRow, error) {
-	row := q.db.QueryRowContext(ctx, setInventoryRefreshFrom, arg.RefreshFrom, arg.StoragePk)
-	var i SetInventoryRefreshFromRow
-	err := row.Scan(
-		&i.InventoryID,
-		&i.Location,
-		&i.PublishedAt,
-		&i.ManifestSha256,
-		&i.AttachedAt,
-		&i.Snapshot,
-		&i.RefreshFrom,
-		&i.FilesystemTotalBytes,
-		&i.FilesystemFreeBytes,
-		&i.FilesystemAvailableBytes,
-		&i.FilesystemMeasuredAt,
-		&i.ListingFinishedAt,
-		&i.UnreadEntriesOnly,
-		&i.Managed,
-	)
-	return i, err
+func (q *Queries) SetInventoryRefreshFrom(ctx context.Context, arg SetInventoryRefreshFromParams) error {
+	_, err := q.db.ExecContext(ctx, setInventoryRefreshFrom, arg.RefreshFrom, arg.StoragePk)
+	return err
 }
 
 const setStorageInventory = `-- name: SetStorageInventory :exec
@@ -229,7 +152,7 @@ func (q *Queries) SetStorageInventory(ctx context.Context, arg SetStorageInvento
 	return err
 }
 
-const upsertInventoryHandle = `-- name: UpsertInventoryHandle :one
+const upsertInventoryHandle = `-- name: UpsertInventoryHandle :exec
 INSERT INTO inventory_handles (
   storage_pk,
   location,
@@ -264,8 +187,6 @@ ON CONFLICT(storage_pk) DO UPDATE SET
   filesystem_available_bytes = excluded.filesystem_available_bytes,
   filesystem_measured_at = excluded.filesystem_measured_at,
   profiles_manifest_sha256 = NULL
-RETURNING
-  refresh_from
 `
 
 type UpsertInventoryHandleParams struct {
@@ -281,8 +202,8 @@ type UpsertInventoryHandleParams struct {
 	FilesystemMeasuredAt     sql.NullString `db:"filesystem_measured_at"`
 }
 
-func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventoryHandleParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, upsertInventoryHandle,
+func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventoryHandleParams) error {
+	_, err := q.db.ExecContext(ctx, upsertInventoryHandle,
 		arg.StoragePk,
 		arg.Location,
 		arg.PublishedAt,
@@ -294,7 +215,5 @@ func (q *Queries) UpsertInventoryHandle(ctx context.Context, arg UpsertInventory
 		arg.FilesystemAvailableBytes,
 		arg.FilesystemMeasuredAt,
 	)
-	var refresh_from string
-	err := row.Scan(&refresh_from)
-	return refresh_from, err
+	return err
 }

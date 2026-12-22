@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -140,106 +139,6 @@ func (store *Store) ListTagsForPaths(ctx context.Context, id extid.StorageOrMach
 		result = append(result, storage.TagRecord{Path: row.Path, Key: row.Key, Value: row.Value})
 	}
 	return result, nil
-}
-
-// ListStorageTagKeys returns direct tag keys observed on registered paths.
-func (store *Store) ListStorageTagKeys(ctx context.Context) ([]storage.TagKeyRecord, error) {
-	rows, err := sqlcgen.New(store.db).ListStorageTagKeys(ctx)
-	if err != nil {
-		return nil, classify(err)
-	}
-
-	result := make([]storage.TagKeyRecord, len(rows))
-	for index, row := range rows {
-		result[index] = storage.TagKeyRecord{Key: row.Key, RegisteredCount: row.RegisteredCount}
-	}
-
-	return result, nil
-}
-
-// PatchTags atomically registers a path and adds or replaces direct tags.
-func (store *Store) PatchTags(ctx context.Context, id extid.StorageOrMachineID, path string, tags map[string]string, now time.Time) (storage.RegistrationWriteResult, error) {
-	if err := refuseMachinePath(id, path); err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	if id.Type == extid.Machine {
-		patch := make(map[string]*string, len(tags))
-		for key, value := range tags {
-			patch[key] = &value
-		}
-		changed, err := store.patchMachineTags(ctx, id, patch, now)
-		return storage.RegistrationWriteResult{MetadataChanged: changed}, err
-	}
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getOwnerPK(ctx, queries, id)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	changed, err := upsertTags(ctx, queries, storagePK, path, tags)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	if changed {
-		if err := queries.TouchRegisteredPath(ctx, sqlcgen.TouchRegisteredPathParams{UpdatedAt: stamp, StoragePk: storagePK, Path: path}); err != nil {
-			return storage.RegistrationWriteResult{}, classify(err)
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-
-	return storage.RegistrationWriteResult{Created: created, MetadataChanged: changed}, nil
-}
-
-// DeleteTag atomically removes a direct tag without changing registration.
-func (store *Store) DeleteTag(ctx context.Context, id extid.StorageOrMachineID, path, key string, now time.Time) (bool, error) {
-	if id.Type == extid.Machine {
-		if path != "" {
-			return false, nil
-		}
-		return store.patchMachineTags(ctx, id, map[string]*string{key: nil}, now)
-	}
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getOwnerPK(ctx, queries, id)
-	if err != nil {
-		return false, err
-	}
-	result, err := queries.DeleteDirectTag(ctx, sqlcgen.DeleteDirectTagParams{StoragePk: storagePK, Path: path, Key: key})
-	if err != nil {
-		return false, classify(err)
-	}
-	changed, err := rowsChanged(result)
-	if err != nil {
-		return false, err
-	}
-	if changed {
-		if err := queries.TouchRegisteredPath(ctx, sqlcgen.TouchRegisteredPathParams{UpdatedAt: formatTime(now), StoragePk: storagePK, Path: path}); err != nil {
-			return false, classify(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return false, classify(err)
-	}
-
-	return changed, nil
 }
 
 func upsertTags(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, tags map[string]string) (bool, error) {

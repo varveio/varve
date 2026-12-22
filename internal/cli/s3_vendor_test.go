@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
 	"bytes"
@@ -338,7 +338,7 @@ func vendorSession(t *testing.T) func(args ...string) (string, string, int) {
 	t.Setenv("AWS_ENDPOINT_URL", "")
 	t.Setenv("AWS_ENDPOINT_URL_S3", "")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-	return noteSession(t, service.Home(filepath.Join(t.TempDir(), "home")))
+	return recordSession(t, service.Home(filepath.Join(t.TempDir(), "home")))
 }
 
 // refreshed is what `varve refresh SLUG:` prints for a listing that
@@ -371,77 +371,86 @@ func addVendorBucket(t *testing.T, run func(...string) (string, string, int), sl
 	}
 }
 
-// TestBackblazeB2 adds a Bucket at a B2 endpoint as the recipe gives it,
-// the bucket addressed in the URL path, and lists it whole.
-func TestBackblazeB2(t *testing.T) {
-	store := &vendorStore{bucket: "example-b2", host: "s3.us-west-004.backblazeb2.com", region: "us-west-004", pathStyle: true, size: 3, startLimit: b2MaxStart}
-	for i := range 2100 {
-		store.keys = append(store.keys, fmt.Sprintf("logs/%04d", i))
+// TestS3CompatibleVendors adds a Bucket at each S3-compatible store as
+// its recipe gives it and lists it whole with refresh: Backblaze B2 with
+// the bucket in the URL path, across pages that end on keys longer than
+// the start key B2 takes; Cloudflare R2 at its standard endpoint, which
+// returns a longer key before its prefix, and at a custom hostname with a
+// flat listing; and Tigris at its global endpoint, the bucket in the host
+// name, listed by key ranges as any S3 bucket. swath has no evidence of
+// Tigris's own listing; that row proves what Varve sends, not how Tigris
+// answers.
+//
+// These run the listing child through the local client. What they check,
+// that the listing is complete at each store, is the swath library's and
+// internal/swathlist's, whose tests do not hold it; they stay here until
+// those do.
+func TestS3CompatibleVendors(t *testing.T) {
+	const r2 = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
+	keys := func(count int, name func(int) []string) []string {
+		var keys []string
+		for i := range count {
+			keys = append(keys, name(i)...)
+		}
+		return keys
 	}
-	store.serve(t)
-	run := vendorSession(t)
 
-	count := addAndRefresh(t, run, "b2", "s3://example-b2", "--endpoint-url", "https://s3.us-west-004.backblazeb2.com", "--s3-region", "us-west-004", "--s3-path-style")
-	if count != "2100" {
-		t.Fatalf("the listing has %s objects, want 2100", count)
-	}
-}
-
-// TestBackblazeB2LongKeys verifies a complete inventory across pages ending
-// on keys beyond B2's accepted start-key length.
-func TestBackblazeB2LongKeys(t *testing.T) {
-	store := &vendorStore{bucket: "example-b2", host: "s3.us-west-004.backblazeb2.com", region: "us-west-004", pathStyle: true, size: 3, startLimit: b2MaxStart}
-	for i := range 1500 {
-		store.keys = append(store.keys, fmt.Sprintf("m/%s%05d", strings.Repeat("x", 1024-len("m/")-5), i))
-	}
-	store.serve(t)
-	run := vendorSession(t)
-
-	count := addAndRefresh(t, run, "b2", "s3://example-b2", "--endpoint-url", "https://s3.us-west-004.backblazeb2.com", "--s3-region", "us-west-004", "--s3-path-style")
-	if count != "1500" {
-		t.Fatalf("the listing has %s objects, want 1500", count)
-	}
-}
-
-// TestCloudflareR2 checks that the standard endpoint inventories every key
-// even when the store returns a longer key before its prefix.
-func TestCloudflareR2(t *testing.T) {
-	const host = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
-	store := &vendorStore{
-		bucket: "example-r2", host: host, region: "auto", pathStyle: true, size: 5, compareKeys: r2KeyOrder,
-		keys: []string{"a.jpg", "a.jpg.orig", "d/", "d/0", "d/1", "logs-old/x", "logs/y", "top"},
-	}
-	store.serve(t)
-	run := vendorSession(t)
-
-	count := addAndRefresh(t, run, "r2", "s3://example-r2", "--endpoint-url", "https://"+host, "--s3-region", "auto", "--s3-path-style")
-	if count != "8" {
-		t.Fatalf("the listing has %s objects, want 8", count)
+	for _, c := range []struct {
+		name  string
+		store vendorStore
+		args  []string
+	}{
+		{
+			name: "Backblaze B2",
+			store: vendorStore{bucket: "example-b2", host: "s3.us-west-004.backblazeb2.com", region: "us-west-004", pathStyle: true, size: 3, startLimit: b2MaxStart,
+				keys: keys(2100, func(i int) []string { return []string{fmt.Sprintf("logs/%04d", i)} })},
+			args: []string{"s3://example-b2", "--endpoint-url", "https://s3.us-west-004.backblazeb2.com", "--s3-region", "us-west-004", "--s3-path-style"},
+		},
+		{
+			name: "Backblaze B2, keys longer than its start key",
+			store: vendorStore{bucket: "example-b2", host: "s3.us-west-004.backblazeb2.com", region: "us-west-004", pathStyle: true, size: 3, startLimit: b2MaxStart,
+				keys: keys(1500, func(i int) []string {
+					return []string{fmt.Sprintf("m/%s%05d", strings.Repeat("x", 1024-len("m/")-5), i)}
+				})},
+			args: []string{"s3://example-b2", "--endpoint-url", "https://s3.us-west-004.backblazeb2.com", "--s3-region", "us-west-004", "--s3-path-style"},
+		},
+		{
+			name: "Cloudflare R2",
+			store: vendorStore{bucket: "example-r2", host: r2, region: "auto", pathStyle: true, size: 5, compareKeys: r2KeyOrder,
+				keys: []string{"a.jpg", "a.jpg.orig", "d/", "d/0", "d/1", "logs-old/x", "logs/y", "top"}},
+			args: []string{"s3://example-r2", "--endpoint-url", "https://" + r2, "--s3-region", "auto", "--s3-path-style"},
+		},
+		{
+			name: "Cloudflare R2 at a custom hostname, flat",
+			store: vendorStore{bucket: "example-r2", host: "r2-alias.example", region: "auto", pathStyle: true, size: 5, compareKeys: r2KeyOrder,
+				keys: keys(3000, func(i int) []string { return []string{fmt.Sprintf("file%04da", i), fmt.Sprintf("file%04db", i)} })},
+			args: []string{"s3://example-r2", "--endpoint-url", "https://r2-alias.example", "--s3-region", "auto", "--s3-path-style"},
+		},
+		{
+			name: "Tigris",
+			store: vendorStore{bucket: "example-tigris", host: "t3.storage.dev", region: "auto", size: 7,
+				keys: keys(2500, func(i int) []string { return []string{fmt.Sprintf("logs/%05d", i)} })},
+			args: []string{"s3://example-tigris", "--endpoint-url", "https://t3.storage.dev", "--s3-region", "auto"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.store.serve(t)
+			run := vendorSession(t)
+			if count := addAndRefresh(t, run, "vendor", c.args...); count != strconv.Itoa(len(c.store.keys)) {
+				t.Fatalf("the listing has %s objects, want %d", count, len(c.store.keys))
+			}
+		})
 	}
 }
 
 // failedVendorListing is the receipt of a failed inventory.
 var failedVendorListing = regexp.MustCompile(`\Ainv_[0-9a-v]{20} failed\n\z`)
 
-// TestCloudflareR2Alias checks that a flat listing at a custom hostname
-// completes in full and that the out-of-order listings fail explicitly.
+// TestCloudflareR2Alias checks that a listing at a custom hostname of R2
+// whose keys come out of order fails explicitly, never completes short. It
+// belongs with the swath library's and internal/swathlist's tests, as
+// TestS3CompatibleVendors does.
 func TestCloudflareR2Alias(t *testing.T) {
-	t.Run("flat", func(t *testing.T) {
-		const host = "r2-alias.example"
-		store := &vendorStore{bucket: "example-r2", host: host, region: "auto", pathStyle: true, size: 5, compareKeys: r2KeyOrder}
-		for i := range 3000 {
-			stem := fmt.Sprintf("file%04d", i)
-			store.keys = append(store.keys, stem+"a", stem+"b")
-		}
-		store.serve(t)
-		run := vendorSession(t)
-
-		count := addAndRefresh(t, run, "r2", "s3://example-r2", "--endpoint-url", "https://"+host, "--s3-region", "auto", "--s3-path-style")
-		if count != "6000" {
-			t.Fatalf("alias inventory completed with %s of 6000 keys", count)
-		}
-	})
-
 	for _, shape := range []struct {
 		name          string
 		first, second string
@@ -471,23 +480,5 @@ func TestCloudflareR2Alias(t *testing.T) {
 				t.Fatalf("alias inventory: exit %d, stdout %q, stderr %q; want listing failure", status, stdout, stderr)
 			}
 		})
-	}
-}
-
-// TestTigris adds a Bucket at Tigris's global endpoint as the recipe gives
-// it, the bucket addressed in the host name, and lists it whole by key
-// ranges, as any S3 bucket. swath has no evidence of Tigris's own
-// listing; this proves what Varve sends, not how Tigris answers.
-func TestTigris(t *testing.T) {
-	store := &vendorStore{bucket: "example-tigris", host: "t3.storage.dev", region: "auto", size: 7}
-	for i := range 2500 {
-		store.keys = append(store.keys, fmt.Sprintf("logs/%05d", i))
-	}
-	store.serve(t)
-	run := vendorSession(t)
-
-	count := addAndRefresh(t, run, "tigris", "s3://example-tigris", "--endpoint-url", "https://t3.storage.dev", "--s3-region", "auto")
-	if count != "2500" {
-		t.Fatalf("the listing has %s objects, want 2500", count)
 	}
 }

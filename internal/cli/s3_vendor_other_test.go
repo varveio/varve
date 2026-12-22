@@ -3,6 +3,6 @@
 
 //go:build !windows
 
-package cli_test
+package cli
 
 const vendorCAFileEnv = "SSL_CERT_FILE"

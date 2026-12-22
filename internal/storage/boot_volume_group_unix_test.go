@@ -162,7 +162,7 @@ func TestARefusedRepeatWritesNothing(t *testing.T) {
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
 	markers := newAliasDisk()
 	disk := &bootDisk{data: "/data", firmlinks: []mounts.Firmlink{{Source: "/Users", Target: "Users"}}}
-	service := markerServiceOver(t, store, storage.Machine{Locate: everyFolderIsATop, Markers: markers, BootDisk: disk})
+	service := markerServiceOver(t, store, markerNow, storage.Machine{Locate: everyFolderIsATop, Markers: markers, BootDisk: disk})
 
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: "/data", MountOnly: true})
 	if err != nil || added.Resource.Filesystem.MarkerExpected {
@@ -193,6 +193,10 @@ func (caseInsensitiveDisk) InspectFilesystem(locator string) (storage.Filesystem
 
 func (caseInsensitiveDisk) SameDirectory(registration storage.FilesystemRegistration, locator string) bool {
 	return strings.EqualFold(registration.CurrentLocator, locator)
+}
+
+func (caseInsensitiveDisk) LookAtPath(_ context.Context, _, path string) (string, error) {
+	return path, nil
 }
 
 func (disk *caseInsensitiveDisk) locate(_ context.Context, directory string) (mounts.Location, error) {
@@ -379,7 +383,7 @@ func TestARepeatWithAnUnchangedGroupStillRefusesAMovedFilesystem(t *testing.T) {
 		return mounts.Location{Point: directory}, nil
 	})
 	machine.BootDisk = disk
-	service := markerServiceOver(t, store, machine)
+	service := markerServiceOver(t, store, markerNow, machine)
 
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: "/data", MountOnly: true})
 	if err != nil {
@@ -392,7 +396,7 @@ func TestARepeatWithAnUnchangedGroupStillRefusesAMovedFilesystem(t *testing.T) {
 			resource.Filesystem.CurrentLocator = "file:///elsewhere"
 			resource.Filesystem.MarkerExpected = true
 			return resource, nil
-		})
+		}, storage.UpdateStorageOptions{})
 		if err != nil {
 			t.Error(err)
 		}

@@ -40,9 +40,7 @@ func newDeletionFixture(t *testing.T) deletionFixture {
 
 	now := time.Now().UTC()
 	record := storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("work"), DeclaredLocator: "file://" + directory, CurrentLocator: "file://" + directory, CreatedAt: now, UpdatedAt: now}
-	if _, _, err := store.CreateFilesystem(ctx, record, storage.OwnMachine{ID: extid.Payload{0xfe}, Name: "devbox"}); err != nil {
-		t.Fatal(err)
-	}
+	addRecordedVolume(t, ctx, store, record)
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 
 	pending, created, err := store.InsertPendingInventory(ctx, storage.PendingInventory{ID: extid.Payload{0xa0, 1}, StorageID: filesystem, RequestedAt: now})
@@ -235,5 +233,33 @@ func TestDeleteInventoryCleanupAfterACrash(t *testing.T) {
 	note := fixture.filesystem.String() + "/" + extid.NewInventoryID(fixture.pending.ID).String() + "/a-note-of-mine.txt"
 	if got := fixture.left(t); !slices.Equal(got, []string{note}) {
 		t.Fatalf("files after the later cleanup = %q, want the note alone", got)
+	}
+}
+
+// TestInventoryDeletionRefusal refuses deleting an inventory that is
+// being listed with INVENTORY_ACTIVE, then the one in use with
+// INVENTORY_IN_USE, and lets any other be deleted.
+func TestInventoryDeletionRefusal(t *testing.T) {
+	work := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
+	for _, test := range []struct {
+		name   string
+		status storage.InventoryStatus
+		inUse  bool
+		code   apierr.Code
+	}{
+		{"completed", storage.InventoryCompleted, false, ""},
+		{"failed", storage.InventoryFailed, false, ""},
+		{"in use", storage.InventoryCompleted, true, apierr.CodeInventoryInUse},
+		{"running", storage.InventoryRunning, false, apierr.CodeInventoryActive},
+		{"running and in use", storage.InventoryRunning, true, apierr.CodeInventoryActive},
+	} {
+		err := storage.InventoryDeletionRefusal(storage.InventoryRecord{ID: extid.Payload{2}, StorageID: work, Status: test.status, InUse: test.inUse})
+		var refusal *apierr.Error
+		switch {
+		case test.code == "" && err != nil:
+			t.Errorf("%s: %v, want it deleted", test.name, err)
+		case test.code != "" && (!errors.As(err, &refusal) || refusal.Code() != test.code):
+			t.Errorf("%s: %v, want %s", test.name, err, test.code)
+		}
 	}
 }

@@ -9,9 +9,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 	"github.com/varveio/varve/internal/swathsource"
@@ -101,5 +103,44 @@ func TestCaptureRangeCancellationLetsRemovalProceed(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("inventory removal blocked after CaptureRange cancellation")
+	}
+}
+
+// TestCaptureRangeRefusesALaterVersionThanItWasAskedFor arms the read of a
+// folder against a version of the inventory in use whose manifest is gone,
+// the record naming a later one: the read is not armed on the later
+// version, whose rows the version it would write was not built on, and
+// the refresh is told the version changed, to read again.
+func TestCaptureRangeRefusesALaterVersionThanItWasAskedFor(t *testing.T) {
+	id := testBucketStorageID()
+	files := swathlist.NewInventoryFiles(t.TempDir(), id.String(), "inv_test")
+	if err := os.MkdirAll(files.Folder(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(files.Folder(), os.DirFS(swathFixture(t, s3Fixture))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(files.OwnerPath(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	current := fixtureHandle(t, files.Folder())
+	current.Managed, current.InventoryID = true, &extid.Payload{1}
+	replaced := current
+	replaced.ManifestSHA256 = strings.Repeat("0", 64)
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := newInventoryBrowser(staticHandleReader{handle: current})
+	t.Cleanup(func() { _ = browser.Close() })
+	observer := &versionObserver{
+		versionRanges: &bucketRanges{bucketObserver: &bucketObserver{}},
+		inventories:   browser,
+		binding:       binding,
+	}
+
+	captured, err := observer.CaptureRange(t.Context(), id, "bulk/", storage.InventoryInUse{Handle: &replaced}, storage.CaptureWhole)
+	if captured || !errors.Is(err, storage.ErrInventoryVersionChanged) {
+		t.Fatalf("CaptureRange = %t, %v; want false and the version changed", captured, err)
 	}
 }

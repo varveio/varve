@@ -4,23 +4,18 @@
 package cli
 
 import (
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
 const signatureRefusal = "Remove the signature query from the address and try again."
 
+// TestRefuseTypedSignature checks that an address typed with a signature
+// query is refused as a mistake of the command line before any request,
+// in text and in JSON, with nothing of the address in the text: before
+// register reads its batch input too.
 func TestRefuseTypedSignature(t *testing.T) {
-	var requests atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		w.WriteHeader(http.StatusBadRequest)
-	}))
-	defer server.Close()
+	server, stand := serveRoutes(t, nil)
 
 	for _, tc := range []struct {
 		name string
@@ -52,6 +47,9 @@ func TestRefuseTypedSignature(t *testing.T) {
 		{"import-storage", []string{"inventory", "import", "WORD", "/listing"}, "s3://b?sig=x"},
 		{"create-inventory", []string{"inventory", "create", "WORD"}, "gs://b?sig=x"},
 		{"list-inventory", []string{"inventory", "list", "WORD"}, "s3://b?sig=x"},
+		{"register-batch", []string{"register", "WORD", "-f", "-"}, "s3://b/k?sig=x"},
+		{"register-batch-file-drive", []string{"register", "WORD", "-f", "-"}, "file:///C:/work/a?sig=DEMO_TOKEN/../a"},
+		{"register-batch-dry-run", []string{"register", "WORD", "-f", "-", "--dry-run"}, "file:///C:/work/a?sig=DEMO_TOKEN/../a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := []string{"--verbose"}
@@ -61,46 +59,23 @@ func TestRefuseTypedSignature(t *testing.T) {
 				}
 				args = append(args, arg)
 			}
-			before := requests.Load()
-			human := runAgainst(t, server, args...)
-			machine := runAgainst(t, server, append(args, "-o", "json")...)
-			if after := requests.Load(); after != before {
-				t.Errorf("sent %d requests for a signed address", after-before)
+			command := tc.args[0]
+			if command == "storage" || command == "inventory" {
+				command += " " + tc.args[1]
 			}
-			if human.exit != 2 || human.stdout != "" || !strings.Contains(human.stderr, signatureRefusal+"\n  see: varve ") || strings.Contains(human.stderr, "://") {
-				t.Errorf("text refusal = %+v", human)
+			runAgainstInput(t, server, "", args...).check(t, commandRun{
+				stderr: "error: " + signatureRefusal + "\n  see: varve " + command + " --help\n",
+				exit:   exitUsage,
+			})
+			machine := runAgainstInput(t, server, "", append(args, "-o", "json")...)
+			const want = `{"error": {"code": "INVALID_REQUEST", "message": "` + signatureRefusal + `", "details": {}, "request_id": null}}`
+			if machine.exit != exitUsage || machine.stdout != "" || !sameJSON(t, machine.stderr, want) {
+				t.Errorf("JSON refusal = %+v, want exit %d and %s", machine, exitUsage, want)
 			}
-			var body struct {
-				Error struct {
-					Code    string
-					Message string
-					Details map[string]any
-				}
-			}
-			if err := json.Unmarshal([]byte(machine.stderr), &body); err != nil ||
-				machine.exit != 2 || machine.stdout != "" || body.Error.Code != "INVALID_REQUEST" ||
-				body.Error.Message != signatureRefusal || body.Error.Details == nil || len(body.Error.Details) != 0 {
-				t.Errorf("JSON refusal = %+v", machine)
+			if len(stand.sent) != 0 {
+				t.Errorf("sent %d requests for a signed address", len(stand.sent))
 			}
 		})
-	}
-}
-
-func TestRegisterRefusesSignatureBeforeBatchInput(t *testing.T) {
-	server, stand := serveRoutes(t, nil)
-	for _, args := range [][]string{
-		{"register", "s3://b/k?sig=x", "-f", "-"},
-		{"register", "file:///C:/work/a?sig=DEMO_TOKEN/../a", "-f", "-"},
-		{"register", "file:///C:/work/a?sig=DEMO_TOKEN/../a", "-f", "-", "--dry-run"},
-	} {
-		got := runWithStdin(t, server, "", args...)
-		got.check(t, commandRun{
-			stderr: "error: " + signatureRefusal + "\n  see: varve register --help\n",
-			exit:   2,
-		})
-	}
-	if len(stand.sent) != 0 {
-		t.Errorf("sent %d requests for a signed address, want none", len(stand.sent))
 	}
 }
 

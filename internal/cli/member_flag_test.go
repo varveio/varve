@@ -1,75 +1,58 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/varveio/varve/internal/service"
 )
 
-// TestRefusedMemberNamedAsFlag runs commands the server refuses for one
-// member against a real record: the text names the flag that gave the
-// member, and JSON keeps the member as the server named it.
+// TestRefusedMemberNamedAsFlag checks the text of a refusal the server
+// gives for one member: it names the flag that gave the member, whether
+// the server quoted the member or not, and keeps the server's message
+// where the member's name is a plain word in it. The JSON error is the
+// server's as it sent it. The refusals are the record's own.
 func TestRefusedMemberNamedAsFlag(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
-	t.Setenv("VARVE_OUTPUT", "")
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-
 	for _, tc := range []struct {
-		name   string
-		args   []string
-		stderr string
-		member string
+		name    string
+		args    []string
+		route   string
+		refusal string
+		stderr  string
 	}{
 		{
-			name:   "a quoted member",
-			args:   []string{"inventory", "import", "media", "/data/listings/media", "--expected-digest", "bad"},
-			stderr: "error: --expected-digest is not sha256: and 64 lowercase hexadecimal digits\n",
-			member: `"\"expected_manifest_digest\" is not sha256:`,
+			"a quoted member",
+			[]string{"inventory", "import", "media", "/data/listings/media", "--expected-digest", "bad"},
+			"POST /api/v1/storage/media/inventories/import",
+			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "expected_manifest_digest"}, "message": "\"expected_manifest_digest\" is not sha256: and 64 lowercase hexadecimal digits", "request_id": null}}`,
+			"error: --expected-digest is not sha256: and 64 lowercase hexadecimal digits\n",
 		},
 		{
-			name:   "a member the server leaves unquoted",
-			args:   []string{"cloud-account", "add", "Lab AWS", "--provider", "aws", "--account-id", "1234"},
-			stderr: "error: --account-id is not this provider's: an AWS account ID is 12 digits\n",
-			member: `"provider_account_id is not this provider's:`,
+			"a member the server leaves unquoted",
+			[]string{"cloud-account", "add", "Lab AWS", "--provider", "aws", "--account-id", "1234"},
+			"POST /api/v1/cloud-accounts",
+			`{"error": {"code": "INVALID_REQUEST", "details": {"field": "provider_account_id"}, "message": "provider_account_id is not this provider's: an AWS account ID is 12 digits", "request_id": null}}`,
+			"error: --account-id is not this provider's: an AWS account ID is 12 digits\n",
+		},
+		{
+			"a member's name as a plain word",
+			[]string{"storage", "add", "s3://example-public", "--s3-region", "us-east-1", "--anonymous"},
+			"POST /api/v1/storage",
+			`{"error": {"code": "INVALID_REQUEST", "message": "anonymous access is disabled", "details": {"field": "anonymous"}, "request_id": null}}`,
+			"error: anonymous access is disabled\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, stderr, exit := noteSession(t, home)(tc.args...)
-			if stdout != "" || stderr != tc.stderr || exit != 1 {
-				t.Errorf("stdout %q, stderr %q, exit %d; want stderr %q, exit 1", stdout, stderr, exit, tc.stderr)
-			}
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				tc.route: {{http.StatusBadRequest, tc.refusal}},
+			})
+			runAgainst(t, server, tc.args...).check(t, commandRun{stderr: tc.stderr, exit: exitFailure})
 
-			_, stderr, exit = noteSession(t, home)(append(tc.args, "-o", "json")...)
-			if exit != 1 || !strings.Contains(stderr, tc.member) {
-				t.Errorf("JSON stderr %q, exit %d; want the member as the server named it", stderr, exit)
+			got := runAgainst(t, server, append(tc.args, "-o", "json")...)
+			if got.exit != exitFailure || got.stdout != "" || !sameJSON(t, got.stderr, tc.refusal) {
+				t.Errorf("-o json: exit %d, stdout %q, stderr %s; want exit %d and the server's refusal", got.exit, got.stdout, got.stderr, exitFailure)
 			}
 		})
-	}
-}
-
-// TestRefusedMemberWordNotFlag sends a refusal whose first word is a
-// member's name used as a plain word, not as the member: the text keeps
-// the server's message.
-func TestRefusedMemberWordNotFlag(t *testing.T) {
-	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error": {"code": "INVALID_REQUEST", "message": "anonymous access is disabled", "details": {"field": "anonymous"}, "request_id": null}}`))
-	}))
-	t.Cleanup(refusing.Close)
-	t.Setenv("VARVE_ENDPOINT", refusing.URL)
-	t.Setenv("VARVE_OUTPUT", "")
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-
-	stdout, stderr, exit := noteSession(t, home)("storage", "add", "s3://example-public", "--s3-region", "us-east-1", "--anonymous")
-	if want := "error: anonymous access is disabled\n"; stdout != "" || stderr != want || exit != 1 {
-		t.Errorf("stdout %q, stderr %q, exit %d; want stderr %q, exit 1", stdout, stderr, exit, want)
 	}
 }

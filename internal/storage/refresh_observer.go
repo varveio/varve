@@ -190,31 +190,20 @@ func (binding RefreshBinding) Bucket() (BucketRefreshBinding, bool) {
 	return result, true
 }
 
+// RefreshResolver binds the observers a Refresher reads from and checks
+// the listings it puts in use.
+type RefreshResolver interface {
+	RefreshObserverResolver
+	InventoryRefreshObserverResolver
+	NamedListingResolver
+	ListingPublication
+	ListingVolume
+}
+
 // RefreshObserverResolver binds one allocated resource configuration to its
 // concrete runtime observer.
 type RefreshObserverResolver interface {
 	Resolve(context.Context, extid.StorageID, RefreshBinding) (observation.MultiSource, error)
-}
-
-// SwathImport selects a completed sorted Swath inventory for one whole-bucket
-// refresh.
-type SwathImport struct {
-	// Directory is the inventory's absolute directory on the executing server.
-	Directory string
-}
-
-// InventoryRun identifies the Swath run an inventory refresh or import read.
-type InventoryRun struct {
-	Location       string
-	PublishedAt    time.Time
-	ManifestSHA256 string
-}
-
-// SwathRefreshObserverResolver binds a completed sorted Swath inventory for one
-// whole-bucket observation without opening a provider client. It returns the
-// run it opened.
-type SwathRefreshObserverResolver interface {
-	ResolveSwath(context.Context, extid.StorageID, RefreshBinding, SwathImport) (observation.MultiSource, InventoryRun, error)
 }
 
 // InventoryRefreshObserverResolver binds the resource's attached inventory
@@ -246,12 +235,6 @@ type ListingPublication interface {
 // device means the record had no root marker to check.
 type ListingVolume interface {
 	ListingOnDevice(ctx context.Context, binding RefreshBinding, handle InventoryHandleRecord, device *uint64, rootID *VolumeID) (bool, error)
-}
-
-// ListingVolumeIdentity compares an inventory's recorded volume with the
-// current local root when both identities are available.
-type ListingVolumeIdentity interface {
-	ListingVolumeMatches(context.Context, RefreshBinding, *VolumeID) (bool, error)
 }
 
 func cloneString(value *string) *string {

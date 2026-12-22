@@ -41,7 +41,7 @@ func (repository *figuresRepository) GetInventoryRecord(_ context.Context, id ex
 
 // figuresListing counts a listing, or fails with failed.
 type figuresListing struct {
-	BucketChildrenSource
+	InventoryReader
 	read   bool
 	failed error
 }

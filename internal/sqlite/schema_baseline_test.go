@@ -138,13 +138,10 @@ WHERE list."unique" = 1
 // string, number or boolean, and an empty attribute key, and finds each
 // refused by the check that names it while a valid write passes.
 func TestRecordTablesAreStrictAndRefuseBadCountersAndAttributes(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
-	if _, err := store.SetPathAttributes(ctx, id, "runs/", map[string]storage.AttributeValue{"owner": "ana"}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"owner": "ana"}}, now)
 	execAll(t, store.db, `INSERT INTO inventories (id, storage_pk, status, requested_at, attempt, auth_mode, ownership)
 SELECT X'000000000000000000000001', storage_pk, 'running', 't', 1, 'anonymous', 'managed'
 FROM storage_resources`)

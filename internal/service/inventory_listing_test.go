@@ -409,14 +409,14 @@ func TestInventoryChildrenPagesAndTokens(t *testing.T) {
 	if _, err := decodeBucketChildrenCursor(&encoded); err == nil {
 		t.Fatal("decoder accepted a version 1 cursor")
 	}
-	spy := &countingHandleReader{inventoryHandleReader: harness.source.inventories.handles}
+	spy := &countingHandleReader{InventoryRepository: harness.source.inventories.handles}
 	harness.source.inventories.handles = spy
 	_, err = contentsPage(harness, id, "", 1, &encoded)
 	assertBucketChildrenCode(t, err, apierr.CodeInvalidCursor)
 	if spy.reads != 0 {
 		t.Fatalf("a version 1 cursor read the handle %d times", spy.reads)
 	}
-	harness.source.inventories.handles = spy.inventoryHandleReader
+	harness.source.inventories.handles = spy.InventoryRepository
 
 	// A malformed cursor is refused before any read, and a signed one whose
 	// page token the inventory did not issue for this level when it reads it.
@@ -436,13 +436,13 @@ func TestInventoryChildrenPagesAndTokens(t *testing.T) {
 
 // countingHandleReader counts the inventory handle reads it passes through.
 type countingHandleReader struct {
-	inventoryHandleReader
+	storage.InventoryRepository
 	reads int
 }
 
 func (reader *countingHandleReader) GetInventoryHandle(ctx context.Context, id extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
 	reader.reads++
-	return reader.inventoryHandleReader.GetInventoryHandle(ctx, id)
+	return reader.InventoryRepository.GetInventoryHandle(ctx, id)
 }
 
 func TestInventoryChildrenServeOnlyBucketsWithHandle(t *testing.T) {
@@ -494,15 +494,25 @@ func TestInventoryChildrenRefuseAChangedInventoryWithoutFallback(t *testing.T) {
 
 	reencodeManifest(t, copied)
 	_, err := contentsPage(harness, id, "", 10, nil)
-	assertRefusedHandle(t, err)
+	assertUnusableInventory(t, err)
 
 	if err := os.Remove(filepath.Join(copied, "manifest.json")); err != nil {
 		t.Fatal(err)
 	}
 	_, err = contentsPage(harness, id, "", 10, nil)
-	assertRefusedHandle(t, err)
+	assertUnusableInventory(t, err)
 	if providerCalls != 0 {
 		t.Fatalf("a refused inventory fell back to the provider %d times", providerCalls)
+	}
+}
+
+// assertUnusableInventory requires the v1 refusal of a recorded inventory
+// whose listing cannot be read.
+func assertUnusableInventory(t *testing.T, err error) {
+	t.Helper()
+	var portable *apierr.Error
+	if !errors.As(err, &portable) || portable.Code() != apierr.CodeInventoryNotUsable || portable.Details()["reason"] != storage.UseRefusedUnreadable {
+		t.Fatalf("error = %v, want INVENTORY_NOT_USABLE with reason unreadable", err)
 	}
 }
 
@@ -717,6 +727,10 @@ func (failingHandleReader) GetInventoryHandle(context.Context, extid.StorageID) 
 	return storage.InventoryHandleRecord{}, false, errors.New("invalid stored timestamp")
 }
 
+func (failingHandleReader) GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error) {
+	return storage.InventoryRecord{}, errors.New("invalid stored timestamp")
+}
+
 func TestInventoryChildrenAfterCloseOpenNothing(t *testing.T) {
 	harness := newBrowseHarness(t)
 	id := harness.bucket(t, "fixture-bucket")
@@ -858,7 +872,7 @@ func TestInventoryChildrenLogOneRecordPerPageWithoutListingContent(t *testing.T)
 		}
 	}
 	_, err = contentsPage(harness, id, "bulk/", 10, nil)
-	assertRefusedHandle(t, err)
+	assertUnusableInventory(t, err)
 
 	var records []map[string]any
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {

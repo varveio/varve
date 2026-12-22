@@ -550,7 +550,7 @@ func TestTheListingStaysInTheFolderItsInventoryWasHeldIn(t *testing.T) {
 		elsewhere:   elsewhere,
 		link:        func(target, path string) { testtemp.DirectoryLink(t, target, path) },
 	}
-	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner, own, valid)
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, listingFiles{home: listingRoot(record.home)}, runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
@@ -605,7 +605,7 @@ func TestCreateInventoryWhoseListerCannotStartFails(t *testing.T) {
 	backend := record.backend
 	own, valid := ownHome(record.home)
 	runner := unloggableRunner{swathLister{home: record.home, bindings: record.store}}
-	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner, own, valid)
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, listingFiles{home: listingRoot(record.home)}, runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 

@@ -241,10 +241,6 @@ func (summary MachineUsageSummary) AbsolutePath(key string) string {
 // as INVENTORY_REQUIRED about the machine.
 var ErrNoUsableInventory = errors.New("no mount has a usable inventory")
 
-type machineUsageSource interface {
-	MachineUsage(context.Context, []UsageMount, usage.Request, func(string) string) (MachineUsageRead, error)
-}
-
 // SummarizeMachine counts the selected machine's inventory tree at path,
 // with the panels and filters query asks for in the same read.
 func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path string, query UsageQuery) (MachineUsageSummary, error) {
@@ -252,14 +248,13 @@ func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path
 	if !valid {
 		return MachineUsageSummary{}, apierr.New(apierr.CodeInvalidPath, "invalid absolute machine path", map[string]any{"path": path})
 	}
-	source, ok := s.usages.(machineUsageSource)
-	if !ok {
+	if s.usages == nil {
 		return MachineUsageSummary{}, apierr.New(apierr.CodeUnavailable, "machine usage report producer is unavailable", nil)
 	}
 
 	operationCtx, cancel := context.WithTimeout(ctx, UsageTimeout)
 	defer cancel()
-	summary, err := s.summarizeMachine(operationCtx, source, id, scope, query)
+	summary, err := s.summarizeMachine(operationCtx, id, scope, query)
 	if ctx.Err() != nil {
 		return MachineUsageSummary{}, ctx.Err()
 	}
@@ -270,7 +265,7 @@ func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path
 	return summary, err
 }
 
-func (s *Service) summarizeMachine(ctx context.Context, source machineUsageSource, id extid.MachineID, absolute string, query UsageQuery) (MachineUsageSummary, error) {
+func (s *Service) summarizeMachine(ctx context.Context, id extid.MachineID, absolute string, query UsageQuery) (MachineUsageSummary, error) {
 	tree, err := s.machineUsageTree(ctx, id)
 	if err != nil {
 		return MachineUsageSummary{}, err
@@ -286,7 +281,7 @@ func (s *Service) summarizeMachine(ctx context.Context, source machineUsageSourc
 		if mount.Handle == nil {
 			continue
 		}
-		mount.Registrations, err = s.repository.ListUsageRegistrations(ctx, mount.ID(), "")
+		mount.Registrations, err = s.usageRegistrations(ctx, mount.ID(), "", true)
 		if err != nil {
 			return MachineUsageSummary{}, err
 		}
@@ -300,7 +295,7 @@ func (s *Service) summarizeMachine(ctx context.Context, source machineUsageSourc
 	}
 	// The source places each mount's registrations itself.
 	query.apply(&input, path)
-	read, err := source.MachineUsage(ctx, mounts, input, tree.absolutePath)
+	read, err := s.usages.MachineUsage(ctx, mounts, input, tree.absolutePath)
 	if errors.Is(err, ErrNoUsableInventory) {
 		return MachineUsageSummary{}, InventoryRequired(id.Owner(), ReasonNoInventory, "machine usage report requires an attached inventory of one of its Filesystems")
 	}
@@ -427,11 +422,6 @@ func (tree machineUsageTree) absolutePath(relative string) string {
 }
 
 func (s *Service) machineUsageCoverage(ctx context.Context, summary *MachineUsageSummary, mounts []UsageMount, contributors []int) error {
-	reader, ok := s.repository.(usageInventoryRecordReader)
-	if !ok {
-		return apierr.New(apierr.CodeUnavailable, "inventory record reader unavailable", nil)
-	}
-
 	summary.Truncated = summary.UnreadEntries > 0
 	seen := make(map[extid.Payload]bool)
 	var unreadOnly int64
@@ -451,7 +441,7 @@ func (s *Service) machineUsageCoverage(ctx context.Context, summary *MachineUsag
 			allShortfallsCounted = false
 		}
 
-		record, err := reader.GetInventoryRecord(ctx, id)
+		record, err := s.repository.GetInventoryRecord(ctx, id)
 		if err != nil {
 			return err
 		}

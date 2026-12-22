@@ -27,7 +27,11 @@ func TestWriteAlignedUsesTerminalCells(t *testing.T) {
 	}
 }
 
-func TestWriteListFormatsNumericColumns(t *testing.T) {
+// TestWriteList checks a list in each format: number columns grouped and
+// right-aligned in a table, columns marked wide in wide alone, the header
+// row left out with --no-header, TSV its own values, and a list with no
+// row printing nothing but the TSV header row.
+func TestWriteList(t *testing.T) {
 	columns := []column[[]string]{
 		valueColumn("NAME", "name", func(row []string) any { return row[0] }),
 		valueColumn("REFRESHED", "refreshed", func(row []string) any { return row[1] }),
@@ -53,16 +57,22 @@ func TestWriteListFormatsNumericColumns(t *testing.T) {
 		name    string
 		format  outputFormat
 		options listOptions
+		rows    [][]string
 		want    string
 	}{
-		{"table", formatTable, listOptions{}, "NAME   REFRESHED       FILES\n報告   never      ≥1,204,311\nnotes  3m ago              —\n"},
-		{"wide", formatWide, listOptions{}, "NAME   REFRESHED       FILES     SIZE\n報告   never      ≥1,204,311  4.0 KiB\nnotes  3m ago              —        —\n"},
-		{"no header", formatTable, listOptions{noHeader: true}, "報告   never   ≥1,204,311\nnotes  3m ago           —\n"},
-		{"tsv", formatTSV, listOptions{}, "name\trefreshed\tfile_count\tsize_bytes\n報告\tnever\t1204311\t4096\nnotes\t3m ago\t\\N\t\\N\n"},
+		{"table", formatTable, listOptions{}, rows, "NAME   REFRESHED       FILES\n報告   never      ≥1,204,311\nnotes  3m ago              —\n"},
+		{"wide", formatWide, listOptions{}, rows, "NAME   REFRESHED       FILES     SIZE\n報告   never      ≥1,204,311  4.0 KiB\nnotes  3m ago              —        —\n"},
+		{"no header", formatTable, listOptions{noHeader: true}, rows, "報告   never   ≥1,204,311\nnotes  3m ago           —\n"},
+		{"tsv", formatTSV, listOptions{}, rows, "name\trefreshed\tfile_count\tsize_bytes\n報告\tnever\t1204311\t4096\nnotes\t3m ago\t\\N\t\\N\n"},
+		{"tsv no header", formatTSV, listOptions{noHeader: true}, rows, "報告\tnever\t1204311\t4096\nnotes\t3m ago\t\\N\t\\N\n"},
+		{"table of no row", formatTable, listOptions{}, nil, ""},
+		{"wide of no row", formatWide, listOptions{}, nil, ""},
+		{"tsv of no row", formatTSV, listOptions{}, nil, "name\trefreshed\tfile_count\tsize_bytes\n"},
+		{"tsv of no row, no header", formatTSV, listOptions{noHeader: true}, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := writeList(&out, tc.format, tc.options, columns, rows); err != nil {
+			if err := writeList(&out, tc.format, tc.options, columns, tc.rows); err != nil {
 				t.Fatal(err)
 			}
 			if got := out.String(); got != tc.want {
@@ -98,34 +108,6 @@ func TestWriteListEscapesHostileValues(t *testing.T) {
 			}
 			if got, want := out.String(), tc.want+"\n"; got != want {
 				t.Errorf("list = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func TestWriteListWithNoRow(t *testing.T) {
-	columns := []column[string]{
-		valueColumn("SLUG", "slug", func(value string) any { return value }),
-		valueColumn("ID", "id", func(value string) any { return value }),
-	}
-	for _, tc := range []struct {
-		name    string
-		format  outputFormat
-		options listOptions
-		want    string
-	}{
-		{"table", formatTable, listOptions{}, ""},
-		{"wide", formatWide, listOptions{}, ""},
-		{"tsv", formatTSV, listOptions{}, "slug\tid\n"},
-		{"tsv no header", formatTSV, listOptions{noHeader: true}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var out bytes.Buffer
-			if err := writeList(&out, tc.format, tc.options, columns, nil); err != nil {
-				t.Fatal(err)
-			}
-			if got := out.String(); got != tc.want {
-				t.Errorf("list = %q, want %q", got, tc.want)
 			}
 		})
 	}

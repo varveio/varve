@@ -80,9 +80,7 @@ func TestListedAndGroupedQueriesCountTheSameAutomatic(t *testing.T) {
 	if _, err := record.store.PublishFigures(t.Context(), record.automaticPublication(t, []string{"a/z/", "d/", "t/", "v/"}, nil)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := record.store.RegisterPath(t.Context(), record.id, "a/", map[string]string{"team": "keep"}, record.listed); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.id, "a/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, record.listed)
 	execAll(t, record.store.db, "INSERT INTO path_tags (storage_pk, path, key, value) SELECT storage_pk, 'v/', 'varve.kind', 'x' FROM storage_resources")
 	execAll(t, record.store.db, "INSERT INTO path_attributes (storage_pk, path, key, value_json) SELECT storage_pk, 'v/', 'varve.note', '1' FROM storage_resources")
 	if got := queryLines(t, record.store.db, "SELECT path FROM paths WHERE registration_method <> 'manual' ORDER BY path"); len(got) != 4 {

@@ -20,14 +20,11 @@ type PathRepository interface {
 	// The key is nonzero whenever the registration is a storage's row.
 	GetMetadataState(context.Context, extid.StorageOrMachineID, string) (MetadataState, error)
 	NearestRegisteredAncestor(context.Context, extid.StorageOrMachineID, string) (string, error)
-	ListNearestRegisteredChildren(context.Context, extid.StorageID, string) ([]string, error)
 	ListTagsForPaths(context.Context, extid.StorageOrMachineID, []string) ([]TagRecord, error)
-	ListStorageTagKeys(context.Context) ([]TagKeyRecord, error)
 	// ListUsageRegistrations reads the registered paths whose bytes begin
 	// with a prefix, every one for "", with their descriptions and direct
 	// tags.
 	ListUsageRegistrations(context.Context, extid.StorageID, string) ([]Registration, error)
-	RegisterPathWithMetadata(context.Context, extid.StorageID, string, RegisterPathInput, time.Time) (bool, error)
 	// ApplyRegistrations writes each write in its own transaction, in the
 	// writes' order, and answers one result per write in that order. A
 	// write that fails sets only its result's Err, with a zero State, and
@@ -66,12 +63,6 @@ type PathRepository interface {
 	// or a lock on the path's address, held whether or not it has a row,
 	// from before the decision, meets this.
 	ApplyRegistrationsAtomically(context.Context, extid.StorageID, []RegistrationWrite, time.Time) ([]RegistrationWriteResult, error)
-	PatchTags(context.Context, extid.StorageOrMachineID, string, map[string]string, time.Time) (RegistrationWriteResult, error)
-	DeleteTag(context.Context, extid.StorageOrMachineID, string, string, time.Time) (bool, error)
-	SetDescription(context.Context, extid.StorageOrMachineID, string, string, time.Time) (RegistrationWriteResult, error)
-	ClearDescription(context.Context, extid.StorageOrMachineID, string, time.Time) (bool, error)
-	SetPathAttributes(context.Context, extid.StorageID, string, map[string]AttributeValue, time.Time) (RegistrationWriteResult, error)
-	RemovePathAttributes(context.Context, extid.StorageID, string, []string, time.Time) (bool, error)
 	// UnregisterPath returns the path's state with ErrPathHasMetadata, so
 	// the refusal can say what the path holds. It calls answer with the
 	// state before the delete, in its transaction: an error from answer
@@ -115,10 +106,4 @@ type RegistrationWrite struct {
 	Path    string
 	Input   RegisterPathInput
 	Figures *RegistrationFigures
-}
-
-// TagKeyRecord is one direct tag key observed on registered paths.
-type TagKeyRecord struct {
-	Key             string
-	RegisteredCount int64
 }

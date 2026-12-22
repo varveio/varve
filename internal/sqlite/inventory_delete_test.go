@@ -40,9 +40,7 @@ func TestDeleteInventoryRemovesRowAndFolderRegistrationOnly(t *testing.T) {
 	tags := map[string]string{"varve.inventory_status": "canceled", "keep": "yes"}
 	registerTestInventoryFolder(t, store, holder, folder, deleted, tags)
 	for _, path := range []string{ownFolder, folder + "/mine", keptFolder} {
-		if _, err := store.RegisterPath(ctx, holder, path, tags, inventoryTestTime); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, holder, path, storage.RegisterPathInput{Tags: tags}, inventoryTestTime)
 	}
 
 	record, listings, err := store.DeleteInventory(ctx, deleted, home)
@@ -91,36 +89,6 @@ func registerTestInventoryFolder(t *testing.T, store *Store, holder extid.Storag
 	if _, err := registerPath(ctx, queries, holderPK, storage.RegistrationWrite{Path: folder, Input: input}, inventoryTestTime); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestDeleteInventoryOfExternalListingHasNoListingFiles(t *testing.T) {
-	disk := testtemp.NewDisk(t)
-	ctx := t.Context()
-	store := testStore(t)
-	bucket := testInventoryBucket(t, store, 1)
-	id := insertTestImport(t, store, bucket, 1, "/external/listing")
-
-	record, listings, err := store.DeleteInventory(ctx, id, disk.Address.Path+"/home")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if record.Ownership != storage.InventoryExternal || len(listings) != 0 {
-		t.Fatalf("external delete = %+v, %+v", record, listings)
-	}
-}
-
-func TestDeleteInventoryRefusesActiveThenInUse(t *testing.T) {
-	store := testStore(t)
-	disk := testtemp.NewDisk(t)
-	holder := testFilesystemAt(t, store, disk)
-	home := disk.Address.Path + "/home"
-
-	active := insertTestInventory(t, store, holder, 1)
-	wantDeleteRefused(t, store, active, home, "INVENTORY_ACTIVE")
-
-	settleTestInventory(t, store, holder, active, storage.InventoryCompleted)
-	selectTestInventory(t, store.db, holder, active)
-	wantDeleteRefused(t, store, active, home, "INVENTORY_IN_USE")
 }
 
 // TestDeleteInventoryAfterConcurrentSelectionIsRefused holds a selection
@@ -176,31 +144,6 @@ func countTestTags(t *testing.T, store *Store, path string) int {
 		t.Fatal(err)
 	}
 	return count
-}
-
-func selectTestInventory(t *testing.T, db sqlcgen.DBTX, id extid.StorageID, inventoryID extid.Payload) {
-	t.Helper()
-	ctx := context.Background()
-	queries := sqlcgen.New(db)
-	pk, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: pk, InventoryID: inventoryID[:]}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func wantDeleteRefused(t *testing.T, store *Store, id extid.Payload, home string, code apierr.Code) {
-	t.Helper()
-	_, listings, err := store.DeleteInventory(context.Background(), id, home)
-	wantCode(t, err, code)
-	if listings != nil {
-		t.Fatalf("refused delete returned listings %+v", listings)
-	}
-	if _, err := store.GetInventoryRecord(context.Background(), id); err != nil {
-		t.Fatalf("refused inventory read = %v", err)
-	}
 }
 
 func wantCode(t *testing.T, err error, code apierr.Code) {

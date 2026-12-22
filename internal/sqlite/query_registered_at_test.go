@@ -23,9 +23,7 @@ func TestQueryRegisteredAtCursorPaginatesTiedTimestamps(t *testing.T) {
 	high := createRegisteredAtFilesystem(t, store, 22, "high", tie.Add(-time.Hour))
 	for _, id := range []extid.StorageID{high, low} {
 		for _, path := range []string{"b", "a"} {
-			if _, err := store.RegisterPath(ctx, id, path, nil, tie); err != nil {
-				t.Fatal(err)
-			}
+			registerTestPath(t, store, id, path, storage.RegisterPathInput{}, tie)
 		}
 	}
 
@@ -72,7 +70,6 @@ func TestQueryRegisteredAtCursorPaginatesTiedTimestamps(t *testing.T) {
 }
 
 func TestQueryRegisteredAtPredicateHonorsBounds(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	base := time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC)
 	id := createRegisteredAtFilesystem(t, store, 31, "bounds", base.Add(-time.Hour))
@@ -80,9 +77,7 @@ func TestQueryRegisteredAtPredicateHonorsBounds(t *testing.T) {
 		"fractional":     base.Add(500 * time.Millisecond),
 		"short-fraction": base.Add(100 * time.Millisecond),
 	} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, registeredAt); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, registeredAt)
 	}
 
 	preciseBound := base.Add(123456789 * time.Nanosecond)
@@ -105,7 +100,6 @@ func TestQueryRegisteredAtPredicateHonorsBounds(t *testing.T) {
 }
 
 func TestQueryRegisteredAtOrdersTimesThenIdentity(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	oldest := time.Date(2026, 8, 26, 9, 0, 0, 0, time.UTC)
 	middle := oldest.Add(time.Hour)
@@ -121,9 +115,7 @@ func TestQueryRegisteredAtOrdersTimesThenIdentity(t *testing.T) {
 		{id: high, path: "a", at: middle},
 		{id: low, path: "z", at: newest},
 	} {
-		if _, err := store.RegisterPath(ctx, registration.id, registration.path, nil, registration.at); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, registration.id, registration.path, storage.RegisterPathInput{}, registration.at)
 	}
 
 	identity := func(id extid.StorageID, path string) string {
@@ -186,9 +178,7 @@ func createRegisteredAtFilesystemAt(t *testing.T, store *Store, value byte, slug
 		CreatedAt:       createdAt,
 		UpdatedAt:       createdAt,
 	}
-	if _, _, err := store.CreateFilesystem(context.Background(), record, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	addTestFilesystem(t, store, record, testOwnMachine)
 
 	return extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 }

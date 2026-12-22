@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,6 +76,10 @@ func (disk *aliasDisk) OpenTop(_ context.Context, directory string) (storage.Ope
 	return &aliasOpened{top: disk.top(directory)}, nil
 }
 
+func (*aliasDisk) OpenReadTop(context.Context, string) (*os.File, storage.TopMarker, error) {
+	return nil, storage.TopMarker{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
+}
+
 // aliasOpened is a top of an aliasDisk held open.
 type aliasOpened struct {
 	top storage.TopMarker
@@ -137,7 +142,7 @@ func markerDiskService(t *testing.T) (*storage.Service, *aliasDisk) {
 func markerDiskServiceOver(t *testing.T, repository storage.Repository) (*storage.Service, *aliasDisk) {
 	t.Helper()
 	disk := newAliasDisk()
-	service := markerServiceOver(t, repository, storage.Machine{Locate: everyFolderIsATop, Markers: disk})
+	service := markerServiceOver(t, repository, markerNow, storage.Machine{Locate: everyFolderIsATop, Markers: disk})
 
 	return service, disk
 }
@@ -148,12 +153,17 @@ func newAliasDisk() *aliasDisk {
 	return &aliasDisk{markers: map[string]string{}, inode: map[string]uint64{"/original": 7, "/alias": 7}, devices: map[string]uint64{}, gone: map[string]bool{}}
 }
 
+// markerNow is the fixed clock of a marker service whose test does not
+// need time to pass.
+func markerNow() time.Time {
+	return time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+}
+
 // markerServiceOver is a service over repository reading machine, with
 // aliasInspectorOf as its inspector, the test's own machine's name as its
-// host name, and a fixed clock.
-func markerServiceOver(t *testing.T, repository storage.Repository, machine storage.Machine) *storage.Service {
+// host name, and now as its clock.
+func markerServiceOver(t *testing.T, repository storage.Repository, now func() time.Time, machine storage.Machine) *storage.Service {
 	t.Helper()
-	now := func() time.Time { return time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC) }
 	machine.Files = aliasInspectorOf{}
 	machine.Hostname = func() (string, error) { return testOwnMachine.Name, nil }
 	service := teststorage.New(repository, machine, storage.Readers{}, now, rand.Reader)
@@ -184,6 +194,10 @@ func (aliasInspectorOf) SameDirectory(registration storage.FilesystemRegistratio
 	return pair[registration.CurrentLocator] && pair[locator]
 }
 
+func (aliasInspectorOf) LookAtPath(_ context.Context, _, path string) (string, error) {
+	return path, nil
+}
+
 // TestTheMarkerReportGivesTheCheckOfARead reports each Filesystem of this
 // machine that expects a marker as the check before a read judges it,
 // leaves one on a network mount unchecked and unopened whatever its letter
@@ -194,7 +208,7 @@ func TestTheMarkerReportGivesTheCheckOfARead(t *testing.T) {
 	database := filepath.Join(t.TempDir(), "varve.db")
 	store := openTestStore(ctx, t, database)
 	disk := newAliasDisk()
-	service := markerServiceOver(t, store, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
+	service := markerServiceOver(t, store, markerNow, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
 	ids := map[string]string{}
 	for _, place := range []string{"/ok", "/missing", "/other", "/gone", "/Share/data"} {
 		added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: nativeFixturePath(t, place), MountOnly: true, WriteMarker: true})

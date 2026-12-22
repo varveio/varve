@@ -17,25 +17,6 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// GetPathRefreshGeneration returns the persisted publication generation for one path.
-func (store *Store) GetPathRefreshGeneration(ctx context.Context, id extid.StorageID, path string) (int64, error) {
-	queries := sqlcgen.New(store.db)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return 0, err
-	}
-
-	row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: path})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, storage.ErrPathRecordNotFound
-	}
-	if err != nil {
-		return 0, classify(err)
-	}
-
-	return row.RefreshGeneration, nil
-}
-
 // refreshTargetTimes is a registered path's row with the clocks and the
 // observation's coverage it holds.
 func refreshTargetTimes(row sqlcgen.ListRefreshTargetPathsRow) (storage.RegisteredPathState, error) {

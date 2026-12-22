@@ -5,15 +5,19 @@ package service
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/varveio/swath/reader/listing"
 	swath "github.com/varveio/swath/source"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/testwalk"
 )
 
 // TestR2BucketIsReadLive reads a prefix of a Bucket at a Cloudflare R2
@@ -61,5 +65,31 @@ func TestR2BucketIsReadLive(t *testing.T) {
 	layouts, _, err := record.service.LivePathPatterns(ctx, id, "logs/", time.Minute, false)
 	if err != nil || layouts.Total.Count != 3 || layouts.Total.Size != 15 {
 		t.Errorf("live patterns of logs/ = %+v, %v; want 3 files of 15 bytes", layouts.Total, err)
+	}
+}
+
+// TestLiveBucketPatternsStopsAtTheRowLimit summarizes, live, a prefix of
+// three objects with the row limit at three, which it reads in full, and
+// at two, which stops at the third with PATH_PATTERNS_READ_LIMIT.
+func TestLiveBucketPatternsStopsAtTheRowLimit(t *testing.T) {
+	var objects []listing.Entry
+	for _, key := range []string{"logs/a", "logs/b", "logs/c"} {
+		objects = append(objects, listing.Entry{Key: []byte(key), Kind: listing.KindObject, Size: new(int64(5))})
+	}
+	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
+	source := &liveReads{openLive: func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+		return walkedLister{walk: testwalk.Listing{Entries: objects}}, nil
+	}}
+
+	source.limits = &listingLimits{summaryRows: 3}
+	if summary, _, err := source.LiveBucketPatterns(t.Context(), bucket, testBucketStorageID(), "logs/", 0); err != nil || summary.Total.Count != 3 {
+		t.Fatalf("summary at the limit = %d files, %v; want 3", summary.Total.Count, err)
+	}
+	source.limits = &listingLimits{summaryRows: 2}
+	_, _, err := source.LiveBucketPatterns(t.Context(), bucket, testBucketStorageID(), "logs/", 0)
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodePathPatternsReadLimit ||
+		refusal.Details()["entries_read"] != int64(3) || refusal.Details()["limit_entries"] != int64(2) {
+		t.Fatalf("summary past the limit = %v, want PATH_PATTERNS_READ_LIMIT with entries_read 3 and limit_entries 2", err)
 	}
 }

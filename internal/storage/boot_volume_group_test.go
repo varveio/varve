@@ -165,7 +165,7 @@ func TestAddMountWritesNothingWhenTheVolumeIsSwappedAfterItsLookup(t *testing.T)
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
 	markers := newAliasDisk()
 	mounted := "1000005:1a"
-	service := markerServiceOver(t, store, storage.Machine{
+	service := markerServiceOver(t, store, markerNow, storage.Machine{
 		Locate: func(_ context.Context, directory string) (mounts.Location, error) {
 			location := mounts.Location{Point: directory, Mount: mounted}
 			if rest, below := strings.CutPrefix(directory, data+string(filepath.Separator)); below {
@@ -222,7 +222,7 @@ func TestAddMountReuseWritesNothingWhenAMountAppearsDuringVerification(t *testin
 		return mounts.Location{Point: directory}, nil
 	})
 	machine.BootDisk = disk
-	service := markerServiceOver(t, store, machine)
+	service := markerServiceOver(t, store, markerNow, machine)
 
 	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: data, MountOnly: true, Slug: stringPointer("boot-data")})
 	if err != nil {

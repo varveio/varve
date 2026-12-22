@@ -189,7 +189,7 @@ ranges and merges them, the same whatever the ranges.
 [Stored pattern encoding](../../internal/storage/stored_patterns.go) ·
 [pathshape](https://github.com/varveio/pathshape) ·
 [TestStoredPatternsAnswerPathPatterns](../../internal/service/figures_patterns_test.go) ·
-[TestPublishFiguresStoresPatternsAndRules](../../internal/sqlite/figures_patterns_test.go)
+[testStoredPatterns, a rule of the record conformance suite](../../internal/testrecord/registration_figures.go)
 
 The `profile` and `patterns` columns of `path_profiles` and the `rules`
 column of `path_pattern_rules` are BLOBs of tagged JSON. The first byte
@@ -244,7 +244,7 @@ the key and the path's digest in place of the path, encrypted under a key derive
 from the server's cursor key, so that it can be sent back. Preserve the `sqlite_sequence` high-water mark if you copy or
 rebuild `paths`. Otherwise a receipt could take a replacement's metadata, or an
 observation claim could write into a replacement registration.
-[TestFirstObservationRejectsReplacementWithSameRegistrationTime and TestFirstObservationClaimRejectsReplacementWithSameRegistrationTime](../../internal/sqlite/first_observation_test.go) ·
+[testObservationClaim and testObservationPublishFences, rules of the record conformance suite](../../internal/testrecord/observations.go) ·
 [TestNonAtomicBatchReceiptFencesReplacement](../../internal/sqlite/registration_batch_test.go)
 
 Machine names and storage slugs share one namespace for target resolution. Insert and

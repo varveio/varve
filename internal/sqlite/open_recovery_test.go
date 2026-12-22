@@ -606,7 +606,9 @@ func schemaOf(t *testing.T, path string) []string {
 
 // TestOpenReadOnlyRefusesARecordItWouldMigrate opens an empty file, which
 // OpenRead would migrate: OpenReadOnly refuses it, leaves it empty and
-// takes no migration lock. A current record opens, for reading only.
+// takes no migration lock. A record of the schema version before the
+// current one is refused too, as written by an earlier Varve, and left at
+// its version. A current record opens, for reading only.
 func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "varve.db")
 	leaveEmptyFile(t, path)
@@ -621,6 +623,20 @@ func TestOpenReadOnlyRefusesARecordItWouldMigrate(t *testing.T) {
 	if _, err := os.Lstat(path + ".migrate.lock"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("migration lock = %v, want none", err)
 	}
+
+	earlier, db := versionOneRecord(t)
+	migrateTo(t, db, latestSchemaVersion-1)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, exists, err = OpenReadOnly(context.Background(), earlier)
+	if store != nil {
+		_ = store.Close()
+	}
+	if err == nil || !exists || store != nil || !strings.Contains(err.Error(), "written by an earlier Varve") {
+		t.Fatalf("OpenReadOnly of a record one schema version behind = (%v, %v, %v), want a refusal naming an earlier Varve", store, exists, err)
+	}
+	assertSchemaVersion(t, earlier, latestSchemaVersion-1)
 
 	current := freshRecord(t)
 	store, exists, err = OpenReadOnly(context.Background(), current)

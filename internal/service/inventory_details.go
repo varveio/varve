@@ -66,9 +66,9 @@ func workspaceResumeReason(checkpointed, empty bool, err error) storage.Inventor
 	}
 }
 
-// DetailedInventoryProgress maps the current Swath sample to the reported
-// counts and phase.
-func (lister swathLister) DetailedInventoryProgress(storageID extid.StorageID, id extid.Payload) *storage.InventoryProgress {
+// Progress maps the current Swath sample to the reported counts and
+// phase.
+func (lister swathLister) Progress(storageID extid.StorageID, id extid.Payload) *storage.InventoryProgress {
 	workspace, err := lister.inspect(storageID)
 	if err != nil {
 		return nil

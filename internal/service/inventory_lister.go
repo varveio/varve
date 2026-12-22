@@ -39,15 +39,15 @@ type listingBindings interface {
 }
 
 // newInventoryLister composes the lister of the record over store and
-// service, for the record's home home, with its files written from root,
-// that home as it was resolved when the backend was composed
+// reachability, for the record's home home, with its files written from
+// root, that home as it was resolved when the backend was composed
 // (listingRoot); refresher puts each listing of a whole storage that
 // completes in use, reading it from its folder under root, below which
 // the read follows no link. The root of each listing of a Filesystem it
 // starts is checked first (rootCheck).
-func newInventoryLister(store storage.InventoryListStore, service *storage.Service, refresher *storage.Refresher, home, root Home, limits *listingLimits) *storage.InventoryLister {
+func newInventoryLister(store storage.InventoryListStore, reachability storage.ReachabilityChecker, refresher *storage.Refresher, home, root Home, limits *listingLimits) *storage.InventoryLister {
 	own, valid := ownHome(home)
-	lister := storage.NewInventoryLister(store, service, swathLister{home: root, bindings: store, limits: limits}, own, valid)
+	lister := storage.NewInventoryLister(store, reachability, listingFiles{home: root}, swathLister{home: root, bindings: store, limits: limits}, own, valid)
 
 	// A root check produces no observation, so its source has no producer
 	// version.
@@ -117,23 +117,6 @@ func (lister swathLister) azureContainer(ctx context.Context, storageID extid.St
 
 func (lister swathLister) inspect(storageID extid.StorageID) (*swathlist.Workspace, error) {
 	return swathlist.InspectWorkspace(string(lister.home), inventoriesDirectoryName, storageID.String())
-}
-
-// Progress reads swath's progress sample in the inventory's folder: the
-// entries it has listed and the sum of their lengths. A sample that is
-// missing or does not parse, or a folder that is not a real one, is none.
-func (lister swathLister) Progress(storageID extid.StorageID, id extid.Payload) *storage.InventoryProgress {
-	workspace, err := lister.inspect(storageID)
-	if err != nil {
-		return nil
-	}
-	defer workspace.Close()
-
-	sample, err := workspace.ReadProgress(workspace.Files(extid.NewInventoryID(id).String()))
-	if err != nil || sample == nil {
-		return nil
-	}
-	return &storage.InventoryProgress{EntryCount: sample.RowsFetched, SizeBytes: sample.ObjectBytes, UpdatedAt: sample.AsOf}
 }
 
 // workspaceEvidence is what swath left of an inventory, read through its

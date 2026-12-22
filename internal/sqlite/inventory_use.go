@@ -195,7 +195,7 @@ func useInventory(ctx context.Context, queries *sqlcgen.Queries, use storage.Inv
 	if inventory.Record.Ownership == storage.InventoryManaged {
 		handle.Location = storage.ManagedListingLocation(use.StorageID, use.InventoryID)
 	}
-	if _, err := writeInventoryHandle(ctx, queries, use.StorageID, storagePK, handle, nil); err != nil {
+	if err := writeInventoryHandle(ctx, queries, storagePK, handle); err != nil {
 		return storage.InventoryUseResult{}, err
 	}
 	if err := queries.ClearInventoryUseRefusal(ctx, use.InventoryID[:]); err != nil {

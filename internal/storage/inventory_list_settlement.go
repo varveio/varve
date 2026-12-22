@@ -259,7 +259,7 @@ func (lister *InventoryLister) observeRegistered(ctx context.Context, settled ex
 // what is left is for a person to remove. The removal is not canceled
 // with ctx.
 func (lister *InventoryLister) removeDropped(ctx context.Context, settled extid.Payload, dropped []ListingFiles) {
-	remove := lister.service.listingFiles
+	remove := lister.listingFiles
 	if len(dropped) == 0 || remove == nil {
 		return
 	}

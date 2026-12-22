@@ -21,7 +21,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type localObservationResolver struct{}
+type localObservationResolver struct {
+	storage.RefreshResolver
+}
 
 func (localObservationResolver) Resolve(_ context.Context, _ extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
 	locator, _ := binding.FilesystemLocator()
@@ -68,12 +70,10 @@ func TestLivePathFactsAndMetadataClock(t *testing.T) {
 	service := teststorage.New(store, storage.Machine{}, storage.Readers{}, clock, nil)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{1}}}
 	locator := (&url.URL{Scheme: "file", Path: root}).String()
-	if _, _, err := store.CreateFilesystem(ctx, storage.FilesystemRecord{
+	addTestFilesystem(t, store, storage.FilesystemRecord{
 		ID: id.Payload, DeclaredLocator: locator, CurrentLocator: locator,
 		LiveListing: true, CreatedAt: now, UpdatedAt: now,
-	}, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	}, testOwnMachine)
 	writes := map[string]storage.PathWrite{}
 	for _, path := range []string{"folder", "folder/empty", "folder/file"} {
 		write, err := service.CreatePath(ctx, id, path, storage.PathPatch{Description: new("sample")})

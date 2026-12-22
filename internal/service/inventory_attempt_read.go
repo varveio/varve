@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
@@ -61,13 +60,6 @@ func (store *settlingStore) SettleListing(ctx context.Context, settlement storag
 	return writable.SettleListing(ctx, settlement, home, plan)
 }
 
-// ClaimFirstObservation claims through the record opened for writing:
-// the lister's only first observations are of the folders its settlement
-// registered (InventoryLister), and they are published there.
-func (store *settlingStore) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey) (storage.FirstObservationClaim, error) {
-	return store.ClaimRegistrationObservation(ctx, id, path, key, false)
-}
-
 // ClaimRegistrationObservation claims through the record opened for writing.
 func (store *settlingStore) ClaimRegistrationObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey, replace bool) (storage.FirstObservationClaim, error) {
 	writable, err := store.openWritable(ctx)
@@ -76,11 +68,6 @@ func (store *settlingStore) ClaimRegistrationObservation(ctx context.Context, id
 	}
 	defer store.inUse.Done()
 	return writable.ClaimRegistrationObservation(ctx, id, path, key, replace)
-}
-
-// PublishFirstObservation publishes through the record opened for writing.
-func (store *settlingStore) PublishFirstObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, _ time.Time) (bool, error) {
-	return store.PublishRegistrationObservation(ctx, id, path, claim, record, false)
 }
 
 // PublishRegistrationObservation publishes through the record opened for writing.

@@ -56,14 +56,10 @@ func TestQueryMissingTags(t *testing.T) {
 	}
 	for _, layout := range layouts {
 		for _, path := range layout.paths {
-			if _, err := store.RegisterPath(ctx, layout.id, path, nil, now); err != nil {
-				t.Fatal(err)
-			}
+			registerTestPath(t, store, layout.id, path, storage.RegisterPathInput{}, now)
 		}
 		for path, tags := range layout.tags {
-			if _, err := store.PatchTags(ctx, layout.id.Owner(), path, tags, now); err != nil {
-				t.Fatal(err)
-			}
+			registerTestPath(t, store, layout.id, path, storage.RegisterPathInput{Tags: tags}, now)
 		}
 	}
 

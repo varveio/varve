@@ -35,10 +35,10 @@ func TestPathsUnreadEntriesNote(t *testing.T) {
 		{unread("parent/child", 2, apiv1.SourceInventory), unread("parent/other", 2, apiv1.SourceLive), "note: 2 entries could not be read\n"},
 	} {
 		for _, items := range [][]apiv1.Path{{test.first, test.second}, {test.second, test.first}} {
-			routes := filesystemRoutes(work)
-			routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
+			routes := filesystemRoutes(t, work)
+			routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
 			routes["GET /api/v1/storage/"+work.ID+"/paths"] = []standInAnswer{
-				fixtureAnswer(http.StatusOK, apiv1.PathPage{Items: items, Total: 2}),
+				fixtureAnswer(t, http.StatusOK, apiv1.PathPage{Items: items, Total: 2}),
 			}
 			server, _ := serveRoutes(t, routes)
 
@@ -59,9 +59,9 @@ func TestFindUnreadEntriesNote(t *testing.T) {
 	child.Observation.Coverage = apiv1.CoverageTruncated
 	child.Observation.UnreadEntriesOnly = new(int64(36))
 
-	routes := filesystemRoutes(work)
+	routes := filesystemRoutes(t, work)
 	routes["POST /api/v1/paths/query"] = []standInAnswer{
-		fixtureAnswer(http.StatusOK, apiv1.PathQueryResult{
+		fixtureAnswer(t, http.StatusOK, apiv1.PathQueryResult{
 			Items: []apiv1.PathQueryItem{{
 				Path: child.Path, StorageID: child.StorageID, RegisteredAt: child.RegisteredAt, Observation: child.Observation,
 			}},

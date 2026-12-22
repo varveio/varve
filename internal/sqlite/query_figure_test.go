@@ -19,7 +19,6 @@ import (
 // allocated_bytes, space on disk alone, which a Bucket's path has none
 // of. A path without the figure matches no bound and sorts last.
 func TestShownAndAllocatedBytes(t *testing.T) {
-	ctx := t.Context()
 	store := testStore(t)
 	now := time.Now().UTC()
 	disk := testFilesystem(t, store)
@@ -48,9 +47,7 @@ func TestShownAndAllocatedBytes(t *testing.T) {
 		{disk, "unknown", observation.KindDirectory, 7000, nil},
 		{bucket, "logs/", observation.KindPrefix, 50, nil},
 	} {
-		if _, err := store.RegisterPath(ctx, path.id, path.path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, path.id, path.path, storage.RegisterPathInput{}, now)
 		size := path.size
 		setObservation(t, store, path.id, path.path, storage.ObservationRecord{
 			Kind:     path.kind,

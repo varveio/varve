@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/testtemp"
@@ -203,12 +204,16 @@ func TestClientTransports(t *testing.T) {
 
 func TestCreatePathRequiresPath(t *testing.T) {
 	handler := responsecheck.Handler(t, NewHandler(Backend{}))
+	// The root, "", is a path: the request reaches Backend{}, which
+	// implements no operation. A body without path is refused first.
 	for _, tc := range []struct {
 		body   string
 		status int
 		code   apiv1.ErrorCode
+		field  any
 	}{
-		{`{"path":""}`, http.StatusNotImplemented, "NOT_IMPLEMENTED"},
+		{`{"path":""}`, http.StatusNotImplemented, "NOT_IMPLEMENTED", nil},
+		{`{}`, http.StatusBadRequest, "INVALID_REQUEST", "path"},
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/storage/work/paths", strings.NewReader(tc.body))
 		r.Header.Set("Content-Type", "application/json")
@@ -219,8 +224,8 @@ func TestCreatePathRequiresPath(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
 			t.Fatal(err)
 		}
-		if w.Code != tc.status || envelope.Error.Code != tc.code {
-			t.Errorf("body %s: got %d %s, want %d %s", tc.body, w.Code, envelope.Error.Code, tc.status, tc.code)
+		if w.Code != tc.status || envelope.Error.Code != tc.code || envelope.Error.Details["field"] != tc.field {
+			t.Errorf("body %s: got %d %s, want %d %s", tc.body, w.Code, w.Body, tc.status, tc.code)
 		}
 	}
 }
@@ -324,5 +329,127 @@ func TestRecordKeptOnNoMachine(t *testing.T) {
 	var record map[string]json.RawMessage
 	if err := json.Unmarshal(response.Body.Bytes(), &record); err != nil || response.Code != http.StatusOK || string(record["home_path"]) != "null" {
 		t.Fatalf("record = %d %s, want home_path null", response.Code, response.Body)
+	}
+}
+
+func TestWrongMethodOnKnownRoute(t *testing.T) {
+	for _, tc := range []struct {
+		method, target, allow string
+	}{
+		{http.MethodPut, "/api/v1/storage/work/path?path=atlas", "DELETE, GET, PATCH"},
+		{http.MethodPost, "/api/v1/storage/work", "DELETE, GET, PATCH"},
+		{http.MethodDelete, "/api/v1/storage", "GET, POST"},
+		{http.MethodGet, "/api/v1/paths/query", "POST"},
+		{http.MethodHead, "/api/v1/machines/-/mounts", "GET"},
+	} {
+		response, envelope := serveRequest(t, tc.method, tc.target, "")
+
+		if response.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s %s: HTTP %d, want 405", tc.method, tc.target, response.Code)
+		}
+		if got := response.Header().Get("Allow"); got != tc.allow {
+			t.Errorf("%s %s: Allow %q, want %q", tc.method, tc.target, got, tc.allow)
+		}
+		if tc.method != http.MethodHead && envelope.Error.Code != "INVALID_REQUEST" {
+			t.Errorf("%s %s: code %q, want INVALID_REQUEST", tc.method, tc.target, envelope.Error.Code)
+		}
+	}
+}
+
+func TestUnknownRouteNotFoundWhateverTheMethod(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodHead} {
+		response, envelope := serveRequest(t, method, "/api/v1/missing", "")
+
+		if response.Code != http.StatusNotFound {
+			t.Errorf("%s: HTTP %d, want 404", method, response.Code)
+		}
+		if got := response.Header().Get("Allow"); got != "" {
+			t.Errorf("%s: Allow %q on an unknown route", method, got)
+		}
+		if method != http.MethodHead && envelope.Error.Code != "NOT_FOUND" {
+			t.Errorf("%s: code %q, want NOT_FOUND", method, envelope.Error.Code)
+		}
+	}
+}
+
+func TestHeadRefusedBeforeGet(t *testing.T) {
+	record := newTestRecord(t)
+	called := false
+	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
+		called = true
+		return nil, nil
+	}
+
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodHead, "/api/v1/machines/-/mounts", nil)
+	NewHandler(record.backend).ServeHTTP(response, request)
+
+	if called {
+		t.Error("HEAD invoked the GET operation")
+	}
+	if response.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("HEAD returned HTTP %d, want %d", response.Code, http.StatusMethodNotAllowed)
+	}
+	if allow := response.Header().Get("Allow"); allow != "GET" {
+		t.Fatalf("HEAD returned Allow %q, want GET", allow)
+	}
+
+	var body apiv1.Error
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Code != apiv1.ErrorCode(apierr.CodeInvalidRequest) || body.Error.Message != "method not allowed" {
+		t.Fatalf("unexpected HEAD response: %s", response.Body)
+	}
+}
+
+func TestOperationErrorLog(t *testing.T) {
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	cause := errors.New("cannot read /private/mount-table")
+	record := newTestRecord(t)
+	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
+		return nil, cause
+	}
+	handler := NewHandler(record.backend)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/machines/-/mounts", nil))
+
+	var body apiv1.Error
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusInternalServerError || body.Error.Code != apiv1.ErrorCode(apierr.CodeInternal) ||
+		body.Error.Message != "internal error" || strings.Contains(w.Body.String(), cause.Error()) {
+		t.Fatalf("unexpected response: HTTP %d %s", w.Code, w.Body)
+	}
+
+	logs := json.NewDecoder(&output)
+	var entry struct {
+		Level     string `json:"level"`
+		RequestID string `json:"request_id"`
+		Error     string `json:"error"`
+	}
+	if err := logs.Decode(&entry); err != nil {
+		t.Fatalf("expected an error log record: %v", err)
+	}
+	if body.Error.RequestID == nil || *body.Error.RequestID == "" ||
+		entry.RequestID != *body.Error.RequestID || entry.Level != "ERROR" || entry.Error != cause.Error() {
+		t.Fatalf("unexpected log record %+v for response %s", entry, w.Body)
+	}
+	if err := logs.Decode(&entry); err != io.EOF {
+		t.Fatalf("expected only one log record, got %v after the first", err)
+	}
+
+	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
+		return nil, errors.ErrUnsupported
+	}
+	w = httptest.NewRecorder()
+	NewHandler(record.backend).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/machines/-/mounts", nil))
+	if w.Code != http.StatusNotImplemented || output.Len() != 0 {
+		t.Fatalf("expected a refusal without an error log, got HTTP %d and log %q", w.Code, &output)
 	}
 }

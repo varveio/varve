@@ -20,6 +20,12 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+// The store is the record the storage service and its refresher keep.
+var (
+	_ storage.Repository        = (*Store)(nil)
+	_ storage.RefreshRepository = (*Store)(nil)
+)
+
 // nullableText stores an empty provenance value as NULL.
 func nullableText(value string) any {
 	if value == "" {

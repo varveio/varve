@@ -359,8 +359,7 @@ func attachSummaryFixture(t *testing.T, record *v1Record, disk apiv1.Storage, pa
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle.AttachedAt, handle.InventoryID = when, &inventoryID
-	if _, err := record.store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
+	if err := putTestInventoryInUse(ctx, record.store, id, inventoryID, handle, when); err != nil {
 		t.Fatal(err)
 	}
 	return extid.NewInventoryID(inventoryID).String()

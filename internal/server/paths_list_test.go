@@ -72,14 +72,6 @@ func (record queryRecord) listAll(t *testing.T, storageParam string, query url.V
 	return all
 }
 
-func values(pairs ...string) url.Values {
-	query := url.Values{}
-	for index := 0; index < len(pairs); index += 2 {
-		query.Set(pairs[index], pairs[index+1])
-	}
-	return query
-}
-
 // TestListPathsOfAFilesystem selects by whole components, never by a
 // string prefix or a pattern, in byte order, and with nearest keeps the
 // first registered path on each branch.
@@ -123,6 +115,9 @@ func TestListPathsOfAFilesystem(t *testing.T) {
 	record.refused(t, http.MethodGet, "/api/v1/storage/"+missing+"/paths", "", apierr.CodeStorageNotFound, map[string]any{"storage": missing})
 	record.refused(t, http.MethodGet, "/api/v1/storage/work/paths?limit=0", "", apierr.CodeInvalidRequest, map[string]any{"field": "limit"})
 	record.refused(t, http.MethodGet, "/api/v1/storage/work/paths?limit=1001", "", apierr.CodeInvalidRequest, map[string]any{"field": "limit"})
+	if page := record.list(t, "work", values("limit", "1000")); page.Total != 8 || len(page.Items) != 8 || page.NextCursor != nil {
+		t.Fatalf("limit=1000 = %s", listed(page))
+	}
 }
 
 // TestListPathsItemIsGetPath answers each item exactly as getPath answers
@@ -308,7 +303,10 @@ func TestListPathsShowsVarvesOwnPaths(t *testing.T) {
 	record := newQueryRecord(t)
 	record.register(t, "work", "home", `,"refresh":false`)
 	record.register(t, "work", "home/db", `,"refresh":false`)
-	if _, err := record.store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
+	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{
+		Path:  "home/db",
+		Input: storage.RegisterPathInput{Tags: map[string]string{storage.OwnContentsTag: "database"}},
+	}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

@@ -49,9 +49,7 @@ func newSettleFixtureNamed(t *testing.T, slug *string) settleFixture {
 	root := disk.Path
 	locator := disk.Address.String()
 	record := storage.FilesystemRecord{ID: extid.Payload{1}, Slug: slug, DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: inventoryTestTime, UpdatedAt: inventoryTestTime}
-	if _, _, err := store.CreateFilesystem(context.Background(), record, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	addTestFilesystem(t, store, record, testOwnMachine)
 
 	directory := filepath.Join(root, "home")
 	folder := func(_ context.Context, relative string) bool {
@@ -147,9 +145,7 @@ func (fixture settleFixture) writeFile(t *testing.T, name string) {
 
 func (fixture settleFixture) register(t *testing.T, path string, tags map[string]string) {
 	t.Helper()
-	if _, err := fixture.store.RegisterPath(context.Background(), fixture.holder, path, tags, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, fixture.store, fixture.holder, path, storage.RegisterPathInput{Tags: tags}, inventoryTestTime)
 }
 
 // ended is how the first attempt of the active inventory id of the
@@ -653,9 +649,7 @@ func TestSettlingKeepsAPersonsHomeDescription(t *testing.T) {
 	ctx := context.Background()
 	fixture := newSettleFixture(t)
 	description := "mine"
-	if _, err := fixture.store.RegisterPathWithMetadata(ctx, fixture.holder, "home", storage.RegisterPathInput{Description: &description}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, fixture.store, fixture.holder, "home", storage.RegisterPathInput{Description: &description}, time.Now())
 	completed := fixture.managed(t, 1, storage.InventoryRunning)
 
 	fixture.settle(t, fixture.ended(completed, storage.InventoryFailed))
@@ -691,7 +685,7 @@ func TestRenamesRewriteTheSettledStorageFolder(t *testing.T) {
 		current.Filesystem.Slug = new("cold")
 		return current, nil
 	}
-	if _, err := fixture.store.UpdateStorage(ctx, storage.StorageRef{ID: &fixture.holder}, time.Now(), rename); err != nil {
+	if _, err := fixture.store.UpdateStorage(ctx, storage.StorageRef{ID: &fixture.holder}, time.Now(), rename, storage.UpdateStorageOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fixture.store.UpdateMachine(ctx, testOwnMachine.ID, storage.MachineUpdate{Slug: new("box")}, time.Now()); err != nil {
@@ -723,7 +717,7 @@ func TestAFirstSlugTagsTheSettledStorageFolder(t *testing.T) {
 		current.Filesystem.Slug = new("cold")
 		return current, nil
 	}
-	if _, err := fixture.store.UpdateStorage(ctx, storage.StorageRef{ID: &fixture.holder}, time.Now(), name); err != nil {
+	if _, err := fixture.store.UpdateStorage(ctx, storage.StorageRef{ID: &fixture.holder}, time.Now(), name, storage.UpdateStorageOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	want["varve.storage_slug"] = "cold"

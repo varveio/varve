@@ -11,118 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/pathquery"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/storage"
 )
-
-// TestQueryPathsFiltersByQuery matches the same paths in each read of
-// the matching paths: a page, a page with effective tags, a value-sorted
-// page, a summary, a group with and without group_unfiltered_keys, and
-// the attribute key list. A missing key or a value of another type is no
-// match.
-func TestQueryPathsFiltersByQuery(t *testing.T) {
-	record := newAttributeRecord(t)
-	all := "runs,runs/a,runs/b,runs/c,runs/d,runs/e"
-	for _, test := range []struct{ query, want string }{
-		{`pipeline:rnaseq`, all},
-		{`pipeline:other`, ""},
-		{`pipeline:rna*`, all},
-		{`-pipeline:*`, ""},
-		{`-owner:*`, all},
-		{`@task.realtime-s:>=3600`, "runs/a,runs/e"},
-		{`@task.realtime-s:7200`, "runs/a"},
-		{`@task.realtime-s:n/a`, "runs/c"},
-		{`@task.status:OK,FAILED`, "runs/a,runs/b,runs/c"},
-		{`-@task.status:*`, "runs,runs/d,runs/e"},
-		{`-@task.status:OK`, "runs,runs/b,runs/d,runs/e"},
-		{`(@task.status:FAILED OR @task.realtime-s:>7000)`, "runs/a,runs/b,runs/e"},
-		{`path:*/a OR path:runs`, "runs,runs/a"},
-		{`@task.cached:true`, "runs/a"},
-		{`path:runs/*`, "runs/a,runs/b,runs/c,runs/d,runs/e"},
-		{`rnaseq`, "runs"},
-		{`pipeline:rnaseq -(@task.status:OK path:*/c)`, "runs,runs/a,runs/b,runs/d,runs/e"},
-		{`@task.realtime-s:>=30 @task.realtime-s:<7200`, "runs/b"},
-		{`@task.realtime-s:<o`, "runs/c"},
-		{`@task.realtime-s:7200,n/a`, "runs/a,runs/c"},
-		{`@task.realtime-s:"7200"`, ""},
-		{`@task.cached:1`, ""},
-		{`@task.status:OK @task.realtime-s:>=0`, "runs/a"},
-		{`@task.status:*`, "runs/a,runs/b,runs/c"},
-		{`-@task.realtime-s:*`, "runs,runs/d"},
-		{`pipeline:rnaseq -@task.status:*`, "runs,runs/d,runs/e"},
-		{`-owner:core`, all},
-		{`owner:* -owner:core`, ""},
-	} {
-		count := int64(0)
-		if test.want != "" {
-			count = int64(len(strings.Split(test.want, ",")))
-		}
-		filter := `"under_path":"runs","query":` + strconv.Quote(test.query)
-		for _, body := range []string{
-			`{"filter":{` + filter + `}}`,
-			`{"filter":{"under_path":"runs","query":` + strconv.Quote(pathquery.And(test.query, "pipeline:rnaseq")) + `}}`,
-			`{"filter":{` + filter + `},"sort":"registered"}`,
-			`{"filter":{` + filter + `},"sort":"@task.status"}`,
-		} {
-			result := record.query(t, body)
-			listed := strings.Split(paths(result), ",")
-			slices.Sort(listed)
-			if got := strings.Join(listed, ","); got != test.want || result.Total != count {
-				t.Errorf("%s = %s (%d); want %s", body, got, result.Total, test.want)
-			}
-		}
-
-		body := `{"filter":{` + filter + `},"include":["summary"],"group_figures":"record"}`
-		if summary := record.query(t, body); summary.Summary.PathCount != count {
-			t.Errorf("%s: summary counts %d, want %d", body, summary.Summary.PathCount, count)
-		}
-		for _, unfiltered := range []bool{false, true} {
-			body = `{"filter":{` + filter + `},"include":["groups"],"group_by":["pipeline"],"group_unfiltered_keys":` + strconv.FormatBool(unfiltered) + `,"group_figures":"record"}`
-			group := record.query(t, body)
-			counted := int64(0)
-			for _, value := range group.Groups["pipeline"].Values {
-				counted += value.PathCount
-			}
-			// group_unfiltered_keys leaves out each condition that reads
-			// pipeline alone, so a query of those alone counts every path.
-			want := count
-			if unfiltered && !strings.Contains(test.query, " ") && strings.Contains(test.query, "pipeline:") {
-				want = int64(len(strings.Split(all, ",")))
-			}
-			if counted != want {
-				t.Errorf("%s: the group counts %d, want %d", body, counted, want)
-			}
-		}
-
-		body = `{"filter":{` + filter + `},"include":["attribute_keys"]}`
-		if keys := record.query(t, body); keys.Total != count {
-			t.Errorf("%s: total %d, want %d", body, keys.Total, count)
-		}
-	}
-}
-
-// TestQueryPathsJoinsConditions holds every condition of a query
-// together, those the server reads into one member as well: tag values
-// each allows, and free text beside conditions.
-func TestQueryPathsJoinsConditions(t *testing.T) {
-	record := newAttributeRecord(t)
-	for _, test := range []struct{ query, want string }{
-		{"pipeline:rnaseq pipeline:other", ""},
-		{"pipeline:rnaseq,other pipeline:rnaseq,x path:*/a", "runs/a"},
-		{"runs/b @task.status:FAILED", "runs/b"},
-		{"-owner:* -owner:* -team:* path:*/d", "runs/d"},
-		{"direct:pipeline:rnaseq", "runs"},
-		{"direct:pipeline:rnaseq direct:pipeline:other", ""},
-		{"direct:pipeline:rnaseq,x direct:pipeline:rnaseq,y", "runs"},
-	} {
-		body := `{"filter":{"under_path":"runs","query":` + strconv.Quote(test.query) + `}}`
-		if got := paths(record.query(t, body)); got != test.want {
-			t.Errorf("%s = %s, want %s", body, got, test.want)
-		}
-	}
-}
 
 // TestQueryPathsRefusesAQuery names filter.query, and where there is one
 // the part at fault, counted in characters, in details and the message.
@@ -231,6 +127,65 @@ func TestQueryPathsPagesReadOneNow(t *testing.T) {
 	}
 }
 
+// TestQueryFieldsReadTheirOwnFigures matches each built-in figure of a
+// query against the figure it names, on figures that set the four apart:
+// a Filesystem folder of 3 files, 100 bytes long and 8192 on disk, a
+// Filesystem file 5000 bytes long and 4096 on disk, a Bucket object of
+// 6000 bytes, which takes no space on disk, and a path never refreshed.
+// size is the space on disk on a Filesystem and the length on a Bucket.
+func TestQueryFieldsReadTheirOwnFigures(t *testing.T) {
+	record := newQueryRecord(t)
+	slug, region := "archive", "us-east-1"
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
+	for _, path := range []string{"dir", "file", "never"} {
+		record.register(t, "work", path, `,"refresh":false`)
+	}
+	record.register(t, "archive", "obj", `,"refresh":false`)
+
+	observed := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	bytes := func(n int64) *int64 { return &n }
+	for _, figure := range []struct {
+		id       extid.StorageID
+		path     string
+		observed storage.ObservationRecord
+	}{
+		{record.id, "dir", storage.ObservationRecord{Kind: observation.KindDirectory, Stats: &storage.StatsRecord{Count: 3, Bytes: 8192, SizeBytes: bytes(100), AllocatedBytes: bytes(8192)}}},
+		{record.id, "file", storage.ObservationRecord{Kind: observation.KindFile, Exact: &storage.ExactRecord{Bytes: 4096, SizeBytes: bytes(5000), AllocatedBytes: bytes(4096)}}},
+		{bucket, "obj", storage.ObservationRecord{Kind: observation.KindObject, Exact: &storage.ExactRecord{Bytes: 6000, SizeBytes: bytes(6000)}}},
+	} {
+		found := figure.observed
+		found.Coverage, found.Source, found.ObservedAt = observation.CoverageFull, storage.ObservationSourceLive, observed
+		read := storage.PathRead{
+			StorageID: figure.id, Path: figure.path, Source: found.Source, BeganAt: observed, EndedAt: observed,
+			LeftOut: true, Found: map[string]storage.ObservationRecord{figure.path: found},
+		}
+		if result, err := record.store.PublishPathRefresh(t.Context(), figure.id, read); err != nil || result.UpdatedCount != 1 {
+			t.Fatalf("refresh %s = %+v, %v", figure.path, result, err)
+		}
+	}
+
+	for _, test := range []struct{ query, want string }{
+		{"file_size:>=1000", "archive:obj,work:file"},
+		{"size:>=5000", "archive:obj,work:dir"},
+		{"on_disk:>=5000", "work:dir"},
+		{"files:>=2", "work:dir"},
+	} {
+		result := record.query(t, `{"filter":{"query":`+strconv.Quote(test.query)+`}}`)
+		var got []string
+		for _, item := range result.Items {
+			name := "work"
+			if item.StorageID == bucket.String() {
+				name = "archive"
+			}
+			got = append(got, name+":"+item.Path)
+		}
+		slices.Sort(got)
+		if strings.Join(got, ",") != test.want {
+			t.Errorf("%s = %q, want %s", test.query, got, test.want)
+		}
+	}
+}
+
 // TestFreeTextWithNULMatchesNothing reads a word that holds U+0000,
 // which nothing the record holds can contain, as matching no path, alone
 // and beside a condition the query lowers to members.
@@ -242,4 +197,66 @@ func TestFreeTextWithNULMatchesNothing(t *testing.T) {
 			t.Errorf("%s = %d paths, want none", query, got.Total)
 		}
 	}
+}
+
+func TestSearchReturnsStorageSlug(t *testing.T) {
+	record := newQueryRecord(t)
+	record.register(t, "work", "atlas", `,"refresh":false`)
+	result := record.query(t, `{"filter":{"query":"atlas"}}`)
+	if len(result.Items) != 1 || result.Items[0].Path != "atlas" || result.Items[0].StorageSlug == nil || *result.Items[0].StorageSlug != "work" {
+		t.Fatalf("search matches = %+v", result.Items)
+	}
+}
+
+// TestSearchIsInPathOrder reads free text with no sort in path order,
+// storage ID and then path, as every query without one is: a match is
+// not ordered by its storage's slug.
+func TestSearchIsInPathOrder(t *testing.T) {
+	record := newQueryRecord(t)
+	slug, region := "z-archive", "us-east-1"
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
+	unnamed, err := record.backend.Service.AddFilesystem(t.Context(), storage.NewFilesystem{Folder: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.register(t, unnamed.Resource.ID().String(), "atlas-unnamed", `,"refresh":false`)
+	record.register(t, "work", "atlas", `,"refresh":false`)
+	record.register(t, "work", "atlas-old", `,"refresh":false`)
+	record.register(t, slug, "atlas-archive/", "")
+
+	const base = `{"filter":{"query":"atlas"},"limit":1`
+	// Path order is by storage ID, then by path: the Bucket's bk_ ID
+	// first, then the two Filesystems by their IDs.
+	want := "atlas-archive/,atlas,atlas-old,atlas-unnamed"
+	if unnamed.Resource.ID().String() < record.id.String() {
+		want = "atlas-archive/,atlas-unnamed,atlas,atlas-old"
+	}
+	explicit := queryPathsAcrossPages(t, record, base+`,"sort":"path"`)
+	if explicit != want {
+		t.Fatalf("explicit path search = %q, want %q", explicit, want)
+	}
+	if got := queryPathsAcrossPages(t, record, base); got != explicit {
+		t.Errorf("search with no sort = %q, want %q", got, explicit)
+	}
+	reversed := strings.Split(explicit, ",")
+	slices.Reverse(reversed)
+	if got := queryPathsAcrossPages(t, record, base+`,"direction":"desc"`); got != strings.Join(reversed, ",") {
+		t.Errorf("search with no sort, descending = %q, want %q", got, reversed)
+	}
+}
+
+func queryPathsAcrossPages(t *testing.T, record queryRecord, base string) string {
+	t.Helper()
+	var listed []string
+	query := base + "}"
+	for range 5 {
+		page := record.query(t, query)
+		listed = append(listed, paths(page))
+		if page.NextCursor == nil {
+			return strings.Join(listed, ",")
+		}
+		query = fmt.Sprintf(`%s,"cursor":%q}`, base, *page.NextCursor)
+	}
+	t.Fatalf("query did not finish paging: %v", listed)
+	return ""
 }

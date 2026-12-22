@@ -1,0 +1,722 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/apiclient"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/fileuri"
+	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/service"
+	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/wire"
+)
+
+// This file is the package's one fixture builder. A test of the command
+// line runs it against a stand-in server (serveRoutes and runAgainst) and
+// checks the requests sent and the text printed. A test about the local
+// client path runs it against a record in a temporary home (newTestRecord).
+
+// Answers of the stand-in server shared by the tests of machine refresh
+// and the inventory commands.
+const (
+	standInMachine     = `{"id": "mch_d6jc2rofctc5g3p2m7f0", "slug": "devbox"}`
+	standInWork        = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "inventory_retention": "two", "settings": {"path": "/mnt/work"}}`
+	standInArchive     = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket"}`
+	standInInventoryID = "inv_d6jf8q0fctc5g3p2m7k0"
+	standInRunning     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "running", "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
+	standInNotUsed     = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": false, "result": {"coverage": "truncated", "file_count": 310, "size_bytes": 4096}, "error": null, "use_error": {"code": "INVENTORY_NOT_USABLE", "message": "another inventory was put in use first", "details": {}, "request_id": null}}`
+)
+
+// standInRoutes is a stand-in server that answers each "METHOD /path" of
+// its routes with a status and a body, every other request with 404
+// NOT_FOUND, and keeps each request it was sent.
+type standInRoutes struct {
+	mu   sync.Mutex
+	sent []sentRequest
+}
+
+// sentRequest is one request the stand-in server was sent.
+type sentRequest struct {
+	route string
+	query string
+	body  string
+	// asked is the request as sent, "METHOD target", before a GET of
+	// /api/v1/paths is read as the POST it asks.
+	asked string
+}
+
+// standInAnswer is the status and the body of one route.
+type standInAnswer struct {
+	status int
+	body   string
+}
+
+func ok(body string) standInAnswer {
+	return standInAnswer{http.StatusOK, body}
+}
+
+func refusal(status int, code, details string) standInAnswer {
+	return standInAnswer{status, `{"error": {"code": "` + code + `", "message": "the server's own words", "details": ` + details + `, "request_id": null}}`}
+}
+
+// serveRoutes starts the stand-in server; a later answer of a route
+// listed twice is given from its second call on, so a getInventory can
+// move from running to an end.
+func serveRoutes(t *testing.T, routes map[string][]standInAnswer) (*httptest.Server, *standInRoutes) {
+	t.Helper()
+	stand := &standInRoutes{}
+	calls := map[string]int{}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked := r.Method + " " + r.URL.RequestURI()
+		asPathsQuery(t, r)
+		body, _ := io.ReadAll(r.Body)
+		route := r.Method + " " + r.URL.Path
+
+		stand.mu.Lock()
+		stand.sent = append(stand.sent, sentRequest{route: route, query: r.URL.RawQuery, body: string(body), asked: asked})
+		answers := routes[route]
+		answer := refusal(http.StatusNotFound, "NOT_FOUND", `{}`)
+		if len(answers) > 0 {
+			answer = answers[min(calls[route], len(answers)-1)]
+			calls[route]++
+		}
+		stand.mu.Unlock()
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(answer.status)
+		_, _ = io.WriteString(w, answer.body)
+	}))
+	t.Cleanup(server.Close)
+
+	return server, stand
+}
+
+// asPathsQuery turns r, when it is a queryPathsGet, into the queryPaths
+// it asks: its parameters read by the generated binding, as a server reads
+// them, into the body. A stand-in then answers and records the two forms
+// alike.
+func asPathsQuery(t *testing.T, r *http.Request) {
+	t.Helper()
+	if r.Method != http.MethodGet || r.URL.Path != "/api/v1/paths" {
+		return
+	}
+	capture := &pathsGetCapture{}
+	wrapper := apiv1.ServerInterfaceWrapper{Handler: capture, ErrorHandlerFunc: func(_ http.ResponseWriter, _ *http.Request, err error) {
+		t.Errorf("GET /api/v1/paths?%s: %v", r.URL.RawQuery, err)
+	}}
+	wrapper.QueryPathsGet(httptest.NewRecorder(), r)
+	if !capture.bound {
+		return // refused above: the stand-in answers the GET as no route
+	}
+	body, err := json.Marshal(capture.params.Body())
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	r.Method, r.URL.Path, r.URL.RawQuery = http.MethodPost, "/api/v1/paths/query", ""
+	r.Body = io.NopCloser(bytes.NewReader(body))
+}
+
+// pathsGetCapture keeps the parameters of the one queryPathsGet it takes.
+type pathsGetCapture struct {
+	apiv1.ServerInterface
+	params apiv1.QueryPathsGetParams
+	bound  bool
+}
+
+func (capture *pathsGetCapture) QueryPathsGet(_ http.ResponseWriter, _ *http.Request, params apiv1.QueryPathsGetParams) {
+	capture.params, capture.bound = params, true
+}
+
+// writes are the requests sent that are not a GET, as "METHOD /path?query
+// body", in the order they were sent.
+func (s *standInRoutes) writes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var writes []string
+	for _, request := range s.sent {
+		if strings.HasPrefix(request.route, "GET ") {
+			continue
+		}
+		line := request.route
+		if request.query != "" {
+			line += "?" + request.query
+		}
+		if request.body != "" {
+			line += " " + request.body
+		}
+		writes = append(writes, line)
+	}
+
+	return writes
+}
+
+// queries are the query strings sent to route, in order.
+func (s *standInRoutes) queries(route string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var queries []string
+	for _, request := range s.sent {
+		if request.route == route {
+			queries = append(queries, request.query)
+		}
+	}
+
+	return queries
+}
+
+// commandRun is what one run of the command line printed and its exit.
+type commandRun struct {
+	stdout, stderr string
+	exit           int
+}
+
+// runAgainst runs the command line against server, named by
+// VARVE_ENDPOINT for the rest of the test: a step it prints is then as
+// typed without --endpoint, which the shell that ran it still has.
+func runAgainst(t *testing.T, server *httptest.Server, args ...string) commandRun {
+	t.Helper()
+	return runAgainstInput(t, server, "", args...)
+}
+
+// runAgainstInput is runAgainst with stdin as standard input.
+func runAgainstInput(t *testing.T, server *httptest.Server, stdin string, args ...string) commandRun {
+	t.Helper()
+	t.Setenv("VARVE_ENDPOINT", server.URL)
+	return runConnected(t, stdin, nil, nil, args...)
+}
+
+// check reports each stream and the exit that differ from want.
+func (got commandRun) check(t *testing.T, want commandRun) {
+	t.Helper()
+	if got.exit != want.exit {
+		t.Errorf("exit = %d, want %d", got.exit, want.exit)
+	}
+	if got.stdout != want.stdout {
+		t.Errorf("stdout = %q, want %q", got.stdout, want.stdout)
+	}
+	if got.stderr != want.stderr {
+		t.Errorf("stderr = %q, want %q", got.stderr, want.stderr)
+	}
+}
+
+// sameWrites reports when the writes sent differ from want.
+func sameWrites(t *testing.T, stand *standInRoutes, want ...string) {
+	t.Helper()
+	got := stand.writes()
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+}
+
+// withInventoryAge substitutes the age printed on this invocation into a
+// full expected table while still requiring the source line's age syntax.
+func withInventoryAge(want, got string) string {
+	match := inventoryAgeInTable.FindStringSubmatch(got)
+	if match != nil {
+		return strings.Replace(want, "@AGE@", match[1], 1)
+	}
+	return want
+}
+
+var inventoryAgeInTable = regexp.MustCompile(`\AInventory as of [^\n]+ UTC · ([0-9]+[smhd] ago)(?: \(some rows are newer\))?\n`)
+
+// runCommand runs the command line with args and returns what it printed
+// on each stream and its exit code.
+func runCommand(t *testing.T, args []string) (string, string, int) {
+	t.Helper()
+	got := runConnected(t, "", nil, nil, args...)
+
+	return got.stdout, got.stderr, got.exit
+}
+
+// runConnected runs the command line once with stdin as its standard
+// input and read and write as its connections to a server; nil ones
+// connect to the endpoint the flags and the environment name.
+func runConnected(t testing.TB, stdin string, read, write Connect, args ...string) commandRun {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	root := New(read, write, &stdout, &stderr, BuildInfo{}, Runners{})
+	root.SetIn(strings.NewReader(stdin))
+	exit := Run(t.Context(), root, args)
+
+	return commandRun{stdout.String(), stderr.String(), exit}
+}
+
+// succeeds fails the test unless the run exited 0, and gives its standard
+// output.
+func (got commandRun) succeeds(t testing.TB, args ...string) string {
+	t.Helper()
+	if got.exit != 0 {
+		t.Fatalf("%v: exit %d\nstdout: %s\nstderr: %s", args, got.exit, got.stdout, got.stderr)
+	}
+
+	return got.stdout
+}
+
+func sameJSON(t *testing.T, got, want string) bool {
+	t.Helper()
+	var a, b any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(got)), &a); err != nil {
+		return false
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatalf("want is not JSON: %v", err)
+	}
+	gotJSON, _ := json.Marshal(a)
+	wantJSON, _ := json.Marshal(b)
+
+	return bytes.Equal(gotJSON, wantJSON)
+}
+
+// connectHandler connects the command line to handler in process, as the
+// local client connects to the record's handler.
+func connectHandler(t testing.TB, handler http.Handler) Connect {
+	t.Helper()
+	return connectClient(localClient(t, handler))
+}
+
+// localClient is an in-process client of handler.
+func localClient(t testing.TB, handler http.Handler) *apiv1.ClientWithResponses {
+	t.Helper()
+	client, err := apiclient.Local(handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return client
+}
+
+// connectClient connects the command line to client.
+func connectClient(client *apiv1.ClientWithResponses) Connect {
+	return func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		return client, func() error { return nil }, nil
+	}
+}
+
+// recordOpener opens the record in a home: service.OpenBackend for a
+// command that writes, service.OpenReadBackend for one that reads.
+type recordOpener func(context.Context, service.Home, string) (server.Backend, func() error, error)
+
+// testRecord is a record in a temporary home, reached as the local client
+// reaches it: each command opens it, read-only or writable, and closes it
+// when it ends.
+type testRecord struct {
+	home service.Home
+	// through, when set, stands between the command line and the record's
+	// handler.
+	through func(record http.Handler) http.Handler
+}
+
+// newTestRecord is a record in a new temporary home; nothing is on disk
+// until a command opens it.
+func newTestRecord(t testing.TB) *testRecord {
+	return &testRecord{home: service.Home(filepath.Join(t.TempDir(), "home"))}
+}
+
+// connect opens the record with open for one command.
+func (r *testRecord) connect(open recordOpener) Connect {
+	return func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+		backend, closeRecord, err := open(ctx, r.home, "test")
+		if err != nil {
+			return nil, nil, err
+		}
+		var handler http.Handler = service.NewAPIHandler(backend)
+		if r.through != nil {
+			handler = r.through(handler)
+		}
+		client, err := apiclient.Local(handler)
+		if err != nil {
+			return nil, nil, errors.Join(err, closeRecord())
+		}
+		return client, closeRecord, nil
+	}
+}
+
+// run runs the command line once against the record.
+func (r *testRecord) run(t testing.TB, args ...string) commandRun {
+	t.Helper()
+	return runConnected(t, "", r.connect(service.OpenReadBackend), r.connect(service.OpenBackend), args...)
+}
+
+// must runs the command line once against the record, fails the test
+// unless it exits 0, and gives its standard output.
+func (r *testRecord) must(t testing.TB, args ...string) string {
+	t.Helper()
+	return r.run(t, args...).succeeds(t, args...)
+}
+
+// open opens the record writable for the whole test, and closes it when
+// the test ends.
+func (r *testRecord) open(t testing.TB) server.Backend {
+	t.Helper()
+	backend, closeRecord, err := service.OpenBackend(t.Context(), r.home, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := closeRecord(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	return backend
+}
+
+// openRecord opens a writable record in a new temporary home for the
+// whole test.
+func openRecord(t testing.TB) server.Backend {
+	t.Helper()
+	return newTestRecord(t).open(t)
+}
+
+// recordStore is the record's own store, which service.OpenBackend
+// composes backend over, for writes the API does not make.
+func recordStore(t testing.TB, backend server.Backend) *sqlite.Store {
+	t.Helper()
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		t.Fatalf("backend reads %T, not the record's own store", backend.Store)
+	}
+	return store
+}
+
+// useSpellPath makes spell stand for the disk that spells a path inside a
+// Filesystem (localfs.SpellPath) until restore is called.
+func useSpellPath(spell func(ctx context.Context, root, filesystemID, path string) string) (restore func()) {
+	previous := spellPath
+	spellPath = spell
+	return func() { spellPath = previous }
+}
+
+// useTerminal makes the command line take standard output for a terminal
+// of width columns and height lines until restore is called.
+func useTerminal(width, height int) (restore func()) {
+	previous := readScreen
+	readScreen = func(io.Writer, io.Writer) screen {
+		return screen{width: width, height: height, outTerminal: true}
+	}
+	return func() { readScreen = previous }
+}
+
+const (
+	fixtureFilesystemID = "fs_d6jc2s8fctc5g3p2m7g0"
+	fixtureMachineID    = "mch_d6jc2rofctc5g3p2m7f0"
+)
+
+func filesystemFixture(mount string, slug *string) apiv1.Storage {
+	return apiv1.Storage{
+		ID: fixtureFilesystemID, Slug: slug, Kind: apiv1.StorageKindFilesystem,
+		InventoryRetention: apiv1.InventoryRetentionTwo,
+		Settings:           filesystemSettingsFixture(apiv1.FilesystemSettings{Path: mount, MachineID: fixtureMachineID}),
+	}
+}
+
+func filesystemSettingsFixture(filesystem apiv1.FilesystemSettings) apiv1.StorageSettings {
+	var settings apiv1.StorageSettings
+	if err := settings.FromFilesystemSettings(filesystem); err != nil {
+		panic(err)
+	}
+	return settings
+}
+
+func filesystemRoutes(t testing.TB, work apiv1.Storage) map[string][]standInAnswer {
+	machine := apiv1.Machine{ID: fixtureMachineID, Slug: "devbox"}
+	return map[string][]standInAnswer{
+		"GET /api/v1/record":                 {fixtureAnswer(t, http.StatusOK, apiv1.Record{OwnMachine: &machine})},
+		"GET /api/v1/machines/" + machine.ID: {fixtureAnswer(t, http.StatusOK, machine)},
+		"GET /api/v1/storage":                {fixtureAnswer(t, http.StatusOK, apiv1.StoragePage{Items: []apiv1.Storage{work}, Total: 1})},
+		"GET /api/v1/storage/" + work.ID:     {fixtureAnswer(t, http.StatusOK, work)},
+	}
+}
+
+func fixtureAnswer(t testing.TB, status int, value any) standInAnswer {
+	t.Helper()
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return standInAnswer{status: status, body: string(body)}
+}
+
+func fixtureRegisteredAt() apiv1.Timestamp {
+	return apiv1.Timestamp{Time: time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)}
+}
+
+func filesystemQueryRows(t testing.TB, rows ...string) standInAnswer {
+	items := make([]apiv1.PathQueryItem, 0, len(rows))
+	for _, path := range rows {
+		items = append(items, apiv1.PathQueryItem{
+			StorageID: fixtureFilesystemID, Path: path, RegisteredAt: fixtureRegisteredAt(),
+		})
+	}
+
+	return fixtureAnswer(t, http.StatusOK, apiv1.PathQueryResult{
+		Items: items, Total: int64(len(items)), Groups: map[string]apiv1.PathGroup{},
+	})
+}
+
+// unnamedWorkRoutes answer find for a Filesystem without a slug mounted at
+// /work on the record's own machine, devbox, whose query answers rows.
+func unnamedWorkRoutes(t testing.TB, rows ...string) map[string][]standInAnswer {
+	return unnamedRoutes(t, "/work", rows...)
+}
+
+// unnamedRoutes are unnamedWorkRoutes with the Filesystem mounted at mount.
+func unnamedRoutes(t testing.TB, mount string, rows ...string) map[string][]standInAnswer {
+	routes := filesystemRoutes(t, filesystemFixture(mount, nil))
+	routes["POST /api/v1/paths/query"] = []standInAnswer{filesystemQueryRows(t, rows...)}
+	return routes
+}
+
+// recordSession is one run of varve over the record at home: a root command
+// that runs one command after another, as a session does, and returns
+// each one's stdout, stderr and exit status.
+func recordSession(t *testing.T, home service.Home) func(args ...string) (string, string, int) {
+	connect := (&testRecord{home: home}).connect
+	var stdout, stderr bytes.Buffer
+	root := New(connect(service.OpenReadBackend), connect(service.OpenBackend), &stdout, &stderr, BuildInfo{}, Runners{})
+
+	return func(args ...string) (string, string, int) {
+		stdout.Reset()
+		stderr.Reset()
+		status := Run(t.Context(), root, args)
+		return stdout.String(), stderr.String(), status
+	}
+}
+
+// useFixture records the complete S3 listing at location as an inventory
+// of the Bucket id and puts it in use through the v1 API. The v1 import
+// refuses an S3 listing, whose manifest cannot show which account's Bucket
+// it lists, so the inventory is recorded as an import would record it.
+func useFixture(ctx context.Context, home service.Home, id extid.StorageID, location string) error {
+	return useFixtureCoverage(ctx, home, id, location, storage.InventoryCoverageFull)
+}
+
+// useFixtureCoverage is useFixture with the inventory's coverage.
+func useFixtureCoverage(ctx context.Context, home service.Home, id extid.StorageID, location string, coverage storage.InventoryCoverage) error {
+	manifest, err := os.ReadFile(filepath.Join(location, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	var listed struct {
+		Extensions struct {
+			Swath struct {
+				Coverage struct {
+					Started  time.Time `json:"listing_started_at"`
+					Finished time.Time `json:"listing_finished_at"`
+				} `json:"coverage"`
+				Bytes int64 `json:"committed_object_bytes"`
+			} `json:"swath"`
+		} `json:"extensions"`
+		Parts []struct {
+			Rows int64 `json:"rows"`
+		} `json:"parts"`
+	}
+	if err := json.Unmarshal(manifest, &listed); err != nil {
+		return err
+	}
+	var rows int64
+	for _, part := range listed.Parts {
+		rows += part.Rows
+	}
+	swath := listed.Extensions.Swath
+	digest := sha256.Sum256(manifest)
+	inventoryID, err := extid.NewPayload(time.Now(), rand.Reader)
+	if err != nil {
+		return err
+	}
+
+	backend, closeRecord, err := service.OpenBackend(ctx, home, "test")
+	if err != nil {
+		return err
+	}
+	store, ok := backend.Store.(*sqlite.Store)
+	if !ok {
+		return errors.Join(fmt.Errorf("backend reads %T, not the record's own store", backend.Store), closeRecord())
+	}
+	_, _, err = store.InsertExternalInventory(ctx, storage.ExternalInventory{
+		ID:         inventoryID,
+		StorageID:  id,
+		Location:   location,
+		ImportedAt: time.Now().UTC(),
+		Result: storage.InventoryResult{
+			Coverage:          coverage,
+			FileCount:         &rows,
+			SizeBytes:         &swath.Bytes,
+			ListingStartedAt:  &swath.Coverage.Started,
+			ListingFinishedAt: swath.Coverage.Finished,
+			ManifestSHA256:    hex.EncodeToString(digest[:]),
+		},
+	})
+	if err != nil {
+		return errors.Join(err, closeRecord())
+	}
+
+	client, err := apiclient.Local(service.NewAPIHandler(backend))
+	if err != nil {
+		return errors.Join(err, closeRecord())
+	}
+	patch := apiv1.StoragePatch{InventoryID: wire.Of(extid.NewInventoryID(inventoryID).String())}
+	updated, err := client.UpdateStorageWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id.String(), nil, patch)
+	if err == nil && (updated.JSON200 == nil || updated.JSON200.InventoryID == nil) {
+		err = fmt.Errorf("put the inventory in use: %d %s", updated.StatusCode(), updated.Body)
+	}
+	return errors.Join(err, closeRecord())
+}
+
+// The IDs the hostile server answers for.
+const (
+	bucketID    = "bk_00000000000000000000"
+	machineID   = "mch_00000000000000000000"
+	inventoryID = "inv_00000000000000000000"
+)
+
+func skipUnixEndpoint(t *testing.T) {
+	t.Helper()
+	if storagepath.NativeWindows {
+		t.Skip("Windows uses named pipe endpoints")
+	}
+}
+
+// These command tests simulate a POSIX machine and shell on any test host.
+func usePOSIXTargetGrammar(t *testing.T) {
+	t.Helper()
+	windows, typedForms := windowsTargetGrammar, formsToType
+	windowsTargetGrammar, formsToType = false, true
+	t.Cleanup(func() {
+		windowsTargetGrammar, formsToType = windows, typedForms
+	})
+}
+
+// lsRedactBucket is the Bucket a stand-in for ls answers in the tests of
+// a typed URI that carries a secret.
+const lsRedactBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "sample", "kind": "bucket", "protocol": "s3", "uri": "s3://fixture-bucket", "inventory_id": "` + standInInventoryID + `", "settings": {"bucket": "fixture-bucket", "region": "us-east-1", "endpoint_url": null, "path_style": false, "profile": null}}`
+
+// lsRedactRoutes is a stand-in for ls on lsRedactBucket whose listing of
+// entries and of registered paths each answer the given answers.
+func lsRedactRoutes(entries, paths []standInAnswer) map[string][]standInAnswer {
+	const id = "bk_d6jc2u0fctc5g3p2m7hg"
+
+	return map[string][]standInAnswer{
+		"GET /api/v1/storage":                    {ok(`{"items": [` + lsRedactBucket + `], "total": 1, "next_cursor": null}`)},
+		"GET /api/v1/storage/" + id:              {ok(lsRedactBucket)},
+		"GET /api/v1/storage/" + id + "/entries": entries,
+		"GET /api/v1/storage/" + id + "/paths":   paths,
+		"GET /api/v1/storage/" + id + "/usage":   {ok(`{"kind": null, "coverage": "full"}`)},
+		"POST /api/v1/paths/query":               {ok(`{"items": [], "total": 0, "next_cursor": null, "groups": {}}`)},
+	}
+}
+
+const (
+	standInStorage   = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem"}`
+	standInObserved  = `{"kind": "directory", "coverage": "full", "source": "live", "subtree": {"file_count": 18, "size_bytes": 40960, "allocated_bytes": 40960}}`
+	standInPending   = `{"created": true, "inventory": {"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "pending", "in_use": false, "progress": null}}`
+	standInCompleted = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "status": "completed", "in_use": true, "use_error": null, "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872, "allocated_bytes": 1318554963968}}`
+	standInFailed    = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "failed", "in_use": false, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}}}`
+)
+
+const (
+	inventoryRoute    = "GET /api/v1/inventories/" + standInInventoryID
+	workByID          = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
+	standInInUse      = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "completed", "in_use": true, "location": "/home/dana/.varveio/inventories/fs_d6jc2s8fctc5g3p2m7g0/inv_d6jf8q0fctc5g3p2m7k0", "attempt": 1, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:10:04.000000000Z", "result": {"coverage": "full", "file_count": 48210, "size_bytes": 1318554959872, "allocated_bytes": null, "unsized_files": 0, "listing_started_at": "2026-11-24T02:58:07.000000000Z", "listing_finished_at": "2026-11-24T03:10:00.000000000Z", "manifest_digest": "sha256:9b"}, "error": null, "use_error": null}`
+	standInFailedWork = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "managed", "status": "failed", "in_use": false, "created_at": "2026-11-24T02:58:07.000000000Z", "finished_at": "2026-11-24T03:00:00.000000000Z", "result": null, "error": {"code": "LISTING_FAILED", "message": "the disk went away", "details": {}, "request_id": null}, "use_error": null}`
+	standInExternal   = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "ownership": "external", "status": "completed", "in_use": false, "location": "s3://example-inventories/work/", "result": {"coverage": "full", "file_count": 3, "size_bytes": 12}, "error": null, "use_error": null}`
+)
+
+// streamDeadline bounds every wait of these tests, so a build that holds
+// rows back fails rather than hangs.
+const streamDeadline = 10 * time.Second
+
+// nativeFixturePath spells an invented absolute disk path as the CLI host does.
+func nativeFixturePath(path string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.FromSlash("C:" + path)
+	}
+	return path
+}
+
+// nativeFixtureURI encodes an invented disk path for a file URI operand.
+func nativeFixtureURI(path string) string {
+	return fileuri.FromPath(nativeFixturePath(path))
+}
+
+func nativeFixtureQuote(s string) string {
+	return strconv.Quote(s)
+}
+
+func nativeFixtureOnWindows() bool {
+	return runtime.GOOS == "windows"
+}
+
+// receiptRegistrationTime matches the variable timestamp on a registration line.
+var receiptRegistrationTime = regexp.MustCompile(`(?m)^Registered:     [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC$`)
+
+// standInSession is recordSession against a stand-in server: one root
+// command that runs one command after another, as a session does.
+func standInSession(t *testing.T, server *httptest.Server) func(args ...string) commandRun {
+	t.Helper()
+	t.Setenv("VARVE_ENDPOINT", server.URL)
+	var stdout, stderr bytes.Buffer
+	root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
+
+	return func(args ...string) commandRun {
+		stdout.Reset()
+		stderr.Reset()
+		exit := Run(t.Context(), root, args)
+		return commandRun{stdout.String(), stderr.String(), exit}
+	}
+}
+
+// runLocal runs the command line as it runs with no endpoint, reading a
+// path on this machine as the local client does, while the stand-in
+// server answers in place of the record.
+func runLocal(t *testing.T, server *httptest.Server, args ...string) commandRun {
+	t.Helper()
+	t.Setenv("VARVE_ENDPOINT", "")
+	connect := connectHandler(t, server.Config.Handler)
+
+	return runConnected(t, "", connect, connect, args...)
+}
+
+// TestMain makes this test binary a listing child when it is started as
+// one, as an inventory's lister is, so that a test can take a Filesystem's
+// inventory through the production backend. Every other start runs the
+// tests.
+func TestMain(m *testing.M) {
+	if swathlist.IsChild(os.Args[1:]) {
+		os.Exit(swathlist.RunChild(os.Stdin, os.Stdout, os.Stderr))
+	}
+
+	os.Exit(m.Run())
+}

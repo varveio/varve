@@ -37,33 +37,51 @@ func TestStepsAreEscaped(t *testing.T) {
 	}
 }
 
-func TestRegisterUnwritableRecordFolder(t *testing.T) {
-	parent := t.TempDir()
-	if err := os.Chmod(parent, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
-	folder := filepath.Join(parent, ".varveio", "db")
-	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		store, err := sqlite.Open(ctx, filepath.Join(folder, "varve.db"))
-		if err == nil {
-			_ = store.Close()
-			t.Skip("process can write under mode 0555")
-		}
-		if !errors.Is(err, fs.ErrPermission) {
-			t.Fatal(err)
-		}
-		return nil, nil, err
-	}
-
+// TestRecordThatCannotBeOpened runs register through the local client
+// against a record that cannot be opened: a record folder that cannot be
+// made, and a home folder that cannot be inspected, which fails before
+// SQLite opens. Each exits 1 with what failed and the step to use another
+// record folder, never a fault in varve.
+func TestRecordThatCannotBeOpened(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
-	var stdout, stderr bytes.Buffer
-	root := New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{})
-	exit := Run(t.Context(), root, []string{"register", parent})
-	message := stderr.String()
-	if exit != 1 || stdout.Len() != 0 || !strings.Contains(message, folder) ||
-		!strings.Contains(message, "set VARVE_HOME to a writable directory") || strings.Contains(message, "fault in varve") {
-		t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout.String(), message)
+	const step = "  to use another record folder: set VARVE_HOME to a writable directory\n"
+	for _, tc := range []struct {
+		name string
+		// open gives the folder register is given and the connection's failure.
+		open func(t *testing.T) (folder string, failure error)
+		want string // %s is the folder
+	}{
+		{"an unwritable record folder", func(t *testing.T) (string, error) {
+			parent := t.TempDir()
+			if err := os.Chmod(parent, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+			folder := filepath.Join(parent, ".varveio", "db")
+			store, err := sqlite.Open(t.Context(), filepath.Join(folder, "varve.db"))
+			if err == nil {
+				_ = store.Close()
+				t.Skip("process can write under mode 0555")
+			}
+			if !errors.Is(err, fs.ErrPermission) {
+				t.Fatal(err)
+			}
+			return folder, err
+		}, "error: check that the record folder %s is accessible and writable\n" + step},
+		{"a home folder that cannot be inspected", func(t *testing.T) (string, error) {
+			folder := filepath.Join(t.TempDir(), ".varveio")
+			return folder, &fs.PathError{Op: "stat", Path: folder, Err: fs.ErrPermission}
+		}, "error: stat %s: permission denied\n" + step},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			folder, failure := tc.open(t)
+			connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+				return nil, nil, failure
+			}
+			var stdout, stderr bytes.Buffer
+			exit := Run(t.Context(), New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{}), []string{"register", folder})
+			commandRun{stdout.String(), stderr.String(), exit}.check(t, commandRun{stderr: strings.ReplaceAll(tc.want, "%s", folder), exit: exitFailure})
+		})
 	}
 }
 
@@ -89,25 +107,6 @@ func TestConnectNoteIsANote(t *testing.T) {
 		if got := strings.HasPrefix(stderr.String(), "note: record upgraded from schema 1 to 2\n"); got != c.note {
 			t.Errorf("%q: stderr %q, want the note %t", c.args, stderr.String(), c.note)
 		}
-	}
-}
-
-// TestHomeFolderPermission reports a home folder that cannot be inspected,
-// which fails before SQLite opens, as a record that cannot be reached.
-func TestHomeFolderPermission(t *testing.T) {
-	folder := filepath.Join(t.TempDir(), ".varveio")
-	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		return nil, nil, &fs.PathError{Op: "stat", Path: folder, Err: fs.ErrPermission}
-	}
-
-	t.Setenv("VARVE_ENDPOINT", "")
-	var stdout, stderr bytes.Buffer
-	root := New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{})
-	exit := Run(t.Context(), root, []string{"register", folder})
-	message := stderr.String()
-	if exit != 1 || stdout.Len() != 0 || !strings.Contains(message, folder) ||
-		!strings.Contains(message, "set VARVE_HOME to a writable directory") || strings.Contains(message, "fault in varve") {
-		t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout.String(), message)
 	}
 }
 

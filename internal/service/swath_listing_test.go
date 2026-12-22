@@ -284,13 +284,18 @@ func writeJavaEraManifest(t *testing.T, directory string) {
 	}
 }
 
-// staticHandleReader returns one stored handle for every Bucket.
+// staticHandleReader returns one stored handle for every Bucket, and a
+// record with no result for every inventory.
 type staticHandleReader struct {
 	handle storage.InventoryHandleRecord
 }
 
 func (reader staticHandleReader) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
 	return reader.handle, true, nil
+}
+
+func (staticHandleReader) GetInventoryRecord(_ context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	return storage.InventoryRecord{ID: id}, nil
 }
 
 // TestObsoleteInventoryHandlesAreRefusedWithRecovery reads Bucket contents

@@ -4,7 +4,6 @@
 package sqlite
 
 import (
-	"context"
 	"reflect"
 	"slices"
 	"testing"
@@ -15,7 +14,6 @@ import (
 )
 
 func TestQuerySizeAndObservedAtBoundsOnEverySelectionPath(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
@@ -23,9 +21,7 @@ func TestQuerySizeAndObservedAtBoundsOnEverySelectionPath(t *testing.T) {
 	weekAgo := now.Add(-7 * 24 * time.Hour)
 
 	for _, path := range []string{"never", "absent", "small", "large", "partial", "file.bin"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, weekAgo); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, weekAgo)
 	}
 	setObservation(t, store, id, "absent", storage.ObservationRecord{
 		Kind: observation.KindAbsent, Coverage: observation.CoverageFull, ObservedAt: now,

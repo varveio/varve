@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
@@ -124,19 +123,9 @@ type RecordLookup struct {
 	FilesystemLocators func() ([]string, error)
 }
 
-// inventorySelecting is a repository that changes the inventory in use in
-// the transaction of an update.
-type inventorySelecting interface {
-	UpdateStorageSelecting(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, selection *InventorySelection) (Resource, error)
-}
-
 // AzurePricingChange returns a sibling container with the named container's
 // pricing, or refuses the patch of that sibling.
 type AzurePricingChange func(named, sibling BucketRecord) (BucketRecord, error)
-
-type azurePricingUpdating interface {
-	UpdateStorageWithAzurePricing(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, selection *InventorySelection, copyPricing AzurePricingChange) (Resource, error)
-}
 
 // StorageChange returns the storage as an update stores it, from the
 // storage read in the repository's transaction, or the refusal of the
@@ -145,6 +134,27 @@ type azurePricingUpdating interface {
 // of place, and that it requires its marker, are written as it returns
 // them; nothing else changes its machine.
 type StorageChange func(current Resource, record RecordLookup) (Resource, error)
+
+// UpdateStorageOptions holds optional writes that BucketRepository.UpdateStorage
+// applies in the same transaction as the storage's own change. The zero value
+// leaves sibling containers and the inventory in use unchanged.
+type UpdateStorageOptions struct {
+	// Selection, when not nil, writes the storage's inventory selection in
+	// the same transaction, after the storage's own members and any sibling
+	// pricing update: with Use, it puts that prepared inventory in use;
+	// with Kept, it only checks that inventory is still the one in use
+	// (ErrSelectionChanged otherwise); with neither, it takes the one in
+	// use out of use. A nil Selection changes nothing of the inventory in
+	// use.
+	Selection *InventorySelection
+
+	// CopyAzurePricing, when not nil, gives the named Azure container's
+	// sibling containers its resulting pricing in the same transaction,
+	// after the named container's own write, as CopyAzurePricing answers
+	// for each; a refusal by CopyAzurePricing refuses the update. A nil
+	// CopyAzurePricing leaves sibling containers as they are.
+	CopyAzurePricing AzurePricingChange
+}
 
 // UpdateStorage applies update to the storage ref names in one write
 // transaction, in which the storage is found and every check a refusal
@@ -171,23 +181,14 @@ func (s *Service) UpdateStorage(ctx context.Context, ref StorageRef, update Stor
 		return s.move(ctx, current, changed, *update.Filesystem.Path, record)
 	}
 
-	var resource Resource
-	switch {
-	case update.AllContainers:
-		pricing, ok := s.repository.(azurePricingUpdating)
-		if !ok {
-			return Resource{}, errors.New("storage update: the record cannot update Azure account pricing")
-		}
-		resource, err = pricing.UpdateStorageWithAzurePricing(ctx, ref, Instant(s.now()), change, update.Inventory, copyAzurePricing)
-	case update.Inventory == nil:
-		resource, err = s.repository.UpdateStorage(ctx, ref, Instant(s.now()), change)
-	default:
-		selecting, ok := s.repository.(inventorySelecting)
-		if !ok {
-			return Resource{}, errors.New("storage update: the record cannot change the inventory in use")
-		}
-		resource, err = selecting.UpdateStorageSelecting(ctx, ref, Instant(s.now()), change, update.Inventory)
+	options := UpdateStorageOptions{
+		Selection: update.Inventory,
 	}
+	if update.AllContainers {
+		options.CopyAzurePricing = copyAzurePricing
+	}
+
+	resource, err := s.repository.UpdateStorage(ctx, ref, Instant(s.now()), change, options)
 	if err != nil {
 		return Resource{}, updateStorageError(err)
 	}

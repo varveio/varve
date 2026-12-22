@@ -1,23 +1,19 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/cli"
 )
 
 // TestErrorColorFollowsStderr checks that redirecting either stream does
@@ -28,22 +24,22 @@ func TestErrorColorFollowsStderr(t *testing.T) {
 	t.Setenv("VARVE_OUTPUT", "")
 
 	t.Run("stderr is a terminal", func(t *testing.T) {
-		terminal, written := openTerminal(t, 120)
+		terminal, written := openDrainedTerminal(t, 120)
 		var stdout bytes.Buffer
 
-		root := cli.New(nil, nil, &stdout, terminal, cli.BuildInfo{}, cli.Runners{})
-		exit := cli.Run(t.Context(), root, []string{"noncommand"})
+		root := New(nil, nil, &stdout, terminal, BuildInfo{}, Runners{})
+		exit := Run(t.Context(), root, []string{"noncommand"})
 		if got := written(); exit != 2 || !strings.HasPrefix(got, "\x1b[31merror\x1b[0m: ") {
 			t.Errorf("exit %d, terminal stderr %q, want exit 2 and a red error prefix", exit, got)
 		}
 	})
 
 	t.Run("stdout is a terminal", func(t *testing.T) {
-		terminal, written := openTerminal(t, 120)
+		terminal, written := openDrainedTerminal(t, 120)
 		var stderr bytes.Buffer
 
-		root := cli.New(nil, nil, terminal, &stderr, cli.BuildInfo{}, cli.Runners{})
-		exit := cli.Run(t.Context(), root, []string{"noncommand"})
+		root := New(nil, nil, terminal, &stderr, BuildInfo{}, Runners{})
+		exit := Run(t.Context(), root, []string{"noncommand"})
 		_ = written()
 		if got := stderr.String(); exit != 2 || !strings.HasPrefix(got, "error: ") || strings.Contains(got, "\x1b") {
 			t.Errorf("exit %d, redirected stderr %q, want exit 2 and an unstyled error", exit, got)
@@ -61,9 +57,9 @@ func TestInventoryTips(t *testing.T) {
 
 	const note = "note: an inventory makes exploring archive faster\n  to take an inventory: varve inventory create archive\n"
 
-	run := func(t *testing.T, connect cli.Connect, destination string, args ...string) (int, string) {
+	run := func(t *testing.T, connect Connect, destination string, args ...string) (int, string) {
 		t.Helper()
-		terminal, written := openTerminal(t, 120)
+		terminal, written := openDrainedTerminal(t, 120)
 		var out io.Writer = terminal
 		switch destination {
 		case "pipe":
@@ -75,16 +71,16 @@ func TestInventoryTips(t *testing.T) {
 			defer writer.Close()
 			out = writer
 		case "other terminal":
-			other, readOther := openTerminal(t, 120)
+			other, readOther := openDrainedTerminal(t, 120)
 			defer readOther()
 			out = other
 		}
-		root := cli.New(connect, connect, out, terminal, cli.BuildInfo{}, cli.Runners{})
+		root := New(connect, connect, out, terminal, BuildInfo{}, Runners{})
 		var stderr bytes.Buffer
 		// Separate stderr from stdout after New detects their terminal.
 		root.SetErr(&stderr)
 		var status int
-		synctest.Test(t, func(t *testing.T) { status = cli.Run(t.Context(), root, args) })
+		synctest.Test(t, func(t *testing.T) { status = Run(t.Context(), root, args) })
 		_ = written()
 
 		return status, stderr.String()
@@ -97,7 +93,7 @@ func TestInventoryTips(t *testing.T) {
 				duration           time.Duration
 				dest, format, want string
 			}{{2 * time.Second, "same terminal", "table", want}, {2*time.Second - time.Nanosecond, "same terminal", "table", ""}, {2 * time.Second, "pipe", "table", ""}, {2 * time.Second, "same terminal", "tsv", ""}, {2 * time.Second, "same terminal", "json", ""}} {
-				connect := inventoryTipStandIn(t, false, true, "[]", test.duration)
+				connect := inventoryTipStandIn(t, false, true, "[]", false, test.duration)
 				status, stderr := run(t, connect, test.dest, cmd, "s3://example-public/private/", "--anonymous", "-o", test.format)
 				if status != 0 || stderr != test.want {
 					t.Errorf("%s/%s after %v: exit %d, stderr %q, want %q", test.dest, test.format, test.duration, status, stderr, test.want)
@@ -113,12 +109,12 @@ func TestInventoryTips(t *testing.T) {
 		{"ls", "archive:private/", "--live"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			connect := inventoryTipStandIn(t, false, true, "[]", 2*time.Second-time.Nanosecond)
+			connect := inventoryTipStandIn(t, false, true, "[]", false, 2*time.Second-time.Nanosecond)
 			if exit, stderr := run(t, connect, "same terminal", args...); exit != 0 || stderr != "" {
 				t.Fatalf("just below two seconds: exit %d, stderr %q, want exit 0 and empty stderr", exit, stderr)
 			}
 
-			connect = inventoryTipStandIn(t, false, true, "[]", 2*time.Second)
+			connect = inventoryTipStandIn(t, false, true, "[]", false, 2*time.Second)
 			if exit, stderr := run(t, connect, "same terminal", args...); exit != 0 || stderr != note {
 				t.Fatalf("exit %d, stderr %q, want exit 0 and stderr %q", exit, stderr, note)
 			}
@@ -136,7 +132,7 @@ func TestInventoryTips(t *testing.T) {
 			}
 
 			forced := args[len(args)-1] == "--live"
-			connect = inventoryTipStandIn(t, true, forced, "[]", 2*time.Second)
+			connect = inventoryTipStandIn(t, true, forced, "[]", false, 2*time.Second)
 			if status, got := run(t, connect, "same terminal", args...); status != 0 || got != "" {
 				t.Errorf("inventory in use: exit %d, stderr %q, want exit 0 and empty stderr", status, got)
 			}
@@ -144,72 +140,61 @@ func TestInventoryTips(t *testing.T) {
 	}
 }
 
-// inventoryTipStandIn serves the storage and the listing responses without
-// opening a record or contacting a Bucket; a live listing has items, a
-// JSON array. The command runs on synctest's virtual clock.
-func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, duration time.Duration) cli.Connect {
+// inventoryTipStandIn serves the Bucket archive, with an inventory in use
+// when inUse and read live when live, and the public Bucket
+// s3://example-public, whose live listings hold items, a JSON array, and
+// are cut short when truncated. Each read of either takes duration on the
+// clock of the synctest bubble the command runs in, and of archive is
+// live when it should be.
+func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, truncated bool, duration time.Duration) Connect {
 	t.Helper()
-
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
 	const inv = "inv_d6jf8q0fctc5g3p2m7k0"
-	const storagePath = "/api/v1/storage/"
+	const archive = "/api/v1/storage/" + id
 	storage := fmt.Sprintf(`{"id":%q,"slug":"archive","kind":"bucket","live_listing":%t,"anonymous":true}`, id, live)
 	if inUse {
 		storage = strings.TrimSuffix(storage, "}") + `,"inventory_id":"` + inv + `"}`
 	}
-	client, err := apiclient.Local(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/storage":
-			io.WriteString(w, `{"items":[],"next_cursor":null,"total":0}`)
-		case "/api/v1/public-bucket/usage", "/api/v1/public-bucket/path-patterns", "/api/v1/public-bucket/entries":
-			time.Sleep(duration)
-			const common = `"uri":"s3://example-public/private/","s3_region":"eu-west-1"`
-			switch {
-			case strings.HasSuffix(r.URL.Path, "/usage"):
-				io.WriteString(w, `{`+common+`,"kind":"prefix","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
-			case strings.HasSuffix(r.URL.Path, "/entries"):
-				io.WriteString(w, `{`+common+`,"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
-			default:
-				io.WriteString(w, `{`+common+`,"path":"private/","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)
-			}
-		case storagePath + "archive", storagePath + id:
-			io.WriteString(w, storage)
-		case "/api/v1/paths/query":
-			io.WriteString(w, `{"items":[]}`)
-		case storagePath + id + "/usage", storagePath + id + "/path-patterns", storagePath + id + "/entries":
-			time.Sleep(duration)
+	const common = `"uri":"s3://example-public/private/","s3_region":"eu-west-1"`
+	const observed = `"observed_at":"2999-01-01T00:00:00.000000000Z"`
+	routes := map[string][]standInAnswer{
+		"GET /api/v1/storage":                     {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+		"GET /api/v1/storage/archive":             {ok(storage)},
+		"GET " + archive:                          {ok(storage)},
+		"POST /api/v1/paths/query":                {ok(`{"items":[]}`)},
+		"GET /api/v1/public-bucket/usage":         {ok(`{` + common + `,"kind":"prefix","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
+		"GET /api/v1/public-bucket/entries":       {ok(`{` + common + `,"items":[],"listing":{"source":"live","coverage":"full"},"warnings":[]}`)},
+		"GET /api/v1/public-bucket/path-patterns": {ok(`{` + common + `,"path":"private/","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0},"covered":{"file_count":0},"outside":{"file_count":0},"descriptors":{"file_count":0}}`)},
+		"GET " + archive + "/usage":               {ok(`{"kind":"prefix",` + observed + `,"path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)},
+		"GET " + archive + "/path-patterns":       {ok(`{"path":"private/",` + observed + `,"coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)},
+		"GET " + archive + "/entries":             {ok(`{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory",` + observed + `,"coverage":"full","inventory_id":"` + inv + `"},"warnings":[]}`)},
+	}
+	switch {
+	case live && truncated:
+		routes["GET "+archive+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live","coverage":"truncated"},"warnings":[]}`)}
+	case live:
+		routes["GET "+archive+"/entries"] = []standInAnswer{ok(`{"items":` + items + `,"listing":{"source":"live","coverage":"full"},"warnings":[]}`)}
+	case !inUse:
+		refused := refusal(http.StatusConflict, "INVENTORY_REQUIRED", fmt.Sprintf(`{"reason":"live_listing_off","storage_id":%q}`, id))
+		for _, read := range []string{"/usage", "/path-patterns", "/entries"} {
+			routes["GET "+archive+read] = []standInAnswer{refused}
+		}
+	}
+	server, _ := serveRoutes(t, routes)
+
+	return connectHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		read := strings.TrimPrefix(r.URL.Path, archive)
+		ofArchive := read != r.URL.Path && read != ""
+		if ofArchive || strings.HasPrefix(r.URL.Path, "/api/v1/public-bucket/") {
+			time.Sleep(duration) // the bubble's clock: no time passes
+		}
+		if ofArchive {
 			if wantLive := live || !inUse; (r.URL.Query().Get("source") == "live") != wantLive {
 				t.Errorf("%s: source = %q, want live = %t", r.URL.Path, r.URL.Query().Get("source"), wantLive)
 			}
-			if !inUse && !live {
-				w.WriteHeader(http.StatusConflict)
-				fmt.Fprintf(w, `{"error":{"code":"INVENTORY_REQUIRED","message":"live listing off","details":{"reason":"live_listing_off","storage_id":%q}}}`, id)
-				return
-			}
-			switch {
-			case strings.HasSuffix(r.URL.Path, "/usage"):
-				io.WriteString(w, `{"kind":"prefix","observed_at":"2999-01-01T00:00:00.000000000Z","path":"private/","coverage":"full","subtree":{"file_count":0,"size_bytes":0},"children":[]}`)
-			case strings.HasSuffix(r.URL.Path, "/path-patterns"):
-				io.WriteString(w, `{"path":"private/","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","abstained":true,"rows":[],"subtree":{"file_count":0,"size_bytes":0},"direct":{"file_count":0,"size_bytes":0},"covered":{"file_count":0,"size_bytes":0},"outside":{"file_count":0,"size_bytes":0},"descriptors":{"file_count":0,"size_bytes":0}}`)
-			case live && r.URL.Query().Has("max_duration_seconds"):
-				io.WriteString(w, `{"items":[],"listing":{"source":"live","coverage":"truncated"},"warnings":[]}`)
-			case live:
-				io.WriteString(w, `{"items":`+items+`,"listing":{"source":"live","coverage":"full"},"warnings":[]}`)
-			default:
-				io.WriteString(w, `{"items":[{"display_name":"a","kind":"object"}],"listing":{"source":"inventory","observed_at":"2999-01-01T00:00:00.000000000Z","coverage":"full","inventory_id":"`+inv+`"},"warnings":[]}`)
-			}
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL)
-			w.WriteHeader(http.StatusNotFound)
 		}
+		server.Config.Handler.ServeHTTP(w, r)
 	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		return client, func() error { return nil }, nil
-	}
 }
 
 // TestNoteSetApartOnTheSameTerminal writes standard output and standard
@@ -236,10 +221,10 @@ func TestNoteSetApartOnTheSameTerminal(t *testing.T) {
 		{"an error", []string{"du", "archive:private/"}, false, "[]", "error: archive is not read live\n  to allow live reads: varve storage edit archive --live-listing\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			terminal, written := openTerminal(t, 120)
-			connect := inventoryTipStandIn(t, false, tc.live, tc.items, 2*time.Second)
+			terminal, written := openDrainedTerminal(t, 120)
+			connect := inventoryTipStandIn(t, false, tc.live, tc.items, slices.Contains(tc.args, "--max-duration"), 2*time.Second)
 			synctest.Test(t, func(t *testing.T) {
-				cli.Run(t.Context(), cli.New(connect, connect, terminal, terminal, cli.BuildInfo{}, cli.Runners{}), tc.args)
+				Run(t.Context(), New(connect, connect, terminal, terminal, BuildInfo{}, Runners{}), tc.args)
 			})
 			if got := written(); !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\n\n\n") {
 				t.Fatalf("the terminal has %q, want it to end %q", got, tc.want)

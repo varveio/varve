@@ -109,7 +109,7 @@ func (repository *automaticRepository) PublishFigures(_ context.Context, publica
 // automaticListing answers each read with the next of reads, or fails
 // the read numbered failAt, from 1.
 type automaticListing struct {
-	BucketChildrenSource
+	InventoryReader
 	reads    []usage.Figures
 	requests []usage.FiguresRequest
 	failAt   int

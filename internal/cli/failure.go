@@ -251,7 +251,7 @@ func (s *session) report(ctx context.Context, err error) error {
 		failure = apierr.Wrap(apierr.CodeCanceled, "the request was canceled", nil, err)
 		timedOut = s.limit > 0
 	default:
-		failure = apierr.New(apierr.CodeInternal, err.Error(), nil)
+		failure = apierr.Wrap(apierr.CodeInternal, unansweredSentence(err), nil, err)
 	}
 
 	details := failure.Details()
@@ -279,6 +279,28 @@ func (s *session) report(ctx context.Context, err error) error {
 	s.app.writeDiagnostic(stderr, "error", false, failure.Code(), text, details, failure.RequestID())
 
 	return errReported
+}
+
+// unansweredSentence is the sentence of err, a failure that no operation
+// answered. When the server's answer did not decode as the operation's
+// answer, every one of which is a JSON object, it says so in JSON's terms:
+// the decoder's own text names the client's Go types, which an error the
+// CLI prints never shows. Any other error keeps its own text.
+func unansweredSentence(err error) string {
+	var typeErr *json.UnmarshalTypeError
+	var syntaxErr *json.SyntaxError
+	switch {
+	case errors.As(err, &typeErr) && typeErr.Field != "":
+		return fmt.Sprintf("the server's answer has a JSON %s at %s, which is not what the operation answers there", typeErr.Value, typeErr.Field)
+	case errors.As(err, &typeErr):
+		// The decoder names no member both for the answer itself and for a
+		// value that a type reads by its own rule, such as a time.
+		return fmt.Sprintf("the server's answer has a JSON %s where the operation answers something else", typeErr.Value)
+	case errors.As(err, &syntaxErr):
+		return "the server's answer is not JSON"
+	}
+
+	return err.Error()
 }
 
 // timeLimitText is CANCELED for a call that the command's own time limit

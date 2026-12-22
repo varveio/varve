@@ -5,12 +5,9 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -41,38 +38,4 @@ func machineRoot(ctx context.Context, queries *sqlcgen.Queries, id extid.Storage
 		state.Tags = append(state.Tags, storage.TagRecord{Key: key, Value: machine.Tags[key]})
 	}
 	return state, nil
-}
-
-func (store *Store) setMachineDescription(ctx context.Context, id extid.StorageOrMachineID, description *string, now time.Time) (bool, error) {
-	queries := sqlcgen.New(store.db)
-	params := sqlcgen.SetMachineDescriptionParams{MachineID: id.Payload[:], UpdatedAt: formatTime(now)}
-	if description != nil {
-		params.Description = sql.NullString{String: *description, Valid: true}
-	}
-	count, err := queries.SetMachineDescription(ctx, params)
-	return machineMetadataChanged(ctx, queries, id, count, err)
-}
-
-func (store *Store) patchMachineTags(ctx context.Context, id extid.StorageOrMachineID, patch map[string]*string, now time.Time) (bool, error) {
-	encoded, err := json.Marshal(patch)
-	if err != nil {
-		return false, err
-	}
-	queries := sqlcgen.New(store.db)
-	count, err := queries.PatchMachineTags(ctx, sqlcgen.PatchMachineTagsParams{
-		MachineID: id.Payload[:], UpdatedAt: formatTime(now), Patch: string(encoded),
-	})
-	return machineMetadataChanged(ctx, queries, id, count, err)
-}
-
-// machineMetadataChanged distinguishes an equal write from a missing machine.
-func machineMetadataChanged(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageOrMachineID, count int64, err error) (bool, error) {
-	if err != nil || count > 0 {
-		return count > 0, classify(err)
-	}
-	_, err = queries.GetMachineByID(ctx, id.Payload[:])
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, storage.ErrStorageNotFound
-	}
-	return false, classify(err)
 }

@@ -954,7 +954,8 @@ func TestFolderRefreshReadsAgainForAPathRegisteredAboveIt(t *testing.T) {
 // TestFolderRefreshLeavesAnImportedInventoryAlone: a Filesystem whose
 // inventory in use was imported, its files not Varve's own, is refreshed
 // as before: the folder's figures from a live read, and nothing written
-// into the listing's folder.
+// into the listing's folder. That holds for a listing a Varve home wrote,
+// imported with the lock file beside its folder.
 func TestFolderRefreshLeavesAnImportedInventoryAlone(t *testing.T) {
 	wired, inventory, root := inventoryInUseRecord(t, "dir")
 	if status, answer := wired.patchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`); status != http.StatusOK {
@@ -968,6 +969,9 @@ func TestFolderRefreshLeavesAnImportedInventoryAlone(t *testing.T) {
 	before, _, err := wired.store.GetInventoryHandle(t.Context(), id)
 	if err != nil || before.Managed {
 		t.Fatalf("handle = %+v, %v, want an imported one", before, err)
+	}
+	if err := os.WriteFile(before.Location+".owner", nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	files := folderFiles(t, before.Location)
 	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {

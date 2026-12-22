@@ -19,6 +19,7 @@ import (
 
 type pageInventory struct {
 	Repository
+	InventoryReader
 	inventory *extid.Payload
 	manifest  string
 	reads     int
@@ -28,6 +29,16 @@ type pageInventory struct {
 
 func (p *pageInventory) GetInventoryHandle(context.Context, extid.StorageID) (InventoryHandleRecord, bool, error) {
 	return InventoryHandleRecord{InventoryID: p.inventory, ManifestSHA256: p.manifest}, true, nil
+}
+
+// CheckLevelSortable and CheckInventoryListing admit every level: the
+// fake's listing is small and never changes.
+func (*pageInventory) CheckLevelSortable(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) error {
+	return nil
+}
+
+func (*pageInventory) CheckInventoryListing(context.Context, extid.StorageID, InventoryHandleRecord) error {
+	return nil
 }
 
 func (*pageInventory) GetBucketByID(context.Context, extid.Payload) (BucketRecord, error) {
@@ -308,5 +319,67 @@ func TestEntryCursorIsAuthenticated(t *testing.T) {
 	_, err = other.ListEntries(t.Context(), id, "", EntriesRequest{Sort: EntrySortKind, Limit: 1, Cursor: first.NextCursor})
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidCursor {
 		t.Fatalf("a cursor of a service given another secret = %v, want INVALID_CURSOR", err)
+	}
+}
+
+// publicLevel is a record that holds no Bucket and a provider whose public
+// Buckets each list one folder and one object at every level, and whose
+// public GCS Buckets are kept in europe-west1.
+type publicLevel struct {
+	Repository
+	InventoryReader
+}
+
+func (publicLevel) PublicGCSLocation(context.Context, BucketRecord) (BucketLocation, error) {
+	return BucketLocation{Region: new("europe-west1"), LocationType: new("region")}, nil
+}
+
+func (publicLevel) ListBuckets(context.Context) ([]BucketRecord, error) {
+	return nil, nil
+}
+
+func (publicLevel) ListBucketChildren(_ context.Context, _ BucketRecord, req BucketChildrenRequest) (BucketChildrenResult, error) {
+	return pageOf(EntrySourceLive, []BucketChild{
+		{Path: req.Scope + "a/", Type: EntryKindPrefix, ListingStats: &ListingStats{Count: 3, Bytes: new(int64(9))}},
+		{Path: req.Scope + "b", Type: EntryKindObject, ExactBytes: new(int64(2)), ExactModifiedAt: new(time.Unix(10, 0))},
+	}, req), nil
+}
+
+// TestPublicBucketEntriesPageOnWithTheirCursor pages the listing of a
+// Bucket that is not recorded, read by its URI: the cursor of the first
+// page reads the second.
+func TestPublicBucketEntriesPageOnWithTheirCursor(t *testing.T) {
+	s := newTestService(publicLevel{}, Machine{}, Readers{Buckets: publicLevel{}}, nil, nil)
+	request := EntriesRequest{Sort: EntrySortName, Limit: 1}
+	var names []string
+	for page := range 2 {
+		read, err := s.ResolvePublicBucket(t.Context(), "s3://example-public/", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, err := read.Entries(t.Context(), request)
+		if err != nil || len(listed.Items) != 1 {
+			t.Fatalf("page %d = %+v, %v; want one entry", page+1, listed, err)
+		}
+		names = append(names, string(listed.Items[0].Name))
+		request.Cursor = listed.NextCursor
+	}
+	if want := []string{"a/", "b"}; !reflect.DeepEqual(names, want) || request.Cursor != nil {
+		t.Errorf("pages hold %q and end with cursor %v, want %q and none", names, request.Cursor, want)
+	}
+}
+
+// TestPublicGCSEntriesArePricedWhereTheBucketIsKept prices a level of a
+// public GCS Bucket by where the service's Bucket reader says it is kept,
+// with no other reader.
+func TestPublicGCSEntriesArePricedWhereTheBucketIsKept(t *testing.T) {
+	s := newTestService(publicLevel{}, Machine{}, Readers{Buckets: publicLevel{}}, nil, nil)
+	read, err := s.ResolvePublicBucket(t.Context(), "gs://example-public/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := read.Entries(t.Context(), EntriesRequest{Sort: EntrySortName, Limit: 2})
+	if err != nil || page.Pricing == nil || page.Pricing.Region != "europe-west1" {
+		t.Fatalf("page priced by %+v, %v; want europe-west1's rates", page.Pricing, err)
 	}
 }

@@ -77,6 +77,12 @@ type ReachableRoot struct {
 	record FilesystemRecord
 }
 
+// ReachabilityChecker checks, before a listing reads a Filesystem's disk,
+// that the place its record names is reachable (*Service).
+type ReachabilityChecker interface {
+	CheckReachableRecord(ctx context.Context, record FilesystemRecord) (ReachableRoot, error)
+}
+
 // CheckReachable checks, before its disk is read, that a Filesystem of the
 // record's own machine that expects a marker is reachable: its locator,
 // opened component by component, is still the top of a mount and its
@@ -95,13 +101,13 @@ func (s *Service) CheckReachable(ctx context.Context, id extid.StorageID) (Reach
 		return ReachableRoot{}, err
 	}
 
-	return s.checkReachableRecord(ctx, record)
+	return s.CheckReachableRecord(ctx, record)
 }
 
-// checkReachableRecord is CheckReachable for a record already read. It
+// CheckReachableRecord is CheckReachable for a record already read. It
 // opens the place that record names and no other, so a caller that screened
 // the place first checks the place it screened.
-func (s *Service) checkReachableRecord(ctx context.Context, record FilesystemRecord) (ReachableRoot, error) {
+func (s *Service) CheckReachableRecord(ctx context.Context, record FilesystemRecord) (ReachableRoot, error) {
 	if !record.OnRecordMachine || !record.MarkerExpected {
 		return ReachableRoot{}, nil
 	}

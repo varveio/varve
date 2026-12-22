@@ -70,17 +70,6 @@ type PathWrite struct {
 	StateRead bool
 }
 
-// PathLook looks at a path on a Filesystem's disk before a write may
-// register it. LookAtPath walks path one component at a time from the
-// Filesystem's root at locator, follows no symbolic link and reads no
-// contents. It refuses a path that is a symbolic link or has one among its
-// components with INVALID_PATH, and returns path in the spelling the disk
-// returns for each component that exists. A root it cannot open is no
-// refusal: path is returned as given.
-type PathLook interface {
-	LookAtPath(ctx context.Context, locator, path string) (string, error)
-}
-
 // CreatePath registers path, whatever the patch holds, and applies the patch
 // in the same transaction. A path already registered is a repeat: the patch
 // is applied and Created is false.
@@ -104,7 +93,7 @@ func (s *Service) writePath(ctx context.Context, id extid.StorageID, path string
 		return PathWrite{}, err
 	}
 	if register && state.Registration == nil {
-		source, err := s.registrationSource(ctx, id)
+		source, err := s.UpdatableFiguresSource(ctx, id)
 		if err != nil {
 			return PathWrite{}, err
 		}
@@ -168,11 +157,10 @@ func (s *Service) preparePathWrite(ctx context.Context, id extid.StorageID, path
 
 // lookAtNewPath looks at a path that has no row on the disk of a Filesystem
 // this machine reads, and returns it as it will be stored. A Bucket, a
-// Filesystem of another machine, and a service whose inspector has no look
-// get no look.
+// Filesystem of another machine, and a service with no inspector get no
+// look.
 func (s *Service) lookAtNewPath(ctx context.Context, id extid.StorageID, path string) (string, error) {
-	look, ok := s.files.(PathLook)
-	if !ok || id.Type != extid.Filesystem || path == "" {
+	if s.files == nil || id.Type != extid.Filesystem || path == "" {
 		return path, nil
 	}
 	filesystem, err := s.repository.GetFilesystemByID(ctx, id.Payload)
@@ -183,7 +171,7 @@ func (s *Service) lookAtNewPath(ctx context.Context, id extid.StorageID, path st
 		return path, nil
 	}
 
-	stored, err := look.LookAtPath(ctx, filesystem.CurrentLocator, path)
+	stored, err := s.files.LookAtPath(ctx, filesystem.CurrentLocator, path)
 	if err != nil {
 		return "", err
 	}

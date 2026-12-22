@@ -5,7 +5,6 @@ package storage_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 // pausedListing answers a build's read with figures, running during, where
 // not nil, after the build took its snapshot and before it publishes.
 type pausedListing struct {
-	storage.BucketChildrenSource
+	storage.InventoryReader
 	figures usage.Figures
 	during  func()
 }
@@ -45,21 +44,9 @@ func TestAnalyzeInventoryCountsARegistrationMadeManualDuringTheRead(t *testing.T
 	store := storeOf(t, service)
 	id := addTestBucket(t, service, s3Bucket("archive", "us-east-1"))
 	listed := time.Date(2026, 8, 13, 11, 0, 0, 0, time.UTC)
-	inventory, manifest, files := extid.Payload{0xa1}, strings.Repeat("ab", 32), int64(1)
-	if _, _, err := store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
-		ID: inventory, StorageID: id, Location: "/listings/a", ImportedAt: listed,
-		Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, FileCount: &files, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	use := storage.InventoryUse{
-		StorageID: id, InventoryID: inventory,
-		Handle: storage.InventoryHandleRecord{Location: "/listings/a", PublishedAt: listed, ManifestSHA256: manifest},
-		Read:   storage.PathRead{StorageID: id, Source: storage.ObservationSourceInventory, InventoryID: &inventory, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
-	}
-	if result, err := store.PutInventoryInUse(t.Context(), use, listed); err != nil || result.Refusal != nil {
-		t.Fatalf("put in use = (%+v, %v)", result, err)
-	}
+	imported, files := importedListing(id, extid.Payload{0xa1}, listed), int64(1)
+	imported.Result.FileCount = &files
+	putInUse(t, store, imported)
 
 	options := storage.FiguresOptions{RegisterMinObjects: 1}
 	if build, err := service.AnalyzeInventory(t.Context(), id, options); err != nil || build.AutomaticPaths != 1 {
@@ -67,7 +54,7 @@ func TestAnalyzeInventoryCountsARegistrationMadeManualDuringTheRead(t *testing.T
 	}
 
 	listing.during = func() {
-		if _, err := store.RegisterPath(t.Context(), id, "a/", nil, listed); err != nil {
+		if _, err := store.ApplyRegistrationsAtomically(t.Context(), id, []storage.RegistrationWrite{{Path: "a/"}}, listed); err != nil {
 			t.Error(err)
 		}
 	}

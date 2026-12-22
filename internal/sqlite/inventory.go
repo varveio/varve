@@ -62,47 +62,18 @@ func (store *Store) SetListingHome(home string) {
 	store.listingHome = home
 }
 
-// AttachInventoryHandle replaces the resource's inventory run columns. A nil
-// refreshFrom keeps an existing handle's preference, or stores the default for
-// a new one. Concurrent attachments to one resource resolve by commit order.
-func (store *Store) AttachInventoryHandle(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord, refreshFrom *storage.RefreshFrom) (storage.InventoryHandleRecord, error) {
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	result, err := writeInventoryHandle(ctx, queries, id, storagePK, handle, refreshFrom)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	return result, nil
-}
-
-// writeInventoryHandle replaces the handle of resource id inside the
-// caller's transaction, clearing the stored totals counted from the one
-// it replaces, and returns it with its stored refresh preference,
-// which storage.PublishedRefreshFrom decides from refreshFrom and the
-// resource. It refuses a managed listing's handle whose location is not
-// storage.ManagedListingLocation, the only one a read accepts.
-func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, handle storage.InventoryHandleRecord, refreshFrom *storage.RefreshFrom) (storage.InventoryHandleRecord, error) {
+// writeInventoryHandle replaces the handle of the resource storagePK
+// names, inside the caller's transaction, clearing the stored totals
+// counted from the one it replaces, and stores with it the refresh
+// preference storage.PublishedRefreshFrom decides for the resource.
+func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord) error {
 	owner, err := inventoryHandleOwner(ctx, queries, storagePK)
 	if err != nil {
-		return storage.InventoryHandleRecord{}, err
+		return err
 	}
-	refreshFrom = storage.PublishedRefreshFrom(owner, refreshFrom)
+	refreshFrom := storage.PublishedRefreshFrom(owner)
 
 	params := sqlcgen.UpsertInventoryHandleParams{
-
 		StoragePk:      storagePK,
 		Location:       handle.Location,
 		PublishedAt:    formatTime(handle.PublishedAt),
@@ -117,42 +88,18 @@ func writeInventoryHandle(ctx context.Context, queries *sqlcgen.Queries, id exti
 		params.FilesystemMeasuredAt = sql.NullString{String: formatTime(space.MeasuredAt), Valid: true}
 	}
 	if err := queries.SetStorageInventory(ctx, sqlcgen.SetStorageInventoryParams{StoragePk: storagePK, InventoryID: inventoryIDBytes(handle.InventoryID)}); err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	stored, err := queries.UpsertInventoryHandle(ctx, params)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	if err := requireManagedLocation(ctx, queries, id, storagePK, handle.InventoryID); err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	if refreshFrom != nil {
-		row, err := queries.SetInventoryRefreshFrom(ctx, sqlcgen.SetInventoryRefreshFromParams{RefreshFrom: string(*refreshFrom), StoragePk: storagePK})
-		if err != nil {
-			return storage.InventoryHandleRecord{}, classify(err)
-		}
-		stored = row.RefreshFrom
-	}
-
-	result := handle
-	result.Snapshot = append([]byte{}, handle.Snapshot...)
-	result.RefreshFrom = storage.RefreshFrom(stored)
-	return result, nil
-}
-
-// requireManagedLocation reads back the handle just written for resource
-// id and refuses it when it is a managed listing's and its location is not
-// storage.ManagedListingLocation of id and inventoryID.
-func requireManagedLocation(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, inventoryID *extid.Payload) error {
-	written, err := queries.GetInventoryHandle(ctx, storagePK)
-	if err != nil {
 		return classify(err)
 	}
-	if written.Managed && !isManagedLocation(written.Location, id, inventoryID) {
-		return errors.New("managed inventory handle location must be its folder relative to the home")
+	if err := queries.UpsertInventoryHandle(ctx, params); err != nil {
+		return classify(err)
+	}
+	if err := clearStorageFigures(ctx, queries, storagePK); err != nil {
+		return err
+	}
+	if refreshFrom != nil {
+		if err := queries.SetInventoryRefreshFrom(ctx, sqlcgen.SetInventoryRefreshFromParams{RefreshFrom: string(*refreshFrom), StoragePk: storagePK}); err != nil {
+			return classify(err)
+		}
 	}
 	return nil
 }
@@ -172,37 +119,6 @@ func inventoryHandleOwner(ctx context.Context, queries *sqlcgen.Queries, storage
 		return storage.InventoryHandleOwner{}, errors.New("database contains invalid filesystem machine")
 	}
 	return owner, nil
-}
-
-// SetInventoryRefreshFrom changes the attached handle's refresh preference and
-// returns the handle. It fails with storage.ErrInventoryNotAttached when the
-// resource has no handle, and with *storage.OtherMachineError when the
-// preference is live for a Filesystem on another machine, whose tree this
-// record never reads.
-func (store *Store) SetInventoryRefreshFrom(ctx context.Context, id extid.StorageID, refreshFrom storage.RefreshFrom) (storage.InventoryHandleRecord, error) {
-	queries := sqlcgen.New(store.db)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	owner, err := inventoryHandleOwner(ctx, queries, storagePK)
-	if err != nil {
-		return storage.InventoryHandleRecord{}, err
-	}
-	if owner.Machine != nil && refreshFrom == storage.RefreshFromLive {
-		return storage.InventoryHandleRecord{}, &storage.OtherMachineError{FilesystemID: id.Payload, Machine: *owner.Machine}
-	}
-
-	// The handle is the row the update itself left, so that no later
-	// writer's change is reported as this one's.
-	row, err := queries.SetInventoryRefreshFrom(ctx, sqlcgen.SetInventoryRefreshFromParams{RefreshFrom: string(refreshFrom), StoragePk: storagePK})
-	if errors.Is(err, sql.ErrNoRows) {
-		return storage.InventoryHandleRecord{}, storage.ErrInventoryNotAttached
-	}
-	if err != nil {
-		return storage.InventoryHandleRecord{}, classify(err)
-	}
-	return inventoryHandleRecord(ctx, queries, sqlcgen.GetInventoryHandleRow(row), id, store.listingHome)
 }
 
 // GetInventoryHandle returns the resource's inventory handle and whether one
@@ -250,11 +166,6 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 	if err != nil {
 		return storage.InventoryHandleRecord{}, fmt.Errorf("parse inventory attachment time: %w", err)
 	}
-	refreshFrom := storage.RefreshFrom(row.RefreshFrom)
-	if refreshFrom != storage.RefreshFromInventory && refreshFrom != storage.RefreshFromLive {
-		return storage.InventoryHandleRecord{}, errors.New("database contains invalid inventory refresh preference")
-	}
-
 	space, err := inventorySpace(row)
 	if err != nil {
 		return storage.InventoryHandleRecord{}, err
@@ -285,7 +196,6 @@ func inventoryHandleRecord(ctx context.Context, queries *sqlcgen.Queries, row sq
 		ManifestSHA256:    row.ManifestSha256,
 		AttachedAt:        attachedAt,
 		Snapshot:          row.Snapshot,
-		RefreshFrom:       refreshFrom,
 		Space:             space,
 		Managed:           row.Managed,
 		ListingFinishedAt: finishedAt,

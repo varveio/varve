@@ -155,16 +155,14 @@ func newQueryBenchmarkStore(b testing.TB, fixture queryBenchmarkFixture) (*Store
 		disk := testtemp.NewDisk(b)
 		locator := disk.Address.String()
 		id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{byte(index + 1)}}}
-		if _, _, err := store.CreateFilesystem(ctx, storage.FilesystemRecord{
+		addTestFilesystem(b, store, storage.FilesystemRecord{
 			ID:              id.Payload,
 			Slug:            new(fmt.Sprintf("benchmark-%d", index)),
 			DeclaredLocator: locator,
 			CurrentLocator:  locator,
 			CreatedAt:       now,
 			UpdatedAt:       now,
-		}, testOwnMachine); err != nil {
-			b.Fatal(err)
-		}
+		}, testOwnMachine)
 		ids = append(ids, id)
 	}
 
@@ -276,9 +274,7 @@ func TestQueryBenchmarkFixture(t *testing.T) {
 	defer store.Close()
 
 	ctx := context.Background()
-	if _, err := store.PatchTags(ctx, ids[0].Owner(), "", map[string]string{"cohort0": "selected"}, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, ids[0], "", storage.RegisterPathInput{Tags: map[string]string{"cohort0": "selected"}}, time.Now().UTC())
 	result, err := store.QueryPaths(ctx, storage.PathQuery{
 		Filter: storage.PathFilter{StorageIDs: ids},
 		Tags:   fixture.filter(), Limit: 50, IncludeTags: true,
@@ -408,9 +404,7 @@ func openRunsBenchmarkStore(b *testing.B, path string, count int) (*Store, extid
 	now := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
 	disk := testtemp.NewDisk(b)
 	locator := disk.Address.String()
-	if _, _, err := store.CreateFilesystem(ctx, storage.FilesystemRecord{ID: id.Payload, Slug: new("bench"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: now, UpdatedAt: now}, testOwnMachine); err != nil {
-		b.Fatal(err)
-	}
+	addTestFilesystem(b, store, storage.FilesystemRecord{ID: id.Payload, Slug: new("bench"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: now, UpdatedAt: now}, testOwnMachine)
 	const projects, perRun = 50, 40
 	writes := make([]storage.RegistrationWrite, 0, 40_000+perRun)
 	flush := func() {

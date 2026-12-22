@@ -45,21 +45,53 @@ func TestGroupRowsLeftOutNote(t *testing.T) {
 }
 
 // TestShowLeftOutNote prints, for one measurement, the note of du with
-// Size and On disk, and one note where both leave something out.
+// Size and On disk: one note where both leave something out, and the
+// entries alone where the measurement has no space on disk, whose On disk
+// is then unknown.
 func TestShowLeftOutNote(t *testing.T) {
 	path := `{"storage_id":"` + tsvPathID + `","path":"atlas","registered_at":"` + tsvPathTime + `","registration_source":"user","tags":{},"attributes":{},
 		"observation":{"observed_at":"` + tsvPathTime + `","source":"live","inventory_id":null,"kind":"directory","coverage":"full","entry":null,
 		"subtree":{"file_count":1204,"size_bytes":52143817216,"allocated_bytes":52144021504,"unsized_files":3,"unmeasured_entries":1,"last_modified_at":null},
 		"exclusions":{"permission_denied":0,"nested_mount":0,"symlink":0,"over_budget":0,"io_error":0}}}`
-	server, _ := serveRoutes(t, map[string][]standInAnswer{
+	both := map[string][]standInAnswer{
 		"GET /api/v1/storage/archive":  {ok(standInArchive)},
 		"GET " + tsvPathBase + "/path": {ok(path)},
-	})
+	}
 
-	got := runAgainst(t, server, "show", "archive:atlas")
-	want := "note: 3 files under archive:atlas have no recorded length and are not in Size, and 1 entry has no recorded space on disk and is not in On disk\n"
-	if got.exit != exitDone || got.stderr != want {
-		t.Fatalf("exit %d, stdout %q, stderr %q, want %q", got.exit, got.stdout, got.stderr, want)
+	work := filesystemFixture("/mnt/work", new("work"))
+	unallocated := filesystemRoutes(t, work)
+	unallocated["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
+	unallocated["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, observedWorkFolder("atlas", apiv1.SubtreeFacts{
+		FileCount: 1, SizeBytes: new(int64(12)), UnmeasuredEntries: 2,
+	}))}
+
+	for _, tc := range []struct {
+		name   string
+		routes map[string][]standInAnswer
+		target string
+		note   string
+		onDisk string
+	}{
+		{"size and on disk", both, "archive:atlas",
+			"note: 3 files under archive:atlas have no recorded length and are not in Size, and 1 entry has no recorded space on disk and is not in On disk\n", ""},
+		{"no space on disk", unallocated, "work:atlas",
+			"note: 2 entries under work:atlas have no recorded space on disk and are not in On disk\n", "—"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, tc.routes)
+			got := runAgainst(t, server, "show", tc.target)
+			if got.exit != exitDone || got.stderr != tc.note {
+				t.Fatalf("exit %d, stdout %q, stderr %q, want %q", got.exit, got.stdout, got.stderr, tc.note)
+			}
+			if tc.onDisk == "" {
+				return
+			}
+			_, after, found := strings.Cut(got.stdout, "On disk:")
+			line, _, _ := strings.Cut(after, "\n")
+			if !found || strings.TrimSpace(line) != tc.onDisk {
+				t.Errorf("stdout %q, want On disk %s", got.stdout, tc.onDisk)
+			}
+		})
 	}
 }
 
@@ -114,28 +146,6 @@ func observedWorkFolder(path string, subtree apiv1.SubtreeFacts) apiv1.Path {
 	}
 }
 
-func TestShowLeftOutNoteWithoutAllocation(t *testing.T) {
-	work := filesystemFixture("/mnt/work", new("work"))
-	path := observedWorkFolder("atlas", apiv1.SubtreeFacts{
-		FileCount: 1, SizeBytes: new(int64(12)), UnmeasuredEntries: 2,
-	})
-	routes := filesystemRoutes(work)
-	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
-	routes["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{fixtureAnswer(http.StatusOK, path)}
-	server, _ := serveRoutes(t, routes)
-
-	got := runAgainst(t, server, "show", "work:atlas")
-	const want = "note: 2 entries under work:atlas have no recorded space on disk and are not in On disk\n"
-	if got.exit != exitDone || got.stderr != want {
-		t.Fatalf("exit %d, stderr %q, want %q", got.exit, got.stderr, want)
-	}
-	_, after, found := strings.Cut(got.stdout, "On disk:")
-	line, _, _ := strings.Cut(after, "\n")
-	if !found || strings.TrimSpace(line) != "—" {
-		t.Errorf("stdout %q, want an unknown On disk figure", got.stdout)
-	}
-}
-
 // TestProjectedRowsLeftOutNote checks that notes describe the size columns
 // selected for human output.
 func TestProjectedRowsLeftOutNote(t *testing.T) {
@@ -145,14 +155,14 @@ func TestProjectedRowsLeftOutNote(t *testing.T) {
 		UnsizedFiles: 1, UnmeasuredEntries: 2,
 	})
 
-	routes := filesystemRoutes(work)
-	routes["POST /api/v1/paths/query"] = []standInAnswer{filesystemQueryRows()}
-	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
+	routes := filesystemRoutes(t, work)
+	routes["POST /api/v1/paths/query"] = []standInAnswer{filesystemQueryRows(t)}
+	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
 	routes["GET /api/v1/storage/"+work.ID+"/paths"] = []standInAnswer{
-		fixtureAnswer(http.StatusOK, apiv1.PathPage{Items: []apiv1.Path{child}, Total: 1}),
+		fixtureAnswer(t, http.StatusOK, apiv1.PathPage{Items: []apiv1.Path{child}, Total: 1}),
 	}
 	routes["GET /api/v1/storage/"+work.ID+"/entries"] = []standInAnswer{
-		fixtureAnswer(http.StatusOK, apiv1.EntryPage{
+		fixtureAnswer(t, http.StatusOK, apiv1.EntryPage{
 			Items: []apiv1.Entry{{
 				DisplayName: "child", Path: &child.Path, Kind: apiv1.EntryKindDirectory, Subtree: child.Observation.Subtree,
 			}},

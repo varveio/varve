@@ -34,10 +34,11 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	beforeRoot, _ := selected.path(ctx, bucket.ID, "")
 	beforeChild, _ := selected.path(ctx, bucket.ID, "registered/")
-	generation, err := store.GetPathRefreshGeneration(ctx, id, "registered/")
+	beforeClaim, err := store.ClaimRegistrationObservation(ctx, id, "registered/", 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	generation := beforeClaim.Generation
 	if before, err := selected.getStorage(ctx, bucket.ID); err != nil || before.InventoryID != nil {
 		t.Fatalf("bucket before import = (%+v, %v)", before, err)
 	}
@@ -54,10 +55,11 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 	}
 	afterRoot, _ := selected.path(ctx, bucket.ID, "")
 	afterChild, _ := selected.path(ctx, bucket.ID, "registered/")
-	afterGeneration, err := store.GetPathRefreshGeneration(ctx, id, "registered/")
+	afterClaim, err := store.ClaimRegistrationObservation(ctx, id, "registered/", 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	afterGeneration := afterClaim.Generation
 	// Putting the import in use refreshed the root from the inventory.
 	if beforeRoot.Observation != nil || beforeChild.Observation != nil {
 		t.Fatalf("paths observed before the import: %+v, %+v", beforeRoot, beforeChild)

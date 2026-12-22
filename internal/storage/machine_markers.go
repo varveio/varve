@@ -105,7 +105,7 @@ func (s *Service) MachineMarkers(ctx context.Context) (MachineMarkerReport, erro
 			continue
 		}
 
-		_, err = s.checkReachableRecord(ctx, record)
+		_, err = s.CheckReachableRecord(ctx, record)
 		if err == nil {
 			continue
 		}

@@ -171,47 +171,83 @@ func TestReadsRecordedBucket(t *testing.T) {
 	}
 }
 
-// TestStorageAddConflictRereadFails runs storage add against a stand-in
-// whose reread of the Bucket after a settings.location conflict fails: no
-// storage edit command is printed, since the CLI cannot tell whether it
-// would run.
-func TestStorageAddConflictRereadFails(t *testing.T) {
-	const storageID = "bk_d6jc2s8fctc5g3p2m7g0"
-	server, _ := serveRoutes(t, map[string][]standInAnswer{
-		"POST /api/v1/storage":             {refusal(http.StatusConflict, "STORAGE_CONFLICT", `{"storage_id": "`+storageID+`", "slug": "second", "field": "settings.location"}`)},
-		"GET /api/v1/storage/" + storageID: {refusal(http.StatusServiceUnavailable, "UNAVAILABLE", `{}`)},
-	})
+// TestStorageAddConflict runs storage add against a stand-in that refuses
+// it as STORAGE_CONFLICT (cli.yaml, *Errors*, STORAGE_CONFLICT) and checks
+// the error, its step and every request sent. A conflict on
+// settings.location reads the Bucket again to tell the step; where that
+// read fails no storage edit command is printed, since the CLI cannot tell
+// whether it would run. With --lookup-location the conflict is with what
+// the lookup found, and nothing is read again. A conflict on path style
+// names the flag that was typed.
+func TestStorageAddConflict(t *testing.T) {
+	const id = "bk_d6jc2s8fctc5g3p2m7g0"
+	conflict := func(slug, field string) map[string][]standInAnswer {
+		return map[string][]standInAnswer{
+			"POST /api/v1/storage": {refusal(http.StatusConflict, "STORAGE_CONFLICT", `{"storage_id":"`+id+`","slug":"`+slug+`","field":"`+field+`"}`)},
+		}
+	}
+	rereadFails := conflict("second", "settings.location")
+	rereadFails["GET /api/v1/storage/"+id] = []standInAnswer{refusal(http.StatusServiceUnavailable, "UNAVAILABLE", `{}`)}
 
-	got := runAgainst(t, server, "storage", "add", "gs://second", "--gcs-location", "us", "--gcs-location-type", "multi-region")
-	got.check(t, commandRun{exit: 1, stderr: "" +
-		"error: second is recorded already, and its --gcs-location is not the one given\n" +
-		"  second could not be read again: if it is recorded with two data locations, forget its location first (--remove-gcs-location), then state the new one\n",
-	})
-}
-
-func TestStorageAddLookupConflict(t *testing.T) {
-	for _, tc := range []struct {
-		name, address, field, flag string
-		settings                   []string
+	for _, c := range []struct {
+		name   string
+		args   []string
+		routes map[string][]standInAnswer
+		stderr string
+		sent   []string
 	}{
-		{"s3", "s3://second", "settings.region", "--s3-region", []string{"--s3-region", "us-east-1"}},
-		{"gcs", "gs://second", "settings.location", "--gcs-location", []string{"--gcs-location", "us", "--gcs-location-type", "multi-region"}},
+		{
+			name:   "the read again fails",
+			args:   []string{"gs://second", "--gcs-location", "us", "--gcs-location-type", "multi-region"},
+			routes: rereadFails,
+			stderr: "error: second is recorded already, and its --gcs-location is not the one given\n" +
+				"  second could not be read again: if it is recorded with two data locations, forget its location first (--remove-gcs-location), then state the new one\n",
+			sent: []string{
+				`POST /api/v1/storage {"kind":"bucket","protocol":"gcs","settings":{"bucket":"second","location":"us","location_type":"multi-region"}}`,
+				"GET /api/v1/storage/" + id,
+			},
+		},
+		{
+			name:   "S3 with --lookup-location",
+			args:   []string{"s3://second", "--lookup-location", "--s3-region", "us-east-1"},
+			routes: conflict("second", "settings.region"),
+			stderr: "error: second is recorded already, and its --s3-region is not the one this add would record\n  to compare: varve storage show second\n",
+			sent:   []string{`POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"s3","settings":{"bucket":"second","region":"us-east-1"}}`},
+		},
+		{
+			name:   "GCS with --lookup-location",
+			args:   []string{"gs://second", "--lookup-location", "--gcs-location", "us", "--gcs-location-type", "multi-region"},
+			routes: conflict("second", "settings.location"),
+			stderr: "error: second is recorded already, and its --gcs-location is not the one this add would record\n  to compare: varve storage show second\n",
+			sent:   []string{`POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"gcs","settings":{"bucket":"second","location":"us","location_type":"multi-region"}}`},
+		},
+		{
+			name:   "--no-s3-path-style",
+			args:   []string{"s3://example-styled", "--s3-region", "eu-west-1", "--no-s3-path-style"},
+			routes: conflict("styled", "settings.path_style"),
+			stderr: "error: styled is recorded already, and its --no-s3-path-style is not the one given\n" +
+				"  path style is fixed when a Bucket is added: leave out --no-s3-path-style to keep styled as it is\n",
+			sent: []string{`POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"example-styled","path_style":false,"region":"eu-west-1"}}`},
+		},
+		{
+			name:   "--s3-path-style",
+			args:   []string{"s3://example-hosted", "--s3-region", "eu-west-1", "--s3-path-style"},
+			routes: conflict("hosted", "settings.path_style"),
+			stderr: "error: hosted is recorded already, and its --s3-path-style is not the one given\n" +
+				"  path style is fixed when a Bucket is added: leave out --s3-path-style to keep hosted as it is\n",
+			sent: []string{`POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"example-hosted","path_style":true,"region":"eu-west-1"}}`},
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			const id = "bk_d6jc2s8fctc5g3p2m7g0"
-			server, stand := serveRoutes(t, map[string][]standInAnswer{
-				"POST /api/v1/storage": {refusal(http.StatusConflict, "STORAGE_CONFLICT", `{"storage_id":"`+id+`","slug":"second","field":"`+tc.field+`"}`)},
-			})
-			args := append([]string{"storage", "add", tc.address, "--lookup-location"}, tc.settings...)
-			runAgainst(t, server, args...).check(t, commandRun{
-				exit:   1,
-				stderr: "error: second is recorded already, and its " + tc.flag + " is not the one this add would record\n  to compare: varve storage show second\n",
-			})
-			if sent := stand.writes(); len(sent) != 1 || !strings.Contains(sent[0], `"lookup_location":true`) {
-				t.Errorf("requests = %v, want one add with lookup_location true", sent)
+		t.Run(c.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, c.routes)
+			runAgainst(t, server, append([]string{"storage", "add"}, c.args...)...).check(t, commandRun{stderr: c.stderr, exit: 1})
+
+			var sent []string
+			for _, request := range stand.sent {
+				sent = append(sent, strings.TrimSuffix(request.route+" "+request.body, " "))
 			}
-			if got := stand.queries("GET /api/v1/storage/" + id); len(got) != 0 {
-				t.Errorf("conflict caused %d getStorage requests, want 0", len(got))
+			if !slices.Equal(sent, c.sent) {
+				t.Errorf("sent %q, want %q", sent, c.sent)
 			}
 		})
 	}

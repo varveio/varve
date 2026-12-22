@@ -76,7 +76,7 @@ func TestAResumeThatTakesTheFolderAfterTheDeadlineIsRefusedForTheStatusItFinds(t
 		store.setStatus(InventoryCompleted)
 		clock = clock.Add(2 * resumeContention)
 	}}
-	lister := NewInventoryLister(store, nil, runner, OwnHome{}, false)
+	lister := NewInventoryLister(store, nil, nil, runner, OwnHome{}, false)
 	lister.now = func() time.Time { return clock }
 	defer func() { _ = lister.Close(context.Background()) }()
 

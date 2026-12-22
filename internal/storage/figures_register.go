@@ -32,7 +32,7 @@ import (
 // its own totals, and those of every registered path under it that had
 // them, as a count with Path registered gives them.
 //
-// The writer checks them against the record (FiguresRecord): the inventory
+// The writer checks them against the record (FiguresRepository): the inventory
 // and manifest of complete figures, and the registered paths under what
 // was read that have own totals, each with the own totals Own gives it,
 // the holder with those Path takes. It takes Path's own objects from the
@@ -56,27 +56,20 @@ type RegistrationFigures struct {
 	RulesFormat    int
 }
 
-// PathFiguresReader counts the keys at or under one path of a Bucket's
-// listing of its inventory in use (usage.AnalyzeInventory), as FiguresReader
-// counts every key: of the root every key, of a path ending in "/" the
-// keys that begin with it, and of any other path its exact key.
-type PathFiguresReader interface {
-	ReadPathFigures(ctx context.Context, id extid.StorageID, source FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error)
-}
-
-// registrationSource is the snapshot of a Bucket's figures that the reads
-// of its new registrations count against (Service.registrationFigures),
-// nil where no read can keep them exact.
-func (s *Service) registrationSource(ctx context.Context, id extid.StorageID) (*FiguresSource, error) {
+// UpdatableFiguresSource is the snapshot of a Bucket's figures that the
+// reads of its new registrations (Service.registrationFigures), and the
+// count of a new version of its inventory in use (Refresher), count
+// against. It is nil where no read can keep them exact: a storage that is
+// no Bucket, a service with no inventory reader (Readers.Buckets), and
+// figures that are not complete.
+func (s *Service) UpdatableFiguresSource(ctx context.Context, id extid.StorageID) (*FiguresSource, error) {
 	if id.Type != extid.Bucket {
 		return nil, nil
 	}
-	record, recorded := s.repository.(FiguresRecord)
-	_, reads := s.bucketSource.(PathFiguresReader)
-	if !recorded || !reads {
+	if s.bucketSource == nil {
 		return nil, nil
 	}
-	source, err := record.FiguresSource(ctx, id)
+	source, err := s.repository.FiguresSource(ctx, id)
 	if err != nil {
 		return nil, mapStorageNotFound(id, err)
 	}
@@ -162,11 +155,7 @@ func (s *Service) registrationFigures(ctx context.Context, id extid.StorageID, s
 // ScanFileLimit objects, each of its classes counted at the minimum the
 // read counts it at; and leaves prepared as it is otherwise.
 func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *FiguresSource, prepared *RegistrationFigures, request usage.FiguresRequest) error {
-	reader, ok := s.repository.(HolderFiguresReader)
-	if !ok {
-		return nil
-	}
-	holder, held, files, found, err := reader.HolderFigures(ctx, id, prepared.Path)
+	holder, held, files, found, err := s.repository.HolderFigures(ctx, id, prepared.Path)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
@@ -179,10 +168,8 @@ func (s *Service) readHolder(ctx context.Context, id extid.StorageID, source *Fi
 	if _, change := usage.SubtractOwn(held, prepared.Own[prepared.Path]); change != usage.OwnUnknown {
 		return nil
 	}
-	for _, class := range held.Classes {
-		if class.Minimum != request.ClassMinimums[class.Label] {
-			return nil
-		}
+	if !usage.ClassesAtMinimums(held.Classes, request.ClassMinimums) {
+		return nil
 	}
 	request.Sample, request.Observe = nil, nil
 	figures, err := s.readRegistration(ctx, id, source, holder, prepared.Path, request)
@@ -212,7 +199,7 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 		}
 	}
 	request.Paths = slices.Compact(request.Paths)
-	figures, err := s.bucketSource.(PathFiguresReader).ReadPathFigures(ctx, id, *source, scope, request)
+	figures, err := s.bucketSource.ReadPathFigures(ctx, id, *source, scope, request)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
@@ -256,21 +243,4 @@ func pathsUnder(sorted []string, prefix string) []string {
 		end++
 	}
 	return sorted[start:end]
-}
-
-// RegistrationFiguresPublisher gives a path registered with no own totals
-// the figures read for it since (RegistrationFigures), in a write of its
-// own, as registering it with them does: where the stored totals are
-// complete and the path is still registered with none. Where the record
-// and the read disagree on the same objects, the stored totals of the
-// storage are no longer complete.
-type RegistrationFiguresPublisher interface {
-	PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures RegistrationFigures) error
-}
-
-// HolderFiguresReader reads the nearest registered path above path of a
-// Bucket that has own totals: its path, its own totals, and the objects
-// the stored totals count at or under it; found false where none has.
-type HolderFiguresReader interface {
-	HolderFigures(ctx context.Context, id extid.StorageID, path string) (holder string, own usage.OwnFigures, files int64, found bool, err error)
 }

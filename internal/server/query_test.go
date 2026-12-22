@@ -9,86 +9,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 )
-
-// queryRecord is a test record served by the real handler, with helpers
-// that speak the wire.
-type queryRecord struct {
-	testRecord
-	handler http.Handler
-}
-
-func newQueryRecord(t *testing.T) queryRecord {
-	t.Helper()
-	record := newTestRecord(t)
-	return queryRecord{testRecord: record, handler: responsecheck.Handler(t, NewHandler(record.backend))}
-}
-
-// call sends one request and returns its status and body.
-func (record queryRecord) call(t *testing.T, method, target, body string) (int, []byte) {
-	t.Helper()
-	request := httptest.NewRequestWithContext(t.Context(), method, target, nil)
-	if body != "" {
-		request = httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
-	}
-	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
-
-	return response.Code, response.Body.Bytes()
-}
-
-// register registers path in storageParam with body's other members.
-func (record queryRecord) register(t *testing.T, storageParam, path, members string) {
-	t.Helper()
-	body := fmt.Sprintf(`{"path":%q%s}`, path, members)
-	status, answer := record.call(t, http.MethodPost, "/api/v1/storage/"+storageParam+"/paths", body)
-	if status != http.StatusCreated {
-		t.Fatalf("register %s = %d %s", path, status, answer)
-	}
-}
-
-// query answers a queryPaths body that must succeed.
-func (record queryRecord) query(t *testing.T, body string) apiv1.PathQueryResult {
-	t.Helper()
-	status, answer := record.call(t, http.MethodPost, "/api/v1/paths/query", body)
-	var result apiv1.PathQueryResult
-	if status != http.StatusOK || json.Unmarshal(answer, &result) != nil {
-		t.Fatalf("query %s = %d %s", body, status, answer)
-	}
-	return result
-}
-
-// refused checks that a request fails with code and the details named.
-func (record queryRecord) refused(t *testing.T, method, target, body string, code apierr.Code, details map[string]any) {
-	t.Helper()
-	status, answer := record.call(t, method, target, body)
-	var envelope apiv1.Error
-	if err := json.Unmarshal(answer, &envelope); err != nil || status != apierr.New(code, "", nil).HTTPStatus() || envelope.Error.Code != apiv1.ErrorCode(code) {
-		t.Fatalf("%s = %d %s, want %s", body, status, answer, code)
-	}
-	for key, want := range details {
-		if envelope.Error.Details[key] != want {
-			t.Fatalf("%s details = %v, want %s=%v", body, envelope.Error.Details, key, want)
-		}
-	}
-}
-
-func paths(result apiv1.PathQueryResult) string {
-	listed := []string{}
-	for _, item := range result.Items {
-		listed = append(listed, item.Path)
-	}
-	return strings.Join(listed, ",")
-}
 
 func TestQueryPathsReturnsSamePathAsListPaths(t *testing.T) {
 	record := newQueryRecord(t)
@@ -170,42 +99,6 @@ func TestQueryPathsFiltersAndPages(t *testing.T) {
 	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"cursor":"not a cursor"}`, apierr.CodeInvalidCursor, nil)
 }
 
-// TestQueryPathsSortsByWhatWasMeasured orders by the sum of lengths, a
-// file's entry against a folder's subtree, with what was never measured
-// last in either direction.
-func TestQueryPathsSortsByWhatWasMeasured(t *testing.T) {
-	record := newQueryRecord(t)
-	record.register(t, "work", "atlas", ``)
-	record.register(t, "work", "atlas/README.md", ``)
-	record.register(t, "work", "atlas/runs/42", ``)
-	record.register(t, "work", "atlas/drafts", `,"refresh":false`)
-	scope := fmt.Sprintf(`"filter":{"storage_ids":[%q],"under_path":"atlas"}`, record.id.String())
-
-	// atlas holds both files, 19 and 12 bytes; README.md is the 19.
-	descending := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc"}`)
-	if paths(descending) != "atlas,atlas/README.md,atlas/runs/42,atlas/drafts" {
-		t.Fatalf("by size, descending = %s", paths(descending))
-	}
-	ascending := record.query(t, `{`+scope+`,"sort":"file_size"}`)
-	if paths(ascending) != "atlas/runs/42,atlas/README.md,atlas,atlas/drafts" {
-		t.Fatalf("by size = %s", paths(ascending))
-	}
-	files := record.query(t, `{`+scope+`,"sort":"files","direction":"desc"}`)
-	if paths(files) != "atlas,atlas/README.md,atlas/runs/42,atlas/drafts" {
-		t.Fatalf("by file count = %s", paths(files))
-	}
-	sized := record.query(t, `{"filter":{"storage_ids":[`+fmt.Sprintf("%q", record.id.String())+`],"query":"file_size:12..30"}}`)
-	if paths(sized) != "atlas/README.md,atlas/runs/42" {
-		t.Fatalf("12 to 31 bytes = %s", paths(sized))
-	}
-
-	paged := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc","limit":3}`)
-	rest := record.query(t, `{`+scope+`,"sort":"file_size","direction":"desc","limit":3,"cursor":"`+*paged.NextCursor+`"}`)
-	if paths(rest) != "atlas/drafts" || rest.NextCursor != nil {
-		t.Fatalf("after the measured paths = %s", paths(rest))
-	}
-}
-
 // TestQueryPathsEmptyRangeAsksForTheValue matches, for a range given with
 // both ends open, only the paths that have the value.
 func TestQueryPathsEmptyRangeAsksForTheValue(t *testing.T) {
@@ -222,41 +115,6 @@ func TestQueryPathsEmptyRangeAsksForTheValue(t *testing.T) {
 		if paths(got) != "atlas" || got.Total != 1 {
 			t.Fatalf("%s:* = %s, total %d", field, paths(got), got.Total)
 		}
-	}
-}
-
-// TestQueryPathsBucketPrefixIsLiteral selects a Bucket's keys by their
-// leading characters, where a % or _ is a character like any other, and
-// finds a term the same way.
-func TestQueryPathsBucketPrefixIsLiteral(t *testing.T) {
-	record := newQueryRecord(t)
-	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
-	for _, key := range []string{"run", "run/7", "runs/", "runs/42", "rx", "a_/b", "ax/b", "a%/c"} {
-		record.register(t, "archive", key, ``)
-	}
-	scope := fmt.Sprintf(`"storage_ids":[%q]`, bucket.String())
-
-	for ancestor, want := range map[string]string{
-		"run":   "run,run/7",
-		"runs/": "runs/,runs/42",
-		"a_":    "a_/b",
-		"a%":    "a%/c",
-		"":      ",a%/c,a_/b,ax/b,run,run/7,runs/,runs/42,rx",
-	} {
-		got := record.query(t, `{"filter":{`+scope+`,"under_path":"`+ancestor+`"}}`)
-		if paths(got) != want {
-			t.Fatalf("ancestor %q = %s, want %s", ancestor, paths(got), want)
-		}
-	}
-
-	literal := record.query(t, `{"filter":{`+scope+`,"query":"A_"}}`)
-	if paths(literal) != "a_/b" || literal.Items[0].Match == nil || fmt.Sprint(literal.Items[0].Match.Fields) != "[path]" {
-		t.Fatalf("term A_ = %s", paths(literal))
-	}
-	nul := record.query(t, `{"filter":{`+scope+`,"query":"a\u0000"}}`)
-	if nul.Total != 0 || len(nul.Items) != 0 {
-		t.Fatalf("a term with U+0000 = %s", paths(nul))
 	}
 }
 
@@ -295,7 +153,10 @@ func TestVarvesOwnPathsAreLeftOutOfTheWholeRecord(t *testing.T) {
 	record.register(t, "work", "home", `,"tags":{"project":"varve"},"refresh":false`)
 	record.register(t, "work", "home-other", `,"refresh":false`)
 	record.register(t, "work", "home/db", `,"refresh":false`)
-	if _, err := record.store.PatchTags(t.Context(), record.id.Owner(), "home/db", map[string]string{storage.OwnContentsTag: "database"}, time.Now()); err != nil {
+	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{
+		Path:  "home/db",
+		Input: storage.RegisterPathInput{Tags: map[string]string{storage.OwnContentsTag: "database"}},
+	}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -369,7 +230,9 @@ func TestTagValuesPage(t *testing.T) {
 // set a value counts the paths that set it, and under effective also the
 // registered paths below them that inherit it, each under the value that
 // applies to it. The values and their order are the same, and a cursor
-// continues only the basis that issued it.
+// continues only the basis that issued it. Storage's
+// TestEffectiveTagValuePage holds the effective count and its pages; this
+// test holds the basis parameter, its default and the cursor bound to it.
 func TestTagValuesEffectiveBasis(t *testing.T) {
 	record := newQueryRecord(t)
 	record.register(t, "work", "atlas", `,"tags":{"project":"alpha"},"refresh":false`)
@@ -535,4 +398,461 @@ func TestObjectRoutesRefuseNullBody(t *testing.T) {
 			t.Errorf("%s %s with null = %d %s", route.method, route.path, resp.Code, resp.Body)
 		}
 	}
+}
+
+// TestFilteredKeyIncludesSiblingValueCounts groups by two keys under
+// group_unfiltered_keys, whose group of a key leaves out the query's
+// conditions on that key, and without it. A query whose conditions on
+// project cannot all hold matches no path, but project's own group under
+// group_unfiltered_keys still counts the paths the rest of the query keeps.
+func TestFilteredKeyIncludesSiblingValueCounts(t *testing.T) {
+	record := newQueryRecord(t)
+	record.register(t, "work", "atlas", `,"refresh":false,"tags":{"project":"alpha","team":"core"}`)
+	record.register(t, "work", "atlas/runs/42", `,"refresh":false,"tags":{"project":"beta"}`)
+	record.register(t, "work", "atlas/drafts", `,"refresh":false,"tags":{"project":"gamma","team":"other"}`)
+
+	values := func(group apiv1.PathGroup) string {
+		var counted []string
+		for _, value := range group.Values {
+			name := "null"
+			if value.Value != nil {
+				name = *value.Value
+			}
+			counted = append(counted, fmt.Sprintf("%s=%d", name, value.PathCount))
+		}
+		return fmt.Sprintf("%s of %d", strings.Join(counted, ","), group.TotalValues)
+	}
+	for _, test := range []struct {
+		query      string
+		unfiltered bool
+		items      string
+		total      int64
+		project    string
+		team       string
+	}{
+		{"project:alpha team:core", true, "atlas", 1, "alpha=1,beta=1 of 2", "core=1 of 1"},
+		{"project:alpha project:beta team:core", true, "", 0, "alpha=1,beta=1 of 2", " of 0"},
+		{"project:alpha project:beta team:core", false, "", 0, " of 0", " of 0"},
+	} {
+		for _, include := range []string{`"items","groups"`, `"groups"`} {
+			body := fmt.Sprintf(`{"filter":{"query":%q},"include":[%s],"group_by":["project","team"],"group_sort":"paths","group_unfiltered_keys":%t}`, test.query, include, test.unfiltered)
+			result := record.query(t, body)
+			if result.Total != test.total || len(result.Items) != 0 && paths(result) != test.items {
+				t.Errorf("%s: items %q, total %d; want %q, %d", body, paths(result), result.Total, test.items, test.total)
+			}
+			if project, team := values(result.Groups["project"]), values(result.Groups["team"]); project != test.project || team != test.team {
+				t.Errorf("%s: project %s, team %s; want %s, %s", body, project, team, test.project, test.team)
+			}
+		}
+	}
+}
+
+// The times of the facts fixture: three registrations, and the refreshes
+// and modifications between them.
+var (
+	factsFirst  = time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	factsSecond = time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	factsThird  = time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
+	factsLater  = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+)
+
+// TestQueryPathsLongFilters answers the longest queries filter.query
+// takes, with as many values and keys as fit, sorted by path and by a
+// value across a Filesystem and a Bucket, and keeps each tag rule and
+// each kind of attribute value.
+func TestQueryPathsLongFilters(t *testing.T) {
+	record := newQueryRecord(t)
+	slug, region := "archive", "us-east-1"
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	record.register(t, "work", "atlas", `,"tags":{"project":"atlas","stage":"raw"},"attributes":{"n":7,"s":"id7"},"refresh":false`)
+	record.register(t, "work", "atlas/runs", `,"tags":{"project":"other"},"refresh":false`)
+	record.register(t, "archive", "runs/", `,"tags":{"project":"atlas","stage":"raw"},"refresh":false`)
+	record.register(t, "archive", "runs/42", `,"attributes":{"n":"7","s":"x7"},"refresh":false`)
+
+	// values are as many values of format as fit in length characters.
+	values := func(format string, length int) string {
+		var list []string
+		for index := 0; len(strings.Join(list, ","))+8 < length; index++ {
+			list = append(list, fmt.Sprintf(format, index))
+		}
+		return strings.Join(list, ",")
+	}
+	terms := func(format string) string {
+		list := make([]string, 31)
+		for index := range list {
+			list[index] = fmt.Sprintf(format, index)
+		}
+		return strings.Join(list, " ")
+	}
+
+	for _, sort := range []string{"path", "file_size"} {
+		for query, want := range map[string]string{
+			"project:" + values("v%d", 2000) + ",atlas direct:stage:" + values("v%d", 2000) + ",raw": "atlas,runs/",
+			"project:" + values("v%d", 4080) + ",atlas":                                              "atlas,runs/,runs/42",
+			"@n:" + values("%d", 4090):                                                               "atlas,runs/42",
+			"@s:" + values("id%d", 4090):                                                             "atlas",
+			"@s:" + values("q%d*", 4080) + ",x*":                                                     "runs/42",
+			"@s:" + values("id%d", 4070) + " -path:zz":                                               "atlas",
+			terms("-k%d:*") + " -stage:*":                                                            ",",
+			terms("direct:k%d:a") + " direct:stage:raw":                                              "",
+			terms("k%d:a") + " project:atlas":                                                        "",
+		} {
+			if len(query) > 4096 {
+				t.Fatalf("a query of %d characters", len(query))
+			}
+			got := record.query(t, `{"filter":{"query":"`+query+`"},"sort":"`+sort+`"}`)
+			listed := []string{}
+			for _, item := range got.Items {
+				listed = append(listed, item.Path)
+			}
+			slices.Sort(listed)
+			if strings.Join(listed, ",") != want {
+				t.Fatalf("sort %s, query %.80s = %v", sort, query, listed)
+			}
+		}
+	}
+}
+
+// newAttributeRecord registers, in path order, five paths whose attribute keys
+// hold numbers, strings, a boolean or nothing, under a tagged parent.
+func newAttributeRecord(t *testing.T) queryRecord {
+	t.Helper()
+	record := newQueryRecord(t)
+	record.register(t, "work", "runs", `,"tags":{"pipeline":"rnaseq"},"refresh":false`)
+	for _, path := range []struct{ name, attributes string }{
+		{"runs/a", `{"task.realtime-s":7200,"task.status":"OK","task.cached":true}`},
+		{"runs/b", `{"task.realtime-s":30,"task.status":"FAILED"}`},
+		{"runs/c", `{"task.realtime-s":"n/a","task.status":"OK"}`},
+		{"runs/d", `{}`},
+		{"runs/e", `{"task.realtime-s":7200.5}`},
+	} {
+		record.register(t, "work", path.name, `,"attributes":`+path.attributes+`,"refresh":false`)
+	}
+	return record
+}
+
+// TestQueryPathsSortsByAttribute puts numbers before strings, a path
+// without the key last in either direction, and pages through equal and
+// missing values with cursors.
+func TestQueryPathsSortsByAttribute(t *testing.T) {
+	record := newAttributeRecord(t)
+	for _, test := range []struct{ key, direction, want string }{
+		{"task.realtime-s", "asc", "runs/b,runs/a,runs/e,runs/c,runs,runs/d"},
+		{"task.realtime-s", "desc", "runs/c,runs/e,runs/a,runs/b,runs,runs/d"},
+		{"task.status", "asc", "runs/b,runs/a,runs/c,runs,runs/d,runs/e"},
+		{"task.status", "desc", "runs/a,runs/c,runs/b,runs,runs/d,runs/e"},
+		{"task.cached", "desc", "runs/a,runs,runs/b,runs/c,runs/d,runs/e"},
+	} {
+		base := fmt.Sprintf(`{"filter":{"under_path":"runs"},"sort":"@%s","direction":%q`, test.key, test.direction)
+		if whole := record.query(t, base+`}`); paths(whole) != test.want || whole.Total != 6 {
+			t.Errorf("%s %s = %s, want %s", test.key, test.direction, paths(whole), test.want)
+		}
+
+		got := []string{}
+		body := base + `,"limit":2}`
+		for range 3 {
+			page := record.query(t, body)
+			got = append(got, paths(page))
+			if page.NextCursor == nil {
+				break
+			}
+			body = base + fmt.Sprintf(`,"limit":2,"cursor":%q}`, *page.NextCursor)
+		}
+		if joined := fmt.Sprint(got); joined != fmt.Sprint(splitPairs(test.want)) {
+			t.Errorf("%s %s by pages = %s, want %s", test.key, test.direction, joined, test.want)
+		}
+	}
+
+	first := record.query(t, `{"sort":"@task.status","limit":1}`)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"sort":"@task.cached","limit":1,"cursor":"`+*first.NextCursor+`"}`, apierr.CodeInvalidCursor, nil)
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"sort":"path","sort_attribute":"task.status"}`, apierr.CodeInvalidRequest, map[string]any{"field": "sort_attribute"})
+}
+
+// splitPairs cuts a list of paths into pages of two.
+func splitPairs(list string) []string {
+	parts := strings.Split(list, ",")
+	pages := []string{}
+	for start := 0; start < len(parts); start += 2 {
+		pages = append(pages, strings.Join(parts[start:min(start+2, len(parts))], ","))
+	}
+	return pages
+}
+
+// TestValueSortMatchesEffectiveTags pages through the paths of an
+// effective tag in a value sort, where a child overrides the tag it
+// inherits and its own child inherits the override, with the set, order
+// and total of each page as the whole answer has them.
+func TestValueSortMatchesEffectiveTags(t *testing.T) {
+	record := newQueryRecord(t)
+	for _, path := range []struct{ name, members string }{
+		{"t", `"tags":{"team":"x"}`},
+		{"t/a", `"attributes":{"n":3}`},
+		{"t/b", `"tags":{"team":"y"},"attributes":{"n":1}`},
+		{"t/b/c", `"attributes":{"n":2}`},
+		{"t/d", `"attributes":{"n":5}`},
+		{"t/e", `"attributes":{}`},
+		{"u", `"attributes":{"n":4}`},
+	} {
+		record.register(t, "work", path.name, `,`+path.members+`,"refresh":false`)
+	}
+
+	for _, test := range []struct{ team, order, want string }{
+		{"x", `"sort":"@n","direction":"desc"`, "t/d,t/a,t,t/e"},
+		{"x", `"sort":"@n"`, "t/a,t/d,t,t/e"},
+		{"x", `"sort":"registered","direction":"desc"`, "t/e,t/d,t/a,t"},
+		{"y", `"sort":"@n","direction":"desc"`, "t/b/c,t/b"},
+		{"y", `"sort":"registered"`, "t/b,t/b/c"},
+	} {
+		base := fmt.Sprintf(`{"filter":{"query":"team:%s"},%s`, test.team, test.order)
+		if whole := record.query(t, base+`}`); paths(whole) != test.want || whole.Total != int64(len(whole.Items)) {
+			t.Errorf("team %s, %s = %s, total %d; want %s", test.team, test.order, paths(whole), whole.Total, test.want)
+		}
+
+		got := []string{}
+		body := base + `,"limit":1}`
+		for len(got) < 10 {
+			page := record.query(t, body)
+			got = append(got, paths(page))
+			if page.Total != int64(len(strings.Split(test.want, ","))) {
+				t.Errorf("team %s, %s: a page has total %d", test.team, test.order, page.Total)
+			}
+			if page.NextCursor == nil {
+				break
+			}
+			body = base + fmt.Sprintf(`,"limit":1,"cursor":%q}`, *page.NextCursor)
+		}
+		if joined := strings.Join(got, ","); joined != test.want {
+			t.Errorf("team %s, %s by pages = %s, want %s", test.team, test.order, joined, test.want)
+		}
+	}
+}
+
+// TestQueryPathsProjectsAttributes returns only the keys asked for, none
+// for an empty list, and every one without the member.
+func TestQueryPathsProjectsAttributes(t *testing.T) {
+	record := newAttributeRecord(t)
+	for _, test := range []struct{ keys, want string }{
+		{`,"item_attributes":["task.status","task.cached"]`, "map[task.cached:true task.status:OK]"},
+		{`,"item_attributes":[]`, "map[]"},
+		{``, "map[task.cached:true task.realtime-s:7200 task.status:OK]"},
+	} {
+		result := record.query(t, `{"filter":{"under_path":"runs/a"}`+test.keys+`}`)
+		if len(result.Items) != 1 || fmt.Sprint(result.Items[0].Attributes) != test.want {
+			t.Errorf("attributes%s = %+v, want %s", test.keys, result.Items, test.want)
+		}
+	}
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"item_attributes":["task.status","task.status"]}`, apierr.CodeInvalidRequest, map[string]any{"field": "item_attributes"})
+}
+
+// TestQueryPathsListsAttributeKeys lists the keys of the matching paths
+// alone, with the types of their values, and counts those paths.
+func TestQueryPathsListsAttributeKeys(t *testing.T) {
+	record := newAttributeRecord(t)
+	keys := func(result apiv1.PathQueryResult) string {
+		listed := []string{}
+		for _, key := range *result.AttributeKeys {
+			bounds := "-"
+			if key.Min != nil {
+				bounds = fmt.Sprintf("%v..%v", *key.Min, *key.Max)
+			}
+			listed = append(listed, fmt.Sprintf("%s:%d/%d/%d:%s", key.Key, key.PathCount, key.NumberCount, key.StringCount, bounds))
+		}
+		return strings.Join(listed, " ")
+	}
+
+	all := record.query(t, `{"filter":{"under_path":"runs","query":"pipeline:rnaseq"},"include":["attribute_keys"]}`)
+	if got := keys(all); got != "task.cached:1/0/0:- task.realtime-s:4/3/1:30..7200.5 task.status:3/0/3:-" || all.Total != 6 || len(all.Items) != 0 {
+		t.Errorf("keys = %s, total %d", got, all.Total)
+	}
+	ok := record.query(t, `{"filter":{"query":"@task.status:OK"},"include":["items","attribute_keys"]}`)
+	if got := keys(ok); got != "task.cached:1/0/0:- task.realtime-s:2/1/1:7200..7200 task.status:2/0/2:-" || ok.Total != 2 {
+		t.Errorf("keys of the OK paths = %s, total %d", got, ok.Total)
+	}
+	// The keys come from every matching path, whichever read collects them:
+	// a page of one, the summary, the groups or a value-sorted page.
+	for _, body := range []string{
+		`{"filter":{"under_path":"runs","query":"pipeline:rnaseq"},"include":["items","attribute_keys"],"limit":1}`,
+		`{"filter":{"under_path":"runs","query":"pipeline:rnaseq"},"include":["items","summary","attribute_keys"],"limit":1}`,
+		`{"filter":{"under_path":"runs","query":"pipeline:rnaseq"},"include":["groups","attribute_keys"],"group_by":["pipeline"]}`,
+		`{"filter":{"under_path":"runs"},"include":["items","attribute_keys"],"limit":1,"sort":"@task.status"}`,
+	} {
+		if got := keys(record.query(t, body)); got != "task.cached:1/0/0:- task.realtime-s:4/3/1:30..7200.5 task.status:3/0/3:-" {
+			t.Errorf("%s: keys = %s", body, got)
+		}
+	}
+	unfiltered := record.query(t, `{"filter":{"query":"pipeline:none"},"include":["groups","attribute_keys"],"group_by":["pipeline"],"group_unfiltered_keys":true}`)
+	if got := keys(unfiltered); got != "" {
+		t.Errorf("keys of a group's members that fail its own condition = %s", got)
+	}
+	if none := record.query(t, `{"filter":{"under_path":"none"},"include":["attribute_keys"]}`); none.AttributeKeys == nil || len(*none.AttributeKeys) != 0 || none.Total != 0 {
+		t.Errorf("keys of no path = %+v", none)
+	}
+}
+
+// TestGroupColumnsGroupEachValueAgain groups the paths of each pipeline by
+// their kind, with the attribute figures of each cell, and leaves the
+// group of kind itself, and a query without group_columns, without them.
+func TestGroupColumnsGroupEachValueAgain(t *testing.T) {
+	record := newQueryRecord(t)
+	for path, members := range map[string]string{
+		"p1":   `"tags":{"pipeline":"a"}`,
+		"p1/x": `"tags":{"kind":"task"},"attributes":{"cpu.hours":2}`,
+		"p1/y": `"tags":{"kind":"output"},"attributes":{"cpu.hours":"n/a"}`,
+		"p1/w": `"tags":{"kind":"task"},"attributes":{"cpu.hours":3}`,
+		"p2":   `"tags":{"pipeline":"b"}`,
+		"p2/z": `"tags":{"kind":"task"},"attributes":{"cpu.hours":5}`,
+	} {
+		record.register(t, "work", path, `,`+members+`,"refresh":false`)
+	}
+	cells := func(group apiv1.PathGroup) string {
+		listed := []string{}
+		for _, row := range group.Values {
+			if row.Columns == nil {
+				listed = append(listed, fmt.Sprintf("%s:-", text(row.Value)))
+				continue
+			}
+			for _, cell := range row.Columns.Values {
+				hours := (*cell.Attributes)["cpu.hours"]
+				listed = append(listed, fmt.Sprintf("%s/%s:%d/%d/%d", text(row.Value), text(cell.Value), cell.PathCount, hours.Count, hours.OtherCount))
+			}
+		}
+		return strings.Join(listed, " ")
+	}
+
+	for _, keys := range []string{`["pipeline","kind"]`, `["pipeline"]`} {
+		result := record.query(t, `{"filter":{"query":"pipeline:a,b"},"include":["groups"],"group_by":`+keys+`,"group_columns":"kind","group_attributes":["cpu.hours"],"group_sort":"paths"}`)
+		if got := cells(result.Groups["pipeline"]); got != "a/task:2/2/0 a/output:1/0/1 a/<nil>:1/0/0 b/task:1/1/0 b/<nil>:1/0/0" {
+			t.Errorf("%s: pipeline by kind = %s", keys, got)
+		}
+		if kind, grouped := result.Groups["kind"]; grouped != (keys != `["pipeline"]`) || (grouped && cells(kind) != "task:- <nil>:- output:-") {
+			t.Errorf("%s: kind = %s", keys, cells(kind))
+		}
+	}
+	if plain := record.query(t, `{"include":["groups"],"group_by":["pipeline"]}`); plain.Groups["pipeline"].Values[0].Columns != nil {
+		t.Errorf("a group without group_columns has columns")
+	}
+	for _, keys := range []string{``, `,"include":["groups"],"group_by":["kind"]`, `,"include":["groups"],"group_by":["pipeline","team"]`, `,"include":["groups"],"group_by":["pipeline","team","kind"]`} {
+		record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"group_columns":"kind"`+keys+`}`, apierr.CodeInvalidRequest, map[string]any{"field": "group_columns"})
+	}
+}
+
+// TestGroupColumnsAreLimited returns at most group_limit, and never more
+// than 50, values of each value's columns, and counts them all; the
+// totals of the columns follow group_limit alone.
+func TestGroupColumnsAreLimited(t *testing.T) {
+	record := newQueryRecord(t)
+	record.register(t, "work", "p", `,"tags":{"pipeline":"a"},"refresh":false`)
+	for index := range 52 {
+		record.register(t, "work", fmt.Sprintf("p/%02d", index), fmt.Sprintf(`,"tags":{"kind":"k%02d"},"refresh":false`, index))
+	}
+
+	for _, test := range []struct {
+		limit         string
+		cells, totals int
+	}{{`,"group_limit":3`, 3, 3}, {``, 50, 53}} {
+		result := record.query(t, `{"filter":{"query":"pipeline:a"},"include":["groups"],"group_by":["pipeline","kind"],"group_columns":"kind"`+test.limit+`}`)
+		rows, totals := result.Groups["pipeline"], result.Groups["kind"]
+		cells := rows.Values[0].Columns
+		if len(rows.Values) != 1 || len(cells.Values) != test.cells || cells.TotalValues != 53 || len(totals.Values) != test.totals || totals.TotalValues != 53 {
+			t.Errorf("group_limit%s: %d rows, %d of %d cells, %d of %d totals", test.limit, len(rows.Values), len(cells.Values), cells.TotalValues, len(totals.Values), totals.TotalValues)
+		}
+	}
+}
+
+// TestQuerySummaryCountsEveryMatchingPath adds up the matching paths
+// without group_by, leaves out those a group alone counts under
+// group_unfiltered_keys, and has no figures when no path matches.
+func TestQuerySummaryCountsEveryMatchingPath(t *testing.T) {
+	record := newAttributeRecord(t)
+	summary := func(body string) (int64, string) {
+		t.Helper()
+		result := record.query(t, body)
+		if result.Summary == nil || result.Summary.Basis != apiv1.PathSummaryBasisSubtree || int64(len(result.Summary.Storages)) != min(result.Total, 1) {
+			t.Fatalf("%s: summary = %+v", body, result.Summary)
+		}
+		hours := (*result.Summary.Attributes)["task.realtime-s"]
+		return result.Total, fmt.Sprintf("%d %d/%d", result.Summary.PathCount, hours.Count, hours.OtherCount)
+	}
+
+	for body, want := range map[string]string{
+		`{"include":["summary"],"group_attributes":["task.realtime-s","task.status"],"group_figures":"record"}`:                                                           "7 3/1",
+		`{"include":["summary","groups"],"filter":{"query":"pipeline:none"},"group_by":["pipeline"],"group_unfiltered_keys":true,"group_attributes":["task.realtime-s"]}`: "0 0/0",
+		`{"include":["summary"],"filter":{"query":"@task.status:OK"},"group_attributes":["task.realtime-s"]}`:                                                             "2 1/1",
+	} {
+		if total, got := summary(body); got != want || fmt.Sprint(total) != want[:1] {
+			t.Errorf("%s: summary %s of %d, want %s", body, got, total, want)
+		}
+	}
+	for _, member := range []string{"group_attributes", "group_figures"} {
+		value := map[string]string{"group_attributes": `["task.status"]`, "group_figures": `"record"`}[member]
+		record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"`+member+`":`+value+`}`, apierr.CodeInvalidRequest, map[string]any{"field": member})
+	}
+}
+
+// TestQueryStrictlyUnderLeavesOutTheLocation matches the paths under
+// under_path and never the path itself, in the plain, value-sorted and
+// summary reads alike, and refuses strictly_under without under_path.
+func TestQueryStrictlyUnderLeavesOutTheLocation(t *testing.T) {
+	record := newAttributeRecord(t)
+	for _, body := range []string{
+		`{"filter":{"under_path":"runs","strictly_under":true}}`,
+		`{"filter":{"under_path":"runs","strictly_under":true},"sort":"@task.status"}`,
+		`{"filter":{"under_path":"runs","strictly_under":true,"query":"pipeline:rnaseq"}}`,
+	} {
+		result := record.query(t, body)
+		if got := strings.Split(paths(result), ","); len(got) != 5 || slices.Contains(got, "runs") || result.Total != 5 {
+			t.Errorf("%s = %v, total %d", body, got, result.Total)
+		}
+	}
+	if result := record.query(t, `{"filter":{"under_path":"runs","strictly_under":false}}`); result.Total != 6 {
+		t.Errorf("strictly_under false matched %d paths, want 6", result.Total)
+	}
+	summary := record.query(t, `{"filter":{"under_path":"runs","strictly_under":true},"include":["summary"],"group_figures":"record"}`)
+	if summary.Summary == nil || summary.Summary.PathCount != 5 {
+		t.Errorf("summary = %+v", summary.Summary)
+	}
+	record.refused(t, http.MethodPost, "/api/v1/paths/query", `{"filter":{"strictly_under":true}}`, apierr.CodeInvalidRequest, map[string]any{"field": "filter.strictly_under"})
+}
+
+// TestQueryStrictlyUnderABucketPrefix leaves out a Bucket's location whether
+// under_path names it with its trailing / or without, as under_path itself
+// names runs/ by runs, and leaves out only the root under "".
+func TestQueryStrictlyUnderABucketPrefix(t *testing.T) {
+	record := newQueryRecord(t)
+	slug, region := "archive", "us-east-1"
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	for _, key := range []string{"runs", "runs/", "runs/42", "runs/a/", "runs/a/b", "rx"} {
+		record.register(t, "archive", key, ``)
+	}
+	scope := fmt.Sprintf(`"storage_ids":[%q]`, bucket.String())
+
+	for ancestor, want := range map[string]string{
+		"runs":  "runs/42,runs/a/,runs/a/b",
+		"runs/": "runs/42,runs/a/,runs/a/b",
+		"":      "runs,runs/,runs/42,runs/a/,runs/a/b,rx",
+	} {
+		for _, extra := range []string{``, `,"sort":"@task.status"`, `,"include":["summary"],"group_figures":"record"`} {
+			got := record.query(t, `{"filter":{`+scope+`,"under_path":"`+ancestor+`","strictly_under":true}`+extra+`}`)
+			count := int64(len(strings.Split(want, ",")))
+			if got.Summary != nil {
+				if got.Summary.PathCount != count {
+					t.Errorf("ancestor %q summary = %d paths, want %d", ancestor, got.Summary.PathCount, count)
+				}
+			} else if paths(got) != want || got.Total != count {
+				t.Errorf("ancestor %q%s = %s (total %d), want %s", ancestor, extra, paths(got), got.Total, want)
+			}
+		}
+	}
+	// The form across every storage takes the path without its slash.
+	if got := record.query(t, `{"filter":{"under_path":"runs","strictly_under":true}}`); paths(got) != "runs/42,runs/a/,runs/a/b" {
+		t.Errorf("across storage = %s", paths(got))
+	}
+}
+
+// text is a group value as text, <nil> for the null value.
+func text(value *string) string {
+	if value == nil {
+		return "<nil>"
+	}
+	return *value
 }

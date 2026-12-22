@@ -41,9 +41,7 @@ func TestQueryPathsSortsByTag(t *testing.T) {
 		if row.tags != "" && row.tags != "-" {
 			tags = map[string]string{"threads": row.tags}
 		}
-		if _, err := store.RegisterPath(ctx, row.id, row.path, tags, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, row.id, row.path, storage.RegisterPathInput{Tags: tags}, now)
 	}
 
 	order := func(query storage.PathQuery) string {

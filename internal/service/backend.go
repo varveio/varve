@@ -147,9 +147,9 @@ func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger
 	return composeOver(store, store, thisMachine(version), home, version, logger)
 }
 
-// composeOver is compose with the service reading its storage through
-// repository, which reads store, and machine.
-func composeOver(store *sqlite.Store, repository storage.Repository, machine storage.Machine, home Home, version string, logger *slog.Logger) composition {
+// composeOver is compose with the service and the refresher reading
+// their storage through repository, which reads store, and machine.
+func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, home Home, version string, logger *slog.Logger) composition {
 	files := listingFiles{home: listingRoot(home)}
 	store.SetListingHome(string(files.home))
 	reads := newListingReads(store, string(home))
@@ -169,7 +169,7 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 	}
 
 	resolver := newRefreshObserverResolver(version, bucketChildren.inventories, resolverOptions{limits: reads.limits()})
-	refresher := storage.NewRefresher(currentKeeping{store}, resolver, service, nil)
+	refresher := storage.NewRefresher(currentKeeping{repository}, resolver, service, nil)
 
 	return composition{
 		store:          store,
@@ -182,6 +182,13 @@ func composeOver(store *sqlite.Store, repository storage.Repository, machine sto
 		resolver:       resolver,
 		refresher:      refresher,
 	}
+}
+
+// serviceRecord is the record as a composition's service and refresher
+// read it.
+type serviceRecord interface {
+	storage.Repository
+	storage.RefreshRepository
 }
 
 // reads is what the composition's service reads storages through.
@@ -199,7 +206,7 @@ type listingReads struct {
 
 // newListingReads builds the listing source over handles and the live
 // reads of the record in recordHome, which share one listingLimits.
-func newListingReads(handles inventoryHandleReader, recordHome string) listingReads {
+func newListingReads(handles storage.InventoryRepository, recordHome string) listingReads {
 	reads := listingReads{listingSource: newListingSource(handles), liveReads: newLiveReads(recordHome)}
 	limits := &listingLimits{}
 	reads.listingSource.limits, reads.liveReads.limits = limits, limits

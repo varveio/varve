@@ -150,8 +150,8 @@ func UseRefusal(err error) (InventoryError, bool) {
 // reason unreadable, and one of a Filesystem whose volume changed with the
 // reason volume_changed (checkVolume); cancellation is the context's
 // error. The caller has checked the inventory (CheckUsable). The handle
-// pins the listing's manifest and, where the resolver reads them
-// (ListingPublication), its publication time and recorded space. The write
+// pins the listing's manifest, and its publication time and recorded space
+// from the resolver (ListingPublication). The write
 // transaction stamps the handle. ReadMore uses the storage's current
 // binding and truncates what it finds when an external inventory left
 // something out (leftOutUnplaced), so the transaction holding the record
@@ -189,19 +189,17 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
 	}
 
-	if publication, ok := service.resolver.(ListingPublication); ok {
-		published, err := publication.ListingPublishedAt(ctx, handle)
-		if err != nil {
-			return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
-		}
-		handle.PublishedAt = Instant(published)
-
-		space, err := publication.ListingSpace(ctx, handle)
-		if err != nil {
-			return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
-		}
-		handle.Space = space
+	published, err := service.resolver.ListingPublishedAt(ctx, handle)
+	if err != nil {
+		return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
 	}
+	handle.PublishedAt = Instant(published)
+
+	space, err := service.resolver.ListingSpace(ctx, handle)
+	if err != nil {
+		return InventoryUse{}, unreadable(ctx, id, inventoryID, err)
+	}
+	handle.Space = space
 
 	if unmeasured(id, handle, result) {
 		return InventoryUse{StorageID: id, InventoryID: inventoryID, Handle: handle, Read: PathRead{
@@ -268,19 +266,14 @@ func (service *Refresher) checkVolume(ctx context.Context, id extid.StorageID, i
 	if id.Type != extid.Filesystem {
 		return nil
 	}
-	if handle.VolumeID != nil && service.paths != nil {
-		filesystem, err := service.paths.repository.GetFilesystemByID(ctx, id.Payload)
+	if handle.VolumeID != nil {
+		filesystem, err := service.repository.GetFilesystemByID(ctx, id.Payload)
 		if err != nil {
 			return err
 		}
 		if DifferentVolumeID(handle.VolumeID, filesystem.VolumeID) {
 			return InventoryNotUsable(id, inventory, UseRefusedVolumeChanged, nil)
 		}
-	}
-
-	volume, reads := service.resolver.(ListingVolume)
-	if !reads {
-		return nil
 	}
 
 	root, err := service.paths.CheckReachable(ctx, id)
@@ -296,7 +289,7 @@ func (service *Refresher) checkVolume(ctx context.Context, id extid.StorageID, i
 	if root.Checked {
 		device = &root.Device
 	}
-	fits, err := volume.ListingOnDevice(ctx, binding, handle, device, root.volumeID)
+	fits, err := service.resolver.ListingOnDevice(ctx, binding, handle, device, root.volumeID)
 	if err != nil {
 		return unreadable(ctx, id, inventory, err)
 	}

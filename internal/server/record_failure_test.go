@@ -107,7 +107,7 @@ func failingRecord(t *testing.T, fail func(call, path string) error) (http.Handl
 	store := &failingStore{Store: record.store, fail: fail}
 	record.backend.Store = store
 	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	record.backend.Observer = storage.NewRefresher(store, liveFilesystem{localfs.NewSource("test")}, record.backend.Service, nil)
+	record.backend.Observer = storage.NewRefresher(store, liveFilesystem{source: localfs.NewSource("test")}, record.backend.Service, nil)
 	var log bytes.Buffer
 	return NewLoggedHandler(record.backend, slog.New(slog.NewTextHandler(&log, nil))), &log
 }

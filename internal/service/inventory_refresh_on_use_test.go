@@ -56,12 +56,12 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 	}
 
 	// An observation claimed against the earlier inventory writes nothing.
-	if _, err := store.PublishFirstObservation(ctx, id, "superseded/", superseded, record, time.Now()); !errors.Is(err, storage.ErrInventoryHandleChanged) {
+	if _, err := store.PublishRegistrationObservation(ctx, id, "superseded/", superseded, record, false); !errors.Is(err, storage.ErrInventoryHandleChanged) {
 		t.Fatalf("publication for a superseded inventory = %v", err)
 	}
 	requireUnobserved(t, store, id, "superseded/")
 	current := claimFirstObservation(t, store, id, "superseded/")
-	if published, err := store.PublishFirstObservation(ctx, id, "superseded/", current, record, time.Now()); err != nil || !published {
+	if published, err := store.PublishRegistrationObservation(ctx, id, "superseded/", current, record, false); err != nil || !published {
 		t.Fatalf("publication for the inventory in use = (%t, %v)", published, err)
 	}
 
@@ -70,7 +70,7 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 	if _, err := selected.updateStorage(ctx, bucket.ID, apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PublishFirstObservation(ctx, id, "kept/", kept, record, time.Now()); !errors.Is(err, storage.ErrInventoryHandleChanged) {
+	if _, err := store.PublishRegistrationObservation(ctx, id, "kept/", kept, record, false); !errors.Is(err, storage.ErrInventoryHandleChanged) {
 		t.Fatalf("publication for a Bucket with no inventory in use = %v", err)
 	}
 	requireUnobserved(t, store, id, "kept/")
@@ -80,7 +80,7 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 // claim to name the inventory attached now.
 func claimFirstObservation(t *testing.T, store *sqlite.Store, id extid.StorageID, path string) storage.FirstObservationClaim {
 	t.Helper()
-	claim, err := store.ClaimFirstObservation(context.Background(), id, path, 0)
+	claim, err := store.ClaimRegistrationObservation(context.Background(), id, path, 0, false)
 	if err != nil || !claim.Attached {
 		t.Fatalf("claim %q = (%+v, %v), want one against the attached inventory", path, claim, err)
 	}

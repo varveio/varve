@@ -34,12 +34,10 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id := testFilesystem(t, store).Owner()
+			id := testFilesystem(t, store)
 			now := time.Now()
-			if _, err := store.PatchTags(ctx, id, "", map[string]string{"owner": "before"}, now); err != nil {
-				t.Fatal(err)
-			}
-			change := map[string]string{"owner": "after"}
+			registerTestPath(t, store, id, "", storage.RegisterPathInput{Tags: map[string]string{"owner": "before"}}, now)
+			change := []storage.RegistrationWrite{{Path: "", Input: storage.RegisterPathInput{Tags: map[string]string{"owner": "after"}}}}
 
 			var failed error
 			var hint string
@@ -52,7 +50,7 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 				if err != nil || !exists {
 					t.Fatalf("open to read: exists=%v err=%v", exists, err)
 				}
-				_, failed = reader.PatchTags(ctx, id, "", change, now)
+				_, failed = reader.ApplyRegistrationsAtomically(ctx, id, change, now)
 				if err := reader.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -69,7 +67,7 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, failed = writer.PatchTags(ctx, id, "", change, now)
+				_, failed = writer.ApplyRegistrationsAtomically(ctx, id, change, now)
 				if err := writer.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -82,8 +80,8 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 				if _, err := store.db.ExecContext(ctx, "PRAGMA max_page_count = 1"); err != nil {
 					t.Fatal(err)
 				}
-				change = map[string]string{"owner": strings.Repeat("x", 1<<20)}
-				_, failed = store.PatchTags(ctx, id, "", change, now)
+				change = []storage.RegistrationWrite{{Path: "", Input: storage.RegisterPathInput{Tags: map[string]string{"owner": strings.Repeat("x", 1<<20)}}}}
+				_, failed = store.ApplyRegistrationsAtomically(ctx, id, change, now)
 				var sqliteErr *driver.Error
 				if !errors.As(failed, &sqliteErr) || sqliteErr.Code() != sqlite3.SQLITE_FULL {
 					t.Fatalf("expected SQLITE_FULL, got %v", failed)
@@ -111,7 +109,7 @@ func TestRecordWriteFailurePreservesTags(t *testing.T) {
 				t.Fatalf("reopen: exists=%v err=%v", exists, err)
 			}
 			defer reopened.Close()
-			tags, err := reopened.ListTagsForPaths(ctx, id, []string{""})
+			tags, err := reopened.ListTagsForPaths(ctx, id.Owner(), []string{""})
 			if err != nil || len(tags) != 1 || tags[0] != (storage.TagRecord{Key: "owner", Value: "before"}) {
 				t.Fatalf("reopened tags = %v, err = %v", tags, err)
 			}

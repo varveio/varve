@@ -240,12 +240,23 @@ func TestLookAtPathSpelling(t *testing.T) {
 	}
 }
 
+// TestLookAtPathRefusesASymbolicLink looks at a path that is a symbolic
+// link, and at paths through one, on a disk that ignores case: each is
+// INVALID_PATH naming the path as given, and the message names the link
+// in the disk's spelling of the folders above it.
 func TestLookAtPathRefusesASymbolicLink(t *testing.T) {
-	for _, path := range []string{"Atlas/latest", "atlas/LATEST/below", "atlas/private/link"} {
-		_, err := lookAtPath(t.Context(), newMemoryDisk(true), "/disk", path)
+	for _, test := range []struct{ path, message string }{
+		{"Atlas/latest", `"Atlas/latest" is a symbolic link, which is never registered or followed`},
+		{"atlas/LATEST/below", `"atlas/LATEST/below" has a symbolic link at "Atlas/LATEST", which is never followed`},
+		{"atlas/private/link", `"atlas/private/link" has a symbolic link at "Atlas/Private/link", which is never followed`},
+	} {
+		_, err := lookAtPath(t.Context(), newMemoryDisk(true), "/disk", test.path)
 		var failure *apierr.Error
 		if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidPath {
-			t.Fatalf("look at %q: %v; want INVALID_PATH", path, err)
+			t.Fatalf("look at %q: %v; want INVALID_PATH", test.path, err)
+		}
+		if failure.Message() != test.message || fmt.Sprint(failure.Details()) != fmt.Sprintf("map[path:%s]", test.path) {
+			t.Errorf("look at %q: %q %v; want %q naming the path", test.path, failure.Message(), failure.Details(), test.message)
 		}
 	}
 }

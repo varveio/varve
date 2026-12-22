@@ -38,7 +38,7 @@ func TestTheMarkerReportChecksThePlaceItScreened(t *testing.T) {
 
 	repository := &movedAfterListing{Repository: store}
 	disk := newAliasDisk()
-	service := markerServiceOver(t, repository, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
+	service := markerServiceOver(t, repository, markerNow, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
 	if _, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: nativeFixturePath(t, "/before"), MountOnly: true, WriteMarker: true}); err != nil {
 		t.Fatal(err)
 	}

@@ -100,7 +100,7 @@ in `allocated_bytes` for measures and file examples.
   listing that cannot be read as recorded gives `INVENTORY_NOT_USABLE`
   (`unreadable`).
   [PathPatterns](../../internal/storage/path_summary.go) ·
-  [TestInventoryPathPatterns](../../internal/server/summary_test.go) ·
+  [TestInventoryPathPatterns](../../internal/server/summary_external_test.go) ·
   [TestPathPatternsAnswersARefusedListingAsUnreadable](../../internal/storage/path_summary_test.go)
 - The read remembers up to 1,000,000 distinct files with several names
   (`maxLinkedFiles`). The next one gives `INVENTORY_NOT_USABLE`
@@ -124,7 +124,7 @@ in `allocated_bytes` for measures and file examples.
   [LargeBucketPatterns and BucketFiles](../../internal/service/path_summary.go) ·
   [TestPathPatternsOfALargePath](../../internal/storage/path_summary_test.go) ·
   [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_patterns_test.go) ·
-  [TestSummaryOfALargeFolder](../../internal/server/summary_large_test.go)
+  [TestSummaryOfALargeFolder](../../internal/server/summary_test.go)
 - The inventory read's 30-second deadline (`patternsLimit`) gives `PATH_PATTERNS_TIME_LIMIT`
   instead of a summary. Its `entries_read` is a lower bound on the number
   of entries in the folder. It counts distinct entries read, including
@@ -132,7 +132,7 @@ in `allocated_bytes` for measures and file examples.
   that cancels first gets `CANCELED`.
   [compute](../../internal/service/filesystem_path_summary.go) ·
   [patternsLimit, GetPathPatterns and patternsTimedOut](../../internal/server/summary.go) ·
-  [TestSummaryTimeLimit](../../internal/server/summary_limit_test.go)
+  [TestSummaryTimeLimit](../../internal/server/summary_test.go)
 
 ## Layouts from one read
 

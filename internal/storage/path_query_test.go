@@ -345,7 +345,10 @@ func TestGroupByPartitionMeasuredAfterInventory(t *testing.T) {
 // and counts what it leaves out (PathGroup, Sizes): a measured 6 B path
 // and one whose only file has no recorded length give 6 B and one unsized
 // file, a never-refreshed path is one path of each unknown size, and a
-// Bucket path that adds its lengths is one of unknown space on disk.
+// Bucket path that adds its lengths is one of unknown space on disk, and
+// an empty folder adds nothing. Its observation times run from the
+// oldest of the paths' to the newest, whatever their order: neither is
+// the first or the last observed member.
 func TestGroupSumsTheKnownValues(t *testing.T) {
 	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
@@ -356,12 +359,19 @@ func TestGroupSumsTheKnownValues(t *testing.T) {
 	rootless.Stats.LeftOut = LeftOut{UnmeasuredEntries: 1}
 	object := folder(2, 10, nil)
 	object.Kind = observation.KindPrefix
+	empty := folder(0, 0, sized(0))
+	oldest := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	rootless.ObservedAt = oldest.Add(time.Hour)
+	unsized.ObservedAt = oldest.Add(2 * time.Hour)
+	object.ObservedAt = oldest
+	empty.ObservedAt = oldest.Add(90 * time.Minute)
 
 	group, err := GroupPaths([]GroupMember{
 		{StorageID: filesystem, Path: "atlas", Observation: rootless, Values: []*string{text("keep")}},
 		{StorageID: filesystem, Path: "boreal", Observation: unsized, Values: []*string{text("keep")}},
 		{StorageID: filesystem, Path: "never", Values: []*string{text("keep")}},
 		{StorageID: bucket, Path: "runs/", Observation: object, Values: []*string{text("keep")}},
+		{StorageID: filesystem, Path: "zenith", Observation: empty, Values: []*string{text("keep")}},
 	}, 0, GroupSortSizeBytes, 10)
 	if err != nil || len(group.Values) != 1 {
 		t.Fatalf("group = (%+v, %v)", group, err)
@@ -373,6 +383,10 @@ func TestGroupSumsTheKnownValues(t *testing.T) {
 		value.UnsizedFiles, value.UnmeasuredEntries, value.SizeUnknownCount, value.AllocationUnknownCount)
 	if want := "4 files 16 bytes 8192 allocated, 1 unsized 1 unmeasured, 1 size unknown 2 allocation unknown"; got != want {
 		t.Fatalf("keep = %s\nwant %s", got, want)
+	}
+	newest := oldest.Add(2 * time.Hour)
+	if value.OldestObservedAt == nil || !value.OldestObservedAt.Equal(oldest) || value.NewestObservedAt == nil || !value.NewestObservedAt.Equal(newest) {
+		t.Errorf("keep observed from %v to %v, want from %v to %v", value.OldestObservedAt, value.NewestObservedAt, oldest, newest)
 	}
 }
 
@@ -501,6 +515,7 @@ func TestGroupCountsEachPathWithNoFiguresOnce(t *testing.T) {
 
 // groupReader reads a Filesystem's grouped figures as read says.
 type groupReader struct {
+	InventoryReader
 	read func(context.Context) error
 }
 
