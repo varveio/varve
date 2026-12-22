@@ -4,7 +4,6 @@
 package sqlite
 
 import (
-	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -15,15 +14,12 @@ import (
 )
 
 func TestQueryObservedAndMissingTagsOnEverySelectionPath(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 
 	for _, path := range []string{"never", "absent", "truncated", "full", "team-only", "tagged/child"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, now)
 	}
 	setObservation(t, store, id, "absent", storage.ObservationRecord{
 		Kind: observation.KindAbsent, Coverage: observation.CoverageFull, ObservedAt: now,
@@ -34,15 +30,9 @@ func TestQueryObservedAndMissingTagsOnEverySelectionPath(t *testing.T) {
 	setObservation(t, store, id, "full", storage.ObservationRecord{
 		Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: filesystemStats(2, 20, nil), ObservedAt: now,
 	})
-	if _, err := store.PatchTags(ctx, id.Owner(), "full", map[string]string{"project": "alpha", "team": "core"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "tagged", map[string]string{"project": "beta"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "team-only", map[string]string{"team": "edge"}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "full", storage.RegisterPathInput{Tags: map[string]string{"project": "alpha", "team": "core"}}, now)
+	registerTestPath(t, store, id, "tagged", storage.RegisterPathInput{Tags: map[string]string{"project": "beta"}}, now)
+	registerTestPath(t, store, id, "team-only", storage.RegisterPathInput{Tags: map[string]string{"team": "edge"}}, now)
 
 	observed := func(states ...storage.ObservedState) []storage.ObservedState { return states }
 
@@ -76,7 +66,6 @@ func TestQueryObservedAndMissingTagsOnEverySelectionPath(t *testing.T) {
 }
 
 func TestQueryMissingTagsFollowsBucketAncestry(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 	record := storage.BucketRecord{
@@ -93,13 +82,9 @@ func TestQueryMissingTagsFollowsBucketAncestry(t *testing.T) {
 	addTestBucket(t, store, record)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
 	for _, path := range []string{"logs/", "logs/a", "logsx", "logs"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, now)
 	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "logs/", map[string]string{"project": "alpha"}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "logs/", storage.RegisterPathInput{Tags: map[string]string{"project": "alpha"}}, now)
 
 	got := queryRows(t, store, storage.PathQuery{Filter: storage.PathFilter{TagsMissing: []string{"project"}}})
 

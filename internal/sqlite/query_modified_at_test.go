@@ -20,9 +20,7 @@ func TestQueryModifiedAtFollowsKindWithNullsUnknown(t *testing.T) {
 	day := 24 * time.Hour
 	id := createRegisteredAtFilesystem(t, store, 71, "modified", base)
 	for _, path := range []string{"never", "gone", "link", "old-dir", "new-dir", "half-dir", "file.bin", "unknown-dir", "tie-a", "tie-b"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, base); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, base)
 	}
 	bucket := storage.BucketRecord{
 		ID:           extid.Payload{72},
@@ -38,9 +36,7 @@ func TestQueryModifiedAtFollowsKindWithNullsUnknown(t *testing.T) {
 	addTestBucket(t, store, bucket)
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}
 	for _, path := range []string{"both/", "obj", "pfx/"} {
-		if _, err := store.RegisterPath(ctx, bucketID, path, nil, base); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, bucketID, path, storage.RegisterPathInput{}, base)
 	}
 
 	observe := func(path, kind string, exactBytes, exactModified, statsCount, statsBytes, statsModified any) {
@@ -116,13 +112,9 @@ WHERE path = ?8`, kind, exactBytes, exactModified, statsCount, statsBytes, stats
 	// The bound applies on every other selection path: default order and a
 	// tag-filtered query.
 	for _, path := range []string{"old-dir", "new-dir"} {
-		if _, err := store.PatchTags(ctx, id.Owner(), path, map[string]string{"project": "alpha"}, base); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{Tags: map[string]string{"project": "alpha"}}, base)
 	}
-	if _, err := store.PatchTags(ctx, bucketID.Owner(), "both/", map[string]string{"project": "alpha"}, base); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, bucketID, "both/", storage.RegisterPathInput{Tags: map[string]string{"project": "alpha"}}, base)
 	old := storage.PathFilter{ModifiedAt: storage.TimeRange{LT: instant(base.Add(-15 * day)), Given: true}}
 	for name, query := range map[string]storage.PathQuery{
 		"default order": {Filter: old},

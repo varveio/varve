@@ -87,9 +87,9 @@ type versionCount struct {
 
 // versionCount prepares the count of the range the next version of a
 // Bucket's inventory in use replaces, nil where its figures are not
-// complete or there is nothing to keep (registrationSource).
-func (s *Service) versionCount(ctx context.Context, id extid.StorageID) (*versionCount, error) {
-	source, err := s.registrationSource(ctx, id)
+// complete or there is nothing to keep (RefreshSupport.UpdatableFiguresSource).
+func (service *Refresher) versionCount(ctx context.Context, id extid.StorageID) (*versionCount, error) {
+	source, err := service.paths.UpdatableFiguresSource(ctx, id)
 	if err != nil || source == nil {
 		return nil, err
 	}

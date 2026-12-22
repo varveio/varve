@@ -1,0 +1,244 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package testrecord
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+)
+
+// testResources states the rules that hold for Filesystems and Buckets
+// alike: their reads as storage.Resource, their update
+// (storage.BucketRepository.UpdateStorage), and an Azure container's
+// update with its storage account's other containers.
+func testResources(t *testing.T, open Open) {
+	runRules(t, open, []rule{
+		{"ReadsOfNone", testResourceReadsOfNone},
+		{"List", testResourceList},
+		{"Update", testStorageUpdate},
+		{"AzurePricing", testAzurePricing},
+	})
+}
+
+// notFound reports whether err is one of the errors a read of a storage
+// the record does not hold may be; the server answers each the same.
+func notFound(err error) bool {
+	return errors.Is(err, storage.ErrStorageNotFound) || errors.Is(err, storage.ErrFilesystemNotFound) || errors.Is(err, storage.ErrBucketNotFound)
+}
+
+// testResourceReadsOfNone reads and updates storages the record does not
+// hold: GetResource of an unknown ID is not found, and a slug that names
+// nothing, or names the machine, is storage.ErrStorageNotFound to an
+// update.
+func testResourceReadsOfNone(t *testing.T, open Open) {
+	r := newRecord(t, open)
+	r.addFilesystem("file:///mnt/a", nil)
+	keep := func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) { return current, nil }
+
+	for _, id := range []extid.StorageID{
+		storageID(extid.Filesystem, extid.Payload{'f', 99}),
+		storageID(extid.Bucket, extid.Payload{'b', 99}),
+	} {
+		if _, err := r.store.GetResource(r.ctx(), id); !notFound(err) {
+			t.Errorf("GetResource(%v) = %v, want not found", id, err)
+		}
+	}
+	for _, slug := range []string{"nowhere", ownMachine.Name} {
+		_, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{Slug: slug}, at(1), keep, storage.UpdateStorageOptions{})
+		wantIs(t, "UpdateStorage("+slug+")", err, storage.ErrStorageNotFound)
+	}
+}
+
+// testResourceList lists every Filesystem and Bucket once, each as it was
+// added and as GetResource reads it, with its root's description and tags.
+//
+// The list's order is not stated, and the suite does not rely on one.
+func testResourceList(t *testing.T, open Open) {
+	r := newRecord(t, open)
+	type added struct {
+		id          extid.StorageID
+		slug        string
+		description *string
+		tags        map[string]string
+	}
+	var want []added
+	for _, slug := range []string{"disk", "work"} {
+		addition := r.filesystemAddition("file:///mnt/"+slug, new(slug))
+		addition.Description, addition.Tags = new("about "+slug), tags("team", slug)
+		if _, err := r.store.AddFilesystem(r.ctx(), addition); err != nil {
+			t.Fatalf("AddFilesystem = %v", err)
+		}
+		want = append(want, added{storageID(extid.Filesystem, addition.Record.ID), slug, addition.Description, addition.Tags})
+	}
+	bucket := bucketAddition(r.gcsBucket("lake", "lake"))
+	bucket.Description, bucket.Tags = new("about lake"), tags("team", "lake")
+	if _, _, err := r.store.AddBucket(r.ctx(), bucket); err != nil {
+		t.Fatalf("AddBucket = %v", err)
+	}
+	want = append(want, added{storageID(extid.Bucket, bucket.Record.ID), "lake", bucket.Description, bucket.Tags})
+
+	listed, err := r.store.ListResources(r.ctx())
+	if err != nil {
+		t.Fatalf("ListResources = %v", err)
+	}
+	var got []added
+	for _, resource := range listed {
+		slug, _ := resource.Slug()
+		got = append(got, added{resource.ID(), slug, resource.Description, resource.Tags})
+		read, err := r.store.GetResource(r.ctx(), resource.ID())
+		if err != nil {
+			t.Fatalf("GetResource(%v) = %v", resource.ID(), err)
+		}
+		wantSame(t, "ListResources against GetResource", resource, read)
+	}
+	wantSameSet(t, "ListResources", got, want, func(a added) string { return a.slug })
+}
+
+// testStorageUpdate updates Filesystems and Buckets, named by ID or by
+// slug: change is shown the storage as stored, a refusal of it or a slug
+// another resource holds (*storage.SlugConflictError) writes nothing, an
+// unchanged storage keeps its update time, and a changed one, also one
+// whose live listing alone changed and one that change changed in place,
+// a Bucket's setting included, is answered and read back with the change
+// and now as its update time.
+func testStorageUpdate(t *testing.T, open Open) {
+	for _, test := range []struct {
+		name   string
+		kind   extid.Type
+		bySlug bool
+		change func(*storage.Resource) error
+		// changed is whether the update writes.
+		changed bool
+		// conflict is the slug the update is refused for, held by the
+		// other storage or the machine.
+		conflict string
+	}{
+		{name: "UnchangedFilesystem", kind: extid.Filesystem, change: func(*storage.Resource) error { return nil }},
+		{name: "UnchangedBucket", kind: extid.Bucket, bySlug: true, change: func(*storage.Resource) error { return nil }},
+		{name: "SlugBySlug", kind: extid.Filesystem, bySlug: true, change: func(resource *storage.Resource) error { return setSlug(resource, "renamed") }, changed: true},
+		{name: "SlugByID", kind: extid.Bucket, change: func(resource *storage.Resource) error { return setSlug(resource, "renamed") }, changed: true},
+		{name: "SlugOfABucket", kind: extid.Filesystem, change: func(resource *storage.Resource) error { return setSlug(resource, "lake") }, conflict: "lake"},
+		{name: "SlugOfAFilesystem", kind: extid.Bucket, change: func(resource *storage.Resource) error { return setSlug(resource, "disk") }, conflict: "disk"},
+		{name: "SlugOfTheMachine", kind: extid.Bucket, bySlug: true, change: func(resource *storage.Resource) error { return setSlug(resource, ownMachine.Name) }, conflict: ownMachine.Name},
+		{name: "Root", kind: extid.Filesystem, change: func(resource *storage.Resource) error {
+			resource.Description, resource.Tags = new("renamed"), map[string]string{"team": "finance"}
+			return nil
+		}, changed: true},
+		{name: "RootInPlace", kind: extid.Bucket, change: func(resource *storage.Resource) error {
+			resource.Tags["team"], *resource.Description = "finance", "renamed"
+			return nil
+		}, changed: true},
+		{name: "LiveListingOfAFilesystem", kind: extid.Filesystem, change: func(resource *storage.Resource) error {
+			resource.Filesystem.LiveListing = !resource.Filesystem.LiveListing
+			return nil
+		}, changed: true},
+		{name: "LiveListingOfABucket", kind: extid.Bucket, bySlug: true, change: func(resource *storage.Resource) error {
+			resource.Bucket.LiveListing = !resource.Bucket.LiveListing
+			return nil
+		}, changed: true},
+		{name: "SettingInPlace", kind: extid.Bucket, change: func(resource *storage.Resource) error {
+			*resource.Bucket.Region = "eu"
+			return nil
+		}, changed: true},
+		{name: "Refused", kind: extid.Filesystem, bySlug: true, change: func(resource *storage.Resource) error {
+			resource.Description = new("refused")
+			return errRefused
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := newRecord(t, open)
+			filesystem := r.filesystemAddition("file:///mnt/a", new("disk"))
+			filesystem.Description, filesystem.Tags = new("scratch"), map[string]string{"team": "ops"}
+			if _, err := r.store.AddFilesystem(r.ctx(), filesystem); err != nil {
+				t.Fatalf("AddFilesystem = %v", err)
+			}
+			bucket := bucketAddition(r.gcsBucket("lake", "lake"))
+			bucket.Record.Region, bucket.Record.LocationType = new("us"), new("multi-region")
+			bucket.Description, bucket.Tags = new("scratch"), map[string]string{"team": "ops"}
+			if _, _, err := r.store.AddBucket(r.ctx(), bucket); err != nil {
+				t.Fatalf("AddBucket = %v", err)
+			}
+			id, slug, other := storageID(extid.Filesystem, filesystem.Record.ID), "disk", storageID(extid.Bucket, bucket.Record.ID)
+			if test.kind == extid.Bucket {
+				id, slug, other = other, "lake", id
+			}
+			ref := storage.StorageRef{ID: &id}
+			if test.bySlug {
+				ref = storage.StorageRef{Slug: slug}
+			}
+			before, err := r.store.GetResource(r.ctx(), id)
+			if err != nil {
+				t.Fatalf("GetResource = %v", err)
+			}
+
+			var want storage.Resource
+			answered, err := r.store.UpdateStorage(r.ctx(), ref, at(1), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+				wantSame(t, "change shown", current, before)
+				changeErr := test.change(&current)
+				want = current
+				return current, changeErr
+			}, storage.UpdateStorageOptions{})
+
+			switch {
+			case test.conflict == ownMachine.Name:
+				wantSlugConflict(t, "UpdateStorage", err, test.conflict, extid.ID{Type: extid.Machine, Payload: ownMachine.ID})
+				want = before
+			case test.conflict != "":
+				wantSlugConflict(t, "UpdateStorage", err, test.conflict, other.ID)
+				want = before
+			case test.name == "Refused":
+				wantIs(t, "UpdateStorage", err, errRefused)
+				want = before
+			case err != nil:
+				t.Fatalf("UpdateStorage = %v", err)
+			case !test.changed:
+				want = before
+				wantSame(t, "UpdateStorage", answered, want)
+			default:
+				wantSame(t, "UpdateStorage", withoutTimes(answered), withoutTimes(want))
+				if !answered.UpdatedAt().Equal(at(1)) {
+					t.Errorf("UpdateStorage update time = %v, want %v", answered.UpdatedAt(), at(1))
+				}
+				want = answered
+			}
+			read, err := r.store.GetResource(r.ctx(), id)
+			if err != nil {
+				t.Fatalf("GetResource = %v", err)
+			}
+			wantSame(t, "GetResource", read, want)
+		})
+	}
+}
+
+// setSlug gives resource slug.
+func setSlug(resource *storage.Resource, slug string) error {
+	if resource.Filesystem != nil {
+		resource.Filesystem.Slug = &slug
+	} else {
+		resource.Bucket.Slug = slug
+	}
+	return nil
+}
+
+// withoutTimes is resource without its update times, which a test checks
+// by Resource.UpdatedAt instead: whether the storage's or the root's time
+// moves for a change is the store's to keep.
+func withoutTimes(resource storage.Resource) storage.Resource {
+	resource.RootUpdatedAt = time.Time{}
+	if resource.Filesystem != nil {
+		filesystem := *resource.Filesystem
+		filesystem.UpdatedAt = time.Time{}
+		resource.Filesystem = &filesystem
+	}
+	if resource.Bucket != nil {
+		bucket := *resource.Bucket
+		bucket.UpdatedAt = time.Time{}
+		resource.Bucket = &bucket
+	}
+	return resource
+}

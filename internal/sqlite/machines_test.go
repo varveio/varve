@@ -5,9 +5,11 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
@@ -74,9 +76,7 @@ func TestRenamingTheMachineLeavesOtherTags(t *testing.T) {
 	home := testFilesystem(t, store)
 	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	other := storage.FilesystemRecord{ID: extid.Payload{2}, DeclaredLocator: locator.String(), CurrentLocator: locator.String(), CreatedAt: now, UpdatedAt: now}
-	if _, _, err := store.CreateFilesystem(ctx, other, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	addTestFilesystem(t, store, other, testOwnMachine)
 	unrelated := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: other.ID}}
 	folder := "inventories/" + home.String()
 
@@ -121,6 +121,9 @@ VALUES ((SELECT storage_pk FROM storage_resources WHERE storage_id = ?), ?, ?, ?
 	}
 }
 
+// TestStorageOnlyWritesRefuseAMachineRow hands a storage write a machine's
+// ID: it is refused as INVALID_ID before the storage lookup, which alone
+// would answer that no such storage exists, and writes no path.
 func TestStorageOnlyWritesRefuseAMachineRow(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
@@ -129,52 +132,13 @@ func TestStorageOnlyWritesRefuseAMachineRow(t *testing.T) {
 	}
 	wrapped := extid.StorageID{ID: extid.NewMachineID(testOwnMachine.ID).ID}
 
-	if _, err := store.SetPathAttributes(ctx, wrapped, "home", map[string]storage.AttributeValue{"ready": true}, time.Now()); err == nil {
-		t.Fatal("an attribute write reached the machine")
+	_, err := store.ApplyRegistrationsAtomically(ctx, wrapped, []storage.RegistrationWrite{{Path: "home", Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"ready": true}}}}, time.Now())
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidID {
+		t.Fatalf("an attribute write to the machine = %v, want %s", err, apierr.CodeInvalidID)
 	}
 	var rows int
 	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM paths`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("paths under the machine = (%d, %v), want none", rows, err)
-	}
-}
-
-func TestMachineReadsItsOwnMetadata(t *testing.T) {
-	ctx := context.Background()
-	store := testStore(t)
-	start := time.Now().UTC()
-	record, err := store.UpdateRecordMachine(ctx, testOwnMachine, storage.MachineUpdate{}, start)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner := extid.NewMachineID(record.ID).Owner()
-	if _, err := store.SetDescription(ctx, owner, "", "Test machine", start); err != nil {
-		t.Fatal(err)
-	}
-	state, err := store.GetMetadataState(ctx, owner, "")
-	if err != nil || state.Registration == nil || state.Registration.Attributes == nil {
-		t.Fatalf("machine metadata = (%+v, %v), want an empty attributes object", state.Registration, err)
-	}
-	taggedAt := start.Add(time.Hour)
-	tags := map[string]string{"owner": "team"}
-	if _, err := store.PatchTags(ctx, owner, "", tags, taggedAt); err != nil {
-		t.Fatal(err)
-	}
-	if res, err := store.PatchTags(ctx, owner, "", tags, taggedAt.Add(time.Hour)); err != nil || res.MetadataChanged {
-		t.Fatalf("repeated tag write = (%+v, %v)", res, err)
-	}
-
-	got, err := store.GetMachineByID(ctx, record.ID)
-	if err != nil || got.Description == nil || *got.Description != "Test machine" || got.Tags["owner"] != "team" || !got.UpdatedAt.Equal(taggedAt) {
-		t.Fatalf("machine metadata = (%+v, %v)", got, err)
-	}
-	if changed, err := store.DeleteTag(ctx, owner, "", "owner", taggedAt.Add(time.Hour)); err != nil || !changed {
-		t.Fatalf("delete tag = (%t, %v)", changed, err)
-	}
-	if changed, err := store.ClearDescription(ctx, owner, "", taggedAt.Add(time.Hour)); err != nil || !changed {
-		t.Fatalf("clear description = (%t, %v)", changed, err)
-	}
-	got, err = store.GetMachineByID(ctx, record.ID)
-	if err != nil || got.Description != nil || len(got.Tags) != 0 {
-		t.Fatalf("cleared machine metadata = (%+v, %v)", got, err)
 	}
 }

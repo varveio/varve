@@ -64,7 +64,7 @@ func (source *listingSource) UsageLimits() storage.UsageLimits {
 
 // newListingSource builds the shared listing source. A nil handles reader
 // disables inventory browsing.
-func newListingSource(handles inventoryHandleReader) *listingSource {
+func newListingSource(handles storage.InventoryRepository) *listingSource {
 	source := &listingSource{
 		inventories: newInventoryBrowser(handles),
 		openLive: func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error) {

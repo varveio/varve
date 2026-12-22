@@ -17,6 +17,13 @@ import (
 
 // InventoryListStore is the record an InventoryLister reads and writes.
 type InventoryListStore interface {
+	// ListFilesystems returns all Filesystems in repository order, for
+	// machine-wide refresh.
+	ListFilesystems(ctx context.Context) ([]FilesystemRecord, error)
+
+	// GetFilesystemByID reads a Filesystem by ID, or ErrFilesystemNotFound.
+	GetFilesystemByID(ctx context.Context, id extid.Payload) (FilesystemRecord, error)
+
 	// InventoryListingBinding is what the lister reads for the storage; a
 	// Filesystem of another machine is *OtherMachineError.
 	InventoryListingBinding(ctx context.Context, id extid.StorageID) (RefreshBinding, error)
@@ -163,8 +170,21 @@ type ListingRunner interface {
 	Reopen(storageID extid.StorageID, id extid.Payload) (ListingProcess, error)
 
 	// Progress reads the latest report the lister wrote of how far the
-	// listing in the inventory's folder has got, nil when there is none.
+	// listing in the inventory's folder has got, including retained counts
+	// and phase, nil when there is none.
 	Progress(storageID extid.StorageID, id extid.Payload) *InventoryProgress
+
+	// InventorySupervised reports whether the workspace's supervisor lock
+	// is held, or nil when supervision cannot be determined.
+	InventorySupervised(ctx context.Context, storageID extid.StorageID, id extid.Payload) *bool
+
+	// InventoryResumeReason reports how a new attempt would start for an
+	// interrupted inventory from its workspace, or empty when unknown.
+	InventoryResumeReason(storageID extid.StorageID, id extid.Payload) InventoryResumeReason
+
+	// InventoryStoredBytes measures a managed inventory's stored manifests
+	// and distinct listing files, or nil when unknown.
+	InventoryStoredBytes(ctx context.Context, storageID extid.StorageID, id extid.Payload, digest string) *int64
 }
 
 // ListingEvidence is what the lister left of an inventory's attempt, read
@@ -233,13 +253,14 @@ var ErrListerNotStarted = errors.New("the lister could not be started")
 // settles every active inventory no process carries any more. Close stops
 // what it carries, within the time its caller gives.
 type InventoryLister struct {
-	store     InventoryListStore
-	service   *Service
-	runner    ListingRunner
-	home      OwnHome
-	homeValid bool
-	now       func() time.Time
-	random    io.Reader
+	store        InventoryListStore
+	reachability ReachabilityChecker
+	listingFiles ListingFilesRemover
+	runner       ListingRunner
+	home         OwnHome
+	homeValid    bool
+	now          func() time.Time
+	random       io.Reader
 
 	// use reads a completed listing to put it in use; its zero value
 	// puts none in use (PuttingInUse).
@@ -261,19 +282,22 @@ type InventoryLister struct {
 }
 
 // NewInventoryLister returns the lister of the record store, whose home,
-// when homeValid, is where Varve's own folders are registered.
-func NewInventoryLister(store InventoryListStore, service *Service, runner ListingRunner, home OwnHome, homeValid bool) *InventoryLister {
+// when homeValid, is where Varve's own folders are registered. It requires
+// reachability, which checks a Filesystem before its listing starts; a nil
+// listingFiles leaves the listing files a settlement drops where they are.
+func NewInventoryLister(store InventoryListStore, reachability ReachabilityChecker, listingFiles ListingFilesRemover, runner ListingRunner, home OwnHome, homeValid bool) *InventoryLister {
 	lifetime, stop := context.WithCancel(context.Background())
 	return &InventoryLister{
-		store:     store,
-		service:   service,
-		runner:    runner,
-		home:      home,
-		homeValid: homeValid,
-		now:       time.Now,
-		random:    rand.Reader,
-		poll:      cancelPoll,
-		carried:   carriedListings{running: map[extid.Payload]*carriedListing{}, lifetime: lifetime, stop: stop},
+		store:        store,
+		reachability: reachability,
+		listingFiles: listingFiles,
+		runner:       runner,
+		home:         home,
+		homeValid:    homeValid,
+		now:          time.Now,
+		random:       rand.Reader,
+		poll:         cancelPoll,
+		carried:      carriedListings{running: map[extid.Payload]*carriedListing{}, lifetime: lifetime, stop: stop},
 	}
 }
 

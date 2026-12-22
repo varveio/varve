@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -71,7 +72,8 @@ type pages[T any] struct {
 // answered, when it is not nil, as soon as that page is answered. An error
 // from answered ends the list with that error. When answered prints the
 // rows as they arrive (pageInfo.printed), its body is the last page as
-// answered, not the pages joined: nothing prints it.
+// answered, not the pages joined: nothing prints it. An answer that is
+// JSON null ends the list before answered is given it.
 func readEachPage[T any](all bool, fetch func(cursor *string) ([]byte, error), answered func(items []T, page pageInfo) error) (pages[T], error) {
 	var (
 		result   pages[T]
@@ -83,6 +85,11 @@ func readEachPage[T any](all bool, fetch func(cursor *string) ([]byte, error), a
 		body, err := fetch(cursor)
 		if err != nil {
 			return pages[T]{}, err
+		}
+		// A null answer is refused before answered prints anything of
+		// it, so a first page that fails prints nothing on stdout.
+		if bytes.Equal(bytes.TrimSpace(body), []byte("null")) {
+			return pages[T]{}, errors.New("the server's answer is not a JSON object")
 		}
 
 		var typed page[T]
@@ -114,9 +121,7 @@ func readEachPage[T any](all bool, fetch func(cursor *string) ([]byte, error), a
 		cursor = typed.NextCursor
 	}
 
-	// A null last page was printed as no rows; joinBody refuses it, as
-	// it refuses it when nothing printed.
-	if !all || (printed && !bytes.Equal(bytes.TrimSpace(result.body), []byte("null"))) {
+	if !all || printed {
 		return result, nil
 	}
 
@@ -150,8 +155,11 @@ func joinBody(last []byte, items []json.RawMessage) ([]byte, error) {
 // A nil replacement removes the member. Use the raw value "null" for JSON null.
 func withMembers(body []byte, replaced map[string]json.RawMessage) ([]byte, error) {
 	var members map[string]json.RawMessage
-	if err := json.Unmarshal(body, &members); err != nil || members == nil {
+	if err := json.Unmarshal(body, &members); err != nil {
 		return nil, fmt.Errorf("the server's answer is not a JSON object: %w", err)
+	}
+	if members == nil {
+		return nil, errors.New("the server's answer is not a JSON object")
 	}
 	for name, value := range replaced {
 		if value == nil {

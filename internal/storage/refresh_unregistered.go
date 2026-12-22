@@ -18,8 +18,8 @@ import (
 // unregistered targets are refused before the source or its members are checked.
 // An automatic registration is a folder that is not registered.
 func (service *Refresher) UnregisteredRefreshInventory(ctx context.Context, id extid.StorageID, path string) (*InventoryInUse, error) {
-	record, err := service.paths.repository.GetRegisteredPath(ctx, id.Owner(), path)
-	if err == nil && !record.RegistrationMethod.Automatic() || err != nil && !errors.Is(err, ErrPathRecordNotFound) {
+	record, err := service.repository.GetRegisteredPath(ctx, id.Owner(), path)
+	if err == nil && record.RegistrationMethod.Manual() || err != nil && !errors.Is(err, ErrPathRecordNotFound) {
 		return nil, err
 	}
 	if id.Type == extid.Bucket && !strings.HasSuffix(path, "/") {

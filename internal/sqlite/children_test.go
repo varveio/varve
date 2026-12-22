@@ -6,52 +6,13 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
 )
-
-func TestListRegistrationsForPathsPreservesSparseState(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	ctx := context.Background()
-	now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
-	for _, path := range []string{"observed", "metadata"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := store.SetDescription(ctx, id.Owner(), "observed", "kept", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetPathAttributes(ctx, id, "metadata", map[string]storage.AttributeValue{"sample": "value", "count": 3}, now); err != nil {
-		t.Fatal(err)
-	}
-	setObservation(t, store, id, "observed", storage.ObservationRecord{
-		Kind: observation.KindDirectory, Coverage: observation.CoverageFull,
-		Stats: filesystemStats(2, 9, &now), ObservedAt: now,
-	})
-
-	batched, err := store.ListRegistrationsForPaths(ctx, id, []string{"absent", "metadata", "observed"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(batched) != 2 {
-		t.Fatalf("got %d retained rows, want 2", len(batched))
-	}
-	for _, row := range batched {
-		individual, err := store.GetRegisteredPath(ctx, id.Owner(), row.Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(row, individual) {
-			t.Fatalf("batched %q = %#v, individual = %#v", row.Path, row, individual)
-		}
-	}
-}
 
 func TestListRegistrationsForPathsAfterOpenRead(t *testing.T) {
 	ctx := context.Background()
@@ -72,4 +33,32 @@ func TestListRegistrationsForPathsAfterOpenRead(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Path != "" {
 		t.Fatalf("reader registration rows = (%#v, %v)", rows, err)
 	}
+}
+
+func childrenFixture(t testing.TB, kind extid.Type, paths []string) (*Store, extid.StorageID) {
+	t.Helper()
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "varve.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	now := time.Now().UTC()
+	id := extid.StorageID{ID: extid.ID{Type: kind, Payload: extid.Payload{1}}}
+	if kind == extid.Filesystem {
+		disk := testtemp.NewDisk(t)
+		locator := disk.Address.String()
+		addTestFilesystem(t, store, storage.FilesystemRecord{ID: id.Payload, Slug: new("work"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: now, UpdatedAt: now}, testOwnMachine)
+	} else {
+		addTestBucket(t, store, storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false), CreatedAt: now, UpdatedAt: now})
+	}
+	writes := make([]storage.RegistrationWrite, len(paths))
+	for index, path := range paths {
+		writes[index] = storage.RegistrationWrite{Path: path}
+	}
+	if _, err := store.ApplyRegistrationsAtomically(ctx, id, writes, now); err != nil {
+		t.Fatal(err)
+	}
+
+	return store, id
 }

@@ -42,7 +42,7 @@ func TestInventoryObservationWithoutItsInventory(t *testing.T) {
 		t.Fatalf("registration = %v %s", err, registered.Body)
 	}
 
-	claim, err := recordStore(t, backend).ClaimFirstObservation(ctx, id, "runs/", 0)
+	claim, err := recordStore(t, backend).ClaimRegistrationObservation(ctx, id, "runs/", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestInventoryObservationWithoutItsInventory(t *testing.T) {
 		Source:     storage.ObservationSourceInventory,
 		Run:        strings.Repeat("a", 64),
 	}
-	published, err := recordStore(t, backend).PublishFirstObservation(ctx, id, "runs/", claim, record, time.Now())
+	published, err := recordStore(t, backend).PublishRegistrationObservation(ctx, id, "runs/", claim, record, false)
 	if err != nil || !published {
 		t.Fatalf("publish = %v, %v", published, err)
 	}

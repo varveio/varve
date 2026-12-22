@@ -138,7 +138,7 @@ func TestAnActiveInventoryWhoseFilesCannotBeReadIsSettledFailed(t *testing.T) {
 			Status:    InventoryRunning,
 			Ownership: InventoryManaged,
 		}}
-		lister := NewInventoryLister(store, &Service{}, test.runner, OwnHome{}, false)
+		lister := NewInventoryLister(store, nil, nil, test.runner, OwnHome{}, false)
 
 		_, found, err := lister.activeInventory(context.Background(), store.record.StorageID)
 		_ = lister.Close(context.Background())
@@ -186,7 +186,7 @@ func TestAListingThatCannotBeReadNowIsLeftForTheNextReader(t *testing.T) {
 		Status:    InventoryRunning,
 		Ownership: InventoryManaged,
 	}}
-	lister := NewInventoryLister(store, &Service{}, unreadableRunner{}, OwnHome{}, false)
+	lister := NewInventoryLister(store, nil, nil, unreadableRunner{}, OwnHome{}, false)
 	defer func() { _ = lister.Close(context.Background()) }()
 	busy := errors.New("database is locked")
 	evidence := &finishedEvidence{err: busy}
@@ -243,7 +243,7 @@ func (abandonedProcess) Abandon() error {
 // row only after Hold has made the workspace and locked the owner lock.
 func TestAnInventoryIsRecordedOnlyOnceItsFilesAreHeld(t *testing.T) {
 	var events []string
-	lister := NewInventoryLister(insertRecorder{events: &events}, &Service{}, holdRecorder{events: &events}, OwnHome{}, false)
+	lister := NewInventoryLister(insertRecorder{events: &events}, nil, nil, holdRecorder{events: &events}, OwnHome{}, false)
 	defer func() { _ = lister.Close(context.Background()) }()
 
 	storageID := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{2}}}
@@ -262,7 +262,7 @@ func TestAnInventoryIsRecordedOnlyOnceItsFilesAreHeld(t *testing.T) {
 // row a person registered there first is left as they wrote it.
 func TestTheSettledInventoryFolderClaimsOnlyItsOwnRow(t *testing.T) {
 	home := OwnHome{Directory: "/varve", Folder: func(context.Context, string) bool { return true }}
-	lister := NewInventoryLister(nil, &Service{}, nil, home, true)
+	lister := NewInventoryLister(nil, nil, nil, nil, home, true)
 	settlement := ListingSettlement{ID: extid.Payload{1}, StorageID: extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{2}}}, Status: InventoryCanceled}
 	place := OwnFolderPlace{Filesystem: extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{3}}}, Home: "home"}
 

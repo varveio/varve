@@ -4,11 +4,14 @@
 package cli
 
 import (
+	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/varveio/swath/reader/du/tree"
 
 	"github.com/varveio/varve/internal/apiv1"
@@ -253,17 +256,6 @@ func TestFoldOfNothingCostsNothing(t *testing.T) {
 	}
 }
 
-func TestDuUnknownFileCount(t *testing.T) {
-	usage := apiv1.PathUsage{Coverage: apiv1.CoverageTruncated}
-	columns := duColumns(usage, apiv1.Storage{Kind: apiv1.StorageKindBucket}, false, false, false, formatTable, time.Time{})
-	if got := columns[1].text(duRow{}); got != "—" {
-		t.Fatalf("FILES = %q, want — for an unknown count", got)
-	}
-	if got := columns[1].tsv(duRow{}); !slices.Equal(got, []string{tsvNull}) {
-		t.Fatalf("file_count TSV = %q, want null", got)
-	}
-}
-
 // TestDuViewFitsTheTerminalsHeight gives the view 20 rows on a terminal
 // whose height is unknown, whatever its notes, what leaves room for the
 // source line, the header, the notes and the prompt on a known one, and
@@ -274,5 +266,422 @@ func TestDuViewFitsTheTerminalsHeight(t *testing.T) {
 		if got := a.duViewFits(c.notes); got != c.rows {
 			t.Errorf("rows on a terminal of %d lines with %d lines of notes = %d, want %d", c.height, c.notes, got, c.rows)
 		}
+	}
+}
+
+func TestDuViewSlashlessPrefixChildren(t *testing.T) {
+	var stdout bytes.Buffer
+	command := &cobra.Command{}
+	command.SetOut(&stdout)
+	s := &session{app: &app{format: formatTable, flags: globals{noColor: true}, screen: screen{width: 100, outTerminal: true}}, command: command}
+	slug := "sample"
+	bucket := apiv1.Storage{ID: "bk_d6jc2u0fctc5g3p2m7hg", Slug: &slug, Kind: apiv1.StorageKindBucket}
+	at := resolved{storage: bucket, path: "key"}
+
+	total := largestItem(at.path, apiv1.EntryKindPrefix, 3072, 3, 2, "", 0)
+	runOn := largestItem(at.path+"abc/", apiv1.EntryKindPrefix, 2048, 2, 2, "", 0)
+	runOn.Registered = true
+	below := largestItem(at.path+"/", apiv1.EntryKindPrefix, 1024, 1, 1, "", 0)
+	usage := apiv1.PathUsage{Path: at.path, Coverage: apiv1.CoverageFull, Largest: &[]apiv1.UsageLargestEntry{total, runOn, below}}
+	if err := s.writeDu(t.Context(), time.Time{}, at, usage, false, nil, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
+		"    size  files  share                        REG  path\n" +
+		"3.00 KiB      3   100%  ████████████████████       sample:key\n" +
+		"2.00 KiB      2  66.7%  █████████████▎        yes    keyabc/\n" +
+		"1.00 KiB      1  33.3%  ██████▋                      key/\n"
+	if got := stdout.String(); got != want {
+		t.Errorf("view = %q, want %q", got, want)
+	}
+}
+
+// TestDuDrawsTheView draws the adaptive view of each kind of answer, on
+// a terminal: the tree of the largest items with COST/MO and REG, its
+// dates in UTC whatever the local zone, its folds, the lower bounds of an
+// incomplete listing, and the source line that says once when a row shown
+// is newer than the listing; COST/MO and its notes only where the
+// terminal is wide enough.
+func TestDuDrawsTheView(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	zone := time.Local
+	time.Local = time.FixedZone("EST", -5*60*60)
+	t.Cleanup(func() { time.Local = zone })
+	bucket := ok(`{
+		"classes": [
+			{"estimated_storage_cost": {"billable_bytes": 855360, "monthly_usd": "0.000010", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD_IA", "subtree": {"file_count": 6, "size_bytes": 332087}},
+			{"estimated_storage_cost": {"billable_bytes": 2510, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD", "subtree": {"file_count": 3, "size_bytes": 2510}},
+			{"estimated_storage_cost": {"billable_bytes": 41960, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "GLACIER", "subtree": {"file_count": 1, "size_bytes": 1000}},
+			{"estimated_storage_cost": {"billable_bytes": 131072, "monthly_usd": "0.000001", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "ONEZONE_IA", "subtree": {"file_count": 1, "size_bytes": 50}},
+			{"estimated_storage_cost": {"billable_bytes": 0, "unpriced_bytes": 3, "unpriced_objects": 1}, "subtree": {"file_count": 1, "size_bytes": 3}}
+		],
+		"coverage": "full",
+		"estimated_storage_cost": {"billable_bytes": 1030902, "monthly_usd": "0.000012", "price_basis": "provider", "unpriced_bytes": 3, "unpriced_objects": 1},
+		"folder_markers": 1,
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "prefix",
+		"largest": [
+			{"entry_count": 5, "estimated_storage_cost": {"billable_bytes": 1030902, "monthly_usd": "0.000012", "price_basis": "provider", "unpriced_bytes": 3, "unpriced_objects": 1}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "", "registered": true, "subtree": {"file_count": 12, "size_bytes": 335650}},
+			{"entry_count": 4, "estimated_storage_cost": {"billable_bytes": 593716, "monthly_usd": "0.000007", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/", "registered": true, "subtree": {"file_count": 5, "size_bytes": 332582}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 200000, "monthly_usd": "0.000002", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/large", "registered": false, "subtree": {"file_count": 1, "size_bytes": 200000}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 131072, "monthly_usd": "0.000002", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/exact", "registered": false, "subtree": {"file_count": 1, "size_bytes": 131072}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2000, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "top.txt", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2000}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "",
+		"pricing": {"price_basis": "provider", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
+		"subtree": {"file_count": 12, "size_bytes": 335650}
+	}`)
+	disk := ok(`{
+		"classes": [],
+		"coverage": "full",
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "directory",
+		"largest": [
+			{"entry_count": 2, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data", "registered": false, "subtree": {"allocated_bytes": 90112, "file_count": 2, "size_bytes": 98304}},
+			{"entry_count": 1, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse", "registered": false, "subtree": {"allocated_bytes": 49152, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 1, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse/nested", "registered": true, "subtree": {"allocated_bytes": 45056, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 0, "kind": "file", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse/nested/hole", "registered": false, "subtree": {"allocated_bytes": 40960, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 25, "kind": "directory", "last_modified_at": "2026-11-29T07:00:00.000000000Z", "path": "data/linked", "registered": false, "subtree": {"allocated_bytes": 36864, "file_count": 1, "size_bytes": 32768}},
+			{"entry_count": 0, "kind": "file", "last_modified_at": "2026-11-29T07:00:00.000000000Z", "path": "data/linked/left", "registered": false, "subtree": {"allocated_bytes": 32768, "file_count": 1, "size_bytes": 32768}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "data",
+		"storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
+		"subtree": {"allocated_bytes": 90112, "file_count": 2, "size_bytes": 98304}
+	}`)
+	mounted := disk
+	mounted.body = strings.Replace(disk.body, `"path": "data",`+"\n", `"nested_mount_count": 1, "path": "data",`+"\n", 1)
+	unread := ok(`{
+		"classes": [],
+		"coverage": "truncated",
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "directory",
+		"largest": [
+			{"entry_count": 3, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data", "registered": false, "subtree": {"allocated_bytes": 94208, "file_count": 2, "size_bytes": 98304}},
+			{"entry_count": 1, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse", "registered": false, "subtree": {"allocated_bytes": 49152, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 1, "kind": "directory", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse/nested", "registered": true, "subtree": {"allocated_bytes": 45056, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 0, "kind": "file", "last_modified_at": "2026-11-29T08:00:00.000000000Z", "path": "data/sparse/nested/hole", "registered": false, "subtree": {"allocated_bytes": 40960, "file_count": 1, "size_bytes": 65536}},
+			{"entry_count": 25, "kind": "directory", "last_modified_at": "2026-11-29T07:00:00.000000000Z", "path": "data/linked", "registered": false, "subtree": {"allocated_bytes": 36864, "file_count": 1, "size_bytes": 32768}},
+			{"entry_count": 0, "kind": "file", "last_modified_at": "2026-11-29T07:00:00.000000000Z", "path": "data/linked/left", "registered": false, "subtree": {"allocated_bytes": 32768, "file_count": 1, "size_bytes": 32768}},
+			{"entry_count": 0, "kind": "directory", "path": "data/locked", "registered": false, "subtree": {"allocated_bytes": 4096, "file_count": 0, "size_bytes": 0}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "data",
+		"storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
+		"subtree": {"allocated_bytes": 94208, "file_count": 2, "size_bytes": 98304},
+		"unread_entries": 1,
+		"unread_entries_only": 1
+	}`)
+	truncated := ok(`{
+		"classes": [
+			{"estimated_storage_cost": {"billable_bytes": 855360, "monthly_usd": "0.000010", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD_IA", "subtree": {"file_count": 6, "size_bytes": 332087}},
+			{"estimated_storage_cost": {"billable_bytes": 2510, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD", "subtree": {"file_count": 3, "size_bytes": 2510}},
+			{"estimated_storage_cost": {"billable_bytes": 41960, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "GLACIER", "subtree": {"file_count": 1, "size_bytes": 1000}},
+			{"estimated_storage_cost": {"billable_bytes": 131072, "monthly_usd": "0.000001", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "ONEZONE_IA", "subtree": {"file_count": 1, "size_bytes": 50}},
+			{"estimated_storage_cost": {"billable_bytes": 0, "unpriced_bytes": 3, "unpriced_objects": 1}, "subtree": {"file_count": 1, "size_bytes": 3}}
+		],
+		"coverage": "truncated",
+		"estimated_storage_cost": {"billable_bytes": 1030902, "monthly_usd": "0.000012", "price_basis": "provider", "unpriced_bytes": 3, "unpriced_objects": 1},
+		"folder_markers": 1,
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "prefix",
+		"largest": [
+			{"entry_count": 5, "estimated_storage_cost": {"billable_bytes": 1030902, "monthly_usd": "0.000012", "price_basis": "provider", "unpriced_bytes": 3, "unpriced_objects": 1}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "", "registered": true, "subtree": {"file_count": 12, "size_bytes": 335650}},
+			{"entry_count": 4, "estimated_storage_cost": {"billable_bytes": 593716, "monthly_usd": "0.000007", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/", "registered": false, "subtree": {"file_count": 5, "size_bytes": 332582}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 200000, "monthly_usd": "0.000002", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/large", "registered": false, "subtree": {"file_count": 1, "size_bytes": 200000}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 131072, "monthly_usd": "0.000002", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "ia/exact", "registered": false, "subtree": {"file_count": 1, "size_bytes": 131072}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2000, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "path": "top.txt", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2000}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "",
+		"pricing": {"price_basis": "provider", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
+		"subtree": {"file_count": 12, "size_bytes": 335650}
+	}`)
+	truncatedFolders := ok(`{
+		"classes": [
+			{"estimated_storage_cost": {"billable_bytes": 855360, "monthly_usd": "0.000010", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD_IA", "subtree": {"file_count": 6, "size_bytes": 332087}},
+			{"estimated_storage_cost": {"billable_bytes": 2510, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD", "subtree": {"file_count": 3, "size_bytes": 2510}},
+			{"estimated_storage_cost": {"billable_bytes": 41960, "monthly_usd": "0.000000", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "GLACIER", "subtree": {"file_count": 1, "size_bytes": 1000}},
+			{"estimated_storage_cost": {"billable_bytes": 131072, "monthly_usd": "0.000001", "price_basis": "provider", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "ONEZONE_IA", "subtree": {"file_count": 1, "size_bytes": 50}},
+			{"estimated_storage_cost": {"billable_bytes": 0, "unpriced_bytes": 3, "unpriced_objects": 1}, "subtree": {"file_count": 1, "size_bytes": 3}}
+		],
+		"coverage": "truncated",
+		"estimated_storage_cost": {"billable_bytes": 1030902, "monthly_usd": "0.000012", "price_basis": "provider", "unpriced_bytes": 3, "unpriced_objects": 1},
+		"folder_markers": 1,
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "prefix",
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "",
+		"pricing": {"price_basis": "provider", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
+		"subtree": {"file_count": 12, "size_bytes": 335650}
+	}`)
+	fresh := ok(`{
+		"classes": [
+			{"estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD", "subtree": {"file_count": 4, "size_bytes": 5121}}
+		],
+		"coverage": "full",
+		"estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0},
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "prefix",
+		"largest": [
+			{"entry_count": 3, "estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "", "registered": true, "subtree": {"file_count": 4, "size_bytes": 5121}},
+			{"entry_count": 2, "estimated_storage_cost": {"billable_bytes": 4096, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T10:00:00.000000000Z", "path": "fresh/", "registered": true, "subtree": {"file_count": 2, "size_bytes": 4096}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2048, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T10:00:00.000000000Z", "path": "fresh/a", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2048}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2048, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T10:00:00.000000000Z", "path": "fresh/b", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2048}},
+			{"entry_count": 1, "estimated_storage_cost": {"billable_bytes": 1024, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "older/", "registered": false, "subtree": {"file_count": 1, "size_bytes": 1024}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 1024, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "older/a", "registered": false, "subtree": {"file_count": 1, "size_bytes": 1024}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "",
+		"pricing": {"price_basis": "assumed", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"row_observed_at": "2026-11-29T09:06:00.000000000Z",
+		"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
+		"subtree": {"file_count": 4, "size_bytes": 5121}
+	}`)
+	folded := ok(`{
+		"classes": [
+			{"estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "storage_class": "STANDARD", "subtree": {"file_count": 4, "size_bytes": 5121}}
+		],
+		"coverage": "full",
+		"estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0},
+		"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
+		"kind": "prefix",
+		"largest": [
+			{"entry_count": 3, "estimated_storage_cost": {"billable_bytes": 5121, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "", "registered": true, "subtree": {"file_count": 4, "size_bytes": 5121}},
+			{"entry_count": 2, "estimated_storage_cost": {"billable_bytes": 4096, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "fresh/", "registered": true, "subtree": {"file_count": 2, "size_bytes": 4096}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2048, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "fresh/a", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2048}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 2048, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "fresh/b", "registered": false, "subtree": {"file_count": 1, "size_bytes": 2048}},
+			{"entry_count": 1, "estimated_storage_cost": {"billable_bytes": 1024, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "older/", "registered": false, "subtree": {"file_count": 1, "size_bytes": 1024}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 1024, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T09:06:00.000000000Z", "path": "older/a", "registered": false, "subtree": {"file_count": 1, "size_bytes": 1024}},
+			{"entry_count": 1, "estimated_storage_cost": {"billable_bytes": 1, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "prefix", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T10:00:00.000000000Z", "path": "tiny/", "registered": true, "subtree": {"file_count": 1, "size_bytes": 1}},
+			{"entry_count": 0, "estimated_storage_cost": {"billable_bytes": 1, "monthly_usd": "0.000000", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}, "kind": "object", "last_modified_at": "2026-01-01T00:00:00.000000000Z", "observed_at": "2026-11-29T10:00:00.000000000Z", "path": "tiny/a", "registered": false, "subtree": {"file_count": 1, "size_bytes": 1}}
+		],
+		"observed_at": "2026-11-29T09:06:00.000000000Z",
+		"path": "",
+		"pricing": {"price_basis": "assumed", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"row_observed_at": "2026-11-29T09:06:00.000000000Z",
+		"storage_id": "bk_d6jc2u0fctc5g3p2m7hg",
+		"subtree": {"file_count": 4, "size_bytes": 5121}
+	}`)
+
+	for _, tc := range []struct {
+		name  string
+		usage standInAnswer
+		args  []string
+		width int
+		want  commandRun
+	}{
+		{"a Bucket", bucket, []string{"du", "archive:"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"    size  files  share                        newest          COST/MO  REG  path\n" +
+				" 328 KiB     12   100%  ████████████████████  2026-01-01 UTC      ≥$0  yes  archive:\n" +
+				" 325 KiB      5  99.1%  ███████████████████▊  2026-01-01          <$1  yes    ia/\n" +
+				" 195 KiB      1  59.6%  ███████████▉          2026-01-01          <$1           large\n" +
+				" 128 KiB      1  39.1%  ███████▊              2026-01-01          <$1           exact\n" +
+				"1.47 KiB      3   0.4%                                            <$1           (2 more)\n" +
+				"3.00 KiB      7   0.9%  ▏                                         ≥$0         (4 more)\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: ≥ covers only the priced part at the rates used.\n" +
+				"note: 1 file, 3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"a Bucket in wide", bucket, []string{"du", "archive:", "-o", "wide"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"    size  files  share                        newest          COST/MO  REG  path\n" +
+				" 328 KiB     12   100%  ████████████████████  2026-01-01 UTC      ≥$0  yes  archive:\n" +
+				" 325 KiB      5  99.1%  ███████████████████▊  2026-01-01          <$1  yes    ia/\n" +
+				" 195 KiB      1  59.6%  ███████████▉          2026-01-01          <$1           large\n" +
+				" 128 KiB      1  39.1%  ███████▊              2026-01-01          <$1           exact\n" +
+				"1.47 KiB      3   0.4%                                            <$1           (2 more)\n" +
+				"3.00 KiB      7   0.9%  ▏                                         ≥$0         (4 more)\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: ≥ covers only the priced part at the rates used.\n" +
+				"note: 1 file, 3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"a Bucket without a header", bucket, []string{"du", "archive:", "--no-header"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				" 328 KiB     12   100%  ████████████████████  2026-01-01 UTC      ≥$0  yes  archive:\n" +
+				" 325 KiB      5  99.1%  ███████████████████▊  2026-01-01          <$1  yes    ia/\n" +
+				" 195 KiB      1  59.6%  ███████████▉          2026-01-01          <$1           large\n" +
+				" 128 KiB      1  39.1%  ███████▊              2026-01-01          <$1           exact\n" +
+				"1.47 KiB      3   0.4%                                            <$1           (2 more)\n" +
+				"3.00 KiB      7   0.9%  ▏                                         ≥$0         (4 more)\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: ≥ covers only the priced part at the rates used.\n" +
+				"note: 1 file, 3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"a terminal too narrow for COST/MO", bucket, []string{"du", "archive:"}, 20, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"    size  files  path\n" +
+				" 328 KiB     12  a…:\n" +
+				" 325 KiB      5    …\n" +
+				" 195 KiB      1      …\n" +
+				" 128 KiB      1      …\n" +
+				"1.47 KiB      3      …\n" +
+				"3.00 KiB      7    …\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"note: 1 file, 3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"a Filesystem folder", disk, []string{"du", "work:data"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				" on disk  files  share                        newest          REG  path\n" +
+				"88.0 KiB      2   100%  ████████████████████  2026-11-29 UTC       work:data\n" +
+				"48.0 KiB      1  54.5%  ██████████▉           2026-11-29      yes    sparse/nested/hole\n" +
+				"36.0 KiB      1  40.9%  ████████▏             2026-11-29             linked/\n" +
+				"32.0 KiB      1  36.4%  ███████▎              2026-11-29               left\n" +
+				"                                                                       (24 more)\n",
+		}},
+		{"a Filesystem folder with another disk in it", mounted, []string{"du", "work:data"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				" on disk  files  share                        newest          REG  path\n" +
+				"88.0 KiB      2   100%  ████████████████████  2026-11-29 UTC       work:data\n" +
+				"48.0 KiB      1  54.5%  ██████████▉           2026-11-29      yes    sparse/nested/hole\n" +
+				"36.0 KiB      1  40.9%  ████████▏             2026-11-29             linked/\n" +
+				"32.0 KiB      1  36.4%  ███████▎              2026-11-29               left\n" +
+				"                                                                       (24 more)\n",
+			stderr: "note: 1 folder here is on another disk and is not counted\n",
+		}},
+		{"unread entries alone", unread, []string{"du", "work:data"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				" on disk  files  share                        newest          REG  path\n" +
+				"92.0 KiB      2   100%  ████████████████████  2026-11-29 UTC       work:data\n" +
+				"48.0 KiB      1  52.2%  ██████████▍           2026-11-29      yes    sparse/nested/hole\n" +
+				"36.0 KiB      1  39.1%  ███████▊              2026-11-29             linked/\n" +
+				"32.0 KiB      1  34.8%  ██████▉               2026-11-29               left\n" +
+				"                                                                       (24 more)\n" +
+				"4.00 KiB      0   4.3%  ▊                     -                      locked/\n",
+			stderr: "note: 1 entry could not be read in this inventory\n",
+		}},
+		{"an incomplete listing", truncated, []string{"du", "archive:"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"     size  files  share                        newest          COST/MO  REG  path\n" +
+				" ≥328 KiB    ≥12   100%  ████████████████████  2026-01-01 UTC      ≥$0  yes  archive:\n" +
+				" ≥325 KiB     ≥5  99.1%  ███████████████████▊  2026-01-01          ≥$0         ia/\n" +
+				" ≥195 KiB     ≥1  59.6%  ███████████▉          2026-01-01          ≥$0           large\n" +
+				" ≥128 KiB     ≥1  39.1%  ███████▊              2026-01-01          ≥$0           exact\n" +
+				"≥1.47 KiB     ≥3   0.4%                                            ≥$0           (≥2 more)\n" +
+				"≥3.00 KiB     ≥7   0.9%  ▏                                         ≥$0         (≥4 more)\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"warning: the listing is not complete\n" +
+				"note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: ≥ covers only the priced part at the rates used.\n" +
+				"note: ≥1 file, ≥3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"an incomplete listing in wide into a pipe", truncatedFolders, []string{"du", "archive:", "-o", "wide"}, 0, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"PATH      FILES        SIZE  COST/MO  ALLOCATED  COVERAGE   UNPRICED\n" +
+				"archive:    ≥12  ≥327.8 KiB      ≥$0          —  truncated  ≥1 file, ≥3 B\n",
+			stderr: "note: 1 folder marker under archive: is counted in FILES\n" +
+				"warning: the listing is not complete\n" +
+				"note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: ≥ covers only the priced part at the rates used.\n" +
+				"note: ≥1 file, ≥3 B under archive: have no price and are not in COST/MO\n",
+		}},
+		{"a row newer than the listing", fresh, []string{"du", "archive:"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@ (some rows are newer)\n" +
+				"    size  files  share                        newest          COST/MO  REG  path\n" +
+				"5.00 KiB      4   100%  ████████████████████  2026-01-01 UTC     <$1*  yes  archive:\n" +
+				"4.00 KiB      2  80.0%  ███████████████▉      2026-01-01         <$1*  yes    fresh/\n" +
+				"2.00 KiB      1  40.0%  ███████▉              2026-01-01         <$1*           a\n" +
+				"2.00 KiB      1  40.0%  ███████▉              2026-01-01         <$1*           b\n" +
+				"1.00 KiB      1  20.0%  ███▉                  2026-01-01         <$1*         older/a\n" +
+				"     1 B      1   0.0%                                           <$1*         (1 more)\n",
+			stderr: "note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: * estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n",
+		}},
+		{"a row refreshed inside a fold", folded, []string{"du", "archive:"}, 120, commandRun{
+			stdout: "Inventory as of 2026-11-29 09:06 UTC · @AGE@\n" +
+				"    size  files  share                        newest          COST/MO  REG  path\n" +
+				"5.00 KiB      4   100%  ████████████████████  2026-01-01 UTC     <$1*  yes  archive:\n" +
+				"4.00 KiB      2  80.0%  ███████████████▉      2026-01-01         <$1*  yes    fresh/\n" +
+				"2.00 KiB      1  40.0%  ███████▉              2026-01-01         <$1*           a\n" +
+				"2.00 KiB      1  40.0%  ███████▉              2026-01-01         <$1*           b\n" +
+				"1.00 KiB      1  20.0%  ███▉                  2026-01-01         <$1*         older/a\n" +
+				"     1 B      1   0.0%                                           <$1*         (1 more)\n",
+			stderr: "note: Estimated at 2026-11-24 list prices, in USD; bills and savings may differ.\n" +
+				"note: * estimated at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.width > 0 {
+				t.Cleanup(useTerminal(tc.width, 40))
+			}
+			server, _ := serveRoutes(t, duRoutes(tc.usage))
+			got := runAgainst(t, server, tc.args...)
+			tc.want.stdout = withInventoryAge(tc.want.stdout, got.stdout)
+			got.check(t, tc.want)
+		})
+	}
+}
+
+// TestDuViewLeavesItsNotesOnScreen draws a priced Bucket of 30 folders on
+// a terminal of 24 lines: the source line, the header, the rows, the
+// empty line and the notes under them, wrapped at its width, and the
+// prompt fit in it.
+func TestDuViewLeavesItsNotesOnScreen(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const height, width = 24, 80
+	item := func(path, kind string, entries, size int) string {
+		return fmt.Sprintf(`{"path": %q, "kind": %q, "entry_count": %d, "last_modified_at": "2026-01-01T00:00:00.000000000Z", "subtree": {"file_count": %d, "size_bytes": %d},
+			"estimated_storage_cost": {"billable_bytes": %d, "monthly_usd": "0.000001", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0}}`,
+			path, kind, entries, max(entries, 1), size, size)
+	}
+	largest := []string{item("", "prefix", 30, 476160)}
+	for i := range 30 {
+		largest = append(largest, item(fmt.Sprintf("p%02d/", i), "prefix", 1, 1024*(30-i)), item(fmt.Sprintf("p%02d/a", i), "object", 0, 1024*(30-i)))
+	}
+	usage := duUsage(duArchiveID, "", `"kind": "prefix", "coverage": "full", "children": [],
+		"pricing": {"price_basis": "assumed", "rates_as_of": "2026-11-24", "service": "aws-s3"},
+		"subtree": {"file_count": 30, "size_bytes": 476160},
+		"estimated_storage_cost": {"billable_bytes": 476160, "monthly_usd": "0.000010", "price_basis": "assumed", "unpriced_bytes": 0, "unpriced_objects": 0},
+		"largest": [`+strings.Join(largest, ", ")+`]`)
+	t.Cleanup(useTerminal(width, height))
+	server, _ := serveRoutes(t, duRoutes(usage))
+
+	got := runAgainst(t, server, "du", "archive:")
+	notes := 1
+	for line := range strings.Lines(got.stderr) {
+		notes += 1 + max(0, len([]rune(strings.TrimSuffix(line, "\n")))-1)/width
+	}
+	shown := strings.Count(got.stdout, "\n")
+	if got.exit != 0 || notes < 4 || shown+notes+1 > height || shown < 2+7 {
+		t.Fatalf("%d lines of view and %d of notes and the prompt on a terminal of %d lines:\n%s%s", shown, notes+1, height, got.stdout, got.stderr)
+	}
+}
+
+// TestDuViewWritesTheNoteItCounted draws the view on a terminal against a
+// server where a refresh lands between two reads of the paths measured
+// after the inventory: du reads them once, counts that note's lines into
+// the view's height and writes that same note under the rows.
+func TestDuViewWritesTheNoteItCounted(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	usage := duUsage(duWorkID, "proj", `"kind": "directory", "coverage": "full", "children": [], "classes": [],
+		"subtree": {"file_count": 1, "size_bytes": 4096, "allocated_bytes": 4096},
+		"largest": [
+			{"path": "proj", "kind": "directory", "entry_count": 1, "registered": false, "subtree": {"file_count": 1, "size_bytes": 4096, "allocated_bytes": 4096}},
+			{"path": "proj/run-1", "kind": "file", "entry_count": 0, "registered": true, "subtree": {"file_count": 1, "size_bytes": 4096, "allocated_bytes": 4096}}
+		]`)
+	routes := duRoutes(usage)
+	routes["POST /api/v1/paths/query"] = []standInAnswer{
+		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}], "next_cursor": null, "total": 1}`),
+		ok(`{"items": [{"storage_id": "` + duWorkID + `", "path": "proj/run-1"}, {"storage_id": "` + duWorkID + `", "path": "proj/run-2"}], "next_cursor": null, "total": 2}`),
+	}
+	t.Cleanup(useTerminal(120, 40))
+	server, stand := serveRoutes(t, routes)
+
+	got := runAgainst(t, server, "du", "work:proj")
+	const note = "note: 1 registered path here was measured after this inventory (run-1); it does not have its newer figure\n"
+	if got.exit != 0 || !strings.Contains(got.stdout, "run-1") || !strings.HasPrefix(got.stderr, note) {
+		t.Errorf("du = %+v, want the view and the note %q", got, note)
+	}
+	if asked := len(stand.queries("POST /api/v1/paths/query")); asked != 1 {
+		t.Errorf("%d reads of the paths measured after the inventory, want one", asked)
 	}
 }

@@ -23,7 +23,8 @@ import (
 // inventory at the new manifest; carries every other figure of the
 // replaced version to the new one (carryFiguresForward); keeps the stored
 // totals complete with those update counted (keepVersionFigures), or
-// clears those the new version may have changed (clearVersionFigures);
+// clears those the new version may have changed (clearReplacedRange), or
+// every one, as update.FiguresAction decides;
 // and sets the new manifest, coverage, with the unread entries that alone
 // truncate it, and totals on the inventory and the new manifest, with its
 // publication time, on its handle. A refusal writes nothing. The result is the read's
@@ -70,7 +71,7 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 		}
 	}
 
-	if err := writePathPublications(ctx, queries, storagePK, settled.Publications); err != nil {
+	if err := writePathPublications(ctx, queries, id.Type, storagePK, settled.Publications); err != nil {
 		return storage.PathRefreshResult{}, err
 	}
 	if err := writeVersionAncestors(ctx, queries, storagePK, update); err != nil {
@@ -79,18 +80,23 @@ func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.Storag
 	if err := carryFiguresForward(ctx, queries, storagePK, update); err != nil {
 		return storage.PathRefreshResult{}, err
 	}
-	before, err := queries.GetFiguresStamp(ctx, storagePK)
-	if err != nil {
-		return storage.PathRefreshResult{}, classify(err)
-	}
-	kept, err := keepVersionFigures(ctx, queries, storagePK, before, update)
+	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
 		return storage.PathRefreshResult{}, err
 	}
-	if !kept {
-		if err := clearVersionFigures(ctx, queries, storagePK, update); err != nil {
-			return storage.PathRefreshResult{}, err
+	switch update.FiguresAction(before) {
+	case storage.VersionKeepsFigures:
+		var kept bool
+		if kept, err = keepVersionFigures(ctx, queries, storagePK, before, update); err == nil && !kept {
+			err = clearReplacedRange(ctx, queries, storagePK, update)
 		}
+	case storage.VersionClearsReplacedRange:
+		err = clearReplacedRange(ctx, queries, storagePK, update)
+	default: // storage.VersionClearsAllFigures
+		err = clearStorageFigures(ctx, queries, storagePK)
+	}
+	if err != nil {
+		return storage.PathRefreshResult{}, err
 	}
 	if err := writeInventoryVersion(ctx, queries, storagePK, update); err != nil {
 		return storage.PathRefreshResult{}, err
@@ -118,20 +124,13 @@ func versionConflict(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 }
 
 // requireInventoryVersion reports storage.ErrInventoryVersionChanged
-// unless the storage's inventory in use is expected's inventory and both
-// its row and its handle name expected's manifest.
+// unless expected is the version in use (storage.FiguresStamp.InUse).
 func requireInventoryVersion(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, expected storage.InventoryVersion) error {
-	row, err := queries.GetInventoryVersionInUse(ctx, storagePK)
-	if errors.Is(err, sql.ErrNoRows) {
-		return storage.ErrInventoryVersionChanged
-	}
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return classify(err)
+		return err
 	}
-
-	sameInventory := string(row.ID) == string(expected.InventoryID[:])
-	sameManifest := row.ManifestSha256.Valid && row.ManifestSha256.String == expected.ManifestSHA256 && row.HandleManifestSha256 == expected.ManifestSHA256
-	if !sameInventory || !sameManifest {
+	if !stamp.InUse(expected) {
 		return storage.ErrInventoryVersionChanged
 	}
 	return nil
@@ -160,12 +159,7 @@ func writeVersionAncestors(ctx context.Context, queries *sqlcgen.Queries, storag
 	if err != nil {
 		return err
 	}
-	for _, publication := range publications {
-		if err := queries.PublishPathObservation(ctx, pathObservationParams(storagePK, publication)); err != nil {
-			return classify(err)
-		}
-	}
-	return nil
+	return writePathPublications(ctx, queries, update.Read.StorageID.Type, storagePK, publications)
 }
 
 // ancestorState is a registered path's row as SettleAncestors reads it:

@@ -6,7 +6,6 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/childsqlc"
@@ -15,64 +14,6 @@ import (
 )
 
 const pathReadBatchSize = 200
-
-// ListNearestRegisteredChildren returns the query-relative nearest registered
-// paths in byte order, without hydrating their retained state.
-func (store *Store) ListNearestRegisteredChildren(ctx context.Context, id extid.StorageID, scope string) ([]string, error) {
-	queries := sqlcgen.New(store.db)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return nil, err
-	}
-
-	var paths []string
-	if scope == "" {
-		paths, err = queries.ListRegisteredDescendantPathsAtRoot(ctx, storagePK)
-	} else {
-		lower := scope + "/"
-		upper := scope + "0"
-		if id.Type == extid.Bucket {
-			if !strings.HasSuffix(scope, "/") {
-				return []string{}, nil
-			}
-			lower = scope
-			upper = strings.TrimSuffix(scope, "/") + "0"
-		}
-		paths, err = queries.ListRegisteredDescendantPathsInRange(ctx, sqlcgen.ListRegisteredDescendantPathsInRangeParams{
-			StoragePk: storagePK,
-			LowerPath: lower,
-			UpperPath: upper,
-		})
-	}
-	if err != nil {
-		return nil, classify(err)
-	}
-
-	selected := make([]string, 0)
-	selectedSet := make(map[string]bool)
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		// BINARY query order puts ancestors first. Any skipped ancestor is
-		// already hidden by a selected ancestor of this path.
-		iterator := storage.AncestorsFor(id.Type, path)
-		_, _ = iterator.Next()
-		hidden := false
-		for ancestor, ok := iterator.Next(); ok && len(ancestor) > len(scope); ancestor, ok = iterator.Next() {
-			if selectedSet[ancestor] {
-				hidden = true
-				break
-			}
-		}
-		if !hidden {
-			selected = append(selected, path)
-			selectedSet[path] = true
-		}
-	}
-
-	return selected, nil
-}
 
 // ListRegistrationsForPaths reads present sparse path state for exactly the
 // requested paths. Sorted children may request a large physical page, so the

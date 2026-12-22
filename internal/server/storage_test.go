@@ -4,8 +4,13 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,72 +20,12 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/wire"
 )
-
-// storageRecord is the test record with three Buckets beside work: the S3
-// bucket archive of the cloud account lab-aws, the GCS bucket results and
-// the Azure container images.
-type storageRecord struct {
-	testRecord
-	account string
-}
-
-func newStorageRecord(t *testing.T) storageRecord {
-	t.Helper()
-	ctx := t.Context()
-	record := newTestRecord(t)
-	service := record.backend.Service
-
-	accountSlug, profile := "lab-aws", "lab-readonly"
-	account, _, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "Lab AWS", Slug: &accountSlug, Provider: storage.CloudProviderAWS, AWS: true, AWSProfile: &profile})
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive, region := "archive", "eu-west-1"
-	location, locationType := "us", "multi-region"
-	eastus, kind, redundancy := "eastus", "StorageV2", "LRS"
-	for _, bucket := range []storage.NewBucket{
-		{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archive, Region: &region, CloudAccount: &account.ID},
-		{Provider: storage.BucketProviderGCS, Name: "results", Region: &location, LocationType: &locationType},
-		{Provider: storage.BucketProviderAzure, Name: "images", StorageAccount: "mediastore", Region: &eastus, AccountKind: &kind, Redundancy: &redundancy},
-	} {
-		addTestBucket(t, service, bucket)
-	}
-
-	return storageRecord{testRecord: record, account: extid.ID{Type: extid.CloudAccount, Payload: account.ID}.String()}
-}
-
-// jsonText is value encoded as JSON.
-func jsonText(t *testing.T, value any) string {
-	t.Helper()
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// wantJSON fails unless value encodes as want, compared as JSON values.
-func wantJSON(t *testing.T, value any, want string) {
-	t.Helper()
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got, expected any
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal([]byte(want), &expected); err != nil {
-		t.Fatal(err)
-	}
-	if !sameJSON(t, got, expected) {
-		t.Fatalf("got\n%s\nwant\n%s", data, want)
-	}
-}
 
 func TestListAndShowStorage(t *testing.T) {
 	record := newStorageRecord(t)
@@ -277,6 +222,12 @@ func TestListStoragePages(t *testing.T) {
 		t.Fatalf("filesystems = %s", filesystems.Body)
 	}
 
+	// 1000 is the largest page; 1001 is refused below.
+	most := 1000
+	if whole, err := client.ListStorageWithResponse(ctx, &apiv1.ListStorageParams{Limit: &most}); err != nil || whole.JSON200 == nil || len(whole.JSON200.Items) != 4 || whole.JSON200.NextCursor != nil {
+		t.Fatalf("limit 1000 = %v, %v", whole, err)
+	}
+
 	// A cursor is valid only with the request that issued it.
 	garbage := "not-a-cursor"
 	zero, two, tooMany := 0, 2, 1001
@@ -313,20 +264,471 @@ func TestShowUnknownStorage(t *testing.T) {
 	}
 }
 
-// slugOf is a storage's slug, "" for a Filesystem that has none.
-func slugOf(storage apiv1.Storage) string {
-	if storage.Slug == nil {
-		return ""
+func TestMixedCaseIDReturnsCanonicalResource(t *testing.T) {
+	record := newDiskRecord(t, "data")
+	created := record.add(t, jsonText(t, map[string]any{
+		"kind": "filesystem", "settings": map[string]any{"path": record.path(t, "data")},
+	}), http.StatusCreated)
+	stored := created["storage"].(map[string]any)
+	id := stored["id"].(string)
+	if !strings.HasPrefix(id, "fs_") || id != strings.ToLower(id) {
+		t.Fatalf("created storage ID = %q, want a lowercase ID with the fs_ prefix", id)
 	}
 
-	return *storage.Slug
+	for _, spelling := range []string{id, strings.ToUpper(id), strings.ToUpper(id[:1]) + id[1:]} {
+		status, answer := record.serve(t, http.MethodGet, "/api/v1/storage/"+spelling, "")
+		if status != http.StatusOK {
+			t.Fatalf("GET storage by ID %q = %d, want %d", spelling, status, http.StatusOK)
+		}
+		wantJSON(t, answer, jsonText(t, stored))
+	}
 }
 
-func filesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings {
-	t.Helper()
-	settings, err := st.Settings.AsFilesystemSettings()
+func TestStoragePricingAnswers(t *testing.T) {
+	data, err := os.ReadFile("../objprice/testdata/storage-pricing.json")
 	if err != nil {
-		t.Fatalf("decode filesystem settings: %v", err)
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Bucket  json.RawMessage
+		Pricing json.RawMessage
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	record := newTestRecord(t)
+	handler := NewHandler(record.backend)
+	const storageRoute = "/api/v1/storage"
+	type storageJSON = map[string]json.RawMessage
+	request := func(t *testing.T, method, path, body string, status int, answer any) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+		if method == http.MethodPatch {
+			req.Header.Set("Content-Type", "application/merge-patch+json")
+		} else if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req.Body = http.NoBody
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != status {
+			t.Fatalf("%s %s = %d, want %d: %s", method, path, response.Code, status, response.Body)
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), answer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type receipt struct {
+		Storage storageJSON
+	}
+	var bucket, filesystem receipt
+	request(t, http.MethodPost, storageRoute, string(fixture.Bucket), http.StatusCreated, &bucket)
+	request(t, http.MethodPost, storageRoute, `{"slug":"work","kind": "filesystem", "settings":{"path":`+jsonText(t, record.root)+`}}`, http.StatusOK, &filesystem)
+
+	assertPricing := func(t *testing.T, got storageJSON, want json.RawMessage) {
+		t.Helper()
+		if got["pricing"] == nil {
+			t.Fatal("pricing member is missing")
+		}
+		wantJSON(t, got["pricing"], string(want))
+	}
+	t.Run("add", func(t *testing.T) {
+		assertPricing(t, filesystem.Storage, json.RawMessage("null"))
+		assertPricing(t, bucket.Storage, fixture.Pricing)
+	})
+	t.Run("list", func(t *testing.T) {
+		var page struct{ Items []storageJSON }
+		request(t, http.MethodGet, storageRoute, "", http.StatusOK, &page)
+		if len(page.Items) != 2 {
+			t.Fatalf("want two storages, got %v", page.Items)
+		}
+		for _, item := range page.Items {
+			want := fixture.Pricing
+			if string(item["slug"]) == `"work"` {
+				want = json.RawMessage("null")
+			}
+			assertPricing(t, item, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, method, body string
+	}{
+		{"get", http.MethodGet, ""},
+		{"update", http.MethodPatch, `{"description":"updated"}`},
+		{"remove", http.MethodDelete, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, item := range []struct {
+				slug string
+				want json.RawMessage
+			}{
+				{"work", json.RawMessage("null")},
+				{"archive", fixture.Pricing},
+			} {
+				path := storageRoute + "/" + item.slug
+				var got storageJSON
+				if tc.method == http.MethodDelete {
+					var removed receipt
+					request(t, tc.method, path+"?force=true", tc.body, http.StatusOK, &removed)
+					got = removed.Storage
+				} else {
+					request(t, tc.method, path, tc.body, http.StatusOK, &got)
+				}
+				assertPricing(t, got, item.want)
+			}
+		})
+	}
+}
+
+// TestARecordWithAnUnknownProviderIsReadAndShown writes two live-listed
+// Buckets and a cloud account, then, as a newer binary of the same schema
+// version could, gives the first Bucket and the account a provider this
+// binary does not know and a setting it does not know, and the second
+// Bucket a setting it does not know. Through the client in process and over
+// HTTP, each is listed and shown: the first Bucket and the account with
+// their provider as stored and no URI or settings, the second with the
+// settings this binary knows. A refresh of a path in either Bucket is
+// STORAGE_NOT_LISTABLE, a change to any of them INVALID_REQUEST, and the
+// stored settings stay as they were, byte for byte.
+func TestARecordWithAnUnknownProviderIsReadAndShown(t *testing.T) {
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "db", "varve.db")
+
+	store, err := sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	archiveSlug, logsSlug, region, live := "archive", "logs", "eu-west-1", true
+	service := unknownProviderService(store)
+	archive := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archiveSlug, Region: &region, LiveListing: &live})
+	logs := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-logs", Slug: &logsSlug, Region: &region, LiveListing: &live})
+	off := false
+	for _, storageParam := range []string{"archive", "logs"} {
+		registered, err := localClient(t, Backend{Service: service, Store: store}).RegisterPathWithResponse(ctx, storageParam, apiv1.CreatePathRequest{Path: "projects/atlas", Refresh: &off})
+		if err != nil || registered.JSON201 == nil {
+			t.Fatalf("register = %v %v", err, registered)
+		}
+	}
+	if _, _, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "lab-aws", Provider: storage.CloudProviderAWS}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stored := giveUnknownProviders(t, database)
+
+	store, err = sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatalf("open the record again: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	service = unknownProviderService(store)
+	refresher := storage.NewRefresher(store, liveFilesystem{source: localfs.NewSource("test")}, service, nil)
+	backend := Backend{Service: service, Store: store, Observer: refresher, Refresher: refresher}
+
+	for name, client := range clients(t, NewHandler(backend)) {
+		t.Run(name, func(t *testing.T) {
+			listed, err := client.ListStorageWithResponse(ctx, nil)
+			if err != nil || listed.JSON200 == nil || len(listed.JSON200.Items) != 2 {
+				t.Fatalf("list storage = %v %v", err, listed)
+			}
+			for _, storageParam := range []string{"archive", "logs"} {
+				shown, err := client.GetStorageWithResponse(ctx, storageParam)
+				if err != nil || shown.JSON200 == nil {
+					t.Fatalf("show %s = %v %v", storageParam, err, shown)
+				}
+				listed.JSON200.Items = append(listed.JSON200.Items, *shown.JSON200)
+			}
+			for _, bucket := range listed.JSON200.Items {
+				switch slugOf(bucket) {
+				case "archive":
+					settings, err := bucket.Settings.AsOpaqueStorageSettings()
+					if bucket.Protocol == nil || *bucket.Protocol != "r2" || bucket.URI != "" || err != nil || settings == nil || len(settings) != 0 {
+						t.Errorf("archive = provider %s, uri %q, settings %v (decode: %v); want r2, empty URI and empty settings object", providerText(bucket.Protocol), bucket.URI, settings, err)
+					}
+				case "logs":
+					settings, err := bucket.Settings.AsS3Settings()
+					if bucket.Protocol == nil || *bucket.Protocol != apiv1.StorageProtocolS3 || bucket.URI != "s3://example-logs" || err != nil || settings.Region != region {
+						t.Errorf("logs = provider %s, uri %q, settings %+v (decode: %v); want s3 in %s", providerText(bucket.Protocol), bucket.URI, settings, err, region)
+					}
+				default:
+					t.Errorf("unexpected storage %s", slugOf(bucket))
+				}
+			}
+
+			accounts := listCloudAccounts(t, client)
+			account, err := client.GetCloudAccountWithResponse(ctx, "lab-aws")
+			if err != nil || account.JSON200 == nil {
+				t.Fatalf("show cloud account = %v %v", err, account)
+			}
+			if len(accounts) != 1 || accounts[0].Provider != "oci" || account.JSON200.Provider != "oci" || account.JSON200.Aws != nil {
+				t.Errorf("cloud accounts = %+v, shown %+v; want provider oci and no settings", accounts, account.JSON200)
+			}
+
+			for storageParam, want := range map[string]map[string]any{
+				"archive": {"storage_id": archive.String(), "protocol": "r2"},
+				"logs":    {"storage_id": logs.String(), "protocol": "s3"},
+			} {
+				_, err = client.RefreshPathWithResponse(ctx, storageParam, &apiv1.RefreshPathParams{Path: "projects/atlas"}, apiv1.RefreshRequest{})
+				failure := wantFailure(t, err, apierr.CodeStorageNotListable, http.StatusConflict)
+				wantFailureDetails(t, failure, want)
+			}
+
+			for _, change := range []struct{ storage, body, names string }{
+				{"archive", `{"description": "changed"}`, `"r2"`},
+				{"archive", `{"slug": "renamed"}`, `"r2"`},
+				{"logs", `{"description": "changed"}`, `s3 Bucket`},
+			} {
+				_, err = client.UpdateStorageWithBodyWithResponse(ctx, change.storage, nil, "application/merge-patch+json", strings.NewReader(change.body))
+				wantRefusalNaming(t, "change "+change.storage, err, change.names)
+			}
+
+			allContainers := true
+			params := &apiv1.UpdateStorageParams{AllContainers: &allContainers}
+			_, err = client.UpdateStorageWithBodyWithResponse(ctx, "logs", params, "application/merge-patch+json", strings.NewReader("{}"))
+			failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+			if field, present := failure.Details()["field"]; present || !strings.Contains(failure.Error(), "s3 Bucket") {
+				t.Errorf("patch logs with all_containers: got %q (field %v), want unread-settings refusal with no field", failure.Error(), field)
+			}
+
+			_, err = patchCloudAccount(t, client, "lab-aws", `{"name": "changed"}`)
+			wantRefusalNaming(t, "change the cloud account", err, `"oci"`)
+		})
+	}
+
+	if after := storedSettings(t, database); after != stored {
+		t.Errorf("stored settings after the reads and refusals = %s, want %s", after, stored)
+	}
+}
+
+// TestAnUnknownProviderIsRefusedOnCreate adds a cloud account and a Bucket
+// of a provider this binary does not know and finds each refused as before
+// the schema left the provider open.
+func TestAnUnknownProviderIsRefusedOnCreate(t *testing.T) {
+	record := newTestRecord(t)
+	client := localClient(t, record.backend)
+
+	_, err := client.AddCloudAccountWithBodyWithResponse(t.Context(), "application/json", strings.NewReader(`{"name": "lab-oci", "provider": "oci"}`))
+	failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	if failure.Error() != "provider is not aws, gcp or azure" {
+		t.Errorf("cloud account refusal = %q", failure.Error())
+	}
+
+	slug := "archive"
+	_, _, err = record.backend.Service.AddBucket(t.Context(), storage.NewBucket{Provider: "r2", Name: "example-archive", Slug: &slug})
+	if err == nil || err.Error() != `unknown bucket provider "r2"` {
+		t.Errorf("bucket refusal = %v", err)
+	}
+	if accounts := listCloudAccounts(t, client); len(accounts) != 0 {
+		t.Errorf("cloud accounts after the refusals = %+v", accounts)
+	}
+}
+
+// TestABucketOfAnUnknownProviderCanBeRemoved removes a Bucket a newer
+// binary gave a provider this binary does not know, and finds it removed
+// as one of a known provider is: the answer shows it, and the record no
+// longer holds it.
+func TestABucketOfAnUnknownProviderCanBeRemoved(t *testing.T) {
+	ctx := t.Context()
+	client := localClient(t, unknownProviderRecord(t))
+
+	removed, err := client.RemoveStorageWithResponse(ctx, "archive", nil)
+	if err != nil || removed.JSON200 == nil {
+		t.Fatalf("remove archive = %v %v", err, removed)
+	}
+	if slugOf(removed.JSON200.Storage) != "archive" || providerText(removed.JSON200.Storage.Protocol) != "r2" {
+		t.Errorf("removed = %s of %s, want archive of r2", slugOf(removed.JSON200.Storage), providerText(removed.JSON200.Storage.Protocol))
+	}
+
+	listed, err := client.ListStorageWithResponse(ctx, nil)
+	if err != nil || listed.JSON200 == nil || len(listed.JSON200.Items) != 0 {
+		t.Fatalf("list storage after the removal = %v %v", err, listed)
+	}
+}
+
+// TestACloudAccountOfAnUnknownProviderCanBeRemoved removes a cloud account
+// a newer binary gave a provider this binary does not know, and finds it
+// removed as one of a known provider is.
+func TestACloudAccountOfAnUnknownProviderCanBeRemoved(t *testing.T) {
+	client := localClient(t, unknownProviderRecord(t))
+
+	removed, err := client.RemoveCloudAccountWithResponse(t.Context(), "lab-aws")
+	if err != nil || removed.JSON200 == nil {
+		t.Fatalf("remove the cloud account = %v %v", err, removed)
+	}
+	if removed.JSON200.Slug != "lab-aws" || removed.JSON200.Provider != "oci" {
+		t.Errorf("removed = %s of %s, want lab-aws of oci", removed.JSON200.Slug, removed.JSON200.Provider)
+	}
+	if accounts := listCloudAccounts(t, client); len(accounts) != 0 {
+		t.Errorf("cloud accounts after the removal = %+v", accounts)
+	}
+}
+
+// TestACloudAccountWithAnUnknownSettingIsReadAndNotChanged gives an aws
+// cloud account, as a newer binary of the same schema version could, a
+// setting this binary does not know beside its profile. Through the client
+// in process and over HTTP it is listed and shown with its profile, a
+// change to it is INVALID_REQUEST naming no field, and its stored settings
+// stay as they were, byte for byte.
+func TestACloudAccountWithAnUnknownSettingIsReadAndNotChanged(t *testing.T) {
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "db", "varve.db")
+
+	store, err := sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := "lab"
+	account := storage.NewCloudAccount{Name: "lab-aws", Provider: storage.CloudProviderAWS, AWS: true, AWSProfile: &profile}
+	if _, _, err := unknownProviderService(store).AddCloudAccount(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stored := updateRecord(t, database, `UPDATE cloud_accounts SET settings = '{"aws_profile": "lab", "role_session":  "nightly"}'`)
+
+	store, err = sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatalf("open the record again: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	backend := Backend{Service: unknownProviderService(store), Store: store}
+
+	for name, client := range clients(t, NewHandler(backend)) {
+		t.Run(name, func(t *testing.T) {
+			accounts := listCloudAccounts(t, client)
+			shown, err := client.GetCloudAccountWithResponse(ctx, "lab-aws")
+			if err != nil || shown.JSON200 == nil || len(accounts) != 1 {
+				t.Fatalf("list %+v, show %v %v", accounts, err, shown)
+			}
+			for _, account := range []apiv1.CloudAccount{accounts[0], *shown.JSON200} {
+				if account.Provider != apiv1.CloudProviderAws || account.Aws == nil || account.Aws.Profile == nil || *account.Aws.Profile != profile {
+					t.Errorf("cloud account = %+v, want aws with the profile %s", account, profile)
+				}
+			}
+
+			_, err = patchCloudAccount(t, client, "lab-aws", `{"name": "changed"}`)
+			wantRefusalNaming(t, "change the cloud account", err, "aws cloud account")
+			var failure *apierr.Error
+			if errors.As(err, &failure) && failure.Details()["field"] != nil {
+				t.Errorf("refusal names the field %v", failure.Details()["field"])
+			}
+		})
+	}
+
+	if after := storedSettings(t, database); after != stored {
+		t.Errorf("stored settings after the reads and refusals = %s, want %s", after, stored)
+	}
+}
+
+// unknownProviderRecord is a record holding the Bucket archive of the
+// provider r2, with no path, and the cloud account lab-aws of the provider
+// oci, which no Bucket belongs to, as a newer binary could write them.
+func unknownProviderRecord(t *testing.T) Backend {
+	t.Helper()
+	ctx := t.Context()
+	database := filepath.Join(t.TempDir(), "db", "varve.db")
+
+	store, err := sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug, region := "archive", "eu-west-1"
+	service := unknownProviderService(store)
+	addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	if _, _, err := service.AddCloudAccount(ctx, storage.NewCloudAccount{Name: "lab-aws", Provider: storage.CloudProviderAWS}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	giveUnknownProviders(t, database)
+
+	store, err = sqlite.Open(ctx, database)
+	if err != nil {
+		t.Fatalf("open the record again: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	return Backend{Service: unknownProviderService(store), Store: store}
+}
+
+// giveUnknownProviders makes, in the closed record at database, what a
+// newer binary could write: the Bucket example-archive of the provider r2
+// and the cloud account of the provider oci, each with a setting this
+// binary does not know, and a setting it does not know beside the settings
+// of the Bucket example-logs. It returns the settings stored then.
+func giveUnknownProviders(t *testing.T, database string) string {
+	t.Helper()
+	return updateRecord(t, database,
+		`UPDATE bucket_bindings SET provider = 'r2', settings = '{"jurisdiction":  "eu"}' WHERE bucket_name = 'example-archive'`,
+		`UPDATE bucket_bindings SET settings = substr(settings, 1, length(settings) - 1) || ', "checksum": "crc64"}' WHERE bucket_name = 'example-logs'`,
+		`UPDATE cloud_accounts SET provider = 'oci', settings = '{"tenancy":  "ocid1.tenancy.oc1..example"}'`,
+	)
+}
+
+// updateRecord runs statements, as a newer binary could, in the closed
+// record at database, and returns the settings stored then.
+func updateRecord(t *testing.T, database string, statements ...string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	for _, statement := range statements {
+		if _, err := db.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return storedSettings(t, database)
+}
+
+// storedSettings is the settings text of every Bucket and cloud account in
+// the record at database, as stored.
+func storedSettings(t *testing.T, database string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	var settings string
+	query := `SELECT group_concat(settings, ' | ') FROM (SELECT settings FROM bucket_bindings UNION ALL SELECT settings FROM cloud_accounts)`
+	if err := db.QueryRowContext(t.Context(), query).Scan(&settings); err != nil {
+		t.Fatal(err)
 	}
 	return settings
+}
+
+// providerText is the provider a Bucket is shown with, or <none>.
+func providerText(provider *apiv1.StorageProtocol) string {
+	if provider == nil {
+		return "<none>"
+	}
+	return string(*provider)
+}
+
+// unknownProviderService is the storage service over store, without a
+// machine to read Filesystems on.
+func unknownProviderService(store *sqlite.Store) *storage.Service {
+	return teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil)
+}
+
+// wantRefusalNaming fails unless err is the INVALID_REQUEST refusal of a
+// change to a record this binary cannot write again, whose message holds
+// names.
+func wantRefusalNaming(t *testing.T, operation string, err error, names string) {
+	t.Helper()
+	failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	if !strings.Contains(failure.Error(), names) {
+		t.Errorf("%s: refusal %q does not name %s", operation, failure.Error(), names)
+	}
 }

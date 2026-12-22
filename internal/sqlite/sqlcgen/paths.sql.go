@@ -637,75 +637,6 @@ func (q *Queries) ListFilterTags(ctx context.Context, arg ListFilterTagsParams) 
 	return items, nil
 }
 
-const listRegisteredDescendantPathsAtRoot = `-- name: ListRegisteredDescendantPathsAtRoot :many
-SELECT path
-FROM paths
-WHERE storage_pk = ?1
-  AND path > ''
-ORDER BY path COLLATE BINARY
-`
-
-func (q *Queries) ListRegisteredDescendantPathsAtRoot(ctx context.Context, storagePk int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRegisteredDescendantPathsAtRoot, storagePk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return nil, err
-		}
-		items = append(items, path)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRegisteredDescendantPathsInRange = `-- name: ListRegisteredDescendantPathsInRange :many
-SELECT path
-FROM paths
-WHERE storage_pk = ?1
-  AND path > ?2
-  AND path < ?3
-ORDER BY path COLLATE BINARY
-`
-
-type ListRegisteredDescendantPathsInRangeParams struct {
-	StoragePk int64  `db:"storage_pk"`
-	LowerPath string `db:"lower_path"`
-	UpperPath string `db:"upper_path"`
-}
-
-func (q *Queries) ListRegisteredDescendantPathsInRange(ctx context.Context, arg ListRegisteredDescendantPathsInRangeParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRegisteredDescendantPathsInRange, arg.StoragePk, arg.LowerPath, arg.UpperPath)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return nil, err
-		}
-		items = append(items, path)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listStoragePaths = `-- name: ListStoragePaths :many
 SELECT path
 FROM paths
@@ -764,43 +695,6 @@ func (q *Queries) ListStoragePathsInRange(ctx context.Context, arg ListStoragePa
 			return nil, err
 		}
 		items = append(items, path)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listStorageTagKeys = `-- name: ListStorageTagKeys :many
-SELECT
-  tags.key,
-  COUNT(*) AS registered_count
-FROM path_tags AS tags
-GROUP BY tags.key
-ORDER BY tags.key
-`
-
-type ListStorageTagKeysRow struct {
-	Key             string `db:"key"`
-	RegisteredCount int64  `db:"registered_count"`
-}
-
-func (q *Queries) ListStorageTagKeys(ctx context.Context) ([]ListStorageTagKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStorageTagKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListStorageTagKeysRow{}
-	for rows.Next() {
-		var i ListStorageTagKeysRow
-		if err := rows.Scan(&i.Key, &i.RegisteredCount); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

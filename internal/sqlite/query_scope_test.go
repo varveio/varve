@@ -55,9 +55,7 @@ func TestScopedEffectiveTagsMatchUnscopedPopulation(t *testing.T) {
 				if path == "" {
 					tags["team"] = "core"
 				}
-				if _, err := store.RegisterPath(ctx, id, path, tags, now); err != nil {
-					t.Fatal(err)
-				}
+				registerTestPath(t, store, id, path, storage.RegisterPathInput{Tags: tags}, now)
 			}
 
 			t.Run("preload_membership", func(t *testing.T) {
@@ -152,9 +150,7 @@ func TestScopedEffectiveTagsOnDeepSyntheticPath(t *testing.T) {
 		{Path: "a", Input: storage.RegisterPathInput{Tags: map[string]string{"project": "nearest"}}},
 		{Path: scope + "/leaf"},
 	} {
-		if _, err := store.RegisterPathWithMetadata(ctx, id, write.Path, write.Input, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, write.Path, write.Input, now)
 	}
 	result, err := store.QueryPaths(ctx, storage.PathQuery{
 		Filter: storage.PathFilter{StorageIDs: []extid.StorageID{id}, Path: &scope},

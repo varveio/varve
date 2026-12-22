@@ -33,8 +33,7 @@ func newDeleteRecord(t *testing.T) patchRecord {
 // writes it.
 func (record patchRecord) register(t *testing.T, id extid.StorageID, path string, tags map[string]string) {
 	t.Helper()
-	input := storage.RegisterPathInput{Tags: tags}
-	if _, err := record.store.RegisterPathWithMetadata(t.Context(), id, path, input, time.Now().UTC()); err != nil {
+	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), id, []storage.RegistrationWrite{{Path: path, Input: storage.RegisterPathInput{Tags: tags}}}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 }

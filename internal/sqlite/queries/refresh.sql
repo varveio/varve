@@ -144,19 +144,6 @@ SET
 WHERE storage_pk = sqlc.arg(storage_pk)
   AND path = sqlc.arg(path);
 
--- name: GetInventoryVersionInUse :one
-SELECT
-  i.id,
-  i.manifest_sha256,
-  h.manifest_sha256 AS handle_manifest_sha256
-FROM storage_resources AS s
-JOIN inventories AS i
-  ON i.storage_pk = s.storage_pk
-  AND i.id = s.inventory_id
-JOIN inventory_handles AS h
-  ON h.storage_pk = s.storage_pk
-WHERE s.storage_pk = ?;
-
 -- name: CarryPathFiguresToVersion :exec
 UPDATE paths
 SET

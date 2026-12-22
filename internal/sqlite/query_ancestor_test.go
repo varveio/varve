@@ -13,15 +13,19 @@ import (
 
 // TestBucketAncestorMatchesWholeComponents checks that every reader of an
 // ancestor in a Bucket keeps the same paths: listPaths in path order and in
-// a value order, and queryPaths.
+// a value order, and queryPaths. runs0, the first key past every key that
+// begins with runs/, is not under it. A _ or % in the ancestor is a
+// character like any other.
 func TestBucketAncestorMatchesWholeComponents(t *testing.T) {
-	store, id := childrenFixture(t, extid.Bucket, []string{"run", "run/", "run/42", "runs", "runs/", "runs/42"})
+	store, id := childrenFixture(t, extid.Bucket, []string{"run", "run/", "run/42", "runs", "runs/", "runs/42", "runs0", "a_/b", "ax/b", "a%/c"})
 	for _, test := range []struct {
 		ancestor string
 		want     []string
 	}{
 		{"run", []string{"run", "run/", "run/42"}},
 		{"runs/", []string{"runs/", "runs/42"}},
+		{"a_", []string{"a_/b"}},
+		{"a%", []string{"a%/c"}},
 	} {
 		for _, sort := range []storage.PathSort{storage.PathSortPath, storage.PathSortSizeBytes} {
 			page, err := store.ListPaths(t.Context(), storage.PathList{Storage: id, Ancestor: test.ancestor, Sort: sort, Limit: 10})

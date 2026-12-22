@@ -342,9 +342,7 @@ func pricedBucketClient(t *testing.T, record *listerRecord, request string, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle.InventoryID = &inventory
-	handle.AttachedAt = now
-	if _, err := store.AttachInventoryHandle(ctx, bucket, handle, nil); err != nil {
+	if err := putTestInventoryInUse(ctx, store, bucket, inventory, handle, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := record.backend.Service.AnalyzeInventory(ctx, bucket, storage.FiguresOptions{}); err != nil {

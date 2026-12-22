@@ -7,76 +7,54 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/storage"
 )
 
+// TestLiveDuProgressOnTerminal runs du of a Filesystem with no inventory
+// through the local client, on a terminal: while the live read is held,
+// the terminal shows the entries and the size the read reported in
+// process, at a rate; once it answers, the line is erased before the
+// answer, and one note offers an inventory. The command runs in a synctest
+// bubble: the stand-in's sleep moves the bubble's clock two seconds, which
+// draws a frame with a rate and makes the read slow enough for the note,
+// and takes no time.
 func TestLiveDuProgressOnTerminal(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
-	work := t.TempDir()
-	if err := os.WriteFile(filepath.Join(work, "sample"), []byte("sample"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, _ string) (mounts.Location, error) {
-		return mounts.Location{Point: work}, nil
-	}))
-
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(t.TempDir()), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeRecord()
-
-	handler := service.NewAPIHandler(backend)
+	const work = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "live_listing": true, "inventory_id": null, "settings": {"path": "/mnt/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	const usage = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/usage"
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/record":       {ok(`{"own_machine": ` + standInMachine + `, "server": {"read_only": false, "features": []}}`)},
+		"GET /api/v1/storage/work": {ok(work)},
+		usage: {ok(`{"storage_id": "fs_d6jc2s8fctc5g3p2m7g0", "path": "", "kind": "directory", "coverage": "full", "inventory_id": null, "observed_at": "2000-01-01T00:00:02.000000000Z", ` +
+			`"subtree": {"allocated_bytes": 8192, "file_count": 1, "size_bytes": 6, "unmeasured_entries": 0, "unsized_files": 0}, "direct": {"allocated_bytes": 4096, "file_count": 1, "size_bytes": 6, "unmeasured_entries": 0, "unsized_files": 0}, "children": [], "classes": [], "registered": []}`)},
+	})
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	defer unblock()
 	held := make(chan struct{})
-	var first sync.Once
-	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		original := r.Context()
-		ctx := storage.WithLiveProgress(original, func(update storage.LiveProgress) {
-			storage.ReportLiveProgress(original, update)
-			if update.Entries > 0 {
-				first.Do(func() {
-					close(held)
-					time.Sleep(2 * time.Second) // Advance the listing clock before releasing the walk.
-				})
-				<-release
-			}
-		})
-		handler.ServeHTTP(w, r.WithContext(ctx))
-	})
-	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		client, err := apiclient.Local(local)
-		return client, func() error { return nil }, err
-	}
-
-	root := New(connect, connect, &bytes.Buffer{}, &bytes.Buffer{}, BuildInfo{}, Runners{})
-	if exit := Run(t.Context(), root, []string{"storage", "add", work, "--slug", "work", "--no-refresh"}); exit != 0 {
-		t.Fatalf("storage add exited %d", exit)
-	}
+	connect := connectHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+" "+r.URL.Path == usage {
+			storage.ReportLiveProgress(r.Context(), storage.LiveProgress{Phase: "listing", Entries: 1, Bytes: 6})
+			close(held)
+			time.Sleep(2 * time.Second) // the bubble's clock
+			<-release
+		}
+		server.Config.Handler.ServeHTTP(w, r)
+	}))
 
 	terminal := openTerminal(t)
-	root = New(connect, connect, terminal.tty, terminal.tty, BuildInfo{}, Runners{})
+	root := New(connect, connect, terminal.tty, terminal.tty, BuildInfo{}, Runners{})
 	ended := make(chan int, 1)
 	go func() {
 		var exit int

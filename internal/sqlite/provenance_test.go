@@ -40,43 +40,6 @@ func TestObservationProvenanceIsWrittenAndCleared(t *testing.T) {
 	}
 }
 
-func TestReattachPreservesRefreshPreference(t *testing.T) {
-	ctx := context.Background()
-	store := testStore(t)
-	now := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
-	id := createProvenanceBucket(t, store, now)
-	handle := storage.InventoryHandleRecord{Location: "/runs/a", PublishedAt: now, ManifestSHA256: strings.Repeat("a", 64), AttachedAt: now}
-
-	stored, err := store.AttachInventoryHandle(ctx, id, handle, nil)
-	if err != nil || stored.RefreshFrom != storage.RefreshFromInventory {
-		t.Fatalf("first attach = (%+v, %v)", stored, err)
-	}
-	if stored, err := store.SetInventoryRefreshFrom(ctx, id, storage.RefreshFromLive); err != nil || stored.RefreshFrom != storage.RefreshFromLive || stored.Location != handle.Location {
-		t.Fatalf("set preference = (%+v, %v)", stored, err)
-	}
-
-	handle.Location = "/runs/b"
-	handle.ManifestSHA256 = strings.Repeat("b", 64)
-	stored, err = store.AttachInventoryHandle(ctx, id, handle, nil)
-	if err != nil || stored.RefreshFrom != storage.RefreshFromLive {
-		t.Fatalf("re-attach without preference = (%+v, %v)", stored, err)
-	}
-	inventory := storage.RefreshFromInventory
-	if stored, err = store.AttachInventoryHandle(ctx, id, handle, &inventory); err != nil || stored.RefreshFrom != storage.RefreshFromInventory {
-		t.Fatalf("re-attach with preference = (%+v, %v)", stored, err)
-	}
-	read, found, err := store.GetInventoryHandle(ctx, id)
-	if err != nil || !found || read.RefreshFrom != storage.RefreshFromInventory || read.Location != "/runs/b" {
-		t.Fatalf("stored handle = (%+v, %t, %v)", read, found, err)
-	}
-
-	bare := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{9}}}
-	addTestBucket(t, store, storage.BucketRecord{ID: bare.Payload, Slug: "bare", Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "bare", CreatedAt: now, UpdatedAt: now})
-	if _, err := store.SetInventoryRefreshFrom(ctx, bare, storage.RefreshFromLive); err != storage.ErrInventoryNotAttached {
-		t.Fatalf("set preference without handle = %v", err)
-	}
-}
-
 func createProvenanceBucket(t *testing.T, store *Store, now time.Time) extid.StorageID {
 	t.Helper()
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}

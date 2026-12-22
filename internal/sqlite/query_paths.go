@@ -596,11 +596,11 @@ func readPaths(sets map[string][]string, inside map[string][]string) []string {
 // (storage.GroupOwn.Listed). An automatic registration's own totals
 // are thus those of the member it is inside, as before it was made.
 func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, handle storage.InventoryHandleRecord, sets map[string][]string, rule *insideRule) (owned map[string]*storage.GroupOwn, inside map[string][]string, holders map[string]string, err error) {
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return nil, nil, nil, classify(err)
+		return nil, nil, nil, err
 	}
-	if !figuresComplete(stamp) {
+	if !stamp.Complete() {
 		return nil, nil, nil, nil
 	}
 	lower, upper := prefixRange("")
@@ -629,7 +629,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 		figures[path] = &storage.GroupOwn{
 			SummaryMeasure: storage.SummaryMeasure{Files: own.Objects, SizeBytes: own.Bytes, UnsizedFiles: own.Unsized},
 			Modified:       own.Newest,
-			Truncated:      stamp.Coverage.String != string(storage.InventoryCoverageFull),
+			Truncated:      stamp.Coverage != storage.InventoryCoverageFull,
 			Observed:       handle.ListingFinishedAt,
 			Classes:        own.Classes,
 			Listed:         own.Objects > 0 || objectBelow(counted, owns, path),

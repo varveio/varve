@@ -49,7 +49,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	// writes it, and a person's path inside that folder.
 	ownFolder := "home/inventories/" + id
 	input := storage.RegisterPathInput{Tags: map[string]string{"varve.storage_id": id}}
-	if _, err := recordStore(t, backend).RegisterPathWithMetadata(t.Context(), holder, ownFolder, input, time.Now().UTC()); err != nil {
+	if _, err := recordStore(t, backend).ApplyRegistrationsAtomically(t.Context(), holder, []storage.RegistrationWrite{{Path: ownFolder, Input: input}}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	notes := ownFolder + "/notes"

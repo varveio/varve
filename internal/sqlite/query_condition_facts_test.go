@@ -20,7 +20,6 @@ import (
 // same paths, and after - the paths the member does not, on a Filesystem
 // and a Bucket.
 func TestConditionFactsMatchMembers(t *testing.T) {
-	ctx := t.Context()
 	store := testStore(t)
 	filesystem := testFilesystem(t, store)
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
@@ -34,9 +33,7 @@ func TestConditionFactsMatchMembers(t *testing.T) {
 	old, recent := now.AddDate(0, -6, 0), now.AddDate(0, 0, -1)
 	register := func(id extid.StorageID, path string, registered time.Time, record *storage.ObservationRecord) {
 		t.Helper()
-		if _, err := store.RegisterPath(ctx, id, path, nil, registered); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, registered)
 		if record != nil {
 			setObservation(t, store, id, path, *record)
 		}
@@ -116,16 +113,13 @@ func memberFilter(query pathquery.Query) storage.PathFilter {
 // takes, 9999-12-31: every time is at or before it and none after, as a
 // member, under OR and after -.
 func TestConditionFactsAtTheLatestTime(t *testing.T) {
-	ctx := t.Context()
 	store := testStore(t)
 	filesystem := testFilesystem(t, store)
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	modified := now.AddDate(0, 0, -1)
 	// The Filesystem's root is registered too, and so are a and b.
 	for _, path := range []string{"a", "b"} {
-		if _, err := store.RegisterPath(ctx, filesystem, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, filesystem, path, storage.RegisterPathInput{}, now)
 	}
 	setObservation(t, store, filesystem, "a", storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: filesystemStats(1, 100, &modified), ObservedAt: now})
 

@@ -24,9 +24,7 @@ var olderManifest = strings.Repeat("0", 64)
 func seedFigure(t *testing.T, store *Store, id extid.StorageID, path string, kind reconcile.Kind, count int64, inventory extid.Payload, manifest string, written bool, observedAt time.Time) {
 	t.Helper()
 	ctx := t.Context()
-	if _, err := store.RegisterPath(ctx, id, path, nil, observedAt.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, path, storage.RegisterPathInput{}, observedAt.Add(-time.Hour))
 
 	size := count * 10
 	observation := storage.ObservationRecord{Kind: kind, Coverage: reconcile.CoverageFull, ObservedAt: observedAt, Source: storage.ObservationSourceLive}

@@ -275,12 +275,12 @@ func (fixture filesystemObservationFixture) readRecord(path string) storage.Path
 
 func (fixture filesystemObservationFixture) generation(path string) int64 {
 	fixture.t.Helper()
-	generation, err := fixture.store.GetPathRefreshGeneration(context.Background(), fixture.id, path)
+	claim, err := fixture.store.ClaimRegistrationObservation(context.Background(), fixture.id, path, 0, true)
 	if err != nil {
 		fixture.t.Fatalf("read generation %q: %v", path, err)
 	}
 
-	return generation
+	return claim.Generation
 }
 
 func (fixture filesystemObservationFixture) assertObservation(path string, kind observation.Kind, exact, stats bool) storage.PathRecord {

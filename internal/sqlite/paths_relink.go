@@ -124,6 +124,7 @@ func relinkSources(ctx context.Context, queries *sqlcgen.Queries, named storage.
 	if err != nil {
 		return 0, nil, classify(err)
 	}
+	// A relink moves manual registrations and drops automatic ones (pathcond.RegistrationMethod).
 	if len(rows) == 0 || rows[0].Path != path || storage.RegistrationMethod(rows[0].RegistrationMethod).Automatic() {
 		return 0, nil, storage.ErrPathRecordNotFound
 	}

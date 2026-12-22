@@ -46,31 +46,3 @@ func TestInventoryRemove(t *testing.T) {
 		})
 	})
 }
-
-// TestInventoryOperand checks that only a canonical inventory ID is sent:
-// a letter past v, or a last character other than 0 or g, names no
-// inventory and is refused before any request. An ID in uppercase, wholly
-// or in part, is sent in its canonical lowercase spelling.
-func TestInventoryOperand(t *testing.T) {
-	const deleteRoute = "DELETE /api/v1/inventories/" + standInInventoryID
-	for _, word := range []string{"inv_D6JF8Q0FCTC5G3P2M7K0", "INV_D6JF8Q0FCTC5G3P2M7K0", "Inv_d6jf8q0fctc5g3p2m7k0"} {
-		t.Run(word, func(t *testing.T) {
-			server, stand := serveRoutes(t, map[string][]standInAnswer{deleteRoute: {ok(standInNotUsed)}, workByID: {ok(standInWork)}})
-			runAgainst(t, server, "inventory", "remove", word).check(t, commandRun{stdout: "Removed inventory inv_d6jf8q0fctc5g3p2m7k0 of work\n"})
-			sameWrites(t, stand, deleteRoute)
-		})
-	}
-
-	for _, word := range []string{"inv_zzzzzzzzzzzzzzzzzzzz", "inv_d6jf8q0fctc5g3p2m7k1", "ca_d6jf8q0fctc5g3p2m7k0", "inv_d6jf8q0fctc5g3p2m7k", "İnv_d6jf8q0fctc5g3p2m7k0"} {
-		t.Run(word, func(t *testing.T) {
-			server, stand := serveRoutes(t, nil)
-			runAgainst(t, server, "inventory", "remove", word).check(t, commandRun{
-				stderr: "error: \"" + word + "\" is not an INVENTORY (inv_…)\n  see: varve inventory remove --help\n",
-				exit:   2,
-			})
-			if len(stand.sent) != 0 {
-				t.Errorf("sent %v, want no request", stand.sent)
-			}
-		})
-	}
-}

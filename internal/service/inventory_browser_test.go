@@ -159,6 +159,34 @@ func assertBrowserListingClosed(t *testing.T, listing *swathListing) {
 	}
 }
 
+// TestInventoryBrowserReleasesALeaseOnce gives one lease back twice while
+// another lease holds the same inventory, which the browser has retired:
+// the inventory stays open for that lease, and is closed when it is given
+// back.
+func TestInventoryBrowserReleasesALeaseOnce(t *testing.T) {
+	browser, source, handle := browserOpenFixture(t)
+	id := browserBucketID(1)
+	first, err := browser.acquire(t.Context(), source, id, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := browser.acquire(t.Context(), source, id, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := browser.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	first.release()
+	first.release()
+	if _, err := second.listing.dataset.SeekParquet().List(t.Context(), seekparquet.ListQuery{Limit: 1}, nil); err != nil {
+		t.Fatalf("an inventory a lease holds was closed: %v", err)
+	}
+	second.release()
+	assertBrowserListingClosed(t, second.listing)
+}
+
 // TestInventoryBrowserKeepsFewInventoriesOpen opens one more inventory than
 // the browser keeps open. While a lease holds each, none is closed. Opened
 // again with no lease held but on the newest, the least recently leased is
@@ -384,4 +412,8 @@ type noHandles struct{}
 
 func (noHandles) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
 	return storage.InventoryHandleRecord{}, false, nil
+}
+
+func (noHandles) GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error) {
+	return storage.InventoryRecord{}, storage.ErrInventoryNotFound
 }

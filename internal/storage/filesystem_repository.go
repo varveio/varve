@@ -5,13 +5,11 @@ package storage
 
 import (
 	"context"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 )
 
-// FilesystemRepository stores Filesystems: their lookup, addition and
-// marker expectation.
+// FilesystemRepository stores Filesystems: their lookup and addition.
 type FilesystemRepository interface {
 	ListFilesystemLocators(context.Context) ([]string, error)
 	GetFilesystemByLocator(context.Context, string) (FilesystemRecord, error)
@@ -24,7 +22,4 @@ type FilesystemRepository interface {
 	ListFilesystems(context.Context) ([]FilesystemRecord, error)
 	GetFilesystemBySlug(context.Context, string) (FilesystemRecord, error)
 	GetFilesystemByID(context.Context, extid.Payload) (FilesystemRecord, error)
-	// SetFilesystemMarkerExpected records that a Filesystem expects its
-	// marker.
-	SetFilesystemMarkerExpected(context.Context, extid.Payload, time.Time) (FilesystemRecord, error)
 }

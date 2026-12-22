@@ -18,9 +18,7 @@ func TestQueryPathsUsesBytewiseOrderAcrossCursorPages(t *testing.T) {
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 8, 25, 0, 0, 0, 0, time.UTC)
 	for _, path := range []string{"a", "é", "z", "B"} {
-		if _, err := store.RegisterPath(context.Background(), id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, now)
 	}
 
 	query := storage.PathQuery{

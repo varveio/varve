@@ -47,9 +47,7 @@ func TestQueryValueSortAcrossManyStorages(t *testing.T) {
 			CreatedAt:       createdAt,
 			UpdatedAt:       createdAt,
 		}
-		if _, _, err := store.CreateFilesystem(ctx, record, testOwnMachine); err != nil {
-			t.Fatal(err)
-		}
+		addTestFilesystem(t, store, record, testOwnMachine)
 		ids[index] = extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 	}
 
@@ -98,9 +96,7 @@ func TestQueryValueSortKeepsEachStorageScope(t *testing.T) {
 		{id: inner, path: "q", at: base.Add(4 * time.Minute)},
 		{id: other, path: "z", at: base.Add(time.Second)},
 	} {
-		if _, err := store.RegisterPath(ctx, registration.id, registration.path, nil, registration.at); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, registration.id, registration.path, storage.RegisterPathInput{}, registration.at)
 	}
 
 	scope := storage.MachineScope{ID: extid.NewMachineID(testOwnMachine.ID), Path: nested.Path + "/q"}
@@ -150,9 +146,7 @@ func TestQueryValueSortScopesManyStorages(t *testing.T) {
 			CreatedAt:       base,
 			UpdatedAt:       base,
 		}
-		if _, _, err := store.CreateFilesystem(ctx, record, testOwnMachine); err != nil {
-			t.Fatal(err)
-		}
+		addTestFilesystem(t, store, record, testOwnMachine)
 		deepest = extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 	}
 

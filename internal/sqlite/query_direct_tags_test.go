@@ -29,14 +29,7 @@ func TestQueryDirectTagsOnBucket(t *testing.T) {
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: record.ID}}
 	register := func(path string, tags map[string]string) {
 		t.Helper()
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
-		if len(tags) > 0 {
-			if _, err := store.PatchTags(ctx, id.Owner(), path, tags, now); err != nil {
-				t.Fatal(err)
-			}
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{Tags: tags}, now)
 	}
 	register("a/", map[string]string{"project": "alpha", "team": "core"})
 	register("a/b", map[string]string{"team": "core"})

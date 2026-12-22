@@ -1,4 +1,5 @@
 -- name: ReadStatusCounts :one
+-- A build's registrations change no status count (pathcond.RegistrationMethod).
 WITH counted_paths AS (
   SELECT
     p.storage_pk,

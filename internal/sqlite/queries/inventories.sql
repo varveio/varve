@@ -96,34 +96,6 @@ WHERE storage_pk = sqlc.arg(storage_pk)
   AND location = sqlc.arg(location)
   AND manifest_sha256 = sqlc.arg(manifest_sha256);
 
--- name: GetInventory :one
-SELECT
-  *
-FROM inventories
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND id = sqlc.arg(id);
-
--- name: ListAllInventories :many
--- Every resource's inventories, with the resource each belongs to.
--- Positional parameters: the inventory_pk the page is below, and its size.
-SELECT
-  sqlc.embed(inventories),
-  storage_resources.resource_kind,
-  storage_resources.storage_id
-FROM inventories
-JOIN storage_resources
-  ON storage_resources.storage_pk = inventories.storage_pk
-WHERE inventories.engine_status IN (sqlc.slice('statuses'))
-  AND inventories.inventory_pk < ?
-ORDER BY inventories.inventory_pk DESC
-LIMIT ?;
-
--- name: CountAllInventories :one
-SELECT
-  count(*)
-FROM inventories
-WHERE engine_status IN (sqlc.slice('statuses'));
-
 -- name: ListCompletedManagedInventories :many
 SELECT
   id,

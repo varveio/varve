@@ -172,9 +172,7 @@ func TestAttributeTableAndValueCorruptionAreExplicit(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)
-	if _, err := store.SetPathAttributes(ctx, id, "runs/", map[string]storage.AttributeValue{"valid": "value"}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "runs/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"valid": "value"}}, now)
 	if _, err := store.db.ExecContext(ctx, "UPDATE path_attributes SET value_json = ? WHERE path = 'runs/'", string([]byte{'"', 0xff, '"'})); err != nil {
 		t.Fatal(err)
 	}
@@ -274,33 +272,6 @@ func TestConcurrentFirstOpenAcrossProcesses(t *testing.T) {
 	}
 }
 
-func TestRegistrationWritesAreAtomicAndIdempotent(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-
-	changed, err := store.RegisterPath(context.Background(), id, "runs/", map[string]string{"purpose": "test"}, now)
-	if err != nil || !changed {
-		t.Fatalf("first RegisterPath = (%v, %v)", changed, err)
-	}
-	changed, err = store.RegisterPath(context.Background(), id, "runs/", map[string]string{"purpose": "test"}, now.Add(time.Hour))
-	if err != nil || changed {
-		t.Fatalf("idempotent RegisterPath = (%v, %v)", changed, err)
-	}
-
-	record, err := store.GetRegisteredPath(context.Background(), id.Owner(), "runs/")
-	if err != nil {
-		t.Fatalf("prefix = (%+v, %v)", record, err)
-	}
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "runs/", map[string]string{"owner": "me"}, now); err != nil {
-		t.Fatal(err)
-	}
-	record, err = store.GetRegisteredPath(context.Background(), id.Owner(), "runs/")
-	if err != nil {
-		t.Fatalf("tag patch changed registration: (%+v, %v)", record, err)
-	}
-}
-
 func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 	locator := testtemp.NewDisk(t).Address
 	ctx := context.Background()
@@ -314,9 +285,7 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		CreatedAt:       rootTime,
 		UpdatedAt:       rootTime,
 	}
-	if _, _, err := store.CreateFilesystem(ctx, record, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	addTestFilesystem(t, store, record, testOwnMachine)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 	assertStamp := func(path string, want time.Time) {
 		t.Helper()
@@ -330,30 +299,21 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		}
 	}
 
-	description := "atomic"
 	operations := []struct {
 		path string
 		at   time.Time
 		run  func(time.Time) error
 	}{
 		{path: "explicit", at: rootTime.Add(time.Minute), run: func(at time.Time) error {
-			_, err := store.RegisterPath(ctx, id, "explicit", nil, at)
-			return err
-		}},
-		{path: "atomic", at: rootTime.Add(2 * time.Minute), run: func(at time.Time) error {
-			_, err := store.RegisterPathWithMetadata(ctx, id, "atomic", storage.RegisterPathInput{Description: &description}, at)
+			_, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: "explicit"}}, at)
 			return err
 		}},
 		{path: "tag", at: rootTime.Add(3 * time.Minute), run: func(at time.Time) error {
-			_, err := store.PatchTags(ctx, id.Owner(), "tag", map[string]string{"kind": "test"}, at)
+			_, err := store.ApplyRegistrations(ctx, id, []storage.RegistrationWrite{{Path: "tag", Input: storage.RegisterPathInput{Tags: map[string]string{"kind": "test"}}}}, at)
 			return err
 		}},
-		{path: "description", at: rootTime.Add(4 * time.Minute), run: func(at time.Time) error {
-			_, err := store.SetDescription(ctx, id.Owner(), "description", "saved", at)
-			return err
-		}},
-		{path: "attribute", at: rootTime.Add(5 * time.Minute), run: func(at time.Time) error {
-			_, err := store.SetPathAttributes(ctx, id, "attribute", map[string]storage.AttributeValue{"saved": true}, at)
+		{path: "attribute", at: rootTime.Add(4 * time.Minute), run: func(at time.Time) error {
+			_, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: "attribute", Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"saved": true}}}}, at)
 			return err
 		}},
 	}
@@ -378,72 +338,12 @@ func TestEveryPathInsertRecordsRegistrationTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	reregisteredAt := rootTime.Add(time.Hour)
-	if _, err := store.RegisterPath(ctx, id, "explicit", nil, reregisteredAt); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "explicit", storage.RegisterPathInput{}, reregisteredAt)
 	reregistered, err := store.GetRegisteredPath(ctx, id.Owner(), "explicit")
 	if err != nil || !reregistered.RegisteredAt.Equal(reregisteredAt) {
 		t.Fatalf("re-registration registered_at = (%v, %v), want %v", reregistered.RegisteredAt, err, reregisteredAt)
 	}
 	assertStamp("explicit", reregisteredAt)
-}
-
-func TestRegistrationMetadataFailureRollsBackEveryWrite(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	description := "benchmark output"
-
-	_, err := store.RegisterPathWithMetadata(context.Background(), id, "runs/", storage.RegisterPathInput{
-		Tags:        map[string]string{"purpose": "test"},
-		Description: &description,
-		Attributes:  map[string]storage.AttributeValue{"invalid": struct{}{}},
-	}, time.Now().UTC())
-	if err == nil {
-		t.Fatal("invalid attribute value was accepted")
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), "runs/"); !errors.Is(err, storage.ErrPathRecordNotFound) {
-		t.Fatalf("failed registration left a Prefix: %v", err)
-	}
-	tags, err := store.ListTagsForPaths(context.Background(), id.Owner(), []string{"runs/"})
-	if err != nil || len(tags) != 0 {
-		t.Fatalf("failed registration left tags: (%+v, %v)", tags, err)
-	}
-}
-
-func TestDeleteTagRetainsRegistrationRows(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Now().UTC()
-
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "metadata/", map[string]string{"a": "b"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DeleteTag(context.Background(), id.Owner(), "metadata/", "a", now); err != nil {
-		t.Fatal(err)
-	}
-	if record, err := store.GetRegisteredPath(context.Background(), id.Owner(), "metadata/"); err != nil {
-		t.Fatalf("metadata registration was lost: (%+v, %v)", record, err)
-	}
-
-	if _, err := store.RegisterPath(context.Background(), id, "kept/", map[string]string{"a": "b"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DeleteTag(context.Background(), id.Owner(), "kept/", "a", now); err != nil {
-		t.Fatal(err)
-	}
-	if record, err := store.GetRegisteredPath(context.Background(), id.Owner(), "kept/"); err != nil {
-		t.Fatalf("registration was pruned: (%+v, %v)", record, err)
-	}
-
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "", map[string]string{"a": "b"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DeleteTag(context.Background(), id.Owner(), "", "a", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.GetRegisteredPath(context.Background(), id.Owner(), ""); err != nil {
-		t.Fatalf("empty prefix was pruned: %v", err)
-	}
 }
 
 func TestGetRegisteredPathRejectsInvalidObservationDecode(t *testing.T) {
@@ -477,30 +377,6 @@ WHERE storage_pk = ?
 	}
 }
 
-func TestPathObservationRepositoryDoesNotInferEvidenceFromPath(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	observedAt := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		path        string
-		observation storage.ObservationRecord
-	}{
-		{path: "exact", observation: storage.ObservationRecord{Source: storage.ObservationSourceLive, Kind: reconcile.KindFile, Coverage: reconcile.CoverageFull, Exact: fileFacts(7), ObservedAt: observedAt}},
-		{path: "grouped", observation: storage.ObservationRecord{Source: storage.ObservationSourceLive, Kind: reconcile.KindDirectory, Coverage: reconcile.CoverageFull, Stats: filesystemStats(2, 9, nil), ObservedAt: observedAt}},
-		{path: "absent", observation: storage.ObservationRecord{Source: storage.ObservationSourceLive, Kind: reconcile.KindAbsent, Coverage: reconcile.CoverageFull, ObservedAt: observedAt}},
-	}
-	for _, test := range cases {
-		if _, err := store.RegisterPath(context.Background(), id, test.path, nil, observedAt); err != nil {
-			t.Fatal(err)
-		}
-		publishObservation(t, store, id, test.path, test.observation)
-		stored, err := store.GetRegisteredPath(context.Background(), id.Owner(), test.path)
-		if err != nil || stored.Observation == nil {
-			t.Fatalf("read %q = (%#v, %v)", test.path, stored, err)
-		}
-	}
-}
-
 func TestPathObservationRepositoryRejectsFileWithoutExactFacts(t *testing.T) {
 	observedAt := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
 	observation := storage.ObservationRecord{Source: storage.ObservationSourceLive, Kind: reconcile.KindFile, Coverage: reconcile.CoverageFull, ObservedAt: observedAt}
@@ -510,9 +386,7 @@ func TestPathObservationRepositoryRejectsFileWithoutExactFacts(t *testing.T) {
 
 	store := testStore(t)
 	id := testFilesystem(t, store)
-	if _, err := store.RegisterPath(context.Background(), id, "invalid", nil, observedAt); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, "invalid", storage.RegisterPathInput{}, observedAt)
 	if _, err := store.PublishPathRefresh(context.Background(), id, observationRead(id, "invalid", observation)); err == nil {
 		t.Fatal("database accepted file observation without exact facts")
 	}
@@ -523,9 +397,7 @@ func TestPathObservationRepositoryRejectsObjectKindForFilesystem(t *testing.T) {
 	store := testStore(t)
 	id := testFilesystem(t, store)
 	path := "invalid-kind"
-	if _, err := store.RegisterPath(context.Background(), id, path, nil, observedAt); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, id, path, storage.RegisterPathInput{}, observedAt)
 
 	assertRepositoryRejectsCrossResourceObservation(t, store, id, path, reconcile.KindObject, observedAt)
 }
@@ -566,11 +438,11 @@ func assertRepositoryRejectsCrossResourceObservation(t *testing.T, store *Store,
 		Exact:      exact,
 		ObservedAt: observedAt,
 	}
-	claim, err := store.ClaimFirstObservation(context.Background(), id, path, 0)
+	claim, err := store.ClaimRegistrationObservation(context.Background(), id, path, 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PublishFirstObservation(context.Background(), id, path, claim, observation, observedAt); err == nil {
+	if _, err := store.PublishRegistrationObservation(context.Background(), id, path, claim, observation, false); err == nil {
 		t.Fatal("publish accepted observation kind from the other resource type")
 	}
 
@@ -603,166 +475,6 @@ WHERE storage_pk = (
 	}
 }
 
-func TestQueryPathsDecodesCompleteObservationGroup(t *testing.T) {
-	store := testStore(t)
-	disk := testtemp.NewDisk(t)
-	id := testFilesystemAt(t, store, disk)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-
-	binding, err := store.InventoryListingBinding(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	locator, ok := binding.FilesystemLocator()
-	if !ok || locator != disk.Address.String() || binding.Kind() != storage.RefreshBindingFilesystem {
-		t.Fatalf("Filesystem refresh binding = (%d, %q, %v)", binding.Kind(), locator, ok)
-	}
-	publishObservation(t, store, id, "", directoryObservation(now))
-	if _, err := store.RegisterPath(context.Background(), id, "unobserved", nil, now); err != nil {
-		t.Fatal(err)
-	}
-
-	queried, err := store.QueryPaths(context.Background(), storage.PathQuery{Filter: storage.PathFilter{StorageIDs: []extid.StorageID{id}}, Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	records := queried.Records
-	byPath := map[string]storage.PathRecord{}
-	for _, record := range records {
-		byPath[record.Path] = record
-	}
-	if observation := byPath[""].Observation; observation == nil || observation.Kind != reconcile.KindDirectory || observation.Stats == nil || observation.Stats.Count != 2 || observation.Stats.Bytes != 8 || !observation.ObservedAt.Equal(now) || observation.BudgetCount != 0 {
-		t.Fatalf("queried observation = %#v", observation)
-	}
-	if observation := byPath["unobserved"].Observation; observation != nil {
-		t.Fatalf("unobserved query item has observation = %#v", observation)
-	}
-}
-
-func TestPublishPathRefreshRecordsAnUnwritableTimeAsUnknown(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-
-	observation := directoryObservation(now)
-	modified := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
-	observation.Stats.ModifiedAt = &modified
-	publishObservation(t, store, id, "", observation)
-
-	record, err := store.GetRegisteredPath(context.Background(), id.Owner(), "")
-	if err != nil || record.Observation == nil || record.Observation.Stats == nil || record.Observation.Stats.ModifiedAt != nil {
-		t.Fatalf("observation of a time in year 10000 = (%#v, %v), want an unknown time", record.Observation, err)
-	}
-}
-
-// directoryObservation is a full live observation of a directory holding
-// two files of eight bytes.
-func directoryObservation(observedAt time.Time) storage.ObservationRecord {
-	return storage.ObservationRecord{
-		Source:     storage.ObservationSourceLive,
-		Kind:       reconcile.KindDirectory,
-		Coverage:   reconcile.CoverageFull,
-		Stats:      filesystemStats(2, 8, nil),
-		ObservedAt: observedAt,
-	}
-}
-
-func TestListTagsForPathsUsesExactLiteralPaths(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-	tags := map[string]string{
-		"":                     "included",
-		"literal%/keep/":       "included",
-		"literal_/":            "excluded sibling",
-		"literal%/":            "included ancestor",
-		"literal%/kept/":       "excluded sibling",
-		"literal%/keep/child/": "excluded descendant",
-		"literal%/keep":        "included exact",
-		"under_/target":        "included underscore exact",
-		"underx/target":        "excluded underscore sibling",
-	}
-	for path, value := range tags {
-		if _, err := store.PatchTags(context.Background(), id.Owner(), path, map[string]string{"path": value}, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	rows, err := store.ListTagsForPaths(context.Background(), id.Owner(), []string{"literal%/keep", "literal%/", "", "under_/target"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, row := range rows {
-		got[row.Path] = row.Value
-	}
-	want := map[string]string{
-		"":              "included",
-		"literal%/":     "included ancestor",
-		"literal%/keep": "included exact",
-		"under_/target": "included underscore exact",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("selected tags = %v, want %v", got, want)
-	}
-}
-
-func TestGetMetadataStateReadsOptionalRegistrationAndAncestorTags(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "", map[string]string{"lifecycle": "active"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetDescription(context.Background(), id.Owner(), "runs/", "Benchmark outputs", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "runs/", map[string]string{"owner": "platform"}, now); err != nil {
-		t.Fatal(err)
-	}
-
-	state, err := store.GetMetadataState(context.Background(), id.Owner(), "runs/")
-	if err != nil || state.Registration == nil || state.Registration.Description == nil || *state.Registration.Description != "Benchmark outputs" || len(state.Tags) != 2 {
-		t.Fatalf("existing metadata state = (%+v, %v)", state, err)
-	}
-	absent, err := store.GetMetadataState(context.Background(), id.Owner(), "missing/")
-	if err != nil || absent.Registration != nil || len(absent.Tags) != 1 || absent.Tags[0].Path != "" || absent.Tags[0].Value != "active" {
-		t.Fatalf("absent metadata state = (%+v, %v)", absent, err)
-	}
-
-	missingID := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{255}}}
-	if _, err := store.GetMetadataState(context.Background(), missingID.Owner(), "missing/"); !errors.Is(err, storage.ErrStorageNotFound) {
-		t.Fatalf("missing storage error = %v", err)
-	}
-}
-
-func TestQueryPathsPageTagsDeduplicateSharedAncestors(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-	if _, err := store.PatchTags(context.Background(), id.Owner(), "", map[string]string{"team": "core"}, now); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"a/", "a/b/", "a/c/"} {
-		if _, err := store.RegisterPath(context.Background(), id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	queried, err := store.QueryPaths(context.Background(), storage.PathQuery{
-		Filter:      storage.PathFilter{StorageIDs: []extid.StorageID{id}},
-		Limit:       100,
-		IncludeTags: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tags := queried.Tags[id.String()]
-	if len(tags) != 1 || tags[0] != (storage.TagRecord{Path: "", Key: "team", Value: "core"}) {
-		t.Fatalf("page tags = %+v", tags)
-	}
-}
-
 func TestQueryPathsMatchNoStorageAvoidsDatabase(t *testing.T) {
 	store := testStore(t)
 	if err := store.Close(); err != nil {
@@ -775,46 +487,6 @@ func TestQueryPathsMatchNoStorageAvoidsDatabase(t *testing.T) {
 	})
 	if err != nil || queried.Total != 0 || len(queried.Records) != 0 || queried.HasMore {
 		t.Fatalf("empty-storage query = (%+v, %v)", queried, err)
-	}
-}
-
-func TestQueryPathsDirectoryPathRangeUsesCanonicalContainment(t *testing.T) {
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
-	for _, path := range []string{"runs/42", "runs/42/x", "runs/42-old", "runs/420"} {
-		if _, err := store.RegisterPath(context.Background(), id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	path := "runs/42"
-	queried, err := store.QueryPaths(context.Background(), storage.PathQuery{
-		Filter: storage.PathFilter{StorageIDs: []extid.StorageID{id}, Path: &path},
-		Limit:  100,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := make([]string, len(queried.Records))
-	for index, record := range queried.Records {
-		got[index] = record.Path
-	}
-	want := []string{"runs/42", "runs/42/x"}
-	if !reflect.DeepEqual(got, want) || queried.Total != int64(len(want)) {
-		t.Fatalf("directory range = %q total %d, want %q", got, queried.Total, want)
-	}
-
-	exact := "runs/42/x"
-	queried, err = store.QueryPaths(context.Background(), storage.PathQuery{
-		Filter: storage.PathFilter{StorageIDs: []extid.StorageID{id}, Path: &exact},
-		Limit:  100,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if queried.Total != 1 || len(queried.Records) != 1 || queried.Records[0].Path != exact {
-		t.Fatalf("exact path query = %+v", queried)
 	}
 }
 
@@ -922,7 +594,8 @@ func TestWriterContentionReturnsUnavailable(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer cancel()
-	_, _, err = second.CreateFilesystem(ctx, storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("other"), DeclaredLocator: locator.String(), CurrentLocator: locator.String(), CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}, testOwnMachine)
+	now := time.Now().UTC()
+	_, err = second.AddFilesystem(ctx, testFilesystemAddition(storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("other"), DeclaredLocator: locator.String(), CurrentLocator: locator.String(), CreatedAt: now, UpdatedAt: now}, testOwnMachine))
 	var portable *apierr.Error
 	if !errors.As(err, &portable) || portable.Code() != apierr.CodeUnavailable {
 		t.Fatalf("contended writer error = %v", err)
@@ -949,9 +622,7 @@ func testFilesystemAt(t *testing.T, store *Store, disk testtemp.Disk) extid.Stor
 
 	locator := disk.Address.String()
 	record := storage.FilesystemRecord{ID: extid.Payload{1}, Slug: new("work"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
-	if _, _, err := store.CreateFilesystem(context.Background(), record, testOwnMachine); err != nil {
-		t.Fatal(err)
-	}
+	addTestFilesystem(t, store, record, testOwnMachine)
 	return extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: record.ID}}
 }
 

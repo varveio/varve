@@ -17,7 +17,7 @@ import (
 )
 
 // LookAtPath looks at path, relative to the Filesystem root that locator
-// names, before a write registers it (storage.PathLook). It walks one
+// names, before a write registers it (storage.FilesystemInspector). It walks one
 // component at a time with folders opened for search only, follows no
 // symbolic link and reads no contents. A path that is a symbolic link, or
 // that has one among its components, is refused with INVALID_PATH; a link

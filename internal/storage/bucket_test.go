@@ -341,7 +341,7 @@ func TestBucketLiveListingDefaultPreservesExistingSetting(t *testing.T) {
 	}
 
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: created.ID}}
-	if err := storeOf(t, service).SetLiveListing(t.Context(), id, false, created.UpdatedAt); err != nil {
+	if _, err := service.UpdateStorage(t.Context(), storage.StorageRef{ID: &id}, storage.StorageUpdate{LiveListing: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	repeated, added := addBucket(t, service, request)

@@ -347,14 +347,13 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 // heldResolver is the production resolver, whose observer of a listing
 // named holds its read until release is closed, having said so on held.
 type heldResolver struct {
-	storage.RefreshObserverResolver
-	named   storage.NamedListingResolver
+	storage.RefreshResolver
 	held    chan struct{}
 	release chan struct{}
 }
 
 func (resolver heldResolver) ResolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
-	observer, err := resolver.named.ResolveNamedListing(ctx, id, binding, handle)
+	observer, err := resolver.RefreshResolver.ResolveNamedListing(ctx, id, binding, handle)
 	if err != nil {
 		return nil, err
 	}
@@ -472,7 +471,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = store.Close() })
 			composed := compose(store, Home(t.TempDir()), "test", nil)
-			resolver := heldResolver{RefreshObserverResolver: composed.resolver, named: composed.resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
+			resolver := heldResolver{RefreshResolver: composed.resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
 			refresher := storage.NewRefresher(store, resolver, composed.service, nil)
 
 			id, err := extid.ParseInventoryID(record.scoped)

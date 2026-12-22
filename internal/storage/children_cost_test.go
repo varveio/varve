@@ -22,7 +22,9 @@ import (
 
 // overflowingUsage is a Bucket usage report whose GLACIER objects are too many
 // for their per-object overhead to fit in int64.
-type overflowingUsage struct{}
+type overflowingUsage struct {
+	storage.StorageUsageSource
+}
 
 func (overflowingUsage) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	glacier := usage.ClassGroup{Group: usage.Group{Label: "GLACIER", Measure: usage.Measure{Objects: math.MaxInt64 / 1024, Bytes: 1}}, Billable: 1}
@@ -30,6 +32,16 @@ func (overflowingUsage) BucketUsage(context.Context, storage.BucketRecord, stora
 	result.Total, result.Scoped, result.Direct = glacier.Measure, glacier.Measure, glacier.Measure
 
 	return result, usage.Run{}, nil
+}
+
+// UsageLimits are the defaults, and BucketFiles places no object: a usage
+// report reads the whole listing.
+func (overflowingUsage) UsageLimits() storage.UsageLimits {
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+}
+
+func (overflowingUsage) BucketFiles(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string) (*int64, error) {
+	return nil, nil
 }
 
 func (overflowingUsage) FilesystemUsage(context.Context, storage.FilesystemRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {

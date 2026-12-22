@@ -8,8 +8,10 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -60,6 +62,32 @@ func openTerminal(t *testing.T) testTerminal {
 	t.Cleanup(func() { tty.Close() })
 
 	return testTerminal{tty: tty, master: master}
+}
+
+// openDrainedTerminal opens a pseudo-terminal of width columns and 40
+// lines whose output is read while the command writes, so that a long view
+// never fills it. It gives the end the command writes on, and written,
+// which closes that end and gives what was written there, each newline as
+// "\n".
+func openDrainedTerminal(t *testing.T, width uint16) (tty *os.File, written func() string) {
+	t.Helper()
+	terminal := openTerminal(t)
+	if err := unix.IoctlSetWinsize(int(terminal.tty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: width, Row: 40}); err != nil {
+		t.Fatal(err)
+	}
+
+	var shown bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(&shown, terminal.master)
+	}()
+
+	return terminal.tty, func() string {
+		_ = terminal.tty.Close()
+		<-done
+		return strings.ReplaceAll(shown.String(), "\r\n", "\n")
+	}
 }
 
 // written is what was written on the terminal, once the command that

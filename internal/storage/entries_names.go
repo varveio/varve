@@ -154,17 +154,9 @@ func (s *Service) knownPrefixes(ctx context.Context, id extid.StorageID, level s
 		}
 	}
 
-	var figures LevelFigures
-	if reader, ok := s.repository.(LevelFiguresReader); ok {
-		var err error
-		if figures, err = reader.LevelFigures(ctx, id, level, valid); err != nil {
-			return nil, mapStorageNotFound(id, err)
-		}
-	} else if len(valid) > 0 {
-		var err error
-		if figures.Registrations, err = s.repository.ListRegistrationsForPaths(ctx, id, valid); err != nil {
-			return nil, mapStorageNotFound(id, err)
-		}
+	figures, err := s.repository.LevelFigures(ctx, id, level, valid)
+	if err != nil {
+		return nil, mapStorageNotFound(id, err)
 	}
 
 	known := make(map[string]knownPrefix)
@@ -173,7 +165,7 @@ func (s *Service) knownPrefixes(ctx context.Context, id extid.StorageID, level s
 			known[figures.Registrations[index].Path] = knownPrefix{subtree: EntrySubtree{Files: stats.Count, SizeBytes: stats.SizeBytes, ModifiedAt: listingTime(stats.ModifiedAt), LeftOut: stats.LeftOut}}
 		}
 	}
-	if figures.Profile == nil || handle.InventoryID == nil || figures.Version != (InventoryVersion{InventoryID: *handle.InventoryID, ManifestSHA256: handle.ManifestSHA256}) {
+	if figures.Profile == nil || !handle.sameVersion(&figures.Version.InventoryID, figures.Version.ManifestSHA256) {
 		return known, nil
 	}
 

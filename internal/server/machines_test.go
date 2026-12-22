@@ -5,7 +5,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,117 +17,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/responsecheck"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/teststorage"
 )
-
-// testHome is the home the test record reports; nothing is written there.
-const testHome = "/home/dana/.varveio"
-
-// testBuild is the stamp of the test record's server, and wantTestServer
-// the server member getRecord answers for it.
-var testBuild = BuildStamp{Version: "1.4.2", Commit: "2f36aba415cc", Date: "2026-11-20T10:00:00+02:00"}
-
-func wantTestServer(t *testing.T) string {
-	t.Helper()
-	return `{"name": "varve", "version": "1.4.2", "commit": "2f36aba415cc", "built_at": "2026-11-20T08:00:00.000000000Z", "api_version": "1.0.0", "features": ` + wantRecordFeatures(t) + `, "read_only": false}`
-}
-
-// machineRecord is a real record in a temporary folder with no machine
-// yet, on a host named Lab-Box, whose mount table is entries.
-type machineRecord struct {
-	backend Backend
-	// store is the record's store, which backend reads, for writes the
-	// API does not make.
-	store    *sqlite.Store
-	database string
-	entries  []mounts.Entry
-}
-
-func newMachineRecord(t *testing.T) *machineRecord {
-	t.Helper()
-	return newMachineRecordOn(t, "Lab-Box")
-}
-
-// newMachineRecordOn is newMachineRecord on a machine whose host name is
-// host.
-func newMachineRecordOn(t *testing.T, host string) *machineRecord {
-	t.Helper()
-	database := filepath.Join(t.TempDir(), "db", "varve.db")
-	store, err := sqlite.Open(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	service := teststorage.New(store, storage.Machine{
-		Files:     localfs.Inspector{},
-		Children:  localfs.NewSource("test"),
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
-		Hostname:  func() (string, error) { return host, nil },
-	}, storage.Readers{}, nil, nil)
-
-	record := &machineRecord{store: store, database: database}
-	record.backend = Backend{
-		Build:   testBuild,
-		Service: service,
-		Store:   store,
-		Home:    testHome,
-		Mounts:  func(context.Context) ([]mounts.Entry, error) { return record.entries, nil },
-	}
-	return record
-}
-
-// addFilesystem adds a Filesystem slug over a new temporary folder, which
-// creates the record's machine when it has none.
-func (record *machineRecord) addFilesystem(t *testing.T, slug string) (string, string) {
-	t.Helper()
-	root := t.TempDir()
-	created, err := record.backend.Service.AddFilesystem(t.Context(), storage.NewFilesystem{Folder: root, Slug: &slug})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return created.Resource.ID().String(), filepath.ToSlash(root)
-}
-
-// exec writes the record directly, for a state no operation of the
-// contract makes: another machine, or one of Varve's own tags.
-func (record *machineRecord) exec(t *testing.T, query string, args ...any) {
-	t.Helper()
-	db, err := sql.Open("sqlite", record.database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// addOtherMachine records a machine slug that is not the server's.
-func (record *machineRecord) addOtherMachine(t *testing.T, slug string) {
-	t.Helper()
-	record.exec(t, `INSERT INTO machines (machine_id, name, created_at, updated_at)
-VALUES (randomblob(12), ?, '2026-11-03T12:00:00.000000000Z', '2026-11-03T12:00:00.000000000Z')`, slug)
-}
-
-func (record *machineRecord) client(t *testing.T) *apiv1.ClientWithResponses {
-	t.Helper()
-	client := localClient(t, record.backend)
-	return client
-}
 
 // patchMachine sends body to updateMachine, or to updateRecordMachine when
 // machine is "".
@@ -161,15 +58,6 @@ func recordState(t *testing.T, client *apiv1.ClientWithResponses) string {
 		t.Fatal(err)
 	}
 	return string(record.Body) + string(machines.Body)
-}
-
-func wantRecordFeatures(t *testing.T) string {
-	t.Helper()
-	features := []string{"live.s3", "live.gcs", "live.azure_blob", "inventory.create", "query.groups"}
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || storagepath.NativeWindows {
-		features = append(features, "live.filesystem")
-	}
-	return jsonText(t, features)
 }
 
 func TestNewRecordHasNoMachine(t *testing.T) {
@@ -227,21 +115,30 @@ func TestNewRecordHasNoMachine(t *testing.T) {
 	}
 }
 
+// TestUpdateRecordMachineCreatesIt patches the record's machine before
+// the record has one: a body the server refuses (a null slug, a member the
+// schema lacks) or one storage refuses (a key outside the grammar) creates
+// nothing, and a slug creates the machine, answered and read back as the
+// record's own machine, the one a Filesystem added is on. Storage's
+// TestMachineUpdateRefusals holds every refusal of a patch's members.
 func TestUpdateRecordMachineCreatesIt(t *testing.T) {
 	record := newMachineRecord(t)
 	client := record.client(t)
 	ctx := t.Context()
 	empty := recordState(t, client)
 
-	// A refused patch creates no machine.
-	for body, code := range map[string]apierr.Code{
-		`{"slug": "devbox", "tags": {"Owner": "dana"}}`: apierr.CodeInvalidKey,
-		`{"slug": "file"}`:   apierr.CodeInvalidRequest,
-		`{"slug": null}`:     apierr.CodeInvalidRequest,
-		`{"name": "devbox"}`: apierr.CodeInvalidRequest,
+	for _, test := range []struct {
+		body    string
+		code    apierr.Code
+		details string
+	}{
+		{`{"slug": "devbox", "tags": {"Owner": "dana"}}`, apierr.CodeInvalidKey, `{"key": "Owner", "reason": "grammar"}`},
+		{`{"slug": null}`, apierr.CodeInvalidRequest, `{"field": "slug"}`},
+		{`{"name": "devbox"}`, apierr.CodeInvalidRequest, `{"field": "name"}`},
 	} {
-		_, _, err := patchMachine(t, client, "", body)
-		wantFailure(t, err, code, http.StatusBadRequest)
+		_, _, err := patchMachine(t, client, "", test.body)
+		failure := wantFailure(t, err, test.code, http.StatusBadRequest)
+		wantJSON(t, failure.Details(), test.details)
 	}
 	if after := recordState(t, client); after != empty {
 		t.Fatalf("a refused patch changed the record:\n%s\n%s", empty, after)
@@ -300,6 +197,12 @@ func TestUpdateRecordMachineWithoutAHostName(t *testing.T) {
 	}
 }
 
+// TestUpdateMachineDescriptionAndTags edits a machine by its ID and by its
+// slug: the answer is the machine as getMachine reads it, a null slug is
+// refused naming it, and null removes the description and every tag.
+// Storage's TestMachineUpdateRefusals holds which edits are refused and
+// that a refused one writes nothing; the record's conformance suite
+// (Machines/Update) what each edit stores and when updated_at moves.
 func TestUpdateMachineDescriptionAndTags(t *testing.T) {
 	record := newMachineRecord(t)
 	client := record.client(t)
@@ -308,56 +211,21 @@ func TestUpdateMachineDescriptionAndTags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The wall clock can return the same timestamp for consecutive requests.
-	for !time.Now().After(created.UpdatedAt.Time) {
-		time.Sleep(time.Millisecond)
-	}
-
-	edited, _, err := patchMachine(t, client, "devbox", `{"description": "The lab dev box", "tags": {"owner": " dana ", "site": "lab-2"}}`)
+	edited, body, err := patchMachine(t, client, created.ID, `{"description": "The lab dev box", "tags": {"owner": "dana", "site": "lab-2"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !edited.UpdatedAt.After(created.UpdatedAt.Time) {
-		t.Fatalf("updated_at %v did not move from %v", edited.UpdatedAt, created.UpdatedAt)
-	}
-	// Removing one tag keeps its sibling.
-	edited, body, err := patchMachine(t, client, created.ID, `{"tags": {"site": null}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantJSON(t, edited, `{"id": "`+created.ID+`", "slug": "devbox", "description": "The lab dev box", "tags": {"owner": "dana"},
+	wantJSON(t, edited, `{"id": "`+created.ID+`", "slug": "devbox", "description": "The lab dev box", "tags": {"owner": "dana", "site": "lab-2"},
 		"filesystem_count": 0, "created_at": `+jsonText(t, created.CreatedAt)+`, "updated_at": `+jsonText(t, edited.UpdatedAt)+`}`)
-
-	// A patch is applied whole or not at all, updated_at included.
-	for _, refused := range []struct {
-		body   string
-		code   apierr.Code
-		detail string
-	}{
-		{`{"description": "half an edit", "tags": {"Owner": "dana"}}`, apierr.CodeInvalidKey, `{"key": "Owner", "reason": "grammar"}`},
-		{`{"description": "half an edit", "tags": {"varve.machine_slug": "x"}}`, apierr.CodeInvalidKey, `{"key": "varve.machine_slug", "reason": "reserved"}`},
-		{`{"description": "half an edit", "tags": {"owner": "  "}}`, apierr.CodeInvalidRequest, `{"field": "tags.owner"}`},
-		{`{"description": ""}`, apierr.CodeInvalidRequest, `{"field": "description"}`},
-		{`{"slug": null}`, apierr.CodeInvalidRequest, `{"field": "slug"}`},
-	} {
-		_, _, err := patchMachine(t, client, "devbox", refused.body)
-		failure := wantFailure(t, err, refused.code, http.StatusBadRequest)
-		wantJSON(t, failure.Details(), refused.detail)
-	}
 	shown, err := client.GetMachineWithResponse(t.Context(), "devbox")
 	if err != nil || string(shown.Body) != string(body) {
-		t.Fatalf("after refused patches:\n%s\nwant\n%s", shown.Body, body)
+		t.Fatalf("shown:\n%s\nwant\n%s", shown.Body, body)
 	}
 
-	// The machine's own slug again, and an empty patch, change nothing.
-	for _, same := range []string{`{"slug": "devbox"}`, `{}`, `{"tags": {"owner": "dana"}}`} {
-		_, again, err := patchMachine(t, client, "devbox", same)
-		if err != nil || string(again) != string(body) {
-			t.Fatalf("%s:\n%s\nwant\n%s", same, again, body)
-		}
-	}
+	_, _, err = patchMachine(t, client, "devbox", `{"slug": null}`)
+	failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	wantJSON(t, failure.Details(), `{"field": "slug"}`)
 
-	// Null removes the description and every tag.
 	cleared, _, err := patchMachine(t, client, "devbox", `{"description": null, "tags": null}`)
 	if err != nil || cleared.Description != nil || len(cleared.Tags) != 0 {
 		t.Fatalf("cleared = %v %+v", err, cleared)
@@ -471,9 +339,14 @@ func TestListMachinesPages(t *testing.T) {
 	cursor := "not-a-cursor"
 	_, err = client.ListMachinesWithResponse(ctx, &apiv1.ListMachinesParams{Cursor: &cursor})
 	wantFailure(t, err, apierr.CodeInvalidCursor, http.StatusBadRequest)
-	zero := 0
-	_, err = client.ListMachinesWithResponse(ctx, &apiv1.ListMachinesParams{Limit: &zero})
-	wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	zero, most, tooMany := 0, 1000, 1001
+	for _, refused := range []int{zero, tooMany} {
+		_, err = client.ListMachinesWithResponse(ctx, &apiv1.ListMachinesParams{Limit: &refused})
+		wantDetails(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest, `{"field": "limit"}`)
+	}
+	if whole, err := client.ListMachinesWithResponse(ctx, &apiv1.ListMachinesParams{Limit: &most}); err != nil || whole.JSON200 == nil || len(whole.JSON200.Items) != 3 || whole.JSON200.NextCursor != nil {
+		t.Fatalf("limit 1000 = %v, %v", whole, err)
+	}
 }
 
 func TestListMachineMounts(t *testing.T) {

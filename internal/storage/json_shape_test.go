@@ -50,7 +50,7 @@ func TestMachineMarkerReportJSON(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
 	disk := newAliasDisk()
-	service := markerServiceOver(t, store, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
+	service := markerServiceOver(t, store, markerNow, storage.Machine{Locate: everyFolderIsATop, Markers: disk, MountTops: nativeFixtureMountTops(t)})
 
 	if _, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: nativeFixturePath(t, "/plain"), MountOnly: true}); err != nil {
 		t.Fatal(err)

@@ -17,8 +17,8 @@ file.
 
 It cannot turn into a write to that file. Quoting the operand changes neither
 interpretation.
-[TestTargetForms and TestTargetMistakes](../../internal/cli/target_test.go) ·
-[TestRefusedTargetNamesItsOtherSpelling](../../internal/cli/resolve_spelling_test.go)
+[TestReadTarget](../../internal/cli/target_test.go) ·
+[TestRefusedTargetNamesItsOtherSpelling](../../internal/cli/resolve_test.go)
 
 `readOperand` recognizes a URI before splitting on a colon. Windows exempts a drive
 letter and accepts a backslash as a separator. A drive-relative path needs that drive's
@@ -31,7 +31,7 @@ Reject a signed URI before including the operand in a diagnostic. Invalid UTF-8 
 not reach JSON as a different path.
 [Target forms](../../api/v1/spec/cli/targets-forms.md) ·
 [URI rules](../../api/v1/spec/cli/targets-uris.md) ·
-[TestWindowsTargets and TestFileURINeedsAnAbsolutePath](../../internal/cli/winpath_test.go)
+[TestReadTarget](../../internal/cli/target_test.go)
 
 Resolve a head once, then interpret its tail according to the kind found. A Filesystem
 tail starts at its root. Refuse a leading slash and drop repeated and trailing slashes.
@@ -57,8 +57,8 @@ See the [qualified target grammar](../../api/v1/spec/cli/targets-forms.md) and
 | Input | Decision |
 |---|---|
 | Native relative path | Join to the physical working directory. Before a write, inspect the typed components through the last `..`. Refuse a symlink before cleaning would erase it and before the path map or any API call. Stop checking if a component is missing. Surface other inspection failures. This check also protects native PATH and import LOCATION operands. |
-| Native path with a path map | Replace the longest prefix of whole components, then interpret the mapped address. A file URI already names the record's own machine. [Path map](../../internal/cli/pathmap.go) · [TestPathMap](../../internal/cli/target_test.go) |
-| Known machine path | Consider only Filesystems of that machine. Compare mount and firmlink paths by component depth. Prefer the mount on a tie. For a firmlink, prepend its recorded internal path to the unmatched suffix. A machine-folder query can instead send a machine scope. [TestPlaceByPOSIXDepth and TestFindFirmlinkRows](../../internal/cli/resolve_test.go) |
+| Native path with a path map | Replace the longest prefix of whole components, then interpret the mapped address. A file URI already names the record's own machine. [Path map](../../internal/cli/pathmap.go) · [TestPathMap](../../internal/cli/pathmap_test.go) |
+| Known machine path | Consider only Filesystems of that machine. Compare mount and firmlink paths by component depth. Prefer the mount on a tie. For a firmlink, prepend its recorded internal path to the unmatched suffix. A machine-folder query can instead send a machine scope. [TestTraceNamesTheTypedWord, placed by POSIX depth, and TestFindFirmlinkRows](../../internal/cli/resolve_test.go) |
 | Unmapped native path through a server | Locate the mount from the deepest existing directory reached without following links. Check the requested path is under the visible top before reading its marker. Recheck the mount identity and resolve the marked Filesystem in the server's record. [LocatePath](../../internal/localfs/place.go) · [TestRemoteNativeTargetRequiresAMapOrMarker](../../internal/cli/resolve_test.go) |
 
 The last check matters even when both machines have identical directory names. A

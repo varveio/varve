@@ -334,15 +334,6 @@ FROM storage_resources
 WHERE resource_kind = ?
   AND storage_id = ?;
 
--- name: SetFilesystemMarkerExpected :exec
-UPDATE storage_resources
-SET
-  marker_expected = 1,
-  updated_at = sqlc.arg(updated_at)
-WHERE resource_kind = 'filesystem'
-  AND storage_id = sqlc.arg(storage_id)
-  AND marker_expected = 0;
-
 -- name: SetFilesystemPlace :execrows
 UPDATE storage_resources
 SET

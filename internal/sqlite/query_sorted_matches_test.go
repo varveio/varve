@@ -22,13 +22,9 @@ func TestSortedPageKeepsItsMatches(t *testing.T) {
 	filesystem := testFilesystem(t, store)
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	for _, path := range []string{"a", "a/b", "c"} {
-		if _, err := store.RegisterPath(ctx, filesystem, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, filesystem, path, storage.RegisterPathInput{}, now)
 	}
-	if _, err := store.PatchTags(ctx, filesystem.Owner(), "a", map[string]string{"project": "atlas"}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, filesystem, "a", storage.RegisterPathInput{Tags: map[string]string{"project": "atlas"}}, now)
 
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {

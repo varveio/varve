@@ -35,7 +35,6 @@ type removalRecord struct {
 
 func newRemovalRecord(t *testing.T) removalRecord {
 	t.Helper()
-	ctx := context.Background()
 	store := testStore(t)
 	disk := testtemp.NewDisk(t)
 	holder := testFilesystemAt(t, store, disk)
@@ -68,13 +67,9 @@ func newRemovalRecord(t *testing.T) removalRecord {
 		ownFolder + "/" + extid.NewInventoryID(completed).String(),
 	} {
 		input := storage.RegisterPathInput{Tags: map[string]string{"varve.contents": "inventories"}}
-		if _, err := store.RegisterPathWithMetadata(ctx, holder, path, input, inventoryTestTime); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, holder, path, input, inventoryTestTime)
 	}
-	if _, err := store.RegisterPath(ctx, bucket, "atlas/", nil, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, bucket, "atlas/", storage.RegisterPathInput{}, inventoryTestTime)
 
 	return removalRecord{store: store, home: home, holder: holder, bucket: bucket, ownFolder: ownFolder, completed: completed}
 }
@@ -277,16 +272,11 @@ func (record removalRecord) tagged(t *testing.T, id extid.StorageID, path, key, 
 
 func TestRemoveStorageKeepsAPersonsPathsInItsOwnFolder(t *testing.T) {
 	record := newRemovalRecord(t)
-	ctx := context.Background()
 	notes := record.ownFolder + "/notes"
 	input := storage.RegisterPathInput{Tags: map[string]string{"keep": "yes"}}
-	if _, err := record.store.RegisterPathWithMetadata(ctx, record.holder, notes, input, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.holder, notes, input, inventoryTestTime)
 	unused := record.ownFolder + "/" + extid.NewInventoryID(extid.Payload{9}).String()
-	if _, err := record.store.RegisterPath(ctx, record.holder, unused, nil, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.holder, unused, storage.RegisterPathInput{}, inventoryTestTime)
 
 	if _, err := record.remove(record.bucket, true); err != nil {
 		t.Fatal(err)
@@ -315,9 +305,7 @@ func TestRemoveTheHomeHolderCountsAFolderVarveDidNotRegister(t *testing.T) {
 	home := disk.Address.Path + "/.varve"
 	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{8}}}
 	unused := ".varve/inventories/" + bucket.String() + "/" + extid.NewInventoryID(extid.Payload{9}).String()
-	if _, err := store.RegisterPath(context.Background(), holder, unused, nil, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, holder, unused, storage.RegisterPathInput{}, inventoryTestTime)
 
 	record := removalRecord{store: store, home: home, holder: holder}
 	_, err := record.remove(holder, false)

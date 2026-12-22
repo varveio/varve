@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"bytes"
 	"net/http"
 	"strings"
 	"testing"
@@ -30,10 +29,39 @@ func TestTagReceiptNamesTheFilesystemsBelow(t *testing.T) {
 	resultWithoutObservation := `{"changed":true,"registration":` + registrationPrefix + `"observation":null},"refresh":{"outcome":"skipped"}}`
 	stdoutPrefix, _, _ := strings.Cut(stdout, "Path measured:")
 	stdoutWithoutObservation := stdoutPrefix + "Path measured:  never\n"
-	var jsonOutput bytes.Buffer
-	if err := writeJSON(&jsonOutput, []byte(result)); err != nil {
-		t.Fatal(err)
-	}
+
+	// -o json prints the answer as it was sent, indented.
+	const jsonOutput = "{\n" +
+		"  \"changed\": true,\n" +
+		"  \"registration\": {\n" +
+		"    \"storage_id\": \"fs_d6jc2s8fctc5g3p2m7g0\",\n" +
+		"    \"path\": \"archive\",\n" +
+		"    \"registered_at\": \"2026-08-24T12:00:00Z\",\n" +
+		"    \"description\": \"Benchmark outputs\",\n" +
+		"    \"tags\": {\n" +
+		"      \"owner\": \"platform\",\n" +
+		"      \"lifecycle\": \"active\"\n" +
+		"    },\n" +
+		"    \"effective_tags\": {\n" +
+		"      \"owner\": {\n" +
+		"        \"value\": \"platform\"\n" +
+		"      },\n" +
+		"      \"lifecycle\": {\n" +
+		"        \"value\": \"active\"\n" +
+		"      }\n" +
+		"    },\n" +
+		"    \"attributes\": {},\n" +
+		"    \"observation\": {\n" +
+		"      \"kind\": \"directory\",\n" +
+		"      \"coverage\": \"full\",\n" +
+		"      \"observed_at\": \"2026-08-24T12:00:00Z\",\n" +
+		"      \"source\": \"live\"\n" +
+		"    }\n" +
+		"  },\n" +
+		"  \"refresh\": {\n" +
+		"    \"outcome\": \"skipped\"\n" +
+		"  }\n" +
+		"}\n"
 
 	for _, tc := range []struct {
 		name, target   string
@@ -47,7 +75,7 @@ func TestTagReceiptNamesTheFilesystemsBelow(t *testing.T) {
 		{"no refresh", target, resultWithoutObservation, []string{"tag", "work:archive", "owner=platform", "--no-refresh"}, ok(mounts), 1, stdoutWithoutObservation, note},
 		{"edit", target, result, []string{"edit", "work:archive", "--tag", "owner=platform"}, ok(mounts), 1, stdout, note},
 		{"list failure", target, result, []string{"tag", "work:archive", "owner=platform"}, refusal(http.StatusInternalServerError, "INTERNAL", "{}"), 1, stdout, ""},
-		{"json", target, result, []string{"tag", "work:archive", "owner=platform", "-o", "json"}, ok(mounts), 0, jsonOutput.String(), ""},
+		{"json", target, result, []string{"tag", "work:archive", "owner=platform", "-o", "json"}, ok(mounts), 0, jsonOutput, ""},
 		{"removal", target, result, []string{"edit", "work:archive", "--remove-tag", "project"}, ok(mounts), 0, stdout, ""},
 		{"bucket", `{"id":"` + receiptStorage + `","slug":"work","kind":"bucket"}`, result, []string{"tag", "work:archive", "owner=platform"}, ok(mounts), 0, stdout, ""},
 	} {

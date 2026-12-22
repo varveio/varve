@@ -1472,26 +1472,6 @@ func (q *Queries) SetBucketBinding(ctx context.Context, arg SetBucketBindingPara
 	return result.RowsAffected()
 }
 
-const setFilesystemMarkerExpected = `-- name: SetFilesystemMarkerExpected :exec
-UPDATE storage_resources
-SET
-  marker_expected = 1,
-  updated_at = ?1
-WHERE resource_kind = 'filesystem'
-  AND storage_id = ?2
-  AND marker_expected = 0
-`
-
-type SetFilesystemMarkerExpectedParams struct {
-	UpdatedAt string `db:"updated_at"`
-	StorageID []byte `db:"storage_id"`
-}
-
-func (q *Queries) SetFilesystemMarkerExpected(ctx context.Context, arg SetFilesystemMarkerExpectedParams) error {
-	_, err := q.db.ExecContext(ctx, setFilesystemMarkerExpected, arg.UpdatedAt, arg.StorageID)
-	return err
-}
-
 const setFilesystemPlace = `-- name: SetFilesystemPlace :execrows
 UPDATE storage_resources
 SET

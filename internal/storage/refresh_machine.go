@@ -24,7 +24,7 @@ type FilesystemRefresh struct {
 // then by slug. Create checks that each disk belongs to this machine
 // before asking the lister to read it.
 func (lister *InventoryLister) RefreshMachine(ctx context.Context, machineID extid.Payload) ([]FilesystemRefresh, error) {
-	filesystems, err := lister.service.repository.ListFilesystems(ctx)
+	filesystems, err := lister.store.ListFilesystems(ctx)
 	if err != nil {
 		return nil, err
 	}

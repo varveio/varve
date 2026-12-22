@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,13 +40,15 @@ func TestListingProgressOnTerminal(t *testing.T) {
 	}
 }
 
-// waitOnTerminal runs a refresh of work with args against heldServer,
+// waitOnTerminal runs a refresh of work with args against heldRefresh,
 // standard error the terminal, holds the listing until the terminal shows
 // frame, and returns all the command wrote on the terminal.
 func waitOnTerminal(t *testing.T, terminal testTerminal, stdout io.Writer, frame string, args ...string) string {
 	t.Helper()
 	release := make(chan struct{})
-	server := heldServer(t, release)
+	_, held := heldRefresh(t)
+	server := httptest.NewServer(held(release))
+	t.Cleanup(server.Close)
 	ended := make(chan int)
 	go func() {
 		root := New(nil, nil, stdout, terminal.tty, BuildInfo{}, Runners{})

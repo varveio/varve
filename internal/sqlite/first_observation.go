@@ -7,21 +7,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
-
-// ClaimFirstObservation reads, in one transaction, an unobserved registered
-// path's registration, refresh generation and the inventory handle
-// attached then. A nonzero key requires the path to still have that
-// registration. It fences nothing.
-func (store *Store) ClaimFirstObservation(ctx context.Context, id extid.StorageID, path string, key storage.RegistrationKey) (storage.FirstObservationClaim, error) {
-	return store.ClaimRegistrationObservation(ctx, id, path, key, false)
-}
 
 // ClaimRegistrationObservation claims a registration at its current generation
 // and inventory handle. A nonzero key is the registration_pk the row must
@@ -78,21 +69,12 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 	return claim, nil
 }
 
-// PublishFirstObservation writes record to path while the path is still
-// the claimed registration, unobserved at the claimed generation, and the
-// attached inventory is still the claimed one, or still none. A
-// registration removed, or removed and made again, since the claim is
-// storage.ErrRegistrationGone.
-func (store *Store) PublishFirstObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, _ time.Time) (bool, error) {
-	return store.PublishRegistrationObservation(ctx, id, path, claim, record, false)
-}
-
 // PublishRegistrationObservation publishes against the claimed registration,
 // refresh generation, and inventory handle. With replace, publication also
 // advances the refresh generation.
 func (store *Store) PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
 	if !observation.KindValidFor(id.Type, record.Kind) {
-		return false, errors.New("observation kind is invalid for storage resource")
+		return false, errObservationKindInvalid
 	}
 	if record.Source != storage.ObservationSourceLive && record.Source != storage.ObservationSourceInventory {
 		return false, errors.New("observation source is invalid")

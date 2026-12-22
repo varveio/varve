@@ -6,11 +6,14 @@ package cli
 import (
 	"bytes"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/varveio/varve/internal/localfs"
 )
 
 const readRefreshDisk = "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0"
@@ -27,67 +30,177 @@ func readRefreshRoutes() map[string][]standInAnswer {
 	}
 }
 
+// TestReadRefreshRefusals runs du, ls and summary with --refresh through
+// an endpoint, and checks that each refusal is printed in full, with the
+// step that reads the target another way, before any figure is read and,
+// unless the refresh was sent, before anything is written. A Filesystem
+// target is checked first by a live listing of one entry, whose refusal
+// names what blocks the refresh; the refresh is sent when it finds the
+// path missing, which the refresh records.
 func TestReadRefreshRefusals(t *testing.T) {
 	const refresh = "POST " + readRefreshDisk + "/path/refresh"
-	const refreshWrite = refresh + `?path=data {"require_full":true}`
+	const entries = "GET " + readRefreshDisk + "/entries"
+	invalidPath := func(path, message, reason string) standInAnswer {
+		details := `{"path": "` + path + `"}`
+		if reason != "" {
+			details = `{"path": "` + path + `", "reason": "` + reason + `"}`
+		}
+		return standInAnswer{http.StatusBadRequest, `{"error": {"code": "INVALID_PATH", "message": ` + strconv.Quote(message) + `, "details": ` + details + `, "request_id": null}}`}
+	}
+	listed := ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)
+	r2 := func(routes map[string][]standInAnswer) {
+		routes["GET /api/v1/storage/lake"] = []standInAnswer{ok(`{"id":"bk_d6jc2s8fctc5g3p2m7g0","slug":"lake","kind":"bucket","protocol":"s3","live_listing":true,
+			"inventory_id":"` + standInInventoryID + `","settings":{"bucket":"lake","region":"auto","endpoint_url":"https://fixture.r2.cloudflarestorage.com"}}`)}
+	}
+	replace := func(route, old, new string) func(map[string][]standInAnswer) {
+		return func(routes map[string][]standInAnswer) {
+			routes[route][0].body = strings.Replace(routes[route][0].body, old, new, 1)
+		}
+	}
+	measured := func(kind string) standInAnswer {
+		return ok(`{"source":"live","inventory_id":null,"updated_count":1,"unchanged":[],"unchanged_count":0,"registration":{"path":"data","observation":{"kind":"` + kind + `","coverage":"full","source":"live"}}}`)
+	}
+
 	for _, test := range []struct {
-		name, command, target, step string
-		flags                       []string
-		storage, record             [2]string
-		receipt                     standInAnswer
+		name string
+		args []string
+		edit func(map[string][]standInAnswer)
+		// token, when set, is VARVE_TOKEN, which the command line hides
+		// wherever it would print it.
+		token string
+		// live is the answer of the live listing of one entry, and
+		// receipt that of the refresh; neither is asked when unset.
+		live, receipt standInAnswer
+		stderr        string
 	}{
-		{name: "no inventory", command: "du", step: "varve du --live work:data",
-			storage: [2]string{`"` + standInInventoryID + `"`, "null"}},
-		{name: "root", command: "du", target: "work:", step: "varve inventory create work"},
-		{name: "duration limit", command: "ls", flags: []string{"--max-duration", "1s"},
-			step: "varve ls --live --max-duration=1s work:data"},
-		{name: "live listing off", command: "summary", step: "varve storage edit work --live-listing",
-			storage: [2]string{`"live_listing":true`, `"live_listing":false`}},
-		{name: "other machine", command: "du", step: "run varve du --live work:data on devbox",
-			record: [2]string{standInMachine, "null"}},
-		{name: "incomplete walk", command: "summary", step: "varve summary --live work:data",
-			receipt: refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`)},
-		{name: "no inventory update", command: "du", step: "varve du --live work:data",
-			receipt: ok(`{"source":"live","inventory_id":null}`)},
+		{name: "no inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/storage/work", `"`+standInInventoryID+`"`, "null"),
+			stderr: "error: work has no inventory in use\n  to read it live: varve du --live work:data\n"},
+		{name: "root", args: []string{"du", "work:"},
+			stderr: "error: --refresh needs a folder or prefix below the storage root\n  to take an inventory: varve inventory create work\n"},
+		{name: "--live", args: []string{"du", "work:data", "--live"},
+			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve du --live work:data\n"},
+		{name: "--max-duration", args: []string{"ls", "work:data", "--max-duration", "1s"},
+			stderr: "error: --refresh needs a full read without --live or --max-duration\n  to read it live: varve ls --live --max-duration=1s work:data\n"},
+		{name: "live listing off", args: []string{"summary", "work:data"}, edit: replace("GET /api/v1/storage/work", `"live_listing":true`, `"live_listing":false`),
+			stderr: "error: work is not read live\n  to allow live reads: varve storage edit work --live-listing\n"},
+		{name: "another machine", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/record", standInMachine, "null"),
+			stderr: "error: the disk is on another machine\n  to read it live: run varve du --live work:data on devbox\n"},
+		{name: "an imported inventory", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"managed"`, `"external"`),
+			stderr: "error: the inventory in use was imported\n  to read it live: varve du --live work:data\n"},
+		{name: "an inventory no longer in use", args: []string{"du", "work:data"}, edit: replace("GET /api/v1/inventories/"+standInInventoryID, `"in_use":true`, `"in_use":false`),
+			stderr: "error: the selected inventory is no longer in use\n  to read it live: varve du --live work:data\n"},
+		{name: "--read-large on a disk", args: []string{"summary", "work:data", "--read-large"},
+			stderr: "error: --read-large reads the inventory of a Bucket alone\n"},
+		{name: "an R2 prefix", args: []string{"du", "lake:data/"}, edit: r2,
+			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve du --live lake:data/\n"},
+		{name: "an R2 prefix, --read-large", args: []string{"summary", "lake:data/", "--read-large"}, edit: r2,
+			stderr: "error: this Bucket cannot write a refreshed prefix into its inventory\n  to read it live: varve summary --live lake:data/\n"},
+		{name: "a file", args: []string{"du", "work:data/sibling"}, live: invalidPath("data/sibling", "selected path is not a container", "not_a_folder"),
+			stderr: "error: --refresh needs a folder on this Filesystem\n  to list the parent folder live: varve ls --live work:data\n"},
+		{name: "below a file", args: []string{"du", "work:data/sub"}, live: invalidPath("data/sub", `selected path is below a file at "data"`, ""),
+			stderr: "error: --refresh needs a folder on this Filesystem\n  to list the parent folder live: varve ls --live work:\n"},
+		{name: "below a file the token hides", args: []string{"du", "work:data/sub"}, token: "data", live: invalidPath("data/sub", `selected path is below a file at "data"`, ""),
+			stderr: "error: --refresh could not verify a folder on this Filesystem\n  to list the Filesystem root live: varve ls --live work:\n"},
+		{name: "below a file, as an older server says it", args: []string{"du", "work:data/sub"}, live: invalidPath("data/sub", "selected path does not exist", ""),
+			stderr: "error: --refresh could not verify a folder on this Filesystem\n  to list the Filesystem root live: varve ls --live work:\n"},
+		{name: "a missing folder is left to the refresh", args: []string{"summary", "work:data"}, live: invalidPath("data", localfs.ListingMissingPathMessage, ""),
+			receipt: refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`),
+			stderr:  "error: the server's own words\n  to read it live: varve summary --live work:data\n"},
+		{name: "an incomplete walk", args: []string{"summary", "work:data"}, live: listed,
+			receipt: refusal(http.StatusUnprocessableEntity, "INCOMPLETE_COVERAGE", `{"truncated_count":1,"not_reached_count":0}`),
+			stderr:  "error: the server's own words\n  to read it live: varve summary --live work:data\n"},
+		{name: "a measurement kept, the inventory not updated", args: []string{"du", "work:data"}, live: listed,
+			receipt: ok(`{"source":"live","inventory_id":null}`),
+			stderr:  "error: the path was measured, but it kept its previous measurement and the inventory in use was not updated\n  to read it live: varve du --live work:data\n"},
+		{name: "a measurement saved, the inventory not updated", args: []string{"du", "work:data"}, live: listed,
+			receipt: measured("directory"),
+			stderr:  "error: the path was measured and its measurement saved, but the inventory in use was not updated\n  to read it live: varve du --live work:data\n"},
+		{name: "a file measured, the inventory not updated", args: []string{"du", "work:data"}, live: listed,
+			receipt: measured("file"),
+			stderr:  "error: the path was measured and its measurement saved, but the inventory in use was not updated\n  to list the parent folder live: varve ls --live work:\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			routes := readRefreshRoutes()
-			if test.storage[0] != "" {
-				route := "GET /api/v1/storage/work"
-				routes[route][0].body = strings.Replace(routes[route][0].body, test.storage[0], test.storage[1], 1)
+			if test.edit != nil {
+				test.edit(routes)
 			}
-			if test.record[0] != "" {
-				route := "GET /api/v1/record"
-				routes[route][0].body = strings.Replace(routes[route][0].body, test.record[0], test.record[1], 1)
+			if test.token != "" {
+				t.Setenv("VARVE_TOKEN_FILE", "")
+				t.Setenv("VARVE_TOKEN", test.token)
 			}
 			var writes []string
+			if test.live.status != 0 {
+				routes[entries] = []standInAnswer{test.live}
+			}
 			if test.receipt.status != 0 {
-				routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
 				routes[refresh] = []standInAnswer{test.receipt}
-				writes = append(writes, refreshWrite)
+				writes = append(writes, refresh+"?path="+strings.TrimPrefix(test.args[1], "work:")+` {"require_full":true}`)
 			}
 
 			server, stand := serveRoutes(t, routes)
-			target := test.target
-			if target == "" {
-				target = "work:data"
-			}
-			got := runAgainst(t, server, append([]string{test.command, target, "--refresh"}, test.flags...)...)
-			if got.exit != 1 || got.stdout != "" || !strings.HasSuffix(got.stderr, test.step+"\n") {
-				t.Fatalf("exit %d, stdout %q, stderr %q, want a refusal with %q", got.exit, got.stdout, got.stderr, test.step)
-			}
+			runAgainst(t, server, append(test.args, "--refresh")...).check(t, commandRun{stderr: test.stderr, exit: 1})
+			stepsAccepted(t, test.stderr)
 			sameWrites(t, stand, writes...)
 			for _, operation := range []string{"usage", "path-patterns", "entries"} {
 				queries := stand.queries("GET " + readRefreshDisk + "/" + operation)
-				if operation == "entries" && test.receipt.status != 0 {
-					if len(queries) != 1 || queries[0] != "path=data&source=live&limit=1" {
-						t.Errorf("entries requests = %v, want only the live pre-check", queries)
+				if operation == "entries" && test.live.status != 0 {
+					if want := "path=" + url.QueryEscape(strings.TrimPrefix(test.args[1], "work:")) + "&source=live&limit=1"; len(queries) != 1 || queries[0] != want {
+						t.Errorf("entries requests = %q, want only the live check %q", queries, want)
 					}
 				} else if len(queries) != 0 {
-					t.Errorf("refusal made the follow-up %s read: %v", operation, queries)
+					t.Errorf("the refusal made the %s read: %q", operation, queries)
 				}
 			}
 		})
+	}
+}
+
+// stepsAccepted fails the test for each step of stderr whose varve
+// command line the command tree refuses, so that a refusal never offers
+// a command the CLI would reject.
+func stepsAccepted(t *testing.T, stderr string) {
+	t.Helper()
+	for line := range strings.Lines(stderr) {
+		_, command, ok := strings.Cut(strings.TrimSuffix(line, "\n"), ": varve ")
+		if !ok || !strings.HasPrefix(line, "  ") {
+			continue
+		}
+		words, ok := exampleWords(command)
+		if !ok {
+			t.Errorf("step %q: not a command line this test reads", line)
+			continue
+		}
+		if err := prepareLine(words); err != nil {
+			t.Errorf("step %q: %v", line, err)
+		}
+	}
+}
+
+// TestReadRefreshThenReads runs du with --refresh through an endpoint
+// where the refresh reads the folder live and writes it into the
+// inventory in use: du then reads the folder from that inventory and
+// prints it, after one refresh that requires a full read.
+func TestReadRefreshThenReads(t *testing.T) {
+	const refresh = "POST " + readRefreshDisk + "/path/refresh"
+	const usage = "GET " + readRefreshDisk + "/usage"
+	routes := readRefreshRoutes()
+	routes["GET "+readRefreshDisk+"/entries"] = []standInAnswer{ok(`{"items":[],"listing":{"source":"live"},"warnings":[]}`)}
+	routes[refresh] = []standInAnswer{ok(`{"source":"live","inventory_id":"` + standInInventoryID + `","updated_count":1,"unchanged":[],"unchanged_count":0}`)}
+	routes[usage] = []standInAnswer{ok(`{"storage_id":"fs_d6jc2s8fctc5g3p2m7g0","path":"data","kind":"directory","coverage":"full","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z",
+		"subtree":{"file_count":2,"size_bytes":10,"allocated_bytes":8192},"children":[{"path":"data/sub","display_name":"sub","kind":"directory","subtree":{"file_count":2,"size_bytes":10,"allocated_bytes":8192},"children":[]}]}`)}
+	server, stand := serveRoutes(t, routes)
+
+	got := runAgainst(t, server, "du", "work:data", "--refresh")
+	got.check(t, commandRun{stdout: withInventoryAge("Inventory as of 2026-11-29 09:06 UTC · @AGE@\n"+
+		"PATH       FILES  ON DISK\n"+
+		"work:data      2  8.0 KiB\n"+
+		"sub            2  8.0 KiB\n", got.stdout)})
+	// The refresh, then the query of the paths under data measured after
+	// the inventory, which finds none.
+	sameWrites(t, stand, refresh+`?path=data {"require_full":true}`,
+		`POST /api/v1/paths/query {"filter":{"query":"refreshed:\u003e=2026-11-29T09:06:00.000000001Z","storage_ids":["fs_d6jc2s8fctc5g3p2m7g0"],"under_path":"data"},"limit":1000,"sort":"path"}`)
+	if asked := stand.queries(usage); len(asked) != 1 || asked[0] != "path=data&depth=1" {
+		t.Errorf("usage asked %q, want once path=data&depth=1", asked)
 	}
 }
 
@@ -159,48 +272,38 @@ func TestInventoryAgeReports(t *testing.T) {
 					routes["GET /api/v1/inventories/"+standInInventoryID] = []standInAnswer{ok(`{"ownership":"external","status":"completed"}`)}
 				}
 
-				server, _ := serveRoutes(t, routes)
-				var stdout, stderr bytes.Buffer
-				a := &app{
-					now: func() time.Time { return listed.Add(test.wait) },
-					env: func(key string) string {
-						if key == "VARVE_ENDPOINT" {
-							return server.URL
-						}
-						return ""
-					},
-					screen: screen{sameTerminal: test.terminal},
-				}
-				root := &cobra.Command{Use: "varve", SilenceErrors: true, SilenceUsage: true,
-					PersistentPreRunE: func(command *cobra.Command, _ []string) error { return a.prepare(command) }}
-				a.flags.add(root)
-				root.AddCommand(a.newDu(), a.newSummary(), a.newLs())
-				root.SetOut(&stdout)
-				root.SetErr(&stderr)
+				server, stand := serveRoutes(t, routes)
 				args := []string{name, target, "-o", test.format}
 				if name == "du" {
 					args = append(args, "-d", "0")
 				}
-				if exit := Run(t.Context(), root, args); exit != 0 {
-					t.Fatalf("exit %d: %s", exit, &stderr)
+				got := runAged(t, nil, server.URL, listed.Add(test.wait), test.terminal, args...)
+				stdout, stderr := bytes.NewBufferString(got.stdout), bytes.NewBufferString(got.stderr)
+				if got.exit != 0 {
+					t.Fatalf("exit %d: %s", got.exit, stderr)
+				}
+				// The note reads only the inventory: an endpoint's live
+				// listing of the folder is not asked for it.
+				if queries := stand.queries("GET " + storagePath + "/entries"); name == "ls" && (len(queries) != 1 || strings.Contains(queries[0], "source=")) {
+					t.Errorf("entries queries = %q, want exactly one without source", queries)
 				}
 
 				if test.wantAge == "" {
 					if strings.Contains(stdout.String(), "Inventory as of") || strings.Contains(stdout.String(), "ago") {
-						t.Errorf("machine output contains inventory age: %s", &stdout)
+						t.Errorf("machine output contains inventory age: %s", stdout)
 					}
 				} else if header := "Inventory as of 2026-12-01 09:04 UTC · " + test.wantAge + "\n"; !strings.HasPrefix(stdout.String(), header) {
-					t.Errorf("stdout = %q, want first line %q", &stdout, header)
+					t.Errorf("stdout = %q, want first line %q", stdout, header)
 				}
 
 				if directoryBucket {
 					const want = "note: the inventory is at least 7 days old\n  to import a fresh listing: varve inventory import lake LOCATION\n"
 					if stderr.String() != want {
-						t.Errorf("stderr = %q, want %q", &stderr, want)
+						t.Errorf("stderr = %q, want %q", stderr, want)
 					}
 				} else if test.wantFlag == "" {
 					if stderr.Len() != 0 {
-						t.Errorf("unexpected stderr: %s", &stderr)
+						t.Errorf("unexpected stderr: %s", stderr)
 					}
 				} else {
 					rerun := "varve " + name + " " + test.wantFlag
@@ -210,13 +313,41 @@ func TestInventoryAgeReports(t *testing.T) {
 					rerun += " --output=table work:data"
 					if strings.Count(stderr.String(), "note: the inventory is at least 7 days old") != 1 ||
 						!strings.HasSuffix(stderr.String(), rerun+"\n") {
-						t.Errorf("stderr = %q, want one stale note with %q", &stderr, rerun)
+						t.Errorf("stderr = %q, want one stale note with %q", stderr, rerun)
 					}
 				}
 				if test.label == "fresh" || test.label == "threshold" {
-					t.Logf("stdout:\n%s stderr:\n%s", &stdout, &stderr)
+					t.Logf("stdout:\n%s stderr:\n%s", stdout, stderr)
 				}
 			})
 		}
 	}
+}
+
+// runAged runs du, summary or ls once with the clock at now, standard
+// output and error on one terminal when sameTerminal, and the server
+// reached through read when it is set, else at endpoint.
+func runAged(t *testing.T, read Connect, endpoint string, now time.Time, sameTerminal bool, args ...string) commandRun {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	a := &app{
+		read: read,
+		now:  func() time.Time { return now },
+		env: func(key string) string {
+			if key == "VARVE_ENDPOINT" {
+				return endpoint
+			}
+			return ""
+		},
+		screen: screen{sameTerminal: sameTerminal},
+	}
+	root := &cobra.Command{Use: "varve", SilenceErrors: true, SilenceUsage: true,
+		PersistentPreRunE: func(command *cobra.Command, _ []string) error { return a.prepare(command) }}
+	a.flags.add(root)
+	root.AddCommand(a.newDu(), a.newSummary(), a.newLs())
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	exit := Run(t.Context(), root, args)
+
+	return commandRun{stdout.String(), stderr.String(), exit}
 }

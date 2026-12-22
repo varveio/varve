@@ -29,7 +29,7 @@ func TestInventoryIDEitherCase(t *testing.T) {
 	refreshRequestJSON(t, serve, http.MethodPost, "/api/v1/storage/work/path/refresh?path=", "", http.StatusAccepted, &started)
 	var inventory apiv1.Inventory
 	refreshRequestJSON(t, serve, http.MethodGet, "/api/v1/inventories/"+strings.ToUpper(started.Inventory.ID), "", http.StatusOK, &inventory)
-	if inventory.ID != started.Inventory.ID {
+	if inventory.ID != started.Inventory.ID || inventory.ID != strings.ToLower(inventory.ID) || !strings.HasPrefix(inventory.ID, "inv_") {
 		t.Fatalf("uppercase getInventory answered %q, want %q", inventory.ID, started.Inventory.ID)
 	}
 

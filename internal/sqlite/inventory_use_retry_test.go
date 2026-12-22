@@ -130,9 +130,7 @@ func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
 	ended := useBegan.Add(time.Hour)
 	first := record.completed(t, 1, ended)
 	use := record.use(t, first, ended)
-	if _, err := record.store.RegisterPath(t.Context(), record.bucket, "late-0", nil, ended); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.bucket, "late-0", storage.RegisterPathInput{}, ended)
 	reader, err := Open(t.Context(), record.path)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +144,7 @@ func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
 		held = append(held, writerHeld(t, record.path))
 		if !held[len(held)-1] && len(held) <= useRetries {
 			// Another registration arrives while the listing is read.
-			if _, err := record.store.RegisterPath(ctx, record.bucket, fmt.Sprintf("late-%d", len(held)), nil, ended); err != nil {
+			if _, err := record.store.ApplyRegistrationsAtomically(ctx, record.bucket, []storage.RegistrationWrite{{Path: fmt.Sprintf("late-%d", len(held))}}, ended); err != nil {
 				return nil, err
 			}
 		}

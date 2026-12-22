@@ -283,7 +283,7 @@ func remoteFixtureHandle(ctx context.Context, t *testing.T, location string) sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	return storage.InventoryHandleRecord{Location: location, PublishedAt: listing.published, ManifestSHA256: listing.manifest, Snapshot: snapshot, RefreshFrom: storage.RefreshFromInventory}
+	return storage.InventoryHandleRecord{Location: location, PublishedAt: listing.published, ManifestSHA256: listing.manifest, Snapshot: snapshot}
 }
 
 // TestWarmRemoteInventoryRefusesAReplacedPart replaces a part under an open

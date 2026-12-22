@@ -43,9 +43,7 @@ func newUseRecord(t *testing.T) useRecord {
 
 	record := useRecord{path: path, store: store, bucket: testInventoryBucket(t, store, 1), holder: testInventoryBucket(t, store, 9)}
 	for _, registered := range []string{"", "a"} {
-		if _, err := store.RegisterPath(t.Context(), record.bucket, registered, nil, inventoryTestTime); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, record.bucket, registered, storage.RegisterPathInput{}, inventoryTestTime)
 	}
 	return record
 }
@@ -66,9 +64,7 @@ func (record useRecord) completed(t *testing.T, value byte, ended time.Time) ext
 	})
 
 	folder := storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"varve.inventory_id": extid.NewInventoryID(id).String()}}
-	if _, err := record.store.RegisterPathWithMetadata(t.Context(), record.holder, record.folder(id), folder, inventoryTestTime); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.holder, record.folder(id), folder, inventoryTestTime)
 	return id
 }
 
@@ -178,9 +174,7 @@ func TestUseInventoryReadsAPathRegisteredAfterItsReadWasPrepared(t *testing.T) {
 	first := record.completed(t, 1, ended)
 	use := record.use(t, first, ended)
 
-	if _, err := record.store.RegisterPath(t.Context(), record.bucket, "late", nil, ended.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.bucket, "late", storage.RegisterPathInput{}, ended.Add(time.Hour))
 	var asked []string
 	use.ReadMore = func(_ context.Context, paths []string) (map[string]storage.ObservationRecord, error) {
 		asked = append(asked, paths...)
@@ -220,9 +214,7 @@ func TestUseInventoryLeavesAPathItCannotReadForItsFirstRead(t *testing.T) {
 	ended := useBegan.Add(time.Hour)
 	first := record.completed(t, 1, ended)
 	use := record.use(t, first, ended)
-	if _, err := record.store.RegisterPath(t.Context(), record.bucket, "late", nil, ended.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.bucket, "late", storage.RegisterPathInput{}, ended.Add(time.Hour))
 
 	result, err := record.commit(t, use)
 	if err != nil {
@@ -326,9 +318,7 @@ func TestAutomaticUseRefusedKeepsTheSelectionAndRecordsWhy(t *testing.T) {
 	before := record.observedAt(t)
 
 	use := record.use(t, second, ended.Add(time.Hour))
-	if _, err := record.store.RegisterPath(t.Context(), record.bucket, "late", nil, ended); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.bucket, "late", storage.RegisterPathInput{}, ended)
 	use.ReadMore = func(ctx context.Context, _ []string) (map[string]storage.ObservationRecord, error) {
 		named := storage.NamedStorage{ID: record.bucket, Slug: "bucket-b"}
 		if _, err := record.store.UnregisterPath(ctx, named, "late", false, func(storage.MetadataState) error { return nil }); err != nil {
@@ -474,7 +464,9 @@ func TestKeptInventoryIsCheckedInsideTheTransaction(t *testing.T) {
 			current.Description = &description
 			return current, nil
 		}
-		_, err := record.store.UpdateStorageSelecting(t.Context(), storage.ParseStorageRef(record.bucket.String()), inventoryTestTime, describe, &storage.InventorySelection{Kept: &first})
+		_, err := record.store.UpdateStorage(t.Context(), storage.ParseStorageRef(record.bucket.String()), inventoryTestTime, describe, storage.UpdateStorageOptions{
+			Selection: &storage.InventorySelection{Kept: &first},
+		})
 		return err
 	}
 	if err := update(); !errors.Is(err, storage.ErrSelectionChanged) {

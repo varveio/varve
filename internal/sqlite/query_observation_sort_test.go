@@ -21,9 +21,7 @@ func TestQueryObservationSortsFollowKindWithNullsLastAcrossPages(t *testing.T) {
 	registered := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	id := createRegisteredAtFilesystem(t, store, 51, "observed", registered)
 	for _, path := range []string{"big-dir", "small-file", "stale-link", "never", "gone", "tie-a", "tie-b"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, registered); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, registered)
 	}
 
 	observe := func(path, kind string, exactBytes, statsCount, statsBytes any, observedAt time.Time) {
@@ -87,9 +85,7 @@ func TestQueryObservedAtOrdersSubsecondTimesChronologically(t *testing.T) {
 		"next":     base.Add(time.Nanosecond),
 		"earliest": base.Add(-time.Millisecond),
 	} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, base); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, base)
 		if _, err := store.db.ExecContext(ctx, `UPDATE paths SET
   kind = 'directory',
   coverage = 'full',
@@ -118,7 +114,6 @@ WHERE path = ?`, formatTime(observedAt), path); err != nil {
 }
 
 func TestQueryValueSortTagFilterMatchesPathSortPopulation(t *testing.T) {
-	ctx := context.Background()
 	store := testStore(t)
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	filesystem := createRegisteredAtFilesystem(t, store, 71, "tagged", now)
@@ -128,14 +123,7 @@ func TestQueryValueSortTagFilterMatchesPathSortPopulation(t *testing.T) {
 
 	tag := func(id extid.StorageID, path string, tags map[string]string) {
 		t.Helper()
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
-		if len(tags) > 0 {
-			if _, err := store.PatchTags(ctx, id.Owner(), path, tags, now); err != nil {
-				t.Fatal(err)
-			}
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{Tags: tags}, now)
 	}
 	tag(filesystem, "", map[string]string{"project": "root"})
 	tag(filesystem, "runs", map[string]string{"project": "alpha", "kind": "dataset"})

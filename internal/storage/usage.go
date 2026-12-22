@@ -34,12 +34,32 @@ type StorageUsageRequest struct {
 	Handle *InventoryHandleRecord
 }
 
-// StorageUsageSource computes a usage report from a Bucket's or a
-// Filesystem's attached inventory. A resource with no inventory fails with
-// INVENTORY_REQUIRED, never by reading another source.
+// StorageUsageSource is what a service reads usage reports and patterns
+// through (Readers.Usages): from a storage's inventory, and, as a
+// LiveReader, from what the storage holds now.
 type StorageUsageSource interface {
-	BucketUsage(context.Context, BucketRecord, StorageUsageRequest) (usage.Result, usage.Run, error)
-	FilesystemUsage(context.Context, FilesystemRecord, StorageUsageRequest) (usage.Result, usage.Run, error)
+	PatternReader
+	LiveReader
+
+	// BucketUsage and FilesystemUsage compute a usage report from a
+	// Bucket's or a Filesystem's attached inventory. A resource with no
+	// inventory fails with INVENTORY_REQUIRED, never by reading another
+	// source.
+	BucketUsage(ctx context.Context, bucket BucketRecord, request StorageUsageRequest) (usage.Result, usage.Run, error)
+	FilesystemUsage(ctx context.Context, filesystem FilesystemRecord, request StorageUsageRequest) (usage.Result, usage.Run, error)
+
+	// MachineUsage combines the inventories of mounts into the usage
+	// report of a machine path. A source with no usable inventory among
+	// them refuses with ErrNoUsableInventory.
+	MachineUsage(ctx context.Context, mounts []UsageMount, request usage.Request, panelPath func(string) string) (MachineUsageRead, error)
+
+	// InventoryBucketObject looks up one exact key in a Bucket's
+	// inventory (InventoryObject).
+	InventoryBucketObject(ctx context.Context, id extid.StorageID, bucket BucketRecord, key string, handle InventoryHandleRecord) (InventoryObject, error)
+
+	// UsageLimits are the bounds of the usage reports the source reads:
+	// a read-only server's, or else UsageReadLimit and UsageFolderLimit.
+	UsageLimits() UsageLimits
 }
 
 func (s *Service) filesystemUsage(ctx context.Context, request StorageUsageRequest) (usage.Result, usage.Run, error) {

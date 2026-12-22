@@ -58,21 +58,6 @@ WHERE p.registration_pk = sqlc.arg(registration_pk)
   AND s.resource_kind = sqlc.arg(resource_kind)
   AND s.storage_id = sqlc.arg(storage_id);
 
--- name: ListRegisteredDescendantPathsAtRoot :many
-SELECT path
-FROM paths
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND path > ''
-ORDER BY path COLLATE BINARY;
-
--- name: ListRegisteredDescendantPathsInRange :many
-SELECT path
-FROM paths
-WHERE storage_pk = sqlc.arg(storage_pk)
-  AND path > sqlc.arg(lower_path)
-  AND path < sqlc.arg(upper_path)
-ORDER BY path COLLATE BINARY;
-
 -- name: ListStoragePaths :many
 SELECT path
 FROM paths
@@ -119,14 +104,6 @@ FROM path_attributes
 WHERE storage_pk = ?
   AND path = ?
 ORDER BY key;
-
--- name: ListStorageTagKeys :many
-SELECT
-  tags.key,
-  COUNT(*) AS registered_count
-FROM path_tags AS tags
-GROUP BY tags.key
-ORDER BY tags.key;
 
 -- name: ListUsagePaths :many
 SELECT

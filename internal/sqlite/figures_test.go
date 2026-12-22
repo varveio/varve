@@ -44,9 +44,7 @@ func newFiguresRecord(t *testing.T) figuresRecord {
 
 func (record figuresRecord) register(t *testing.T, path string) {
 	t.Helper()
-	if _, err := record.store.RegisterPath(t.Context(), record.id, path, nil, record.listed.Add(-time.Hour)); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.id, path, storage.RegisterPathInput{}, record.listed.Add(-time.Hour))
 }
 
 // publication is a count of the record as source read it, each registered
@@ -246,34 +244,57 @@ func (record figuresRecord) version(expected, manifest string, keeps bool) stora
 	}
 }
 
-// A Bucket's version replaces the keys under a key prefix: it clears the
-// figures of a/b/, of what is under it and of what is above it, but not of
-// a/bc/, whose name begins with a/b, nor of x/, whose profile is carried
-// to the new manifest; counted again, the figures are complete. A version
-// that keeps no other figure clears every one.
+// A Bucket's version that does not keep the stored totals complete clears
+// the figures of the key prefix it replaced: those of a/b/, of what is
+// under it and of what is above it, but not of a/bc/, whose name begins
+// with a/b, nor of x/, whose profile is carried to the new manifest. So
+// does a version counted for keeping them whose count the record does not
+// match. A version that keeps no other figure clears every one. Counted
+// again, the figures are complete.
 func TestBucketInventoryVersionClearsByPrefix(t *testing.T) {
-	record := newFiguresRecord(t)
-	record.register(t, "a/bc/")
-	record.publish(t)
+	ranged := []string{"a/bc/", "x/"}
+	for _, test := range []struct {
+		name     string
+		update   func(update *storage.InventoryVersionUpdate)
+		kept     []string
+		profiles string
+	}{
+		{"nothing counted", func(*storage.InventoryVersionUpdate) {}, ranged, secondManifest},
+		{"counted, but not as the record holds it", func(update *storage.InventoryVersionUpdate) {
+			// The count of the version replaced gives a/b/ and a/b/c/ two
+			// objects each, where the record stores one.
+			two := usage.OwnFigures{Measure: usage.Measure{Objects: 2, Bytes: 20}}
+			update.Figures = &storage.VersionFigures{
+				Prefix:         "a/b/",
+				InventoryID:    update.Expected.InventoryID,
+				ManifestSHA256: update.ManifestSHA256,
+				Coverage:       storage.InventoryCoverageFull,
+				Own:            map[string]usage.OwnFigures{"a/b/": two, "a/b/c/": two},
+				Old:            map[string]usage.OwnFigures{"a/b/": two, "a/b/c/": two},
+			}
+		}, ranged, secondManifest},
+		{"keeps no other figure", func(update *storage.InventoryVersionUpdate) { update.KeepsOthers = false }, nil, "null"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := newFiguresRecord(t)
+			record.register(t, "a/bc/")
+			record.publish(t)
 
-	version := record.version
-	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, version(firstManifest, secondManifest, true)); err != nil {
-		t.Fatal(err)
-	}
-	kept := []string{"a/bc/", "x/"}
-	wantStored(t, record, kept, kept, kept, false)
-	if got := queryLines(t, record.store.db, "SELECT profiles_manifest_sha256 FROM inventory_handles"); !slices.Equal(got, []string{secondManifest}) {
-		t.Errorf("kept profiles are at %q, want the new manifest", got)
-	}
+			update := record.version(firstManifest, secondManifest, true)
+			test.update(&update)
+			if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, update); err != nil {
+				t.Fatal(err)
+			}
+			wantStored(t, record, test.kept, test.kept, test.kept, false)
+			if got := queryLines(t, record.store.db, "SELECT coalesce(profiles_manifest_sha256, 'null') FROM inventory_handles"); !slices.Equal(got, []string{test.profiles}) {
+				t.Errorf("kept profiles are at %.8q, want %.8s", got, test.profiles)
+			}
 
-	all := []string{"", "a/", "a/b/", "a/b/c/", "a/bc/", "x/"}
-	record.publish(t)
-	wantStored(t, record, all, all, all, true)
-
-	if _, err := record.store.PublishInventoryVersion(t.Context(), record.id, version(secondManifest, thirdManifest, false)); err != nil {
-		t.Fatal(err)
+			all := []string{"", "a/", "a/b/", "a/b/c/", "a/bc/", "x/"}
+			record.publish(t)
+			wantStored(t, record, all, all, all, true)
+		})
 	}
-	wantStored(t, record, nil, nil, nil, false)
 }
 
 // A version refused after it carried the profiles, as by a total the
@@ -457,9 +478,7 @@ func TestUpgradeFromSchemaTwoAddsFigures(t *testing.T) {
 	if figures, err := store.StoredFigures(t.Context(), record.id, "", false); err != nil || figures.Profiles[""].Total.Files != 3 {
 		t.Errorf("upgraded root profile = %+v, %v; want 3 files", figures.Profiles[""], err)
 	}
-	if _, err := store.RegisterPath(t.Context(), record.id, "a/b/", map[string]string{"team": "keep"}, record.listed); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, record.id, "a/b/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, record.listed)
 	if got := queryLines(t, store.db, "SELECT path FROM paths WHERE registration_method <> 'manual'"); len(got) != 0 {
 		t.Errorf("automatic after a tag = %q", got)
 	}
@@ -600,31 +619,5 @@ func clearInventory(t *testing.T, record figuresRecord) {
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A child folder whose name is not valid UTF-8 keeps its bytes through the
-// record: JSON gives Name with U+FFFD in it, and NameBytes the name itself,
-// which the profile a reader gets back answers with (ProfileChild.Key).
-func TestStoredFiguresKeepAChildNameThatIsNotUTF8(t *testing.T) {
-	record := newFiguresRecord(t)
-	source := record.source(t)
-	publication := record.publication(source)
-	const name = "\xffb/"
-	root := publication.Figures.Paths[""]
-	root.Profile.Children.Top = []usage.ProfileChild{{Name: name, NameBytes: []byte(name), ProfileMeasure: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}}}
-	root.Profile.Children.Folders = 1
-	publication.Figures.Paths[""] = root
-	if _, err := record.store.PublishFigures(t.Context(), publication); err != nil {
-		t.Fatal(err)
-	}
-
-	figures, err := record.store.StoredFigures(t.Context(), record.id, "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	children := figures.Profiles[""].Children.Top
-	if len(children) != 1 || children[0].Key() != name || children[0].Name == name {
-		t.Fatalf("children = %+v, want the name %q back from its bytes, beside a valid text", children, name)
 	}
 }

@@ -200,10 +200,7 @@ func (s *Service) publicPricingBucket(ctx context.Context, bucket BucketRecord, 
 	if bucket.Provider != BucketProviderGCS {
 		return bucket, budget
 	}
-	reader, ok := s.bucketSource.(interface {
-		PublicGCSLocation(context.Context, BucketRecord) (BucketLocation, error)
-	})
-	if !ok {
+	if s.bucketSource == nil {
 		return bucket, budget
 	}
 	// An optional metadata request must not hold up a usable public listing.
@@ -214,7 +211,7 @@ func (s *Service) publicPricingBucket(ctx context.Context, bucket BucketRecord, 
 	start := time.Now()
 	lookup, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	location, err := reader.PublicGCSLocation(lookup, bucket)
+	location, err := s.bucketSource.PublicGCSLocation(lookup, bucket)
 	if budget > 0 {
 		// Zero means unlimited to the listing reader.
 		budget = max(time.Nanosecond, budget-time.Since(start))

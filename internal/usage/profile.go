@@ -18,6 +18,15 @@ const ProfileVersion = 3
 // apart from it.
 const ProfileProducer = "varve"
 
+// CurrentProfileFormat reports whether a stored profile of version,
+// written by producer, is of the form this build reads. A reader takes a
+// profile of another form as absent, and a writer stores every profile in
+// this form (ProfileVersion, ProfileProducer). The patterns beside a
+// profile carry their own format (storage.DecodeStoredPatterns).
+func CurrentProfileFormat(version int64, producer string) bool {
+	return version == ProfileVersion && producer == ProfileProducer
+}
+
 // Profile describes every object at or under one registered path of a
 // Bucket, its registered paths below included: the whole subtree. It holds
 // counts by size, extension, month, storage class and immediate child

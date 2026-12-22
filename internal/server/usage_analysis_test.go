@@ -4,23 +4,26 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	swathlisting "github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/usage"
@@ -326,15 +329,11 @@ func TestStorageUsageEstimatesEachFolderAndTagValue(t *testing.T) {
 		t.Fatalf("analysis = %v, %v", analysis, err)
 	}
 	body := analysis.JSON200
-	region := "us-east-1"
-	prices, err := objprice.S3(&region, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := prices.Class("STANDARD", 3, 105, 105).Plus(prices.Class("STANDARD_IA", 1, 10, 131072))
+	// 105 bytes in STANDARD and 10 in STANDARD_IA, billed as its minimum
+	// of 128 KiB, at the us-east-1 rates of 2026-11-24.
 	check := func(name string, cost *apiv1.EstimatedStorageCost) {
 		t.Helper()
-		if cost == nil || cost.MonthlyUsd == nil || *cost.MonthlyUsd != objprice.FormatUSD(want.MonthlyUSD) ||
+		if cost == nil || cost.MonthlyUsd == nil || *cost.MonthlyUsd != "0.000002" ||
 			cost.BillableBytes != 105+131072 || cost.ObjectsAtMinimum == nil || *cost.ObjectsAtMinimum != 1 || cost.UnpricedObjects != 0 {
 			t.Fatalf("%s estimate = %+v", name, cost)
 		}
@@ -531,7 +530,7 @@ func TestFilesystemUsageSpace(t *testing.T) {
 
 // filesystemAnalysisClient serves the analysis of the Filesystem `work` from
 // one listing, and returns the record's inventory in use for a test to change.
-func filesystemAnalysisClient(t *testing.T, listing storage.StorageUsageSource) (*apiv1.ClientWithResponses, *inventoryInUse) {
+func filesystemAnalysisClient(t *testing.T, listing usageFilesystem) (*apiv1.ClientWithResponses, *inventoryInUse) {
 	t.Helper()
 
 	record := newTestRecord(t)
@@ -548,19 +547,29 @@ func filesystemAnalysisClient(t *testing.T, listing storage.StorageUsageSource) 
 	repository := &inventoryInUse{Store: record.store, id: record.id, handle: storage.InventoryHandleRecord{
 		InventoryID: &inventory, ListingFinishedAt: &finished, ManifestSHA256: manifest,
 	}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: listing}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: filesystemUsage{files: listing}}, nil, nil)
 
 	return localClient(t, Backend{Service: service, Store: record.backend.Store}), repository
 }
 
 type usageFilesystem []swathlisting.Entry
 
-func (usageFilesystem) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+// filesystemUsage reads the usage reports of a Filesystem from files.
+type filesystemUsage struct {
+	storage.StorageUsageSource
+	files usageFilesystem
+}
+
+func (filesystemUsage) UsageLimits() storage.UsageLimits {
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+}
+
+func (filesystemUsage) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	return usage.Result{}, usage.Run{}, errors.New("no Bucket inventory")
 }
 
-func (files usageFilesystem) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	run := usage.Run{Objects: usage.WalkedLengths(files, nil)}
+func (source filesystemUsage) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	run := usage.Run{Objects: usage.WalkedLengths(source.files, nil)}
 	result, err := usage.Compute(ctx, run, request.Usage)
 	return result, run, err
 }
@@ -575,45 +584,61 @@ func (files usageFilesystem) Walk(_ context.Context, request swathlisting.WalkRe
 	return swathlisting.WalkSummary{Entries: int64(len(batch.Entries))}, emit(batch)
 }
 
-// linksFilesystem is a usageFilesystem listed at swath's links tier, which
-// can lose one entry's identity (usage.WalkedLinksLengths).
-type linksFilesystem []swathlisting.Entry
+// TestUsageQueryFieldsReadTheirOwnFigures counts, under each term of a
+// usage query, the files whose own figure meets it, on figures that set
+// them apart: in a Filesystem a sparse file of 200 MiB on 8 MiB of disk,
+// one of 100 bytes on 4 KiB and one of 5000 bytes on 8 KiB, where size is
+// the space on disk; and in a Bucket whose atlas/ and orion/ carry tags,
+// the files with no owner, and none for a key both given and missing.
+func TestUsageQueryFieldsReadTheirOwnFigures(t *testing.T) {
+	filesystem, _ := filesystemAnalysisClient(t, usageFilesystem{
+		{Kind: swathlisting.KindDir, Key: []byte("dir/"), AllocatedBytes: new(int64(512))},
+		{Kind: swathlisting.KindFile, Key: []byte("dir/sparse.bin"), Size: new(int64(200 << 20)), AllocatedBytes: new(int64(8 << 20)), Links: new(uint32(1))},
+		{Kind: swathlisting.KindFile, Key: []byte("dir/small.txt"), Size: new(int64(100)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))},
+		{Kind: swathlisting.KindFile, Key: []byte("dir/plain"), Size: new(int64(5000)), AllocatedBytes: new(int64(8192)), Links: new(uint32(1))},
+	})
+	bucket := localClient(t, newUsageQueryBackend(t))
 
-func (linksFilesystem) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	return usage.Result{}, usage.Run{}, errors.New("no Bucket inventory")
+	for _, test := range []struct {
+		client       *apiv1.ClientWithResponses
+		storage      string
+		query        string
+		files, bytes int64
+	}{
+		{filesystem, "work", "file_size:>=4KiB", 2, 200<<20 + 5000},
+		{filesystem, "work", "on_disk:>=8KiB", 2, 200<<20 + 5000},
+		{filesystem, "work", "size:<6KiB", 1, 100},
+		{bucket, "archive", "-owner:*", 5, 105922860},
+		{bucket, "archive", "owner:ana -owner:*", 0, 0},
+	} {
+		answer, err := test.client.GetUsageWithResponse(t.Context(), test.storage, &apiv1.GetUsageParams{Query: &test.query})
+		if err != nil || answer.JSON200 == nil {
+			t.Fatalf("%s: usage = %v, %v", test.query, answer, err)
+		}
+		if files, bytes := answer.JSON200.Subtree.FileCount, answer.JSON200.Subtree.SizeBytes; files == nil || bytes == nil || *files != test.files || *bytes != test.bytes {
+			t.Errorf("%s: subtree = %s, want %d files of %d bytes", test.query, answer.Body, test.files, test.bytes)
+		}
+	}
 }
 
-func (files linksFilesystem) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	run := usage.Run{Objects: usage.WalkedLinksLengths(usageFilesystem(files), nil)}
-	result, err := usage.Compute(ctx, run, request.Usage)
-	return result, run, err
-}
-
-// TestUsageLeavingOutUnidentifiedEntries answers the usage of a Windows
-// drive's inventory, recorded full, that holds a locked file without its
-// link count and an entry of kind unknown: the figures count the readable
-// file alone, the coverage is truncated with no unread_entries_only, and
-// the kinds part lists the unknown entry as `other`, as listEntries does.
-func TestUsageLeavingOutUnidentifiedEntries(t *testing.T) {
-	client, _ := filesystemAnalysisClient(t, linksFilesystem{
+// TestUsageKindsCountAnUnreadKindAsOther lists, in the kinds part, an
+// entry whose kind the listing could not read as other, beside a pipe, as
+// listEntries lists it.
+func TestUsageKindsCountAnUnreadKindAsOther(t *testing.T) {
+	client, _ := filesystemAnalysisClient(t, usageFilesystem{
 		{Kind: swathlisting.KindDir, Key: []byte("dir/"), AllocatedBytes: new(int64(0)), Links: new(uint32(1))},
-		{Kind: swathlisting.KindFile, Key: []byte("dir/DumpStack.log.tmp"), Size: new(int64(8192)), AllocatedBytes: new(int64(8192))},
 		{Kind: swathlisting.KindFile, Key: []byte("dir/ok.dll"), Size: new(int64(10)), AllocatedBytes: new(int64(4096)), Links: new(uint32(1))},
 		{Kind: swathlisting.KindOther, Key: []byte("dir/pipe"), AllocatedBytes: new(int64(0)), Links: new(uint32(1))},
 		{Kind: swathlisting.KindUnknown, Key: []byte("dir/unknown")},
 	})
-	response, err := client.GetUsageWithResponse(t.Context(), "work", &apiv1.GetUsageParams{Path: new("dir"), Include: &everyUsagePart})
+	parts := []apiv1.UsagePart{apiv1.UsagePartKinds}
+	response, err := client.GetUsageWithResponse(t.Context(), "work", &apiv1.GetUsageParams{Path: new("dir"), Include: &parts})
 	if err != nil || response.JSON200 == nil {
 		t.Fatalf("usage = %v, %v", response, err)
 	}
-	got := response.JSON200
-	if got.Coverage != apiv1.CoverageTruncated || got.UnreadEntriesOnly != nil || got.Subtree.FileCount == nil || *got.Subtree.FileCount != 1 ||
-		got.Subtree.SizeBytes == nil || *got.Subtree.SizeBytes != 10 {
-		t.Fatalf("usage = %s, want ok.dll alone, truncated without unread_entries_only", response.Body)
-	}
-	wantKinds := []apiv1.UsageKind{{Kind: apiv1.EntryKindFile, EntryCount: 2}, {Kind: apiv1.EntryKindOther, EntryCount: 2}}
-	if got.Kinds == nil || !slices.Equal(*got.Kinds, wantKinds) {
-		t.Fatalf("kinds = %+v, want 2 files and 2 others", got.Kinds)
+	want := []apiv1.UsageKind{{Kind: apiv1.EntryKindFile, EntryCount: 1}, {Kind: apiv1.EntryKindOther, EntryCount: 2}}
+	if got := response.JSON200.Kinds; got == nil || !slices.Equal(*got, want) {
+		t.Fatalf("kinds = %s, want %+v", response.Body, want)
 	}
 }
 
@@ -753,4 +778,81 @@ func sizeBandGroups(t *testing.T, rows []apiv1.UsageSizeBandGroup) []apiv1.Usage
 
 func samePointer(got, want *int64) bool {
 	return got == nil && want == nil || got != nil && want != nil && *got == *want
+}
+
+// TestUsageAnswerIsWrittenAsTheEncoderWroteIt writes usage reports a
+// piece at a time (writeUsageResponse) and compares each with what
+// encoding/json's Encoder wrote of the whole answer before, byte for byte:
+// nil and empty slices, a null and an absent member, strings an HTML page
+// would escape, numbers above 2^53, and a value with fractional numbers,
+// which no usage report holds but the writer takes as any value.
+func TestUsageAnswerIsWrittenAsTheEncoderWroteIt(t *testing.T) {
+	large := int64(1<<53 + 1)
+	most := int64(9_223_372_036_854_775_807)
+	zero := int64(0)
+	nullCount := (*int64)(nil)
+	escaped := "<script>&amp;</script>    \"quoted\" \\ \x01 é"
+	usd := "0.0000001"
+	basis := apiv1.PriceBasisProvider
+	kind := apiv1.EntryKindObjectAndPrefix
+	observed := wire.Time{Time: time.Date(2026, 11, 24, 3, 10, 0, 192735911, time.FixedZone("east", 3*60*60))}
+	raw := []byte{0xff, 0x00, '<'}
+	storageClass := "STANDARD"
+	hints := map[string]string{"b<": "&", "a": " "}
+	cost := &apiv1.EstimatedStorageCost{BillableBytes: most, MonthlyUsd: &usd, PriceBasis: &basis, UnpricedBytes: &large, UnpricedObjects: 3}
+
+	full := apiv1.PathUsage{
+		Path:                 escaped,
+		Kind:                 &kind,
+		ObservedAt:           observed,
+		RowObservedAt:        &observed,
+		Coverage:             apiv1.CoverageTruncated,
+		EstimatedStorageCost: cost,
+		Subtree:              apiv1.Measure{FileCount: &large, SizeBytes: &most, AllocatedBytes: nil, UnsizedFiles: large},
+		Unregistered:         apiv1.Measure{FileCount: &zero},
+		Registered:           []apiv1.UsageRegisteredPath{{Path: escaped, Description: &escaped, Own: apiv1.Measure{FileCount: &zero}}},
+		Classes:              []apiv1.UsageClass{{StorageClass: &storageClass, EstimatedStorageCost: *cost}, {StorageClass: nil}},
+		Children: []apiv1.UsageChild{
+			{DisplayName: escaped, Path: &escaped, Kind: kind, EstimatedStorageCost: cost, ObservedAt: &observed},
+			{DisplayName: "�", RawKey: &raw, Children: []apiv1.UsageChild{}},
+		},
+		ChildrenLeftOut:  &apiv1.UsageChildrenLeftOut{FolderCount: large},
+		Entry:            &apiv1.EntryFacts{LastModifiedAt: &observed, SizeBytes: &most},
+		Hints:            &hints,
+		LargestFiles:     &[]apiv1.UsageFile{},
+		UnavailableParts: &[]apiv1.UsagePart{apiv1.UsagePartHints},
+		Pricing:          &apiv1.StoragePricing{Currency: apiv1.StoragePricingCurrencyUSD, Dimensions: map[string]string{}, PriceBasis: basis, RatesAsOf: openapi_types.Date{Time: time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)}, Region: "<us>", Service: "s3"},
+		TotalsOnly:       true,
+		UnreadEntries:    large,
+	}
+	full.Direct.FileCount = nullCount
+	full.Direct.SizeBytes = &large
+
+	values := map[string]any{
+		"a usage report of nil slices and null members": usageResponse{},
+		"an empty answer of empty slices":               usageResponse{PathUsage: apiv1.PathUsage{Children: []apiv1.UsageChild{}, Classes: []apiv1.UsageClass{}, Registered: []apiv1.UsageRegisteredPath{}}},
+		"a full usage report":                           usageResponse{PathUsage: full, MedianBytes: &nullCount, LargestOnePercentSizeBytes: new(&large)},
+		"a machine's usage report":                      machineUsageResponse{MachineUsage: apiv1.MachineUsage{Children: full.Children, Hints: &hints, Inputs: []apiv1.MachineUsageInput{}}, MedianBytes: new(&most)},
+		"fractional and large numbers": map[string]any{
+			"floats":   []float64{0.1, 0.1 + 0.2, 1e21, 1e20, 1e-7, 123456789.125, -0.0, 5e-324, 1.7976931348623157e308},
+			"integers": []int64{large, most, -most - 1},
+			"nil":      []string(nil),
+			"empty":    []string{},
+			"null":     nil,
+			escaped:    escaped,
+		},
+	}
+	for name, value := range values {
+		var before bytes.Buffer
+		if err := json.NewEncoder(&before).Encode(value); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		written := httptest.NewRecorder()
+		if err := writeUsageResponse(written, value); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := written.Body.Bytes(); !bytes.Equal(got, before.Bytes()) {
+			t.Errorf("%s is written\n%s\nnot as the encoder wrote it\n%s", name, got, before.Bytes())
+		}
+	}
 }

@@ -243,7 +243,7 @@ type level struct {
 // such bound. A Bucket level from its inventory in ascending name order is
 // the exception: only its page is read (bucketNamePage), and any other
 // order of a level too large to sum whole is SORT_READ_LIMIT
-// (BucketLevelSortChecker). It never follows a symbolic link
+// (InventoryReader.CheckLevelSortable). It never follows a symbolic link
 // and writes nothing.
 func (s *Service) ListEntries(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) (EntryPage, error) {
 	request.entryCursorKey = s.entryCursorKey[:]
@@ -322,15 +322,13 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 	if !namesFirst && position.token != "" {
 		return EntryPage{}, invalidEntryCursor()
 	}
-	checker, canCheck := s.bucketSource.(BucketLevelSortChecker)
-	if bucket != nil && source == EntrySourceInventory && !namesFirst && canCheck {
-		if err := checker.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
+	if bucket != nil && source == EntrySourceInventory && !namesFirst && s.bucketSource != nil {
+		if err := s.bucketSource.CheckLevelSortable(ctx, *bucket, id, *handle, path); err != nil {
 			return EntryPage{}, entryPathError(path, err)
 		}
 	}
 
-	reader, canTotalPage := s.bucketSource.(filesystemPageTotals)
-	pageTotals := !aboveScope && canTotalPage && source == EntrySourceInventory && id.Type == extid.Filesystem && byName
+	pageTotals := !aboveScope && s.bucketSource != nil && source == EntrySourceInventory && id.Type == extid.Filesystem && byName
 	if source == EntrySourceLive && bucket != nil {
 		read, err = s.bucketLevel(ctx, id, *bucket, path, request.MaxDuration, nil, request.Anonymous, cost)
 	} else if source == EntrySourceLive {
@@ -406,7 +404,7 @@ func (s *Service) listEntries(ctx context.Context, id extid.StorageID, path stri
 		return EntryPage{}, err
 	}
 	if pageTotals {
-		if err := s.totalPageDirectories(ctx, reader, id, path, *handle, items); err != nil {
+		if err := s.totalPageDirectories(ctx, id, path, *handle, items); err != nil {
 			return EntryPage{}, entryPathError(path, err)
 		}
 	}
@@ -482,16 +480,11 @@ func bucketObjectPath(id extid.StorageID, path string) bool {
 	return id.Type == extid.Bucket && path != "" && !strings.HasSuffix(path, "/")
 }
 
-type bucketObjectReader interface {
-	BucketObjectPresent(context.Context, extid.StorageID, BucketRecord, string, *InventoryHandleRecord, bool) (bool, error)
-}
-
 // bucketObjectEntriesError preserves the path refusal even when the selected
 // source cannot be read. An exact lookup can only add evidence to it.
 func (s *Service) bucketObjectEntriesError(ctx context.Context, id extid.StorageID, path string, request EntriesRequest) error {
 	refusal := invalidEntriesPath(path)
-	reader, ok := s.bucketSource.(bucketObjectReader)
-	if !ok {
+	if s.bucketSource == nil {
 		return refusal
 	}
 
@@ -516,7 +509,7 @@ func (s *Service) bucketObjectEntriesError(ctx context.Context, id extid.Storage
 	} else if err := CheckInventoryScope(id, *handle, path); err != nil {
 		return err
 	}
-	present, err := reader.BucketObjectPresent(ctx, id, bucket, path, handle, request.Anonymous)
+	present, err := s.bucketSource.BucketObjectPresent(ctx, id, bucket, path, handle, request.Anonymous)
 	if ctx.Err() != nil {
 		return refusal
 	}
@@ -650,13 +643,9 @@ func (s *Service) checkLiveReachable(ctx context.Context, id extid.StorageID, fi
 	return nil
 }
 
-type filesystemPageTotals interface {
-	TotalFilesystemInventoryDirectories(context.Context, extid.StorageID, FilesystemRecord, InventoryHandleRecord, string, []FilesystemInventoryDirectory) ([]FilesystemEntry, error)
-}
-
 // totalPageDirectories resolves the raw directory rows retained while listing
 // the level. cutPage owns items, so the cached rows stay unmeasured.
-func (s *Service) totalPageDirectories(ctx context.Context, reader filesystemPageTotals, id extid.StorageID, path string, handle InventoryHandleRecord, items []Entry) error {
+func (s *Service) totalPageDirectories(ctx context.Context, id extid.StorageID, path string, handle InventoryHandleRecord, items []Entry) error {
 	var selected []FilesystemInventoryDirectory
 	for _, item := range items {
 		if item.inventoryDirectory != nil {
@@ -671,7 +660,7 @@ func (s *Service) totalPageDirectories(ctx context.Context, reader filesystemPag
 	if err != nil {
 		return err
 	}
-	dirs, err := reader.TotalFilesystemInventoryDirectories(ctx, id, filesystem, handle, path, selected)
+	dirs, err := s.bucketSource.TotalFilesystemInventoryDirectories(ctx, id, filesystem, handle, path, selected)
 	if err != nil {
 		return err
 	}
@@ -704,10 +693,6 @@ type cachedInventoryLevel struct {
 	read level
 }
 
-type inventoryListingChecker interface {
-	CheckInventoryListing(context.Context, extid.StorageID, InventoryHandleRecord) error
-}
-
 // Each version of a published inventory is immutable, and selecting
 // another inventory or version changes the key. The stored level is
 // read-only and has no registration data.
@@ -718,8 +703,8 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 	last := cache.last
 	cache.mu.Unlock()
 	if last != nil && last.key == key {
-		if checker, ok := s.bucketSource.(inventoryListingChecker); ok {
-			if err := checker.CheckInventoryListing(ctx, id, *handle); err != nil {
+		if s.bucketSource != nil {
+			if err := s.bucketSource.CheckInventoryListing(ctx, id, *handle); err != nil {
 				cache.mu.Lock()
 				if cache.last == last {
 					cache.last = nil
@@ -768,13 +753,12 @@ func (s *Service) readInventoryLevel(ctx context.Context, id extid.StorageID, pa
 	if err != nil {
 		return level{}, err
 	}
-	source := s.filesystemInventorySource()
-	if source == nil {
+	if s.bucketSource == nil {
 		return level{}, apierr.New(apierr.CodeUnavailable, "no reader of a Filesystem's inventory is available", nil)
 	}
 
 	read := func(ctx context.Context, cursor *string) (FilesystemContentsResult, error) {
-		return source.ListFilesystemInventoryChildren(ctx, filesystem, handle, FilesystemContentsRequest{ID: id, Scope: path, Limit: childrenSortPageSize, Cursor: cursor, DeferTotals: deferTotals})
+		return s.bucketSource.ListFilesystemInventoryChildren(ctx, filesystem, handle, FilesystemContentsRequest{ID: id, Scope: path, Limit: childrenSortPageSize, Cursor: cursor, DeferTotals: deferTotals})
 	}
 	return filesystemLevel(ctx, ctx, id, path, read)
 }
@@ -1040,6 +1024,7 @@ func (s *Service) joinRegistrations(ctx context.Context, id extid.StorageID, ite
 			continue
 		}
 		item.Registration = registered[*item.Path]
+		// Unless asked, a build's registrations change no entry (pathcond.RegistrationMethod).
 		if item.Registration != nil && item.Registration.RegistrationMethod.Automatic() && !includeAutomatic {
 			item.Registration, item.hiddenAutomatic = nil, true
 		}

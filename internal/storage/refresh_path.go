@@ -225,6 +225,7 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 			}
 			reason = UnchangedNotReached
 		}
+		// Written, and counted nowhere (RegisteredPathState.Automatic).
 		if row.Automatic {
 			if reason == "" {
 				settled.Publications = append(settled.Publications, PathPublication{Path: row.Path, Record: record})

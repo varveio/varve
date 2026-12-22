@@ -31,35 +31,6 @@ func (store *Store) GetFilesystemByLocator(ctx context.Context, locator string) 
 	return filesystemRecord(filesystemRow(row))
 }
 
-// CreateFilesystem adds record on the record's own machine through
-// AddFilesystem, with no folder, placement check or marker, its root
-// described by record.RootDescription. A Filesystem already at the record's
-// locator is a repeat that answers false, unless it has a slug other than
-// the record's, which is storage.ErrLocatorConflict. Only tests call it, to
-// set a record up.
-func (store *Store) CreateFilesystem(ctx context.Context, record storage.FilesystemRecord, own storage.OwnMachine) (storage.FilesystemRecord, bool, error) {
-	added, err := store.AddFilesystem(ctx, storage.FilesystemAddition{
-		Record:      record,
-		Own:         own,
-		Description: record.RootDescription,
-		Now:         record.UpdatedAt,
-		Judge: func(recorded *storage.Resource, _ storage.FilesystemByID) (bool, error) {
-			if recorded != nil && record.Slug != nil {
-				if slug, _ := recorded.Slug(); slug != *record.Slug {
-					return false, storage.ErrLocatorConflict
-				}
-			}
-			return false, nil
-		},
-		Recheck: func(context.Context) error { return nil },
-	})
-	if err != nil {
-		return storage.FilesystemRecord{}, false, err
-	}
-
-	return *added.Resource.Filesystem, added.Created, nil
-}
-
 // ListFilesystems returns Filesystems in stable slug order.
 func (store *Store) ListFilesystems(ctx context.Context) ([]storage.FilesystemRecord, error) {
 	queries := sqlcgen.New(store.db)
@@ -97,20 +68,6 @@ func (store *Store) GetFilesystemByID(ctx context.Context, id extid.Payload) (st
 		return storage.FilesystemRecord{}, recordError(err)
 	}
 	return filesystemRecord(filesystemRow(row))
-}
-
-// SetFilesystemMarkerExpected records that a Filesystem expects its marker.
-// Nothing makes it false again.
-func (store *Store) SetFilesystemMarkerExpected(ctx context.Context, id extid.Payload, now time.Time) (storage.FilesystemRecord, error) {
-	queries := sqlcgen.New(store.db)
-	if err := queries.SetFilesystemMarkerExpected(ctx, sqlcgen.SetFilesystemMarkerExpectedParams{
-		UpdatedAt: formatTime(now),
-		StorageID: id[:],
-	}); err != nil {
-		return storage.FilesystemRecord{}, classify(err)
-	}
-
-	return filesystemRecordByID(ctx, queries, id)
 }
 
 // filesystemRow is the column set every Filesystem query selects.

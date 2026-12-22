@@ -10,8 +10,9 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
-// BucketRepository stores Buckets: their lookup, creation and change, and
-// the live-listing setting of a Filesystem or a Bucket.
+// BucketRepository stores Buckets: their lookup and creation; and, of a
+// Filesystem or a Bucket, an update, with optional changes to the
+// inventory in use or an Azure account's pricing.
 type BucketRepository interface {
 	// AddBucket adds addition's Bucket with its root in one transaction and
 	// reports true, or reports false and adds nothing when a Bucket of the
@@ -22,11 +23,11 @@ type BucketRepository interface {
 	ListBuckets(context.Context) ([]BucketRecord, error)
 	GetBucketBySlug(context.Context, string) (BucketRecord, error)
 	GetBucketByID(context.Context, extid.Payload) (BucketRecord, error)
-	SetLiveListing(context.Context, extid.StorageID, bool, time.Time) error
 	// UpdateStorage finds the storage ref names and applies change to it in
 	// one write transaction, writing what differs with the time now and
 	// nothing when nothing does, and answers the storage read back in the
 	// same transaction. A slug another resource has is a
-	// *SlugConflictError.
-	UpdateStorage(ctx context.Context, ref StorageRef, now time.Time, change StorageChange) (Resource, error)
+	// *SlugConflictError. It applies options in the same transaction, as
+	// UpdateStorageOptions states; a zero options value writes only change.
+	UpdateStorage(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, options UpdateStorageOptions) (Resource, error)
 }

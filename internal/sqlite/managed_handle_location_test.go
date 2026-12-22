@@ -5,7 +5,6 @@ package sqlite
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -57,20 +56,5 @@ func TestAManagedHandleNeedsAnAbsoluteListingHome(t *testing.T) {
 		if handle, _, err := record.store.GetInventoryHandle(t.Context(), record.bucket); err == nil {
 			t.Errorf("managed handle read in listing home %q = %q, want an error", home, handle.Location)
 		}
-	}
-}
-
-func TestAttachingAManagedInventoryKeepsItsStoredFolder(t *testing.T) {
-	record := newUseRecord(t)
-	id := record.managedInUse(t)
-	want := storage.InventoryFolder(filepath.Dir(record.path), record.bucket, id)
-
-	handle := storage.InventoryHandleRecord{InventoryID: &id, Location: want, PublishedAt: useBegan, AttachedAt: useBegan, ManifestSHA256: strings.Repeat("b", 64)}
-	if _, err := record.store.AttachInventoryHandle(t.Context(), record.bucket, handle, nil); err == nil {
-		t.Fatal("attaching a managed inventory at an absolute location succeeded, want an error")
-	}
-	stored, found, err := record.store.GetInventoryHandle(t.Context(), record.bucket)
-	if err != nil || !found || stored.Location != want || stored.ManifestSHA256 != strings.Repeat("a", 64) {
-		t.Fatalf("handle after the refused attachment = (%+v, %t, %v), want the one in use", stored, found, err)
 	}
 }

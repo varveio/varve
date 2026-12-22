@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -179,7 +180,7 @@ func writePathRead(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 	if err != nil {
 		return storage.PathRefreshResult{}, err
 	}
-	return settled.Result, writePathPublications(ctx, queries, storagePK, settled.Publications)
+	return settled.Result, writePathPublications(ctx, queries, id.Type, storagePK, settled.Publications)
 }
 
 func settlePathRead(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, read storage.PathRead, requireAnchor bool) (storage.SettledRead, error) {
@@ -193,7 +194,23 @@ func settlePathRead(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 	return read.Settle(rows)
 }
 
-func writePathPublications(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, publications []storage.PathPublication) error {
+// errObservationKindInvalid refuses an observation of a kind the storage
+// cannot hold (observation.KindValidFor), such as an object in a
+// Filesystem: every read that decodes the row would fail, so a listing or
+// a query that includes its path would too.
+var errObservationKindInvalid = errors.New("observation kind is invalid for storage resource")
+
+// writePathPublications writes each of publications to a path of the
+// storage storagePK names, of type resource, through queries. A
+// publication of a kind the storage cannot hold refuses them all with
+// errObservationKindInvalid before any is written.
+func writePathPublications(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication) error {
+	for _, publication := range publications {
+		if !observation.KindValidFor(resource, publication.Record.Kind) {
+			return errObservationKindInvalid
+		}
+	}
+
 	for _, publication := range publications {
 		if err := queries.PublishPathObservation(ctx, pathObservationParams(storagePK, publication)); err != nil {
 			return classify(err)

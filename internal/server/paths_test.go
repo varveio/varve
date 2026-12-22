@@ -5,9 +5,11 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,12 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
-	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/sqlite"
@@ -30,123 +30,6 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
-
-func TestMain(m *testing.M) {
-	// A test's temporary folder is never the top of a mount: each one is
-	// taken as the top of its own, so it can be added as a Filesystem.
-	localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
-		return mounts.Location{Point: directory}, nil
-	})
-	testtemp.Resolve()
-
-	os.Exit(responsecheck.Main(m, false))
-}
-
-// testRecord is a real record in a temporary folder with one Filesystem,
-// work, whose folder holds atlas/README.md and atlas/runs/42/result.txt.
-type testRecord struct {
-	backend Backend
-	// store is the record's store, which backend reads, for writes the
-	// API does not make.
-	store    *sqlite.Store
-	id       extid.StorageID
-	root     string
-	volumeID *storage.VolumeID
-}
-
-func newTestRecord(t *testing.T) testRecord {
-	t.Helper()
-	return newTestRecordWithClock(t, nil)
-}
-
-func newTestRecordWithClock(t *testing.T, now func() time.Time) testRecord {
-	t.Helper()
-	ctx := t.Context()
-
-	store, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "db", "varve.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	service := teststorage.New(store, storage.Machine{
-		Files:     localfs.Inspector{},
-		Children:  localfs.NewSource("test"),
-		Locate:    localfs.CurrentMountLocator(),
-		Markers:   localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
-		MountTops: localfs.CurrentMountTops(),
-	}, storage.Readers{}, now, nil)
-
-	refresher := storage.NewRefresher(store, liveFilesystem{localfs.NewSource("test")}, service, nil)
-
-	root := t.TempDir()
-	for name, content := range map[string]string{
-		"atlas/README.md":          "Atlas experiments.\n",
-		"atlas/runs/42/result.txt": "recall 0.71\n",
-	} {
-		file := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	slug := "work"
-	created, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: root, Slug: &slug})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := created.Resource.ID()
-
-	return testRecord{
-		backend:  Backend{Service: service, Store: store, Observer: refresher},
-		store:    store,
-		id:       id,
-		root:     root,
-		volumeID: created.Resource.Filesystem.VolumeID,
-	}
-}
-
-// liveFilesystem reads a Filesystem live, as the candidate binary does.
-type liveFilesystem struct{ source *localfs.Source }
-
-func (resolver liveFilesystem) Resolve(_ context.Context, _ extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
-	locator, ok := binding.FilesystemLocator()
-	if !ok {
-		return nil, errors.New("not a Filesystem")
-	}
-	return resolver.source.Bind(locator)
-}
-
-// clients serves handler through the generated client in process and over
-// a real HTTP listener.
-func clients(t *testing.T, handler http.Handler) map[string]*apiv1.ClientWithResponses {
-	t.Helper()
-
-	handler = responsecheck.Handler(t, handler)
-	local, err := apiclient.Local(handler)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener := httptest.NewServer(handler)
-	t.Cleanup(listener.Close)
-	remote, err := apiclient.Remote(listener.URL+"/api/v1", listener.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return map[string]*apiv1.ClientWithResponses{"local": local, "http": remote}
-}
-
-func wantFailure(t *testing.T, err error, code apierr.Code, status int) *apierr.Error {
-	t.Helper()
-	var failure *apierr.Error
-	if !errors.As(err, &failure) || failure.Code() != code || failure.HTTPStatus() != status {
-		t.Fatalf("want %d %s, got %v", status, code, err)
-	}
-	return failure
-}
 
 func TestRegisterAndShow(t *testing.T) {
 	for name, client := range clients(t, NewHandler(newTestRecord(t).backend)) {
@@ -253,25 +136,12 @@ func TestRegisterAndShow(t *testing.T) {
 	}
 }
 
-func sameJSON(t *testing.T, got, want any) bool {
-	t.Helper()
-	gotJSON, err := json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantJSON, err := json.Marshal(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(gotJSON) == string(wantJSON)
-}
-
 func TestRepeatRegisterRefreshesWhenRequested(t *testing.T) {
 	for _, form := range []string{"single", "batch"} {
 		t.Run(form, func(t *testing.T) {
 			record := newTestRecord(t)
 			reads := 0
-			record.readBy(stubReader{liveFilesystem: liveFilesystem{localfs.NewSource("test")}, live: &reads})
+			record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}, live: &reads})
 			client := localClient(t, record.backend)
 			ctx := t.Context()
 
@@ -332,73 +202,6 @@ func TestRepeatRegisterRefreshesWhenRequested(t *testing.T) {
 			}
 		})
 	}
-}
-
-// tickAfterRegistration delays the live read until the clock has advanced
-// past the tick in which the already-persisted registration was made.
-type tickAfterRegistration struct{ liveFilesystem }
-
-func (resolver tickAfterRegistration) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
-	now := time.Now().UTC()
-	for !time.Now().After(now) {
-		time.Sleep(time.Millisecond)
-	}
-	return resolver.liveFilesystem.Resolve(ctx, id, binding)
-}
-
-// TestUpdatedAtIgnoresRefresh shows that updated_at is the time of what a
-// person wrote: a first observation and a refresh leave it, a metadata
-// write moves it.
-func TestUpdatedAtIgnoresRefresh(t *testing.T) {
-	record := newTestRecord(t)
-	reader := tickAfterRegistration{liveFilesystem{localfs.NewSource("test")}}
-	record.backend.Observer = storage.NewRefresher(record.store, reader, record.backend.Service, nil)
-	client := localClient(t, record.backend)
-	ctx := t.Context()
-
-	first, err := client.RegisterPathWithResponse(ctx, "work", apiv1.CreatePathRequest{Path: "atlas", Description: wire.Of("Atlas experiments")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	registered := first.JSON201.Registration
-	if registered.Observation == nil || registered.UpdatedAt != registered.RegisteredAt || !registered.Observation.ObservedAt.After(registered.RegisteredAt.Time) {
-		t.Fatalf("registration with its first observation = %s", first.Body)
-	}
-
-	if err := os.WriteFile(filepath.Join(record.root, "atlas", "new.txt"), []byte("new\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.backend.Observer.RefreshPath(ctx, record.id, "atlas", storage.PathRefreshRequest{}); err != nil {
-		t.Fatal(err)
-	}
-	refreshed := getPath(t, client, "atlas")
-	if refreshed.Observation == nil || !refreshed.Observation.ObservedAt.After(registered.Observation.ObservedAt.Time) || refreshed.Observation.Subtree.FileCount != registered.Observation.Subtree.FileCount+1 {
-		t.Fatalf("observation after a refresh = %+v, before %+v", refreshed.Observation, registered.Observation)
-	}
-	if refreshed.UpdatedAt != registered.RegisteredAt || refreshed.RegisteredAt != registered.RegisteredAt {
-		t.Fatalf("refresh moved the times: %+v", refreshed)
-	}
-
-	edit, err := client.RegisterPathWithResponse(ctx, "work", apiv1.CreatePathRequest{Path: "atlas", Description: wire.Of("Atlas: retrieval experiments")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if edit.JSON200 == nil || edit.JSON200.Created || !edit.JSON200.Changed {
-		t.Fatalf("metadata write = %s", edit.Body)
-	}
-	edited := getPath(t, client, "atlas")
-	if !edited.UpdatedAt.After(registered.RegisteredAt.Time) || edited.RegisteredAt != registered.RegisteredAt || !sameJSON(t, edited.Observation, refreshed.Observation) {
-		t.Fatalf("after a metadata write = %+v", edited)
-	}
-}
-
-func getPath(t *testing.T, client *apiv1.ClientWithResponses, path string) apiv1.Path {
-	t.Helper()
-	shown, err := client.GetPathWithResponse(t.Context(), "work", &apiv1.GetPathParams{Path: path})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return *shown.JSON200
 }
 
 // TestCreatePathRequestBoundary sends createPath bodies the contract admits
@@ -524,5 +327,728 @@ func TestDeadlineIsCanceled(t *testing.T) {
 	var envelope apiv1.Error
 	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != 499 || envelope.Error.Code != apiv1.ErrorCode(apierr.CodeCanceled) {
 		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+}
+
+// TestRegisteringRefusesASymbolicLink registers a symbolic link on the
+// disk by createPath and by updatePath: each answers 400 INVALID_PATH
+// naming the path, and the path stays unregistered. Localfs's
+// TestLookAtPathRefusesASymbolicLink holds which paths the look refuses,
+// and storage's TestAWriteLooksAtAPathItWouldRegister which writes look.
+func TestRegisteringRefusesASymbolicLink(t *testing.T) {
+	record := newTestRecord(t)
+	testtemp.Symlink(t, filepath.Join(record.root, "atlas"), filepath.Join(record.root, "latest"))
+	client := localClient(t, record.backend)
+	ctx := t.Context()
+
+	_, err := client.RegisterPathWithResponse(ctx, "work", apiv1.CreatePathRequest{Path: "latest"})
+	failure := wantFailure(t, err, apierr.CodeInvalidPath, http.StatusBadRequest)
+	wantFailureDetails(t, failure, map[string]any{"path": "latest"})
+
+	_, err = patchPath(t, client, "work", "latest", `{"tags":{"project":"atlas"}}`)
+	failure = wantFailure(t, err, apierr.CodeInvalidPath, http.StatusBadRequest)
+	wantFailureDetails(t, failure, map[string]any{"path": "latest"})
+
+	_, err = client.GetPathWithResponse(ctx, "work", &apiv1.GetPathParams{Path: "latest"})
+	wantFailure(t, err, apierr.CodePathNotRegistered, http.StatusNotFound)
+}
+
+const mergePatch = "application/merge-patch+json"
+
+// TestUpdatePathMergesPerKey edits a registered path: a null removes one
+// key and keeps its siblings, a value sets, an absent member is unchanged,
+// and the stored state is what the answer says.
+func TestUpdatePathMergesPerKey(t *testing.T) {
+	record := newTestRecordWithClock(t, steppingClock())
+	client := localClient(t, record.backend)
+	first := patched(t, client, "work", "atlas", `{"description":"Atlas","tags":{"project":"atlas","stage":"draft","retention":"keep"},"attributes":{"seed":7,"git.commit":"a1b2c3d"}}`)
+	if !first.Created || !first.Changed || first.Registration == nil {
+		t.Fatalf("first patch = %+v", first)
+	}
+
+	edited := patched(t, client, "work", "atlas", `{"tags":{"stage":null,"retention":"  scratch  "},"attributes":{"seed":null}}`)
+	path := edited.Registration
+	if edited.Created || !edited.Changed || edited.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
+		t.Fatalf("edit = %+v", edited)
+	}
+	if fmt.Sprint(path.Tags) != "map[project:atlas retention:scratch]" || fmt.Sprint(path.Attributes) != "map[git.commit:a1b2c3d]" || path.Description == nil || *path.Description != "Atlas" {
+		t.Fatalf("after the edit = %+v", path)
+	}
+	if !path.UpdatedAt.After(first.Registration.UpdatedAt.Time) || path.RegisteredAt != first.Registration.RegisteredAt {
+		t.Fatalf("times after the edit = %+v, before %+v", path, first.Registration)
+	}
+	if stored := getPath(t, client, "atlas"); !sameJSON(t, stored, *path) {
+		t.Fatalf("stored = %+v, answered %+v", stored, *path)
+	}
+
+	same := patched(t, client, "work", "atlas", `{"tags":{"project":"atlas","stage":null},"attributes":{}}`)
+	if same.Changed || same.Registration.UpdatedAt != path.UpdatedAt {
+		t.Fatalf("a patch that changes nothing = %+v", same)
+	}
+
+	cleared := patched(t, client, "work", "atlas", `{"description":null,"tags":null,"attributes":null}`)
+	if !cleared.Changed || cleared.Registration.Description != nil || len(cleared.Registration.Tags) != 0 || len(cleared.Registration.Attributes) != 0 {
+		t.Fatalf("removing every member = %+v", cleared)
+	}
+}
+
+// TestUpdatePathRegistration registers a path a patch sets something on,
+// with its first observation, and writes nothing on a path a patch only
+// removes from.
+func TestUpdatePathRegistration(t *testing.T) {
+	record := newTestRecord(t)
+	client := localClient(t, record.backend)
+
+	removing := patched(t, client, "work", "atlas", `{"description":null,"tags":{"stage":null}}`)
+	if removing.Registration != nil || removing.Created || removing.Changed || removing.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || removing.Refresh.Source != nil {
+		t.Fatalf("a removal on a path not registered = %+v", removing)
+	}
+	_, err := client.GetPathWithResponse(t.Context(), "work", &apiv1.GetPathParams{Path: "atlas"})
+	wantFailure(t, err, apierr.CodePathNotRegistered, http.StatusNotFound)
+
+	setting := patched(t, client, "work", "atlas", `{"tags":{"project":"atlas"}}`)
+	if !setting.Created || !setting.Changed || setting.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || setting.Registration.Observation == nil {
+		t.Fatalf("a patch that registers = %+v", setting)
+	}
+
+	off := false
+	unmeasured, err := client.UpdatePathWithBodyWithResponse(t.Context(), "work", &apiv1.UpdatePathParams{Path: "atlas/runs", Refresh: &off}, mergePatch, strings.NewReader(`{"description":"Runs"}`))
+	result := wantPatched(t, unmeasured, err)
+	if !result.Created || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || result.Registration.Observation != nil {
+		t.Fatalf("a patch that registers with refresh=false = %+v", result)
+	}
+}
+
+// TestPatchIsCheckedWhole refuses a patch with one bad member and writes
+// none of the others.
+func TestPatchIsCheckedWhole(t *testing.T) {
+	record := newTestRecord(t)
+	client := localClient(t, record.backend)
+	patched(t, client, "work", "atlas", `{"tags":{"project":"atlas"},"attributes":{"seed":7}}`)
+	before := getPath(t, client, "atlas")
+	// Each value is within its own limit; together they are over 64 KiB.
+	var many []string
+	for index := range 40 {
+		many = append(many, fmt.Sprintf(`"note.%d":"%s"`, index, strings.Repeat("x", 2<<10)))
+	}
+	huge := strings.Join(many, ",")
+
+	for _, test := range []struct {
+		name    string
+		body    string
+		code    apierr.Code
+		details map[string]any
+	}{
+		{"attribute that is an array", `{"tags":{"stage":"draft"},"attributes":{"seed":[7]}}`, apierr.CodeInvalidRequest, map[string]any{"field": "attributes.seed"}},
+		{"description of white space", `{"tags":{"stage":"draft"},"description":"   "}`, apierr.CodeInvalidRequest, map[string]any{"field": "description"}},
+		{"empty description", `{"tags":{"stage":"draft"},"description":""}`, apierr.CodeInvalidRequest, map[string]any{"field": "description"}},
+		{"tag value with NUL", `{"tags":{"stage":"dr\u0000aft"},"description":"x"}`, apierr.CodeInvalidRequest, map[string]any{"field": "tags.stage"}},
+		{"tag value of white space", `{"tags":{"stage":" "},"description":"x"}`, apierr.CodeInvalidRequest, map[string]any{"field": "tags.stage"}},
+		{"attributes over the size limit", `{"tags":{"stage":"draft"},"attributes":{` + huge + `}}`, apierr.CodeInvalidRequest, map[string]any{"field": "attributes"}},
+		{"uppercase key", `{"tags":{"stage":"draft","Stage":"x"}}`, apierr.CodeInvalidKey, map[string]any{"key": "Stage", "reason": "grammar"}},
+		{"setting a reserved key", `{"tags":{"stage":"draft","varve.contents":"x"}}`, apierr.CodeInvalidKey, map[string]any{"key": "varve.contents", "reason": "reserved"}},
+		{"removing a reserved key", `{"tags":{"stage":"draft"},"attributes":{"varve.inventory_id":null}}`, apierr.CodeInvalidKey, map[string]any{"key": "varve.inventory_id", "reason": "reserved"}},
+		{"unknown member", `{"tags":{"stage":"draft"},"labels":{}}`, apierr.CodeInvalidRequest, map[string]any{"field": "labels"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := patchPath(t, client, "work", "atlas", test.body)
+			failure := wantFailure(t, err, test.code, http.StatusBadRequest)
+			if !sameJSON(t, failure.Details(), test.details) {
+				t.Fatalf("details = %v, want %v", failure.Details(), test.details)
+			}
+			if after := getPath(t, client, "atlas"); !sameJSON(t, after, before) {
+				t.Fatalf("a refused patch wrote: %+v, before %+v", after, before)
+			}
+		})
+	}
+}
+
+// TestEffectiveTagsFollowTheAboveRule reads effective_tags where the
+// nearest path above sets a key, where the path's own value wins, and
+// where a path of a longer name is not above: atlas-old in a Filesystem,
+// run and runs in a Bucket.
+func TestEffectiveTagsFollowTheAboveRule(t *testing.T) {
+	record := newTestRecord(t)
+	slug, region := "archive", "us-east-1"
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	client := localClient(t, record.backend)
+	for _, write := range []struct{ storage, path, body string }{
+		{"work", "", `{"tags":{"site":"lab-2","retention":"keep"}}`},
+		{"work", "atlas", `{"tags":{"project":"atlas","retention":"keep-long"}}`},
+		{"work", "atlas-old", `{"tags":{"project":"old"}}`},
+		{"work", "atlas/runs/42", `{"tags":{"retention":"scratch"}}`},
+		{"archive", "", `{"tags":{"site":"s3"}}`},
+		{"archive", "run", `{"tags":{"a":"run"}}`},
+		{"archive", "runs", `{"tags":{"a":"runs"}}`},
+		{"archive", "runs/", `{"tags":{"b":"runs/"}}`},
+		{"archive", "runs/42", `{"description":"run 42"}`},
+	} {
+		patched(t, client, write.storage, write.path, write.body)
+	}
+
+	own, inherited := func(value string) string { return value + " own" }, func(value, from string) string { return value + " from " + fmt.Sprintf("%q", from) }
+	for _, test := range []struct {
+		storage, path string
+		want          map[string]string
+	}{
+		{"work", "atlas/runs/42", map[string]string{"project": inherited("atlas", "atlas"), "retention": own("scratch"), "site": inherited("lab-2", "")}},
+		{"work", "atlas", map[string]string{"project": own("atlas"), "retention": own("keep-long"), "site": inherited("lab-2", "")}},
+		{"archive", "runs/42", map[string]string{"b": inherited("runs/", "runs/"), "site": inherited("s3", "")}},
+		{"archive", "runs", map[string]string{"a": own("runs"), "site": inherited("s3", "")}},
+	} {
+		shown, err := client.GetPathWithResponse(t.Context(), test.storage, &apiv1.GetPathParams{Path: test.path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for key, tag := range shown.JSON200.EffectiveTags {
+			switch {
+			case !tag.Inherited && tag.InheritedFrom == nil:
+				got[key] = own(tag.Value)
+			case tag.Inherited && tag.InheritedFrom != nil:
+				got[key] = inherited(tag.Value, *tag.InheritedFrom)
+			default:
+				t.Fatalf("%s %q: %s has inherited %v from %v", test.storage, test.path, key, tag.Inherited, tag.InheritedFrom)
+			}
+		}
+		if !sameJSON(t, got, test.want) {
+			t.Errorf("%s %q: effective tags %v, want %v", test.storage, test.path, got, test.want)
+		}
+	}
+}
+
+// TestUpdatePathRefusals answers the contract's codes for a path that is
+// not valid, a storage that does not exist and a missing body.
+func TestUpdatePathRefusals(t *testing.T) {
+	client := localClient(t, newTestRecord(t).backend)
+
+	_, err := patchPath(t, client, "work", "/atlas", `{"description":"x"}`)
+	wantFailure(t, err, apierr.CodeInvalidPath, http.StatusBadRequest)
+	_, err = patchPath(t, client, "wrok", "atlas", `{"description":"x"}`)
+	wantFailure(t, err, apierr.CodeStorageNotFound, http.StatusNotFound)
+	_, err = patchPath(t, client, "work", "atlas", ``)
+	wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+}
+
+// TestDecodingRefusalNamesItsMember refuses requests the generated decoder
+// cannot read and names the member or parameter at fault.
+func TestDecodingRefusalNamesItsMember(t *testing.T) {
+	handler := NewHandler(newTestRecord(t).backend)
+	for _, test := range []struct {
+		name, method, target, body, field string
+	}{
+		{"a tag value that is a number", http.MethodPatch, "/api/v1/storage/work/path?path=atlas", `{"tags":{"project":7}}`, "tags"},
+		{"a refresh that is not a boolean", http.MethodPatch, "/api/v1/storage/work/path?path=atlas&refresh=perhaps", `{}`, "refresh"},
+		{"no path", http.MethodGet, "/api/v1/storage/work/path", ``, "path"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// A request without a body carries none, as the server receives it.
+			var body io.Reader
+			if test.body != "" {
+				body = strings.NewReader(test.body)
+			}
+			r := httptest.NewRequestWithContext(t.Context(), test.method, test.target, body)
+			r.Header.Set("Content-Type", mergePatch)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			var envelope apiv1.Error
+			if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != http.StatusBadRequest || envelope.Error.Code != apiv1.ErrorCode(apierr.CodeInvalidRequest) || envelope.Error.Details["field"] != test.field {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// committedStore is the record's store, which runs committed once after its
+// first atomic write that commits, before the write's caller sees the
+// result.
+type committedStore struct {
+	*sqlite.Store
+	committed func(ctx context.Context)
+}
+
+func (store *committedStore) ApplyRegistrationsAtomically(ctx context.Context, id extid.StorageID, writes []storage.RegistrationWrite, now time.Time) ([]storage.RegistrationWriteResult, error) {
+	results, err := store.Store.ApplyRegistrationsAtomically(ctx, id, writes, now)
+	if committed := store.committed; err == nil && committed != nil {
+		store.committed = nil
+		committed(ctx)
+	}
+	return results, err
+}
+
+// TestAPatchThatOnlyRemovesAnswersWhatItsTransactionSaw removes a tag from
+// a path that is not registered; another call registers the path with that
+// tag after the patch commits and before it answers. The patch wrote
+// nothing, and answers a null registration, not the other call's. Storage's
+// test of the same name holds that the write returns the state its
+// transaction read; this one holds that the server answers from that state
+// rather than reading the path again.
+func TestAPatchThatOnlyRemovesAnswersWhatItsTransactionSaw(t *testing.T) {
+	record := newTestRecord(t)
+	other := record.backend.Service
+	blue := "blue"
+	store := &committedStore{Store: record.store, committed: func(ctx context.Context) {
+		if _, err := other.CreatePath(ctx, record.id, "atlas", storage.PathPatch{Tags: map[string]*string{"team": &blue}}); err != nil {
+			t.Errorf("register = %v", err)
+		}
+	}}
+	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	client := localClient(t, record.backend)
+
+	removed := patched(t, client, "work", "atlas", `{"tags":{"team":null}}`)
+	if removed.Created || removed.Changed || removed.Registration != nil {
+		t.Fatalf("patch = %+v, registration %+v, want nothing written and a null registration", removed, removed.Registration)
+	}
+	if stored := getPath(t, client, "atlas"); stored.Tags["team"] != "blue" {
+		t.Fatalf("stored = %+v, want the other call's registration", stored)
+	}
+}
+
+// TestAWriteClaimsTheRegistrationItCommitted registers a path by
+// createPath, by updatePath and by an atomic batch; after each write
+// commits and before its first observation claims the path, another call
+// removes the path and registers it again, with a description and no
+// refresh. The first observation asks for the registration the write
+// committed, by its key: it failed with PATH_NOT_REGISTERED, the answer is
+// the write's own registration, and the other call's stays unobserved.
+func TestAWriteClaimsTheRegistrationItCommitted(t *testing.T) {
+	record := newTestRecord(t)
+	other := record.backend.Service
+	store := &committedStore{Store: record.store}
+	record.backend.Service = teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	client := localClient(t, record.backend)
+	replaceAfterCommit := func(path string) {
+		description := "a replacement"
+		store.committed = func(ctx context.Context) {
+			if _, err := record.store.UnregisterPath(ctx, storage.NamedStorage{ID: record.id}, path, true, func(storage.MetadataState) error { return nil }); err != nil {
+				t.Errorf("unregister %s = %v", path, err)
+			}
+			if _, err := other.CreatePath(ctx, record.id, path, storage.PathPatch{Description: &description}); err != nil {
+				t.Errorf("register %s = %v", path, err)
+			}
+		}
+	}
+
+	replaceAfterCommit("atlas")
+	created, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas"})
+	if err != nil || created.JSON201 == nil {
+		t.Fatalf("createPath = %v %s", err, created.Body)
+	}
+	replaceAfterCommit("atlas/runs")
+	updated := patched(t, client, "work", "atlas/runs", `{"tags":{"stage":"raw"}}`)
+	replaceAfterCommit("atlas/runs/42")
+	batch := applied(t, client, "work", `{"atomic":true,"items":[{"path":"atlas/runs/42"}]}`)
+
+	for _, written := range []apiv1.PathWriteResult{*created.JSON201, updated, *batch.Items[0].Result} {
+		path := written.Registration.Path
+		if !written.Created || written.Registration.Description != nil || written.Registration.Observation != nil {
+			t.Fatalf("%s registration = %+v, want its own, unobserved", path, written.Registration)
+		}
+		if refresh := written.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || refresh.Error == nil || string(refresh.Error.Code) != string(apierr.CodePathNotRegistered) {
+			t.Fatalf("%s refresh = %+v, want failed with PATH_NOT_REGISTERED", path, refresh)
+		}
+		if replacement := getPath(t, client, path); replacement.Description == nil || *replacement.Description != "a replacement" || replacement.Observation != nil {
+			t.Fatalf("%s replacement = %+v, want the other call's, unobserved", path, replacement)
+		}
+	}
+}
+
+// stubReader reads a Filesystem live from its folder, a Bucket live by
+// listed, and an inventory by inventory, else by every path being a
+// folder of one file. during, when set, runs as each read starts, with the
+// paths it was asked for, as a concurrent call could act while a read is
+// under way; live counts the live reads.
+type stubReader struct {
+	liveFilesystem
+	listed    func(path string) observation.TargetResult
+	inventory func(handle storage.InventoryHandleRecord, path string) observation.TargetResult
+	during    func(ctx context.Context, source storage.InventoryHandleRecord, paths []string)
+	live      *int
+}
+
+func (reader stubReader) Resolve(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding) (observation.MultiSource, error) {
+	if reader.live != nil {
+		*reader.live++
+	}
+	if id.Type == extid.Filesystem {
+		source, err := reader.liveFilesystem.Resolve(ctx, id, binding)
+		return reader.hooked(source, storage.InventoryHandleRecord{}), err
+	}
+	return reader.hooked(listing(reader.listed), storage.InventoryHandleRecord{}), nil
+}
+
+func (reader stubReader) ResolveInventory(_ context.Context, id extid.StorageID, _ storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+	if reader.inventory != nil {
+		return reader.hooked(listing(func(path string) observation.TargetResult { return reader.inventory(handle, path) }), handle), nil
+	}
+	kind := observation.KindDirectory
+	if id.Type == extid.Bucket {
+		kind = observation.KindPrefix
+	}
+	return reader.hooked(listing(func(path string) observation.TargetResult {
+		return found(path, kind, observation.CoverageFull)
+	}), handle), nil
+}
+
+// hooked is source with during run as each of its reads starts; handle is
+// the inventory it reads, zero for a live read.
+func (reader stubReader) hooked(source observation.MultiSource, handle storage.InventoryHandleRecord) observation.MultiSource {
+	if reader.during == nil || source == nil {
+		return source
+	}
+	return hookedRead{source: source, before: func(ctx context.Context, paths []string) { reader.during(ctx, handle, paths) }}
+}
+
+// hookedRead runs before as each read starts.
+type hookedRead struct {
+	source observation.MultiSource
+	before func(ctx context.Context, paths []string)
+}
+
+func (read hookedRead) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
+	read.before(ctx, paths)
+	return read.source.ObserveMany(ctx, target, paths, limits)
+}
+
+// listing reads each path by the function.
+type listing func(path string) observation.TargetResult
+
+func (read listing) ObserveMany(_ context.Context, _ observation.Target, paths []string, _ observation.Limits) ([]observation.TargetResult, error) {
+	results := make([]observation.TargetResult, len(paths))
+	for index, path := range paths {
+		results[index] = read(path)
+	}
+	return results, nil
+}
+
+// found is a path read whole or in part, holding one file of 3 bytes.
+func found(path string, kind observation.Kind, coverage observation.Coverage) observation.TargetResult {
+	now := time.Now().UTC()
+	size := int64(3)
+	result := observation.Result{Kind: kind, Coverage: coverage, Consistency: observation.ConsistencyBestEffort, Stats: &observation.Stats{Count: 1, Bytes: 4096, SizeBytes: &size}, StartedAt: now, ObservedAt: now, Producer: "test", ProducerVersion: "v1"}
+	return observation.TargetResult{Path: path, Meaningful: true, Result: result}
+}
+
+// readBy makes the record's first observations read through reader.
+func (record *testRecord) readBy(reader stubReader) {
+	record.backend.Observer = storage.NewRefresher(record.store, reader, record.backend.Service, nil)
+}
+
+// useInventory puts an imported inventory of id that lists everything in
+// use, as importInventory does, and answers its ID.
+func (record *testRecord) useInventory(t *testing.T, id extid.StorageID) extid.Payload {
+	t.Helper()
+	inventoryID := extid.Payload{9}
+	record.putInUse(t, id, inventoryID, time.Now().UTC().Add(-time.Hour))
+	return inventoryID
+}
+
+// putInUse puts an imported inventory of id, of its own listing, which
+// ended at listed, in use as importInventory does.
+func (record *testRecord) putInUse(t *testing.T, id extid.StorageID, inventoryID extid.Payload, listed time.Time) {
+	t.Helper()
+	manifest := strings.Repeat(fmt.Sprintf("%02x", inventoryID[0]), 32)
+	location := "/listings/" + id.String() + "/" + manifest[:2]
+	row := storage.ExternalInventory{
+		ID:         inventoryID,
+		StorageID:  id,
+		Location:   location,
+		ImportedAt: listed,
+		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
+	}
+	if _, _, err := record.store.InsertExternalInventory(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+
+	// A read that captured no path keeps every registered path as it is.
+	use := storage.InventoryUse{
+		StorageID:   id,
+		InventoryID: inventoryID,
+		Handle:      storage.InventoryHandleRecord{Location: location, PublishedAt: listed, ManifestSHA256: manifest},
+		Read:        storage.PathRead{StorageID: id, Source: storage.ObservationSourceInventory, InventoryID: &inventoryID, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
+	}
+	if result, err := record.store.PutInventoryInUse(t.Context(), use, listed); err != nil || result.Refusal != nil {
+		t.Fatalf("put inventory in use = (%+v, %v)", result, err)
+	}
+}
+
+// TestFirstObservationOfABucket registers paths on a Bucket with no
+// inventory in use. With live listing on, a path the provider lists gets
+// a live observation; a path the provider's listing stopped before
+// reaching keeps no observation, and its first observation failed with
+// INCOMPLETE_COVERAGE. With live listing off nothing is read. Once an
+// inventory that lists the path is in use, it is read in place of the
+// provider, and the observation names it.
+func TestFirstObservationOfABucket(t *testing.T) {
+	record := newTestRecord(t)
+	slug, region, live := "archive", "us-east-1", true
+	id := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region, LiveListing: &live})
+	reads := 0
+	record.readBy(stubReader{listed: func(path string) observation.TargetResult {
+		reads++
+		if path == "stopped/" {
+			return observation.TargetResult{Path: path}
+		}
+		return found(path, observation.KindPrefix, observation.CoverageTruncated)
+	}})
+	client := localClient(t, record.backend)
+	register := func(path string) apiv1.PathWriteResult {
+		t.Helper()
+		response, err := client.RegisterPathWithResponse(t.Context(), "archive", apiv1.CreatePathRequest{Path: path})
+		if err != nil || response.JSON201 == nil {
+			t.Fatalf("register %s = %v %s", path, err, response.Body)
+		}
+		return *response.JSON201
+	}
+
+	listed := register("runs/")
+	if refresh := listed.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || refresh.Source == nil || *refresh.Source != apiv1.SourceLive {
+		t.Fatalf("runs/ refresh = %+v", refresh)
+	}
+	if observation := listed.Registration.Observation; observation == nil || observation.Source != apiv1.SourceLive || observation.Coverage != apiv1.CoverageTruncated || observation.InventoryID != nil {
+		t.Fatalf("runs/ observation = %+v", observation)
+	}
+
+	stopped := register("stopped/")
+	want := map[string]any{"storage_id": id.String(), "path": "stopped/", "truncated_count": 0, "not_reached_count": 1, "reason": "not_reached"}
+	if refresh := stopped.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || refresh.Error == nil || refresh.Error.Code != "INCOMPLETE_COVERAGE" || !sameJSON(t, refresh.Error.Details, want) {
+		t.Fatalf("stopped/ refresh = %+v", refresh)
+	}
+	if stopped.Registration.Observation != nil {
+		t.Fatalf("stopped/ observation = %+v, want none", stopped.Registration.Observation)
+	}
+
+	off := false
+	if _, err := record.backend.Service.UpdateStorage(t.Context(), storage.StorageRef{ID: &id}, storage.StorageUpdate{LiveListing: &off}); err != nil {
+		t.Fatal(err)
+	}
+	readsBefore := reads
+	if refresh := register("off/").Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || refresh.Error != nil || reads != readsBefore {
+		t.Fatalf("off/ refresh = %+v after %d reads, want skipped and none", refresh, reads-readsBefore)
+	}
+
+	inventoryID := record.useInventory(t, id)
+	fromInventory := register("listed/")
+	if refresh := fromInventory.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || refresh.Source == nil || *refresh.Source != apiv1.SourceInventory {
+		t.Fatalf("listed/ refresh = %+v", refresh)
+	}
+	observation := fromInventory.Registration.Observation
+	wantID := extid.ID{Type: extid.Inventory, Payload: inventoryID}.String()
+	if observation == nil || observation.Source != apiv1.SourceInventory || observation.InventoryID == nil || *observation.InventoryID != wantID {
+		t.Fatalf("listed/ observation = %+v, want one naming %s", observation, wantID)
+	}
+}
+
+// TestFirstObservationNeverReadsAnInventoryWithoutItsID attaches a
+// listing to the Filesystem with no inventory in use, as the old surface
+// could: an observation from it could not name its inventory, so the
+// first observation passes it over and reads the folder live.
+func TestFirstObservationNeverReadsAnInventoryWithoutItsID(t *testing.T) {
+	record := newTestRecord(t)
+	record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}})
+	record.useInventory(t, record.id)
+	db, err := sql.Open("sqlite", record.database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(t.Context(), "UPDATE storage_resources SET inventory_id = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	client := localClient(t, record.backend)
+
+	response, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas"})
+	if err != nil || response.JSON201 == nil {
+		t.Fatalf("register = %v %s", err, response.Body)
+	}
+	observation := response.JSON201.Registration.Observation
+	if refresh := response.JSON201.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || observation == nil || observation.Source != apiv1.SourceLive || observation.InventoryID != nil {
+		t.Fatalf("register = %s", response.Body)
+	}
+}
+
+// TestRepeatRootRegistrationSkipsObservation checks both registration routes
+// with live listing enabled, files on disk, and no inventory in use.
+func TestRepeatRootRegistrationSkipsObservation(t *testing.T) {
+	for _, route := range []string{"single", "batch"} {
+		t.Run(route, func(t *testing.T) {
+			record := newTestRecord(t)
+			reads := 0
+			record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}, live: &reads})
+			on := true
+			if _, err := record.backend.Service.UpdateStorage(t.Context(), storage.StorageRef{ID: &record.id}, storage.StorageUpdate{LiveListing: &on}); err != nil {
+				t.Fatal(err)
+			}
+			client := localClient(t, record.backend)
+
+			var result apiv1.PathWriteResult
+			switch route {
+			case "single":
+				response, err := client.RegisterPathWithBodyWithResponse(t.Context(), "work", "application/json", strings.NewReader(`{"path":"","refresh":true,"description":"Root metadata"}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if response.JSON200 == nil {
+					t.Fatalf("register root = %d %s", response.StatusCode(), response.Body)
+				}
+				result = *response.JSON200
+			case "batch":
+				batch := applied(t, client, "work", `{"items":[{"path":"","refresh":true,"description":"Root metadata"}]}`)
+				if len(batch.Items) != 1 || batch.Items[0].Result == nil {
+					t.Fatalf("register root in batch = %+v", batch.Items)
+				}
+				result = *batch.Items[0].Result
+			}
+
+			if result.Created || !result.Changed || result.Registration == nil {
+				t.Fatalf("root write = %+v, want a changed existing registration", result)
+			}
+			if refresh := result.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || refresh.Source != nil || refresh.Error != nil {
+				source := "null"
+				if refresh.Source != nil {
+					source = string(*refresh.Source)
+				}
+				t.Errorf("root refresh outcome = %s, source = %s, want skipped with null source", refresh.Outcome, source)
+			}
+			if reads != 0 {
+				t.Errorf("root registration performed %d live reads, want zero", reads)
+			}
+			shown, err := client.GetPathWithResponse(t.Context(), "work", &apiv1.GetPathParams{Path: ""})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shown.JSON200 == nil || shown.JSON200.Description == nil || *shown.JSON200.Description != "Root metadata" || shown.JSON200.Observation != nil {
+				t.Errorf("stored root = %s, want updated description and no observation", shown.Body)
+			}
+		})
+	}
+}
+
+// TestAFirstObservationLandsOnlyOnItsRegistration registers a path by
+// createPath, by updatePath and by a batch; while each first observation
+// reads, another call removes the path and registers it again without a
+// refresh, leaving an unobserved row at the first generation. The first
+// observation is not published onto that row: it failed with
+// PATH_NOT_REGISTERED, and each answer is the registration its own write
+// made. A claim of a registration that is no longer the path's is refused.
+func TestAFirstObservationLandsOnlyOnItsRegistration(t *testing.T) {
+	record := newTestRecord(t)
+	record.useInventory(t, record.id)
+	var client *apiv1.ClientWithResponses
+	replaced := map[string]bool{}
+	record.readBy(stubReader{during: func(ctx context.Context, _ storage.InventoryHandleRecord, paths []string) {
+		path := paths[0]
+		if replaced[path] {
+			return
+		}
+		replaced[path] = true
+		replaceUnobserved(ctx, t, client, path)
+	}})
+	client = localClient(t, record.backend)
+
+	created, err := client.RegisterPathWithResponse(t.Context(), "work", apiv1.CreatePathRequest{Path: "atlas"})
+	if err != nil || created.JSON201 == nil {
+		t.Fatalf("createPath = %v %s", err, created.Body)
+	}
+	updated := patched(t, client, "work", "atlas/runs", `{"tags":{"stage":"raw"}}`)
+	batch := applied(t, client, "work", `{"items":[{"path":"atlas/runs/42"}]}`)
+	for _, written := range []apiv1.PathWriteResult{*created.JSON201, updated, *batch.Items[0].Result} {
+		path := written.Registration.Path
+		if written.Registration.Description != nil || written.Registration.Observation != nil {
+			t.Fatalf("%s registration = %+v, want its own, unobserved", path, written.Registration)
+		}
+		if refresh := written.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || refresh.Error == nil || string(refresh.Error.Code) != string(apierr.CodePathNotRegistered) {
+			t.Fatalf("%s refresh = %+v, want failed with PATH_NOT_REGISTERED", path, refresh)
+		}
+		replacement := getPath(t, client, path)
+		if replacement.Description == nil || *replacement.Description != "a replacement" || replacement.Observation != nil {
+			t.Fatalf("%s replacement = %+v, want its own, unobserved", path, replacement)
+		}
+	}
+
+	_, err = record.backend.Observer.ObserveFirst(t.Context(), record.id, "atlas", storage.RegistrationKey(-1), false)
+	if !errors.Is(err, storage.ErrRegistrationGone) {
+		t.Fatalf("a claim of another registration = %v, want ErrRegistrationGone", err)
+	}
+}
+
+// replaceUnobserved removes path and registers it again with a
+// description and no refresh, as a concurrent call could.
+func replaceUnobserved(ctx context.Context, t *testing.T, client *apiv1.ClientWithResponses, path string) {
+	t.Helper()
+	force, refresh := true, false
+	deleted, err := client.UnregisterPathWithResponse(ctx, "work", &apiv1.UnregisterPathParams{Path: path, Force: &force})
+	if err != nil || deleted.StatusCode() != http.StatusOK {
+		t.Errorf("delete %s = %v %v", path, err, deleted)
+	}
+	created, err := client.RegisterPathWithResponse(ctx, "work", apiv1.CreatePathRequest{Path: path, Description: wire.Of("a replacement"), Refresh: &refresh})
+	if err != nil || created.JSON201 == nil || created.JSON201.Registration.Observation != nil {
+		t.Errorf("create %s = %v %v", path, err, created)
+	}
+}
+
+// TestABatchAnswersWithTheObservationItPublished observes a path a batch
+// registered from the inventory in use; another call then refreshes it
+// live before the batch answers. The item answers with the observation
+// the batch published, which names the inventory and was taken when its
+// listing ended.
+func TestABatchAnswersWithTheObservationItPublished(t *testing.T) {
+	record := newTestRecord(t)
+	record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}})
+	listed := time.Now().UTC().Add(-time.Hour)
+	record.putInUse(t, record.id, extid.Payload{9}, listed)
+	client := localClient(t, record.backend)
+	live := storage.EntrySourceLive
+	batchCommitted = func(ctx context.Context) {
+		if _, err := record.backend.Observer.RefreshPath(ctx, record.id, "atlas", storage.PathRefreshRequest{Source: &live}); err != nil {
+			t.Errorf("refresh = %v", err)
+		}
+	}
+	t.Cleanup(func() { batchCommitted = nil })
+
+	result := applied(t, client, "work", `{"items":[{"path":"atlas"}]}`)
+	written := result.Items[0].Result
+	if written.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || written.Refresh.Source == nil || *written.Refresh.Source != apiv1.SourceInventory {
+		t.Fatalf("refresh = %+v", written.Refresh)
+	}
+	observation := written.Registration.Observation
+	if observation == nil || observation.Source != apiv1.SourceInventory || observation.InventoryID == nil || !observation.ObservedAt.Equal(listed) {
+		t.Fatalf("observation = %+v, want the inventory's, of %s", observation, listed)
+	}
+	if stored := getPath(t, client, "atlas").Observation; stored == nil || stored.Source != apiv1.SourceLive {
+		t.Fatalf("stored observation = %+v, want the later live one", stored)
+	}
+}
+
+// TestAFailedFirstObservationStaysFailed registers a Bucket path whose
+// live read stops before it reaches the path; another call removes the
+// path while it reads. The answer is the registration the write made, and
+// its first observation failed with the read's own error.
+func TestAFailedFirstObservationStaysFailed(t *testing.T) {
+	record := newTestRecord(t)
+	slug, region, live := "archive", "us-east-1", true
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region, LiveListing: &live})
+	var client *apiv1.ClientWithResponses
+	force := true
+	record.readBy(stubReader{
+		listed: func(path string) observation.TargetResult { return observation.TargetResult{Path: path} },
+		during: func(ctx context.Context, _ storage.InventoryHandleRecord, paths []string) {
+			deleted, err := client.UnregisterPathWithResponse(ctx, "archive", &apiv1.UnregisterPathParams{Path: paths[0], Force: &force})
+			if err != nil || deleted.StatusCode() != http.StatusOK {
+				t.Errorf("delete = %v %v", err, deleted)
+			}
+		},
+	})
+	client = localClient(t, record.backend)
+
+	response, err := client.RegisterPathWithResponse(t.Context(), "archive", apiv1.CreatePathRequest{Path: "runs/"})
+	if err != nil || response.JSON201 == nil {
+		t.Fatalf("createPath = %v %v", err, response)
+	}
+	if path := response.JSON201.Registration.Path; path != "runs/" {
+		t.Fatalf("registration = %s, want runs/", path)
+	}
+	if refresh := response.JSON201.Refresh; refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || refresh.Error == nil || refresh.Error.Code != "INCOMPLETE_COVERAGE" {
+		t.Fatalf("refresh = %+v, want failed with INCOMPLETE_COVERAGE", refresh)
 	}
 }

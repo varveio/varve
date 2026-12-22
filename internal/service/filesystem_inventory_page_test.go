@@ -103,9 +103,15 @@ func TestInventoryNamePageWalksOnlySelectedDirectories(t *testing.T) {
 	}
 }
 
+// fullLevelReader lists each level of a Filesystem's inventory with the
+// totals of all its directories, never leaving them to the page.
 type fullLevelReader struct {
-	storage.BucketChildrenSource
-	storage.FilesystemInventoryChildrenSource
+	storage.InventoryReader
+}
+
+func (reader fullLevelReader) ListFilesystemInventoryChildren(ctx context.Context, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, request storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {
+	request.DeferTotals = false
+	return reader.InventoryReader.ListFilesystemInventoryChildren(ctx, filesystem, handle, request)
 }
 
 func TestInventoryNamePageBytes(t *testing.T) {
@@ -122,7 +128,7 @@ func TestInventoryNamePageBytes(t *testing.T) {
 				seedGroupInventory(t, h.record.backend, id, localDatasetAt(t, fixture, root))
 			}
 			backend := h.record.backend
-			backend.Service = teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source, h.source}}, nil, nil)
+			backend.Service = teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source}}, nil, nil)
 			full := NewAPIHandler(backend)
 			selected := NewAPIHandler(h.record.backend)
 			// Each service signs its own cursors, so each follows its own and

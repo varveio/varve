@@ -39,11 +39,6 @@ type NamedListingFence struct {
 	ManifestSHA256 string
 }
 
-// namedPublisher writes a named refresh behind its fence.
-type namedPublisher interface {
-	PublishNamedRefresh(ctx context.Context, id extid.StorageID, fence NamedListingFence, read PathRead) (PathRefreshResult, error)
-}
-
 // CheckNamedMembers refuses the members a request that names its listing
 // may not have, for the storage id: the four mistakes of api/v1/spec/api/refreshPath-named-listing.md#a-listing-named
 // in their order, inventory_id on a Bucket's path, inventory_id beside
@@ -127,8 +122,7 @@ func namedNotUsable(id extid.StorageID, inventory extid.Payload, reason string, 
 // is canceled publishes nothing.
 func (service *Refresher) RefreshNamed(ctx context.Context, id extid.StorageID, path string, named NamedListing, requireFull bool) (PathRefreshResult, error) {
 	record := named.Inventory.Record
-	publisher, ok := service.repository.(namedPublisher)
-	if !ok || record.Result == nil {
+	if record.Result == nil {
 		return PathRefreshResult{}, errors.New("refresh: a named listing cannot be published here")
 	}
 
@@ -141,13 +135,13 @@ func (service *Refresher) RefreshNamed(ctx context.Context, id extid.StorageID, 
 		}
 		read.RequireFull = requireFull
 
-		result, err := publisher.PublishNamedRefresh(ctx, id, fence, read)
+		result, err := service.repository.PublishNamedRefresh(ctx, id, fence, read)
 		if errors.Is(err, errPathRegisteredDuringRead) && attempt < maxReadAttempts {
 			continue
 		}
 		if errors.Is(err, errPathRegisteredDuringRead) {
 			read.KeepUncaptured = true
-			result, err = publisher.PublishNamedRefresh(ctx, id, fence, read)
+			result, err = service.repository.PublishNamedRefresh(ctx, id, fence, read)
 		}
 		if err != nil {
 			return PathRefreshResult{}, err
@@ -184,16 +178,12 @@ func (service *Refresher) readNamed(ctx context.Context, id extid.StorageID, pat
 	if result.ListingStartedAt == nil {
 		return PathRead{}, namedNotUsable(id, record.ID, UseRefusedUnreadable, nil)
 	}
-	resolver, ok := service.resolver.(NamedListingResolver)
-	if !ok {
-		return PathRead{}, apierr.New(apierr.CodeCapabilityUnavailable, "a refresh from a listing named is unavailable", nil)
-	}
 	binding, err := service.repository.InventoryAttachmentBinding(ctx, id)
 	if err != nil {
 		return PathRead{}, err
 	}
 
-	observer, err := resolver.ResolveNamedListing(ctx, id, binding, handle)
+	observer, err := service.resolver.ResolveNamedListing(ctx, id, binding, handle)
 	if err != nil {
 		return PathRead{}, namedUnreadable(ctx, id, record.ID, err)
 	}

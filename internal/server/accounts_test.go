@@ -57,12 +57,6 @@ func listCloudAccounts(t *testing.T, client *apiv1.ClientWithResponses) []apiv1.
 	return listed.JSON200.Items
 }
 
-func wantDetails(t *testing.T, err error, code apierr.Code, status int, details string) {
-	t.Helper()
-	failure := wantFailure(t, err, code, status)
-	wantJSON(t, failure.Details(), details)
-}
-
 func TestCloudAccountLifecycle(t *testing.T) {
 	for _, name := range []string{"local", "http"} {
 		t.Run(name, func(t *testing.T) {
@@ -357,9 +351,12 @@ func TestListCloudAccountsPages(t *testing.T) {
 	wantFailure(t, err, apierr.CodeInvalidCursor, http.StatusBadRequest)
 	_, err = client.ListCloudAccountsWithResponse(ctx, &apiv1.ListCloudAccountsParams{Cursor: firstCursor})
 	wantFailure(t, err, apierr.CodeInvalidCursor, http.StatusBadRequest)
-	tooMany := 1001
+	most, tooMany := 1000, 1001
 	_, err = client.ListCloudAccountsWithResponse(ctx, &apiv1.ListCloudAccountsParams{Limit: &tooMany})
 	wantDetails(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest, `{"field": "limit"}`)
+	if whole, err := client.ListCloudAccountsWithResponse(ctx, &apiv1.ListCloudAccountsParams{Limit: &most}); err != nil || whole.JSON200 == nil || len(whole.JSON200.Items) != 4 || whole.JSON200.NextCursor != nil {
+		t.Fatalf("limit 1000 = %v, %v", whole, err)
+	}
 
 	response := httptest.NewRecorder()
 	responsecheck.Handler(t, NewHandler(record.backend)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/cloud-accounts?limit=abc", nil))

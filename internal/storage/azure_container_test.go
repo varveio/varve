@@ -5,9 +5,12 @@ package storage_test
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -142,4 +145,141 @@ func TestAzureContainersHaveIndependentPricing(t *testing.T) {
 	partial.Region = stringPointer("eastus")
 	refusedBucket(t, service, partial, apierr.CodeInvalidRequest)
 	refusedBucket(t, service, priced("unknown", "otherdata", "eastus", "Premium", "LRS"), apierr.CodeInvalidRequest)
+}
+
+// TestUpdateStorageWithAllContainers updates the Azure container videos
+// of the storage account mediastore, whose sibling docs is priced
+// otherwise and carries its own slug, cloud account, description, tags,
+// live listing and inventory retention, beside a container of another
+// account. Only with AllContainers does the
+// sibling take the named container's pricing as the update leaves it; no
+// other member of the update reaches it (updateStorage), and the other
+// account's container never changes. AllContainers is refused on a
+// storage that is no Azure container.
+func TestUpdateStorageWithAllContainers(t *testing.T) {
+	type pricing struct{ region, kind, redundancy string }
+	set := func(value string) storage.Setting[string] { return storage.Setting[string]{Set: true, Value: &value} }
+	null := storage.Setting[string]{Set: true}
+	for _, test := range []struct {
+		name   string
+		update storage.StorageUpdate
+		// members also sets the named container's slug, cloud account,
+		// description, tags, live listing and inventory retention in the
+		// update.
+		members bool
+		named   pricing
+		docs    pricing
+	}{
+		{
+			name:   "WithoutAllContainers",
+			update: storage.StorageUpdate{Azure: &storage.AzureUpdate{Region: set("centralus")}},
+			named:  pricing{"centralus", "StorageV2", "LRS"},
+			docs:   pricing{"westus", "BlobStorage", "GRS"},
+		},
+		{
+			name:   "CopiesWhatTheUpdateLeaves",
+			update: storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Redundancy: set("ZRS")}},
+			named:  pricing{"eastus", "StorageV2", "ZRS"},
+			docs:   pricing{"eastus", "StorageV2", "ZRS"},
+		},
+		{
+			name:    "CopiesOnlyPricing",
+			update:  storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Redundancy: set("ZRS")}},
+			members: true,
+			named:   pricing{"eastus", "StorageV2", "ZRS"},
+			docs:    pricing{"eastus", "StorageV2", "ZRS"},
+		},
+		{
+			name:   "CopiesWhatItHas",
+			update: storage.StorageUpdate{AllContainers: true},
+			named:  pricing{"eastus", "StorageV2", "LRS"},
+			docs:   pricing{"eastus", "StorageV2", "LRS"},
+		},
+		{
+			name:   "CopiesNone",
+			update: storage.StorageUpdate{AllContainers: true, Azure: &storage.AzureUpdate{Region: null, AccountKind: null, Redundancy: null}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			service := testService(t)
+			priced := func(name, account, region, kind, redundancy string) storage.NewBucket {
+				bucket := azureContainer(name, account)
+				bucket.Region, bucket.AccountKind, bucket.Redundancy = &region, &kind, &redundancy
+				return bucket
+			}
+			prod := addCloudAccount(t, service, "prod", storage.CloudProviderAzure)
+			lab := addCloudAccount(t, service, "lab", storage.CloudProviderAzure)
+			videos, _ := addBucket(t, service, priced("videos", "mediastore", "eastus", "StorageV2", "LRS"))
+			docsBucket := priced("docs", "mediastore", "westus", "BlobStorage", "GRS")
+			docsBucket.CloudAccount = &lab.ID
+			docsBucket.Description = stringPointer("sibling")
+			docsBucket.Tags = map[string]string{"owner": "docs"}
+			off, latest := false, storage.RetentionLatest
+			docsBucket.LiveListing, docsBucket.InventoryRetention = &off, &latest
+			docs, _ := addBucket(t, service, docsBucket)
+			other, _ := addBucket(t, service, priced("other", "otherstore", "westus", "BlobStorage", "LRS"))
+			resource := func(id extid.Payload) storage.Resource {
+				t.Helper()
+				read, err := storeOf(t, service).GetResource(ctx, extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: id}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return read
+			}
+			otherBefore := resource(other.ID)
+
+			update := test.update
+			if test.members {
+				on, all := true, storage.RetentionAll
+				update.Slug = stringPointer("photos")
+				update.CloudAccount = storage.Setting[extid.Payload]{Set: true, Value: &prod.ID}
+				update.Description = set("videos")
+				update.Tags = map[string]*string{"owner": stringPointer("videos")}
+				update.LiveListing = &on
+				update.InventoryRetention = &all
+			}
+			updated, err := service.UpdateStorage(ctx, storage.StorageRef{Slug: videos.Slug}, update)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pricingOf := func(bucket *storage.BucketRecord) pricing {
+				value := func(setting *string) string {
+					if setting == nil {
+						return ""
+					}
+					return *setting
+				}
+				return pricing{value(bucket.Region), value(bucket.AccountKind), value(bucket.Redundancy)}
+			}
+			if got := pricingOf(updated.Bucket); got != test.named {
+				t.Errorf("videos pricing = %+v, want %+v", got, test.named)
+			}
+			if test.members && (updated.Bucket.Slug != "photos" || updated.Bucket.CloudAccount == nil || *updated.Bucket.CloudAccount != prod.ID || updated.Description == nil || *updated.Description != "videos" || !reflect.DeepEqual(updated.Tags, map[string]string{"owner": "videos"}) || !updated.Bucket.LiveListing || updated.Bucket.InventoryRetention != storage.RetentionAll) {
+				t.Errorf("videos = %+v, want the update's slug, cloud account, description, tags, live listing and retention", updated)
+			}
+			sibling := resource(docs.ID)
+			if got := pricingOf(sibling.Bucket); got != test.docs {
+				t.Errorf("docs pricing = %+v, want %+v", got, test.docs)
+			}
+			if sibling.Bucket.CloudAccount == nil || *sibling.Bucket.CloudAccount != lab.ID {
+				t.Errorf("docs cloud account = %v, want its own %v", sibling.Bucket.CloudAccount, lab.ID)
+			}
+			if sibling.Bucket.Slug != docs.Slug || sibling.Bucket.LiveListing || sibling.Bucket.InventoryRetention != storage.RetentionLatest || sibling.Description == nil || *sibling.Description != "sibling" || !reflect.DeepEqual(sibling.Tags, map[string]string{"owner": "docs"}) || sibling.Bucket.Name != "docs" || sibling.Bucket.Namespace != "mediastore" {
+				t.Errorf("docs = %+v, want its other members kept", *sibling.Bucket)
+			}
+			if after := resource(other.ID); !reflect.DeepEqual(after, otherBefore) {
+				t.Errorf("the container of another account = %+v, want %+v", after, otherBefore)
+			}
+		})
+	}
+
+	service := testService(t)
+	s3, _ := addBucket(t, service, s3Bucket("logs", "us-east-1"))
+	_, err := service.UpdateStorage(context.Background(), storage.StorageRef{Slug: s3.Slug}, storage.StorageUpdate{AllContainers: true})
+	assertField(t, err, apierr.CodeInvalidRequest, "all_containers")
+	var failure *apierr.Error
+	if errors.As(err, &failure) && failure.Message() != `"all_containers" is taken only by an Azure container` {
+		t.Errorf("refusal = %q, want the Azure-only refusal", failure.Message())
+	}
 }

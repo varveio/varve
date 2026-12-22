@@ -44,9 +44,7 @@ func newVersionRecord(t *testing.T) versionRecord {
 		walked:    time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC),
 	}
 	for _, path := range []string{"a", "a/b", "a/b/c"} {
-		if _, err := store.RegisterPath(t.Context(), record.id, path, nil, record.listed.Add(-time.Hour)); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, record.id, path, storage.RegisterPathInput{}, record.listed.Add(-time.Hour))
 	}
 	putExternalInUse(t, store, record.id, record.inventory, firstManifest, record.listed)
 	return record

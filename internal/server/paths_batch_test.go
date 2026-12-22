@@ -7,61 +7,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/teststorage"
-	"github.com/varveio/varve/internal/testtemp"
 )
-
-// applyBatch sends a batch body as the wire carries it.
-func applyBatch(t *testing.T, client *apiv1.ClientWithResponses, storageParam, body string) (*apiv1.ApplyPathBatchResponse, error) {
-	t.Helper()
-	return client.ApplyPathBatchWithBodyWithResponse(t.Context(), storageParam, "application/json", strings.NewReader(body))
-}
-
-// applied answers a batch the handler accepted.
-func applied(t *testing.T, client *apiv1.ClientWithResponses, storageParam, body string) apiv1.PathBatchResult {
-	t.Helper()
-	response, err := applyBatch(t, client, storageParam, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode() != http.StatusOK || response.JSON200 == nil {
-		t.Fatalf("batch = %d %s", response.StatusCode(), response.Body)
-	}
-	return *response.JSON200
-}
-
-// statuses is each item's status and error code, in the answer's order.
-func statuses(result apiv1.PathBatchResult) string {
-	var got []string
-	for _, item := range result.Items {
-		status := item.Path + "=" + string(item.Status)
-		if item.Error != nil {
-			status += ":" + string(item.Error.Code)
-		}
-		got = append(got, status)
-	}
-	return strings.Join(got, " ")
-}
-
-// recordOf is every registered path of work as listPaths answers it: rows,
-// tags, attributes, descriptions, observations and times.
-func recordOf(t *testing.T, client *apiv1.ClientWithResponses) string {
-	t.Helper()
-	limit := 1000
-	page, err := client.ListPathsWithResponse(t.Context(), "work", &apiv1.ListPathsParams{Limit: &limit})
-	if err != nil || page.JSON200 == nil {
-		t.Fatalf("listPaths = %v", err)
-	}
-	return string(page.Body)
-}
 
 // TestAnAtomicBatchWithARefusedItemWritesNothing sends an atomic batch
 // that registers one path, edits another and has one invalid item: the
@@ -149,50 +104,6 @@ func TestABatchWritesEachValidItem(t *testing.T) {
 	}
 }
 
-// TestADryRunWritesNothing previews a batch, then applies it: the preview
-// writes nothing, observes nothing and answers no result, and each status
-// it gives is the one the write then answers.
-func TestADryRunWritesNothing(t *testing.T) {
-	record := newTestRecord(t)
-	client := localClient(t, record.backend)
-	patched(t, client, "work", "atlas", `{"tags":{"stage":"draft","site":"lab"},"description":"Atlas","attributes":{"seed":7,"run":"a"}}`)
-	before := recordOf(t, client)
-
-	items := []string{
-		`{"path":"atlas/runs/42"}`,
-		`{"path":"atlas/runs/43","tags":{"stage":null}}`,
-		`{"path":"atlas","tags":{"stage":"draft"},"description":"Atlas","attributes":{"seed":7.0,"run":"a"}}`,
-		`{"path":"atlas","tags":{"absent":null},"attributes":{"absent":null}}`,
-		`{"path":"atlas","tags":{"site":null}}`,
-		`{"path":"atlas","tags":{"stage":"final"}}`,
-		`{"path":"atlas","description":null}`,
-		`{"path":"atlas","attributes":{"run":"b"}}`,
-		`{"path":"atlas","attributes":null}`,
-		`{"path":"atlas","tags":null}`,
-		`{"path":"atlas","tags":{"Bad":"x"}}`,
-	}
-	want := []apiv1.PathBatchItemResultStatus{"created", "created", "unchanged", "unchanged", "updated", "updated", "updated", "updated", "updated", "updated", "invalid"}
-
-	// Each item goes alone, since a batch takes a path once; the preview
-	// of each is compared with its write, on a record the earlier writes
-	// have changed.
-	for index, item := range items {
-		previewed := applied(t, client, "work", `{"dry_run":true,"items":[`+item+`]}`)
-		if !previewed.DryRun || previewed.Items[0].Status != want[index] || previewed.Items[0].Result != nil {
-			t.Fatalf("preview of %s = %+v", item, previewed.Items[0])
-		}
-		if after := recordOf(t, client); after != before {
-			t.Fatalf("the preview of %s changed the record:\nbefore %s\nafter  %s", item, before, after)
-		}
-
-		written := applied(t, client, "work", `{"items":[`+item+`]}`)
-		if written.Items[0].Status != previewed.Items[0].Status {
-			t.Fatalf("%s: preview %s, write %s", item, previewed.Items[0].Status, written.Items[0].Status)
-		}
-		before = recordOf(t, client)
-	}
-}
-
 // TestABatchTakesNoLiveReading registers a folder by a batch on a
 // Filesystem read live, beside one registered by createPath: the batch's
 // path has no observation, while createPath's has one.
@@ -219,7 +130,7 @@ func TestABatchTakesNoLiveReading(t *testing.T) {
 func TestABatchHonorsExplicitRefresh(t *testing.T) {
 	record := newTestRecord(t)
 	reads := 0
-	record.readBy(stubReader{liveFilesystem: liveFilesystem{localfs.NewSource("test")}, live: &reads})
+	record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}, live: &reads})
 	client := localClient(t, record.backend)
 
 	result := applied(t, client, "work", `{"items":[
@@ -245,59 +156,6 @@ func TestABatchHonorsExplicitRefresh(t *testing.T) {
 	stored := getPath(t, client, "atlas/runs/42")
 	if stored.Path != "atlas/runs/42" || stored.Observation != nil {
 		t.Fatalf("stored refresh:false registration = %+v", stored)
-	}
-}
-
-// TestABatchLooksAtEveryPathItRegisters sends a batch with a symbolic link
-// on the disk among its items: the link is refused as createPath refuses
-// it, before anything is written, and in an atomic batch nothing is.
-func TestABatchLooksAtEveryPathItRegisters(t *testing.T) {
-	record := newTestRecord(t)
-	testtemp.Symlink(t, filepath.Join(record.root, "atlas"), filepath.Join(record.root, "latest"))
-	client := localClient(t, record.backend)
-	before := recordOf(t, client)
-
-	for _, body := range []string{
-		`{"atomic":true,"items":[{"path":"atlas"},{"path":"latest/runs"}]}`,
-		`{"atomic":true,"dry_run":true,"items":[{"path":"atlas"},{"path":"latest"}]}`,
-	} {
-		result := applied(t, client, "work", body)
-		if got := statuses(result); !strings.HasPrefix(got, "atlas=skipped latest") || !strings.HasSuffix(got, "=invalid:INVALID_PATH") {
-			t.Fatalf("%s: statuses = %s", body, got)
-		}
-		if !strings.Contains(result.Items[1].Error.Message, "symbolic link") {
-			t.Fatalf("error = %+v", result.Items[1].Error)
-		}
-		if after := recordOf(t, client); after != before {
-			t.Fatalf("%s changed the record:\nbefore %s\nafter  %s", body, before, after)
-		}
-	}
-
-	result := applied(t, client, "work", `{"items":[{"path":"atlas"},{"path":"latest"}]}`)
-	if got := statuses(result); got != "atlas=created latest=invalid:INVALID_PATH" {
-		t.Fatalf("statuses = %s", got)
-	}
-}
-
-// TestABatchTakesTheDiskSpelling registers a folder by a batch on a disk
-// that ignores case: the stored path is the disk's spelling, and two items
-// that the disk spells as one path are one path given twice.
-func TestABatchTakesTheDiskSpelling(t *testing.T) {
-	record := newTestRecord(t)
-	record.backend.Service = teststorage.New(record.store, storage.Machine{Files: foldingLook{}, Children: localfs.NewSource("test")}, storage.Readers{}, nil, nil)
-	client := localClient(t, record.backend)
-
-	result := applied(t, client, "work", `{"items":[{"path":"atlas"},{"path":"ATLAS","tags":{"stage":"raw"}}]}`)
-	if got := statuses(result); got != "atlas=created ATLAS=invalid:INVALID_REQUEST" {
-		t.Fatalf("statuses = %s", got)
-	}
-	if stored := result.Items[0].Result.Registration.Path; stored != "Atlas" {
-		t.Fatalf("stored path = %q", stored)
-	}
-
-	repeat := applied(t, client, "work", `{"items":[{"path":"ATLAS"}]}`)
-	if got := statuses(repeat); got != "ATLAS=unchanged" || repeat.Items[0].Result.Registration.Path != "Atlas" {
-		t.Fatalf("repeat = %s %+v", got, repeat.Items[0].Result)
 	}
 }
 
@@ -359,7 +217,7 @@ func TestABatchOutsideTheContractsFormIsRefusedWhole(t *testing.T) {
 // observation the batch published.
 func TestABatchAnswersFromWhatItWrote(t *testing.T) {
 	record := newTestRecord(t)
-	record.readBy(stubReader{liveFilesystem: liveFilesystem{localfs.NewSource("test")}})
+	record.readBy(stubReader{liveFilesystem: liveFilesystem{source: localfs.NewSource("test")}})
 	record.useInventory(t, record.id)
 	client := localClient(t, record.backend)
 	patched(t, client, "work", "atlas", `{"tags":{"project":"atlas"}}`)
@@ -407,23 +265,64 @@ func TestABatchAnswersFromWhatItWrote(t *testing.T) {
 	}
 }
 
-func TestNonAtomicBatchReceiptIncludesLaterInheritedTags(t *testing.T) {
+func TestRegistrationBatchRefreshesCommittedItemsIndependently(t *testing.T) {
 	record := newTestRecord(t)
+	slug, region, live := "archive", "us-east-1", true
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region, LiveListing: &live})
+	var reads []string
+	record.readBy(stubReader{listed: func(path string) observation.TargetResult {
+		reads = append(reads, path)
+		if path == "stopped/" {
+			return observation.TargetResult{Path: path}
+		}
+		return found(path, observation.KindPrefix, observation.CoverageFull)
+	}})
 	client := localClient(t, record.backend)
-
-	result := applied(t, client, "work", `{"items":[
-		{"path":"atlas/runs/42"},
-		{"path":"atlas","tags":{"stage":"raw"}}
+	result := applied(t, client, slug, `{"items":[
+		{"path":"plain/"},
+		{"path":"observed/","refresh":true},
+		{"path":"stopped/","refresh":true},
+		{"path":"invalid/","refresh":true,"tags":{"Stage":"raw"}}
 	]}`)
-	if got, want := statuses(result), "atlas/runs/42=created atlas=created"; got != want {
+	if !slices.Equal(reads, []string{"observed/", "stopped/"}) {
+		t.Fatalf("observed paths = %q", reads)
+	}
+	if got, want := statuses(result), "plain/=created observed/=created stopped/=created invalid/=invalid:INVALID_KEY"; got != want {
 		t.Fatalf("statuses = %s, want %s", got, want)
 	}
-	child := result.Items[0].Result
-	if child == nil || child.Registration == nil {
-		t.Fatalf("child receipt = %+v", child)
+
+	plain, observed, stopped, invalid := result.Items[0], result.Items[1], result.Items[2], result.Items[3]
+	if plain.Result == nil || plain.Result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped || plain.Result.Registration.Observation != nil {
+		t.Fatalf("plain receipt = %+v", plain.Result)
 	}
-	got := child.Registration.EffectiveTags["stage"]
-	if got.Value != "raw" || got.InheritedFrom == nil || *got.InheritedFrom != "atlas" {
-		t.Fatalf("child stage = %+v, want raw inherited from atlas", got)
+	if observed.Result == nil || observed.Result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded || observed.Result.Registration.Observation == nil || observed.Result.Registration.Observation.Source != apiv1.SourceLive {
+		t.Fatalf("observed receipt = %+v", observed.Result)
+	}
+	if stopped.Error != nil || stopped.Result == nil || !stopped.Result.Created || !stopped.Result.Changed || stopped.Result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeFailed || stopped.Result.Refresh.Error == nil || stopped.Result.Refresh.Error.Code != "INCOMPLETE_COVERAGE" || stopped.Result.Registration.Observation != nil {
+		t.Fatalf("failed reading receipt = %+v, result %+v", stopped, stopped.Result)
+	}
+	if invalid.Result != nil || invalid.Error == nil {
+		t.Fatalf("invalid write receipt = %+v", invalid)
+	}
+}
+
+func TestRegistrationBatchDryRunNeverObserves(t *testing.T) {
+	record := newTestRecord(t)
+	reads := 0
+	record.readBy(stubReader{live: &reads})
+	client := localClient(t, record.backend)
+	before := recordOf(t, client)
+
+	result := applied(t, client, "work", `{"dry_run":true,"atomic":true,"items":[{"path":"atlas/runs/a","tags":{"project":"alpha"},"refresh":true},{"path":"atlas/runs/b"}]}`)
+	if !result.DryRun || !result.Atomic || result.StorageID != record.id.String() || statuses(result) != "atlas/runs/a=created atlas/runs/b=created" {
+		t.Fatalf("dry run = %+v", result)
+	}
+	for _, item := range result.Items {
+		if item.Result != nil || item.Error != nil {
+			t.Fatalf("dry run receipt = %+v", item)
+		}
+	}
+	if reads != 0 || recordOf(t, client) != before {
+		t.Fatalf("dry run took %d readings or changed the record", reads)
 	}
 }

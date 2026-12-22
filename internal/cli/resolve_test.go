@@ -20,9 +20,6 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
-	"github.com/varveio/varve/internal/server"
-	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -30,8 +27,8 @@ import (
 func TestWindowsFilesystemRefusesMachinePath(t *testing.T) {
 	slug := "work"
 	work := filesystemFixture(`D:\`, &slug)
-	routes := filesystemRoutes(work)
-	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(http.StatusOK, work)}
+	routes := filesystemRoutes(t, work)
+	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
 	routes["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", "{}")}
 	listener, _ := serveRoutes(t, routes)
 
@@ -52,6 +49,13 @@ func TestWindowsFilesystemRefusesMachinePath(t *testing.T) {
 	}
 }
 
+// TestRemoteNativeTargetRequiresAMapOrMarker checks how a path on this
+// machine is placed through an endpoint, whose server's disk is not this
+// machine's (api/v1/spec/cli/targets-local.md): only by the path map, or
+// by the marker at the top of its mount on this disk that names a
+// Filesystem of the record, never by a marker that is a symbolic link.
+// A file:// URI names the path on the record's own machine and is placed
+// among its Filesystems.
 func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses a POSIX mount")
@@ -70,27 +74,15 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 		return mounts.Location{Point: root, Path: relative, Mount: "test"}, err
 	}))
 
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(t.TempDir()), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeRecord() })
 	slug := "work"
-	created, err := backend.Service.AddFilesystem(t.Context(), storage.NewFilesystem{Folder: root, Slug: &slug})
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener := httptest.NewServer(server.NewHandler(backend))
-	t.Cleanup(listener.Close)
+	work := filesystemFixture(root, &slug)
+	routes := filesystemRoutes(t, work)
+	routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
+	routes["GET /api/v1/storage/"+work.ID+"/path"] = []standInAnswer{ok(`{"storage_id": "` + work.ID + `", "path": "atlas", "registered_at": "2026-11-24T03:10:00.000000000Z"}`)}
+	listener, _ := serveRoutes(t, routes)
 
-	added := runAgainst(t, listener, "register", "work:atlas", "--no-refresh")
-	if added.exit != 0 {
-		t.Fatalf("register work:atlas = %+v", added)
-	}
-	explicit := runAgainst(t, listener, "show", "work:atlas")
-	if explicit.exit != 0 || explicit.stdout == "" || explicit.stderr != "" {
-		t.Fatalf("show work:atlas = %+v", explicit)
-	}
+	explicit := commandRun{stdout: "Path:           work:atlas\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  never\n"}
+	runAgainst(t, listener, "show", "work:atlas").check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", "")
 	refused := commandRun{
@@ -100,15 +92,14 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 			"  to map it: VARVE_PATH_MAP=" + atlas + "=SLUG:path\n",
 	}
 	runAgainst(t, listener, "show", atlas).check(t, refused)
-	operand := "file://" + disk.Address.Path
-	runAgainst(t, listener, "show", operand+"/atlas").check(t, explicit)
+	runAgainst(t, listener, "show", "file://"+disk.Address.Path+"/atlas").check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", root+"=work:")
 	runAgainst(t, listener, "show", atlas).check(t, explicit)
 
 	t.Setenv("VARVE_PATH_MAP", "")
 	marker := filepath.Join(root, localfs.MarkerName)
-	content := []byte(created.Resource.ID().String() + "\n")
+	content := []byte(work.ID + "\n")
 	decoy := filepath.Join(root, "decoy")
 	if err := os.WriteFile(decoy, content, 0o644); err != nil {
 		t.Fatal(err)
@@ -124,33 +115,88 @@ func TestRemoteNativeTargetRequiresAMapOrMarker(t *testing.T) {
 	runAgainst(t, listener, "show", atlas).check(t, explicit)
 }
 
-// TestShowPrintsKeyWithAtSign checks that the trace and error retain an @
-// in the Bucket key.
-func TestShowPrintsKeyWithAtSign(t *testing.T) {
-	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	routes := lsRedactRoutes(nil, nil)
-	routes["GET /api/v1/storage/"+id+"/path"] = []standInAnswer{refusal(http.StatusNotFound, "PATH_NOT_REGISTERED",
-		`{"storage_id": "`+id+`", "path": "DEMO_TOKEN@part", "nearest_registered_path": ""}`)}
-	server, stand := serveRoutes(t, routes)
+// TestTraceNamesTheTypedWord checks the trace of a TARGET under -v: the
+// word as typed, then the target it resolves to and its storage's ID, and
+// that the path in that storage is asked for exactly. A file:// path is
+// placed in the Filesystem that holds it deepest by POSIX components on
+// this machine's POSIX grammar, whichever is listed first, and a Bucket
+// key keeps an @.
+func TestTraceNamesTheTypedWord(t *testing.T) {
+	usePOSIXTargetGrammar(t)
 
-	got := runAgainst(t, server, "-v", "show", "s3://fixture-bucket/DEMO_TOKEN@part")
-	for _, line := range []string{
-		"verbose: target s3://fixture-bucket/DEMO_TOKEN@part is sample:DEMO_TOKEN@part (" + id + ")\n",
-		"verbose: GET /api/v1/storage/" + id + "/path?path=DEMO_TOKEN%40part\n",
-		"error: sample:DEMO_TOKEN@part is not registered\n",
-	} {
-		if !strings.Contains(got.stderr, line) {
-			t.Errorf("stderr = %q, want it to hold %q", got.stderr, line)
+	filesystem := func(id, slug, path string) string {
+		return `{"id": "` + id + `", "slug": "` + slug + `", "kind": "filesystem", "settings": {"path": ` + strconv.Quote(path) + `, "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	}
+	filesystems := func(items ...string) map[string][]standInAnswer {
+		return map[string][]standInAnswer{
+			"GET /api/v1/record":  {ok(`{"own_machine": ` + standInMachine + `}`)},
+			"GET /api/v1/storage": {ok(`{"items": [` + strings.Join(items, ", ") + `], "total": ` + strconv.Itoa(len(items)) + `, "next_cursor": null}`)},
 		}
 	}
-	if got.exit != 1 {
-		t.Errorf("show = %+v, want exit 1", got)
+	notRegistered := func(id, path, nearest string) []standInAnswer {
+		return []standInAnswer{refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", `{"storage_id": "`+id+`", "path": `+strconv.Quote(path)+`, "nearest_registered_path": `+nearest+`}`)}
 	}
-	// The key is not registered, so show asks whether it is an automatic
-	// registration, whether its folder is registered, and for the root
-	// that the refusal names.
-	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); !slices.Equal(sent, []string{"path=DEMO_TOKEN%40part", "include_automatic=true&path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}) {
-		t.Errorf("sent queries %q, want the key exactly, as an automatic registration, its folder, then the root", sent)
+	const (
+		workID   = "fs_d6jc2s8fctc5g3p2m7g0"
+		parentID = "fs_d6jc2s8fctc5g3p2m7f8"
+		bucketID = "bk_d6jc2u0fctc5g3p2m7hg"
+		inShare  = `public/a/long_public_looking_component\..`
+	)
+	withPath := func(routes map[string][]standInAnswer, route string, answers []standInAnswer) map[string][]standInAnswer {
+		routes[route] = answers
+		return routes
+	}
+
+	for _, c := range []struct {
+		name   string
+		routes map[string][]standInAnswer
+		word   string
+		// lines are lines stderr holds: the trace, the request and the
+		// refusal.
+		lines []string
+		// route and queries are the path the command asked for.
+		route   string
+		queries []string
+	}{
+		{name: "a file URI with a word that looks like a path",
+			routes: withPath(filesystems(filesystem(workID, "work", "/work")), "GET /api/v1/storage/"+workID+"/path", notRegistered(workID, "a", "null")),
+			word:   "file:///work/p work:a/b?secret/../../../../work/a",
+			lines:  []string{"verbose: target file:///work/p work:a/b?secret/../../../../work/a is work:a (" + workID + ")\n"},
+			route:  "GET /api/v1/storage/" + workID + "/path", queries: []string{"path=a"}},
+		{name: "placed by POSIX depth",
+			routes: withPath(filesystems(filesystem(parentID, "parent", `/\srv`), filesystem(workID, "work", `/\srv/share`)), "GET /api/v1/storage/"+workID+"/path", notRegistered(workID, inShare, "null")),
+			word:   `file:///\srv/share/` + inShare,
+			lines:  []string{`verbose: target file:///\srv/share/` + inShare + ` is work:` + inShare + ` (` + workID + ")\n"},
+			route:  "GET /api/v1/storage/" + workID + "/path", queries: []string{(url.Values{"path": {inShare}}).Encode()}},
+		{name: "a Bucket key with an @",
+			routes: withPath(lsRedactRoutes(nil, nil), "GET /api/v1/storage/"+bucketID+"/path", notRegistered(bucketID, "DEMO_TOKEN@part", `""`)),
+			word:   "s3://fixture-bucket/DEMO_TOKEN@part",
+			lines: []string{
+				"verbose: target s3://fixture-bucket/DEMO_TOKEN@part is sample:DEMO_TOKEN@part (" + bucketID + ")\n",
+				"verbose: GET /api/v1/storage/" + bucketID + "/path?path=DEMO_TOKEN%40part\n",
+				"error: sample:DEMO_TOKEN@part is not registered\n",
+			},
+			// The key is not registered, so show asks whether it is an
+			// automatic registration, whether its folder is registered,
+			// and for the root that the refusal names.
+			route:   "GET /api/v1/storage/" + bucketID + "/path",
+			queries: []string{"path=DEMO_TOKEN%40part", "include_automatic=true&path=DEMO_TOKEN%40part", "path=DEMO_TOKEN%40part%2F", "path="}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, c.routes)
+			got := runAgainst(t, server, "-v", "show", c.word)
+			if got.exit != 1 {
+				t.Errorf("show = %+v, want exit 1", got)
+			}
+			for _, line := range c.lines {
+				if !strings.Contains(got.stderr, line) {
+					t.Errorf("stderr = %q, want it to hold %q", got.stderr, line)
+				}
+			}
+			if sent := stand.queries(c.route); !slices.Equal(sent, c.queries) {
+				t.Errorf("sent queries %q, want %q", sent, c.queries)
+			}
+		})
 	}
 }
 
@@ -196,57 +242,6 @@ func TestFindFirmlinkRows(t *testing.T) {
 	}
 }
 
-// TestTraceKeepsTypedWord checks that the trace prints the original
-// spelling and the resolved address.
-func TestTraceKeepsTypedWord(t *testing.T) {
-	usePOSIXTargetGrammar(t)
-
-	const id = "fs_d6jc2s8fctc5g3p2m7g0"
-	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "settings": {"path": "/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
-	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/record":  {ok(`{"own_machine": ` + standInMachine + `}`)},
-		"GET /api/v1/storage": {ok(`{"items": [` + work + `], "total": 1, "next_cursor": null}`)},
-		"GET /api/v1/storage/" + id + "/path": {refusal(http.StatusNotFound, "PATH_NOT_REGISTERED",
-			`{"storage_id": "`+id+`", "path": "a", "nearest_registered_path": null}`)},
-	})
-
-	got := runAgainst(t, server, "-v", "show", "file:///work/p work:a/b?secret/../../../../work/a")
-	line := "verbose: target file:///work/p work:a/b?secret/../../../../work/a is work:a (" + id + ")\n"
-	if got.exit != 1 || !strings.Contains(got.stderr, line) {
-		t.Errorf("show = %+v, want exit 1 and stderr holding %q", got, line)
-	}
-	if sent := stand.queries("GET /api/v1/storage/" + id + "/path"); len(sent) != 1 || sent[0] != "path=a" {
-		t.Errorf("sent queries %q, want the placed path exactly", sent)
-	}
-}
-
-// TestPlaceByPOSIXDepth: a file:// path read by this machine's POSIX
-// grammar is placed in the Filesystem whose path holds it deepest by
-// POSIX components, /\srv/share under /\srv, whichever is listed first.
-func TestPlaceByPOSIXDepth(t *testing.T) {
-	usePOSIXTargetGrammar(t)
-
-	const parentID, id = "fs_d6jc2s8fctc5g3p2m7f8", "fs_d6jc2s8fctc5g3p2m7g0"
-	parent := `{"id": "` + parentID + `", "slug": "parent", "kind": "filesystem", "settings": {"path": "/\\srv", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
-	work := `{"id": "` + id + `", "slug": "work", "kind": "filesystem", "settings": {"path": "/\\srv/share", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
-	const sent = `public/a/long_public_looking_component\..`
-	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/record":  {ok(`{"own_machine": ` + standInMachine + `}`)},
-		"GET /api/v1/storage": {ok(`{"items": [` + parent + `, ` + work + `], "total": 2, "next_cursor": null}`)},
-		"GET /api/v1/storage/" + id + "/path": {refusal(http.StatusNotFound, "PATH_NOT_REGISTERED",
-			`{"storage_id": "`+id+`", "path": `+strconv.Quote(sent)+`, "nearest_registered_path": null}`)},
-	})
-
-	got := runAgainst(t, server, "-v", "show", `file:///\srv/share/public/a/long_public_looking_component\..`)
-	trace := "verbose: target file:///\\srv/share/public/a/long_public_looking_component\\.. is work:public/a/long_public_looking_component\\.. (" + id + ")\n"
-	if got.exit != 1 || !strings.Contains(got.stderr, trace) {
-		t.Errorf("show = %+v, want exit 1, the trace %q", got, trace)
-	}
-	if queries := stand.queries("GET /api/v1/storage/" + id + "/path"); len(queries) != 1 || queries[0] != (url.Values{"path": {sent}}).Encode() {
-		t.Errorf("sent queries %q, want the path in work exactly", queries)
-	}
-}
-
 // TestPlacePlainPathByHostGrammar: a plain path on this machine read by
 // the POSIX grammar keeps a \ as part of a name when it is placed, under
 // a Filesystem whose path has the shape of a Windows share.
@@ -271,5 +266,280 @@ func TestPlacePlainPathByHostGrammar(t *testing.T) {
 	target, err := s.resolve(t.Context(), typed)
 	if err != nil || string(target.storage.ID) != id || target.path != `public/a\b` {
 		t.Errorf("resolve = %+v, %v; want %s and the path public/a\\b", target, err, id)
+	}
+}
+
+// TestUnderWindowsMachine checks containment of a machine's paths as
+// placing does it, from any host: the path of a target spelled as
+// cleanMachinePath leaves it, then compared with a mount as that mount's
+// machine spells paths. On Windows the volume is compared without case,
+// the rest by whole components, and what follows is joined by "/"; a ..
+// never leaves the share.
+func TestUnderWindowsMachine(t *testing.T) {
+	for _, c := range []struct{ base, path, rest string }{
+		{`C:\work`, `c:\work\a\b`, "a/b"},
+		{`C:\`, `C:\a`, "a"},
+		{`\\Server\Share`, `\\server\share\x\y`, "x/y"},
+		{`\\Server\Share\`, "//server/share/child", "child"},
+		{"/mnt/work", "/mnt/work/a", "a"},
+		{"/mnt/work", "//mnt/work/a", "a"},
+		{`\\Server\Share\`, "//server/share/../other/child", "other/child"},
+	} {
+		if rest, ok := placeUnder(c.base, cleanMachinePath(c.path)); !ok || rest != c.rest {
+			t.Errorf("placeUnder(%q, %q) = %q, %v; want %q", c.base, c.path, rest, ok, c.rest)
+		}
+	}
+	for _, c := range [][2]string{{`C:\work`, `C:\workshop`}, {`C:\work`, `D:\work\a`}, {`\\a\b`, `\\a\c\d`}, {"/mnt", `C:\mnt`}, {"/", `C:\x`}, {`\\a\b`, "//a"}, {`\\Server\Other\`, "//server/share/../other/child"}} {
+		if rest, ok := placeUnder(c[0], cleanMachinePath(c[1])); ok {
+			t.Errorf("placeUnder(%q, %q) = %q, want not under", c[0], c[1], rest)
+		}
+	}
+}
+
+// TestRefusedTargetNamesItsOtherSpelling checks the step a refused TARGET
+// gets where its word could have meant something else
+// (api/v1/spec/cli/targets-forms.md#suggest-the-other-spelling-after-a-refusal):
+// the command with the colon for a bare word that is a storage's slug or ID and names nothing here, without a
+// server and through one, and the command with ./ for HEAD:REST whose
+// HEAD names nothing while an entry here has the whole word as its name.
+// The sentence, the steps before it and the exit code are those of the
+// refusal without the step.
+func TestRefusedTargetNamesItsOtherSpelling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture names a folder with a colon")
+	}
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"taken", "run:1", "run:1/nested"} {
+		if err := os.Mkdir(filepath.Join(root, folder), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(root)
+	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		relative, err := filepath.Rel(root, directory)
+		if relative == "." {
+			relative = ""
+		}
+		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
+	}))
+
+	const archiveID = "bk_d6jc2u0fctc5g3p2m7hg"
+	server, _ := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/record":               {ok(`{"own_machine": null}`)},
+		"GET /api/v1/storage":              {ok(`{"items": [], "total": 0, "next_cursor": null}`)},
+		"GET /api/v1/storage/archive":      {ok(standInArchive)},
+		"GET /api/v1/storage/" + archiveID: {ok(standInArchive)},
+		"GET /api/v1/storage/taken":        {ok(`{"id": "bk_d6jc2u0fctc5g3p2m7j0", "slug": "taken", "kind": "bucket"}`)},
+		"GET /api/v1/storage/run":          {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "run"}`)},
+		"GET /api/v1/storage/nosuch":       {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nosuch"}`)},
+		"GET /api/v1/storage/nope":         {refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "nope"}`)},
+		"GET /api/v1/machines/run":         {refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "run"}`)},
+		"GET /api/v1/machines/nope":        {refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "nope"}`)},
+	})
+
+	const disks = "  to see this machine's disks: varve machine mounts\n"
+	const recorded = "  to see what is recorded: varve storage list\n"
+	notInFilesystem := func(word string) string {
+		return "error: " + filepath.Join(root, word) + " is not in a Filesystem of this record\n"
+	}
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"a bare slug", []string{"du", "archive"},
+			notInFilesystem("archive") + disks + "  to read the storage archive: varve du archive:\n"},
+		{"a bare slug with flags, kept by their long names", []string{"edit", "archive", "-d", "two words", "--tag", "a=b", "--no-refresh"},
+			notInFilesystem("archive") + disks + "  to read the storage archive: varve edit --description 'two words' --no-refresh --tag a=b archive:\n"},
+		{"a bare ID", []string{"show", archiveID},
+			notInFilesystem(archiveID) + disks + "  to read the storage " + archiveID + ": varve show " + archiveID + ":\n"},
+		{"a bare word that is no storage", []string{"show", "nosuch"},
+			notInFilesystem("nosuch") + disks},
+		{"a bare slug that names a folder here: the path wins, and nothing is added", []string{"show", "taken"},
+			notInFilesystem("taken") + "  to add its disk: varve storage add " + filepath.Join(root, "taken") + "\n"},
+		{"an unplaced bare slug as the relink source", []string{"relink", "archive", "archive:moved"},
+			notInFilesystem("archive") + disks},
+		{"an unplaced bare slug as the relink destination", []string{"relink", "archive:old", "archive"},
+			notInFilesystem("archive") + disks},
+		{"a bare slug with a flag value that prints redacted: no command is repeated",
+			[]string{"edit", "archive", "-d", "s3://user:SECRET@example-archive/x", "--no-refresh"},
+			notInFilesystem("archive") + disks},
+		{"a name with a colon that is here", []string{"show", "run:1"},
+			"error: no machine, Filesystem or Bucket is called \"run\"\n" + recorded + "  to name the file here: varve show ./run:1\n"},
+		{"a nested entry under a name with a colon", []string{"show", "run:1/nested"},
+			"error: no machine, Filesystem or Bucket is called \"run\"\n" + recorded + "  to name the file here: varve show ./run:1/nested\n"},
+		{"a missing entry under a name with a colon", []string{"show", "run:1/missing"},
+			"error: no machine, Filesystem or Bucket is called \"run\"\n" + recorded},
+		{"a name with a colon that is not here", []string{"show", "nope:1"},
+			"error: no machine, Filesystem or Bucket is called \"nope\"\n" + recorded},
+	}
+	for _, c := range cases {
+		got := runLocal(t, server, c.args...)
+		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
+			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
+		}
+	}
+
+	unplaced := func(word string) string {
+		path := filepath.Join(root, word)
+		return "error: " + path + " is a path on this machine, and nothing here says which Filesystem of the record it is in\n" +
+			"  to name it in the record: SLUG:path\n" +
+			"  to map it: VARVE_PATH_MAP=" + path + "=SLUG:path\n"
+	}
+	served := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"a bare slug through a server", []string{"du", "archive", "-d", "1"},
+			unplaced("archive") + "  to read the storage archive: varve du --depth 1 archive:\n"},
+		{"a bare word that is no storage through a server", []string{"du", "nosuch"},
+			unplaced("nosuch")},
+		{"a bare slug that names a folder here through a server", []string{"du", "taken"},
+			unplaced("taken")},
+	}
+	for _, c := range served {
+		got := runAgainst(t, server, c.args...)
+		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
+			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestRefusalAfterPlacingNamesTheStorage checks the step with the colon
+// where the working directory is inside a Filesystem of the record, so
+// that a bare word is placed in it and the refusal is of the path, by
+// the command's operation or by the command line after it
+// (api/v1/spec/cli/targets-forms.md#suggest-the-other-spelling-after-a-refusal):
+// the refusal keeps its sentence, its steps and its exit code, and has the step after them, without a
+// server and through one.
+func TestRefusalAfterPlacingNamesTheStorage(t *testing.T) {
+	t.Setenv("VARVE_OUTPUT", "")
+	t.Setenv("VARVE_PATH_MAP", "")
+	t.Setenv("NO_COLOR", "1")
+
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "taken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Cleanup(localfs.UseMountLocator(func(_ context.Context, directory string) (mounts.Location, error) {
+		relative, err := filepath.Rel(root, directory)
+		if relative == "." {
+			relative = ""
+		}
+		return mounts.Location{Point: root, Path: filepath.ToSlash(relative), Mount: "test"}, err
+	}))
+
+	// The record holds the Filesystem work, the working directory, and
+	// the Buckets audit and taken, each with its root registered.
+	const takenID = "bk_d6jc2u0fctc5g3p2m7j0"
+	slug := "work"
+	work := filesystemFixture(root, &slug)
+	audit := `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "audit", "kind": "bucket"}`
+	taken := `{"id": "` + takenID + `", "slug": "taken", "kind": "bucket"}`
+	notRegisteredIn := func(id, path string) standInAnswer {
+		return refusal(http.StatusNotFound, "PATH_NOT_REGISTERED", `{"storage_id": "`+id+`", "path": "`+path+`", "nearest_registered_path": ""}`)
+	}
+	rootOf := func(id string) standInAnswer {
+		return ok(`{"storage_id": "` + id + `", "path": "", "registered_at": "2026-11-24T03:10:00.000000000Z"}`)
+	}
+	missing := refusal(http.StatusBadRequest, "INVALID_PATH", `{"path": "missing"}`)
+	missing.body = strings.Replace(missing.body, "the server's own words", "selected path is missing from the Filesystem", 1)
+	serve := func(answers map[string][]standInAnswer) *httptest.Server {
+		routes := filesystemRoutes(t, work)
+		routes["GET /api/v1/storage/work"] = []standInAnswer{fixtureAnswer(t, http.StatusOK, work)}
+		routes["GET /api/v1/storage/audit"] = []standInAnswer{ok(audit)}
+		routes["GET /api/v1/storage/taken"] = []standInAnswer{ok(taken)}
+		routes["GET /api/v1/storage/"+takenID] = []standInAnswer{ok(taken)}
+		for _, name := range []string{"nosuch", "nostorage"} {
+			routes["GET /api/v1/storage/"+name] = []standInAnswer{refusal(http.StatusNotFound, "STORAGE_NOT_FOUND", `{"storage": "`+name+`"}`)}
+			routes["GET /api/v1/machines/"+name] = []standInAnswer{refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "`+name+`"}`)}
+		}
+		for route, answer := range answers {
+			routes[route] = answer
+		}
+		server, _ := serveRoutes(t, routes)
+		return server
+	}
+	workPath := "GET /api/v1/storage/" + work.ID + "/path"
+	notInWork := func(path string) map[string][]standInAnswer {
+		return map[string][]standInAnswer{workPath: {notRegisteredIn(work.ID, path), rootOf(work.ID)}}
+	}
+
+	notRegistered := func(word string) string {
+		return "error: work:" + word + " is not registered\n" +
+			"  nearest registered path: work:\n" +
+			"  to register it: varve register work:" + word + "\n"
+	}
+	const missingFolder = "error: no such path on disk: work:audit\n  to see what is there: varve ls work:\n"
+	cases := []struct {
+		name    string
+		args    []string
+		answers map[string][]standInAnswer
+		want    string
+	}{
+		{"a bare slug the operation answers as not registered", []string{"show", "audit"}, notInWork("audit"),
+			notRegistered("audit") + "  to read the storage audit: varve show audit:\n"},
+		{"a missing folder in a live Filesystem, flags kept", []string{"du", "audit", "-d", "1"},
+			map[string][]standInAnswer{"GET /api/v1/storage/" + work.ID + "/usage": {ok(`{"storage_id": "` + work.ID + `", "path": "audit", "kind": null, "inventory_id": null,
+				"observed_at": "2026-11-24T03:10:00.000000000Z", "coverage": "full", "subtree": {"file_count": 0, "size_bytes": 0, "allocated_bytes": 0}, "children": [], "classes": [], "registered": []}`)}},
+			missingFolder + "  to read the storage audit: varve du --depth 1 audit:\n"},
+		{"ls names the missing path and its parent", []string{"ls", "./missing"},
+			map[string][]standInAnswer{"GET /api/v1/storage/" + work.ID + "/entries": {missing}},
+			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
+		{"summary names the missing path and its parent", []string{"summary", "./missing"},
+			map[string][]standInAnswer{"GET /api/v1/storage/" + work.ID + "/path-patterns": {missing}},
+			"error: no such path on disk: work:missing\n  to see what is there: varve ls work:\n"},
+		{"the same bare slug twice would change the relink source", []string{"relink", "audit", "audit"},
+			map[string][]standInAnswer{"POST /api/v1/storage/" + work.ID + "/path/relink": {notRegisteredIn(work.ID, "audit")}, workPath: {rootOf(work.ID)}},
+			notRegistered("audit")},
+		{"a placed bare slug as the relink source", []string{"relink", "work", "work:moved"},
+			map[string][]standInAnswer{"POST /api/v1/storage/" + work.ID + "/path/relink": {notRegisteredIn(work.ID, "work")}, workPath: {rootOf(work.ID)}},
+			notRegistered("work")},
+		{"a bare slug placed before a target that is refused: no step for it", []string{"relink", "audit", "nosuch:x"}, nil,
+			"error: no machine, Filesystem or Bucket is called \"nosuch\"\n  to see what is recorded: varve storage list\n"},
+		{"a bare slug that names a folder here: the path wins, and nothing is added", []string{"show", "taken"}, notInWork("taken"),
+			notRegistered("taken")},
+		{"a bare word that is no storage", []string{"show", "nosuch"}, notInWork("nosuch"),
+			notRegistered("nosuch")},
+		{"a path with a slash", []string{"show", "./audit"}, notInWork("audit"),
+			notRegistered("audit")},
+	}
+	for _, c := range cases {
+		got := runLocal(t, serve(c.answers), c.args...)
+		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
+			t.Errorf("%s: %+v, want exit 1 and stderr %q", c.name, got, c.want)
+		}
+	}
+
+	for _, c := range []struct {
+		mapping string
+		word    string
+		answers map[string][]standInAnswer
+		want    string
+	}{
+		{"work:", "audit", notInWork("audit"), notRegistered("audit") + "  to read the storage audit: varve show audit:\n"},
+		{"taken:", "audit", map[string][]standInAnswer{"GET /api/v1/storage/" + takenID + "/path": {notRegisteredIn(takenID, "audit"), notRegisteredIn(takenID, "audit/"), rootOf(takenID)}},
+			"error: taken:audit is not registered\n  nearest registered path: taken:\n  to register it: varve register taken:audit\n"},
+		{"nostorage:", "audit", nil, "error: no machine, Filesystem or Bucket is called \"nostorage\"\n  to see what is recorded: varve storage list\n  to read the storage audit: varve show audit:\n"},
+		{"nostorage:", "taken", nil, "error: no machine, Filesystem or Bucket is called \"nostorage\"\n  to see what is recorded: varve storage list\n"},
+	} {
+		t.Setenv("VARVE_PATH_MAP", root+"="+c.mapping)
+		got := runAgainst(t, serve(c.answers), "show", c.word)
+		if got.exit != 1 || got.stdout != "" || got.stderr != c.want {
+			t.Errorf("show %s mapped to %q: %+v, want exit 1 and stderr %q", c.word, c.mapping, got, c.want)
+		}
 	}
 }
