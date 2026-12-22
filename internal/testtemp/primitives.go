@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const permissionUnavailable = "permission fixture: operation cannot be denied"
+const permissionUnavailable = "deny does not stop this user, as root: run the test as a user whom deny stops, not as root"
 
 // IsRoot reports whether the test is running with Unix effective UID zero.
 func IsRoot() bool {
