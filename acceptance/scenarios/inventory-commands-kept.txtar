@@ -20,15 +20,18 @@ cp stdout place.json
 # one this user cannot read whole, which no listing would read whole
 # (whole.sh asks find and df); and a user whom deny does not stop, as
 # root, for whom no listing leaves a folder out. Each helper makes the
-# program named, and PATH is the scenario's own bin alone while the
-# condition is read.
+# program named, and PATH is the scenario's own bin alone while a
+# condition is read. whole.sh walks the mount, up to three times, so it
+# runs only on a mount the first two conditions did not skip.
 exec sh where.sh marker on-a-marked-disk
 exec sh mount-size.sh on-a-big-mount
-exec sh whole.sh on-a-mount-not-read-whole
 env HOSTPATH=$PATH
 env PATH=$WORK/bin
 [exec:on-a-marked-disk] skip 'the disk the suite runs on has a .varveio-fs at the top of its mount'
 [exec:on-a-big-mount] skip 'the mount that holds the work directory has more than 200000 entries; run the suite with TMPDIR on a small mount'
+env PATH=$HOSTPATH
+exec sh whole.sh on-a-mount-not-read-whole
+env PATH=$WORK/bin
 [exec:on-a-mount-not-read-whole] skip 'this user cannot read the whole mount that holds the work directory; run the suite with TMPDIR on a mount of its own, such as a tmpfs'
 env PATH=$HOSTPATH
 [!deny-closes] skip 'this user opens a folder denied to it, as root does; run the suite as a user deny stops'
