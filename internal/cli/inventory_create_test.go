@@ -237,6 +237,16 @@ func TestInventoryImport(t *testing.T) {
 	relative, _ := json.Marshal(filepath.Join(directory, "listings/work"))
 	root := filepath.Join(t.TempDir(), "listings")
 	uri, _ := json.Marshal(root)
+	// A rooted path is absolute as it is, except on Windows, where it
+	// takes the current drive.
+	onThisDisk := func(rooted string) string {
+		absolute, err := filepath.Abs(rooted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, _ := json.Marshal(absolute)
+		return string(encoded)
+	}
 
 	for _, test := range []struct {
 		name   string
@@ -285,7 +295,7 @@ func TestInventoryImport(t *testing.T) {
 			name:   "the receipt's every line",
 			args:   []string{"/runs/a", "--no-use"},
 			answer: standInAnswer{201, started(detailed)},
-			sent:   `{"location":"/runs/a","use":false}`,
+			sent:   `{"location":` + onThisDisk("/runs/a") + `,"use":false}`,
 			want: commandRun{stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
 				"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
 				"Storage:    work\n" +
@@ -305,7 +315,7 @@ func TestInventoryImport(t *testing.T) {
 			name:   "a listing of a folder notes what On disk leaves out",
 			args:   []string{"/runs/a", "--no-use"},
 			answer: standInAnswer{201, started(ofLab)},
-			sent:   `{"location":"/runs/a","use":false}`,
+			sent:   `{"location":` + onThisDisk("/runs/a") + `,"use":false}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, 24.0 KiB on disk), of work:lab\n" +
 					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
@@ -329,7 +339,7 @@ func TestInventoryImport(t *testing.T) {
 			name:   "a scoped import beside a listing of the whole storage",
 			args:   []string{"/listings/work"},
 			answer: standInAnswer{201, started(strings.Replace(external, `"in_use": false`, `"in_use": false, "scope_prefix": "lab"`, 1))},
-			sent:   `{"location":"/listings/work"}`,
+			sent:   `{"location":` + onThisDisk("/listings/work") + `}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk), of work:lab\n" +
 					"ID:         inv_d6jf8q0fctc5g3p2m7k0\n" +
@@ -384,7 +394,7 @@ func TestInventoryImport(t *testing.T) {
 			name:   "not put in use: a listing not kept to one filesystem",
 			args:   []string{"/listings/work"},
 			answer: standInAnswer{201, started(notOneFilesystem)},
-			sent:   `{"location":"/listings/work"}`,
+			sent:   `{"location":` + onThisDisk("/listings/work") + `}`,
 			want: commandRun{
 				stdout: "inv_d6jf8q0fctc5g3p2m7k0 completed (3 files, — on disk)\n" +
 					"ID:                  inv_d6jf8q0fctc5g3p2m7k0\n" +

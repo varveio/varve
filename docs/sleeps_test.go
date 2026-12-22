@@ -49,7 +49,7 @@ func TestTestSleepsDoNotGrow(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			dir := path.Dir(filepath.ToSlash(strings.TrimPrefix(name, "../")))
+			dir := path.Dir(strings.TrimPrefix(filepath.ToSlash(name), "../"))
 			ast.Inspect(file, func(node ast.Node) bool {
 				call, ok := node.(*ast.CallExpr)
 				if !ok {
