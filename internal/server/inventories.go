@@ -50,7 +50,7 @@ func (ops *operations) ImportInventory(ctx context.Context, request apiv1.Import
 	if err != nil {
 		return nil, domainError(err, request.Storage)
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home, !ops.backend.ReadOnly)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.managedHome(), !ops.backend.ReadOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (ops *operations) ListInventories(ctx context.Context, request apiv1.ListIn
 	for index := range records {
 		records[index] = ops.withInventoryDetails(ctx, records[index])
 	}
-	return inventoryPage(list, records, total, limit, ops.backend.Home, !ops.backend.ReadOnly)
+	return inventoryPage(list, records, total, limit, ops.backend.managedHome(), !ops.backend.ReadOnly)
 }
 
 // GetInventory answers one inventory, settled first when no process
@@ -149,7 +149,7 @@ func (ops *operations) GetInventory(ctx context.Context, request apiv1.GetInvent
 	if err != nil {
 		return nil, domainError(err, "")
 	}
-	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.Home, !ops.backend.ReadOnly)
+	inventory, err := inventoryWire(ops.withInventoryDetails(ctx, record), ops.backend.managedHome(), !ops.backend.ReadOnly)
 	if err != nil {
 		return nil, err
 	}

@@ -169,7 +169,7 @@ func TestClosingTheSettlingStoreWaitsForASettlementInProgress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		storageID := record.workID(t)
+		storageID := record.WorkID(t)
 		if err := record.closeRecord(); err != nil {
 			t.Fatal(err)
 		}

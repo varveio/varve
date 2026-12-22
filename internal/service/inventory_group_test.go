@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -23,9 +24,9 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	ctx := t.Context()
 	record := newWiredRecord(t)
 	backend := record.backend
-	handler := record.handler
+	handler := record.Handler
 	bucket := func(name string) extid.StorageID {
-		id, err := extid.Parse(record.addGCSBucket(t, name))
+		id, err := extid.Parse(record.AddGCSBucket(t, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +49,7 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 	register(selected, "bulk/", "child")
 	register(other, "other", "elsewhere")
 
-	location := swathFixture(t, gcsFixture)
+	location := swathtest.Dataset(t, swathtest.GCSObjects)
 	seedGroupInventory(t, backend, selected, location)
 
 	query := func(values string) apiv1.PathGroup {
@@ -63,8 +64,8 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 		}
 		return result.Groups["team"]
 	}
-	expected := loadFixtureExpectation(t, gcsFixture)
-	childFiles, childBytes := expected.prefixTotals(t, "bulk/")
+	expected := swathtest.LoadExpectation(t, swathtest.GCSObjects)
+	childFiles, childBytes := expected.PrefixTotals(t, "bulk/")
 	group := query("keep")
 	if group.Basis != "partition" || group.Overlaps || len(group.Storages) != 1 || group.Storages[0].StorageID != selected.String() || len(group.Values) != 1 {
 		t.Fatalf("partition = %+v", group)
@@ -89,7 +90,7 @@ func TestQueryGroupsFromSelectedInventory(t *testing.T) {
 func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.StorageID, location string) {
 	t.Helper()
 	ctx := t.Context()
-	store := recordStore(t, backend)
+	store := swathtest.RecordStore(t, backend)
 	recorded, _, err := backend.Inventories.Import(ctx, selected, storage.InventoryImportRequest{Location: location})
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +103,7 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := putTestInventoryInUse(ctx, store, selected, recorded.ID, handle, time.Now()); err != nil {
+	if err := swathtest.PutInventoryInUse(ctx, store, selected, recorded.ID, handle, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {
@@ -115,15 +116,15 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 func TestQueryGroupsFilesystemSizes(t *testing.T) {
 	ctx := t.Context()
 	opened := openV1Record(t)
-	created, root := opened.inventoryFilesystem(t)
-	if _, err := opened.register(ctx, created.ID, apiv1.CreatePathRequest{Path: "a.txt", Refresh: new(false)}); err != nil {
+	created, root := opened.InventoryFilesystem(t)
+	if _, err := opened.Register(ctx, created.ID, apiv1.CreatePathRequest{Path: "a.txt", Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
-	id := storageIDOf(t, created)
+	id := swathtest.StorageIDOf(t, created)
 
-	seedGroupInventory(t, opened.backend, id, localDatasetAt(t, localFixture, root))
-	record := wiredRecord{handler: NewAPIHandler(opened.backend)}
-	status, body := record.call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"filter":{"storage_ids":[%q],"under_path":"a.txt"},"group_by":["team"]}`, id.String()))
+	seedGroupInventory(t, opened.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
+	record := wiredRecord{Wired: swathtest.Wired{Handler: NewAPIHandler(opened.backend)}}
+	status, body := record.Call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"filter":{"storage_ids":[%q],"under_path":"a.txt"},"group_by":["team"]}`, id.String()))
 	if status != 200 {
 		t.Fatalf("query = %d %v", status, body)
 	}

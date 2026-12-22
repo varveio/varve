@@ -9,10 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/varveio/swath/source"
+	"golang.org/x/net/http/httpproxy"
 	"golang.org/x/net/idna"
 
 	"github.com/varveio/varve/internal/storage"
@@ -41,9 +43,43 @@ func UseHostLookup(lookup func(ctx context.Context, host string) ([]string, erro
 // the provider and classes what it meets. So is a request the environment
 // sends through a proxy (HTTPS_PROXY, HTTP_PROXY, NO_PROXY), which resolves
 // the host itself, a host that is an address, and a name that is no DNS
-// name, which the request refuses as it would without this check.
+// name, which the request refuses as it would without this check. The GCS
+// emulator and the proxies are this process's, as its own live reads use
+// them.
 func CheckHost(ctx context.Context, bucket storage.BucketRecord) error {
-	endpoint := requestURL(ctx, bucket)
+	proxy := func(endpoint *url.URL) (*url.URL, error) {
+		return http.ProxyFromEnvironment(&http.Request{URL: endpoint})
+	}
+	return checkHostAt(ctx, bucket, os.Getenv(emulatorVariable), proxy)
+}
+
+// CheckListingHost is CheckHost for a listing made by another process,
+// started in the environment getenv reads: the GCS emulator its
+// STORAGE_EMULATOR_HOST names and the proxies its HTTPS_PROXY, HTTP_PROXY
+// and NO_PROXY name (in either case, as Go's HTTP transport reads them)
+// decide where the request goes, not this process's, so that the check
+// and the listing cannot disagree.
+func CheckListingHost(ctx context.Context, bucket storage.BucketRecord, getenv func(name string) string) error {
+	either := func(upper, lower string) string {
+		if value := getenv(upper); value != "" {
+			return value
+		}
+		return getenv(lower)
+	}
+	proxies := httpproxy.Config{
+		HTTPProxy:  either("HTTP_PROXY", "http_proxy"),
+		HTTPSProxy: either("HTTPS_PROXY", "https_proxy"),
+		NoProxy:    either("NO_PROXY", "no_proxy"),
+		CGI:        getenv("REQUEST_METHOD") != "",
+	}
+	return checkHostAt(ctx, bucket, getenv(emulatorVariable), proxies.ProxyFunc())
+}
+
+// checkHostAt is CheckHost with a GCS Bucket at emulator, a
+// STORAGE_EMULATOR_HOST value, and with proxy, which names the proxy a
+// request to a URL goes through, nil for none.
+func checkHostAt(ctx context.Context, bucket storage.BucketRecord, emulator string, proxy func(*url.URL) (*url.URL, error)) error {
+	endpoint := requestURL(ctx, bucket, emulator)
 	if endpoint == nil {
 		return nil
 	}
@@ -51,7 +87,7 @@ func CheckHost(ctx context.Context, bucket storage.BucketRecord) error {
 	if !ok {
 		return nil
 	}
-	if proxy, err := http.ProxyFromEnvironment(&http.Request{URL: endpoint}); err != nil || proxy != nil {
+	if through, err := proxy(endpoint); err != nil || through != nil {
 		return nil
 	}
 
@@ -64,10 +100,11 @@ func CheckHost(ctx context.Context, bucket storage.BucketRecord) error {
 	return nil
 }
 
-// requestURL resolves the live source's destination without sending a request.
-// A source with invalid settings has no destination to check.
-func requestURL(ctx context.Context, bucket storage.BucketRecord) *url.URL {
-	address, options, err := bucketSource(bucket, false)
+// requestURL resolves the live source's destination without sending a
+// request, a GCS Bucket's at emulator. A source with invalid settings has
+// no destination to check.
+func requestURL(ctx context.Context, bucket storage.BucketRecord, emulator string) *url.URL {
+	address, options, err := bucketSource(bucket, false, emulator)
 	if err != nil {
 		return nil
 	}

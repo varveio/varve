@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
@@ -49,7 +50,7 @@ func openRecordInside(t *testing.T) (*v1Record, Home, string) {
 // addFilesystemAt adds a Filesystem at directory and returns its ID.
 func addFilesystemAt(t *testing.T, selected *v1Record, directory string) extid.StorageID {
 	t.Helper()
-	return storageIDOf(t, selected.addFilesystem(t, directory))
+	return swathtest.StorageIDOf(t, selected.AddFilesystem(t, directory))
 }
 
 // registerAllOwnFolders writes Varve's own rows as a server start does,
@@ -62,7 +63,7 @@ func registerAllOwnFolders(selected *v1Record) {
 // attribute names the inventory, and its direct tag is state.
 func assertFolderRow(t *testing.T, selected *v1Record, filesystem extid.StorageID, path, inventory, state string) {
 	t.Helper()
-	detail, err := selected.path(context.Background(), filesystem.String(), path)
+	detail, err := selected.Path(context.Background(), filesystem.String(), path)
 	if err != nil {
 		t.Fatalf("folder row %s = %v", path, err)
 	}
@@ -75,7 +76,7 @@ func assertFolderRow(t *testing.T, selected *v1Record, filesystem extid.StorageI
 // assertNotRegistered fails when path is a registered path of filesystem.
 func assertNotRegistered(t *testing.T, selected *v1Record, filesystem extid.StorageID, path string) {
 	t.Helper()
-	if read, err := selected.path(context.Background(), filesystem.String(), path); err == nil {
+	if read, err := selected.Path(context.Background(), filesystem.String(), path); err == nil {
 		t.Fatalf("%s is registered: %+v", path, read)
 	}
 }
@@ -84,7 +85,7 @@ func assertNotRegistered(t *testing.T, selected *v1Record, filesystem extid.Stor
 // with no observation.
 func assertUnobserved(t *testing.T, selected *v1Record, filesystem extid.StorageID, path string) {
 	t.Helper()
-	if row, err := selected.path(context.Background(), filesystem.String(), path); err != nil || row.Observation != nil {
+	if row, err := selected.Path(context.Background(), filesystem.String(), path); err != nil || row.Observation != nil {
 		t.Fatalf("row %s = (%+v, %v), want it registered and unobserved", path, row, err)
 	}
 }
@@ -92,7 +93,7 @@ func assertUnobserved(t *testing.T, selected *v1Record, filesystem extid.Storage
 // directTags is a row's direct varve. tags and its attributes.
 func directTags(t *testing.T, selected *v1Record, filesystem extid.StorageID, path string) map[string]string {
 	t.Helper()
-	row, err := selected.path(context.Background(), filesystem.String(), path)
+	row, err := selected.Path(context.Background(), filesystem.String(), path)
 	if err != nil {
 		t.Fatalf("row %s = %v", path, err)
 	}
@@ -115,7 +116,7 @@ func registeredRows(t *testing.T, selected *v1Record) map[string]string {
 	t.Helper()
 	include := []apiv1.PathQueryInclude{apiv1.PathQueryIncludeItems}
 	limit := 200
-	page, err := selected.query(context.Background(), apiv1.PathQuery{Include: &include, Limit: &limit, Filter: &apiv1.PathFilter{IncludeVarve: new(true)}})
+	page, err := selected.Query(context.Background(), apiv1.PathQuery{Include: &include, Limit: &limit, Filter: &apiv1.PathFilter{IncludeVarve: new(true)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,11 +144,11 @@ func registeredRows(t *testing.T, selected *v1Record) map[string]string {
 // filesystemIDs lists the Filesystem IDs in the record.
 func filesystemIDs(t *testing.T, selected *v1Record) []string {
 	t.Helper()
-	response, err := selected.client.ListStorageWithResponse(context.Background(), &apiv1.ListStorageParams{})
+	response, err := selected.Client.ListStorageWithResponse(context.Background(), &apiv1.ListStorageParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := firstBody(response.StatusCode(), response.Body, response.JSON200)
+	page, err := swathtest.FirstBody(response.StatusCode(), response.Body, response.JSON200)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func filesystemIDs(t *testing.T, selected *v1Record) []string {
 // and the inventory's ID: a managed inventory with its folder in the home.
 func listedFilesystem(t *testing.T, selected *v1Record) (extid.StorageID, string) {
 	t.Helper()
-	id, _ := selected.inventoryFilesystemID(t)
+	id, _ := selected.InventoryFilesystemID(t)
 	return id, requestListing(t, selected, id)
 }
 
@@ -204,7 +205,7 @@ func TestOwnFoldersAreRegisteredInTheFilesystemThatHoldsTheHome(t *testing.T) {
 	resourceFolder := homeName + "/inventories/" + target.String()
 	assertFolderRow(t, selected, holding, resourceFolder+"/"+first, first, inUse)
 
-	read, err := selected.getStorage(ctx, target.String())
+	read, err := selected.GetStorage(ctx, target.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestOwnFoldersAreRegisteredInTheFilesystemThatHoldsTheHome(t *testing.T) {
 			t.Fatalf("row %s = %v, want varve.contents=%s", path, got, contents)
 		}
 	}
-	homeRow, err := selected.path(ctx, holding.String(), homeName)
+	homeRow, err := selected.Path(ctx, holding.String(), homeName)
 	if err != nil || homeRow.Description == nil || *homeRow.Description != "Varve's record: its database and its inventories." {
 		t.Fatalf("home row = (%+v, %v), want its description", homeRow, err)
 	}
@@ -242,7 +243,7 @@ func TestOwnFoldersAreRegisteredInTheFilesystemThatHoldsTheHome(t *testing.T) {
 	// Writing again, by putting the inventory in use again and by a server
 	// start, changes nothing.
 	before := registeredRows(t, selected)
-	if _, err := selected.updateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(newer)}); err != nil {
+	if _, err := selected.UpdateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(newer)}); err != nil {
 		t.Fatal(err)
 	}
 	registerAllOwnFolders(selected)
@@ -259,11 +260,11 @@ func TestOwnFoldersAreRegisteredInTheFilesystemThatHoldsTheHome(t *testing.T) {
 // answered.
 func machineSlug(t *testing.T, selected *v1Record, filesystem apiv1.Storage) string {
 	t.Helper()
-	response, err := selected.client.GetMachineWithResponse(context.Background(), filesystemSettings(t, filesystem).MachineID)
+	response, err := selected.Client.GetMachineWithResponse(context.Background(), swathtest.FilesystemSettings(t, filesystem).MachineID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	machine, err := firstBody(response.StatusCode(), response.Body, response.JSON200)
+	machine, err := swathtest.FirstBody(response.StatusCode(), response.Body, response.JSON200)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +361,7 @@ func endedInventory(t *testing.T, home Home, storageID extid.StorageID, value by
 func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 	ctx := context.Background()
 	selected, home, parent := openRecordInside(t)
-	bucket := storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket"))
+	bucket := swathtest.StorageIDOf(t, selected.SwathTestBucket(t, "fixture-bucket"))
 	other := addFilesystemAt(t, selected, t.TempDir())
 	failed := endedInventory(t, home, bucket, 1, storage.InventoryFailed)
 	canceled := endedInventory(t, home, bucket, 2, storage.InventoryCanceled)
@@ -371,11 +372,11 @@ func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 
 	holding := addFilesystemAt(t, selected, parent)
 	inventories := homeName + "/inventories"
-	machine, err := selected.getStorage(ctx, other.String())
+	machine, err := selected.GetStorage(ctx, other.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	bucketRead, err := selected.getStorage(ctx, bucket.String())
+	bucketRead, err := selected.GetStorage(ctx, bucket.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +399,7 @@ func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 		}
 		assertUnobserved(t, selected, holding, path)
 	}
-	homeRow, err := selected.path(ctx, holding.String(), homeName)
+	homeRow, err := selected.Path(ctx, holding.String(), homeName)
 	if err != nil || homeRow.Description == nil || *homeRow.Description != "Varve's record: its database and its inventories." {
 		t.Fatalf("home row = (%+v, %v), want its description", homeRow, err)
 	}
@@ -414,7 +415,7 @@ func TestAddingTheHolderRegistersTheDueFolders(t *testing.T) {
 // folder.
 func TestAnInventoryFolderThatIsGoneLeavesItsAncestorsDue(t *testing.T) {
 	selected, home, parent := openRecordInside(t)
-	bucket := storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket"))
+	bucket := swathtest.StorageIDOf(t, selected.SwathTestBucket(t, "fixture-bucket"))
 	id := endedInventory(t, home, bucket, 1, storage.InventoryFailed)
 	if err := os.Remove(filepath.Join(home.InventoriesDirectory(), bucket.String(), id)); err != nil {
 		t.Fatal(err)
@@ -437,7 +438,7 @@ func TestAnInventoryFolderThatIsGoneLeavesItsAncestorsDue(t *testing.T) {
 // that folder, and still registers its storage's own folder.
 func TestAnInventoryFolderReachedThroughASymlinkGetsNoRow(t *testing.T) {
 	selected, home, parent := openRecordInside(t)
-	bucket := storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket"))
+	bucket := swathtest.StorageIDOf(t, selected.SwathTestBucket(t, "fixture-bucket"))
 	id := endedInventory(t, home, bucket, 1, storage.InventoryFailed)
 	folder := filepath.Join(home.InventoriesDirectory(), bucket.String(), id)
 	outside := filepath.Join(t.TempDir(), "moved")
@@ -449,7 +450,7 @@ func TestAnInventoryFolderReachedThroughASymlinkGetsNoRow(t *testing.T) {
 	holding := addFilesystemAt(t, selected, parent)
 	storageFolder := homeName + "/inventories/" + bucket.String()
 	assertNotRegistered(t, selected, holding, storageFolder+"/"+id)
-	if _, err := selected.path(context.Background(), holding.String(), storageFolder); err != nil {
+	if _, err := selected.Path(context.Background(), holding.String(), storageFolder); err != nil {
 		t.Fatalf("storage folder = %v, want it registered", err)
 	}
 }
@@ -519,8 +520,8 @@ func TestAMovedHolderGetsNoOwnRows(t *testing.T) {
 	})
 
 	holding := addFilesystemAt(t, selected, parent)
-	read, err := selected.getStorage(context.Background(), holding.String())
-	if err != nil || filesystemSettings(t, read).Path != elsewhere {
+	read, err := selected.GetStorage(context.Background(), holding.String())
+	if err != nil || swathtest.FilesystemSettings(t, read).Path != elsewhere {
 		t.Fatalf("Filesystem = (%+v, %v), want it moved", read, err)
 	}
 	for _, path := range []string{homeName, homeName + "/db", homeName + "/inventories", homeName + "/inventories/" + target.String()} {
@@ -536,22 +537,22 @@ func TestAPersonsHomeDescriptionIsKept(t *testing.T) {
 	target, _ := listedFilesystem(t, selected)
 	var holding extid.StorageID
 	onceBeforeOwnFolderWrite(t, func() {
-		response, err := selected.client.ListStorageWithResponse(ctx, &apiv1.ListStorageParams{})
+		response, err := selected.Client.ListStorageWithResponse(ctx, &apiv1.ListStorageParams{})
 		if err != nil || response.JSON200 == nil || len(response.JSON200.Items) != 2 {
 			t.Fatalf("storage = (%s, %v)", response.Body, err)
 		}
 		for _, item := range response.JSON200.Items {
 			if item.ID != target.String() {
-				holding = storageIDOf(t, item)
+				holding = swathtest.StorageIDOf(t, item)
 			}
 		}
-		if _, err := selected.register(ctx, holding.String(), apiv1.CreatePathRequest{Path: homeName, Description: wire.Of("mine"), Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, holding.String(), apiv1.CreatePathRequest{Path: homeName, Description: wire.Of("mine"), Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	})
 
 	addFilesystemAt(t, selected, parent)
-	row, err := selected.path(ctx, holding.String(), homeName)
+	row, err := selected.Path(ctx, holding.String(), homeName)
 	if err != nil || row.Description == nil || *row.Description != "mine" {
 		t.Fatalf("home row = (%+v, %v), want the person's description", row, err)
 	}
@@ -566,12 +567,12 @@ func TestOverlappingEventsLeaveOneFolderInUse(t *testing.T) {
 	holding := addFilesystemAt(t, selected, parent)
 	target, older := listedFilesystem(t, selected)
 	newer := requestListing(t, selected, target)
-	if _, err := selected.updateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(older)}); err != nil {
+	if _, err := selected.UpdateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(older)}); err != nil {
 		t.Fatal(err)
 	}
 
 	onceBeforeOwnFolderWrite(t, func() {
-		if _, err := selected.updateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(newer)}); err != nil {
+		if _, err := selected.UpdateStorage(ctx, target.String(), apiv1.StoragePatch{InventoryID: wire.Of(newer)}); err != nil {
 			t.Error(err)
 		}
 	})
@@ -601,7 +602,7 @@ func TestAFolderReachedThroughASymlinkGetsNoRow(t *testing.T) {
 	holding := addFilesystemAt(t, selected, parent)
 	assertNotRegistered(t, selected, holding, homeName+"/inventories/"+target.String()+"/"+listed)
 	for _, path := range []string{homeName + "/inventories/" + target.String(), homeName + "/inventories", homeName + "/db"} {
-		if _, err := selected.path(context.Background(), holding.String(), path); err != nil {
+		if _, err := selected.Path(context.Background(), holding.String(), path); err != nil {
 			t.Fatalf("%s = %v, want it registered", path, err)
 		}
 	}
@@ -638,7 +639,7 @@ func TestASearchOnlyFolderIsRegistered(t *testing.T) {
 	testtemp.SearchOnly(t, database)
 
 	holding := addFilesystemAt(t, selected, parent)
-	if _, err := selected.path(context.Background(), holding.String(), homeName+"/db"); err != nil {
+	if _, err := selected.Path(context.Background(), holding.String(), homeName+"/db"); err != nil {
 		t.Fatalf("db = %v, want it registered", err)
 	}
 }
@@ -747,7 +748,7 @@ func TestARenameBeforeTheFolderWriteKeepsTheNewSlug(t *testing.T) {
 // settle and returns its ID.
 func requestListing(t *testing.T, selected *v1Record, id extid.StorageID) string {
 	t.Helper()
-	settled := selected.listInventory(t, id.String())
+	settled := selected.ListInventory(t, id.String())
 	if settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
 		t.Fatalf("listing of %s = %+v, want it completed and in use", id, settled)
 	}
@@ -775,7 +776,7 @@ func TestASettlementLeavesAPersonsRowAtAnInventoryFolder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(location, "photos"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := selected.register(ctx, holding.String(), apiv1.CreatePathRequest{Path: folder, Description: wire.Of("my photos"), Refresh: new(false)}); err != nil {
+	if _, err := selected.Register(ctx, holding.String(), apiv1.CreatePathRequest{Path: folder, Description: wire.Of("my photos"), Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -784,7 +785,7 @@ func TestASettlementLeavesAPersonsRowAtAnInventoryFolder(t *testing.T) {
 		t.Fatalf("the person's row %s = %v after a newer listing settled, want no varve. keys", folder, got)
 	}
 
-	other, _ := selected.inventoryFilesystemID(t)
+	other, _ := selected.InventoryFilesystemID(t)
 	first := requestListing(t, selected, other)
 	second := requestListing(t, selected, other)
 	runs := homeName + "/inventories/" + other.String() + "/"

@@ -6,7 +6,6 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,43 +22,45 @@ import (
 	"time"
 
 	swath "github.com/varveio/swath/command"
+
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/observation"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // bucketRecord is a record with the S3 Bucket lake, read live at store,
 // anonymously, with its registered paths and a managed inventory in use.
 type bucketRecord struct {
 	lister *listerRecord
-	store  *objectStore
+	store  *testobjectstore.Store
 	id     extid.StorageID
 }
 
 // newBucketRecord adds lake over a store holding objects, registers each
 // of registered with the tag team=keep, and makes a managed inventory of
 // lake, which completes in use.
-func newBucketRecord(t *testing.T, objects map[string]storeObject, registered ...string) bucketRecord {
+func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
 	t.Helper()
-	store := newObjectStore(t, "example-lake")
+	store := testobjectstore.New(t, "example-lake")
 	for _, key := range slices.Sorted(maps.Keys(objects)) {
-		store.put(key, objects[key].size, objects[key].class)
+		store.Put(key, objects[key].Size, objects[key].Class)
 	}
 	return newBucketRecordOn(t, store, registered...)
 }
 
 // newBucketRecordOn is newBucketRecord over a store that holds its
 // objects already, which another record may read too.
-func newBucketRecordOn(t *testing.T, store *objectStore, registered ...string) bucketRecord {
+func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {
 	t.Helper()
 	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
-	id, err := extid.ParseStorageID(at(added, "storage.id").(string))
+	id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +89,8 @@ func (record bucketRecord) list(t *testing.T) string {
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	id := at(answer, "inventory.id").(string)
-	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
+	id := swathtest.At(answer, "inventory.id").(string)
+	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("listing = %v", ended)
 	}
 	return id
@@ -171,7 +172,7 @@ func (record bucketRecord) reads(t *testing.T, paths, keys []string) map[string]
 		if status != http.StatusOK {
 			t.Fatalf("%s = %d %v", target, status, answer)
 		}
-		reads["lookup "+key] = normalized(at(answer, "registration.observation"))
+		reads["lookup "+key] = normalized(swathtest.At(answer, "registration.observation"))
 	}
 
 	filter := `"filter": {"storage_ids": ["` + record.id.String() + `"]}`
@@ -197,7 +198,7 @@ func (record bucketRecord) entries(t *testing.T, path string) []any {
 	target := "/api/v1/storage/lake/entries?limit=2&path=" + path
 	for {
 		status, page := record.lister.serve(http.MethodGet, target, "")
-		if reason := at(page, "error.details.reason"); status == http.StatusBadRequest && rows == nil && reason == "not_in_inventory" {
+		if reason := swathtest.At(page, "error.details.reason"); status == http.StatusBadRequest && rows == nil && reason == "not_in_inventory" {
 			return []any{reason}
 		}
 		if status != http.StatusOK {
@@ -236,21 +237,21 @@ func (record bucketRecord) sameAsFreshListing(t *testing.T, paths, keys []string
 // read of a/b/, of the registered a/ and the unregistered a/ … above it,
 // and of the Bucket, answers what a fresh listing answers.
 func TestBucketPrefixRefreshWritesTheInventory(t *testing.T) {
-	record := newBucketRecord(t, map[string]storeObject{
-		"a":           {size: 1, class: "STANDARD"},
-		"a/b":         {size: 3, class: "STANDARD"},
-		"a/b/keep":    {size: 5, class: "STANDARD"},
-		"a/b/gone":    {size: 7, class: "STANDARD"},
-		"a/b/changed": {size: 11, class: "STANDARD"},
-		"a/b.txt":     {size: 13, class: "STANDARD"},
-		"a/c/x":       {size: 17, class: "GLACIER"},
-		"z":           {size: 19, class: "STANDARD_IA"},
+	record := newBucketRecord(t, map[string]testobjectstore.Object{
+		"a":           {Size: 1, Class: "STANDARD"},
+		"a/b":         {Size: 3, Class: "STANDARD"},
+		"a/b/keep":    {Size: 5, Class: "STANDARD"},
+		"a/b/gone":    {Size: 7, Class: "STANDARD"},
+		"a/b/changed": {Size: 11, Class: "STANDARD"},
+		"a/b.txt":     {Size: 13, Class: "STANDARD"},
+		"a/c/x":       {Size: 17, Class: "GLACIER"},
+		"z":           {Size: 19, Class: "STANDARD_IA"},
 	}, "a/", "a/b/", "a/b/new", "a/b/gone", "a/b/changed", "a/b")
 	before := record.handle(t)
 
-	record.store.put("a/b/new", 200000, "STANDARD_IA")
-	record.store.put("a/b/changed", 23, "GLACIER")
-	record.store.remove("a/b/gone")
+	record.store.Put("a/b/new", 200000, "STANDARD_IA")
+	record.store.Put("a/b/changed", 23, "GLACIER")
+	record.store.Remove("a/b/gone")
 	record.refresh(t, "a/b/")
 
 	after := record.handle(t)
@@ -263,23 +264,6 @@ func TestBucketPrefixRefreshWritesTheInventory(t *testing.T) {
 	record.sameAsFreshListing(t, []string{"a/b/", "a/", ""}, []string{"a/b/new", "a/b/gone", "a/b/changed", "a/b"})
 }
 
-// lakeObjects are the objects every Bucket test starts from: keys at, in,
-// beside and above a/b/, in three storage classes.
-func lakeObjects() map[string]storeObject {
-	return map[string]storeObject{
-		"a":        {size: 1, class: "STANDARD"},
-		"a/b":      {size: 3, class: "STANDARD"},
-		"a/b/":     {size: 0, class: "STANDARD"},
-		"a/b/keep": {size: 5, class: "STANDARD"},
-		"a/b/old":  {size: 7, class: "GLACIER"},
-		"a/b.txt":  {size: 13, class: "STANDARD"},
-		"a/b0":     {size: 2, class: "STANDARD"},
-		"a/c/x":    {size: 17, class: "GLACIER"},
-		"e/f/only": {size: 29, class: "STANDARD_IA"},
-		"z":        {size: 19, class: "STANDARD_IA"},
-	}
-}
-
 // TestBucketPrefixRefreshCases refreshes prefixes after the Bucket
 // changed in each way, with every read made once before the change so
 // that what the readers hold is of the version replaced. After the
@@ -289,50 +273,50 @@ func TestBucketPrefixRefreshCases(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		register []string
-		change   func(store *objectStore)
+		change   func(store *testobjectstore.Store)
 		refresh  []string
 	}{
 		{
 			name:    "a prefix emptied",
-			change:  func(store *objectStore) { store.remove("a/b/", "a/b/keep", "a/b/old") },
+			change:  func(store *testobjectstore.Store) { store.Remove("a/b/", "a/b/keep", "a/b/old") },
 			refresh: []string{"a/b/"},
 		},
 		{
 			name:     "the only objects under a registered path removed",
 			register: []string{"e/", "e/f/"},
-			change:   func(store *objectStore) { store.remove("e/f/only") },
+			change:   func(store *testobjectstore.Store) { store.Remove("e/f/only") },
 			refresh:  []string{"e/f/"},
 		},
 		{
 			name:     "a new prefix",
 			register: []string{"n/"},
-			change: func(store *objectStore) {
-				store.put("n/one", 31, "STANDARD")
-				store.put("n/deep/two", 200000, "STANDARD_IA")
+			change: func(store *testobjectstore.Store) {
+				store.Put("n/one", 31, "STANDARD")
+				store.Put("n/deep/two", 200000, "STANDARD_IA")
 			},
 			refresh: []string{"n/"},
 		},
 		{
 			name: "a/b/ and then a/",
-			change: func(store *objectStore) {
-				store.put("a/b/new", 37, "GLACIER")
-				store.put("a/c/y", 41, "STANDARD")
-				store.remove("a/b/old")
+			change: func(store *testobjectstore.Store) {
+				store.Put("a/b/new", 37, "GLACIER")
+				store.Put("a/c/y", 41, "STANDARD")
+				store.Remove("a/b/old")
 			},
 			refresh: []string{"a/b/", "a/"},
 		},
 		{
 			name: "the same prefix twice",
-			change: func(store *objectStore) {
-				store.put("a/b/new", 37, "GLACIER")
-				store.put("a/b/keep", 43, "STANDARD_IA")
+			change: func(store *testobjectstore.Store) {
+				store.Put("a/b/new", 37, "GLACIER")
+				store.Put("a/b/keep", 43, "STANDARD_IA")
 			},
 			refresh: []string{"a/b/", "a/b/"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			registered := append([]string{"a/", "a/b/"}, test.register...)
-			record := newBucketRecord(t, lakeObjects(), registered...)
+			record := newBucketRecord(t, swathtest.LakeObjects(), registered...)
 			paths := append([]string{"a/b/", "a/", "e/", "e/f/", "n/", ""}, test.register...)
 			record.reads(t, paths, nil)
 			before := record.handle(t)
@@ -363,48 +347,48 @@ func TestBucketPrefixRefreshSettlesParentsFromTheirSavedFigures(t *testing.T) {
 		name    string
 		path    string
 		before  func(t *testing.T, record bucketRecord)
-		change  func(store *objectStore)
+		change  func(store *testobjectstore.Store)
 		settled map[string]bool
 	}{
 		{
 			name: "objects added, removed and overwritten",
 			path: "a/b/",
-			change: func(store *objectStore) {
-				store.put("a/b/new", 200000, "STANDARD_IA")
-				store.put("a/b/keep", 47, "GLACIER")
-				store.remove("a/b/old")
+			change: func(store *testobjectstore.Store) {
+				store.Put("a/b/new", 200000, "STANDARD_IA")
+				store.Put("a/b/keep", 47, "GLACIER")
+				store.Remove("a/b/old")
 			},
 			settled: map[string]bool{"a/": true, "": true},
 		},
 		{
 			name:    "the prefix under e/ emptied",
 			path:    "e/f/",
-			change:  func(store *objectStore) { store.remove("e/f/only") },
+			change:  func(store *testobjectstore.Store) { store.Remove("e/f/only") },
 			settled: map[string]bool{"e/": false, "": true},
 		},
 		{
 			name: "the prefix under e/ emptied, e/ keeping its own object",
 			path: "e/f/",
 			before: func(t *testing.T, record bucketRecord) {
-				record.store.put("e/", 61, "STANDARD")
+				record.store.Put("e/", 61, "STANDARD")
 				record.list(t)
 			},
-			change:  func(store *objectStore) { store.remove("e/f/only") },
+			change:  func(store *testobjectstore.Store) { store.Remove("e/f/only") },
 			settled: map[string]bool{"e/": false, "": true},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			record := newBucketRecord(t, lakeObjects(), "a/", "a/b/", "e/", "e/f/")
+			record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/", "e/", "e/f/")
 			if test.before != nil {
 				test.before(t, record)
 			}
 			test.change(record.store)
 
 			refreshed := refreshInto(t, record.lister, record.id, test.path, refreshOptions{})
-			if refreshed.version == nil {
+			if refreshed.Version == nil {
 				t.Fatal("the read was written into no version")
 			}
-			if settled := settledFromSaved(*refreshed.version); !maps.Equal(settled, test.settled) {
+			if settled := settledFromSaved(*refreshed.Version); !maps.Equal(settled, test.settled) {
 				t.Fatalf("settled from saved figures = %v, want %v", settled, test.settled)
 			}
 			record.sameAsFreshListing(t, []string{test.path, "a/", "e/", ""}, nil)
@@ -431,19 +415,19 @@ func TestBucketPrefixRefreshFallsBackToFiguresAlone(t *testing.T) {
 			name: "a walk that failed a page",
 			path: "a/b/",
 			prepare: func(_ *testing.T, record bucketRecord) {
-				record.store.refuseOnce("a/b/keep")
+				record.store.RefuseOnce("a/b/keep")
 			},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			record := newBucketRecord(t, lakeObjects(), "a/", "a/b/", "a/b")
+			record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/", "a/b")
 			if test.prepare != nil {
 				test.prepare(t, record)
 			}
-			record.store.put("a/b/more", 53, "STANDARD")
-			record.store.put("a/b", 59, "STANDARD")
+			record.store.Put("a/b/more", 53, "STANDARD")
+			record.store.Put("a/b", 59, "STANDARD")
 			before := record.handle(t)
-			files := folderFiles(t, before.Location)
+			files := swathtest.FolderFiles(t, before.Location)
 
 			result, err := record.lister.backend.Refresher.RefreshPath(t.Context(), record.id, test.path, test.request)
 			if err != nil {
@@ -475,21 +459,8 @@ func (record bucketRecord) keptAsItWas(t *testing.T, before storage.InventoryHan
 	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 || !after.PublishedAt.Equal(before.PublishedAt) {
 		t.Errorf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)
 	}
-	if written, _ := added(files, folderFiles(t, before.Location)); len(written) != 0 {
+	if written, _ := swathtest.Added(files, swathtest.FolderFiles(t, before.Location)); len(written) != 0 {
 		t.Errorf("written into the inventory's folder: %v", written)
-	}
-}
-
-// TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut: a read that
-// left something out takes no version of the read, though swath wrote
-// one during its walk; the observer says why.
-func TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut(t *testing.T) {
-	record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
-	record.store.put("a/b/more", 53, "STANDARD")
-
-	prepared, observer := driveVersion(t, record.lister, record.id, "a/b/", nil, func(read *storage.PathRead) { read.LeftOut = true })
-	if prepared != nil || !errors.Is(observer.declined, errReadNotWhole) {
-		t.Fatalf("drive = (%v, declined %v), want it declined for %v", prepared, observer.declined, errReadNotWhole)
 	}
 }
 
@@ -497,15 +468,15 @@ func TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut(t *testing.T) {
 // inventory in use, or with one imported, is refreshed as before.
 func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	t.Run("no inventory in use", func(t *testing.T) {
-		store := newObjectStore(t, "example-lake")
-		store.put("a/b/one", 3, "STANDARD")
+		store := testobjectstore.New(t, "example-lake")
+		store.Put("a/b/one", 3, "STANDARD")
 		record := bucketRecord{lister: newListerRecord(t), store: store}
-		body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+		body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 		status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 		if status != http.StatusCreated {
 			t.Fatalf("add lake: %d %v", status, added)
 		}
-		id, err := extid.ParseStorageID(at(added, "storage.id").(string))
+		id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -519,9 +490,9 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	})
 
 	t.Run("an imported inventory", func(t *testing.T) {
-		record := newBucketRecord(t, lakeObjects(), "a/b/")
+		record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
 		location := filepath.Join(t.TempDir(), "listing")
-		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", EndpointURL: record.store.url, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: io.Discard}); err != nil {
+		if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-lake", EndpointURL: record.store.URL, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: io.Discard}); err != nil {
 			t.Fatalf("listing: %v", err)
 		}
 		store := record.lister.store
@@ -541,13 +512,12 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		handle.InventoryID, handle.AttachedAt = &inventory, now
-		if err := putTestInventoryInUse(t.Context(), store, record.id, inventory, handle, now); err != nil {
+		if err := swathtest.PutInventoryInUse(t.Context(), store, record.id, inventory, handle, now); err != nil {
 			t.Fatal(err)
 		}
-		files := folderFiles(t, location)
+		files := swathtest.FolderFiles(t, location)
 
-		record.store.put("a/b/more", 53, "STANDARD")
+		record.store.Put("a/b/more", 53, "STANDARD")
 		result := record.refresh(t, "a/b/")
 		if result.Source != storage.EntrySourceLive {
 			t.Fatalf("refresh = %+v, want a live read", result)
@@ -556,85 +526,19 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 	})
 }
 
-// TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone: a Bucket
-// whose live walk swath refuses, a Cloudflare R2 bucket by its endpoint,
-// takes no capture, though its inventory in use is managed: the read is
-// the plain walk's to answer or refuse, as without an inventory, and
-// nothing is written into the inventory's folder.
-func TestBucketPrefixRefreshLeavesAStoreThatRefusesWalksAlone(t *testing.T) {
-	t.Run("bound by its endpoint", func(t *testing.T) {
-		resolver := newRefreshObserverResolver("test", nil, resolverOptions{})
-		resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
-			return &walkLister{}, nil
-		}
-		for endpoint, want := range map[string]bool{
-			"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com": true,
-			"https://s3.us-west-004.backblazeb2.com":                            false,
-		} {
-			configuration := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "example", EndpointURL: &endpoint}
-			observer, err := resolver.bindBucket(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Bucket}}, configuration)
-			if err != nil || observer.walkRefused != want {
-				t.Errorf("%s: bound with walkRefused %v, %v; want %v", endpoint, observer != nil && observer.walkRefused, err, want)
-			}
-		}
-	})
-
-	t.Run("takes no capture", func(t *testing.T) {
-		ctx := t.Context()
-		record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
-		record.store.put("a/b/more", 53, "STANDARD")
-		store := record.lister.store
-		before := record.handle(t)
-		files := folderFiles(t, before.Location)
-
-		binding, err := store.InventoryListingBinding(ctx, record.id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		browser := newInventoryBrowser(store)
-		t.Cleanup(func() { _ = browser.Close() })
-		source, err := newRefreshObserverResolver("test", browser, resolverOptions{}).Resolve(ctx, record.id, binding)
-		if err != nil {
-			t.Fatal(err)
-		}
-		observer := source.(*versionObserver)
-		t.Cleanup(func() { _ = observer.Close() })
-		ranges := observer.versionRanges.(*bucketRanges)
-		ranges.walkRefused = true
-
-		inUse, ok, err := store.InventoryInUse(ctx, record.id)
-		if err != nil || !ok {
-			t.Fatalf("inventory in use = %v, %v", ok, err)
-		}
-		captured, err := observer.CaptureRange(ctx, record.id, "a/b/", inUse, storage.CaptureWhole)
-		if captured || err != nil || !errors.Is(observer.declined, errWalkRefused) || ranges.capture != nil {
-			t.Fatalf("CaptureRange = %v, %v (declined: %v, capture %v), want it declined for %v with nothing armed", captured, err, observer.declined, ranges.capture, errWalkRefused)
-		}
-
-		results, err := observer.ObserveMany(ctx, observation.Target{Path: "a/b/"}, []string{"a/b/"}, observation.Limits{})
-		if err != nil || len(results) != 1 || results[0].Result.Stats == nil || results[0].Result.Stats.Count != 4 {
-			t.Fatalf("the plain read of a/b/ = %+v, %v; want its 4 objects", results, err)
-		}
-		if prepared, err := observer.PrepareVersion(ctx, storage.PathRead{StorageID: record.id, Path: "a/b/"}, nil); prepared != nil || err != nil {
-			t.Fatalf("PrepareVersion = %+v, %v; want no version", prepared, err)
-		}
-		record.keptAsItWas(t, before, files)
-	})
-}
-
 // TestBucketPrefixRefreshLosesARaceAndWalksAgain: two refreshes of a/b/
 // prepare against one version. The one that publishes second finds the
 // version moved, walks the prefix again and publishes against the new
 // version; the record ends as a fresh listing has it.
 func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
-	record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
-	record.store.put("a/b/one", 1, "STANDARD")
+	record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/")
+	record.store.Put("a/b/one", 1, "STANDARD")
 	backend := record.lister.backend
 
 	held := &holdingStore{Store: record.lister.store, reached: make(chan struct{}), release: make(chan struct{})}
-	browser := newInventoryBrowser(record.lister.store)
-	t.Cleanup(func() { _ = browser.Close() })
-	loser := storage.NewRefresher(held, newRefreshObserverResolver("test", browser, resolverOptions{}), backend.Service, nil)
+	reads := listingread.New(record.lister.store, listingread.Options{})
+	t.Cleanup(func() { _ = reads.Close() })
+	loser := storage.NewRefresher(held, reads.Resolver("test"), backend.Service, nil)
 
 	done := make(chan error, 1)
 	go func() {
@@ -649,10 +553,10 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 		t.Fatal("the first refresh never reached its publication")
 	}
 
-	record.store.put("a/b/three", 3, "GLACIER")
+	record.store.Put("a/b/three", 3, "GLACIER")
 	record.refresh(t, "a/b/")
 	won := record.handle(t).ManifestSHA256
-	record.store.put("a/b/four", 4, "STANDARD")
+	record.store.Put("a/b/four", 4, "STANDARD")
 
 	close(held.release)
 	if err := <-done; err != nil {
@@ -671,9 +575,9 @@ func TestBucketPrefixRefreshLosesARaceAndWalksAgain(t *testing.T) {
 // inventory that a refresh of a/b/ versioned, deleted once another is in
 // use, leaves nothing of it.
 func TestRemovingARefreshedBucketInventoryRemovesItsVersions(t *testing.T) {
-	record := newBucketRecord(t, lakeObjects(), "a/b/")
+	record := newBucketRecord(t, swathtest.LakeObjects(), "a/b/")
 	listed := record.handle(t)
-	record.store.put("a/b/new", 3, "STANDARD")
+	record.store.Put("a/b/new", 3, "STANDARD")
 	record.refresh(t, "a/b/")
 	if versioned := record.handle(t); versioned.ManifestSHA256 == listed.ManifestSHA256 {
 		t.Fatalf("the refresh of a/b/ wrote no version: %+v", versioned)
@@ -687,7 +591,7 @@ func TestRemovingARefreshedBucketInventoryRemovesItsVersions(t *testing.T) {
 	if _, err := os.Lstat(listed.Location); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the inventory's folder after its removal: %v, want it gone", err)
 	}
-	if left := filesOf(filesUnder(t, record.lister.home.InventoriesDirectory()), id); len(left) != 0 {
+	if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.lister.home.InventoriesDirectory()), id); len(left) != 0 {
 		t.Fatalf("files of the inventory after its removal: %q, want none", left)
 	}
 }

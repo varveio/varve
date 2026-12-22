@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // registered reports whether path is a registered path of the storage
@@ -45,7 +46,7 @@ func (record *listerRecord) registered(t *testing.T, slug, path string) bool {
 // inventories is due only while an inventory folder is).
 func TestReaddingTheRemovedHolderRegistersNoInventoriesFolder(t *testing.T) {
 	record := newListerRecord(t)
-	id, folder := record.completedListing(t)
+	id, folder := record.CompletedListing(t)
 	writeNote(t, folder)
 	storageID := filepath.Base(filepath.Dir(folder))
 
@@ -66,7 +67,7 @@ func TestReaddingTheRemovedHolderRegistersNoInventoriesFolder(t *testing.T) {
 		t.Fatalf("files left = %q, want %q", got, want)
 	}
 
-	body := `{"slug": "work", "kind": "filesystem", "settings": {"path": ` + jsonFilesystemPath(record.work) + `}}`
+	body := `{"slug": "work", "kind": "filesystem", "settings": {"path": ` + swathtest.JsonFilesystemPath(record.work) + `}}`
 	if status, answer := record.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add work again: %d %v", status, answer)
 	}
@@ -93,7 +94,7 @@ func TestReaddingTheRemovedHolderRegistersNoInventoriesFolder(t *testing.T) {
 // registrations and every file under inventories are as they were.
 func TestAFailedRemovalLeavesRowsAndFiles(t *testing.T) {
 	record := newListerRecord(t)
-	id, folder := record.completedListing(t)
+	id, folder := record.CompletedListing(t)
 	if runtime.GOOS == "windows" {
 		record.closeLister(t)
 	}

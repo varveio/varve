@@ -595,7 +595,7 @@ func TestEveryHintOfAUsageReadWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture, err := filepath.Abs("../service/testdata/s3-classes")
+	fixture, err := filepath.Abs("../swathtest/testdata/s3-classes")
 	if err != nil {
 		t.Fatal(err)
 	}

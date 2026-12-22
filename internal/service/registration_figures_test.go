@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -26,17 +27,17 @@ func registerEveryWay(t *testing.T, selected *v1Record, storage string, paths [5
 	ctx := context.Background()
 	var receipts [5]apiv1.RegistrationRefresh
 
-	single, err := selected.register(ctx, storage, apiv1.CreatePathRequest{Path: paths[0]})
+	single, err := selected.Register(ctx, storage, apiv1.CreatePathRequest{Path: paths[0]})
 	if err != nil {
 		t.Fatal(err)
 	}
 	receipts[0] = single.Refresh
 
-	response, err := selected.client.ApplyPathBatchWithResponse(ctx, storage, apiv1.PathBatchRequest{Items: []apiv1.PathBatchItem{{Path: paths[1]}}})
+	response, err := selected.Client.ApplyPathBatchWithResponse(ctx, storage, apiv1.PathBatchRequest{Items: []apiv1.PathBatchItem{{Path: paths[1]}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, err := firstBody(response.StatusCode(), response.Body, response.JSON200)
+	batch, err := swathtest.FirstBody(response.StatusCode(), response.Body, response.JSON200)
 	if err != nil || len(batch.Items) != 1 || batch.Items[0].Status != apiv1.PathBatchItemResultStatusCreated || batch.Items[0].Result == nil {
 		t.Fatalf("batch = (%+v, %v)", batch, err)
 	}
@@ -48,7 +49,7 @@ func registerEveryWay(t *testing.T, selected *v1Record, storage string, paths [5
 		{Description: wire.Of("registered by its description")},
 		{Attributes: wire.Of(map[string]any{"run": "figures"})},
 	} {
-		written, err := selected.updatePath(ctx, storage, paths[index+2], patch)
+		written, err := selected.UpdatePath(ctx, storage, paths[index+2], patch)
 		if err != nil || !written.Created {
 			t.Fatalf("patch of %q = (%+v, %v), want it registered", paths[index+2], written, err)
 		}
@@ -61,7 +62,7 @@ func registerEveryWay(t *testing.T, selected *v1Record, storage string, paths [5
 // "" and nil when it has none.
 func pathSource(t *testing.T, selected *v1Record, id extid.StorageID, path string) (apiv1.Source, *time.Time) {
 	t.Helper()
-	read, err := selected.path(context.Background(), id.String(), path)
+	read, err := selected.Path(context.Background(), id.String(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +89,11 @@ func TestRegistrationTakesTheInventoryFiguresWhateverThePreference(t *testing.T)
 	ctx := context.Background()
 	selected := openV1Record(t)
 	bucket := selected.gcsTestBucket(t, false)
-	if err := selected.importInUse(ctx, bucket.ID, copySwathTestDataset(t, swathFixture(t, gcsFixture))); err != nil {
+	if err := selected.ImportInUse(ctx, bucket.ID, swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
 		t.Fatal(err)
 	}
 
-	page, err := selected.entries(ctx, bucket.ID, apiv1.ListEntriesParams{})
+	page, err := selected.Entries(ctx, bucket.ID, apiv1.ListEntriesParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestRegistrationTakesTheInventoryFiguresWhateverThePreference(t *testing.T)
 		if !ok || want.SizeBytes == nil {
 			t.Fatalf("Browse has no figures for %q: %+v", path, page.Items)
 		}
-		got, err := selected.path(ctx, bucket.ID, path)
+		got, err := selected.Path(ctx, bucket.ID, path)
 		if err != nil || got.Observation == nil || got.Observation.Source != apiv1.SourceInventory || got.Observation.Subtree == nil || got.Observation.Subtree.SizeBytes == nil {
 			t.Fatalf("%q after registration = (%+v, %v), want the inventory's figures", path, got, err)
 		}
@@ -129,7 +130,7 @@ func TestRegistrationTakesTheInventoryFiguresWhateverThePreference(t *testing.T)
 func TestRegistrationReadsLiveWhereNoInventoryHasThePath(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	created, root := selected.inventoryFilesystem(t)
+	created, root := selected.InventoryFilesystem(t)
 	paths := [5]string{"one", "two", "three", "four", "five"}
 	for _, path := range paths {
 		if err := os.MkdirAll(filepath.Join(root, path), 0o700); err != nil {
@@ -143,7 +144,7 @@ func TestRegistrationReadsLiveWhereNoInventoryHasThePath(t *testing.T) {
 	receipts := registerEveryWay(t, selected, created.ID, paths)
 
 	for index, path := range paths {
-		got, err := selected.path(ctx, created.ID, path)
+		got, err := selected.Path(ctx, created.ID, path)
 		if index == 1 {
 			if receipts[index].Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
 				t.Errorf("batch item %q receipt = %+v, want skipped", path, receipts[index])
@@ -166,7 +167,7 @@ func TestRegistrationReadsLiveWhereNoInventoryHasThePath(t *testing.T) {
 func TestRegistrationOnAnotherMachineWithoutAnInventoryIsUnobserved(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func TestRegistrationOnAnotherMachineWithoutAnInventoryIsUnobserved(t *testing.T
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
 
-	if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir"}); err != nil {
+	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir"}); err != nil {
 		t.Fatal(err)
 	}
 	if source, observedAt := pathSource(t, selected, id, "dir"); source != "" || observedAt != nil {
@@ -192,12 +193,12 @@ func TestRegistrationOnAnotherMachineWithoutAnInventoryIsUnobserved(t *testing.T
 func TestRegistrationWithObserveRefreshesFromThePreference(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	if err := selected.importInUse(ctx, id.String(), refreshableDatasetAt(t, localFixture, root)); err != nil {
+	id, root := selected.InventoryFilesystemID(t)
+	if err := selected.ImportInUse(ctx, id.String(), swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)); err != nil {
 		t.Fatal(err)
 	}
 
-	receipt, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir", Refresh: new(true)})
+	receipt, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir", Refresh: new(true)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,17 +213,17 @@ func TestRegistrationWithObserveRefreshesFromThePreference(t *testing.T) {
 
 func TestFilesystemRegistrationRefusesAnonymousBeforeWriting(t *testing.T) {
 	record := openV1Record(t)
-	id := record.addFilesystem(t, t.TempDir()).ID
+	id := record.AddFilesystem(t, t.TempDir()).ID
 	ctx := t.Context()
-	_, err := record.client.RegisterPathWithResponse(ctx, id, apiv1.CreatePathRequest{Path: "single", Anonymous: new(true)})
+	_, err := record.Client.RegisterPathWithResponse(ctx, id, apiv1.CreatePathRequest{Path: "single", Anonymous: new(true)})
 	wantCode(t, err, apierr.CodeInvalidRequest)
-	_, err = record.client.ApplyPathBatchWithResponse(ctx, id, apiv1.PathBatchRequest{Items: []apiv1.PathBatchItem{{Path: "batch"}}, Anonymous: new(true)})
+	_, err = record.Client.ApplyPathBatchWithResponse(ctx, id, apiv1.PathBatchRequest{Items: []apiv1.PathBatchItem{{Path: "batch"}}, Anonymous: new(true)})
 	wantCode(t, err, apierr.CodeInvalidRequest)
-	_, err = record.client.UpdatePathWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id,
+	_, err = record.Client.UpdatePathWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id,
 		&apiv1.UpdatePathParams{Path: "patch", Anonymous: new(true)}, apiv1.PathPatch{Description: wire.Of("example")})
 	wantCode(t, err, apierr.CodeInvalidRequest)
 	for _, path := range []string{"single", "batch", "patch"} {
-		_, err := record.path(ctx, id, path)
+		_, err := record.Path(ctx, id, path)
 		wantCode(t, err, apierr.CodePathNotRegistered)
 	}
 }

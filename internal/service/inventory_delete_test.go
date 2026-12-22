@@ -5,18 +5,17 @@ package service
 
 import (
 	"database/sql"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -24,47 +23,11 @@ import (
 // lister wrote.
 const noteName = "a-note-of-mine.txt"
 
-// completedListing lists work as a new inventory and waits until it
-// completes, which puts it in use. It returns the inventory's ID and its
-// folder.
-func (record *listerRecord) completedListing(t *testing.T) (string, string) {
-	t.Helper()
-	status, answer := record.create(t, "")
-	if status != http.StatusCreated {
-		t.Fatalf("createInventory = %d %v", status, answer)
-	}
-	id := answer["inventory"].(map[string]any)["id"].(string)
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
-	if ended["status"] != "completed" || ended["in_use"] != true {
-		t.Fatalf("ended = %v", ended)
-	}
-	return id, ended["location"].(string)
-}
-
 // inventoryFiles is every entry but a folder under the home's inventories
 // folder, relative to it.
 func (record *listerRecord) inventoryFiles(t *testing.T) []string {
 	t.Helper()
-	return filesUnder(t, record.home.InventoriesDirectory())
-}
-
-// filesUnder is every entry but a folder under root, relative to it. It
-// follows no symbolic link below root.
-func filesUnder(t *testing.T, root string) []string {
-	t.Helper()
-	var files []string
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
-			relative, _ := filepath.Rel(root, path)
-			files = append(files, filepath.ToSlash(relative))
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	slices.Sort(files)
-	return files
+	return swathtest.FilesUnder(t, record.home.InventoriesDirectory())
 }
 
 // writeNote puts a person's note in the inventory's folder.
@@ -73,18 +36,6 @@ func writeNote(t *testing.T, folder string) {
 	if err := os.WriteFile(filepath.Join(folder, noteName), []byte("mine"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// filesOf is the files of the inventory id among files: those in its
-// folder and those beside it named for it.
-func filesOf(files []string, id string) []string {
-	var of []string
-	for _, file := range files {
-		if strings.Contains(file, "/"+id) {
-			of = append(of, file)
-		}
-	}
-	return of
 }
 
 // wantRefused checks a refusal of code with status 409.
@@ -104,22 +55,22 @@ func wantRefused(t *testing.T, what string, status int, answer map[string]any, c
 // its folder, nor the files of the other inventory.
 func TestDeleteInventoryRemovesTheListersFilesOnly(t *testing.T) {
 	record := newListerRecord(t)
-	first, folder := record.completedListing(t)
+	first, folder := record.CompletedListing(t)
 	writeNote(t, folder)
 	before := record.inventoryFiles(t)
-	if len(filesOf(before, first)) < 4 {
+	if len(swathtest.FilesOf(before, first)) < 4 {
 		t.Fatalf("the listing wrote only %q", before)
 	}
 
 	status, answer := record.serve(http.MethodDelete, "/api/v1/inventories/"+first, "")
 	wantRefused(t, "deleteInventory of the one in use", status, answer, "INVENTORY_IN_USE")
-	record.inventory(t, first)
+	record.Inventory(t, first)
 	if got := record.inventoryFiles(t); !slices.Equal(got, before) {
 		t.Fatalf("files after the refusal = %q, want %q", got, before)
 	}
 
-	second, _ := record.completedListing(t)
-	secondFiles := filesOf(record.inventoryFiles(t), second)
+	second, _ := record.CompletedListing(t)
+	secondFiles := swathtest.FilesOf(record.inventoryFiles(t), second)
 	status, answer = record.serve(http.MethodDelete, "/api/v1/inventories/"+first, "")
 	if status != http.StatusOK || answer["id"] != first || answer["status"] != "completed" || answer["in_use"] != false {
 		t.Fatalf("deleteInventory = %d %v", status, answer)
@@ -134,10 +85,10 @@ func TestDeleteInventoryRemovesTheListersFilesOnly(t *testing.T) {
 		t.Fatalf("the deleted inventory's folder is still registered: %d %v", status, answer)
 	}
 	left := record.inventoryFiles(t)
-	if got, want := filesOf(left, first), []string{storageID + "/" + first + "/" + noteName}; !slices.Equal(got, want) {
+	if got, want := swathtest.FilesOf(left, first), []string{storageID + "/" + first + "/" + noteName}; !slices.Equal(got, want) {
 		t.Fatalf("files of the deleted inventory = %q, want %q", got, want)
 	}
-	if got := filesOf(left, second); !slices.Equal(got, secondFiles) {
+	if got := swathtest.FilesOf(left, second); !slices.Equal(got, secondFiles) {
 		t.Fatalf("files of the other inventory = %q, want %q", got, secondFiles)
 	}
 }
@@ -152,20 +103,20 @@ func TestDeleteInventoryRefusesARunningListing(t *testing.T) {
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	record.waitFor(t, id, "running")
+	record.WaitFor(t, id, "running")
 	before := record.inventoryFiles(t)
-	if len(filesOf(before, id)) == 0 {
+	if len(swathtest.FilesOf(before, id)) == 0 {
 		t.Fatalf("the listing wrote nothing: %q", before)
 	}
 
 	status, answer = record.serve(http.MethodDelete, "/api/v1/inventories/"+id, "")
 	wantRefused(t, "deleteInventory of a running listing", status, answer, "INVENTORY_ACTIVE")
-	if got := record.inventory(t, id); got["status"] != "running" {
+	if got := record.Inventory(t, id); got["status"] != "running" {
 		t.Fatalf("the refused inventory = %v", got)
 	}
 	if got := record.inventoryFiles(t); !slices.Equal(got, before) {
@@ -181,7 +132,7 @@ func TestDeleteInventoryRefusesARunningListing(t *testing.T) {
 func TestDeleteStorageWithForceRemovesItsListingFiles(t *testing.T) {
 	for _, note := range []bool{true, false} {
 		record := newListerRecord(t)
-		id, folder := record.completedListing(t)
+		id, folder := record.CompletedListing(t)
 		if note {
 			writeNote(t, folder)
 		}
@@ -258,8 +209,8 @@ func TestRemovalsThroughASymlinkedHome(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
 		testtemp.DirectoryLink(t, work, link)
 		record := openListerRecord(t, Home(filepath.Join(link, "home")), work)
-		first, folder := record.completedListing(t)
-		record.completedListing(t)
+		first, folder := record.CompletedListing(t)
+		record.CompletedListing(t)
 		storageFolder := filepath.Dir(folder)
 
 		moved := filepath.Join(t.TempDir(), "moved")
@@ -281,7 +232,7 @@ func TestRemovalsThroughASymlinkedHome(t *testing.T) {
 			if runtime.GOOS == "windows" {
 				record = openListerRecord(t, record.home, work)
 			}
-			behind = filesUnder(t, moved)
+			behind = swathtest.FilesUnder(t, moved)
 			if !slices.Contains(behind, first+"/manifest.json") {
 				t.Fatalf("nothing of the first inventory behind the link: %q", behind)
 			}
@@ -290,7 +241,7 @@ func TestRemovalsThroughASymlinkedHome(t *testing.T) {
 		if status, answer := record.serve(http.MethodDelete, "/api/v1/inventories/"+first, ""); status != http.StatusOK {
 			t.Fatalf("link below %v: deleteInventory = %d %v", linkBelow, status, answer)
 		}
-		if got := filesOf(record.inventoryFiles(t), first); !linkBelow && len(got) != 0 {
+		if got := swathtest.FilesOf(record.inventoryFiles(t), first); !linkBelow && len(got) != 0 {
 			t.Fatalf("files of the deleted inventory = %q", got)
 		}
 		if status, answer := record.serve(http.MethodDelete, "/api/v1/storage/work?force=true", ""); status != http.StatusOK {
@@ -308,7 +259,7 @@ func TestRemovalsThroughASymlinkedHome(t *testing.T) {
 		if target, err := os.Readlink(storageFolder); err != nil || target != moved {
 			t.Fatalf("the link below the home: %q, %v, want %q", target, err, moved)
 		}
-		if got := filesUnder(t, moved); !slices.Equal(got, behind) {
+		if got := swathtest.FilesUnder(t, moved); !slices.Equal(got, behind) {
 			t.Fatalf("files behind the link = %q, want %q", got, behind)
 		}
 	}
@@ -321,10 +272,10 @@ func TestRemovalsThroughASymlinkedHome(t *testing.T) {
 // none of them settles the listing of other, which stays pending.
 func TestRemovalsSettleOnlyTheirTarget(t *testing.T) {
 	record := newListerRecord(t)
-	deletable, _ := record.completedListing(t)
-	inUse, _ := record.completedListing(t)
+	deletable, _ := record.CompletedListing(t)
+	inUse, _ := record.CompletedListing(t)
 	other := t.TempDir()
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(other)+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(other)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	orphan := record.recordOrphanOf(t, "other")
@@ -358,9 +309,9 @@ func TestRemovalsSettleOnlyTheirTarget(t *testing.T) {
 // was.
 func TestDeleteStorageReadsNoOtherStoragesListing(t *testing.T) {
 	record := newListerRecord(t)
-	record.completedListing(t)
+	record.CompletedListing(t)
 	other := t.TempDir()
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(other)+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(other)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	orphan := record.recordOrphanOf(t, "other")

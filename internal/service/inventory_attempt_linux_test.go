@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive kills,
@@ -41,7 +43,7 @@ func TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive(t *testin
 	_ = helper.Wait()
 
 	other := openListerRecord(t, record.home, record.work)
-	storageID := other.inventory(t, id)["storage_id"].(string)
+	storageID := other.Inventory(t, id)["storage_id"].(string)
 	waitUnheld(t, filepath.Join(record.home.InventoriesDirectory(), storageID, id+".owner"))
 
 	status, page := other.serve(http.MethodGet, "/api/v1/inventories?storage=slow", "")
@@ -57,9 +59,9 @@ func TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive(t *testin
 	if status, canceling := other.attempt(t, newer, "cancel"); status != http.StatusOK {
 		t.Fatalf("cancelInventory of the new listing = %d %v", status, canceling)
 	}
-	other.waitFor(t, newer, "canceled")
+	other.WaitFor(t, newer, "canceled")
 	status, refused := other.serve(http.MethodDelete, "/api/v1/storage/slow", "")
-	wantError(t, "deleteStorage after the kill", status, refused, http.StatusConflict, "STORAGE_NOT_EMPTY", map[string]any{"inventory_count": 2.0})
+	swathtest.WantError(t, "deleteStorage after the kill", status, refused, http.StatusConflict, "STORAGE_NOT_EMPTY", map[string]any{"inventory_count": 2.0})
 }
 
 // TestClosingIsBoundedWhenASettlementHangs closes, through the function
@@ -75,7 +77,7 @@ func TestClosingIsBoundedWhenASettlementHangs(t *testing.T) {
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 	id := record.startListing(t)
-	storageID := record.inventory(t, id)["storage_id"].(string)
+	storageID := record.Inventory(t, id)["storage_id"].(string)
 	manifest := filepath.Join(record.home.InventoriesDirectory(), storageID, id, "manifest.json")
 	if err := syscall.Mkfifo(manifest, 0o600); err != nil {
 		t.Fatal(err)
@@ -94,12 +96,12 @@ func TestClosingIsBoundedWhenASettlementHangs(t *testing.T) {
 	}
 
 	other := openListerRecord(t, record.home, record.work)
-	if held := other.inventory(t, id); held["status"] != "running" {
+	if held := other.Inventory(t, id); held["status"] != "running" {
 		t.Fatalf("while this process holds it, the listing reads %v", held)
 	}
 	unblockPipe(t, manifest)
 	waitUnheld(t, filepath.Join(record.home.InventoriesDirectory(), storageID, id+".owner"))
-	if settled := other.inventory(t, id); settled["status"] != "interrupted" {
+	if settled := other.Inventory(t, id); settled["status"] != "interrupted" {
 		t.Fatalf("once this process has let go, the listing reads %v", settled)
 	}
 }
@@ -149,9 +151,9 @@ func TestAListerWhoseCarrierWasKilledExitsWithinTheAllowance(t *testing.T) {
 	if canceling["status"] != "canceling" {
 		t.Fatalf("cancelInventory with the carrier dead and its lister alive = %d %v", status, canceling)
 	}
-	storageID := other.inventory(t, id)["storage_id"].(string)
+	storageID := other.Inventory(t, id)["storage_id"].(string)
 	waitUnheld(t, filepath.Join(home.InventoriesDirectory(), storageID, id+".owner"))
-	if ended := other.inventory(t, id); ended["status"] != "canceled" {
+	if ended := other.Inventory(t, id); ended["status"] != "canceled" {
 		t.Fatalf("once the lister has exited, the listing reads %v", ended)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // refreshVersion writes size bytes at name, refreshes data, which writes
@@ -78,18 +79,18 @@ func TestRefreshesPointCurrentAtTheRecordsVersion(t *testing.T) {
 	if opened := openedVersion(t, location); opened != second {
 		t.Fatalf("swath opens version %s, want the record's %s", opened, second)
 	}
-	if stored, ok := record.lister.inventory(t, record.current)["stored_bytes"].(float64); !ok || stored <= 0 {
-		t.Fatalf("stored bytes with CURRENT present = %v, want them measured", record.lister.inventory(t, record.current)["stored_bytes"])
+	if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"].(float64); !ok || stored <= 0 {
+		t.Fatalf("stored bytes with CURRENT present = %v, want them measured", record.lister.Inventory(t, record.current)["stored_bytes"])
 	}
 
 	if err := refresh.Prune(t.Context(), location, nil); err != nil {
 		t.Fatalf("prune: %v", err)
 	}
-	files := folderFiles(t, location)
+	files := swathtest.FolderFiles(t, location)
 	if !files["manifest.json"] {
 		t.Fatalf("files after prune: %v, want manifest.json", files)
 	}
-	versionFile(t, location, second)
+	swathtest.VersionFile(t, location, second)
 	for name := range files {
 		if strings.HasSuffix(name, first+".json") {
 			t.Fatalf("files after prune: %v, want version %s dropped", files, first)

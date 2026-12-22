@@ -43,7 +43,7 @@ func TestAListingRequiresAMarkerWrittenAfterItsPlaceWasRead(t *testing.T) {
 			answered := make(chan reply, 1)
 			go func() {
 				if change == "create" {
-					status, body := record.create(t, "")
+					status, body := record.Create(t, "")
 					answered <- reply{status, body}
 					return
 				}
@@ -91,7 +91,7 @@ func (record *listerRecord) assertNotAdmitted(t *testing.T, orphan string) {
 		return
 	}
 
-	if left := record.inventory(t, orphan); left["status"] != "interrupted" || left["attempt"] != 1.0 {
+	if left := record.Inventory(t, orphan); left["status"] != "interrupted" || left["attempt"] != 1.0 {
 		t.Fatalf("the inventory after the refused resume reads %v", left)
 	}
 }

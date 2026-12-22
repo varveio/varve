@@ -48,7 +48,7 @@ func TestKilledListingProcessSettlesInterruptedOnTheNextOpen(t *testing.T) {
 	_ = helper.Wait()
 
 	alive := openListerRecord(t, home, work)
-	inventory := alive.inventory(t, id)
+	inventory := alive.Inventory(t, id)
 	owner := filepath.Join(home.InventoriesDirectory(), inventory["storage_id"].(string), id+".owner")
 	if held, err := swathlist.ProbeLock(owner); err != nil || !held {
 		t.Fatalf("with its supervisor killed, the lister does not hold the lock: %t, %v", held, err)
@@ -66,7 +66,7 @@ func TestKilledListingProcessSettlesInterruptedOnTheNextOpen(t *testing.T) {
 	waitUnheld(t, owner)
 
 	next := openListerRecord(t, home, work)
-	settled := next.inventory(t, id)
+	settled := next.Inventory(t, id)
 	if settled["status"] != "interrupted" || settled["finished_at"] == nil || settled["result"] != nil {
 		t.Fatalf("after its process was killed, the listing reads %v", settled)
 	}

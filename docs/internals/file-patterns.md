@@ -30,11 +30,11 @@ and `lab/data/runs/raw`.
 ## The two passes
 
 Both passes read one listing. A live Filesystem request first writes a
-[temporary listing](../../internal/service/temporary_inventory.go) of the held folder.
+[temporary listing](../../internal/listingread/temporary_inventory.go) of the held folder.
 [Summary operation](../../api/v1/spec/api/getPathPatterns.md) ·
 [PathPatterns](../../api/v1/spec/api/schemas/PathPatterns.md) ·
-[FilesystemPatterns](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemPathPatterns](../../internal/service/filesystem_path_summary_test.go)
+[FilesystemPatterns](../../internal/listingread/filesystem_path_summary.go) ·
+[TestFilesystemPathPatterns](../../internal/listingread/filesystem_path_summary_test.go)
 
 ```text
 Selected or temporary listing → requested folder, in listing key order
@@ -50,8 +50,8 @@ file with several names, the first key in byte order within the folder
 gets the count, using the device and inode pair. A narrower folder
 chooses its own first name. That name is the one used for sampling,
 counts, field values and examples.
-[compute and claim](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemPathPatterns, first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+[compute and claim](../../internal/listingread/filesystem_path_summary.go) ·
+[TestFilesystemPathPatterns, first name and exact partition](../../internal/listingread/filesystem_path_summary_test.go)
 
 A single-name file needs neither number. An unread entry, a missing or
 zero link count, or an incomplete pair for a file with several names
@@ -59,9 +59,9 @@ leaves a gap. When the listing stops at mounts, the walk
 also skips folders whose device is unknown or differs from the inventory
 root's device. It skips their descendants too, even when the requested
 folder is inside one.
-[compute and claim](../../internal/service/filesystem_path_summary.go) ·
+[compute and claim](../../internal/listingread/filesystem_path_summary.go) ·
 [PathPatterns](../../internal/explore/path_summary.go) ·
-[TestFilesystemPathPatterns, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathPatterns, runs scope cases](../../internal/listingread/filesystem_path_summary_test.go)
 
 ## How the rows are made
 
@@ -80,7 +80,7 @@ A measure sums known file lengths. Its size is null when it contains files
 and none has a known length. A Filesystem summary reports known space on disk
 in `allocated_bytes` for measures and file examples.
 [filePatternMeasure and patternFiles](../../internal/server/summary.go) ·
-[TestFilesystemPathPatterns, unknown length and first name and exact partition](../../internal/service/filesystem_path_summary_test.go)
+[TestFilesystemPathPatterns, unknown length and first name and exact partition](../../internal/listingread/filesystem_path_summary_test.go)
 
 ## Limits
 
@@ -93,9 +93,9 @@ in `allocated_bytes` for measures and file examples.
 - `truncated` coverage means the inventory had gaps or the folder read
   left out entries for the reasons above. The counts and sizes describe
   what the summary could include.
-  [compute and claim](../../internal/service/filesystem_path_summary.go) ·
+  [compute and claim](../../internal/listingread/filesystem_path_summary.go) ·
   [PathPatterns](../../internal/explore/path_summary.go) ·
-  [TestFilesystemPathPatterns, runs scope cases](../../internal/service/filesystem_path_summary_test.go)
+  [TestFilesystemPathPatterns, runs scope cases](../../internal/listingread/filesystem_path_summary_test.go)
 - An inventory-source request with no inventory in use gives `INVENTORY_REQUIRED` (`no_inventory`). A
   listing that cannot be read as recorded gives `INVENTORY_NOT_USABLE`
   (`unreadable`).
@@ -105,9 +105,9 @@ in `allocated_bytes` for measures and file examples.
 - The read remembers up to 1,000,000 distinct files with several names
   (`maxLinkedFiles`). The next one gives `INVENTORY_NOT_USABLE`
   (`multi_name_limit`).
-  [maxLinkedFiles](../../internal/service/filesystem_inventory_measure.go) ·
-  [FilesystemPatterns and claim](../../internal/service/filesystem_path_summary.go) ·
-  [TestFilesystemPathPatterns, identity cap](../../internal/service/filesystem_path_summary_test.go)
+  [maxLinkedFiles](../../internal/listingread/filesystem_inventory_measure.go) ·
+  [FilesystemPatterns and claim](../../internal/listingread/filesystem_path_summary.go) ·
+  [TestFilesystemPathPatterns, identity cap](../../internal/listingread/filesystem_path_summary_test.go)
 - A path of a Bucket with no stored patterns is read on request only up to
   `storage.ScanFileLimit` objects, counted by the record or else by the
   listing's key index (`BucketFiles`) without reading them; one whose
@@ -121,7 +121,7 @@ in `allocated_bytes` for measures and file examples.
   turn among inventory reads, and the 30 seconds, begin when the listing
   is first read, its key index included (`PatternsRequest.Begin`).
   [PathPatterns and patternsFileLimit](../../internal/explore/path_summary.go) ·
-  [LargeBucketPatterns and BucketFiles](../../internal/service/path_summary.go) ·
+  [LargeBucketPatterns and BucketFiles](../../internal/listingread/path_summary.go) ·
   [TestPathPatternsOfALargePath](../../internal/explore/path_summary_test.go) ·
   [TestLargePathsAreNotReadOnRequest](../../internal/service/figures_patterns_test.go) ·
   [TestSummaryOfALargeFolder](../../internal/server/summary_test.go)
@@ -130,7 +130,7 @@ in `allocated_bytes` for measures and file examples.
   of entries in the folder. It counts distinct entries read, including
   directories, links and extra names, once across the two passes. A caller
   that cancels first gets `CANCELED`.
-  [compute](../../internal/service/filesystem_path_summary.go) ·
+  [compute](../../internal/listingread/filesystem_path_summary.go) ·
   [patternsLimit, GetPathPatterns and patternsTimedOut](../../internal/server/summary.go) ·
   [TestSummaryTimeLimit](../../internal/server/summary_test.go)
 
@@ -204,8 +204,8 @@ ranges and as a read of the inventory does.
 ## Not built
 
 A listing of names alone gives `NOT_IMPLEMENTED`.
-[FilesystemPatterns](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemPathPatterns, names alone](../../internal/service/filesystem_path_summary_test.go)
+[FilesystemPatterns](../../internal/listingread/filesystem_path_summary.go) ·
+[TestFilesystemPathPatterns, names alone](../../internal/listingread/filesystem_path_summary_test.go)
 
 Support for names-only listings, using the page index to prove a folder has
 no files with several names, and faster reads for very large folders are
@@ -216,5 +216,5 @@ not built yet.
 Discovery does not prove it found every family of names. The lengths
 come from the inventory listing and are unchecked against the files
 on disk now.
-[compute](../../internal/service/filesystem_path_summary.go) ·
-[TestFilesystemPathPatterns, unknown length](../../internal/service/filesystem_path_summary_test.go)
+[compute](../../internal/listingread/filesystem_path_summary.go) ·
+[TestFilesystemPathPatterns, unknown length](../../internal/listingread/filesystem_path_summary_test.go)

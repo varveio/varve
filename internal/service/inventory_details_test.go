@@ -30,7 +30,7 @@ func TestInventoryShowsPendingStageAndSupervision(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ownership.Release() })
 
-	item := record.inventory(t, id)
+	item := record.Inventory(t, id)
 	if item["status"] != "pending" || item["stage"] != "requested" {
 		t.Errorf("pending stage = %v, status = %v", item["stage"], item["status"])
 	}
@@ -51,7 +51,7 @@ func TestInventoryReportsStartingStage(t *testing.T) {
 	record.withListerOver(t, store)
 	t.Cleanup(func() { close(store.release) })
 
-	status, receipt := record.create(t, "")
+	status, receipt := record.Create(t, "")
 	item, _ := receipt["inventory"].(map[string]any)
 	id, _ := item["id"].(string)
 	if status != http.StatusCreated || receipt["created"] != true || id == "" ||
@@ -64,7 +64,7 @@ func TestInventoryReportsStartingStage(t *testing.T) {
 		t.Fatal("inventory did not reach the start boundary")
 	}
 
-	item = record.inventory(t, id)
+	item = record.Inventory(t, id)
 	if item["status"] != "pending" || item["stage"] != "starting" || item["attempt_started_at"] != nil {
 		t.Errorf("held inventory status/stage/start = %v/%v/%v, want pending/starting/null",
 			item["status"], item["stage"], item["attempt_started_at"])
@@ -119,7 +119,7 @@ func TestInventoryShowsUnsupervisedProgress(t *testing.T) {
 		{state: "provider-secret"},
 	} {
 		writeInventorySample(t, files.Folder(), now, sample.state, sample.retained)
-		item := record.inventory(t, id)
+		item := record.Inventory(t, id)
 		progress, _ := item["progress"].(map[string]any)
 		if item["supervised"] != false || item["stage"] != nil {
 			t.Errorf("running inventory = %v", item)
@@ -134,7 +134,7 @@ func TestInventoryShowsUnsupervisedProgress(t *testing.T) {
 
 	if runtime.GOOS != "windows" {
 		testtemp.Symlink(t, files.OwnerPath(), files.SupervisorPath())
-		item := record.inventory(t, id)
+		item := record.Inventory(t, id)
 		if item["supervised"] != nil {
 			t.Errorf("supervised through a symlink = %v, want unknown", item["supervised"])
 		}
@@ -160,7 +160,7 @@ func TestInterruptedInventoryListsWhatResumeWouldDo(t *testing.T) {
 			if test.file != "" {
 				writeInventoryDetailFile(t, filepath.Join(folder, test.file), nil)
 			}
-			if item := record.inventory(t, id); item["status"] != "interrupted" || item["interruption_reason"] != "process_lost" {
+			if item := record.Inventory(t, id); item["status"] != "interrupted" || item["interruption_reason"] != "process_lost" {
 				t.Fatalf("settled inventory = %v", item)
 			}
 			if test.name == "missing" {
@@ -183,7 +183,7 @@ func TestInterruptedInventoryListsWhatResumeWouldDo(t *testing.T) {
 
 func inventoryDetailsWorkspace(t *testing.T, record *listerRecord) *swathlist.Workspace {
 	t.Helper()
-	workspace, err := swathlist.InspectWorkspace(string(record.home), inventoriesDirectoryName, record.workID(t).String())
+	workspace, err := swathlist.InspectWorkspace(string(record.home), inventoriesDirectoryName, record.WorkID(t).String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,20 +218,20 @@ func writeInventoryDetailFile(t *testing.T, path string, content []byte) {
 
 func TestStorageShowsAttachedInventoryReceipt(t *testing.T) {
 	record, id := importedAt(t, t.TempDir())
-	status, inventory := record.call(t, http.MethodGet, "/api/v1/inventories/"+id, "")
+	status, inventory := record.Call(t, http.MethodGet, "/api/v1/inventories/"+id, "")
 	if status != http.StatusOK {
 		t.Fatalf("getInventory = %d %v", status, inventory)
 	}
 
-	status, patched := record.patchStorage(t, "work", `{"inventory_id":"`+id+`"}`)
+	status, patched := record.PatchStorage(t, "work", `{"inventory_id":"`+id+`"}`)
 	if status != http.StatusOK {
 		t.Fatalf("updateStorage = %d %v", status, patched)
 	}
-	status, got := record.call(t, http.MethodGet, "/api/v1/storage/work", "")
+	status, got := record.Call(t, http.MethodGet, "/api/v1/storage/work", "")
 	if status != http.StatusOK {
 		t.Fatalf("getStorage = %d %v", status, got)
 	}
-	status, page := record.call(t, http.MethodGet, "/api/v1/storage", "")
+	status, page := record.Call(t, http.MethodGet, "/api/v1/storage", "")
 	items, _ := page["items"].([]any)
 	if status != http.StatusOK || len(items) != 1 {
 		t.Fatalf("listStorage = %d %v", status, page)
@@ -258,7 +258,7 @@ func TestStorageShowsAttachedInventoryReceipt(t *testing.T) {
 		}
 	}
 
-	status, cleared := record.patchStorage(t, "work", `{"inventory_id":null}`)
+	status, cleared := record.PatchStorage(t, "work", `{"inventory_id":null}`)
 	if status != http.StatusOK || cleared["inventory_id"] != nil || cleared["inventory_use"] != nil {
 		t.Errorf("clear inventory = %d %v", status, cleared)
 	}

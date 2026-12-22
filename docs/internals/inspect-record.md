@@ -17,7 +17,7 @@ scratch=$(mktemp -d)
 export VARVE_HOME="$scratch/record"
 unset VARVE_ENDPOINT
 go build -o "$scratch/varve" ./cmd/varve
-cp -R internal/service/testdata/s3-classes "$scratch/listing"
+cp -R internal/swathtest/testdata/s3-classes "$scratch/listing"
 ```
 
 ## 2. Create the rows through the CLI

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -20,39 +19,12 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
-
-// storedObject is one object of a fake S3 listing. Objects of no length
-// are tested in internal/usage: a listing of S3 records every length.
-type storedObject struct {
-	key      string
-	size     int64
-	class    string
-	modified string
-}
-
-// storedListing lists objects from a fake S3 Bucket into a new local
-// listing, and returns its folder.
-func storedListing(t *testing.T, objects []storedObject) string {
-	t.Helper()
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/xml")
-		fmt.Fprint(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>example-kept</Name><IsTruncated>false</IsTruncated>`)
-		for _, object := range objects {
-			fmt.Fprintf(w, `<Contents><Key>%s</Key><Size>%d</Size><LastModified>%s</LastModified><ETag>"e"</ETag><StorageClass>%s</StorageClass></Contents>`, object.key, object.size, object.modified, object.class)
-		}
-		fmt.Fprint(w, "</ListBucketResult>")
-	}))
-	defer provider.Close()
-	location := filepath.Join(t.TempDir(), "listing")
-	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "s3://example-kept", EndpointURL: provider.URL, S3Region: "us-east-1", Anonymous: true, Output: location, Stderr: os.Stderr}); err != nil {
-		t.Fatalf("fixture listing: %v", err)
-	}
-	return location
-}
 
 // useStoredListing puts the listing at location in use for bucket as the
 // inventory id, recorded as whole and holding files files, as an import
@@ -84,40 +56,9 @@ func useStoredListing(t *testing.T, store *sqlite.Store, bucket extid.StorageID,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := putTestInventoryInUse(ctx, store, bucket, inventory, handle, now); err != nil {
+	if err := swathtest.PutInventoryInUse(ctx, store, bucket, inventory, handle, now); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// storedObjects is a small Bucket with nested registered paths (storedPaths),
-// one an object's exact key and one holding nothing, objects under no
-// registered path, mixed storage classes, folder markers, and
-// modification times over several months.
-var storedObjects = []storedObject{
-	{"a/", 0, "STANDARD", "2025-12-30T10:00:00Z"},
-	{"a/b/4.txt", 0, "", "2025-11-03T00:00:00Z"},
-	{"a/b/c/1.parquet", 100, "STANDARD", "2026-11-20T00:00:00Z"},
-	{"a/b/c/2.PARQUET", 200_000, "STANDARD_IA", "2026-10-02T00:00:00Z"},
-	{"a/b/c/d/3.csv.gz", 4_000, "STANDARD_IA", "2026-06-15T00:00:00Z"},
-	{"a/x.txt", 5, "STANDARD", "2026-11-23T00:00:00Z"},
-	{"a/y/5.json", 3 << 20, "GLACIER_IR", "2026-08-01T00:00:00Z"},
-	{"a/y/z/6.json", 70 << 20, "STANDARD_IA", "2026-05-01T00:00:00Z"},
-	{"e", 1, "STANDARD", "2026-11-01T00:00:00Z"},
-	{"m/", 0, "STANDARD", "2026-01-01T00:00:00Z"},
-	{"n/m/", 0, "", "2026-02-01T00:00:00Z"},
-	{"q/r/8.tif", 2_000, "STANDARD", "2026-09-09T00:00:00Z"},
-	{"top.bin", 70 << 20, "", "2026-11-10T00:00:00Z"},
-}
-
-// storedPaths are the registered paths of storedObjects, with tags on
-// some of them that the paths below inherit, and descriptions.
-var storedPaths = []string{
-	`{"path":"a/","description":"atlas","tags":{"team":"maps","tier":"hot"},"refresh":false}`,
-	`{"path":"a/b/","tags":{"tier":"cold"},"refresh":false}`,
-	`{"path":"a/b/c/","tags":{"owner":"ana"},"refresh":false}`,
-	`{"path":"a/x.txt","tags":{"tier":"warm"},"refresh":false}`,
-	`{"path":"e/","description":"empty","refresh":false}`,
-	`{"path":"n/m/","tags":{"owner":"bo"},"refresh":false}`,
 }
 
 // storedRecord is a record with the S3 Bucket priced of storedObjects,
@@ -134,8 +75,8 @@ func storedRecord(t *testing.T) (*listerRecord, extid.StorageID) {
 		t.Fatal(err)
 	}
 	bucket := extid.StorageID{ID: typed}
-	useStoredListing(t, record.store, bucket, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
-	for _, body := range storedPaths {
+	useStoredListing(t, record.store, bucket, swathtest.StoredListing(t, swathtest.StoredObjects), 1, int64(len(swathtest.StoredObjects)))
+	for _, body := range swathtest.StoredPaths {
 		if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", body, status, answer)
 		}
@@ -216,7 +157,7 @@ func TestStoredUsageMatchesTheListing(t *testing.T) {
 		stored[path] = answer
 	}
 
-	if subtree := stored[""]["subtree"].(map[string]any); subtree["file_count"] != float64(len(storedObjects)) {
+	if subtree := stored[""]["subtree"].(map[string]any); subtree["file_count"] != float64(len(swathtest.StoredObjects)) {
 		t.Fatalf("root subtree = %v, want every object", subtree)
 	}
 	for _, band := range stored[""]["ages"].([]any) {
@@ -319,7 +260,7 @@ func TestStoredUsageAboveTheLimit(t *testing.T) {
 // refused, and at it the new listing is read.
 func TestStoredUsageAfterAnotherInventory(t *testing.T) {
 	record, bucket := storedRecord(t)
-	useStoredListing(t, record.store, bucket, storedListing(t, []storedObject{{"z/1", 7, "STANDARD", "2026-11-01T00:00:00Z"}}), 2, 1)
+	useStoredListing(t, record.store, bucket, swathtest.StoredListing(t, []swathtest.StoredObject{{Key: "z/1", Size: 7, Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"}}), 2, 1)
 
 	withScanLimit(t, 0)
 	status, answer := usageOf(t, record, "", "")
@@ -476,12 +417,12 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, swathtest.StoredObjects), 1, int64(len(swathtest.StoredObjects)))
 	withScanLimit(t, 1)
 
 	status, answer = record.serve("POST", "/api/v1/storage/priced/paths", `{"path":"q/"}`)
 	if refresh, _ := answer["refresh"].(map[string]any); status != http.StatusCreated || refresh["outcome"] != "succeeded" || refresh["reason"] != nil {
-		t.Errorf("q/ of a Bucket of %d objects with no count = %d %v, want it measured from the inventory", len(storedObjects), status, answer)
+		t.Errorf("q/ of a Bucket of %d objects with no count = %d %v, want it measured from the inventory", len(swathtest.StoredObjects), status, answer)
 	}
 }
 
@@ -490,8 +431,8 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 // that listing refuses, cannot measure it.
 func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	record := openV1Record(t)
-	bucket, err := record.addStorage(t.Context(), apiv1.CreateStorageRequest{
-		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
+	bucket, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
+		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -513,12 +454,12 @@ func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	if _, err := swath.List(t.Context(), swath.ListOptions{Source: "gs://fixture-gcs/lab/", Output: dataset, EndpointURL: provider.URL, Anonymous: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := record.importInUse(t.Context(), id, dataset); err != nil {
+	if err := record.ImportInUse(t.Context(), id, dataset); err != nil {
 		t.Fatal(err)
 	}
 	withScanLimit(t, 1)
 
-	result, err := record.register(t.Context(), id, apiv1.CreatePathRequest{Path: "lab/small/"})
+	result, err := record.Register(t.Context(), id, apiv1.CreatePathRequest{Path: "lab/small/"})
 	if err != nil || result.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSucceeded ||
 		result.Registration == nil || result.Registration.Observation == nil || result.Registration.Observation.Subtree.FileCount != 1 {
 		t.Errorf("lab/small/ under a listing of lab/ = %+v, %v, want it measured from that listing", result, err)
@@ -533,22 +474,22 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			withScanLimit(t, limit)
 			record := newWiredRecord(t)
-			bucket := record.addGCSBucket(t, "fixture-gcs")
-			if status, body := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/paths", `{"path":"bulk/","refresh":false}`); status != http.StatusCreated {
+			bucket := record.AddGCSBucket(t, "fixture-gcs")
+			if status, body := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/paths", `{"path":"bulk/","refresh":false}`); status != http.StatusCreated {
 				t.Fatalf("register bulk/ = %d %v", status, body)
 			}
-			if status, body := record.importing(t, bucket, map[string]any{"location": gcsListing(t)}); status != http.StatusCreated {
+			if status, body := record.Importing(t, bucket, map[string]any{"location": swathtest.GcsListing(t)}); status != http.StatusCreated {
 				t.Fatalf("importInventory = %d %v", status, body)
 			}
 			observed := func(path string) any {
-				_, answer := record.call(t, http.MethodGet, "/api/v1/storage/"+bucket+"/path?path="+path, "")
+				_, answer := record.Call(t, http.MethodGet, "/api/v1/storage/"+bucket+"/path?path="+path, "")
 				return answer["observation"]
 			}
 			if measured := observed("bulk/") != nil && observed("") != nil; measured != (limit == 1_000_000) {
 				t.Fatalf("limit %d: bulk/ %v, root %v after the listing went in use", limit, observed("bulk/"), observed(""))
 			}
 
-			if status, build := record.call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", ""); status != http.StatusOK {
+			if status, build := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/analysis", ""); status != http.StatusOK {
 				t.Fatalf("analyzeInventory = %d %v", status, build)
 			}
 			bulk, _ := observed("bulk/").(map[string]any)
@@ -557,34 +498,6 @@ func TestALargeListingInUseIsMeasuredByACount(t *testing.T) {
 				t.Errorf("after an inventory analysis: bulk/ %v, root %v", bulk, observed(""))
 			}
 		})
-	}
-}
-
-// getPathPatterns refuses a folder that is not registered, under which the
-// record counts more files than it reads, before opening the listing, so
-// before reading any row of it (entries_read 0), by the count the stored
-// totals of the nearest registered path above it give it as one of its
-// child folders. The root and a registered path answer from the patterns
-// the count stored beside their profiles instead.
-func TestPathPatternsRefuseByTheRecordedCountBeforeReading(t *testing.T) {
-	record, _ := storedRecord(t)
-	record.limits.summaryRows = 1
-
-	// The root and a registered path answer from the patterns the count
-	// stored, with no read, whatever their files.
-	for _, path := range []string{"", "a/"} {
-		if status, answer := record.serve("GET", "/api/v1/storage/priced/path-patterns?path="+path, ""); status != http.StatusOK || answer["estimate"] != nil {
-			t.Errorf("path patterns of %q = %d %v, want the stored, counted patterns", path, status, answer)
-		}
-	}
-	for path, files := range map[string]float64{"a/y/": 2} {
-		status, answer := record.serve("GET", "/api/v1/storage/priced/path-patterns?path="+path, "")
-		failure, _ := answer["error"].(map[string]any)
-		details, _ := failure["details"].(map[string]any)
-		if status != http.StatusUnprocessableEntity || failure["code"] != "PATH_PATTERNS_READ_LIMIT" ||
-			details["entries_read"] != float64(0) || details["file_count"] != files {
-			t.Errorf("path patterns of %q = %d %v, want PATH_PATTERNS_READ_LIMIT before reading, with file_count %v", path, status, answer, files)
-		}
 	}
 }
 
@@ -613,7 +526,7 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 		t.Fatal(err)
 	}
 	wrapped := &interleavedStore{Store: store}
-	record := composeOver(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), nil)
+	record := composeOver(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{})
 	backend := record.backend()
 	t.Cleanup(func() { _ = closeAfterListings(backend, record.close)() })
 	serve := wiredServer(t, backend)
@@ -627,8 +540,8 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 		t.Fatal(err)
 	}
 	bucket := extid.StorageID{ID: typed}
-	useStoredListing(t, store, bucket, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
-	for _, body := range storedPaths {
+	useStoredListing(t, store, bucket, swathtest.StoredListing(t, swathtest.StoredObjects), 1, int64(len(swathtest.StoredObjects)))
+	for _, body := range swathtest.StoredPaths {
 		if status, answer := serve("POST", "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", body, status, answer)
 		}
@@ -673,7 +586,7 @@ func TestStoredUsageIsOfOneInventory(t *testing.T) {
 	store, serve, bucket := interleavedRecord(t)
 	withScanLimit(t, 0)
 	store.between = func() {
-		useStoredListing(t, store.Store, bucket, storedListing(t, []storedObject{{"z/1", 7, "STANDARD", "2026-11-01T00:00:00Z"}}), 2, 1)
+		useStoredListing(t, store.Store, bucket, swathtest.StoredListing(t, []swathtest.StoredObject{{Key: "z/1", Size: 7, Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"}}), 2, 1)
 		if status, answer := serve("POST", "/api/v1/storage/priced/analysis", ""); status != http.StatusOK {
 			t.Errorf("inventory analyze: %d %v", status, answer)
 		}
@@ -702,11 +615,11 @@ func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var objects []storedObject
+	var objects []swathtest.StoredObject
 	for index := range 300 {
-		objects = append(objects, storedObject{fmt.Sprintf("f%03d/x", index), int64(1000 + index), "STANDARD", "2026-11-01T00:00:00Z"})
+		objects = append(objects, swathtest.StoredObject{Key: fmt.Sprintf("f%03d/x", index), Size: int64(1000 + index), Class: "STANDARD", Modified: "2026-11-01T00:00:00Z"})
 	}
-	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, int64(len(objects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, objects), 1, int64(len(objects)))
 	countFigures(t, record)
 
 	withScanLimit(t, 0)
@@ -743,7 +656,7 @@ func TestAnInventoryCountSumsTheLengthsOfAnImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, int64(len(storedObjects)))
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, swathtest.StoredObjects), 1, int64(len(swathtest.StoredObjects)))
 	result := func() map[string]any {
 		t.Helper()
 		status, page := record.serve("GET", "/api/v1/inventories?storage=priced", "")
@@ -757,13 +670,13 @@ func TestAnInventoryCountSumsTheLengthsOfAnImport(t *testing.T) {
 		return items[0].(map[string]any)["result"].(map[string]any)
 	}
 
-	files := float64(len(storedObjects))
+	files := float64(len(swathtest.StoredObjects))
 	if before := result(); before["size_bytes"] != nil || before["unsized_files"] != files || before["file_count"] != files {
 		t.Fatalf("imported inventory = %v, want no size and every file unsized", before)
 	}
 	var bytes int64
-	for _, object := range storedObjects {
-		bytes += object.size
+	for _, object := range swathtest.StoredObjects {
+		bytes += object.Size
 	}
 	countFigures(t, record)
 	if after := result(); after["size_bytes"] != float64(bytes) || after["unsized_files"] != float64(0) || after["file_count"] != files {
@@ -859,11 +772,11 @@ func TestAUsageReportListsTheFirstChildFolders(t *testing.T) {
 	}
 	// f000/ holds the most and f299/ the least.
 	const folders = 300
-	objects := make([]storedObject, folders)
+	objects := make([]swathtest.StoredObject, folders)
 	for index := range objects {
-		objects[index] = storedObject{fmt.Sprintf("f%03d/x", index), int64(folders - index), "STANDARD", "2026-01-01T00:00:00Z"}
+		objects[index] = swathtest.StoredObject{Key: fmt.Sprintf("f%03d/x", index), Size: int64(folders - index), Class: "STANDARD", Modified: "2026-01-01T00:00:00Z"}
 	}
-	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, objects), 1, folders)
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, objects), 1, folders)
 
 	for _, sort := range []string{"size", "name", "files"} {
 		status, answer := usageOf(t, record, "", "depth=1&sort="+sort)

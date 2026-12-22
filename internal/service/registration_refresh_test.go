@@ -10,19 +10,20 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func TestRepeatRegistrationKeepsNewerLiveObservation(t *testing.T) {
 	ctx := t.Context()
 	selected := openV1Record(t)
 	bucket := selected.gcsTestBucket(t, true)
-	id := storageIDOf(t, bucket)
-	if err := selected.importInUse(ctx, bucket.ID, copySwathTestDataset(t, swathFixture(t, gcsFixture))); err != nil {
+	id := swathtest.StorageIDOf(t, bucket)
+	if err := selected.ImportInUse(ctx, bucket.ID, swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
 		t.Fatal(err)
 	}
 
 	const path = "a/"
-	first, err := selected.register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path})
+	first, err := selected.Register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,14 +56,14 @@ func TestRepeatRegistrationKeepsNewerLiveObservation(t *testing.T) {
 		t.Fatalf("observation before repeat = %+v, want the newer live reading", before)
 	}
 
-	repeat, err := selected.register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(true)})
+	repeat, err := selected.Register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(true)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if repeat.Refresh.Outcome != apiv1.RegistrationRefreshOutcomeSkipped {
 		t.Errorf("repeat registration refresh outcome = %q, want %q", repeat.Refresh.Outcome, apiv1.RegistrationRefreshOutcomeSkipped)
 	}
-	got, want := asJSON(t, observationOf(t, selected, id, path)), asJSON(t, before)
+	got, want := swathtest.AsJSON(t, observationOf(t, selected, id, path)), swathtest.AsJSON(t, before)
 	if got != want {
 		t.Errorf("observation after repeat = %s, want unchanged %s", got, want)
 	}

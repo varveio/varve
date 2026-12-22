@@ -183,7 +183,11 @@ func runSupervisorRole(dir string) int {
 	if err := os.Setenv(childRoleVariable, "hold"); err != nil {
 		return fail(err)
 	}
-	if _, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, os.Stderr, owner, folder, orphanLimit); err != nil {
+	child, err := thisExecutable()
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, child, os.Stderr, owner, folder, orphanLimit); err != nil {
 		return fail(err)
 	}
 
@@ -392,7 +396,7 @@ func startTestChild(t *testing.T, role string, listing Listing, log io.Writer, o
 		t.Fatal(err)
 	}
 	defer folder.Close()
-	child, err := startChild(listing, log, owner, folder, 0)
+	child, err := startChild(listing, thisChild(t), log, owner, folder, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -712,5 +716,30 @@ func TestCommittedPartialListingKeepsHeldRootVolumeID(t *testing.T) {
 	}
 	if end.VolumeID == nil || *end.VolumeID != want {
 		t.Fatalf("committed partial listing volume ID = %v, want %+v", end.VolumeID, want)
+	}
+}
+
+// TestAChildGivenNoEnvironmentHasNoneOfThisProcesss starts env(1) as a
+// child whose command names no environment, in a process that holds a
+// variable of its own: the child's environment is what childEnvironment
+// adds, and nothing of this process's, as exec would give a command with
+// none.
+func TestAChildGivenNoEnvironmentHasNoneOfThisProcesss(t *testing.T) {
+	program, err := exec.LookPath("env")
+	if err != nil {
+		t.Skipf("no env program here: %v", err)
+	}
+	t.Setenv("VARVE_TEST_PARENT_SECRET", "kept-out")
+
+	command, err := childCommand(Command{Path: program}, nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed, err := command.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(printed)); len(got) != 1 || got[0] != ignoreEndpointEnvironment {
+		t.Fatalf("the child's environment = %q, want only %s", got, ignoreEndpointEnvironment)
 	}
 }

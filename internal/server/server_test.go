@@ -16,14 +16,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -329,6 +332,41 @@ func TestRecordKeptOnNoMachine(t *testing.T) {
 	var record map[string]json.RawMessage
 	if err := json.Unmarshal(response.Body.Bytes(), &record); err != nil || response.Code != http.StatusOK || string(record["home_path"]) != "null" {
 		t.Fatalf("record = %d %s, want home_path null", response.Code, response.Body)
+	}
+}
+
+// TestManagedInventoryOfARecordKeptOnNoMachine: a backend whose record is
+// on no machine's disk shows a managed inventory, alone and in the list,
+// at its folder under the home its listings are kept in (ListingHome).
+func TestManagedInventoryOfARecordKeptOnNoMachine(t *testing.T) {
+	record := newTestRecord(t)
+	backend := record.backend
+	backend.NoHome = true
+	backend.ListingHome = t.TempDir()
+	listing, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: extid.Payload{0xa0, 1}, StorageID: record.id, RequestedAt: time.Now().UTC()})
+	if err != nil || !created {
+		t.Fatalf("insert pending inventory = (%t, %v)", created, err)
+	}
+	id := extid.NewInventoryID(listing.ID).String()
+	want := filepath.Join(backend.ListingHome, "inventories", record.id.String(), id)
+
+	handler := NewHandler(backend)
+	for _, route := range []string{"/api/v1/inventories/" + id, "/api/v1/inventories"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, route, nil))
+		var answer struct {
+			Location *string           `json:"location"`
+			Items    []apiv1.Inventory `json:"items"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s: %v", route, response.Code, response.Body, err)
+		}
+		if len(answer.Items) == 1 {
+			answer.Location = answer.Items[0].Location
+		}
+		if answer.Location == nil || *answer.Location != want {
+			t.Fatalf("%s = %s, want location %s", route, response.Body, want)
+		}
 	}
 }
 

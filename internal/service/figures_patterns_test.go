@@ -20,6 +20,8 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // patternLake is lake with patterns of every size around a sample of 4,096
@@ -29,31 +31,31 @@ import (
 // the root.
 func patternLake(t *testing.T, auto int) bucketRecord {
 	t.Helper()
-	store := newObjectStore(t, "example-lake")
-	store.pageSize = 1000
-	store.put("runs/README.md", 900, "")
+	store := testobjectstore.New(t, "example-lake")
+	store.SetPageSize(1000)
+	store.Put("runs/README.md", 900, "")
 	for run := range 2000 {
 		for part := range 3 {
-			store.put(fmt.Sprintf("runs/r-%04d/part-%d.parquet", run, part), int64(1000+3*run+part), "")
+			store.Put(fmt.Sprintf("runs/r-%04d/part-%d.parquet", run, part), int64(1000+3*run+part), "")
 		}
 	}
 	for i := range 5000 {
-		store.put(fmt.Sprintf("logs/%05d.log", i), int64(100+i%7), "")
+		store.Put(fmt.Sprintf("logs/%05d.log", i), int64(100+i%7), "")
 	}
 	for i := range auto {
-		store.put(fmt.Sprintf("auto/day-%04d/data.csv", i), 50, "")
+		store.Put(fmt.Sprintf("auto/day-%04d/data.csv", i), 50, "")
 	}
 	for _, name := range []string{"LICENSE", "index.html", "notes.txt"} {
-		store.put(name, 10, "")
+		store.Put(name, 10, "")
 	}
 
 	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
-	id, err := extid.ParseStorageID(at(added, "storage.id").(string))
+	id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +162,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	}
 
 	first := lake.build(t, "")
-	if got := at(first, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["estimated_path_count"] != float64(3) || got["full_read_path_count"] != float64(0) || first["read_count"] != float64(1) {
+	if got := swathtest.At(first, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["estimated_path_count"] != float64(3) || got["full_read_path_count"] != float64(0) || first["read_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if stored := lake.patterns(t, "runs/r-0001/"); !reflect.DeepEqual(stored, read["runs/r-0001/"]) {
@@ -173,7 +175,7 @@ func TestStoredPatternsAnswerPathPatterns(t *testing.T) {
 	}
 
 	second := lake.build(t, `{"pattern_counts": "known"}`)
-	if got := at(second, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["full_read_path_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
+	if got := swathtest.At(second, "patterns").(map[string]any); got["whole_sample_path_count"] != float64(1) || got["full_read_path_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	counted := lake.patterns(t, "logs/")
@@ -208,7 +210,7 @@ func TestSecondReadCountsPatterns(t *testing.T) {
 	runs := lake.patterns(t, "runs/")
 
 	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
-	if got := at(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
+	if got := swathtest.At(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(2) || answer["read_count"] != float64(2) || got["estimated_path_count"] != float64(1) {
 		t.Fatalf("patterns = %v", got)
 	}
 	if counted := lake.patterns(t, "logs/"); !reflect.DeepEqual(withoutSample(counted), withoutSample(read)) {
@@ -253,7 +255,7 @@ func TestAutomaticRegistrationHasStoredPatterns(t *testing.T) {
 func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 	lake := patternLake(t, 6000)
 	answer := lake.build(t, `{"register_min_objects": 5500, "pattern_counts": "fresh"}`)
-	layouts := at(answer, "patterns").(map[string]any)
+	layouts := swathtest.At(answer, "patterns").(map[string]any)
 	if answer["read_count"] != float64(2) || layouts["no_known_patterns_path_count"] != float64(0) {
 		t.Fatalf("build = %v", answer)
 	}
@@ -261,7 +263,7 @@ func TestSecondReadWithAutomaticRegistration(t *testing.T) {
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
 
 	later := lake.build(t, `{"register_min_objects": 5500, "pattern_counts": "known"}`)
-	if got := at(later, "patterns").(map[string]any); got["no_known_patterns_path_count"] != float64(0) {
+	if got := swathtest.At(later, "patterns").(map[string]any); got["no_known_patterns_path_count"] != float64(0) {
 		t.Fatalf("patterns = %v", got)
 	}
 	wantCounted(t, "auto/", lake.patterns(t, "auto/"))
@@ -331,7 +333,7 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 	}
 
 	answer := lake.build(t, `{"pattern_counts": "fresh"}`)
-	if got := at(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(3) || got["estimated_path_count"] != float64(0) {
+	if got := swathtest.At(answer, "patterns").(map[string]any); got["full_read_path_count"] != float64(3) || got["estimated_path_count"] != float64(0) {
 		t.Fatalf("patterns = %v", got)
 	}
 	for _, path := range []string{"", "runs/", "logs/"} {
@@ -345,9 +347,9 @@ func TestEstimateOnlyAboveTheReadLimit(t *testing.T) {
 func (record bucketRecord) refusedAsLarge(t *testing.T, path, reason string, files int64) {
 	t.Helper()
 	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path="+path, "")
-	details, _ := at(answer, "error.details").(map[string]any)
+	details, _ := swathtest.At(answer, "error.details").(map[string]any)
 	count, counted := details["file_count"]
-	if status != http.StatusUnprocessableEntity || at(answer, "error.code") != "PATH_PATTERNS_READ_LIMIT" ||
+	if status != http.StatusUnprocessableEntity || swathtest.At(answer, "error.code") != "PATH_PATTERNS_READ_LIMIT" ||
 		details["reason"] != reason || details["entries_read"] != float64(0) || details["limit_entries"] != float64(storage.ScanFileLimit) ||
 		files >= 0 && count != float64(files) || files < 0 && counted {
 		t.Fatalf("getPathPatterns %q = %d %v, want PATH_PATTERNS_READ_LIMIT with %s and %d files", path, status, answer, reason, files)
@@ -377,7 +379,7 @@ func TestLargePathsAreNotReadOnRequest(t *testing.T) {
 	if status != http.StatusOK || large["read_stopped"] != nil || !reflect.DeepEqual(large, read) {
 		t.Fatalf("read_large of auto/ = %d\n%v\nread with no limit\n%v", status, large, read)
 	}
-	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || at(answer, "error.details.field") != "read_large" {
+	if status, answer := lake.lister.serve(http.MethodGet, "/api/v1/storage/lake/path-patterns?path=auto/&read_large=true&source=live", ""); status != http.StatusBadRequest || swathtest.At(answer, "error.details.field") != "read_large" {
 		t.Fatalf("read_large of a live read = %d %v", status, answer)
 	}
 

@@ -56,8 +56,8 @@ type InventoryChild struct {
 	stopErr error
 }
 
-// startChild starts this executable as a listing child (RunChild) that
-// reads listing on its standard input, writes its lines to a pipe this
+// startChild starts command as a listing child (RunChild) that reads
+// listing on its standard input, writes its lines to a pipe this
 // process reads and its log to log. The owner lock stays held for the
 // child until it has exited, even when this process dies first
 // (passOwnerLock, startOwnedChild). It runs in the folder open as folder
@@ -65,12 +65,12 @@ type InventoryChild struct {
 // process, exiting once stopAllowance has passed after it ended
 // (FollowCarrier). Only Stop, Kill or, when it follows this process, this
 // process's death ends it.
-func startChild(listing Listing, log io.Writer, owner *Lock, folder *os.File, stopAllowance time.Duration) (*InventoryChild, error) {
+func startChild(listing Listing, child Command, log io.Writer, owner *Lock, folder *os.File, stopAllowance time.Duration) (*InventoryChild, error) {
 	document, err := json.Marshal(listing)
 	if err != nil {
 		return nil, fmt.Errorf("write the listing document: %w", err)
 	}
-	command, err := childCommand(document, log)
+	command, err := childCommand(child, document, log)
 	if err != nil {
 		return nil, err
 	}
@@ -112,22 +112,31 @@ func closeIfOpen(file *os.File) error {
 	return file.Close()
 }
 
-// childCommand returns the command that runs this executable as a listing
-// child in childEnvironment's environment, reading document on its
-// standard input and writing its log to log: this process's environment,
-// credentials included, with ignoreEndpointEnvironment, so an S3 Bucket's
-// endpoint is its record's, never AWS_ENDPOINT_URL's, as when varve lists
-// it live.
-func childCommand(document []byte, log io.Writer) (*exec.Cmd, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return nil, fmt.Errorf("locate this executable: %w", err)
+// Command is how a listing child is started: the program at Path, with
+// Args after its name, a program that calls RunChild when started so (as
+// the varve command does for ChildArgument), in the environment Env, of
+// which childEnvironment keeps what the child may have. Env is the whole
+// environment the child starts from: nothing of this process's is added.
+type Command struct {
+	Path string
+	Args []string
+	Env  []string
+}
+
+// childCommand returns the command that runs child as a listing child in
+// childEnvironment's environment of child.Env, reading document on its
+// standard input and writing its log to log: ignoreEndpointEnvironment
+// makes an S3 Bucket's endpoint its record's, never AWS_ENDPOINT_URL's, as
+// when varve lists it live.
+func childCommand(child Command, document []byte, log io.Writer) (*exec.Cmd, error) {
+	if child.Path == "" {
+		return nil, errors.New("no program to run the listing child")
 	}
 
-	command := exec.Command(executable, ChildArgument)
+	command := exec.Command(child.Path, child.Args...)
 	command.Stdin = bytes.NewReader(document)
 	command.Stderr = log
-	command.Env = childEnvironment(os.Environ())
+	command.Env = childEnvironment(child.Env)
 	return command, nil
 }
 

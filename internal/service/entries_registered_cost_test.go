@@ -6,6 +6,8 @@ package service
 import (
 	"net/http"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // A page of a Bucket level in name order gives a registered child folder
@@ -14,7 +16,7 @@ import (
 // here, beside the totals its registration was measured with.
 func TestARegisteredFolderOnAPageHasItsCost(t *testing.T) {
 	counted, _ := storedRecord(t)
-	for name, record := range map[string]*listerRecord{"counted": counted, "uncounted": uncountedRecord(t, int64(len(storedObjects)))} {
+	for name, record := range map[string]*listerRecord{"counted": counted, "uncounted": uncountedRecord(t, int64(len(swathtest.StoredObjects)))} {
 		status, page := record.serve("GET", "/api/v1/storage/priced/entries?path=", "")
 		if status != http.StatusOK {
 			t.Fatalf("%s: listEntries = %d %v", name, status, page)

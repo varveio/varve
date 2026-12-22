@@ -29,8 +29,8 @@ This check covers the manifest bytes. It does not require hashing every Parquet 
 every read.
 
 Do not answer a failed inventory read from live storage.
-[Cache lease](../../internal/service/inventory_browser.go) ·
-[Manifest check](../../internal/service/inventory_refresh.go) ·
+[Cache lease](../../internal/listingread/inventory_browser.go) ·
+[Manifest check](../../internal/listingread/inventory_refresh.go) ·
 [TestInventoryChildrenRefuseAChangedInventoryWithoutFallback](../../internal/service/inventory_listing_test.go)
 
 ## Selection rechecks the record
