@@ -77,6 +77,18 @@ jobs:
       - uses: ./.github/actions/setup-go
       - run: go build ./...
       - run: go vet ./...
+      # The tests make a record in a temporary folder each. On a Windows
+      # runner the user's temporary folder is on the system drive, which is
+      # far slower than the drive the job works on.
+      - name: Temporary files on the work drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/test"
+          dir=$(cygpath -w "$RUNNER_TEMP/test")
+          echo "TMP=$dir" >> "$GITHUB_ENV"
+          echo "TEMP=$dir" >> "$GITHUB_ENV"
+          echo "Temporary files go to $dir; the user's folder is $TMP"
       # Unix-only internal runtime tests are selected by Go build constraints.
       - run: go test -count=1 -timeout=20m ./...
       - if: ${{ !cancelled() }}
