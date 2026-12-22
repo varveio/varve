@@ -24,3 +24,24 @@ func ReadPaced(ctx context.Context) {
 		mark()
 	}
 }
+
+// LiveProgress reports current counts to an in-process caller during a live read.
+type LiveProgress struct {
+	Phase          string
+	Entries, Bytes int64
+	APICalls       *int64
+}
+
+type liveProgressKey struct{}
+
+// WithLiveProgress installs an optional in-process progress observer.
+func WithLiveProgress(ctx context.Context, observe func(LiveProgress)) context.Context {
+	return context.WithValue(ctx, liveProgressKey{}, observe)
+}
+
+// ReportLiveProgress publishes a progress update to a local observer, if any.
+func ReportLiveProgress(ctx context.Context, progress LiveProgress) {
+	if observe, ok := ctx.Value(liveProgressKey{}).(func(LiveProgress)); ok {
+		observe(progress)
+	}
+}

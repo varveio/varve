@@ -10,6 +10,7 @@ import (
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -47,7 +48,7 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 // live listing off (noLiveListing). It keeps less of each inventory it
 // opens (readOnlyReads).
 func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
-	record := composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, home, version, logger)
+	record := composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, nil, home, version, newCursorSecret(), logger)
 	record.bucketChildren.inventories.localOnly = true
 	record.reads().setOpenLive(refuseLive)
 	record.bucketChildren.inventories.reads = readOnlyReads
@@ -61,7 +62,7 @@ func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slo
 
 // readOnlyUsage bounds the usage reports a read-only server reads, and the
 // levels it sorts by anything but name, which anyone who can reach it may
-// ask (storage.UsageLimits): Rows the rows of both, and Folders the
+// ask (explore.UsageLimits): Rows the rows of both, and Folders the
 // folders a report holds and the entries a sort holds (composeReadOnly).
 // It reads inventories for two requests at once, and 16 more wait at most
 // 15 seconds for a turn (*What it bounds* in
@@ -76,7 +77,7 @@ func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slo
 // take about 13 seconds. Folders is 40,000: about 100 MB for one read,
 // 200 MB for the two it reads at once; a sort of 40,000 entries takes
 // about 55 MB and 5 seconds.
-var readOnlyUsage = storage.UsageLimits{Rows: 5_000_000, Folders: 40_000}
+var readOnlyUsage = explore.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 
 // readOnlyReads are how a read-only server reads the inventories it opens:
 // with the reader's defaults, but for the two caches it keeps of each
@@ -157,6 +158,7 @@ func readOnlyServer(build server.BuildStamp, record composition) *Server {
 			Build:         build,
 			ReadOnly:      true,
 			Service:       record.service,
+			Explore:       record.explore,
 			Store:         record.store,
 			RecordVersion: record.store.DataVersion,
 			Home:          string(record.home),

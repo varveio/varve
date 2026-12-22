@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/swath/objfile"
 	"github.com/varveio/swath/reader/listing"
 	swath "github.com/varveio/swath/source"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -71,7 +72,7 @@ type liveBucketWalk struct {
 	bucket storage.BucketRecord
 	id     extid.StorageID
 	budget time.Duration
-	facts  storage.LiveRead
+	facts  explore.LiveRead
 	counts storage.LiveProgress
 }
 
@@ -115,10 +116,10 @@ func (walk *liveBucketWalk) Walk(ctx context.Context, request listing.WalkReques
 }
 
 // LiveBucketUsage folds a live prefix listing through the usage engine.
-func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, explore.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
-		return usage.Result{}, storage.LiveRead{}, err
+		return usage.Result{}, explore.LiveRead{}, err
 	}
 	defer lister.Close()
 
@@ -127,14 +128,14 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 		if bucket.PublicEndpoint() && err == nil && found.State == listing.LookupUnknown {
 			err = found.Reason
 		}
-		facts := storage.LiveRead{Finished: storage.Instant(time.Now())}
+		facts := explore.LiveRead{Finished: storage.Instant(time.Now())}
 		if err != nil {
 			return usage.Result{}, facts, liveChildrenError(ctx, id, bucket, err)
 		}
 		if exactBucketObject(found, path) {
-			facts.Kind = new(storage.EntryKindObject)
+			facts.Kind = new(explore.EntryKindObject)
 			facts.ObjectClass = storageClass(found.Entry.StorageClass)
-			facts.Entry = &storage.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: storage.InstantPtr(found.Entry.LastModified)}
+			facts.Entry = &explore.EntryExact{SizeBytes: found.Entry.Size, ModifiedAt: storage.InstantPtr(found.Entry.LastModified)}
 		}
 		return usage.Result{}, facts, nil
 	}
@@ -147,17 +148,17 @@ func (source *liveReads) LiveBucketUsage(ctx context.Context, bucket storage.Buc
 	}
 	result, err := usage.Compute(ctx, usage.Run{Objects: objects}, input)
 	if path == "" || walk.counts.Entries > 0 {
-		walk.facts.Kind = new(storage.EntryKindPrefix)
+		walk.facts.Kind = new(explore.EntryKindPrefix)
 	}
 	return result, walk.facts, err
 }
 
 // LiveBucketPatterns lists once and replays the same bounded set of names
 // for discovery and recount. Neither pass persists storage rows.
-func (source *liveReads) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
+func (source *liveReads) LiveBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, explore.LiveRead, error) {
 	lister, err := source.openBucketRead(ctx, bucket, id)
 	if err != nil {
-		return pathshape.Summary{}, storage.LiveRead{}, err
+		return pathshape.Summary{}, explore.LiveRead{}, err
 	}
 	defer lister.Close()
 

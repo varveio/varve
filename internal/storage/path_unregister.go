@@ -43,7 +43,7 @@ type NamedStorage struct {
 // exactly what went. An error from answer deletes nothing and is returned as
 // it is.
 func (s *Service) UnregisterPath(ctx context.Context, named NamedStorage, path string, force bool, answer func(MetadataState) error) error {
-	if err := validatePath(named.ID, path); err != nil {
+	if err := ValidatePath(named.ID, path); err != nil {
 		return err
 	}
 
@@ -56,7 +56,7 @@ func (s *Service) UnregisterPath(ctx context.Context, named NamedStorage, path s
 	case errors.Is(err, ErrPathHasMetadata):
 		return pathHasMetadata(named.ID, path, state)
 	case err != nil:
-		return mapStorageNotFound(named.ID, err)
+		return MapStorageNotFound(named.ID, err)
 	}
 
 	return nil

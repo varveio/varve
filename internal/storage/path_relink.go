@@ -64,7 +64,7 @@ type RelinkedPath struct {
 // toPath, then a path that would move and carries a key of Varve's own,
 // then the look at each path written, and last PATH_ALREADY_REGISTERED.
 func (s *Service) RelinkPath(ctx context.Context, named NamedStorage, path, toPath string) ([]RelinkedPath, error) {
-	if err := validatePath(named.ID, path); err != nil {
+	if err := ValidatePath(named.ID, path); err != nil {
 		return nil, err
 	}
 
@@ -121,7 +121,7 @@ func (s *Service) relinkOnce(ctx context.Context, named NamedStorage, path, toPa
 // that ends in "/" when path does not, or the other way round. The root is
 // above every path, so it is refused here.
 func checkRelinkTarget(id extid.StorageID, path, toPath string) error {
-	if err := validatePath(id, toPath); err != nil {
+	if err := ValidatePath(id, toPath); err != nil {
 		return apierr.New(apierr.CodeInvalidPath, fmt.Sprintf(`"%s" is not a valid path for this storage`, toPath), map[string]any{"path": toPath})
 	}
 
@@ -217,6 +217,6 @@ func relinkError(id extid.StorageID, err error) error {
 			"to_path":    registered.ToPath,
 		})
 	default:
-		return mapStorageNotFound(id, err)
+		return MapStorageNotFound(id, err)
 	}
 }

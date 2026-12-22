@@ -124,6 +124,49 @@ func (s *Service) CheckReachableRecord(ctx context.Context, record FilesystemRec
 	return checkReachableTop(ctx, record, directory, s.markers.ReadTop)
 }
 
+// CheckLiveReachable checks, before a live read lists record's disk, that
+// the Filesystem is mounted at its recorded locator and, when
+// record.MarkerExpected, holds its own marker; a Filesystem that expects
+// none must still be the top of a mount there. record is a Filesystem of
+// this machine (FilesystemRecord.OnRecordMachine): the caller checks that
+// first, as this checks the locator's directory on the local disk.
+//
+// readTop is called once, with that directory, and keeps MarkerDisk.ReadTop's
+// contract: ErrDirectoryUnreachable for a directory that is gone,
+// ErrDirectoryNotInspected for one that cannot be opened otherwise, and
+// mounts.ErrNoLookup where there is no mount lookup, which passes the check
+// unexamined. A caller that keeps what readTop opened reads it only when
+// the check passes. A place that is not the Filesystem's is
+// FILESYSTEM_NOT_REACHABLE; a top that could not be read is answered as
+// such, and ctx's error as it is.
+func CheckLiveReachable(ctx context.Context, record FilesystemRecord, readTop func(context.Context, string) (TopMarker, error)) error {
+	directory, err := locatorDirectory(record.CurrentLocator)
+	if err != nil {
+		return err
+	}
+	if record.MarkerExpected {
+		_, err := checkReachableTop(ctx, record, directory, readTop)
+		return err
+	}
+
+	// An unmarked Filesystem still has to be mounted at its recorded root.
+	top, err := readTop(ctx, directory)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, mounts.ErrNoLookup):
+		return nil
+	case errors.Is(err, ErrDirectoryUnreachable):
+		return errNotReachable(record, TopMarker{Marker: markerPath(directory)}, UnreachableNotAMount)
+	case err != nil:
+		return errReadTop(directory, err)
+	case !top.Top():
+		return errNotReachable(record, top, UnreachableNotAMount)
+	}
+
+	return nil
+}
+
 func checkReachableTop(ctx context.Context, record FilesystemRecord, directory string, readTop func(context.Context, string) (TopMarker, error)) (ReachableRoot, error) {
 	top, err := readTop(ctx, directory)
 	switch {

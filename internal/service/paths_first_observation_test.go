@@ -84,7 +84,7 @@ func TestFirstObservationOfADeniedBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
+	record := compose(store, home, "test", newCursorSecret(), nil)
 	record.resolver.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return &walkLister{walkErr: fmt.Errorf("secret provider message: %w", listing.ErrAuth)}, nil
 	}

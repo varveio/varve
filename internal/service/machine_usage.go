@@ -8,14 +8,14 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/usage"
 )
 
 // MachineUsage combines selected inventory leases. The machine path is
 // used only to scope their recorded keys.
-func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.UsageMount, request usage.Request, panelPath func(string) string) (storage.MachineUsageRead, error) {
+func (source *listingSource) MachineUsage(ctx context.Context, mounts []explore.UsageMount, request usage.Request, panelPath func(string) string) (explore.MachineUsageRead, error) {
 	listings := make([]usageListing, len(mounts))
 	defer func() {
 		for _, listing := range listings {
@@ -25,27 +25,27 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 		}
 	}()
 
-	reasons := make([]storage.MountOmission, len(mounts))
+	reasons := make([]explore.MountOmission, len(mounts))
 	for i, mount := range mounts {
 		if mount.Handle == nil {
-			reasons[i] = storage.MountNoInventory
+			reasons[i] = explore.MountNoInventory
 			continue
 		}
 		listing, err := source.openMountListing(ctx, mount)
 		if err != nil {
-			return storage.MachineUsageRead{}, usageFailure(ctx, err)
+			return explore.MachineUsageRead{}, usageFailure(ctx, err)
 		}
 		listings[i] = listing
 		if listing.namesOnly {
-			reasons[i] = storage.MountNamesOnly
+			reasons[i] = explore.MountNamesOnly
 		}
 	}
-	selected, uncounted := storage.CountMounts(mounts, reasons)
+	selected, uncounted := explore.CountMounts(mounts, reasons)
 	if len(selected) == 0 {
-		return storage.MachineUsageRead{}, storage.ErrNoUsableInventory
+		return explore.MachineUsageRead{}, explore.ErrNoUsableInventory
 	}
 
-	counted := make([]storage.UsageMount, len(selected))
+	counted := make([]explore.UsageMount, len(selected))
 	for i, index := range selected {
 		counted[i] = mounts[index]
 	}
@@ -55,11 +55,11 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 	var reached []int
 	for _, index := range selected {
 		mount := mounts[index]
-		if storage.Shadowed(counted, mount.Path, path) {
+		if explore.Shadowed(counted, mount.Path, path) {
 			continue
 		}
 		if mount.Handle.InventoryID == nil || mount.Handle.ListingFinishedAt == nil || mount.Handle.ListingFinishedAt.IsZero() {
-			return storage.MachineUsageRead{}, apierr.New(apierr.CodeUnavailable, "machine usage report inventory lacks its recorded identity or listing finish", nil)
+			return explore.MachineUsageRead{}, apierr.New(apierr.CodeUnavailable, "machine usage report inventory lacks its recorded identity or listing finish", nil)
 		}
 
 		listing := listings[index]
@@ -71,10 +71,10 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 		reached = append(reached, index)
 	}
 
-	request.Registrations = storage.MountedRegistrations(counted)
+	request.Registrations = explore.MountedRegistrations(counted)
 	result, contributors, reference, err := source.computeMounted(ctx, placed, read, mounts, reached, request, panelPath)
 	if err != nil {
-		return storage.MachineUsageRead{}, usageFailure(ctx, err)
+		return explore.MachineUsageRead{}, usageFailure(ctx, err)
 	}
 
 	var unread int64
@@ -87,7 +87,7 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 		}
 	}
 
-	return storage.MachineUsageRead{
+	return explore.MachineUsageRead{
 		Result:        result,
 		Registrations: request.Registrations,
 		Reached:       reached,
@@ -98,7 +98,7 @@ func (source *listingSource) MachineUsage(ctx context.Context, mounts []storage.
 	}, nil
 }
 
-func (source *listingSource) openMountListing(ctx context.Context, mount storage.UsageMount) (usageListing, error) {
+func (source *listingSource) openMountListing(ctx context.Context, mount explore.UsageMount) (usageListing, error) {
 	inventory, err := filesystemInventorySource(mount.Filesystem.CurrentLocator)
 	if err != nil {
 		return usageListing{}, err
@@ -109,7 +109,7 @@ func (source *listingSource) openMountListing(ctx context.Context, mount storage
 
 // computeMounted counts the scope first relative to the oldest placed
 // listing, then from the oldest actual contributor if the time changes.
-func (source *listingSource) computeMounted(ctx context.Context, placed []usage.Mount, read []usageListing, mounts []storage.UsageMount, reached []int, request usage.Request, panelPath func(string) string) (usage.Result, []int, int, error) {
+func (source *listingSource) computeMounted(ctx context.Context, placed []usage.Mount, read []usageListing, mounts []explore.UsageMount, reached []int, request usage.Request, panelPath func(string) string) (usage.Result, []int, int, error) {
 	objects := &mountedUsageScan{MountedObjects: usage.Mounted(placed), panelPath: panelPath}
 	// The machine's root entry is of no listing, and no figure counts it,
 	// unless a Filesystem there lists it.
@@ -169,7 +169,7 @@ func (scan *mountedUsageScan) ScanBatches(ctx context.Context, prefix []byte, wo
 	return err
 }
 
-func oldestListing(mounts []storage.UsageMount, considered []int) int {
+func oldestListing(mounts []explore.UsageMount, considered []int) int {
 	oldest := considered[0]
 	for _, i := range considered[1:] {
 		left, right := mounts[i], mounts[oldest]

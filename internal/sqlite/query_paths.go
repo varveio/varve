@@ -543,7 +543,7 @@ func inventoryInUse(ctx context.Context, tx *sql.Tx, resources []selectedStorage
 }
 
 // filesystemInUse is a Filesystem's inventory in use as grouping reads it
-// (storage.Service.ReadGroupInventories): its handle read in listingHome,
+// (explore.Service.ReadGroupInventories): its handle read in listingHome,
 // its binding and every path registered in the snapshot, each a possible
 // owner of a file; read false for one with no handle to read.
 func filesystemInUse(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, id extid.StorageID, listingHome string) (storage.GroupInventory, bool, error) {

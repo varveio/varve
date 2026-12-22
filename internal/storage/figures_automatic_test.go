@@ -109,7 +109,7 @@ func (repository *automaticRepository) PublishFigures(_ context.Context, publica
 // automaticListing answers each read with the next of reads, or fails
 // the read numbered failAt, from 1.
 type automaticListing struct {
-	InventoryReader
+	FiguresCounter
 	reads    []usage.Figures
 	requests []usage.FiguresRequest
 	failAt   int
@@ -136,7 +136,7 @@ func automaticService(t *testing.T, failAt int) (*Service, *automaticRepository,
 	read := subtreeFigures(map[string]int64{"": 300, "old/": 10, "new/": 200}, map[string]int64{"new/": 200})
 	repository := &automaticRepository{figuresRepository: figuresRepository{source: source}}
 	listing := &automaticListing{reads: []usage.Figures{read}, failAt: failAt}
-	return newTestService(repository, Machine{}, Readers{Buckets: listing}, nil, nil), repository, listing, id
+	return newTestService(repository, Machine{}, Readers{Figures: listing}, nil, nil), repository, listing, id
 }
 
 // A build that changes the registered paths finds the folders in its one
@@ -208,7 +208,7 @@ func TestAnalyzeInventoryRefusesFoldersItDidNotKeep(t *testing.T) {
 func TestAnalyzeInventoryRegistersNothingFromATruncatedListing(t *testing.T) {
 	_, repository, listing, id := automaticService(t, 0)
 	repository.source.Coverage = InventoryCoverageTruncated
-	service := newTestService(repository, Machine{}, Readers{Buckets: listing}, nil, nil)
+	service := newTestService(repository, Machine{}, Readers{Figures: listing}, nil, nil)
 	build, err := service.AnalyzeInventory(t.Context(), id, FiguresOptions{RegisterMinObjects: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestAnalyzeInventoryRegistersParents(t *testing.T) {
 		t.Helper()
 		repository := &automaticRepository{figuresRepository: figuresRepository{source: source}}
 		listing := &automaticListing{reads: reads}
-		build, err := newTestService(repository, Machine{}, Readers{Buckets: listing}, nil, nil).AnalyzeInventory(t.Context(), id, options)
+		build, err := newTestService(repository, Machine{}, Readers{Figures: listing}, nil, nil).AnalyzeInventory(t.Context(), id, options)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
@@ -427,7 +428,7 @@ func TestCloudAccountWriteResolvesItsSlugInItsTransaction(t *testing.T) {
 		return time.Now()
 	}, nil)
 
-	client := localClient(t, Backend{Service: service, Store: store})
+	client := localClient(t, Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store})
 	lab := addCloudAccount(t, client, labAWS)
 
 	between = func() {

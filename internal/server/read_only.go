@@ -15,7 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 )
 
 // readOnlyAnswers classifies every operation of the contract, by its
@@ -137,7 +137,7 @@ var scanWait = 15 * time.Second
 // InventoryReadLimit is the longest a read-only server reads inventories
 // for one request once it has its turn, whatever the request asks: past
 // it the read is ended and answered UNAVAILABLE. A test shortens it.
-var InventoryReadLimit = storage.UsageTimeout
+var InventoryReadLimit = explore.UsageTimeout
 
 var errScansBusy = apierr.New(apierr.CodeUnavailable, "the server is reading inventories for other requests; try again in a moment", nil)
 
@@ -182,11 +182,11 @@ func readOnlyMiddleware(scans *scanGate) apiv1.StrictMiddlewareFunc {
 			} else if groupsReadInventories(request) {
 				// A grouped query takes a turn where it reads the
 				// inventory in use of a Filesystem.
-				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admit(scans.admit))
+				ctx = context.WithValue(ctx, scanAdmitKey{}, explore.Admit(scans.admit))
 			} else if _, ok := request.(apiv1.GetPathRequestObject); ok {
 				// getPath reads an inventory only to decide a Bucket key
 				// without its final slash, and takes a turn for that read.
-				ctx = context.WithValue(ctx, scanAdmitKey{}, storage.Admit(scans.admit))
+				ctx = context.WithValue(ctx, scanAdmitKey{}, explore.Admit(scans.admit))
 			}
 			response, err := next(ctx, w, r, request)
 			if err != nil {
@@ -317,7 +317,7 @@ var errGone = apierr.New(apierr.CodeCanceled, "the request was canceled", nil)
 // groupsReadInventories reports whether request is a query of paths, in
 // either form, that asks for groups or a summary from figures other than
 // the record's alone, which reads the inventory in use of each Filesystem
-// with a matching path (storage.Service.ReadGroupInventories).
+// with a matching path (explore.Service.ReadGroupInventories).
 func groupsReadInventories(request any) bool {
 	switch request := request.(type) {
 	case apiv1.QueryPathsRequestObject:
@@ -336,7 +336,7 @@ func groupsReadInventories(request any) bool {
 
 // readsInventories reports whether request is of an operation that may
 // read the inventories in use and takes its turn before its handler runs:
-// a usage report and a page of entries (storage.Service: Summarize,
+// a usage report and a page of entries (explore.Service: Summarize,
 // ListEntries). A query of paths reads the record alone.
 func readsInventories(request any) bool {
 	switch request.(type) {
@@ -349,7 +349,7 @@ func readsInventories(request any) bool {
 // admitsInventoryReads reports whether request is of an operation that
 // takes its turn among the reads of inventories itself, only once it
 // reads the listing of one, its key index included: a patterns
-// summary (storage.Service.PathPatterns, PatternsRequest.Begin), whose
+// summary (explore.Service.PathPatterns, PatternsRequest.Begin), whose
 // stored answer and refusal by the record's own count read none.
 func admitsInventoryReads(request any) bool {
 	_, ok := request.(apiv1.GetPathPatternsRequestObject)

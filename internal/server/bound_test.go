@@ -10,10 +10,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/responsecheck"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // TestBoundHandlerServesEachRequestItsBackend: one handler answers each
@@ -84,19 +89,89 @@ func TestBoundHandlerRefusesAReadOnlyBackend(t *testing.T) {
 	}
 }
 
-// TestBoundHandlerRefusesABackendWithoutAService: without a Service there
-// is no cursor secret to seal a cursor's anchor under one key across
-// requests, so the Backend is refused before anything is answered.
-func TestBoundHandlerRefusesABackendWithoutAService(t *testing.T) {
+// TestBoundHandlerRefusesAnIncompleteBackend: a Backend from bind that
+// cannot be served as it asks is refused before anything is answered, as
+// an internal error whose cause is logged. Without a Service there is no
+// cursor secret to seal a cursor's anchor under one key across requests;
+// a Service without Explore cannot resolve the paths its operations name;
+// and a Service and an Explore given different cursor secrets would take
+// the path cursors they issue and refuse the entry cursors.
+// NewLoggedHandler panics on the last two with the same error.
+func TestBoundHandlerRefusesAnIncompleteBackend(t *testing.T) {
 	record := newTestRecord(t)
-	handler := NewBoundHandler(func(*http.Request) (Backend, error) {
-		return Backend{Store: record.backend.Store}, nil
-	}, slog.New(slog.DiscardHandler))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/storage/work/paths", nil))
-	if response.Code != http.StatusInternalServerError {
-		t.Errorf("a bound Backend without a Service = %d %s, want 500", response.Code, response.Body)
+	withoutExplore := record.backend
+	withoutExplore.Explore = nil
+	mismatched := record.backend
+	mismatched.Explore = record.overSecret(t, bytes.Repeat([]byte{2}, storage.MinCursorSecret)).Explore
+	for name, test := range map[string]struct {
+		backend Backend
+		want    error
+	}{
+		"without a Service":                                         {Backend{Store: record.backend.Store}, errBoundWithoutService},
+		"with a Service and no Explore":                             {withoutExplore, errServiceWithoutExplore},
+		"with a Service and an Explore given another cursor secret": {mismatched, errCursorSecretsDiffer},
+	} {
+		var logged bytes.Buffer
+		handler := NewBoundHandler(func(*http.Request) (Backend, error) { return test.backend, nil }, slog.New(slog.NewTextHandler(&logged, nil)))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/storage/work/paths", nil))
+		if response.Code != http.StatusInternalServerError || !strings.Contains(logged.String(), test.want.Error()) {
+			t.Errorf("a bound Backend %s = %d %s, logged %q; want 500 and the cause %q", name, response.Code, response.Body, logged.String(), test.want)
+		}
+
+		if test.backend.Service == nil {
+			continue
+		}
+		func() {
+			defer func() {
+				if value := recover(); value != test.want {
+					t.Errorf("NewLoggedHandler of a Backend %s panicked with %v, want %v", name, value, test.want)
+				}
+			}()
+			NewLoggedHandler(test.backend, slog.New(slog.DiscardHandler))
+		}()
 	}
+}
+
+// TestAnEntriesCursorHoldsAcrossHandlersOfOneSecret: the cursor of a
+// listing of entries one handler issues is taken by a bound handler over
+// a Backend built again with the same cursor secret, as a server
+// restarted with the record's configured secret builds it, and refused by
+// one built with another secret.
+func TestAnEntriesCursorHoldsAcrossHandlersOfOneSecret(t *testing.T) {
+	record := newTestRecord(t)
+	writeTree(t, record.root, map[string]string{"paged/a.txt": "a", "paged/b.txt": "b"})
+	secret := bytes.Repeat([]byte{1}, storage.MinCursorSecret)
+	path, limit := "paged", 1
+	params := apiv1.ListEntriesParams{Source: new(apiv1.SourceLive), Path: &path, Limit: &limit}
+
+	response, err := localClient(t, record.overSecret(t, secret)).ListEntriesWithResponse(t.Context(), "work", &params)
+	if err != nil || response.JSON200 == nil || response.JSON200.NextCursor == nil {
+		t.Fatalf("the first page = (%v, %s), want one with a next cursor", err, response.Body)
+	}
+	if got := entryNames(response.JSON200); !slices.Equal(got, []string{"a.txt"}) {
+		t.Fatalf("the first page = %v, want [a.txt]", got)
+	}
+	params.Cursor = response.JSON200.NextCursor
+
+	bound := func(secret []byte) *apiv1.ClientWithResponses {
+		backend := record.overSecret(t, secret)
+		client, err := apiclient.Local(responsecheck.Handler(t, NewBoundHandler(func(*http.Request) (Backend, error) { return backend, nil }, slog.New(slog.DiscardHandler))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return client
+	}
+	response, err = bound(secret).ListEntriesWithResponse(t.Context(), "work", &params)
+	if err != nil || response.JSON200 == nil {
+		t.Fatalf("the next page over the same secret = (%v, %s)", err, response.Body)
+	}
+	if got := entryNames(response.JSON200); !slices.Equal(got, []string{"b.txt"}) || response.JSON200.NextCursor != nil {
+		t.Fatalf("the next page over the same secret = %v, next %v; want [b.txt] and no next", got, response.JSON200.NextCursor)
+	}
+
+	_, err = bound(bytes.Repeat([]byte{2}, storage.MinCursorSecret)).ListEntriesWithResponse(t.Context(), "work", &params)
+	wantFailure(t, err, apierr.CodeInvalidCursor, http.StatusBadRequest)
 }
 
 // TestBoundHandlerWithoutALogger: a nil logger is the default logger, so

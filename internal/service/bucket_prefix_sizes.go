@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -52,7 +53,7 @@ const sizeBatchRows = 100_000
 // holds more, is unsized. The summaries align with entries, nil for a
 // prefix not summed, never a partial sum. single has the prefixes under
 // which the inventory has exactly one row (bucketInventoryChildren).
-func (source *listingSource) boundedSummaries(ctx, limited context.Context, inventory swathsource.Inventory, rows prefixRows, request storage.BucketChildrenRequest, entries []listing.Entry, objects map[string]*listing.Entry) (summaries []*listing.TargetSummary, single, unsized map[string]bool, err error) {
+func (source *listingSource) boundedSummaries(ctx, limited context.Context, inventory swathsource.Inventory, rows prefixRows, request explore.BucketChildrenRequest, entries []listing.Entry, objects map[string]*listing.Entry) (summaries []*listing.TargetSummary, single, unsized map[string]bool, err error) {
 	summaries = make([]*listing.TargetSummary, len(entries))
 	single, unsized = make(map[string]bool), make(map[string]bool)
 	var paths []string

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -18,8 +19,8 @@ import (
 // and no unread_entries warning; the same page without it is full.
 func TestEntryPageExcludedBelowIsTruncated(t *testing.T) {
 	name := "a.txt"
-	page := storage.EntryPage{
-		Items:      []storage.Entry{{Path: &name, Name: []byte(name), Kind: storage.EntryKindFile}},
+	page := explore.EntryPage{
+		Items:      []explore.Entry{{Path: &name, Name: []byte(name), Kind: explore.EntryKindFile}},
 		Source:     storage.EntrySourceLive,
 		ObservedAt: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC),
 	}
@@ -42,10 +43,10 @@ func TestEntryPageExcludedBelowIsTruncated(t *testing.T) {
 // an entry that no tag applies to.
 func TestEntryPageMembersAreLeftOutNullOrEmpty(t *testing.T) {
 	name := "a.txt"
-	page := storage.EntryPage{
-		Items: []storage.Entry{
-			{Path: &name, Name: []byte(name), Kind: storage.EntryKindObject},
-			{Name: []byte{0xff}, Key: []byte{0xff}, Kind: storage.EntryKindObject},
+	page := explore.EntryPage{
+		Items: []explore.Entry{
+			{Path: &name, Name: []byte(name), Kind: explore.EntryKindObject},
+			{Name: []byte{0xff}, Key: []byte{0xff}, Kind: explore.EntryKindObject},
 		},
 		Source:     storage.EntrySourceLive,
 		ObservedAt: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC),
@@ -89,9 +90,9 @@ func TestEntryPageMembersAreLeftOutNullOrEmpty(t *testing.T) {
 }
 
 func TestUnreadableFolderHasIssueWithoutZeroSubtree(t *testing.T) {
-	item, err := entryFromDomain(storage.Entry{
-		Kind: storage.EntryKindDirectory, Issue: new(storage.EntryIssueError),
-		Subtree: &storage.EntrySubtree{Files: 0, SizeBytes: new(int64(0))},
+	item, err := entryFromDomain(explore.Entry{
+		Kind: explore.EntryKindDirectory, Issue: new(storage.EntryIssueError),
+		Subtree: &explore.EntrySubtree{Files: 0, SizeBytes: new(int64(0))},
 	}, false)
 	if err != nil || item.Issue == nil || item.Subtree != nil {
 		t.Fatalf("unreadable folder = %+v, %v", item, err)

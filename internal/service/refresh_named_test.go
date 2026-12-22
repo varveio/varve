@@ -470,7 +470,7 @@ func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			composed := compose(store, Home(t.TempDir()), "test", nil)
+			composed := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
 			resolver := heldResolver{RefreshResolver: composed.resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
 			refresher := storage.NewRefresher(store, resolver, composed.service, nil)
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -408,7 +409,7 @@ func TestARecordWithAnUnknownProviderIsReadAndShown(t *testing.T) {
 	logs := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-logs", Slug: &logsSlug, Region: &region, LiveListing: &live})
 	off := false
 	for _, storageParam := range []string{"archive", "logs"} {
-		registered, err := localClient(t, Backend{Service: service, Store: store}).RegisterPathWithResponse(ctx, storageParam, apiv1.CreatePathRequest{Path: "projects/atlas", Refresh: &off})
+		registered, err := localClient(t, Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store}).RegisterPathWithResponse(ctx, storageParam, apiv1.CreatePathRequest{Path: "projects/atlas", Refresh: &off})
 		if err != nil || registered.JSON201 == nil {
 			t.Fatalf("register = %v %v", err, registered)
 		}
@@ -428,7 +429,7 @@ func TestARecordWithAnUnknownProviderIsReadAndShown(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	service = unknownProviderService(store)
 	refresher := storage.NewRefresher(store, liveFilesystem{source: localfs.NewSource("test")}, service, nil)
-	backend := Backend{Service: service, Store: store, Observer: refresher, Refresher: refresher}
+	backend := Backend{Service: service, Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store, Observer: refresher, Refresher: refresher}
 
 	for name, client := range clients(t, NewHandler(backend)) {
 		t.Run(name, func(t *testing.T) {
@@ -597,7 +598,7 @@ func TestACloudAccountWithAnUnknownSettingIsReadAndNotChanged(t *testing.T) {
 		t.Fatalf("open the record again: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	backend := Backend{Service: unknownProviderService(store), Store: store}
+	backend := Backend{Service: unknownProviderService(store), Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store}
 
 	for name, client := range clients(t, NewHandler(backend)) {
 		t.Run(name, func(t *testing.T) {
@@ -655,7 +656,7 @@ func unknownProviderRecord(t *testing.T) Backend {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	return Backend{Service: unknownProviderService(store), Store: store}
+	return Backend{Service: unknownProviderService(store), Explore: teststorage.NewExplore(store, explore.Readers{}, nil), Store: store}
 }
 
 // giveUnknownProviders makes, in the closed record at database, what a

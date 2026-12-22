@@ -90,7 +90,7 @@ func (s *Service) ApplyPathBatch(ctx context.Context, id extid.StorageID, batch 
 		return nil, err
 	}
 	if _, err := s.repository.GetMetadataState(ctx, id.Owner(), ""); err != nil {
-		return nil, mapStorageNotFound(id, err)
+		return nil, MapStorageNotFound(id, err)
 	}
 
 	prepared, err := s.preparePathBatch(ctx, id, batch.Items)
@@ -342,17 +342,17 @@ func (s *Service) writePathBatch(ctx context.Context, id extid.StorageID, prepar
 	}
 	var attributed *RegistrationWriteError
 	if errors.As(err, &attributed) && ctx.Err() == nil && !apierr.IsRecordFailure(err) {
-		outcomes[indexes[attributed.Index]] = refusedItem(mapStorageNotFound(id, attributed.Err))
+		outcomes[indexes[attributed.Index]] = refusedItem(MapStorageNotFound(id, attributed.Err))
 		return outcomes, nil
 	}
 	if err != nil {
-		return nil, mapStorageNotFound(id, err)
+		return nil, MapStorageNotFound(id, err)
 	}
 
 	for writeIndex, result := range results {
 		index := indexes[writeIndex]
 		if result.Err != nil {
-			outcomes[index] = refusedItem(mapStorageNotFound(id, result.Err))
+			outcomes[index] = refusedItem(MapStorageNotFound(id, result.Err))
 			continue
 		}
 		outcomes[index] = writtenItem(writes[writeIndex].Path, result)

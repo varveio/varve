@@ -16,6 +16,7 @@ import (
 
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -38,14 +39,14 @@ func TestBucketChildrenSourceListsLiveWithoutInventory(t *testing.T) {
 		}}, nil
 	}
 
-	result, err := source.ListBucketChildren(context.Background(), testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Scope: "a/", Limit: 7, MaxDuration: time.Second})
+	result, err := source.ListBucketChildren(context.Background(), testBucketRecord(), explore.BucketChildrenRequest{ID: testBucketStorageID(), Scope: "a/", Limit: 7, MaxDuration: time.Second})
 	if err != nil || calls != 1 {
 		t.Fatalf("live children = (%#v, %v, calls=%d)", result, err, calls)
 	}
 	wantModified := modified.UTC()
-	want := []storage.BucketChild{
-		{Path: "a/b", Type: storage.EntryKindObject, ExactBytes: &size, ExactModifiedAt: &wantModified},
-		{Path: "a/c/", Type: storage.EntryKindPrefix, Navigable: true},
+	want := []explore.BucketChild{
+		{Path: "a/b", Type: explore.EntryKindObject, ExactBytes: &size, ExactModifiedAt: &wantModified},
+		{Path: "a/c/", Type: explore.EntryKindPrefix, Navigable: true},
 	}
 	if !reflect.DeepEqual(result.Items, want) || result.Source != storage.EntrySourceLive || result.Truncated || result.Total != nil || result.NextCursor != nil {
 		t.Fatalf("live page = %#v, want items %#v", result, want)
@@ -82,7 +83,7 @@ func TestListEntriesLiveBucketPrefixes(t *testing.T) {
 		}, nil
 	})
 
-	request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive)}
+	request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive)}
 	for path, want := range map[string]int{"": 0, "object/": 0, "missing/": 0, "prefix/": 1} {
 		page, err := harness.inventories.ListEntries(t.Context(), id, path, request)
 		if err != nil || page.Truncated || page.Total == nil || *page.Total != int64(want) || len(page.Items) != want {
@@ -97,7 +98,7 @@ func TestListEntriesInventoryBucketMissingPrefix(t *testing.T) {
 	harness.importSwath(t, id, swathFixture(t, s3Fixture))
 
 	for _, path := range []string{"zz-empty/", "a/nothing/"} {
-		_, err := harness.inventories.ListEntries(t.Context(), id, path, storage.EntriesRequest{Limit: 10})
+		_, err := harness.inventories.ListEntries(t.Context(), id, path, explore.EntriesRequest{Limit: 10})
 		assertMissingBucketPrefix(t, err, map[string]any{"path": path, "reason": "not_in_inventory"})
 	}
 }
@@ -126,7 +127,7 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 				}}, nil
 			})
 
-			request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive), MaxDuration: test.budget}
+			request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceLive), MaxDuration: test.budget}
 			_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
 			assertBucketKeyRefusal(t, err, "object", test.present, false)
 			if !reflect.DeepEqual(keys, []string{"object"}) {
@@ -140,7 +141,7 @@ func TestListEntriesLiveBucketKeyLookup(t *testing.T) {
 			t.Fatal("opened live source for an inventory request")
 			return nil, nil
 		})
-		request := storage.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceInventory)}
+		request := explore.EntriesRequest{Limit: 10, Source: new(storage.EntrySourceInventory)}
 		_, err := harness.inventories.ListEntries(t.Context(), id, "object", request)
 		assertBucketKeyRefusal(t, err, "object", false, false)
 	})
@@ -208,7 +209,7 @@ func TestBucketChildrenSourceTruncatesLivePageAtItsBudget(t *testing.T) {
 		return blockingPageLister{}, nil
 	}
 
-	result, err := source.ListBucketChildren(context.Background(), testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1, MaxDuration: time.Millisecond})
+	result, err := source.ListBucketChildren(context.Background(), testBucketRecord(), explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1, MaxDuration: time.Millisecond})
 	if err != nil || !result.Truncated || len(result.Items) != 0 || result.NextCursor != nil {
 		t.Fatalf("budget page = (%#v, %v)", result, err)
 	}
@@ -266,7 +267,7 @@ func TestBucketChildrenSourceSanitizesProviderErrors(t *testing.T) {
 		},
 	} {
 		source.openLive = test.open
-		_, err := source.ListBucketChildren(context.Background(), testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
+		_, err := source.ListBucketChildren(context.Background(), testBucketRecord(), explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 		assertBucketChildrenCode(t, err, test.want)
 		if strings.Contains(err.Error(), "secret") {
 			t.Fatalf("%s: error leaked provider details: %v", test.name, err)
@@ -280,7 +281,7 @@ func TestBucketChildrenSourceRejectsMixedCursorsAndKeepsLiveProducer(t *testing.
 	source.openLive = func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		return recordingLister(&cursors), nil
 	}
-	request := storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1}
+	request := explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1}
 	first, err := source.ListBucketChildren(context.Background(), testBucketRecord(), request)
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("first live page = (%#v, %v)", first, err)
@@ -307,7 +308,7 @@ func TestBucketChildrenSourceRejectsMixedCursorsAndKeepsLiveProducer(t *testing.
 func TestBucketChildrenSourcePropagatesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := newListingSource(nil).ListBucketChildren(ctx, testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
+	_, err := newListingSource(nil).ListBucketChildren(ctx, testBucketRecord(), explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled children = %v", err)
 	}
@@ -321,7 +322,7 @@ func TestBucketChildrenSourceRejectsForgedCursorBeforeProducerDispatch(t *testin
 		providerCalls++
 		return recordingLister(&cursors), nil
 	}
-	request := storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1}
+	request := explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1}
 	first, err := source.ListBucketChildren(context.Background(), testBucketRecord(), request)
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("first live page = (%#v, %v)", first, err)
@@ -440,7 +441,7 @@ func TestBucketChildrenSourceRefusesWhatItCannotRead(t *testing.T) {
 			t.Fatalf("the provider of %s was asked", bucket.Provider)
 			return nil, nil
 		}
-		_, err := source.ListBucketChildren(t.Context(), bucket, storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
+		_, err := source.ListBucketChildren(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})
 		assertBucketChildrenCode(t, err, apierr.CodeStorageNotListable)
 	}
 }

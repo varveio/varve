@@ -296,7 +296,7 @@ func TestRefreshPathCanceledPublishesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, Home(t.TempDir()), "test", nil)
+	record := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	refresher := storage.NewRefresher(store, cancelingResolver{refreshObserverResolver: record.resolver, cancel: cancel}, record.service, nil)
 
@@ -492,7 +492,7 @@ func (harness refreshHarness) hookedRefresher(t *testing.T, before, after func()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, Home(t.TempDir()), "test", nil)
+	record := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
 	return storage.NewRefresher(store, hookedResolver{refreshObserverResolver: record.resolver, before: before, after: after}, record.service, nil)
 }
 

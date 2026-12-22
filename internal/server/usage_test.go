@@ -20,6 +20,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/objprice"
@@ -34,7 +35,7 @@ import (
 // and sizes, which the usage report engine itself counts. unread counts the
 // entries its listing could not read, the only shortfall of its coverage.
 type memoryInventory struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 	objects     map[string]int64
 	classes     map[string]string
 	modified    map[string]time.Time
@@ -42,27 +43,27 @@ type memoryInventory struct {
 	unread      int64
 }
 
-func (inventory memoryInventory) BucketUsage(ctx context.Context, _ storage.BucketRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (inventory memoryInventory) BucketUsage(ctx context.Context, _ storage.BucketRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	run := usage.Run{Objects: inventory, ID: "manifest", PublishedAt: inventory.publishedAt, UnreadEntries: inventory.unread}
 	result, err := usage.Compute(ctx, run, request.Usage)
 	return result, run, err
 }
 
-func (inventory memoryInventory) InventoryBucketObject(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, _ storage.InventoryHandleRecord) (storage.InventoryObject, error) {
+func (inventory memoryInventory) InventoryBucketObject(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, _ storage.InventoryHandleRecord) (explore.InventoryObject, error) {
 	size, ok := inventory.objects[key]
 	if !ok {
-		return storage.InventoryObject{}, nil
+		return explore.InventoryObject{}, nil
 	}
 
-	return storage.InventoryObject{Exact: &storage.EntryExact{SizeBytes: &size}}, nil
+	return explore.InventoryObject{Exact: &explore.EntryExact{SizeBytes: &size}}, nil
 }
 
 // UsageLimits are the defaults of a server's own machine.
-func (memoryInventory) UsageLimits() storage.UsageLimits {
-	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+func (memoryInventory) UsageLimits() explore.UsageLimits {
+	return explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: explore.UsageFolderLimit}
 }
 
-func (memoryInventory) FilesystemUsage(context.Context, storage.FilesystemRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (memoryInventory) FilesystemUsage(context.Context, storage.FilesystemRecord, explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	return usage.Result{}, usage.Run{}, errors.New("no Filesystem inventory")
 }
 
@@ -307,9 +308,10 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 		repository.handle.UnreadEntriesOnly = &objects.unread
 	}
 	objects.publishedAt = published
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: objects}, nil)
 
-	return Backend{Service: service, Store: record.backend.Store}, bucket, inventory, finished
+	return Backend{Service: service, Explore: explorer, Store: record.backend.Store}, bucket, inventory, finished
 }
 
 // TestGetUsageLargest answers view=largest with the list largest: the
@@ -418,8 +420,9 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 		InventoryID: &inventory, PublishedAt: listedAt, ManifestSHA256: manifest, ListingFinishedAt: &listedAt,
 	}}
 	source := objectWithoutLengthInventory{}
-	service := teststorage.New(repository, storage.Machine{}, storage.Readers{Usages: source}, nil, nil)
-	client := localClient(t, Backend{Service: service, Store: record.backend.Store})
+	service := teststorage.New(repository, storage.Machine{}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: source}, nil)
+	client := localClient(t, Backend{Service: service, Explore: explorer, Store: record.backend.Store})
 	response, err := client.GetUsageWithResponse(t.Context(), slug, &apiv1.GetUsageParams{Path: new("no-length"), Depth: new(0)})
 	if err != nil {
 		t.Fatal(err)
@@ -443,18 +446,18 @@ func TestGetUsageObjectWithoutLength(t *testing.T) {
 }
 
 type objectWithoutLengthInventory struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 }
 
-func (objectWithoutLengthInventory) UsageLimits() storage.UsageLimits {
-	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+func (objectWithoutLengthInventory) UsageLimits() explore.UsageLimits {
+	return explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: explore.UsageFolderLimit}
 }
 
-func (objectWithoutLengthInventory) InventoryBucketObject(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, _ storage.InventoryHandleRecord) (storage.InventoryObject, error) {
+func (objectWithoutLengthInventory) InventoryBucketObject(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, _ storage.InventoryHandleRecord) (explore.InventoryObject, error) {
 	if key != "no-length" {
-		return storage.InventoryObject{}, nil
+		return explore.InventoryObject{}, nil
 	}
-	return storage.InventoryObject{Exact: &storage.EntryExact{}, Class: "STANDARD"}, nil
+	return explore.InventoryObject{Exact: &explore.EntryExact{}, Class: "STANDARD"}, nil
 }
 
 func TestUsageFileCountSortPlacesUnknownAfterZero(t *testing.T) {
@@ -574,7 +577,7 @@ func TestLargestFilesAbsentWhereNoLengthIsRecorded(t *testing.T) {
 		{"no file", usage.Result{}, true},
 	} {
 		asked := usageParts{apiv1.UsagePartLargestFiles: true}
-		parts, _ := asked.fromDomain(storage.Summary{Panels: storage.UsagePanels{Result: test.result}}, false, nil)
+		parts, _ := asked.fromDomain(explore.Summary{Panels: explore.UsagePanels{Result: test.result}}, false, nil)
 		got := parts.LargestFiles
 		if (got != nil) != test.want || got != nil && len(*got) != 0 {
 			t.Errorf("%s: largest files = %v, want present %t and empty", test.name, got, test.want)

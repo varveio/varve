@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 )
 
 func TestNamesOnlyInventoryEntryPages(t *testing.T) {
@@ -22,7 +22,7 @@ func TestNamesOnlyInventoryEntryPages(t *testing.T) {
 	id := storageIDOf(t, created)
 	seedGroupInventory(t, record.backend, id, localDatasetAt(t, localNamesFixture, base))
 
-	below, err := record.backend.Service.ListEntries(ctx, id, "dir", storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 2})
+	below, err := record.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

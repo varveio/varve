@@ -19,6 +19,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/storage"
@@ -50,6 +51,17 @@ type Backend struct {
 
 	// Service writes registered paths and owns their validation.
 	Service *storage.Service
+
+	// Explore serves read-only browsing, Bucket folder resolution, usage
+	// reports, path patterns, public-bucket reads and grouped inventory
+	// reads. A Backend with a Service requires it, as the operations on
+	// registered paths resolve the path a request names through it:
+	// NewHandler and NewLoggedHandler panic on a Backend with a Service and
+	// no Explore, and NewBoundHandler refuses one
+	// (errServiceWithoutExplore). The Service and Explore are given one
+	// cursor secret (storage.New, explore.New): the handlers refuse, in
+	// the same way, a Backend whose two differ (errCursorSecretsDiffer).
+	Explore *explore.Service
 
 	// Store reads what the record holds, each read in one snapshot. A
 	// backend without a store leaves Store nil, the interface itself, and
@@ -133,14 +145,36 @@ type operations struct {
 // secret take each other's cursors. A backend without a Service, which
 // serves only reads of the record, seals them under a key of its own,
 // for the handler's life (NewLoggedHandler); NewBoundHandler refuses one.
-func newOperations(backend Backend) *operations {
+// A backend with a Service and no Explore is refused
+// (errServiceWithoutExplore), and so is one whose Service and Explore
+// were given different cursor secrets (errCursorSecretsDiffer).
+func newOperations(backend Backend) (*operations, error) {
 	if backend.Service == nil {
 		var key [32]byte
 		rand.Read(key[:])
-		return &operations{backend: backend, anchors: newAnchorSealer(key)}
+		return &operations{backend: backend, anchors: newAnchorSealer(key)}, nil
 	}
-	return &operations{backend: backend, anchors: newAnchorSealer(backend.Service.PathAnchorKey())}
+	if backend.Explore == nil {
+		return nil, errServiceWithoutExplore
+	}
+	if backend.Service.CursorSecretID() != backend.Explore.CursorSecretID() {
+		return nil, errCursorSecretsDiffer
+	}
+	return &operations{backend: backend, anchors: newAnchorSealer(backend.Service.PathAnchorKey())}, nil
 }
+
+// errServiceWithoutExplore refuses a Backend with a Service and no
+// Explore: the operations on registered paths resolve the path a request
+// names (readResolved, pathNotRegistered) through Explore, and would
+// otherwise answer for the path as given.
+var errServiceWithoutExplore = errors.New("server: a Backend with a Service needs Explore, which resolves the paths its operations name")
+
+// errCursorSecretsDiffer refuses a Backend whose Service and Explore were
+// given different cursor secrets (storage.CursorSecretID). One handler over
+// such a Backend pages as it should; a composer that builds the Backend
+// again, for each request or after a restart with the secret it keeps,
+// would then take one kind of cursor and refuse the other as invalid.
+var errCursorSecretsDiffer = errors.New("server: a Backend's Service and Explore were given different cursor secrets; give both the same one")
 
 var errNotImplemented = apierr.New(apierr.CodeNotImplemented, "operation is not implemented", nil)
 
@@ -152,9 +186,14 @@ func NewHandler(backend Backend) http.Handler {
 // NewLoggedHandler mounts the v1 operations over backend under /api/v1.
 // What a request meets that its answer does not carry, an internal error's
 // cause, a failure of the record or files a deletion left, is logged to
-// logger.
+// logger. It panics on a Backend with a Service and no Explore, or whose
+// Service and Explore were given different cursor secrets.
 func NewLoggedHandler(backend Backend, logger *slog.Logger) http.Handler {
-	return newHandler(backend, newOperations(backend), nil, logger)
+	served, err := newOperations(backend)
+	if err != nil {
+		panic(err)
+	}
+	return newHandler(backend, served, nil, logger)
 }
 
 // newHandler mounts served under /api/v1. backend gives what is fixed

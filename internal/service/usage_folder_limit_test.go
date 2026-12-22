@@ -11,16 +11,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/server"
-	"github.com/varveio/varve/internal/storage"
 )
 
-// withFolderLimit runs with storage.UsageFolderLimit at limit.
+// withFolderLimit runs with explore.UsageFolderLimit at limit.
 func withFolderLimit(t *testing.T, limit int) {
 	t.Helper()
-	previous := storage.UsageFolderLimit
-	storage.UsageFolderLimit = limit
-	t.Cleanup(func() { storage.UsageFolderLimit = previous })
+	previous := explore.UsageFolderLimit
+	explore.UsageFolderLimit = limit
+	t.Cleanup(func() { explore.UsageFolderLimit = previous })
 }
 
 // childFolders is a Bucket of one object in each of children folders,
@@ -59,7 +59,7 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 	}
 	status, answer = usageOf("depth=1&query=ext%3Adat")
 	wantError(t, "a filtered level of 400 folders past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
-		map[string]any{"reason": "many_folders", "limit_folders": float64(300), "limit_files": float64(storage.UsageReadLimit), "path": ""})
+		map[string]any{"reason": "many_folders", "limit_folders": float64(300), "limit_files": float64(explore.UsageReadLimit), "path": ""})
 
 	status, answer = usageOf("depth=1&sort=name")
 	wantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
@@ -83,12 +83,12 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 // report than a server of one's own machine, and refuses past them what a
 // server of one's own machine answers.
 func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
-	if readOnlyUsage.Rows >= storage.DefaultUsageReadLimit/10 || readOnlyUsage.Folders >= storage.DefaultUsageFolderLimit/5 {
-		t.Fatalf("read-only limits %+v, want well below %d rows and %d folders", readOnlyUsage, storage.DefaultUsageReadLimit, storage.DefaultUsageFolderLimit)
+	if readOnlyUsage.Rows >= explore.DefaultUsageReadLimit/10 || readOnlyUsage.Folders >= explore.DefaultUsageFolderLimit/5 {
+		t.Fatalf("read-only limits %+v, want well below %d rows and %d folders", readOnlyUsage, explore.DefaultUsageReadLimit, explore.DefaultUsageFolderLimit)
 	}
 	record := childFolders(t, 40)
 	previous := readOnlyUsage
-	readOnlyUsage = storage.UsageLimits{Rows: 30, Folders: 20}
+	readOnlyUsage = explore.UsageLimits{Rows: 30, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
 	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
@@ -105,7 +105,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	wantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
-	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
+	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
 	readOnly, err = OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 	record := childFolders(t, 40)
 	previous := readOnlyUsage
-	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
+	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
 	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {
@@ -155,7 +155,7 @@ func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
 	}
 	record := newBucketRecordOn(t, store)
 	previous := readOnlyUsage
-	readOnlyUsage = storage.UsageLimits{Rows: 100, Folders: 20}
+	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
 	t.Cleanup(func() { readOnlyUsage = previous })
 	readOnly, err := OpenReadOnlyServer(t.Context(), record.lister.home, server.BuildStamp{Version: "test"}, nil)
 	if err != nil {

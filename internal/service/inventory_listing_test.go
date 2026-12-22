@@ -24,6 +24,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -39,7 +40,7 @@ import (
 type browseHarness struct {
 	database    string
 	record      *v1Record
-	inventories *storage.Service
+	inventories *explore.Service
 	source      listingReads
 }
 
@@ -57,15 +58,16 @@ func newBrowseHarness(t *testing.T) browseHarness {
 	t.Cleanup(func() { _ = store.Close() })
 	source := newListingReads(store, "")
 	t.Cleanup(func() { _ = source.Close() })
-	machine := storage.Machine{
-		Files:    localfs.Inspector{},
+	readers := explore.Readers{
 		Children: localfs.NewSource("1"),
-		Markers:  localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Buckets:  source,
+		Usages:   source,
 	}
 	return browseHarness{
 		database:    database,
 		record:      record,
-		inventories: teststorage.New(store, machine, storage.Readers{Buckets: source, Usages: source}, nil, nil),
+		inventories: teststorage.NewExplore(store, readers, nil),
 		source:      source,
 	}
 }
@@ -104,16 +106,16 @@ func (harness browseHarness) importSwath(t *testing.T, id extid.StorageID, direc
 
 // contentsPage is one page of the rows directly beneath scope, as the
 // Bucket reader under listEntries serves it.
-func contentsPage(harness browseHarness, id extid.StorageID, scope string, limit int, cursor *string) (storage.BucketChildrenResult, error) {
-	return harness.listChildren(id, storage.BucketChildrenRequest{Scope: scope, Limit: limit, Cursor: cursor})
+func contentsPage(harness browseHarness, id extid.StorageID, scope string, limit int, cursor *string) (explore.BucketChildrenResult, error) {
+	return harness.listChildren(id, explore.BucketChildrenRequest{Scope: scope, Limit: limit, Cursor: cursor})
 }
 
 // listChildren asks the Bucket reader under listEntries for one page.
-func (harness browseHarness) listChildren(id extid.StorageID, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+func (harness browseHarness) listChildren(id extid.StorageID, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	ctx := context.Background()
 	bucket, err := harness.record.backend.Store.GetBucketByID(ctx, id.Payload)
 	if err != nil {
-		return storage.BucketChildrenResult{}, err
+		return explore.BucketChildrenResult{}, err
 	}
 	request.ID = id
 	return harness.source.ListBucketChildren(ctx, bucket, request)
@@ -131,7 +133,7 @@ type browsedPage struct {
 
 // childRow is what a contents row says about the objects beneath its scope:
 // its path, type, whether it is navigable, and its exact object facts.
-func childRow(item storage.BucketChild) string {
+func childRow(item explore.BucketChild) string {
 	row := fmt.Sprintf("%s %v %v", item.Path, item.Type, item.Navigable)
 	if item.ExactBytes != nil {
 		row += fmt.Sprintf(" %d", *item.ExactBytes)
@@ -187,9 +189,9 @@ func expectedChildren(t *testing.T, directory, scope string) []string {
 	expected := make([]string, 0, len(order))
 	for _, path := range order {
 		current := rows[path]
-		child := storage.BucketChild{Path: path, Type: storage.EntryKindPrefix, Navigable: true}
+		child := explore.BucketChild{Path: path, Type: explore.EntryKindPrefix, Navigable: true}
 		if current.object {
-			child.Type = storage.EntryKindObject
+			child.Type = explore.EntryKindObject
 			child.Navigable = strings.HasSuffix(path, "/")
 			child.ExactBytes = &current.bytes
 			child.ExactModifiedAt = current.modified
@@ -311,18 +313,18 @@ func TestInventoryChildrenPagesAndTokens(t *testing.T) {
 
 	type row struct {
 		path  string
-		kind  storage.EntryKind
+		kind  explore.EntryKind
 		count int64
 		bytes int64
 	}
 	stats := func(prefix string) (int64, int64) { return expected.prefixTotals(t, prefix) }
 	var want []row
 	for _, path := range []string{"a", "a/", "ab/", "bulk/", "deep/", "nulls/", "z"} {
-		item := row{path: path, kind: storage.EntryKindObject}
+		item := row{path: path, kind: explore.EntryKindObject}
 		if strings.HasSuffix(path, "/") {
 			item.count, item.bytes = stats(path)
 			if path != "a/" {
-				item.kind = storage.EntryKindPrefix
+				item.kind = explore.EntryKindPrefix
 			}
 		}
 		want = append(want, item)
@@ -567,7 +569,7 @@ func TestInventoryChildrenDurationBudgetReturnsNoRows(t *testing.T) {
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
 	seedBlockingInventory(t, harness.source.inventories, id)
 
-	result, err := harness.source.ListBucketChildren(context.Background(), bucket, storage.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 200, MaxDuration: time.Millisecond})
+	result, err := harness.source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 200, MaxDuration: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,7 +579,7 @@ func TestInventoryChildrenDurationBudgetReturnsNoRows(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := harness.source.ListBucketChildren(ctx, bucket, storage.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 200}); !errors.Is(err, context.Canceled) {
+	if _, err := harness.source.ListBucketChildren(ctx, bucket, explore.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 200}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled page = %v", err)
 	}
 }
@@ -590,7 +592,7 @@ func TestInventoryChildrenDeadlineInSummarizeKeepsRows(t *testing.T) {
 	id := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, id, swathFixture(t, s3Fixture))
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
-	request := storage.BucketChildrenRequest{ID: id, Limit: 200}
+	request := explore.BucketChildrenRequest{ID: id, Limit: 200}
 
 	want, err := harness.source.ListBucketChildren(context.Background(), bucket, request)
 	if err != nil {
@@ -705,7 +707,7 @@ func TestInventoryChildrenNameAnUnsupportedFeature(t *testing.T) {
 	seedInventory(t, harness.source.inventories, id, func(files dirSource) seekparquet.Source { return unsupportedPartSource{files} })
 
 	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket"}
-	_, err := harness.source.ListBucketChildren(context.Background(), bucket, storage.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 10})
+	_, err := harness.source.ListBucketChildren(context.Background(), bucket, explore.BucketChildrenRequest{ID: id, Scope: "bulk/", Limit: 10})
 	assertBucketChildrenCode(t, err, apierr.CodeUnavailable)
 	if !strings.Contains(err.Error(), "does not support") || !strings.Contains(err.Error(), "codec LZO") {
 		t.Fatalf("unsupported page = %v, want the feature named", err)
@@ -717,7 +719,7 @@ func TestInventoryChildrenNameAnUnsupportedFeature(t *testing.T) {
 
 func TestInventoryChildrenHandleReadFailureIsUnavailable(t *testing.T) {
 	source := newListingSource(failingHandleReader{})
-	_, err := source.ListBucketChildren(context.Background(), testBucketRecord(), storage.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 10})
+	_, err := source.ListBucketChildren(context.Background(), testBucketRecord(), explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 10})
 	assertBucketChildrenCode(t, err, apierr.CodeUnavailable)
 }
 
@@ -804,7 +806,7 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 	for _, scope := range []string{"", "a/"} {
 		source := storage.EntrySourceInventory
-		sorted, err := harness.inventories.ListEntries(context.Background(), id, scope, storage.EntriesRequest{Source: &source, Sort: storage.EntrySortModified, Descending: true, Limit: 200})
+		sorted, err := harness.inventories.ListEntries(context.Background(), id, scope, explore.EntriesRequest{Source: &source, Sort: explore.EntrySortModified, Descending: true, Limit: 200})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -822,7 +824,7 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 	// The grouped prefix bulk/ sorts by its listed total, first, instead of
 	// last as a row without a size.
-	sized, err := harness.inventories.ListEntries(context.Background(), id, "", storage.EntriesRequest{Sort: storage.EntrySortFileSize, Descending: true, Limit: 200})
+	sized, err := harness.inventories.ListEntries(context.Background(), id, "", explore.EntriesRequest{Sort: explore.EntrySortFileSize, Descending: true, Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -833,10 +835,10 @@ func TestInventoryChildrenSortedHoldTheSameRows(t *testing.T) {
 
 // entryRow is childRow of a listEntries entry of a Bucket: an object, a
 // prefix, or both, with the object's exact facts.
-func entryRow(entry storage.Entry) string {
-	child := storage.BucketChild{Path: string(entry.Key), Type: entry.Kind, Navigable: entry.Kind != storage.EntryKindObject}
-	if entry.Kind == storage.EntryKindObjectAndPrefix {
-		child.Type = storage.EntryKindObject
+func entryRow(entry explore.Entry) string {
+	child := explore.BucketChild{Path: string(entry.Key), Type: entry.Kind, Navigable: entry.Kind != explore.EntryKindObject}
+	if entry.Kind == explore.EntryKindObjectAndPrefix {
+		child.Type = explore.EntryKindObject
 	}
 	if entry.Exact != nil {
 		child.ExactBytes = entry.Exact.SizeBytes
@@ -923,7 +925,7 @@ func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	id := harness.bucket(t, "fixture-bucket")
 	harness.importSwath(t, id, swathFixture(t, s3Fixture))
 
-	attached, err := harness.listChildren(id, storage.BucketChildrenRequest{Limit: 1})
+	attached, err := harness.listChildren(id, explore.BucketChildrenRequest{Limit: 1})
 	if err != nil || attached.Source != storage.EntrySourceInventory || attached.NextCursor == nil {
 		t.Fatalf("contents beside an inventory = (%+v, %v)", attached, err)
 	}
@@ -931,11 +933,11 @@ func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	// The listing is asked for explicitly, so the setting does not stop it,
 	// on the first page or on the next.
 	harness.setLiveListing(t, id, false)
-	live, err := harness.listChildren(id, storage.BucketChildrenRequest{Live: true, Limit: 1})
+	live, err := harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1})
 	if err != nil || live.Source != storage.EntrySourceLive || live.NextCursor == nil || len(cursors) != 1 {
 		t.Fatalf("explicit live contents = (%+v, %v), provider reads %d", live, err, len(cursors))
 	}
-	if _, err := harness.listChildren(id, storage.BucketChildrenRequest{Live: true, Limit: 1, Cursor: live.NextCursor}); err != nil || len(cursors) != 2 {
+	if _, err := harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: live.NextCursor}); err != nil || len(cursors) != 2 {
 		t.Fatalf("second live page = (%v), provider reads %d", err, len(cursors))
 	}
 	if cursors[1] == nil {
@@ -943,16 +945,16 @@ func TestExplicitLiveContentsBesideAnInventory(t *testing.T) {
 	}
 
 	// An inventory's cursor is not continued live.
-	_, err = harness.listChildren(id, storage.BucketChildrenRequest{Live: true, Limit: 1, Cursor: attached.NextCursor})
+	_, err = harness.listChildren(id, explore.BucketChildrenRequest{Live: true, Limit: 1, Cursor: attached.NextCursor})
 	assertBucketChildrenCode(t, err, apierr.CodeInvalidCursor)
 
 	// Without the explicit request, a Bucket whose live listing is off and
 	// which has no inventory is still refused.
 	bare := harness.bucket(t, "other-bucket")
 	harness.setLiveListing(t, bare, false)
-	_, err = harness.listChildren(bare, storage.BucketChildrenRequest{Limit: 10})
+	_, err = harness.listChildren(bare, explore.BucketChildrenRequest{Limit: 10})
 	assertBucketChildrenCode(t, err, apierr.CodeInventoryRequired)
-	if listed, err := harness.listChildren(bare, storage.BucketChildrenRequest{Live: true, Limit: 10}); err != nil || listed.Source != storage.EntrySourceLive {
+	if listed, err := harness.listChildren(bare, explore.BucketChildrenRequest{Live: true, Limit: 10}); err != nil || listed.Source != storage.EntrySourceLive {
 		t.Fatalf("explicit live contents with live listing off = (%+v, %v)", listed, err)
 	}
 }
@@ -977,7 +979,7 @@ func TestAReadOfAnInventoryWhoseListingIsGoneIsRefused(t *testing.T) {
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("import = (%+v, %v), want an inventory in use", imported.Inventory, err)
 	}
-	if _, err := record.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100}); err != nil {
+	if _, err := record.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100}); err != nil {
 		t.Fatalf("listEntries before the move = %v", err)
 	}
 	if err := os.Rename(location, location+".moved"); err != nil {
@@ -997,8 +999,8 @@ func assertListingGone(t *testing.T, record *v1Record, id extid.StorageID, serve
 	t.Helper()
 
 	ctx := t.Context()
-	_, listed := record.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100})
-	_, counted := record.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	_, listed := record.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
+	_, counted := record.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	for name, err := range map[string]error{"listEntries": listed, "usage": counted} {
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || !reflect.DeepEqual(refusal.Details(), want) {

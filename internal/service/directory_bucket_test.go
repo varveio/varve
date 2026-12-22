@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -49,7 +50,7 @@ func TestAnS3DirectoryBucketIsNotListed(t *testing.T) {
 	}
 	id := storageIDOf(t, created.Storage)
 
-	_, err = record.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Source: new(storage.EntrySourceLive), Limit: 100})
+	_, err = record.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Source: new(storage.EntrySourceLive), Limit: 100})
 	var refusal *apierr.Error
 	want := map[string]any{"storage_id": id.String(), "protocol": "s3"}
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeStorageNotListable || !reflect.DeepEqual(refusal.Details(), want) {

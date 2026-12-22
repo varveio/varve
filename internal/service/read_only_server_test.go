@@ -28,6 +28,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
@@ -835,13 +836,13 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 
 	live := storage.EntrySourceLive
 	for _, id := range []extid.StorageID{filesystem, bucket} {
-		if _, err := record.service.ListEntries(ctx, id, "", storage.EntriesRequest{Source: &live, Limit: 10}); err == nil {
+		if _, err := record.explore.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10}); err == nil {
 			t.Errorf("a live page of %s was read", id)
 		}
-		if _, err := record.service.SummarizeLive(ctx, id, "", storage.UsageQuery{}, time.Minute, false); err == nil {
+		if _, err := record.explore.SummarizeLive(ctx, id, "", explore.UsageQuery{}, time.Minute, false); err == nil {
 			t.Errorf("the live usage of %s was read", id)
 		}
-		if _, _, err := record.service.LivePathPatterns(ctx, id, "", time.Minute, false); err == nil {
+		if _, _, err := record.explore.LivePathPatterns(ctx, id, "", time.Minute, false); err == nil {
 			t.Errorf("the live patterns of %s were read", id)
 		}
 		var refusal *apierr.Error
@@ -860,7 +861,7 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	if _, err := openLive(ctx, stored, false); !errors.Is(err, server.ErrLiveReadOnly) {
 		t.Errorf("opening the Bucket live = %v, want it refused", err)
 	}
-	if _, err := record.bucketChildren.ListBucketChildren(ctx, stored, storage.BucketChildrenRequest{ID: bucket, Limit: 10, Live: true}); err == nil {
+	if _, err := record.bucketChildren.ListBucketChildren(ctx, stored, explore.BucketChildrenRequest{ID: bucket, Limit: 10, Live: true}); err == nil {
 		t.Error("the provider's listing of the Bucket was read")
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -140,7 +141,7 @@ type versionReads struct {
 func (record versionedRecord) reads(t *testing.T) versionReads {
 	t.Helper()
 	ctx := t.Context()
-	service := record.lister.backend.Service
+	service := record.lister.backend.Explore
 	var reads versionReads
 	for _, entry := range listFilesystemInventory(t, &v1Record{backend: record.lister.backend}, record.id, "data", 1) {
 		reads.entries = append(reads.entries, entryKey(entry))
@@ -151,18 +152,18 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 			reads.pageFiles, reads.pageBytes = entry.Subtree.Files, *entry.Subtree.SizeBytes
 		}
 	}
-	answer, err := service.PathPatterns(ctx, record.id, "data", storage.PatternsRequest{})
+	answer, err := service.PathPatterns(ctx, record.id, "data", explore.PatternsRequest{})
 	layouts := answer.Summary
 	if err != nil {
 		t.Fatalf("path patterns of data: %v", err)
 	}
 	reads.patternFiles, reads.patternBytes = layouts.Total.Count, layouts.Total.Length
 
-	data, err := service.Summarize(ctx, record.id, "data", storage.UsageQuery{Depth: 1})
+	data, err := service.Summarize(ctx, record.id, "data", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatalf("summarize data: %v", err)
 	}
-	root, err := service.Summarize(ctx, record.id, "", storage.UsageQuery{Depth: 1})
+	root, err := service.Summarize(ctx, record.id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatalf("summarize the root: %v", err)
 	}
@@ -298,8 +299,8 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	if walked, committed := versionRows(t, record.handle(t)); walked != committed {
 		t.Fatalf("the version walks %d rows, its entries commit %d", walked, committed)
 	}
-	lookup, err := record.lister.backend.Service.Summarize(t.Context(), record.id, "data/new.txt", storage.UsageQuery{Depth: 0})
-	if err != nil || lookup.Kind == nil || *lookup.Kind != storage.EntryKindFile {
+	lookup, err := record.lister.backend.Explore.Summarize(t.Context(), record.id, "data/new.txt", explore.UsageQuery{Depth: 0})
+	if err != nil || lookup.Kind == nil || *lookup.Kind != explore.EntryKindFile {
 		t.Fatalf("lookup data/new.txt = %+v, %v", lookup, err)
 	}
 
@@ -600,7 +601,7 @@ func TestInventoryVersionChecksAFileWhenAReadTouchesIt(t *testing.T) {
 		if err := record.reopened(t); err != nil {
 			t.Fatalf("the version's opening = %v, want it to read the manifest alone", err)
 		}
-		if data, err := record.lister.backend.Service.Summarize(t.Context(), record.id, "data", storage.UsageQuery{Depth: 1}); err == nil {
+		if data, err := record.lister.backend.Explore.Summarize(t.Context(), record.id, "data", explore.UsageQuery{Depth: 1}); err == nil {
 			t.Fatalf("summarize data from the damaged file = %+v, want an error", data.Subtree)
 		}
 	})
@@ -624,7 +625,7 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 	if err != nil || handle.Managed {
 		t.Fatalf("handle = %+v, %v, want an external one", handle, err)
 	}
-	if _, err := wired.backend.Service.ListEntries(t.Context(), id, "", storage.EntriesRequest{Limit: 10}); err != nil {
+	if _, err := wired.backend.Explore.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10}); err != nil {
 		t.Fatalf("entries of the external inventory: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {
@@ -760,7 +761,7 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 		}
 		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
 		var refusal *apierr.Error
-		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, storage.ErrInventoryMoved)
+		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, explore.ErrInventoryMoved)
 		if refused != exact || called == exact {
 			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
 		}

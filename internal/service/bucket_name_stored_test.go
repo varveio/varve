@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -23,20 +23,20 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 	record, bucket := storedRecord(t)
 	source := newListingReads(record.store, "")
 	t.Cleanup(func() { _ = source.Close() })
-	service := teststorage.New(record.store, storage.Machine{}, storage.Readers{Buckets: source, Usages: source}, nil, nil)
+	service := teststorage.NewExplore(record.store, explore.Readers{Buckets: source, Usages: source}, nil)
 	_, summed, reset := countReads(browseHarness{source: source}, nil)
 
 	levels := []string{"", "a/", "a/b/", "n/", "q/"}
-	list := func(t *testing.T, path string) []storage.Entry {
+	list := func(t *testing.T, path string) []explore.Entry {
 		t.Helper()
-		page, err := service.ListEntries(t.Context(), bucket, path, storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 100})
+		page, err := service.ListEntries(t.Context(), bucket, path, explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 100})
 		if err != nil || page.NextCursor != nil {
 			t.Fatalf("entries of %q = %+v, %v", path, page, err)
 		}
 		return page.Items
 	}
 
-	stored := map[string][]storage.Entry{}
+	stored := map[string][]explore.Entry{}
 	for _, path := range levels {
 		reset()
 		stored[path] = list(t, path)
@@ -52,19 +52,19 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 			t.Errorf("entries of %q summed %q, want %q, every other prefix from the stored totals", path, *summed, want)
 		}
 		for _, entry := range stored[path] {
-			if (entry.Kind == storage.EntryKindPrefix || entry.Kind == storage.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
+			if (entry.Kind == explore.EntryKindPrefix || entry.Kind == explore.EntryKindObjectAndPrefix) && (entry.Subtree == nil || entry.NotSized) {
 				t.Errorf("%q in %q = %+v, want it sized", entry.Key, path, entry)
 			}
 		}
 	}
-	kinds := map[string]storage.EntryKind{}
+	kinds := map[string]explore.EntryKind{}
 	for _, entry := range stored[""] {
 		kinds[string(entry.Key)] = entry.Kind
 		if string(entry.Key) == "q/" && entry.Cost == nil {
 			t.Errorf("q/ = %+v, want its estimate from the stored totals", entry)
 		}
 	}
-	for key, kind := range map[string]storage.EntryKind{"a/": storage.EntryKindObjectAndPrefix, "m/": storage.EntryKindObject, "n/": storage.EntryKindPrefix, "q/": storage.EntryKindPrefix, "e": storage.EntryKindObject} {
+	for key, kind := range map[string]explore.EntryKind{"a/": explore.EntryKindObjectAndPrefix, "m/": explore.EntryKindObject, "n/": explore.EntryKindPrefix, "q/": explore.EntryKindPrefix, "e": explore.EntryKindObject} {
 		if kinds[key] != kind {
 			t.Errorf("%q is a %q, want %q", key, kinds[key], kind)
 		}
@@ -85,8 +85,8 @@ func TestBucketNamePageFromStoredFigures(t *testing.T) {
 
 // withoutRegistrationTimes are entries with their registrations' update
 // times cleared, which a change of other registrations can move.
-func withoutRegistrationTimes(entries []storage.Entry) []storage.Entry {
-	cleared := make([]storage.Entry, len(entries))
+func withoutRegistrationTimes(entries []explore.Entry) []explore.Entry {
+	cleared := make([]explore.Entry, len(entries))
 	for index, entry := range entries {
 		if entry.Registration != nil {
 			registration := *entry.Registration

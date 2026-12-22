@@ -6,6 +6,7 @@ package storage_test
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -82,7 +83,6 @@ func testServiceWith(t *testing.T, machine storage.Machine, readers storage.Read
 	}
 	now := func() time.Time { return time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC) }
 	machine.Files = localfs.Inspector{}
-	machine.Children = localfs.NewSource("test")
 	service := teststorage.New(store, machine, readers, now, bytes.NewReader(random))
 	testStores.Store(service, store)
 
@@ -133,5 +133,36 @@ func TestNewRefusesWhatACompositionLeavesOut(t *testing.T) {
 		if service, err := storage.New(nil, tc.machine, tc.readers, tc.secret, nil, nil); err == nil || service != nil {
 			t.Errorf("%s: New = %v, %v, want a refusal", name, service, err)
 		}
+	}
+}
+
+// TestCursorKeysOfASecret pins the path-anchor key New derives from a
+// cursor secret, so that a path cursor issued before a release still
+// opens after it: HKDF-SHA256 of the secret, with no salt, under the label
+// "varve path cursor anchor v1", computed outside Go. The service's
+// CursorSecretID is CursorSecretID of its secret, equal for an equal secret,
+// different for another, and not the key.
+func TestCursorKeysOfASecret(t *testing.T) {
+	machine := storage.Machine{Hostname: storage.NoHostname}
+	readers := storage.Readers{Locations: storage.NoLocationLookup}
+	secret := make([]byte, storage.MinCursorSecret)
+	for i := range secret {
+		secret[i] = byte(i)
+	}
+	service, err := storage.New(nil, machine, readers, secret, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := service.PathAnchorKey()
+	if got, want := hex.EncodeToString(key[:]), "628c35af1998b92b6ab4fd5505a679b3ff18e6e893d3bd3d0eee89e3207e110e"; got != want {
+		t.Errorf("PathAnchorKey() = %s, want %s", got, want)
+	}
+
+	other := bytes.Clone(secret)
+	other[0] ^= 1
+	id := service.CursorSecretID()
+	if id != storage.CursorSecretID(bytes.Clone(secret)) || id == storage.CursorSecretID(other) || id == key {
+		t.Errorf("CursorSecretID() = %x: want CursorSecretID of an equal secret, %x, not of another, %x, and not the key", id, storage.CursorSecretID(secret), storage.CursorSecretID(other))
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -47,19 +48,19 @@ type listingSource struct {
 	// its usage folder limit, composeReadOnly); a test lowers it.
 	sortEntries int64
 	// usage bounds the reads of usage reports and of the sums of a level
-	// sorted by size, nil for storage.UsageReadLimit and
-	// storage.UsageFolderLimit (UsageLimits).
-	usage *storage.UsageLimits
+	// sorted by size, nil for explore.UsageReadLimit and
+	// explore.UsageFolderLimit (UsageLimits).
+	usage *explore.UsageLimits
 }
 
 // UsageLimits are the bounds of the usage reports the source reads
-// (storage.UsageLimits): a read-only server's, or else those of a
+// (explore.UsageLimits): a read-only server's, or else those of a
 // server's own machine.
-func (source *listingSource) UsageLimits() storage.UsageLimits {
+func (source *listingSource) UsageLimits() explore.UsageLimits {
 	if source.usage != nil {
 		return *source.usage
 	}
-	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+	return explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: explore.UsageFolderLimit}
 }
 
 // newListingSource builds the shared listing source. A nil handles reader
@@ -112,26 +113,26 @@ type bucketChildrenCursor struct {
 	Signature string `json:"h,omitempty"`
 }
 
-func (source *listingSource) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+func (source *listingSource) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	if source == nil || source.cursorErr != nil || request.ID.Type != extid.Bucket || request.Limit < 1 || request.Scope != "" && !strings.HasSuffix(request.Scope, "/") {
-		return storage.BucketChildrenResult{}, unavailableChildren()
+		return explore.BucketChildrenResult{}, unavailableChildren()
 	}
 	if err := ctx.Err(); err != nil {
-		return storage.BucketChildrenResult{}, err
+		return explore.BucketChildrenResult{}, err
 	}
 	cursor, err := decodeBucketChildrenCursor(request.Cursor)
 	if err != nil {
-		return storage.BucketChildrenResult{}, err
+		return explore.BucketChildrenResult{}, err
 	}
 	if cursor.Producer != "" && !source.verifyCursor(cursor) {
-		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+		return explore.BucketChildrenResult{}, invalidBucketChildrenCursor()
 	}
 	binding := request.ID.String()
 	if cursor.Producer != "" && (cursor.Bucket != binding || cursor.Scope != request.Scope) {
-		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+		return explore.BucketChildrenResult{}, invalidBucketChildrenCursor()
 	}
 	if request.Live && cursor.Producer == "inventory" {
-		return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+		return explore.BucketChildrenResult{}, invalidBucketChildrenCursor()
 	}
 	if cursor.Producer == "live" {
 		return source.live(ctx, bucket, request, cursor)
@@ -143,16 +144,16 @@ func (source *listingSource) ListBucketChildren(ctx context.Context, bucket stor
 	handle, found, err := source.givenHandle(ctx, request.ID, request.Handle)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return storage.BucketChildrenResult{}, ctxErr
+			return explore.BucketChildrenResult{}, ctxErr
 		}
-		return storage.BucketChildrenResult{}, unavailableChildren()
+		return explore.BucketChildrenResult{}, unavailableChildren()
 	}
 	if !found {
 		source.inventories.forget(request.ID)
 	}
 	if cursor.Producer == "inventory" {
 		if !found || cursor.Inventory != inventoryCursorIdentity(handle) || cursor.Pricing != source.pricingDigest(request.Classes) {
-			return storage.BucketChildrenResult{}, invalidBucketChildrenCursor()
+			return explore.BucketChildrenResult{}, invalidBucketChildrenCursor()
 		}
 		return source.inventory(ctx, bucket, request, handle, cursor)
 	}
@@ -182,20 +183,20 @@ func (source *listingSource) givenHandle(ctx context.Context, id extid.StorageID
 // binary does not know, and an S3 directory bucket, are refused before the
 // provider is asked anything (directoryBucket). A page that
 // request.MaxDuration ends is truncated, with no rows.
-func (source *listingSource) live(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest, cursor bucketChildrenCursor) (storage.BucketChildrenResult, error) {
+func (source *listingSource) live(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest, cursor bucketChildrenCursor) (explore.BucketChildrenResult, error) {
 	if !bucket.LiveListing && !request.Live {
-		return storage.BucketChildrenResult{}, storage.LiveListingOff(request.ID)
+		return explore.BucketChildrenResult{}, storage.LiveListingOff(request.ID)
 	}
 	if !bucket.Provider.Known() || bucket.UnreadSettings {
-		return storage.BucketChildrenResult{}, storage.ProviderNotListable(request.ID, bucket.Provider)
+		return explore.BucketChildrenResult{}, storage.ProviderNotListable(request.ID, bucket.Provider)
 	}
 	if storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
-		return storage.BucketChildrenResult{}, directoryBucketRefusal(request.ID, bucket.Provider, bucket.Slug)
+		return explore.BucketChildrenResult{}, directoryBucketRefusal(request.ID, bucket.Provider, bucket.Slug)
 	}
 
 	lister, err := source.openLive(ctx, bucket, request.Anonymous)
 	if err != nil {
-		return storage.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, unloadableCredentials(bucket.Provider, err))
+		return explore.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, unloadableCredentials(bucket.Provider, err))
 	}
 	defer func() { _ = lister.Close() }()
 
@@ -209,9 +210,9 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 	})
 	switch {
 	case err != nil && budgetExpired(pageCtx, ctx, request.MaxDuration):
-		return storage.BucketChildrenResult{Items: []storage.BucketChild{}, ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive, Truncated: true}, nil
+		return explore.BucketChildrenResult{Items: []explore.BucketChild{}, ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive, Truncated: true}, nil
 	case err != nil:
-		return storage.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, err)
+		return explore.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, err)
 	}
 
 	progress := storage.LiveProgress{Phase: "listing", Entries: int64(len(page.Entries)), APICalls: new(calls.count.Load())}
@@ -222,13 +223,13 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 	}
 	storage.ReportLiveProgress(ctx, progress)
 
-	result := storage.BucketChildrenResult{Items: liveBucketChildren(page.Entries, request.Classes), ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive}
+	result := explore.BucketChildrenResult{Items: liveBucketChildren(page.Entries, request.Classes), ObservedAt: time.Now().UTC(), Source: storage.EntrySourceLive}
 	if page.Next != "" {
 		state := cursor
 		state.ProviderCursor = page.Next
 		next, err := source.encodeCursor(state)
 		if err != nil {
-			return storage.BucketChildrenResult{}, unavailableChildren()
+			return explore.BucketChildrenResult{}, unavailableChildren()
 		}
 		result.NextCursor = &next
 	}
@@ -236,12 +237,12 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 }
 
 // BucketObjectPresent checks one exact key in the selected Bucket source.
-// A confirmed inventory miss returns storage.ErrNotInInventory.
+// A confirmed inventory miss returns explore.ErrNotInInventory.
 func (source *listingSource) BucketObjectPresent(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle *storage.InventoryHandleRecord, anonymous bool) (bool, error) {
 	if handle != nil {
 		object, absent, err := source.inventoryBucketObject(ctx, id, bucket, key, *handle)
 		if absent {
-			return false, storage.ErrNotInInventory
+			return false, explore.ErrNotInInventory
 		}
 		return object.Exact != nil, err
 	}
@@ -268,12 +269,12 @@ func exactBucketObject(answer listing.LookupResult, key string) bool {
 
 // liveBucketChildren are a live page's rows: an object with its size and
 // modification time, and a navigable prefix.
-func liveBucketChildren(entries []listing.Entry, split *storage.ClassSplit) []storage.BucketChild {
-	items := make([]storage.BucketChild, 0, len(entries))
+func liveBucketChildren(entries []listing.Entry, split *explore.ClassSplit) []explore.BucketChild {
+	items := make([]explore.BucketChild, 0, len(entries))
 	for _, entry := range entries {
-		child := storage.BucketChild{Path: string(entry.Key), Type: storage.EntryKindObject}
+		child := explore.BucketChild{Path: string(entry.Key), Type: explore.EntryKindObject}
 		if entry.Kind == listing.KindPrefix {
-			child.Type = storage.EntryKindPrefix
+			child.Type = explore.EntryKindPrefix
 			child.Navigable = true
 		} else {
 			child.Classes = objectClasses(entry, split)
@@ -361,7 +362,7 @@ func budgetExpired(operation, caller context.Context, duration time.Duration) bo
 
 // pricingDigest is the keyed digest of the price line a split prices rows
 // at, "" for none: a cursor pins it without exposing the Bucket's location.
-func (source *listingSource) pricingDigest(split *storage.ClassSplit) string {
+func (source *listingSource) pricingDigest(split *explore.ClassSplit) string {
 	if split == nil || split.Pricing == "" {
 		return ""
 	}
@@ -445,4 +446,4 @@ func invalidBucketChildrenCursor() error {
 	return apierr.New(apierr.CodeInvalidCursor, "invalid bucket children cursor", nil)
 }
 
-var _ storage.BucketChildrenSource = (*listingSource)(nil)
+var _ explore.BucketChildrenSource = (*listingSource)(nil)

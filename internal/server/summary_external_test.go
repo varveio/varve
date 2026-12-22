@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/service"
@@ -71,9 +72,11 @@ func TestInventoryPathPatterns(t *testing.T) {
 
 		t.Run("timestamp endpoints", func(t *testing.T) {
 			// A second service over the same record reads the timestamp
-			// inventory in place of the attached one.
+			// inventory in place of the attached one, beside a Service
+			// given its cursor secret.
 			timestamped := backend
-			timestamped.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: timestampInventory{}}, nil, nil)
+			timestamped.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{}, nil, nil)
+			timestamped.Explore = teststorage.NewExplore(recordStore(t, backend), explore.Readers{Usages: timestampInventory{}}, nil)
 			timestampClient, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(timestamped)))
 			if err != nil {
 				t.Fatal(err)
@@ -107,7 +110,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 }
 
 type timestampInventory struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 }
 
 func (timestampInventory) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
@@ -125,7 +128,7 @@ func (timestampInventory) BucketPatterns(ctx context.Context, _ storage.BucketRe
 // each, every log spelling its run's name, under an empty component, and
 // two day=… folders that repeat 16 reports.
 type repeatedFolders struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 }
 
 func (repeatedFolders) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ extid.StorageID, _ storage.InventoryHandleRecord, _ string, _ int64) (pathshape.Summary, error) {
@@ -175,7 +178,9 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if _, _, err := backend.Inventories.Import(ctx, added.ID(), storage.InventoryImportRequest{Location: location, Use: true}); err != nil {
 		t.Fatal(err)
 	}
-	backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{Usages: repeatedFolders{}}, nil, nil)
+	// The Service is given the cursor secret of the Explore beside it.
+	backend.Service = teststorage.New(recordStore(t, backend), storage.Machine{}, storage.Readers{}, nil, nil)
+	backend.Explore = teststorage.NewExplore(recordStore(t, backend), explore.Readers{Usages: repeatedFolders{}}, nil)
 	client, err := apiclient.Local(responsecheck.Handler(t, service.NewAPIHandler(backend)))
 	if err != nil {
 		t.Fatal(err)

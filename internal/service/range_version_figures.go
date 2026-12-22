@@ -48,8 +48,8 @@ type versionFigures struct {
 
 // figures prepares what version, the one swath wrote of the read's walk,
 // publishes. The read is the walk's, ended when the walk ended
-// (endedWithWalk); its times, like the listing's, are storage.Instants.
-// Each registered path above it and the inventory's totals are settled
+// (endedWithWalk); its times, like the listing's, are cut as
+// storage.Instant cuts them. Each registered path above it and the inventory's totals are settled
 // from the rows the version replaces when the guards of settleSaved hold,
 // and are otherwise measured again from the new version's rows, as a
 // refresh from the inventory measures them.

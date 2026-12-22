@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
@@ -66,7 +67,7 @@ func allocated(measure storage.SummaryMeasure) int64 {
 func TestSummarizeReadsTheAttachedRun(t *testing.T) {
 	selected, id := attachedUsageClient(t)
 
-	result, err := selected.backend.Service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	result, err := selected.backend.Explore.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestSummarizeJoinsRegistrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := selected.backend.Service.Summarize(ctx, id, "a/", storage.UsageQuery{Depth: 1})
+	result, err := selected.backend.Explore.Summarize(ctx, id, "a/", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +111,7 @@ func TestSummarizeJoinsRegistrations(t *testing.T) {
 func TestSummarizeRequiresAnAttachedInventory(t *testing.T) {
 	selected, id := usageClient(t)
 
-	_, err := selected.backend.Service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	_, err := selected.backend.Explore.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})
 
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInventoryRequired {
@@ -126,7 +127,7 @@ func TestSummarizeOfAnUnknownBucketIsNotFound(t *testing.T) {
 	}
 	id.ID = unknown
 
-	_, err = selected.backend.Service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	_, err = selected.backend.Explore.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})
 
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeBucketNotFound {
@@ -149,7 +150,7 @@ func TestFilesystemUsageCountsFiles(t *testing.T) {
 		}
 	}
 
-	whole, err := selected.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	whole, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +165,14 @@ func TestFilesystemUsageCountsFiles(t *testing.T) {
 	if len(whole.Classes) != 0 {
 		t.Fatalf("classes = %+v, want none", whole.Classes)
 	}
-	children := map[string]storage.SummaryChild{}
+	children := map[string]explore.SummaryChild{}
 	for _, child := range whole.Children {
 		children[child.Path] = child
 	}
 	if dir := children["dir"]; dir.Subtree.Files != 2 || allocated(dir.Subtree) != 8192 {
 		t.Fatalf("child dir = %+v, want 2 files on 8192 bytes", dir)
 	}
-	owners := map[string]storage.SummaryRegistered{}
+	owners := map[string]explore.SummaryRegistered{}
 	for _, row := range whole.Registered {
 		owners[row.Path] = row
 	}
@@ -182,7 +183,7 @@ func TestFilesystemUsageCountsFiles(t *testing.T) {
 		}
 	}
 
-	nested, err := selected.backend.Service.Summarize(ctx, id, "dir", storage.UsageQuery{Depth: 1})
+	nested, err := selected.backend.Explore.Summarize(ctx, id, "dir", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,11 +200,11 @@ func TestFilesystemUsageRefusesNamesOnly(t *testing.T) {
 	id, root := selected.inventoryFilesystemID(t)
 	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localNamesFixture, root))
 
-	_, err := selected.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	_, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if !hasCode(err, apierr.CodeNotImplemented) {
 		t.Fatalf("usage report of a names-only listing = %v, want NOT_IMPLEMENTED", err)
 	}
-	if _, err := selected.backend.Service.ListEntries(ctx, id, "", storage.EntriesRequest{Limit: 100}); err != nil {
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100}); err != nil {
 		t.Fatalf("browse after the refused usage report = %v", err)
 	}
 }
@@ -224,13 +225,13 @@ func TestFilesystemInventoryWithUnreadEntries(t *testing.T) {
 	seedGroupInventory(t, selected.backend, id, dataset)
 
 	for _, limit := range []int{1, 100} {
-		page, err := selected.backend.Service.ListEntries(ctx, id, "dir", storage.EntriesRequest{Limit: limit})
+		page, err := selected.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Limit: limit})
 		if err != nil || len(page.Items) == 0 || page.UnreadEntries != 1 {
 			t.Fatalf("page of %d = (%+v, %v), want rows and one unread entry", limit, page, err)
 		}
 	}
 
-	summary, err := selected.backend.Service.Summarize(ctx, id, "", storage.UsageQuery{Depth: 1})
+	summary, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
 	if err != nil || summary.UnreadEntries != 1 || summary.Subtree.Files != 6 {
 		t.Fatalf("usage report = (%v, %v, %+v), want 6 files and 1 unread entry", summary.UnreadEntries, err, summary.Subtree)
 	}
@@ -333,7 +334,7 @@ func TestUsageRefusesSwathsInvalidRow(t *testing.T) {
 func TestSummarizeEstimatesAnS3BucketsStorageCost(t *testing.T) {
 	selected, id := attachedUsageClient(t)
 
-	result, err := selected.backend.Service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	result, err := selected.backend.Explore.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +387,7 @@ func TestSummarizeEstimatesAnS3BucketsStorageCost(t *testing.T) {
 func TestSummarizeEstimatesEachFolder(t *testing.T) {
 	selected, id := attachedUsageClient(t)
 
-	result, err := selected.backend.Service.Summarize(context.Background(), id, "", storage.UsageQuery{Depth: 1})
+	result, err := selected.backend.Explore.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

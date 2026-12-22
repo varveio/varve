@@ -7,19 +7,38 @@
 package teststorage
 
 import (
+	"bytes"
 	"crypto/rand"
 	"io"
 	"os"
 	"time"
 
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 )
+
+// cursorSecret is the one cursor secret of every service New and
+// NewExplore make in this process, as Varve's own compositions give one
+// secret to both: a server refuses a Backend whose Service and Explore
+// were given different ones. A test that needs another secret calls
+// storage.New or explore.New itself.
+var cursorSecret = func() []byte {
+	secret := make([]byte, storage.MinCursorSecret)
+	rand.Read(secret)
+	return secret
+}()
+
+// CursorSecret is a copy of the cursor secret New and NewExplore give,
+// for a test that composes services of its own beside theirs.
+func CursorSecret() []byte {
+	return bytes.Clone(cursorSecret)
+}
 
 // New is storage.New over repository, machine and readers, with now and
 // random as storage.New takes them, giving what storage.New requires as
 // Varve's own composition does where machine and readers leave it out:
-// this host's name, the provider's location lookup and a cursor secret of
-// the service's own. It panics where storage.New refuses.
+// this host's name, the provider's location lookup and the process's
+// cursor secret (cursorSecret). It panics where storage.New refuses.
 func New(repository storage.Repository, machine storage.Machine, readers storage.Readers, now func() time.Time, random io.Reader) *storage.Service {
 	if machine.Hostname == nil {
 		machine.Hostname = os.Hostname
@@ -27,9 +46,18 @@ func New(repository storage.Repository, machine storage.Machine, readers storage
 	if readers.Locations == nil {
 		readers.Locations = storage.ProviderLocations
 	}
-	secret := make([]byte, storage.MinCursorSecret)
-	rand.Read(secret)
-	service, err := storage.New(repository, machine, readers, secret, now, random)
+	service, err := storage.New(repository, machine, readers, cursorSecret, now, random)
+	if err != nil {
+		panic(err)
+	}
+	return service
+}
+
+// NewExplore is explore.New over store and readers, with now as explore.New
+// takes it and the process's cursor secret, the one New gives (cursorSecret).
+// It panics where explore.New refuses.
+func NewExplore(store explore.Store, readers explore.Readers, now func() time.Time) *explore.Service {
+	service, err := explore.New(store, readers, cursorSecret, now)
 	if err != nil {
 		panic(err)
 	}

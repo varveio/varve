@@ -18,7 +18,9 @@ import (
 
 	swath "github.com/varveio/swath/command"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -158,19 +160,19 @@ func usageOf(t *testing.T, record *listerRecord, path, query string) (int, map[s
 	return record.serve("GET", "/api/v1/storage/priced/usage?path="+path+"&"+query, "")
 }
 
-// withScanLimit runs with storage.ScanFileLimit and storage.UsageReadLimit
+// withScanLimit runs with storage.ScanFileLimit and explore.UsageReadLimit
 // at limit.
 func withScanLimit(t *testing.T, limit int64) {
 	t.Helper()
-	scan, read := storage.ScanFileLimit, storage.UsageReadLimit
-	storage.ScanFileLimit, storage.UsageReadLimit = limit, limit
-	t.Cleanup(func() { storage.ScanFileLimit, storage.UsageReadLimit = scan, read })
+	scan, read := storage.ScanFileLimit, explore.UsageReadLimit
+	storage.ScanFileLimit, explore.UsageReadLimit = limit, limit
+	t.Cleanup(func() { storage.ScanFileLimit, explore.UsageReadLimit = scan, read })
 }
 
-// defaultScanLimits puts storage.ScanFileLimit and storage.UsageReadLimit
+// defaultScanLimits puts storage.ScanFileLimit and explore.UsageReadLimit
 // back at what a server has.
 func defaultScanLimits() {
-	storage.ScanFileLimit, storage.UsageReadLimit = storage.DefaultScanFileLimit, storage.DefaultUsageReadLimit
+	storage.ScanFileLimit, explore.UsageReadLimit = storage.DefaultScanFileLimit, explore.DefaultUsageReadLimit
 }
 
 // leaveFiguresIncomplete clears the stamp of the stored totals of priced,
@@ -611,7 +613,7 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 		t.Fatal(err)
 	}
 	wrapped := &interleavedStore{Store: store}
-	record := composeOver(store, wrapped, thisMachine("test"), home, "test", nil)
+	record := composeOver(store, wrapped, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), nil)
 	backend := record.backend()
 	t.Cleanup(func() { _ = closeAfterListings(backend, record.close)() })
 	serve := wiredServer(t, backend)

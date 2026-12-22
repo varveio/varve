@@ -17,6 +17,7 @@ import (
 	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -125,9 +126,10 @@ func TestLiveFilesystemEntriesMountCount(t *testing.T) {
 	})
 	t.Run("unclassifiable", func(t *testing.T) {
 		backend := record.backend
-		machine := thisMachine("test")
-		machine.Children = unclassifiableFilesystemChildren{}
-		backend.Service = teststorage.New(record.store, machine, storage.Readers{}, nil, nil)
+		backend.Explore = teststorage.NewExplore(record.store, explore.Readers{
+			Children: unclassifiableFilesystemChildren{},
+			Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		}, nil)
 		live := v1Over(t, backend, record.home)
 		response, err := live.client.ListEntriesWithResponse(t.Context(), id, params)
 		if err != nil {
@@ -236,9 +238,12 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		return mountTotalRows{rows}, nil
 	}
 	backend, store := record.backend, record.store
-	backend.Service = teststorage.New(store, thisMachine("test"), storage.Readers{
-		Buckets: source, Usages: source,
-	}, nil, nil)
+	backend.Explore = teststorage.NewExplore(store, explore.Readers{
+		Children: localfs.NewSource("test"),
+		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Buckets:  source,
+		Usages:   source,
+	}, nil)
 
 	record = v1Over(t, backend, record.home)
 
@@ -333,9 +338,12 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 				// The fixture changes rows under one inventory ID. Use a fresh
 				// service so each case reads its own rows instead of a cached level.
 				testBackend := backend
-				testBackend.Service = teststorage.New(store, thisMachine("test"), storage.Readers{
-					Buckets: source, Usages: source,
-				}, nil, nil)
+				testBackend.Explore = teststorage.NewExplore(store, explore.Readers{
+					Children: localfs.NewSource("test"),
+					Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+					Buckets:  source,
+					Usages:   source,
+				}, nil)
 
 				handler := wiredRecord{handler: NewAPIHandler(testBackend)}
 				operations := []string{"entries"}
@@ -375,7 +383,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, _, err := source.FilesystemUsage(ctx, filesystem, storage.StorageUsageRequest{
+		result, _, err := source.FilesystemUsage(ctx, filesystem, explore.StorageUsageRequest{
 			ID: id, Usage: usage.Request{FilesystemMeasures: true, Components: true},
 		})
 		if err != nil {
@@ -470,7 +478,7 @@ func TestFilesystemInventoryMountTotals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, _, err := source.FilesystemUsage(ctx, filesystem, storage.StorageUsageRequest{
+		result, _, err := source.FilesystemUsage(ctx, filesystem, explore.StorageUsageRequest{
 			ID: id, Usage: usage.Request{FilesystemMeasures: true, Components: true},
 		})
 		if err != nil {
@@ -559,7 +567,11 @@ func TestMachineUsageRetainsNestedMountCount(t *testing.T) {
 	source.openInventory = func(*reader.Dataset) (swathsource.Inventory, error) {
 		return mountTotalRows{listedRows{parent, mount}}, nil
 	}
-	backend.Service = teststorage.New(record.store, thisMachine("test"), storage.Readers{Usages: source}, nil, nil)
+	backend.Explore = teststorage.NewExplore(record.store, explore.Readers{
+		Children: localfs.NewSource("test"),
+		Roots:    localfs.MarkerDisk{Locate: localfs.OpenedMountLocator()},
+		Usages:   source,
+	}, nil)
 	record = v1Over(t, backend, record.home)
 	machine := filesystemSettings(t, disk).MachineID
 

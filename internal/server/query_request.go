@@ -14,6 +14,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -41,7 +42,7 @@ type pathQuery struct {
 	request     storage.PathQuery
 	items       bool
 	groupKeys   []string
-	groupSort   storage.GroupSort
+	groupSort   explore.GroupSort
 	groupLimit  int
 	fingerprint string
 	// itemAttributes, when not nil, are the only attributes an item returns.
@@ -176,7 +177,7 @@ func (query *pathQuery) readPage(body apiv1.PathQuery) error {
 }
 
 func (query *pathQuery) readGroups(body apiv1.PathQuery) error {
-	query.groupSort = storage.GroupSortShownBytes
+	query.groupSort = explore.GroupSortShownBytes
 	if body.GroupSort != nil {
 		sort, known := groupSorts[*body.GroupSort]
 		if !known {
@@ -451,7 +452,7 @@ func queryFingerprint(wire *apiv1.PathFilter, query pathQuery) string {
 		Summary             bool                       `json:"summary,omitempty"`
 		AttributeKeys       bool                       `json:"attribute_keys,omitempty"`
 		GroupBy             []string                   `json:"group_by"`
-		GroupSort           storage.GroupSort          `json:"group_sort"`
+		GroupSort           explore.GroupSort          `json:"group_sort"`
 		GroupLimit          int                        `json:"group_limit"`
 		GroupUnfilteredKeys bool                       `json:"group_unfiltered_keys,omitempty"`
 		GroupAttributes     []string                   `json:"group_attributes,omitempty"`

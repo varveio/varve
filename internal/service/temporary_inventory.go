@@ -21,11 +21,12 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
 
-func (source *liveReads) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathshape.Summary, facts storage.LiveRead, err error) {
+func (source *liveReads) temporaryPatterns(ctx context.Context, id extid.StorageID, target *os.File, folder string, budget time.Duration) (summary pathshape.Summary, facts explore.LiveRead, err error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, target)
 	if err != nil {
 		return summary, facts, liveReadError(ctx, err)

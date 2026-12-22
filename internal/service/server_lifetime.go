@@ -45,7 +45,7 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 		return nil, err
 	}
 
-	record := compose(store, home, version, logger)
+	record := compose(store, home, version, newCursorSecret(), logger)
 	backend := record.backend()
 	backend.Lister.LoggingTo(slog.Default())
 	return &Server{

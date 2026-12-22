@@ -95,6 +95,14 @@ func (list PathList) ComparePositions(left, right PathPosition) int {
 	return pathOrder
 }
 
+func directed(order int, descending bool) int {
+	if descending {
+		return -order
+	}
+
+	return order
+}
+
 // PathListPage is one page of a PathList read in one snapshot. Tags are
 // those set on the page's paths and on the paths above them. Total counts
 // the paths of every page together.

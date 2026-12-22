@@ -22,6 +22,7 @@ import (
 	swathlisting "github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
@@ -547,28 +548,29 @@ func filesystemAnalysisClient(t *testing.T, listing usageFilesystem) (*apiv1.Cli
 	repository := &inventoryInUse{Store: record.store, id: record.id, handle: storage.InventoryHandleRecord{
 		InventoryID: &inventory, ListingFinishedAt: &finished, ManifestSHA256: manifest,
 	}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: filesystemUsage{files: listing}}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: filesystemUsage{files: listing}}, nil)
 
-	return localClient(t, Backend{Service: service, Store: record.backend.Store}), repository
+	return localClient(t, Backend{Service: service, Explore: explorer, Store: record.backend.Store}), repository
 }
 
 type usageFilesystem []swathlisting.Entry
 
 // filesystemUsage reads the usage reports of a Filesystem from files.
 type filesystemUsage struct {
-	storage.StorageUsageSource
+	explore.StorageUsageSource
 	files usageFilesystem
 }
 
-func (filesystemUsage) UsageLimits() storage.UsageLimits {
-	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+func (filesystemUsage) UsageLimits() explore.UsageLimits {
+	return explore.UsageLimits{Rows: explore.UsageReadLimit, Folders: explore.UsageFolderLimit}
 }
 
-func (filesystemUsage) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (filesystemUsage) BucketUsage(context.Context, storage.BucketRecord, explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	return usage.Result{}, usage.Run{}, errors.New("no Bucket inventory")
 }
 
-func (source filesystemUsage) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (source filesystemUsage) FilesystemUsage(ctx context.Context, _ storage.FilesystemRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	run := usage.Run{Objects: usage.WalkedLengths(source.files, nil)}
 	result, err := usage.Compute(ctx, run, request.Usage)
 	return result, run, err

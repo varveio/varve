@@ -119,7 +119,7 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
+	record := compose(store, home, "test", newCursorSecret(), nil)
 	refresher := storage.NewRefresher(changedHandleStore{store}, record.resolver, record.service, nil)
 	source := storage.EntrySourceInventory
 	if _, err := refresher.RefreshPath(ctx, id, "top", storage.PathRefreshRequest{Source: &source}); err != nil {

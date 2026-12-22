@@ -42,7 +42,7 @@ func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, 
 // A read from the inventory reads the keys at or under the path, whatever
 // their number, for as long as that takes.
 func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, key RegistrationKey, options RegistrationRead) (*ObservationRecord, error) {
-	if err := validatePath(id, path); err != nil {
+	if err := ValidatePath(id, path); err != nil {
 		return nil, err
 	}
 

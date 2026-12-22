@@ -6,7 +6,7 @@ can cost more per listed byte than a large object in the same class.
 An object can have a length and no price. The usage tally therefore applies size rules
 per object, and pricing adds exact amounts per class.
 [Class tally](../../internal/usage/classes.go) ·
-[Cost aggregation](../../internal/storage/usage_cost.go)
+[Cost aggregation](../../internal/explore/usage_cost.go)
 
 ## Select the price line
 
@@ -53,7 +53,7 @@ Keep any priced part of the sum. An empty set with a price line is a measured ze
 unsupported protocol has no estimate.
 [EstimatedStorageCost schema](../../api/v1/openapi/components/schemas/EstimatedStorageCost.yaml) ·
 [EstimatedStorageCost rules](../../api/v1/spec/api/schemas/EstimatedStorageCost.md) ·
-[TestUnsizedObjectsAreUnpriced](../../internal/storage/usage_cost_unsized_test.go) ·
+[TestUnsizedObjectsAreUnpriced](../../internal/explore/usage_cost_unsized_test.go) ·
 [TestPlusKeepsAPartialSumPriced](../../internal/objprice/objprice_test.go) ·
 [Wire conversion](../../internal/server/usage_cost.go)
 
@@ -66,7 +66,7 @@ six places, halves away from zero.
 Billable bytes and unpriced counts reconcile exactly across a partition. Independently
 rounded dollar amounts can differ in their last place.
 [Estimate arithmetic](../../internal/objprice/objprice.go) ·
-[Group aggregation](../../internal/storage/path_query.go)
+[Group aggregation](../../internal/explore/group.go)
 
 A lower bound displayed as whole dollars must allow for upward rounding on the wire.
 Even `1.000000` can represent less than a dollar.

@@ -12,10 +12,67 @@ import (
 	"github.com/varveio/pathshape"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storagepath"
 	"github.com/varveio/varve/internal/usage"
 )
+
+// ScanFileLimit is the most files at or under a path of a Bucket that a
+// summary reads one by one from the inventory in use: above it, its
+// patterns are answered from stored totals or refused; and a
+// registration reads the keys of the path registered above it in its
+// stead no further than this (Service.registrationFigures). It is a
+// variable so that tests can lower it.
+var ScanFileLimit int64 = DefaultScanFileLimit
+
+// DefaultScanFileLimit is ScanFileLimit as a server has it.
+const DefaultScanFileLimit = 1_000_000
+
+// DefaultRegisterMinObjects is FiguresOptions.RegisterMinObjects of a build
+// that names none: the server's ScanFileLimit, so that every folder too
+// large for a summary to read on request gets stored totals.
+const DefaultRegisterMinObjects = DefaultScanFileLimit
+
+// StoredFigures is what the record holds to answer a usage report of one
+// path of a Bucket from its stored totals, read in one snapshot.
+// Complete says the storage's figures were counted for its inventory in
+// use at its manifest and for the paths registered now. Registered says
+// the path is the root or a registered path. Profiles are the profiles of
+// the path and of the registered paths above it counted from the
+// inventory in use at its manifest, by path, whatever paths were
+// registered then, of the version this server reads. Own are, when
+// Complete, the own totals of every registered path at or under the path
+// that has them. InventoryFiles is the inventory in use's count of files,
+// nil when unknown. A Filesystem, or a storage with no inventory in use,
+// has none of these but InventoryFiles.
+//
+// InventoryID and ManifestSHA256 are the inventory in use and the manifest
+// of its handle in that snapshot, and Registrations the registered paths a
+// usage report reads in it: every one, or those at or under the path.
+type StoredFigures struct {
+	InventoryID    *extid.Payload
+	ManifestSHA256 string
+	Registrations  []Registration
+	Complete       bool
+	Registered     bool
+	Profiles       map[string]usage.Profile
+	Own            map[string]usage.OwnFigures
+	InventoryFiles *int64
+}
+
+// LevelFigures is what the record holds, in one snapshot, to size the
+// child prefixes of one page of a level of a Bucket from it instead of from
+// the inventory. Registrations are those of the children asked for that are
+// registered. Profile is the level's own stored profile when the storage's
+// figures are counted for its inventory in use at Version and for the paths
+// registered now (StoredFigures.Complete) and the level is the root or a
+// registered path that has one; nil otherwise.
+type LevelFigures struct {
+	Registrations []PathRecord
+	Profile       *usage.Profile
+	Version       InventoryVersion
+}
 
 // FiguresSource is what a build of a storage's stored totals counts from,
 // read from the record in one snapshot: the inventory in use, by its handle
@@ -263,13 +320,13 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	if err := options.check(); err != nil {
 		return InventoryAnalysis{}, err
 	}
-	if s.bucketSource == nil {
+	if s.figures == nil {
 		return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored totals cannot be built by this server", nil)
 	}
 
 	source, err := s.repository.FiguresSource(ctx, id)
 	if err != nil {
-		return InventoryAnalysis{}, mapStorageNotFound(id, err)
+		return InventoryAnalysis{}, MapStorageNotFound(id, err)
 	}
 	if id.Type == extid.Filesystem {
 		return InventoryAnalysis{}, apierr.New(apierr.CodeNotImplemented, "stored totals are built for Buckets only", map[string]any{"storage_id": id.String(), "kind": "filesystem"})
@@ -305,7 +362,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	}
 
 	count := func(request usage.FiguresRequest) (usage.Figures, error) {
-		figures, err := s.bucketSource.ReadFigures(ctx, id, source, request)
+		figures, err := s.figures.ReadFigures(ctx, id, source, request)
 		var changed *FiguresChangedError
 		if errors.As(err, &changed) {
 			return usage.Figures{}, figuresConflict(id, *inventory, changed)
@@ -452,15 +509,19 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
 	request := usage.FiguresRequest{
 		Workers:   runtime.GOMAXPROCS(0),
-		Reference: listingFinishedAt(&source.Handle),
+		Reference: source.Handle.FinishedAt(),
 	}
 	if source.Bucket != nil {
-		cost, err := bucketStorageCost(*source.Bucket)
+		estimated, err := objprice.Estimated(string(source.Bucket.Provider))
 		if err != nil {
 			return usage.FiguresRequest{}, err
 		}
-		if cost != nil {
-			request.ClassMinimums = cost.prices.ClassMinimums()
+		if estimated {
+			prices, err := BucketPrices(*source.Bucket)
+			if err != nil {
+				return usage.FiguresRequest{}, err
+			}
+			request.ClassMinimums = prices.ClassMinimums()
 		}
 	}
 	return request, nil

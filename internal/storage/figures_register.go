@@ -60,18 +60,18 @@ type RegistrationFigures struct {
 // reads of its new registrations (Service.registrationFigures), and the
 // count of a new version of its inventory in use (Refresher), count
 // against. It is nil where no read can keep them exact: a storage that is
-// no Bucket, a service with no inventory reader (Readers.Buckets), and
+// no Bucket, a service with no figures counter (Readers.Figures), and
 // figures that are not complete.
 func (s *Service) UpdatableFiguresSource(ctx context.Context, id extid.StorageID) (*FiguresSource, error) {
 	if id.Type != extid.Bucket {
 		return nil, nil
 	}
-	if s.bucketSource == nil {
+	if s.figures == nil {
 		return nil, nil
 	}
 	source, err := s.repository.FiguresSource(ctx, id)
 	if err != nil {
-		return nil, mapStorageNotFound(id, err)
+		return nil, MapStorageNotFound(id, err)
 	}
 	if !source.Complete || source.Handle.InventoryID == nil || source.ScopePrefix != nil || source.Handle.Location == "" {
 		return nil, nil
@@ -199,7 +199,7 @@ func (s *Service) readRegistration(ctx context.Context, id extid.StorageID, sour
 		}
 	}
 	request.Paths = slices.Compact(request.Paths)
-	figures, err := s.bucketSource.ReadPathFigures(ctx, id, *source, scope, request)
+	figures, err := s.figures.ReadPathFigures(ctx, id, *source, scope, request)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr

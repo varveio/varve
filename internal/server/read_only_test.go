@@ -27,6 +27,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
@@ -265,6 +266,7 @@ func TestReadOnlyRefusesAllButReads(t *testing.T) {
 	record.backend.ReadOnly = true
 	trip := &machineTripwire{}
 	record.backend.Service = teststorage.New(record.store, trip.machine(), storage.Readers{}, nil, nil)
+	record.backend.Explore = teststorage.NewExplore(record.store, explore.Readers{Children: trip, Roots: trip}, nil)
 	record.backend.Mounts = func(context.Context) ([]mounts.Entry, error) {
 		trip.read("mount table")
 		return nil, nil
@@ -337,8 +339,7 @@ var errTripwire = errors.New("machine tripwire")
 
 func (trip *machineTripwire) machine() storage.Machine {
 	return storage.Machine{
-		Files:    trip,
-		Children: trip,
+		Files: trip,
 		Locate: func(context.Context, string) (mounts.Location, error) {
 			trip.read("mount of a folder")
 			return mounts.Location{}, errTripwire
@@ -548,11 +549,12 @@ func TestReadOnlyListsNoStorageLive(t *testing.T) {
 	inventory := extid.Payload{4, 5, 6}
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	repository := &inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ListingFinishedAt: &published}}
-	listing := &liveCounting{memoryPrefixes: memoryPrefixes{at: published, children: []storage.BucketChild{
-		{Path: "atlas/notes.txt", Type: storage.EntryKindObject, ExactBytes: new(int64(1024))},
+	listing := &liveCounting{memoryPrefixes: memoryPrefixes{at: published, children: []explore.BucketChild{
+		{Path: "atlas/notes.txt", Type: explore.EntryKindObject, ExactBytes: new(int64(1024))},
 	}}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Buckets: listing}, nil, nil)
-	backend := Backend{Service: service, Store: record.backend.Store}
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Buckets: listing}, nil)
+	backend := Backend{Service: service, Explore: explorer, Store: record.backend.Store}
 
 	for _, readOnly := range []bool{false, true} {
 		backend.ReadOnly = readOnly
@@ -616,7 +618,7 @@ type liveCounting struct {
 	live int
 }
 
-func (listing *liveCounting) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request storage.BucketChildrenRequest) (storage.BucketChildrenResult, error) {
+func (listing *liveCounting) ListBucketChildren(ctx context.Context, bucket storage.BucketRecord, request explore.BucketChildrenRequest) (explore.BucketChildrenResult, error) {
 	if request.Live {
 		listing.live++
 	}

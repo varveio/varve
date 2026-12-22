@@ -60,7 +60,7 @@ func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
 	}
 
 	// A backend opened afresh opens the inventory again, within the lower limit.
-	composed, backend, closeRecord, err := openComposition(t.Context(), record.home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), record.home, "test", newCursorSecret())
 	if err != nil {
 		t.Fatal(err)
 	}

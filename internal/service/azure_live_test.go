@@ -46,7 +46,7 @@ func TestAzureContainerReadLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	record := compose(store, home, "test", nil)
+	record := compose(store, home, "test", newCursorSecret(), nil)
 
 	size := int64(5)
 	var opened []storage.BucketRecord

@@ -35,6 +35,7 @@ import (
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // The swath datasets under testdata are written by swath-go (testdata/gen.sh):
@@ -685,11 +686,12 @@ func openV1Record(t *testing.T) *v1Record {
 	return openV1RecordAt(t, Home(t.TempDir()))
 }
 
-// openV1RecordAt opens the record of home, creating it when it has none.
-// The record closes when the test ends.
+// openV1RecordAt opens the record of home, creating it when it has none,
+// with teststorage's cursor secret, so that a test may serve its Service
+// beside an Explore of teststorage's. The record closes when the test ends.
 func openV1RecordAt(t *testing.T, home Home) *v1Record {
 	t.Helper()
-	composed, backend, closeRecord, err := openComposition(context.Background(), home, "test")
+	composed, backend, closeRecord, err := openComposition(context.Background(), home, "test", teststorage.CursorSecret())
 	if err != nil {
 		t.Fatal(err)
 	}

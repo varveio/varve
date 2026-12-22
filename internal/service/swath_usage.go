@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
@@ -25,14 +26,14 @@ import (
 // reading the provider. An inventory the reader refuses, when it
 // is reopened or read, fails with the cause and the recovery, and a refused
 // open inventory is evicted, as for a contents page.
-func (source *listingSource) BucketUsage(ctx context.Context, bucket storage.BucketRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (source *listingSource) BucketUsage(ctx context.Context, bucket storage.BucketRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	return source.inventoryUsage(ctx, recordInventorySource(bucket), request)
 }
 
 // FilesystemUsage computes a summary from the Filesystem's attached
 // inventory.
 // A listing of names alone is refused as unsummable, and is not evicted.
-func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, apierr.New(apierr.CodeUnavailable, "storage usage report could not read the attached inventory", nil)
@@ -40,7 +41,7 @@ func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem sto
 	return source.inventoryUsage(ctx, inventory, request)
 }
 
-func (source *listingSource) inventoryUsage(ctx context.Context, inventory inventorySource, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
+func (source *listingSource) inventoryUsage(ctx context.Context, inventory inventorySource, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	handle, attached, err := source.givenHandle(ctx, request.ID, request.Handle)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, err
@@ -49,7 +50,7 @@ func (source *listingSource) inventoryUsage(ctx context.Context, inventory inven
 		return usage.Result{}, usage.Run{}, storage.InventoryRequired(request.ID.Owner(), storage.ReasonNoInventory, "storage usage report requires an attached inventory")
 	}
 
-	operationCtx, cancel := context.WithTimeout(ctx, storage.UsageTimeout)
+	operationCtx, cancel := context.WithTimeout(ctx, explore.UsageTimeout)
 	defer cancel()
 
 	listing, err := source.openUsageListing(operationCtx, inventory, request.ID, handle, request.Usage.FilesystemMeasures)

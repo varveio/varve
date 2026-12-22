@@ -19,8 +19,7 @@ import (
 // testFigures states the rules of a Bucket's stored totals: what a build
 // counts from, what its publication writes and refuses, the automatic
 // registrations it makes, the figures a registration publishes, and the
-// reads of what it stored (storage.FiguresRecord,
-// storage.RegistrationFiguresPublisher and the readers of stored figures).
+// reads of what it stored (storage.FiguresRepository).
 func testFigures(t *testing.T, open Open) {
 	runRules(t, open, []rule{
 		{"Publish", testPublishFigures},

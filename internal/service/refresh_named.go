@@ -89,7 +89,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 // requires of a listing before it is put in use (that it reached the end
 // of its scope, unfiltered: inventorySource.acceptWhole) is not asked: the
 // record holds the listing completed, and a refresh from one whose result
-// is truncated leaves out what it did not reach (storage.RefreshNamed).
+// is truncated leaves out what it did not reach (storage.Refresher.RefreshNamed).
 func admitNamedListing(ctx context.Context, listing *swathListing, source inventorySource, handle storage.InventoryHandleRecord) error {
 	metadata := listing.Metadata()
 	switch {

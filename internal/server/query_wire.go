@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -125,7 +126,7 @@ func foldASCII(text string) string {
 
 // groupFromDomain reports the rule used by each contributing storage, and
 // each value's figures of the attribute keys.
-func groupFromDomain(group storage.PathGroup, inventories map[extid.StorageID]storage.GroupInventory, attributeKeys []string) apiv1.PathGroup {
+func groupFromDomain(group explore.PathGroup, inventories map[extid.StorageID]storage.GroupInventory, attributeKeys []string) apiv1.PathGroup {
 	answer := apiv1.PathGroup{
 		Basis:       apiv1.PathGroupBasisSubtree,
 		Storages:    make([]apiv1.PathGroupStorage, len(group.Storages)),

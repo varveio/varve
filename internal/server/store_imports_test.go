@@ -102,6 +102,9 @@ func TestServerReachesNoSQLite(t *testing.T) {
 	if !seen[modulePath+"/internal/storage"] {
 		t.Fatalf("the walk did not reach internal/storage: %v", seen)
 	}
+	if !seen[modulePath+"/internal/explore"] {
+		t.Fatalf("the walk did not reach internal/explore: %v", seen)
+	}
 }
 
 // buildable reports whether some build could include file: it has no

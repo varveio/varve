@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/swath/reader/listing"
 	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
@@ -51,14 +52,14 @@ func newLiveReads(recordHome string) *liveReads {
 
 // LiveUsage totals a single live walk, whose listing budget can stop the
 // walk while leaving the usage engine free to finish folding delivered rows.
-func (source *liveReads) LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, storage.LiveRead, error) {
+func (source *liveReads) LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, explore.LiveRead, error) {
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {
-		return usage.Result{}, storage.LiveRead{}, err
+		return usage.Result{}, explore.LiveRead{}, err
 	}
 	lister, err := swathsource.Open(ctx, swathsource.Request{Root: root})
 	if err != nil {
-		return usage.Result{}, storage.LiveRead{}, liveReadError(ctx, err)
+		return usage.Result{}, explore.LiveRead{}, liveReadError(ctx, err)
 	}
 	defer lister.Close()
 
@@ -66,7 +67,7 @@ func (source *liveReads) LiveUsage(ctx context.Context, root *os.File, id extid.
 	if err != nil {
 		return usage.Result{}, facts, err
 	}
-	if facts.Kind == nil || *facts.Kind != storage.EntryKindDirectory || facts.Issue != nil {
+	if facts.Kind == nil || *facts.Kind != explore.EntryKindDirectory || facts.Issue != nil {
 		facts.Finished = storage.Instant(time.Now())
 		return usage.Result{}, facts, nil
 	}
@@ -89,11 +90,11 @@ func (source *liveReads) LiveUsage(ctx context.Context, root *os.File, id extid.
 
 // liveUsageWalk is a live walk of scope, which records in facts what it
 // could not read, with the place of each that can be a row of an answer of
-// depth levels below scope (storage.LiveRead.UnreadPlaces).
+// depth levels below scope (explore.LiveRead.UnreadPlaces).
 type liveUsageWalk struct {
 	swathsource.Lister
 	budget time.Duration
-	facts  *storage.LiveRead
+	facts  *explore.LiveRead
 	scope  string
 	depth  int
 }
@@ -172,39 +173,39 @@ func listingContext(ctx context.Context, budget time.Duration) (context.Context,
 	return context.WithCancel(ctx)
 }
 
-func liveTarget(ctx context.Context, lister swathsource.Lister, device *uint64, path string) (storage.LiveRead, error) {
+func liveTarget(ctx context.Context, lister swathsource.Lister, device *uint64, path string) (explore.LiveRead, error) {
 	if path == "" {
-		return storage.LiveRead{Kind: new(storage.EntryKindDirectory)}, nil
+		return explore.LiveRead{Kind: new(explore.EntryKindDirectory)}, nil
 	}
 	found, err := lister.Lookup(ctx, []byte(path))
 	if err != nil {
-		return storage.LiveRead{}, liveReadError(ctx, err)
+		return explore.LiveRead{}, liveReadError(ctx, err)
 	}
 
 	switch found.State {
 	case listing.LookupAbsent:
-		return storage.LiveRead{}, nil
+		return explore.LiveRead{}, nil
 	case listing.LookupPresent:
 		entry := found.Entry
-		kind := storage.EntryKindOther
+		kind := explore.EntryKindOther
 		switch entry.Kind {
 		case listing.KindDir:
-			kind = storage.EntryKindDirectory
+			kind = explore.EntryKindDirectory
 		case listing.KindFile:
-			kind = storage.EntryKindFile
+			kind = explore.EntryKindFile
 		case listing.KindSymlink:
-			kind = storage.EntryKindSymlink
+			kind = explore.EntryKindSymlink
 		}
-		facts := storage.LiveRead{Kind: &kind}
+		facts := explore.LiveRead{Kind: &kind}
 		if entry.Kind == listing.KindDir && device != nil && entry.Device != nil && *device != *entry.Device {
 			facts.Issue = new(storage.EntryIssueNestedMount)
 		}
 		if entry.Kind == listing.KindFile {
-			facts.Entry = &storage.EntryExact{SizeBytes: entry.Size, AllocatedBytes: entry.AllocatedBytes, ModifiedAt: storage.InstantPtr(entry.LastModified)}
+			facts.Entry = &explore.EntryExact{SizeBytes: entry.Size, AllocatedBytes: entry.AllocatedBytes, ModifiedAt: storage.InstantPtr(entry.LastModified)}
 		}
 		return facts, nil
 	default:
-		return storage.LiveRead{}, liveReadError(ctx, found.Reason)
+		return explore.LiveRead{}, liveReadError(ctx, found.Reason)
 	}
 }
 
@@ -226,8 +227,8 @@ func liveReadError(ctx context.Context, err error) error {
 
 // LivePatterns lists one held directory into a disposable Swath inventory,
 // then reads the same filesystem pattern engine used for saved inventories.
-func (source *liveReads) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, storage.LiveRead, error) {
-	var facts storage.LiveRead
+func (source *liveReads) LivePatterns(ctx context.Context, root *os.File, disk storage.FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, explore.LiveRead, error) {
+	var facts explore.LiveRead
 	rootFacts, err := swathlocal.ReadRootFacts(ctx, root)
 	if err != nil {
 		return pathshape.Summary{}, facts, err

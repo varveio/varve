@@ -73,7 +73,7 @@ func TestBucketRefreshAgainstFakeGCSServer(t *testing.T) {
 
 	// fake-gcs-server lists every child of a level whatever the page size
 	// asks, which swath refuses; real Cloud Storage keeps to it.
-	contents := liveContents(t, ctx, record.backend.Service, storageID, "parent/", 100)
+	contents := liveContents(t, ctx, record.backend.Explore, storageID, "parent/", 100)
 	if want := []string{"object " + exactKey, "object parent/item"}; !reflect.DeepEqual(contents, want) {
 		t.Fatalf("live contents of parent/ = %q, want %q", contents, want)
 	}

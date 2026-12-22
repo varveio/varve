@@ -19,6 +19,7 @@ import (
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/teststorage"
@@ -91,11 +92,11 @@ func TestInventoryNamePageWalksOnlySelectedDirectories(t *testing.T) {
 		inv, err := swathsource.OpenInventory(ds)
 		return walkCountingInventory{inv, &walks}, err
 	}
-	page, err := h.inventories.ListEntries(t.Context(), id, "", storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 2})
+	page, err := h.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 2 || page.Items[1].Kind != storage.EntryKindDirectory {
+	if len(page.Items) != 2 || page.Items[1].Kind != explore.EntryKindDirectory {
 		t.Fatal(page)
 	}
 	if want := []string{string(page.Items[1].Key) + "/"}; !slices.Equal(walks, want) {
@@ -106,7 +107,7 @@ func TestInventoryNamePageWalksOnlySelectedDirectories(t *testing.T) {
 // fullLevelReader lists each level of a Filesystem's inventory with the
 // totals of all its directories, never leaving them to the page.
 type fullLevelReader struct {
-	storage.InventoryReader
+	explore.InventoryReader
 }
 
 func (reader fullLevelReader) ListFilesystemInventoryChildren(ctx context.Context, filesystem storage.FilesystemRecord, handle storage.InventoryHandleRecord, request storage.FilesystemContentsRequest) (storage.FilesystemContentsResult, error) {
@@ -128,7 +129,7 @@ func TestInventoryNamePageBytes(t *testing.T) {
 				seedGroupInventory(t, h.record.backend, id, localDatasetAt(t, fixture, root))
 			}
 			backend := h.record.backend
-			backend.Service = teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: fullLevelReader{h.source}}, nil, nil)
+			backend.Explore = teststorage.NewExplore(h.record.store, explore.Readers{Buckets: fullLevelReader{h.source}}, nil)
 			full := NewAPIHandler(backend)
 			selected := NewAPIHandler(h.record.backend)
 			// Each service signs its own cursors, so each follows its own and
@@ -189,13 +190,13 @@ func TestInventoryContinuationReusesUnknownRootDevice(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	service := teststorage.New(h.record.store, storage.Machine{}, storage.Readers{Buckets: h.source}, nil, nil)
+	service := teststorage.NewExplore(h.record.store, explore.Readers{Buckets: h.source}, nil)
 	var scans int
 	h.source.openInventory = func(ds *reader.Dataset) (swathsource.Inventory, error) {
 		inv, err := swathsource.OpenInventory(ds)
 		return rootScanCountingInventory{inv, &scans}, err
 	}
-	req := storage.EntriesRequest{Sort: storage.EntrySortName, Limit: 3}
+	req := explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 3}
 	first, err := service.ListEntries(t.Context(), id, "", req)
 	if err != nil || len(first.Items) != 3 || first.NextCursor == nil || scans == 0 {
 		t.Fatalf("first page = %+v, err = %v, root-device scans = %d", first, err, scans)

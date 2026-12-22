@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/wire"
@@ -17,7 +18,7 @@ import (
 // read, or the listing could not read entries or left one of the level out
 // by design. The prices are left out of a page that is not priced, a
 // Filesystem's, and null in a priced one that has none.
-func entryPageFromDomain(page storage.EntryPage, priced bool) (apiv1.EntryPage, error) {
+func entryPageFromDomain(page explore.EntryPage, priced bool) (apiv1.EntryPage, error) {
 	body := apiv1.EntryPage{
 		Items:      make([]apiv1.Entry, 0, len(page.Items)),
 		Total:      page.Total,
@@ -78,7 +79,7 @@ func entryPageFromDomain(page storage.EntryPage, priced bool) (apiv1.EntryPage, 
 	return body, nil
 }
 
-func entryFromDomain(item storage.Entry, priced bool) (apiv1.Entry, error) {
+func entryFromDomain(item explore.Entry, priced bool) (apiv1.Entry, error) {
 	entry := apiv1.Entry{
 		Path:        item.Path,
 		DisplayName: strings.ToValidUTF8(string(item.Name), "�"),

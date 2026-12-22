@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
@@ -18,7 +19,7 @@ import (
 // GetMachineUsage reads the selected machine's combined inventory tree,
 // with the parts and filters it asks for.
 func (ops *operations) GetMachineUsage(ctx context.Context, request apiv1.GetMachineUsageRequestObject) (apiv1.GetMachineUsageResponseObject, error) {
-	if !ops.servesPaths() {
+	if !ops.servesExplore() {
 		return nil, errNotImplemented
 	}
 
@@ -40,7 +41,7 @@ func (ops *operations) GetMachineUsage(ctx context.Context, request apiv1.GetMac
 		return nil, err
 	}
 	id := extid.NewMachineID(machine.ID)
-	summary, err := ops.backend.Service.SummarizeMachine(ctx, id, path, asked.query)
+	summary, err := ops.backend.Explore.SummarizeMachine(ctx, id, path, asked.query)
 	if err != nil {
 		return nil, machineError(err, request.Machine)
 	}
@@ -77,7 +78,7 @@ func (response machineUsageResponse) VisitGetMachineUsageResponse(w http.Respons
 	return writeUsageResponse(w, response)
 }
 
-func machineUsageFromDomain(id extid.MachineID, summary storage.MachineUsageSummary, asked usageAsked) (machineUsageResponse, error) {
+func machineUsageFromDomain(id extid.MachineID, summary explore.MachineUsageSummary, asked usageAsked) (machineUsageResponse, error) {
 	figures, err := usageFromDomain(summary.Reference, summary.Summary)
 	if err != nil {
 		return machineUsageResponse{}, err

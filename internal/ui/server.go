@@ -179,7 +179,7 @@ func (l *Listener) Run(ctx context.Context, api http.Handler) error {
 		MaxHeaderBytes:               64 << 10,
 	}
 	if handler.readOnly {
-		// Longer than the longest read (storage.UsageTimeout), so that a
+		// Longer than the longest read (explore.UsageTimeout), so that a
 		// client that reads its answer slowly holds no connection forever.
 		server.WriteTimeout = 3 * time.Minute
 	}

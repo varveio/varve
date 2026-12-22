@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -34,19 +36,19 @@ func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, 
 // composes the v1 server's backend over it. The caller calls the function
 // returned once, on every path out; it closes the record.
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
-	_, backend, closeRecord, err := openComposition(ctx, home, version)
+	_, backend, closeRecord, err := openComposition(ctx, home, version, newCursorSecret())
 	return backend, closeRecord, err
 }
 
-// openComposition opens the record of home as OpenBackend does, and
-// returns the composition the backend serves beside it.
-func openComposition(ctx context.Context, home Home, version string) (composition, server.Backend, func() error, error) {
+// openComposition opens the record of home as OpenBackend does, with
+// cursorSecret, and returns the composition the backend serves beside it.
+func openComposition(ctx context.Context, home Home, version string, cursorSecret []byte) (composition, server.Backend, func() error, error) {
 	store, err := sqlite.Open(ctx, home.DatabasePath())
 	if err != nil {
 		return composition{}, server.Backend{}, nil, err
 	}
 
-	record := compose(store, home, version, nil)
+	record := compose(store, home, version, cursorSecret, nil)
 	backend := record.backend()
 	return record, backend, closeAfterListings(backend, record.close), nil
 }
@@ -64,7 +66,7 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 		return server.Backend{}, nil, err
 	}
 	if exists {
-		record := compose(store, home, version, nil)
+		record := compose(store, home, version, newCursorSecret(), nil)
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
 		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
@@ -129,43 +131,62 @@ type composition struct {
 	liveReads      *liveReads
 	limits         *listingLimits
 	service        *storage.Service
+	explore        *explore.Service
 	resolver       *refreshObserverResolver
 	refresher      *storage.Refresher
 }
 
 // compose builds the domain over store, the record of home: this
 // machine's name, mounts, markers and boot disk, the provider's lookup of
-// a new Bucket's location, a cursor secret of this process, the Bucket
+// a new Bucket's location, cursorSecret for both services, the Bucket
 // children and the removal of what the lister wrote, and the refresher
 // whose resolver reads a Filesystem, a Bucket and an inventory, which
 // moves swath's CURRENT in a managed listing to each version it publishes
 // (currentKeeping). The lister's files, their remover and the server's
 // and the store's later reads of a managed listing all start from the one
-// home resolved here (listingRoot).
+// home resolved here (listingRoot). Exploration lists a Filesystem's
+// folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
-func compose(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
-	return composeOver(store, store, thisMachine(version), home, version, logger)
+func compose(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
+	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, logger)
+}
+
+// newCursorSecret is a cursor secret of this process, drawn once for a
+// composition: the cursors its services issue hold while the process
+// serves the record.
+func newCursorSecret() []byte {
+	secret := make([]byte, storage.MinCursorSecret)
+	rand.Read(secret)
+	return secret
 }
 
 // composeOver is compose with the service and the refresher reading
-// their storage through repository, which reads store, and machine.
-func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, home Home, version string, logger *slog.Logger) composition {
+// their storage through repository, which reads store, and machine, and
+// exploration listing a Filesystem's folders live through children, nil
+// for none. The storage and explore services are both given
+// cursorSecret, so that the server takes the cursors of each.
+func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
 	files := listingFiles{home: listingRoot(home)}
 	store.SetListingHome(string(files.home))
 	reads := newListingReads(store, string(home))
 	bucketChildren := reads.listingSource
 	bucketChildren.inventories.setLogger(logger)
-	// The service's cursors hold while this process serves the record.
-	cursorSecret := make([]byte, storage.MinCursorSecret)
-	rand.Read(cursorSecret)
 	service, err := storage.New(repository, machine, storage.Readers{
-		Buckets:      reads,
-		Usages:       reads,
+		Figures:      reads,
 		ListingFiles: files,
 		Locations:    storage.ProviderLocations,
 	}, cursorSecret, nil, nil)
 	if err != nil {
 		panic(err) // a composition of this package states all New requires
+	}
+	explorer, err := explore.New(repository, explore.Readers{
+		Children: children,
+		Roots:    machine.Markers,
+		Buckets:  reads,
+		Usages:   reads,
+	}, cursorSecret, nil)
+	if err != nil {
+		panic(err) // a composition of this package gives a whole cursor secret
 	}
 
 	resolver := newRefreshObserverResolver(version, bucketChildren.inventories, resolverOptions{limits: reads.limits()})
@@ -179,6 +200,7 @@ func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.
 		liveReads:      reads.liveReads,
 		limits:         reads.limits(),
 		service:        service,
+		explore:        explorer,
 		resolver:       resolver,
 		refresher:      refresher,
 	}
@@ -196,9 +218,10 @@ func (record composition) reads() listingReads {
 	return listingReads{listingSource: record.bucketChildren, liveReads: record.liveReads}
 }
 
-// listingReads is what a service reads storages through (storage.Readers'
-// Buckets and Usages): inventories and a Bucket's children through the
-// listing source, and what a storage holds now through the live reads.
+// listingReads is what a service reads storages through
+// (storage.Readers.Figures, and explore.Readers.Buckets and Usages):
+// inventories and a Bucket's children through the listing source, and
+// what a storage holds now through the live reads.
 type listingReads struct {
 	*listingSource
 	*liveReads
@@ -241,6 +264,7 @@ func (record composition) backend() server.Backend {
 
 	return server.Backend{
 		Service:     record.service,
+		Explore:     record.explore,
 		Store:       record.store,
 		Observer:    record.refresher,
 		Refresher:   record.refresher,

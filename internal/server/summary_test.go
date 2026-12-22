@@ -19,6 +19,7 @@ import (
 	swathlisting "github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
@@ -207,7 +208,7 @@ func TestPatternFieldOverlongInterior(t *testing.T) {
 }
 
 // largePatterns is a Bucket's inventory of three objects under big/, read
-// with no limit (storage.PatternsRequest.ReadLarge) as a read that stops
+// with no limit (explore.PatternsRequest.ReadLarge) as a read that stops
 // early where stopped is set, or that holds until its context ends, having
 // read seven entries, where hold is set. reads counts its reads.
 type largePatterns struct {
@@ -385,7 +386,12 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 	repository := storedAt{inventoryInUse{Store: record.store, id: bucket, handle: handle}, "kept/", stored}
 	source := heldLarge{newLargePatterns(false, false), make(chan struct{}, 2), make(chan struct{})}
 	source.objects["kept/a"] = 1
-	backend := Backend{Service: teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil), Store: record.backend.Store, ReadOnly: true}
+	backend := Backend{
+		Service:  teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil),
+		Explore:  teststorage.NewExplore(repository, explore.Readers{Usages: source}, nil),
+		Store:    record.backend.Store,
+		ReadOnly: true,
+	}
 	client := localClient(t, backend)
 	ask := func(path string, readLarge bool) error {
 		params := &apiv1.GetPathPatternsParams{Path: &path}
@@ -522,7 +528,7 @@ func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {
 	return summaryBackendWithInventory(t, record, bucket, source)
 }
 
-func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.StorageID, source storage.StorageUsageSource) Backend {
+func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.StorageID, source explore.StorageUsageSource) Backend {
 	t.Helper()
 	inventory := extid.Payload{1, 2, 3}
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
@@ -536,9 +542,10 @@ func summaryBackendWithInventory(t *testing.T, record testRecord, id extid.Stora
 	}
 
 	repository := inventoryInUse{Store: record.store, id: id, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
-	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: source}, nil, nil)
+	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+	explorer := teststorage.NewExplore(repository, explore.Readers{Usages: source}, nil)
 
-	return Backend{Service: service, Store: record.backend.Store}
+	return Backend{Service: service, Explore: explorer, Store: record.backend.Store}
 }
 
 // TestSummaryTimeLimit holds the summary's read until its limit, lowered
@@ -695,7 +702,7 @@ func (emptyHeld) BucketPatterns(ctx context.Context, _ storage.BucketRecord, _ e
 type movedOnce struct{ memoryInventory }
 
 func (movedOnce) BucketPatterns(context.Context, storage.BucketRecord, extid.StorageID, storage.InventoryHandleRecord, string, int64) (pathshape.Summary, error) {
-	return pathshape.Summary{}, storage.ErrInventoryMoved
+	return pathshape.Summary{}, explore.ErrInventoryMoved
 }
 
 // storedLate is inventoryInUse whose stored summary of the root appears
@@ -749,7 +756,8 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 		finished := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC)
 		handle := storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: finished, ManifestSHA256: manifest, ListingFinishedAt: &finished}
 		repository := storedLate{inventoryInUse{Store: record.store, id: bucket, handle: handle}, stored, new(0), 2 * patternsLimit}
-		backend.Service = teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: movedOnce{}}, nil, nil)
+		backend.Service = teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
+		backend.Explore = teststorage.NewExplore(repository, explore.Readers{Usages: movedOnce{}}, nil)
 		response, err := localClient(t, backend).GetPathPatternsWithResponse(t.Context(), "archive", nil)
 		if err != nil || response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil || *response.JSON200.Subtree.FileCount != 1 {
 			t.Fatalf("status %d, error %v", response.StatusCode(), err)

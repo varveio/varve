@@ -38,7 +38,6 @@ func newMachineFixture(t *testing.T) machineFixture {
 	now := func() time.Time { return time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC) }
 	machine := mountedMachine(everyFolderIsATop)
 	machine.Files = localfs.Inspector{}
-	machine.Children = localfs.NewSource("test")
 	machine.Hostname = func() (string, error) { return testOwnMachine.Name, nil }
 	service := teststorage.New(store, machine, storage.Readers{}, now, rand.Reader)
 	refresher := storage.NewRefresher(store, filesystemResolver{source: localfs.NewSource("test")}, service, now)

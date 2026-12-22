@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -33,9 +33,9 @@ type usageEstimates struct {
 }
 
 // available splits the parts asked for into those the summary answers and
-// those it leaves out (storage.Summary.Missing), in the order of
+// those it leaves out (explore.Summary.Missing), in the order of
 // UsagePart.
-func (asked usageParts) available(summary storage.Summary) (usageParts, []apiv1.UsagePart) {
+func (asked usageParts) available(summary explore.Summary) (usageParts, []apiv1.UsagePart) {
 	if summary.Missing == 0 && !summary.MissingPanelPath {
 		return asked, nil
 	}
@@ -56,7 +56,7 @@ func (asked usageParts) available(summary storage.Summary) (usageParts, []apiv1.
 
 // fromDomain is the parts asked for of a usage report read. absolute maps a
 // key of a machine's tree to its absolute path, and is nil for a storage.
-func (asked usageParts) fromDomain(summary storage.Summary, filesystem bool, absolute func(string) string) (apiv1.UsageParts, usageEstimates) {
+func (asked usageParts) fromDomain(summary explore.Summary, filesystem bool, absolute func(string) string) (apiv1.UsageParts, usageEstimates) {
 	result := summary.Panels.Result
 	measures := usageAnalysisMeasures{aboveScope: summary.AboveScope, filesystem: filesystem}
 
@@ -239,7 +239,7 @@ func (measures usageAnalysisMeasures) analysisFolders(folders []usage.Folder, pa
 	return rows
 }
 
-func (measures usageAnalysisMeasures) analysisTags(tags []storage.UsageTag) []apiv1.UsageTag {
+func (measures usageAnalysisMeasures) analysisTags(tags []explore.UsageTag) []apiv1.UsageTag {
 	rows := make([]apiv1.UsageTag, 0, len(tags))
 	for _, tag := range tags {
 		row := apiv1.UsageTag{
@@ -260,7 +260,7 @@ func (measures usageAnalysisMeasures) analysisTags(tags []storage.UsageTag) []ap
 	return rows
 }
 
-func (measures usageAnalysisMeasures) analysisTagAmount(amount storage.UsageTagValue) apiv1.UsageTagAmount {
+func (measures usageAnalysisMeasures) analysisTagAmount(amount explore.UsageTagValue) apiv1.UsageTagAmount {
 	subtree := measureFromDomain(amount.Subtree)
 	if measures.aboveScope {
 		subtree = lowerBoundMeasure(subtree)

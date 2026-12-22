@@ -48,31 +48,9 @@ func TestServiceWithOnlyARecord(t *testing.T) {
 
 	bucketID := addTestBucket(t, unwired, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1"), LiveListing: &live})
 
-	t.Run("storage usage report", func(t *testing.T) {
-		inUse := teststorage.New(handleInUse{storeOf(t, wired)}, storage.Machine{}, storage.Readers{}, nil, nil)
-		_, err := inUse.Summarize(ctx, filesystem, "", storage.UsageQuery{Depth: 1})
-		wantAPIError(t, err, apierr.CodeUnavailable, "storage usage report producer is unavailable")
-	})
-
 	t.Run("machine markers", func(t *testing.T) {
 		_, err := unwired.MachineMarkers(ctx)
 		wantAPIError(t, err, apierr.CodeCapabilityUnavailable, "this server does not read markers")
-	})
-
-	t.Run("live Filesystem children", func(t *testing.T) {
-		_, err := unwired.ListEntries(ctx, filesystem, "", storage.EntriesRequest{Limit: 100})
-		wantAPIError(t, err, apierr.CodeUnavailable, "no live reader of a Filesystem is available")
-	})
-
-	t.Run("live Bucket children", func(t *testing.T) {
-		_, err := unwired.ListEntries(ctx, bucketID, "", storage.EntriesRequest{Limit: 100})
-		wantAPIError(t, err, apierr.CodeUnavailable, "no reader of a Bucket is available")
-	})
-
-	t.Run("path summary", func(t *testing.T) {
-		if unwired.SupportsPathPatterns() {
-			t.Fatal("SupportsPathPatterns() = true, want false")
-		}
 	})
 
 	t.Run("path write", func(t *testing.T) {

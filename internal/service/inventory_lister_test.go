@@ -190,7 +190,7 @@ type listerRecord struct {
 // the folder work when it is not recorded yet.
 func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	t.Helper()
-	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test")
+	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test", newCursorSecret())
 	if err != nil {
 		t.Fatal(err)
 	}
