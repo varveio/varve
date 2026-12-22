@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -161,17 +160,10 @@ func TestFilesystemInventoryIsRequestedAndPutInUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := filepath.Join(root, "locked")
-	if runtime.GOOS == "windows" {
-		if err := os.Mkdir(locked, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		testtemp.Unreadable(t, locked)
-	} else {
-		if err := os.Mkdir(locked, 0o000); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	testtemp.Unreadable(t, locked)
 
 	_, err := selected.createInventory(ctx, id.String(), apiv1.CreateInventoryRequest{Anonymous: new(true)})
 	var portable *apierr.Error
