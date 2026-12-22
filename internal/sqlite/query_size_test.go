@@ -20,9 +20,7 @@ func TestSizeFilterMatchesPartlyMeasuredPath(t *testing.T) {
 
 	for _, coverage := range []observation.Coverage{observation.CoverageFull, observation.CoverageTruncated} {
 		path := string(coverage)
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, now)
 		setObservation(t, store, id, path, storage.ObservationRecord{
 			Kind: observation.KindDirectory, Coverage: coverage, Stats: filesystemStats(5, 28, nil), ObservedAt: now,
 		})

@@ -125,28 +125,6 @@ func TestRegistrationBatchAppliesItemsIndependently(t *testing.T) {
 	requireTag(t, third[0].State, "project", "beta", "runs/a")
 }
 
-// TestNonAtomicBatchReceiptHasALaterInheritedTag registers a child and
-// then tags its parent, each write in its own transaction: the child's
-// receipt is its registration after the whole batch, with the parent's tag.
-func TestNonAtomicBatchReceiptHasALaterInheritedTag(t *testing.T) {
-	ctx := context.Background()
-	store := testStore(t)
-	id := testFilesystem(t, store)
-	writes := []storage.RegistrationWrite{
-		{Path: "atlas/runs/42"},
-		{Path: "atlas", Input: storage.RegisterPathInput{Tags: map[string]string{"stage": "raw"}}},
-	}
-
-	results, err := store.ApplyRegistrations(ctx, id, writes, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(results) != 2 || results[0].Err != nil || !results[0].Created || results[0].State.RegistrationKey == 0 {
-		t.Fatalf("results = %+v, want the child registered", results)
-	}
-	requireTag(t, results[0].State, "stage", "raw", "atlas")
-}
-
 func TestNonAtomicBatchReceiptFencesReplacement(t *testing.T) {
 	registeredAt := time.Date(2026, 12, 2, 8, 1, 0, 0, time.UTC)
 	t.Run("later", func(t *testing.T) {
@@ -205,8 +183,9 @@ func testBatchReceiptFencesReplacement(t *testing.T, registeredAt, replacementAt
 		t.Fatalf("unregistered atlas = %+v, want the committed batch registration", original.Registration)
 	}
 	input := storage.RegisterPathInput{Description: new("a replacement")}
-	if created, err := other.RegisterPathWithMetadata(ctx, id, path, input, replacementAt); err != nil || !created {
-		t.Fatalf("register replacement = %t, %v, want true, nil", created, err)
+	replaced, err := other.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: path, Input: input}}, replacementAt)
+	if err != nil || len(replaced) != 1 || !replaced[0].Created {
+		t.Fatalf("register replacement = %+v, %v, want created, nil", replaced, err)
 	}
 
 	if err := batch.readBatchReceipts(ctx, id, writes, results); err != nil {
@@ -219,7 +198,7 @@ func testBatchReceiptFencesReplacement(t *testing.T, registeredAt, replacementAt
 	if !receipt.RegisteredAt.Equal(registeredAt) || receipt.Description != nil {
 		t.Fatalf("atlas receipt = %+v, want the committed batch registration", receipt)
 	}
-	if _, err := batch.ClaimFirstObservation(ctx, id, path, results[0].State.RegistrationKey); !errors.Is(err, storage.ErrRegistrationGone) {
+	if _, err := batch.ClaimRegistrationObservation(ctx, id, path, results[0].State.RegistrationKey, false); !errors.Is(err, storage.ErrRegistrationGone) {
 		t.Fatalf("first observation claim for atlas receipt = %v, want ErrRegistrationGone", err)
 	}
 	replacement, err := other.GetRegisteredPath(ctx, id.Owner(), path)

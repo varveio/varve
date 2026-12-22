@@ -4,9 +4,11 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,40 +17,9 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/fileuri"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
-
-// patchRecord is the storage record of newStorageRecord, Filesystem work
-// and Buckets archive, results and images, served by one handler.
-type patchRecord struct {
-	storageRecord
-	handler http.Handler
-}
-
-func newPatchRecord(t *testing.T) patchRecord {
-	t.Helper()
-	record := newStorageRecord(t)
-
-	return patchRecord{storageRecord: record, handler: NewHandler(record.backend)}
-}
-
-// serve sends one request and answers the status and the decoded body.
-func (record patchRecord) serve(t *testing.T, method, target, body string) (int, map[string]any) {
-	t.Helper()
-	request := httptest.NewRequest(method, target, http.NoBody)
-	if body != "" {
-		request = httptest.NewRequest(method, target, strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/merge-patch+json")
-	}
-	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
-
-	var decoded map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
-		t.Fatalf("%s %s: %s: %v", method, target, response.Body, err)
-	}
-	return response.Code, decoded
-}
 
 // patch applies body to the storage and fails unless it is answered 200.
 func (record patchRecord) patch(t *testing.T, storageParam, body string) map[string]any {
@@ -325,7 +296,7 @@ func TestRenameStorage(t *testing.T) {
 		other:   {"varve.storage_id": results["id"].(string), "varve.storage_slug": "archive"},
 		"notes": {"bucket": "archive"},
 	} {
-		if _, err := store.RegisterPath(ctx, record.id, path, tags, now); err != nil {
+		if _, err := store.ApplyRegistrationsAtomically(ctx, record.id, []storage.RegistrationWrite{{Path: path, Input: storage.RegisterPathInput{Tags: tags}}}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -379,34 +350,6 @@ func TestRenameStorage(t *testing.T) {
 	wantTags(own, map[string]string{"varve.storage_id": archiveID.String(), "varve.storage_slug": "cold"})
 }
 
-// TestUpdateAzureContainerOfASharedStorageAccount checks independent pricing and cloud-account links.
-func TestUpdateAzureContainerOfASharedStorageAccount(t *testing.T) {
-	record := newPatchRecord(t)
-	client := testLocalClient(t, record.handler)
-	account := addCloudAccount(t, client, `{"name": "Media", "slug": "media", "provider": "azure"}`)
-	status, answer := (bucketRecord{handler: record.handler}).create(t,
-		`{"cloud_account_id": "`+account.ID+`", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "videos", "region": "westus", "account_kind": "StorageV2", "redundancy": "LRS"}}`)
-	if status != http.StatusCreated {
-		t.Fatalf("create: %d %v", status, answer)
-	}
-	sibling := jsonText(t, record.get(t, "videos"))
-
-	// images is linked to another subscription than videos', so an update
-	// that wrote every container of the storage account would show.
-	lab := addCloudAccount(t, client, `{"name": "Media lab", "slug": "media-lab", "provider": "azure"}`)
-	edited := record.patch(t, "images", `{"slug": "photos", "tags": {"team": "media"}, "cloud_account_id": "`+lab.ID+`", "kind": "bucket", "protocol": "azure_blob", "settings": {"redundancy": "ZRS"}}`)
-	settings := edited["settings"].(map[string]any)
-	wantJSON(t, []any{edited["slug"], edited["tags"], edited["cloud_account_id"], settings["redundancy"]},
-		`["photos", {"team": "media"}, "`+lab.ID+`", "ZRS"]`)
-	wantJSON(t, record.get(t, "videos"), sibling)
-
-	cleared := record.patch(t, "photos", `{"cloud_account_id": null, "kind": "bucket", "protocol": "azure_blob", "settings": {"region": null, "account_kind": null, "redundancy": null}}`)
-	settings = cleared["settings"].(map[string]any)
-	wantJSON(t, []any{cleared["cloud_account_id"], settings["region"], settings["account_kind"], settings["redundancy"]},
-		`[null, null, null, null]`)
-	wantJSON(t, record.get(t, "videos"), sibling)
-}
-
 // TestStorageBodiesRefuseARepeatedMember refuses a member, or a tag's key,
 // given twice, at its exact path, whichever occurrence holds what the
 // contract refuses, and writes nothing.
@@ -431,32 +374,6 @@ func TestStorageBodiesRefuseARepeatedMember(t *testing.T) {
 	}
 	wantJSON(t, failure["details"], `{"field": "tags.team"}`)
 	wantJSON(t, record.all(t), jsonText(t, before))
-}
-
-// TestARepeatedMemberIsReportedBeforeTheQuery names the member a body gives
-// twice before a fault of the query, a missing path or a parameter the
-// operation does not take, since the form of the body is checked first.
-func TestARepeatedMemberIsReportedBeforeTheQuery(t *testing.T) {
-	record := newPatchRecord(t)
-	for _, target := range []string{
-		"/api/v1/storage/archive/path/refresh",
-		"/api/v1/storage/archive/path/refresh?path=data&bogus=1",
-	} {
-		request := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"source": "live", "source": "inventory"}`))
-		request.Header.Set("Content-Type", "application/json")
-		answered := httptest.NewRecorder()
-		record.handler.ServeHTTP(answered, request)
-
-		var answer map[string]any
-		if err := json.Unmarshal(answered.Body.Bytes(), &answer); err != nil {
-			t.Fatal(err)
-		}
-		failure, _ := answer["error"].(map[string]any)
-		if answered.Code != http.StatusBadRequest || failure["code"] != "INVALID_REQUEST" {
-			t.Fatalf("%s: %d %s, want 400 INVALID_REQUEST", target, answered.Code, answered.Body)
-		}
-		wantJSON(t, failure["details"], `{"field": "source"}`)
-	}
 }
 
 // TestStorageBodiesRefuseWhatFollowsTheValue refuses a body with more than
@@ -501,16 +418,11 @@ func TestUpdateGCSRefusesAnEmptyListOfRegions(t *testing.T) {
 func TestUpdateFilesystemWithoutASlug(t *testing.T) {
 	record := newPatchRecord(t)
 	ctx := t.Context()
-	root := t.TempDir()
-	locator := fileuri.FromPath(root)
-	now := time.Now().UTC()
-	added, _, err := record.store.CreateFilesystem(ctx, storage.FilesystemRecord{
-		ID: extid.Payload{1}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
-	}, storage.OwnMachine{})
-	if err != nil || added.Slug != nil {
+	added, err := record.backend.Service.AddFilesystem(ctx, storage.NewFilesystem{Folder: t.TempDir()})
+	if err != nil || added.Resource.Filesystem.Slug != nil {
 		t.Fatalf("add without a slug = (%+v, %v)", added, err)
 	}
-	id := (extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: added.ID}}).String()
+	id := added.Resource.ID().String()
 	client := testLocalClient(t, record.handler)
 	rootPath := func() string {
 		t.Helper()
@@ -529,20 +441,6 @@ func TestUpdateFilesystemWithoutASlug(t *testing.T) {
 	named := record.patch(t, id, `{"slug": "scratch"}`)
 	wantJSON(t, []any{named["id"], named["slug"], named["description"]}, `["`+id+`", "scratch", "Scratch"]`)
 	record.wantRefused(t, id, `{"slug": null}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "slug"}`)
-}
-
-// TestUpdateStorageClearKeepsVarvesTags removes every tag a person wrote on
-// the root and none that Varve did, as the path patch does.
-func TestUpdateStorageClearKeepsVarvesTags(t *testing.T) {
-	record := newPatchRecord(t)
-	if _, err := record.store.RegisterPath(t.Context(), record.id, "", map[string]string{"varve.inventory": "kept", "site": "lab-2"}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	wantJSON(t, record.get(t, "work")["tags"], `{"varve.inventory": "kept", "site": "lab-2"}`)
-
-	cleared := record.patch(t, "work", `{"tags": null}`)
-	wantJSON(t, cleared["tags"], `{"varve.inventory": "kept"}`)
-	record.wantRefused(t, "work", `{"tags": {"varve.inventory": null}}`, http.StatusBadRequest, "INVALID_KEY", `{"key": "varve.inventory", "reason": "reserved"}`)
 }
 
 // TestUpdateStorageRefusesAnEmptyPath refuses settings.path "" as the
@@ -565,9 +463,12 @@ func TestListStorageWithoutSlugsPagesEachOnce(t *testing.T) {
 	now := time.Now().UTC()
 	for _, payload := range []byte{2, 1} {
 		locator := fileuri.FromPath(t.TempDir())
-		if _, _, err := record.store.CreateFilesystem(ctx, storage.FilesystemRecord{
-			ID: extid.Payload{payload}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now,
-		}, storage.OwnMachine{}); err != nil {
+		if _, err := record.store.AddFilesystem(ctx, storage.FilesystemAddition{
+			Record:  storage.FilesystemRecord{ID: extid.Payload{payload}, CurrentLocator: locator, DeclaredLocator: locator, CreatedAt: now, UpdatedAt: now},
+			Now:     now,
+			Judge:   func(*storage.Resource, storage.FilesystemByID) (bool, error) { return false, nil },
+			Recheck: func(context.Context) error { return nil },
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -601,10 +502,11 @@ func TestRemoveStorageReturnsSelectedInventory(t *testing.T) {
 	inventory := (&testRecord{backend: record.backend, store: record.store}).useInventory(t, record.id)
 
 	updated := record.patch(t, "work", `{"live_listing":false}`)
-	receipt := updated["inventory_use"]
-	if receipt == nil {
-		t.Fatal("patch omitted the selected inventory receipt")
+	receipt, _ := updated["inventory_use"].(map[string]any)
+	if receipt == nil || receipt["published_at"] == nil || receipt["put_in_use_at"] != receipt["published_at"] {
+		t.Fatalf("inventory_use = %v, want the receipt of the inventory put in use", updated["inventory_use"])
 	}
+	wantJSON(t, without(receipt, "published_at", "put_in_use_at"), `{"location":"/listings/`+record.id.String()+`/09","manifest_digest":"sha256:`+strings.Repeat("09", 32)+`"}`)
 
 	removedStatus, removed := record.serve(t, http.MethodDelete, "/api/v1/storage/work?force=true", "")
 	if removedStatus != http.StatusOK {
@@ -615,4 +517,174 @@ func TestRemoveStorageReturnsSelectedInventory(t *testing.T) {
 		t.Fatalf("delete storage snapshot lacks the selected inventory ID: %v", snapshot)
 	}
 	wantJSON(t, snapshot["inventory_use"], jsonText(t, receipt))
+}
+
+// TestUpdateStorageCopiesAzurePricing patches the Azure container images
+// with all_containers false and then true: false leaves its sibling in the
+// storage account as it was, and true gives the sibling the pricing the
+// answer shows, read back as stored. Storage's
+// TestUpdateStorageWithAllContainers holds which containers take what, and
+// the record's conformance suite (Resources/AzurePricing) that they take
+// it in one transaction.
+func TestUpdateStorageCopiesAzurePricing(t *testing.T) {
+	record := newPatchRecord(t)
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderAzure, StorageAccount: "mediastore", Name: "videos"})
+	videos := record.get(t, "videos")
+
+	record.patch(t, "images?all_containers=false", `{"kind":"bucket","protocol":"azure_blob","settings":{"region":"centralus"}}`)
+	wantJSON(t, record.get(t, "videos"), jsonText(t, videos))
+
+	updated := record.patch(t, "images?all_containers=true", `{"kind":"bucket","protocol":"azure_blob","settings":{"redundancy":"ZRS"}}`)
+	wantJSON(t, updated, jsonText(t, record.get(t, "images")))
+	const pricing = `{"service":"azure-blob","region":"centralus","dimensions":{"account_kind":"StorageV2","hierarchical_namespace":"false","redundancy":"ZRS"},"currency":"USD","rates_as_of":"2026-11-24","price_basis":"provider"}`
+	wantJSON(t, updated["pricing"], pricing)
+	sibling := record.get(t, "videos")
+	wantJSON(t, sibling["settings"], `{"storage_account":"mediastore","container":"videos","region":"centralus","account_kind":"StorageV2","redundancy":"ZRS"}`)
+	wantJSON(t, sibling["pricing"], pricing)
+}
+
+func TestUpdateStorageRefusesAllContainersOnOtherStorage(t *testing.T) {
+	record := newPatchRecord(t)
+	for _, slug := range []string{"work", "archive", "results"} {
+		t.Run(slug, func(t *testing.T) {
+			target := slug + "?all_containers=true"
+			record.wantRefused(t, target, `{"description":"changed"}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field":"all_containers"}`)
+		})
+	}
+}
+
+// Null beside other members, on a storage with no inventory in use,
+// changes nothing but those members.
+func TestUpdateStorageInventoryNullWithNoneInUse(t *testing.T) {
+	record := newPatchRecord(t)
+	want := record.get(t, "work")
+	want["description"] = "Updated"
+
+	answer := record.patch(t, "work", `{"inventory_id":null,"description":"Updated"}`)
+	wantJSON(t, without(answer, "updated_at"), jsonText(t, without(want, "updated_at")))
+}
+
+func TestUpdateStorageWithoutInventoryID(t *testing.T) {
+	record := newPatchRecord(t)
+	want := record.get(t, "work")
+	want["description"] = "Updated"
+
+	answer := record.patch(t, "work", `{"description":"Updated"}`)
+	wantJSON(t, without(answer, "updated_at"), jsonText(t, without(want, "updated_at")))
+	wantJSON(t, record.get(t, "work"), jsonText(t, answer))
+}
+
+// TestMoveFilesystem moves a Filesystem to the top of another mount,
+// checking in the contract's order, and writes nothing to the disk: a
+// refused move changes nothing, and a made one keeps every registered
+// path's path.
+func TestMoveFilesystem(t *testing.T) {
+	record := newDiskRecord(t, "one", "two", "three", "four")
+	record.creates.volumeID = &testFilesystemVolumeID
+	one, two, three, four := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two"), filepath.Join(record.dir, "three"), filepath.Join(record.dir, "four")
+	work := storageOf(record.add(t, body(`"slug": "work", `+folder(record.path(t, "one/lab"))), http.StatusCreated))
+	id := work["id"].(string)
+	machine := work["settings"].(map[string]any)["machine_id"].(string)
+	scratch := storageOf(record.add(t, body(`"slug": "scratch", `+folder(three)), http.StatusCreated))
+	marker := func(top string) string { return filepath.Join(top, ".varveio-fs") }
+	move := func(path string) string { return `{"kind": "filesystem", "settings": {"path": ` + quote(path) + `}}` }
+
+	// Not the top of a mount, or not a folder.
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(record.path(t, "two/sub")), http.StatusConflict, "NOT_A_MOUNT",
+		`{"path": `+quote(filepath.Join(two, "sub"))+`, "mount_path": `+quote(two)+`, "path_in_mount": "sub"}`)
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move("two"), http.StatusBadRequest, "INVALID_REQUEST", `{"field": "settings.path"}`)
+
+	// Its own place is no move.
+	status, same := record.serve(t, http.MethodPatch, "/api/v1/storage/work", move(one+"/"))
+	if status != http.StatusOK {
+		t.Fatalf("own place: %d %v", status, same)
+	}
+	wantJSON(t, same, jsonText(t, work))
+
+	// Another Filesystem's place, whatever marker is there.
+	putMarker(t, three, id+"\n")
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(three), http.StatusConflict, "STORAGE_CONFLICT",
+		`{"storage_id": "`+scratch["id"].(string)+`", "slug": "scratch", "field": "settings.path"}`)
+
+	// A marker that is not work's own.
+	putMarker(t, two, scratch["id"].(string)+"\n")
+	failure := record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(two), http.StatusConflict, "MARKER_CONFLICT",
+		`{"reason": "recorded_elsewhere", "marker_path": `+quote(marker(two))+`, "marker_id": "`+scratch["id"].(string)+`",
+		"found_path": `+quote(two)+`, "storage_id": "`+scratch["id"].(string)+`", "slug": "scratch", "machine_id": "`+machine+`",
+		"recorded_path": `+quote(three)+`}`)
+	if message := failure["message"].(string); message == "" {
+		t.Fatal("no message")
+	}
+	putMarker(t, two, "fs_d6jc2s8fctc5g3p2m7g0\n")
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(two), http.StatusConflict, "MARKER_CONFLICT",
+		`{"reason": "unknown_id", "marker_path": `+quote(marker(two))+`, "marker_id": "fs_d6jc2s8fctc5g3p2m7g0", "found_path": `+quote(two)+`}`)
+	removeMarker(t, two)
+	testtemp.Symlink(t, marker(three), marker(two))
+	record.refused(t, http.MethodPatch, "/api/v1/storage/work", move(two), http.StatusConflict, "MARKER_CONFLICT",
+		`{"reason": "unreadable", "marker_path": `+quote(marker(two))+`, "marker_id": null, "found_path": `+quote(two)+`}`)
+	removeMarker(t, two)
+
+	// No marker, and work requires none: moved on the caller's word, with
+	// the rest of the patch, and nothing written to the disk.
+	moved := record.patchOK(t, "work", `{"slug": "disk", "kind": "filesystem", "settings": {"path": `+quote(two)+`}}`)
+	wantJSON(t, []any{moved["id"], moved["slug"], moved["uri"], moved["settings"]},
+		`["`+id+`", "disk", `+quote(fileuri.FromPath(two))+`, {"machine_id": "`+machine+`", "path": `+quote(two)+`, "marker_required": false, "boot_volume_group": null, "volume_id": `+wantFilesystemVolumeID+`}]`)
+	if record.marker(t, two) != "" || record.marker(t, one) != "" {
+		t.Fatal("the move wrote a marker")
+	}
+	_, lab := record.serve(t, http.MethodGet, "/api/v1/storage/disk/path?path=lab", "")
+	wantJSON(t, lab["path"], `"lab"`)
+
+	// work's own marker at the new place: moved, and requiring it from then
+	// on; the old place's marker is never looked at, present or absent.
+	putMarker(t, one, id+"\n")
+	putMarker(t, four, id+"\n")
+	backHome := record.patchOK(t, "disk", move(four))
+	wantJSON(t, backHome["settings"].(map[string]any)["marker_required"], `true`)
+	removeMarker(t, four)
+	putMarker(t, two, id+"\n")
+	wantJSON(t, record.patchOK(t, "disk", move(two))["settings"].(map[string]any)["path"], quote(two))
+
+	// No marker where a Filesystem that requires its own is moved: refused,
+	// with the old place's marker present or not.
+	record.refused(t, http.MethodPatch, "/api/v1/storage/disk", move(four), http.StatusConflict, "MARKER_CONFLICT",
+		`{"reason": "missing", "marker_path": `+quote(marker(four))+`, "marker_id": null, "found_path": `+quote(four)+`, "storage_id": "`+id+`", "slug": "disk"}`)
+	removeMarker(t, two)
+	record.refused(t, http.MethodPatch, "/api/v1/storage/disk", move(four), http.StatusConflict, "MARKER_CONFLICT",
+		`{"reason": "missing", "marker_path": `+quote(marker(four))+`, "marker_id": null, "found_path": `+quote(four)+`, "storage_id": "`+id+`", "slug": "disk"}`)
+
+	// A Filesystem of another machine, before any disk of the server's is
+	// looked at: even a path that is no folder here.
+	record.moveToOtherMachine(t, id)
+	record.refused(t, http.MethodPatch, "/api/v1/storage/disk", move("/no/such/folder"), http.StatusConflict, "ON_OTHER_MACHINE",
+		`{"machine_id": "`+record.machineOf(t, id)+`", "storage_id": "`+id+`"}`)
+}
+
+// patchOK applies a patch and fails unless it is answered 200.
+func (record diskRecord) patchOK(t *testing.T, storageParam, patch string) map[string]any {
+	t.Helper()
+	status, answer := record.serve(t, http.MethodPatch, "/api/v1/storage/"+storageParam, patch)
+	if status != http.StatusOK {
+		t.Fatalf("patch %s %s: %d %v", storageParam, patch, status, answer)
+	}
+	return answer
+}
+
+// TestMoveFilesystemOffTheBootDataVolume moves a Filesystem recorded with a
+// boot volume group to an ordinary mount: the group, and with it the
+// firmlinks, stays behind.
+func TestMoveFilesystemOffTheBootDataVolume(t *testing.T) {
+	record := newDiskRecord(t, "Data", "disk")
+	data := storageOf(record.add(t, body(`"slug": "data", `+folder(record.path(t, "Data"))), http.StatusCreated))
+	id := data["id"].(string)
+	group := `{"root": "/", "firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`
+	if _, err := record.db(t).Exec(`UPDATE storage_resources SET boot_volume_group = ? WHERE storage_id = ?`, group, storageValue(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	_, recorded := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
+	wantJSON(t, recorded["settings"].(map[string]any)["boot_volume_group"], `{"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}]}`)
+
+	record.patchOK(t, "data", `{"kind": "filesystem", "settings": {"path": `+quote(filepath.Join(record.dir, "disk"))+`}}`)
+	_, moved := record.serve(t, http.MethodGet, "/api/v1/storage/"+id, "")
+	wantJSON(t, moved["settings"].(map[string]any)["boot_volume_group"], `null`)
 }

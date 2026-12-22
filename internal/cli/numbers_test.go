@@ -4,9 +4,6 @@
 package cli
 
 import (
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -37,20 +34,9 @@ func TestCountsAreGroupedInText(t *testing.T) {
 	}
 
 	page := `{"items": [{"display_name": "a", "kind": "file"}], "next_cursor": "c2", "total": 2310, "listing": {"source": "live", "coverage": "full", "observed_at": "2026-11-20T10:00:00.000000000Z", "inventory_id": null}, "warnings": [{"code": "unreadable", "count": 1204}]}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/api/v1/storage/work" {
-			_, _ = io.WriteString(w, standInStorage)
-			return
-		}
-		_, _ = io.WriteString(w, page)
-	}))
-	t.Cleanup(server.Close)
-
-	_, stderr, exit := runCommand(t, []string{"ls", "--endpoint", server.URL, "work:"})
-	for _, want := range []string{"note: 1 of 2,310 shown; --all for every row\n", "warning: unreadable: 1,204\n"} {
-		if exit != exitDone || !strings.Contains(stderr, want) {
-			t.Errorf("ls: exit %d, stderr %q; want %d and %q", exit, stderr, exitDone, want)
-		}
+	server, _ := serveRoutes(t, workRoutes(page))
+	got := runAgainst(t, server, "ls", "work:")
+	if want := "note: 1 of 2,310 shown; --all for every row\nwarning: unreadable: 1,204\n"; got.exit != exitDone || got.stderr != want {
+		t.Errorf("ls: exit %d, stderr %q; want %d and %q", got.exit, got.stderr, exitDone, want)
 	}
 }

@@ -4,10 +4,10 @@
 package cli
 
 import (
-	"fmt"
-	"io"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,94 +45,6 @@ func TestFindGroupCostLabels(t *testing.T) {
 		"note: ≥ covers only the priced part at the rates used.\n"
 	if !strings.HasPrefix(got.stderr, notes) {
 		t.Fatalf("find stderr = %q, want it to begin %q", got.stderr, notes)
-	}
-}
-
-func TestShowBucketCostFromInventory(t *testing.T) {
-	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const path = "/api/v1/storage/" + id
-	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive": {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
-		"GET " + path + "/path":       {ok(`{"path":"mix/","registered_at":"2026-11-24T03:10:00.000000000Z"}`)},
-		"GET " + path + "/usage": {
-			ok(`{"observed_at":"2026-11-24T03:10:00.000000000Z","pricing":{"service":"aws-s3","rates_as_of":"2026-11-23"},
-				"estimated_storage_cost":{"monthly_usd":"2.700000","unpriced_objects":1,"unpriced_bytes":3221225472},
-				"classes":[{"storage_class":"INTELLIGENT_TIERING","subtree":{"file_count":1},"estimated_storage_cost":{"monthly_usd":"2.700000","billable_bytes":131072}}]}`),
-			refusal(409, "INVENTORY_NOT_USABLE", `{}`),
-		},
-	})
-
-	got := runAgainst(t, server, "show", "archive:mix/")
-	want := "Cost:           at least $2 a month, storage only. Inventory as of 2026-11-24 03:10 UTC; 1 file, 3.0 GiB have no price\n" +
-		"                Estimated at 2026-11-23 list prices, in USD; bills and savings may differ.\n" +
-		"                Intelligent-Tiering uses Frequent Access. A colder tier costs less.\n"
-	if got.exit != 0 || got.stderr != "" || !strings.Contains(got.stdout, "Path measured:  never\n") || !strings.HasSuffix(got.stdout, want) {
-		t.Fatalf("show: %+v", got)
-	}
-
-	got = runAgainst(t, server, "show", "archive:mix/", "-o", "json")
-	if got.exit != 0 || got.stderr != "" || strings.Contains(got.stdout, "estimated_storage_cost") {
-		t.Fatalf("show json: %+v", got)
-	}
-	got = runAgainst(t, server, "show", "archive:mix/")
-	if got.exit != 0 || strings.Contains(got.stdout, "Cost:") ||
-		!strings.Contains(got.stderr, "the cost of archive:mix/ could not be read: the server's own words") {
-		t.Fatalf("show with failed usage report: %+v", got)
-	}
-
-	var queries []string
-	stand.mu.Lock()
-	for _, request := range stand.sent {
-		if request.route == "GET "+path+"/usage" {
-			queries = append(queries, request.query)
-		}
-	}
-	stand.mu.Unlock()
-	if len(queries) != 2 {
-		t.Fatalf("usage report queries = %v", queries)
-	}
-	for _, query := range queries {
-		params, err := url.ParseQuery(query)
-		if err != nil || params.Get("depth") != "0" || params.Get("path") != "mix/" {
-			t.Fatalf("usage report query = %q", query)
-		}
-	}
-}
-
-// TestShowCostOfUnreadEntriesOnly prints bare, rounded once, the cost of
-// an answer whose only shortfall is entries it could not read, as du does,
-// with the unread note once for the command whether or not the path's
-// observation also has one, and as a lower bound without the note only
-// where the coverage is truncated without unread_entries_only.
-func TestShowCostOfUnreadEntriesOnly(t *testing.T) {
-	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	const path = "/api/v1/storage/" + id
-	const usage = `{"path":"mix/","kind":"directory","observed_at":"2026-11-24T03:10:00.000000000Z","coverage":"truncated",%s
-		"pricing":{"service":"aws-s3","rates_as_of":"2026-11-23"},
-		"estimated_storage_cost":{"monthly_usd":"171.600000","billable_bytes":7516192768}}`
-	const observed = `,"observation":{"kind":"directory","coverage":"truncated","unread_entries_only":1,"source":"inventory",
-		"observed_at":"2026-11-24T03:10:00.000000000Z","subtree":{"file_count":18,"size_bytes":40960}}`
-	const note = "note: 1 entry could not be read in this inventory\n"
-	for _, c := range []struct {
-		name, member, observation, want string
-		notes                           int
-	}{
-		{"unread entries only, never refreshed", `"unread_entries":1,"unread_entries_only":1,`, "", "Cost:           $172 a month", 1},
-		{"unread entries only, observed", `"unread_entries":1,"unread_entries_only":1,`, observed, "Cost:           $172 a month", 1},
-		{"truncated", `"unread_entries":1,`, "", "Cost:           at least $171 a month", 0},
-	} {
-		server, _ := serveRoutes(t, map[string][]standInAnswer{
-			"GET /api/v1/storage/archive": {ok(strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`)},
-			"GET " + path + "/path":       {ok(`{"path":"mix/","registered_at":"2026-11-24T03:10:00.000000000Z"` + c.observation + `}`)},
-			"GET " + path + "/usage":      {ok(fmt.Sprintf(usage, c.member))},
-		})
-		got := runAgainst(t, server, "show", "archive:mix/")
-		if got.exit != 0 || !strings.Contains(got.stdout, c.want+", storage only.") {
-			t.Errorf("%s: show = %+v; want %q", c.name, got, c.want)
-		}
-		if n := strings.Count(got.stderr, note); n != c.notes || strings.Count(got.stderr, "could not be read") != c.notes {
-			t.Errorf("%s: stderr = %q; want %d of %q", c.name, got.stderr, c.notes, note)
-		}
 	}
 }
 
@@ -311,35 +223,214 @@ func TestTieringNoteUnreadEntries(t *testing.T) {
 	}
 }
 
-// TestDuOnAServerWithoutTheLargestView asks du on a terminal of a server
-// that refuses the largest view, as a read-only server does: du asks
-// again for the folders, depth 1 with no view, prints them and says why.
-func TestDuOnAServerWithoutTheLargestView(t *testing.T) {
+// TestShowCost is show's Cost line for a path of a Bucket with an
+// inventory in use, read from one getUsage of the path at depth 0: an
+// amount with the notes of its rates, a lower bound where something has
+// no price or the listing is incomplete, a bare amount where only unread
+// entries fall short, with the unread note once; not known where the
+// inventory lists nothing at a path measured or registered after it, or
+// a path has no stored totals, with the step that stores them but on a
+// read-only server; and no line where the path is outside the
+// inventory's prefix, with -o json, or where getUsage fails, which a
+// warning says. It reads the storage, the path and the usage alone, and
+// the record where a step may write.
+func TestShowCost(t *testing.T) {
 	const id = "bk_d6jc2u0fctc5g3p2m7hg"
-	bucket := strings.TrimSuffix(standInArchive, "}") + `,"inventory_id":"` + standInInventoryID + `"}`
-	usage := `{"storage_id":"` + id + `","path":"","inventory_id":"` + standInInventoryID + `","observed_at":"2026-11-29T09:06:00.000000000Z","kind":"prefix","coverage":"full",` +
-		`"subtree":{"file_count":9,"size_bytes":90},"direct":{"file_count":0,"size_bytes":0},"unregistered":{"file_count":9,"size_bytes":90},"registered":[],"classes":[],"folder_markers":0,"unread_entries":0,` +
-		`"children":[{"path":"a/","display_name":"a/","kind":"prefix","subtree":{"file_count":6,"size_bytes":60},"children":[]},{"path":"b/","display_name":"b/","kind":"prefix","subtree":{"file_count":3,"size_bytes":30},"children":[]}]}`
-	server, stand := serveRoutes(t, map[string][]standInAnswer{
-		"GET /api/v1/storage/archive":          {ok(bucket)},
-		"GET /api/v1/storage/" + id + "/usage": {refusal(http.StatusBadRequest, "INVALID_REQUEST", `{"field":"view"}`), ok(usage)},
-		"POST /api/v1/paths/query":             {ok(`{"items":[]}`)},
-	})
-	previous := readScreen
-	readScreen = func(io.Writer, io.Writer) screen { return screen{width: 100, height: 40, outTerminal: true} }
-	t.Cleanup(func() { readScreen = previous })
+	const route = "GET /api/v1/storage/" + id
+	registered := func(at, observation string) string {
+		return `{"path": "mix/", "registered_at": "` + at + `"` + observation + `}`
+	}
+	unread := func(members string) standInAnswer {
+		return ok(`{"path": "mix/", "kind": "directory", "observed_at": "2026-11-24T03:10:00.000000000Z", "coverage": "truncated", ` + members + `
+			"pricing": {"service": "aws-s3", "rates_as_of": "2026-11-23"},
+			"estimated_storage_cost": {"monthly_usd": "171.600000", "billable_bytes": 7516192768}}`)
+	}
+	const observedUnread = `, "observation": {"kind": "directory", "coverage": "truncated", "unread_entries_only": 1, "source": "inventory",
+		"observed_at": "2026-11-24T03:10:00.000000000Z", "subtree": {"file_count": 18, "size_bytes": 40960}}`
+	measured := func(at, kind string) string {
+		return registered("2026-11-29T09:07:00.000000000Z", `, "observation": {"observed_at": "`+at+`", "kind": "`+kind+`", "coverage": "full", "subtree": {"file_count": 1, "size_bytes": 3145728}}`)
+	}
+	nothing := ok(`{"observed_at": "2026-11-29T09:06:00.000000000Z", "kind": null, "coverage": "full", "estimated_storage_cost": {"monthly_usd": "0.000000", "billable_bytes": 0}}`)
+	two := ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "estimated_storage_cost": {"monthly_usd": "2.000000"}}`)
+	uncounted := refusal(http.StatusUnprocessableEntity, "USAGE_READ_LIMIT", `{"path": "mix/", "reason": "not_analyzed", "file_count": 200000000, "file_count_exact": true, "limit_files": 100000000}`)
 
-	got := runAgainst(t, server, "du", "archive:")
-	if got.exit != 0 || !strings.Contains(got.stdout, "a/") || !strings.Contains(got.stderr, "note: this server does not give the largest items under archive:; these are its folders\n") {
-		t.Fatalf("du: %+v", got)
-	}
-	var queries []string
-	for _, sent := range stand.sent {
-		if strings.HasSuffix(sent.route, "/usage") {
-			queries = append(queries, sent.query)
-		}
-	}
-	if len(queries) != 2 || !strings.Contains(queries[0], "view=largest") || strings.Contains(queries[1], "view=") || !strings.Contains(queries[1], "depth=1") {
-		t.Errorf("du asked %q, want the largest view and then depth 1 with no view", queries)
+	for _, tc := range []struct {
+		name, path string
+		usage      standInAnswer
+		readOnly   string
+		args       []string
+		want       commandRun
+	}{
+		{"priced in part, with tiering", registered("2026-11-24T03:10:00.000000000Z", ""), ok(`{"observed_at": "2026-11-24T03:10:00.000000000Z", "pricing": {"service": "aws-s3", "rates_as_of": "2026-11-23"},
+			"estimated_storage_cost": {"monthly_usd": "2.700000", "unpriced_objects": 1, "unpriced_bytes": 3221225472},
+			"classes": [{"storage_class": "INTELLIGENT_TIERING", "subtree": {"file_count": 1}, "estimated_storage_cost": {"monthly_usd": "2.700000", "billable_bytes": 131072}}]}`), "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-24 03:10 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           at least $2 a month, storage only. Inventory as of 2026-11-24 03:10 UTC; 1 file, 3.0 GiB have no price\n" +
+				"                Estimated at 2026-11-23 list prices, in USD; bills and savings may differ.\n" +
+				"                Intelligent-Tiering uses Frequent Access. A colder tier costs less.\n",
+		}},
+		{"json", registered("2026-11-24T03:10:00.000000000Z", ""), two, "", []string{"-o", "json"}, commandRun{}},
+		{"getUsage failed", registered("2026-11-24T03:10:00.000000000Z", ""), refusal(http.StatusConflict, "INVENTORY_NOT_USABLE", `{}`), "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-24 03:10 UTC\n" +
+				"Path measured:  never\n",
+			stderr: "warning: the cost of archive:mix/ could not be read: the server's own words\n",
+		}},
+		{"unread entries only, never refreshed", registered("2026-11-24T03:10:00.000000000Z", ""), unread(`"unread_entries": 1, "unread_entries_only": 1,`), "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-24 03:10 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           $172 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Estimated at 2026-11-23 list prices, in USD; bills and savings may differ.\n",
+			stderr: "note: 1 entry could not be read in this inventory\n",
+		}},
+		{"unread entries only, observed", registered("2026-11-24T03:10:00.000000000Z", observedUnread), unread(`"unread_entries": 1, "unread_entries_only": 1,`), "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-24 03:10 UTC\n" +
+				"Path measured:  2026-11-24 03:10 UTC, live\n" +
+				"Kind:           directory\n" +
+				"Coverage:       truncated\n" +
+				"Files:          18\n" +
+				"Size:           40.0 KiB\n" +
+				"Cost:           $172 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Estimated at 2026-11-23 list prices, in USD; bills and savings may differ.\n",
+			stderr: "note: 1 entry could not be read in this inventory\n",
+		}},
+		{"truncated", registered("2026-11-24T03:10:00.000000000Z", ""), unread(`"unread_entries": 1,`), "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-24 03:10 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           at least $171 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Estimated at 2026-11-23 list prices, in USD; bills and savings may differ.\n",
+		}},
+		{"an object", `{"path": "README"}`, two, "", nil, commandRun{
+			stdout: "Path:           archive:README\n" +
+				"Registered:     0001-01-01 00:00 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           $2 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"a prefix", `{"path": "atlas/"}`, two, "", nil, commandRun{
+			stdout: "Path:           archive:atlas/\n" +
+				"Registered:     0001-01-01 00:00 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           $2 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"an object in a prefix", `{"path": "disks/os.vhd"}`, two, "", nil, commandRun{
+			stdout: "Path:           archive:disks/os.vhd\n" +
+				"Registered:     0001-01-01 00:00 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           $2 a month, storage only. Inventory as of 2026-11-24 03:10 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"outside the inventory's prefix", `{"path": "lab-old/"}`, refusal(http.StatusConflict, "INVENTORY_NOT_USABLE", `{"reason": "outside_prefix", "scope_prefix": "lab/", "path": "lab-old/"}`), "", nil, commandRun{
+			stdout: "Path:           archive:lab-old/\n" +
+				"Registered:     0001-01-01 00:00 UTC\n" +
+				"Path measured:  never\n",
+		}},
+		{"measured after the inventory", measured("2026-11-29T09:07:00.000000000Z", "prefix"), nothing, "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:07 UTC\n" +
+				"Path measured:  2026-11-29 09:07 UTC, live\n" +
+				"Kind:           prefix\n" +
+				"Coverage:       full\n" +
+				"Files:          1\n" +
+				"Size:           3.0 MiB\n" +
+				"Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was measured after it\n",
+		}},
+		{"measured absent after the inventory", measured("2026-11-29T09:07:00.000000000Z", "absent"), nothing, "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:07 UTC\n" +
+				"Path measured:  2026-11-29 09:07 UTC, live\n" +
+				"Kind:           absent\n" +
+				"Files:          1\n" +
+				"Size:           3.0 MiB\n" +
+				"Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"measured before the inventory", measured("2026-11-29T09:05:00.000000000Z", "prefix"), nothing, "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:07 UTC\n" +
+				"Path measured:  2026-11-29 09:05 UTC, live\n" +
+				"Kind:           prefix\n" +
+				"Coverage:       full\n" +
+				"Files:          1\n" +
+				"Size:           3.0 MiB\n" +
+				"Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"registered after the inventory, never refreshed", registered("2026-11-29T09:07:00.000000000Z", ""), nothing, "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:07 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           not known: the inventory as of 2026-11-29 09:06 UTC lists nothing here, and the path was registered after it\n",
+		}},
+		{"registered before the inventory, never refreshed", registered("2026-11-29T09:05:00.000000000Z", ""), nothing, "", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:05 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           $0 a month, storage only. Inventory as of 2026-11-29 09:06 UTC\n" +
+				"                Deleting these objects may save less.\n",
+		}},
+		{"no stored totals", registered("2026-11-29T09:05:00.000000000Z", ""), uncounted, "false", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:05 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           not known: it has no stored totals for the inventory in use and the paths registered now; run varve inventory analyze archive\n",
+		}},
+		{"no stored totals on a read-only server", registered("2026-11-29T09:05:00.000000000Z", ""), uncounted, "true", nil, commandRun{
+			stdout: "Path:           archive:mix/\n" +
+				"Registered:     2026-11-29 09:05 UTC\n" +
+				"Path measured:  never\n" +
+				"Cost:           not known: it has no stored totals for the inventory in use and the paths registered now\n",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var path struct{ Path string }
+			if err := json.Unmarshal([]byte(tc.path), &path); err != nil {
+				t.Fatal(err)
+			}
+			routes := map[string][]standInAnswer{
+				"GET /api/v1/storage/archive": {ok(strings.TrimSuffix(standInInventoried, "}") + `, "live_listing": true}`)},
+				route + "/path":               {ok(tc.path)},
+				route + "/usage":              {tc.usage},
+			}
+			if tc.readOnly != "" {
+				routes["GET /api/v1/record"] = []standInAnswer{ok(`{"server": {"read_only": ` + tc.readOnly + `, "features": []}}`)}
+			}
+			server, stand := serveRoutes(t, routes)
+
+			got := runAgainst(t, server, append([]string{"show", "archive:" + path.Path}, tc.args...)...)
+			if slices.Contains(tc.args, "json") {
+				if !sameJSON(t, got.stdout, tc.path) {
+					t.Errorf("stdout = %s, want the path as answered", got.stdout)
+				}
+				got.stdout = ""
+			}
+			got.check(t, tc.want)
+
+			var asked []string
+			for _, sent := range stand.sent {
+				switch {
+				case sent.route == route+"/usage":
+					asked = append(asked, sent.query)
+				case !strings.HasPrefix(sent.route, "GET /api/v1/storage/") && sent.route != "GET /api/v1/record":
+					t.Errorf("asks %s", sent.route)
+				}
+			}
+			if slices.Contains(tc.args, "json") {
+				if len(asked) != 0 {
+					t.Errorf("-o json asked for the usage: %q", asked)
+				}
+				return
+			}
+			query, err := url.ParseQuery(strings.Join(asked, "&"))
+			if err != nil || len(asked) != 1 || len(query) != 2 || query.Get("path") != path.Path || query.Get("depth") != "0" {
+				t.Errorf("usage queries = %q, want one, of this path at depth 0", asked)
+			}
+		})
 	}
 }

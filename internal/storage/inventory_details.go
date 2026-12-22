@@ -47,13 +47,6 @@ func (phase InventoryProgressPhase) Valid() bool {
 	return false
 }
 
-// listingDetailReader reads current workspace facts when the runner has a
-// local inventory workspace.
-type listingDetailReader interface {
-	InventorySupervised(context.Context, extid.StorageID, extid.Payload) *bool
-	InventoryResumeReason(extid.StorageID, extid.Payload) InventoryResumeReason
-}
-
 // WithDetails answers record with the workspace facts that its status
 // admits. These facts can change after the row was read.
 func (lister *InventoryLister) WithDetails(ctx context.Context, record InventoryRecord) InventoryRecord {
@@ -65,20 +58,16 @@ func (lister *InventoryLister) WithDetails(ctx context.Context, record Inventory
 		record.Stage = InventoryStageImporting
 	}
 
-	if details, ok := lister.runner.(listingDetailReader); ok {
+	if lister.runner != nil {
 		switch {
 		case record.Status.Active():
-			record.Supervised = details.InventorySupervised(ctx, record.StorageID, record.ID)
+			record.Supervised = lister.runner.InventorySupervised(ctx, record.StorageID, record.ID)
 		case record.Status == InventoryInterrupted:
-			record.ResumeReason = details.InventoryResumeReason(record.StorageID, record.ID)
+			record.ResumeReason = lister.runner.InventoryResumeReason(record.StorageID, record.ID)
 		}
-	}
 
-	if record.Status == InventoryCompleted && record.Result != nil {
-		if reader, ok := lister.runner.(interface {
-			InventoryStoredBytes(context.Context, extid.StorageID, extid.Payload, string) *int64
-		}); ok {
-			record.StoredBytes = reader.InventoryStoredBytes(ctx, record.StorageID, record.ID, record.Result.ManifestSHA256)
+		if record.Status == InventoryCompleted && record.Result != nil {
+			record.StoredBytes = lister.runner.InventoryStoredBytes(ctx, record.StorageID, record.ID, record.Result.ManifestSHA256)
 		}
 	}
 	return lister.WithProgress(record)
@@ -95,16 +84,10 @@ func (lister *InventoryLister) importingAttempt(id extid.Payload, attempt int64)
 // WithProgress answers record with the current attempt's latest sample,
 // its time an Instant.
 func (lister *InventoryLister) WithProgress(record InventoryRecord) InventoryRecord {
-	if !record.Status.Listing() || record.Ownership != InventoryManaged || record.AttemptStartedAt == nil {
+	if !record.Status.Listing() || record.Ownership != InventoryManaged || record.AttemptStartedAt == nil || lister.runner == nil {
 		return record
 	}
-	readProgress := lister.runner.Progress
-	if details, ok := lister.runner.(interface {
-		DetailedInventoryProgress(extid.StorageID, extid.Payload) *InventoryProgress
-	}); ok {
-		readProgress = details.DetailedInventoryProgress
-	}
-	progress := readProgress(record.StorageID, record.ID)
+	progress := lister.runner.Progress(record.StorageID, record.ID)
 	if progress == nil {
 		return record
 	}

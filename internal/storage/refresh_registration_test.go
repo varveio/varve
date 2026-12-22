@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
@@ -23,12 +24,17 @@ import (
 // truncatingSource records each live read and reports every path it is
 // asked for read in part, as a walk that its budget ended does.
 type truncatingSource struct {
+	storage.RefreshResolver
 	limits []observation.Limits
 	paths  [][]string
 }
 
 func (source *truncatingSource) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (observation.MultiSource, error) {
 	return source, nil
+}
+
+func (*truncatingSource) ResolveInventory(context.Context, extid.StorageID, storage.RefreshBinding, storage.InventoryHandleRecord) (observation.MultiSource, error) {
+	return nil, apierr.New(apierr.CodeCapabilityUnavailable, "inventory refresh is unavailable", nil)
 }
 
 func (source *truncatingSource) ObserveMany(_ context.Context, _ observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
@@ -51,7 +57,7 @@ type registrationBucket struct {
 	refresher *storage.Refresher
 }
 
-func newRegistrationBucket(t *testing.T, liveListing bool, source storage.RefreshObserverResolver, paths ...string) registrationBucket {
+func newRegistrationBucket(t *testing.T, liveListing bool, source storage.RefreshResolver, paths ...string) registrationBucket {
 	t.Helper()
 	ctx := context.Background()
 	store := openTestStore(ctx, t, filepath.Join(t.TempDir(), "varve.db"))
@@ -68,7 +74,7 @@ func newRegistrationBucket(t *testing.T, liveListing bool, source storage.Refres
 		t.Fatal(err)
 	}
 	for _, path := range paths {
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
+		if _, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: path}}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,11 +92,11 @@ func (bucket registrationBucket) observeFully(t *testing.T, path string) int64 {
 	if _, err := bucket.store.PublishPathRefresh(ctx, bucket.id, bucket.fullRead(path)); err != nil {
 		t.Fatal(err)
 	}
-	generation, err := bucket.store.GetPathRefreshGeneration(ctx, bucket.id, path)
+	claim, err := bucket.store.ClaimRegistrationObservation(ctx, bucket.id, path, 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return generation
+	return claim.Generation
 }
 
 // fullRead is a live read of path that found a full observation there and
@@ -128,7 +134,12 @@ func TestRegistrationLiveReadIsBoundedAndPublishesTruncation(t *testing.T) {
 		t.Fatalf("path after a budgeted read = (%+v, %v), want a truncated observation", runs.Observation, err)
 	}
 
-	if err := bucket.store.SetLiveListing(ctx, bucket.id, false, bucket.now); err != nil {
+	if _, err := bucket.store.UpdateStorage(ctx, storage.StorageRef{ID: &bucket.id}, bucket.now, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		changed := *current.Bucket
+		changed.LiveListing = false
+		current.Bucket = &changed
+		return current, nil
+	}, storage.UpdateStorageOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "later/", registrationKey(t, bucket.store, bucket.id, "later/"), true); err != nil {
@@ -167,10 +178,9 @@ func TestRegistrationLiveReadGivesWayToAnInventoryAttachedMidRead(t *testing.T) 
 	ctx := context.Background()
 	source := &attachingSource{}
 	bucket := newRegistrationBucket(t, true, source, "runs/")
-	attached := storage.InventoryHandleRecord{Location: "/runs/a", PublishedAt: bucket.now.Add(-time.Hour), ManifestSHA256: strings.Repeat("a", 64), AttachedAt: bucket.now}
-	source.attach = func(ctx context.Context) error {
-		_, err := bucket.store.AttachInventoryHandle(ctx, bucket.id, attached, nil)
-		return err
+	source.attach = func(context.Context) error {
+		putInUse(t, bucket.store, importedListing(bucket.id, extid.Payload{0xee}, bucket.now.Add(-time.Hour)))
+		return nil
 	}
 
 	if _, err := bucket.refresher.ObserveFirst(ctx, bucket.id, "runs/", registrationKey(t, bucket.store, bucket.id, "runs/"), true); err != nil {
@@ -210,7 +220,7 @@ func TestRegistrationObservesThePathAlone(t *testing.T) {
 	source := &truncatingSource{}
 	bucket := newRegistrationBucket(t, true, source, "runs/child/")
 	child := bucket.observeFully(t, "runs/child/")
-	if _, err := bucket.store.RegisterPath(ctx, bucket.id, "runs/", nil, bucket.now); err != nil {
+	if _, err := bucket.store.ApplyRegistrationsAtomically(ctx, bucket.id, []storage.RegistrationWrite{{Path: "runs/"}}, bucket.now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -224,8 +234,8 @@ func TestRegistrationObservesThePathAlone(t *testing.T) {
 	if err != nil || kept.Observation == nil || kept.Observation.Coverage != observation.CoverageFull || kept.Observation.Stats.Bytes != 100 {
 		t.Fatalf("child after its parent's registration = (%+v, %v), want its full observation kept", kept.Observation, err)
 	}
-	if generation, err := bucket.store.GetPathRefreshGeneration(ctx, bucket.id, "runs/child/"); err != nil || generation != child {
-		t.Fatalf("child generation = (%d, %v), want %d: nothing in flight superseded", generation, err, child)
+	if claim, err := bucket.store.ClaimRegistrationObservation(ctx, bucket.id, "runs/child/", 0, true); err != nil || claim.Generation != child {
+		t.Fatalf("child generation = (%d, %v), want %d: nothing in flight superseded", claim.Generation, err, child)
 	}
 }
 
@@ -257,40 +267,46 @@ func registrationKey(t *testing.T, store *storesqlite.Store, id extid.StorageID,
 	return state.RegistrationKey
 }
 
-// putInUse puts an imported inventory of id, of its own listing, which
-// ended at listed, in use as importInventory does, and answers its handle.
-func putInUse(t *testing.T, store *storesqlite.Store, id extid.StorageID, inventoryID extid.Payload, listed time.Time) storage.InventoryHandleRecord {
-	t.Helper()
-	ctx := context.Background()
+// importedListing is an imported inventory of id, a whole listing that
+// ended at listed, with a manifest and location named for inventoryID.
+func importedListing(id extid.StorageID, inventoryID extid.Payload, listed time.Time) storage.ExternalInventory {
 	manifest := strings.Repeat(fmt.Sprintf("%02x", inventoryID[0]), 32)
-	handle := storage.InventoryHandleRecord{InventoryID: &inventoryID, Location: "/listings/" + manifest[:2], PublishedAt: listed, ManifestSHA256: manifest}
-	row := storage.ExternalInventory{
+	return storage.ExternalInventory{
 		ID:         inventoryID,
 		StorageID:  id,
-		Location:   handle.Location,
+		Location:   "/listings/" + manifest[:2],
 		ImportedAt: listed,
 		Result:     storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &listed, ListingFinishedAt: listed, ManifestSHA256: manifest},
 	}
+}
+
+// putInUse imports row and puts it in use as importInventory does, when
+// its listing ended, and answers its handle.
+func putInUse(t *testing.T, store *storesqlite.Store, row storage.ExternalInventory) storage.InventoryHandleRecord {
+	t.Helper()
+	ctx := context.Background()
 	if _, _, err := store.InsertExternalInventory(ctx, row); err != nil {
 		t.Fatal(err)
 	}
 
 	// A read that captured no path keeps every registered path as it is.
+	listed, manifest := row.Result.ListingFinishedAt, row.Result.ManifestSHA256
 	use := storage.InventoryUse{
-		StorageID:   id,
-		InventoryID: inventoryID,
-		Handle:      storage.InventoryHandleRecord{Location: handle.Location, PublishedAt: listed, ManifestSHA256: manifest},
-		Read:        storage.PathRead{StorageID: id, Source: storage.ObservationSourceInventory, InventoryID: &inventoryID, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
+		StorageID:   row.StorageID,
+		InventoryID: row.ID,
+		Handle:      storage.InventoryHandleRecord{Location: row.Location, PublishedAt: listed, ManifestSHA256: manifest},
+		Read:        storage.PathRead{StorageID: row.StorageID, Source: storage.ObservationSourceInventory, InventoryID: &row.ID, Run: manifest, BeganAt: listed, EndedAt: listed, Captured: map[string]bool{}},
 	}
 	if result, err := store.PutInventoryInUse(ctx, use, listed); err != nil || result.Refusal != nil {
 		t.Fatalf("put inventory in use = (%+v, %v)", result, err)
 	}
-	return handle
+	return storage.InventoryHandleRecord{InventoryID: &row.ID, Location: row.Location, PublishedAt: listed, ManifestSHA256: manifest}
 }
 
 // swappingInventory is a Filesystem's inventories as a stub: reading the
 // first one puts another in use, as an import landing mid-read does.
 type swappingInventory struct {
+	storage.RefreshResolver
 	first   string
 	swap    func()
 	missing bool
@@ -344,15 +360,15 @@ func TestRegistrationRereadsAnInventoryReplacedMidRead(t *testing.T) {
 	for _, missing := range []bool{false, true} {
 		for _, live := range []bool{true, false} {
 			ctx := context.Background()
-			fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
-			if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+			fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true})
+			if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "dir"}}, fixture.now); err != nil {
 				t.Fatal(err)
 			}
-			first := putInUse(t, fixture.store, fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour))
+			first := putInUse(t, fixture.store, importedListing(fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour)))
 			var second storage.InventoryHandleRecord
 			resolver := &swappingInventory{first: first.Location, missing: missing}
 			resolver.swap = func() {
-				second = putInUse(t, fixture.store, fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute))
+				second = putInUse(t, fixture.store, importedListing(fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute)))
 				resolver.swap = func() {}
 			}
 
@@ -395,14 +411,14 @@ func (store *claimHook) ClaimRegistrationObservation(ctx context.Context, id ext
 func TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange(t *testing.T) {
 	for _, again := range []bool{true, false} {
 		ctx := context.Background()
-		fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
-		if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+		fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true})
+		if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "dir"}}, fixture.now); err != nil {
 			t.Fatal(err)
 		}
-		first := putInUse(t, fixture.store, fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour))
+		first := putInUse(t, fixture.store, importedListing(fixture.id, extid.Payload{1}, fixture.now.Add(-time.Hour)))
 		resolver := &swappingInventory{first: first.Location}
 		resolver.swap = func() {
-			putInUse(t, fixture.store, fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute))
+			putInUse(t, fixture.store, importedListing(fixture.id, extid.Payload{2}, fixture.now.Add(-30*time.Minute)))
 			resolver.swap = func() {}
 		}
 		store := &claimHook{Store: fixture.store, before: func() {}}
@@ -414,7 +430,7 @@ func TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange(t *testing.T) {
 			if !again {
 				return
 			}
-			if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+			if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "dir"}}, fixture.now); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -442,12 +458,12 @@ func TestRegistrationKeepsItsFirstClaimAcrossAnInventoryChange(t *testing.T) {
 // not be read live.
 func TestRegistrationPublishesNothingForAnInventoryMiss(t *testing.T) {
 	ctx := context.Background()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "gone", nil, fixture.now.Add(-2*time.Hour)); err != nil {
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "gone"}}, fixture.now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	listed := fixture.now.Add(-time.Hour)
-	putInUse(t, fixture.store, fixture.id, extid.Payload{1}, listed)
+	putInUse(t, fixture.store, importedListing(fixture.id, extid.Payload{1}, listed))
 	missing := inventoryStubResolver{observe: func(paths []string) []observation.TargetResult {
 		results := make([]observation.TargetResult, len(paths))
 		for index, path := range paths {
@@ -473,8 +489,8 @@ func TestRegistrationPublishesNothingForAnInventoryMiss(t *testing.T) {
 // no inventory, unobserved without an error: nothing may be read.
 func TestRegistrationOnAnotherMachineWithoutAnInventoryReadsNothing(t *testing.T) {
 	ctx := context.Background()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true, Machine: storage.MachineRef{Name: "laptop"}}, false)
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "dir", nil, fixture.now); err != nil {
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true, Machine: storage.MachineRef{Name: "laptop"}})
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "dir"}}, fixture.now); err != nil {
 		t.Fatal(err)
 	}
 

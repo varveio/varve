@@ -40,7 +40,7 @@ const DefaultRegisterMinObjects = DefaultScanFileLimit
 // summed by key prefix,
 // where the path's stored totals do not answer it. The rows are counted
 // before the read from where their keys lie in the inventory, which reads
-// none of them (bucketFileCounter); a read of that many takes about half
+// none of them (PatternReader.BucketFiles); a read of that many takes about half
 // a minute from a local disk, and a read whose rows are not placed so is
 // read within UsageTimeout. It bounds the read the request makes, never the
 // Bucket: a small path of a large Bucket is read. It is a variable so
@@ -81,8 +81,8 @@ type UsageLimits struct {
 // it states, as a read-only server's does, and else UsageReadLimit and
 // UsageFolderLimit.
 func (s *Service) usageLimits() UsageLimits {
-	if limited, ok := s.usages.(interface{ UsageLimits() UsageLimits }); ok {
-		return limited.UsageLimits()
+	if s.usages != nil {
+		return s.usages.UsageLimits()
 	}
 	return UsageLimits{Rows: UsageReadLimit, Folders: UsageFolderLimit}
 }
@@ -151,17 +151,6 @@ type LevelFigures struct {
 	Version       InventoryVersion
 }
 
-// LevelFiguresReader reads LevelFigures for a level and its children.
-type LevelFiguresReader interface {
-	LevelFigures(ctx context.Context, id extid.StorageID, path string, children []string) (LevelFigures, error)
-}
-
-// StoredFiguresReader reads StoredFigures for a path, with every
-// registration of the storage when everyRegistration is set.
-type StoredFiguresReader interface {
-	StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (StoredFigures, error)
-}
-
 // errInventoryMoved says that the snapshot of stored totals is of another
 // inventory, or another version of it, than the handle a usage report
 // pinned: the report is read again (Service.Summarize).
@@ -170,9 +159,7 @@ var errInventoryMoved = errors.New("storage: the inventory in use changed during
 // of reports whether the snapshot is of handle's inventory, or of no
 // inventory as handle is, at handle's manifest.
 func (figures StoredFigures) of(handle InventoryHandleRecord) bool {
-	sameID := figures.InventoryID == nil && handle.InventoryID == nil ||
-		figures.InventoryID != nil && handle.InventoryID != nil && *figures.InventoryID == *handle.InventoryID
-	return sameID && figures.ManifestSHA256 == handle.ManifestSHA256
+	return handle.sameVersion(figures.InventoryID, figures.ManifestSHA256)
 }
 
 // stored is the path's stored totals, nil unless they are complete and
@@ -323,11 +310,7 @@ type storedAnswer struct {
 // hold of the children asked for in another order, largestOnly is how
 // many it names, for a refusal of the read to say.
 func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket BucketRecord, path string, input usage.Request, query UsageQuery, handle InventoryHandleRecord) (answer *storedAnswer, largestOnly int, err error) {
-	reader, ok := s.repository.(StoredFiguresReader)
-	if !ok {
-		return nil, 0, nil
-	}
-	figures, err := reader.StoredFigures(ctx, id, path, query.panels())
+	figures, err := s.repository.StoredFigures(ctx, id, path, query.panels())
 	if err != nil {
 		return nil, 0, mapStorageNotFound(id, err)
 	}
@@ -421,18 +404,17 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket Bu
 // holds of the same inventory version decides where it is the path's own
 // or, as one of a folder holding the path, within the limit
 // (StoredFigures.files); otherwise the inventory's key index counts the
-// rows (bucketFileCounter). A read whose rows neither counts is not
+// rows (PatternReader.BucketFiles). A read whose rows neither counts is not
 // large: it is read, within UsageTimeout.
 func (s *Service) usageReadRows(ctx context.Context, id extid.StorageID, bucket BucketRecord, path string, figures StoredFigures, handle InventoryHandleRecord) (int64, bool, error) {
 	limit := s.usageLimits().Rows
 	if files, exact := figures.files(id, path); files != nil && (exact || *files <= limit) {
 		return *files, *files > limit, nil
 	}
-	counter, ok := s.usages.(bucketFileCounter)
-	if !ok {
+	if s.usages == nil {
 		return 0, false, nil
 	}
-	files, err := counter.BucketFiles(ctx, bucket, id, handle, path)
+	files, err := s.usages.BucketFiles(ctx, bucket, id, handle, path)
 	switch {
 	case errors.Is(err, ErrInventoryMoved):
 		return 0, false, errInventoryMoved

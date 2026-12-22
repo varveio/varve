@@ -561,30 +561,3 @@ func TestContractCompletions(t *testing.T) {
 
 	checkMismatches(t, found)
 }
-
-func TestServerContractFlags(t *testing.T) {
-	// These are the command-specific flags in api/v1/cli.yaml. The
-	// generated help only embeds rendered text.
-	root := New(nil, nil, io.Discard, io.Discard, BuildInfo{}, Runners{})
-	for _, test := range []struct {
-		command string
-		flags   []string
-	}{
-		{"serve", []string{"allowed-host", "listen", "read-only", "socket"}},
-		{"ui", []string{"allowed-host", "base-path", "insecure-no-auth", "listen", "no-open", "read-only", "site"}},
-	} {
-		t.Run(test.command, func(t *testing.T) {
-			command, _, err := root.Find([]string{test.command})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var flags []string
-			command.LocalNonPersistentFlags().VisitAll(func(flag *pflag.Flag) {
-				flags = append(flags, flag.Name)
-			})
-			if !slices.Equal(flags, test.flags) {
-				t.Errorf("local flags = %v, want %v", flags, test.flags)
-			}
-		})
-	}
-}

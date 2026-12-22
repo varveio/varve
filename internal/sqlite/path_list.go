@@ -71,6 +71,7 @@ func orderedPaths(ctx context.Context, tx *sql.Tx, storagePK int64, list storage
 		if err != nil {
 			return nil, err
 		}
+		// Unless asked, a build's registrations change no list (pathcond.RegistrationMethod).
 		if !list.IncludeAutomatic {
 			if paths, err = withoutAutomatic(ctx, sqlcgen.New(tx), storagePK, paths); err != nil {
 				return nil, err
@@ -156,6 +157,7 @@ func pathsByScalar(ctx context.Context, tx *sql.Tx, storagePK int64, list storag
 	args := []any{storagePK}
 	if selected == nil {
 		appendAncestorCondition(&statement, &args, list.Storage.Type, list.Ancestor)
+		// Unless asked, a build's registrations change no list (pathcond.RegistrationMethod).
 		if !list.IncludeAutomatic {
 			statement.WriteString("\n  AND registration_method = 'manual'")
 		}

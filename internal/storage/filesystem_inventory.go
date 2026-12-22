@@ -102,10 +102,3 @@ type FilesystemContentsResult struct {
 type FilesystemInventoryChildrenSource interface {
 	ListFilesystemInventoryChildren(context.Context, FilesystemRecord, InventoryHandleRecord, FilesystemContentsRequest) (FilesystemContentsResult, error)
 }
-
-// filesystemInventorySource is the inventory producer the Bucket children
-// source also serves, or nil.
-func (s *Service) filesystemInventorySource() FilesystemInventoryChildrenSource {
-	source, _ := s.bucketSource.(FilesystemInventoryChildrenSource)
-	return source
-}

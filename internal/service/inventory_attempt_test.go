@@ -5,6 +5,8 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
 
@@ -289,4 +293,31 @@ func earlierOrSame(t *testing.T, a, b string) bool {
 		t.Fatalf("parse %q, %q: %v %v", a, b, errA, errB)
 	}
 	return !at.After(bt)
+}
+
+// TestReopeningAHeldListingSaysItIsHeld reopens, for its
+// next attempt, an inventory whose files another lister holds: the answer
+// is storage.ErrListingHeld, which a resume reports as a listing still
+// going on.
+func TestReopeningAHeldListingSaysItIsHeld(t *testing.T) {
+	record := newListerRecord(t)
+	storageID := record.workID(t)
+	id, err := extid.NewPayload(time.Now(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lister := swathLister{home: record.home, bindings: record.store}
+	held, err := lister.Hold(storageID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Release()
+
+	reopened, err := lister.Reopen(storageID, id)
+	if !errors.Is(err, storage.ErrListingHeld) {
+		if reopened != nil {
+			reopened.Release()
+		}
+		t.Fatalf("Reopen of a held listing = %v, want it held", err)
+	}
 }

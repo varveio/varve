@@ -21,11 +21,6 @@ import (
 
 var errBrowserClosed = errors.New("inventory browser is closed")
 
-// inventoryHandleReader reads a Bucket's attached inventory handle, if any.
-type inventoryHandleReader interface {
-	GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error)
-}
-
 // inventoryBrowser serves Bucket contents and inventory refreshes from attached
 // Swath inventories. It keeps at most one admitted inventory current per
 // Bucket, keyed by the handle's location, manifest hash, and sealed snapshot,
@@ -39,7 +34,7 @@ type inventoryHandleReader interface {
 // opened entries, so a reopen of the same run reads warm. Close prevents
 // new admissions.
 type inventoryBrowser struct {
-	handles inventoryHandleReader
+	handles storage.InventoryRepository
 
 	// logger, if set, receives one record per inventory-backed contents page;
 	// nil is silent.
@@ -103,11 +98,6 @@ type inventoryEntry struct {
 	root    inventoryRootDeviceCache
 }
 
-// inventoryRecordReader reads the record of an inventory in use.
-type inventoryRecordReader interface {
-	GetInventoryRecord(context.Context, extid.Payload) (storage.InventoryRecord, error)
-}
-
 // inventoryRootDeviceCache stores a successful lookup for the inventory ID
 // within one admitted manifest. A nil device can be a successful result.
 // The gate serializes scans while letting a waiting request honor its context.
@@ -159,7 +149,7 @@ type inventoryLease struct {
 	once    sync.Once
 }
 
-func newInventoryBrowser(handles inventoryHandleReader) *inventoryBrowser {
+func newInventoryBrowser(handles storage.InventoryRepository) *inventoryBrowser {
 	if handles == nil {
 		return nil
 	}
@@ -386,10 +376,8 @@ func (browser *inventoryBrowser) admissionError(ctx context.Context, handle stor
 		return err
 	}
 
-	if reader, ok := browser.handles.(inventoryRecordReader); ok {
-		if _, lookupErr := reader.GetInventoryRecord(ctx, *handle.InventoryID); errors.Is(lookupErr, storage.ErrInventoryNotFound) {
-			return invalidBucketChildrenCursor()
-		}
+	if _, lookupErr := browser.handles.GetInventoryRecord(ctx, *handle.InventoryID); errors.Is(lookupErr, storage.ErrInventoryNotFound) {
+		return invalidBucketChildrenCursor()
 	}
 	return err
 }

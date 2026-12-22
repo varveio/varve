@@ -184,3 +184,32 @@ func TestStoredLeavesOutWhatItDoesNotHold(t *testing.T) {
 		t.Errorf("bins out of order: %+v", result.Timeline.Bins)
 	}
 }
+
+func TestClassesAtMinimums(t *testing.T) {
+	class := func(label string, minimum int64) OwnClass {
+		return OwnClass{ClassGroup: ClassGroup{Group: Group{Label: label}}, Minimum: minimum}
+	}
+	card := map[string]int64{"STANDARD_IA": 131072, "GLACIER_IR": 131072}
+	tests := []struct {
+		name     string
+		classes  []OwnClass
+		minimums map[string]int64
+		want     bool
+	}{
+		{"no classes", nil, card, true},
+		{"every class at the card's minimum", []OwnClass{class("STANDARD_IA", 131072), class("GLACIER_IR", 131072)}, card, true},
+		{"a class the card does not name, at 0", []OwnClass{class("STANDARD", 0)}, card, true},
+		{"a class the card does not name, at a minimum", []OwnClass{class("STANDARD", 4096)}, card, false},
+		{"one class at an older minimum", []OwnClass{class("STANDARD_IA", 131072), class("GLACIER_IR", 65536)}, card, false},
+		{"first class at an older minimum", []OwnClass{class("STANDARD_IA", 65536), class("GLACIER_IR", 131072)}, card, false},
+		{"no rate card, every class at 0", []OwnClass{class("STANDARD_IA", 0)}, nil, true},
+		{"no rate card, a class at a minimum", []OwnClass{class("STANDARD_IA", 131072)}, nil, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := ClassesAtMinimums(test.classes, test.minimums); got != test.want {
+				t.Fatalf("ClassesAtMinimums() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}

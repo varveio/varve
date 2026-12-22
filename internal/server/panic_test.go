@@ -11,14 +11,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
-	"github.com/varveio/varve/internal/service"
 )
 
 // TestAPanickingOperationAnswersInternal makes listMachineMounts panic
@@ -26,11 +24,7 @@ import (
 // the panic value is logged and not in the answer, and the next request is
 // served.
 func TestAPanickingOperationAnswersInternal(t *testing.T) {
-	backend, closeRecord, err := service.OpenBackend(t.Context(), service.Home(filepath.Join(t.TempDir(), "home")), "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = closeRecord() })
+	backend := openTestBackend(t)
 
 	const secret = "untrusted-name"
 	panicked := false

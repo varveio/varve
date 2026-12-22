@@ -20,14 +20,6 @@ type KeyInInventory struct {
 	Object, Absent, Folder bool
 }
 
-// bucketFolderReader looks up one key of a Bucket in the version of its
-// inventory a handle names (KeyInInventory), with one lookup, and with
-// folder a page of one entry under key+"/". A version no longer readable is
-// ErrInventoryMoved.
-type bucketFolderReader interface {
-	InventoryBucketFolder(ctx context.Context, id extid.StorageID, bucket BucketRecord, key string, handle InventoryHandleRecord, folder bool) (KeyInInventory, error)
-}
-
 // Admit takes a turn of the reads of inventories a server allows at once,
 // and returns the context the read runs under, which may end at the
 // server's limit of a read, and what gives the turn back. A nil Admit
@@ -169,8 +161,7 @@ func (s *Service) ResolvePath(ctx context.Context, id extid.StorageID, path stri
 // inventoryKey reads what the version handle names of the inventory in use
 // says of key, and of key+"/" with folder.
 func (s *Service) inventoryKey(ctx context.Context, id extid.StorageID, key string, handle InventoryHandleRecord, folder bool) (KeyInInventory, error) {
-	reader, ok := s.bucketSource.(bucketFolderReader)
-	if !ok {
+	if s.bucketSource == nil {
 		return KeyInInventory{}, errors.New("no reader of a Bucket's inventory")
 	}
 	bucket, err := s.entriesBucket(ctx, id)
@@ -178,7 +169,7 @@ func (s *Service) inventoryKey(ctx context.Context, id extid.StorageID, key stri
 		return KeyInInventory{}, err
 	}
 
-	return reader.InventoryBucketFolder(ctx, id, bucket, key, handle, folder)
+	return s.bucketSource.InventoryBucketFolder(ctx, id, bucket, key, handle, folder)
 }
 
 // Holds reports whether a read that answered for resolution.Path answered
@@ -229,7 +220,8 @@ func choosePath(path string, folder bool) string {
 }
 
 // pathRegistered reports whether path is a registered path of id, an
-// automatic registration only with includeAutomatic.
+// automatic registration only with includeAutomatic: unless asked, a
+// build's registrations change no resolution (pathcond.RegistrationMethod).
 func (s *Service) pathRegistered(ctx context.Context, id extid.StorageID, path string, includeAutomatic bool) (bool, error) {
 	record, err := s.repository.GetRegisteredPath(ctx, id.Owner(), path)
 	switch {
@@ -238,5 +230,5 @@ func (s *Service) pathRegistered(ctx context.Context, id extid.StorageID, path s
 	case err != nil:
 		return false, mapStorageNotFound(id, err)
 	}
-	return includeAutomatic || !record.RegistrationMethod.Automatic(), nil
+	return includeAutomatic || record.RegistrationMethod.Manual(), nil
 }

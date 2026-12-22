@@ -12,30 +12,38 @@ import (
 // Mac's Data volume that has no slug, as its machine path with no trailing
 // /, in du's table and wide and in summary's header, which a pipe receives
 // as a terminal shows them; tsv and json have the volume's path, Users, as
-// they had before du changed.
+// they had before du changed. Every other command spells it with its
+// trailing /, as show's Path does. du's step for a missing path under
+// /Library spells the firmlink's folder mac:/Library in table output and
+// mac:/Library/ in TSV output.
 func TestFirmlinkFolderSpelling(t *testing.T) {
-	run := firmlinkFolderStandIn(t, "Users")
+	tsvHeader := "storage_id\tpath\tfile_count\tsize_bytes\tmonthly_usd\tobserved_at\tallocated_bytes\tcoverage\tunpriced_objects\tunpriced_bytes\tprice_basis\tunsized_files\tunmeasured_entries\n"
+	refused := "error: no such path in this inventory: mac:/Library/missing\n  to see what is there: varve ls "
 	tsvRow := "\t2\t3072\t\\N\t2026-11-29T09:00:00.000000000Z\t8192\tfull\t\\N\t\\N\t\\N\t0\t0\n"
 	for _, c := range []struct {
+		// path is the path the stand-in serves (firmlinkFolderStandIn).
+		path string
 		args []string
 		want string
+		// failed is what a refused command prints, in place of want.
+		failed *commandRun
 	}{
-		{[]string{"du", "mac:/Users", "--depth", "1"}, "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
+		{path: "Users", args: []string{"du", "mac:/Users", "--depth", "1"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
 			"PATH        FILES  ON DISK\n" +
 			"mac:/Users      2  8.0 KiB\n" +
 			"dana            2  8.0 KiB\n"},
-		{[]string{"du", "mac:/Users", "--depth", "1", "-o", "wide"}, "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
+		{path: "Users", args: []string{"du", "mac:/Users", "--depth", "1", "-o", "wide"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
 			"PATH        FILES  ON DISK     SIZE  COVERAGE  UNPRICED\n" +
 			"mac:/Users      2  8.0 KiB  3.0 KiB  full      \n" +
 			"dana            2  8.0 KiB  3.0 KiB  full      \n"},
-		{[]string{"summary", "mac:/Users"}, "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
+		{path: "Users", args: []string{"summary", "mac:/Users"}, want: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n" +
 			"mac:/Users  2 files · 3.0 KiB\n" +
 			"  No pattern repeats here.\n" +
 			"  All 2 files are directly in this folder, in no folder under it.\n"},
-		{[]string{"du", "mac:/Users", "--depth", "1", "-o", "tsv"}, "storage_id\tpath\tfile_count\tsize_bytes\tmonthly_usd\tobserved_at\tallocated_bytes\tcoverage\tunpriced_objects\tunpriced_bytes\tprice_basis\tunsized_files\tunmeasured_entries\n" +
+		{path: "Users", args: []string{"du", "mac:/Users", "--depth", "1", "-o", "tsv"}, want: tsvHeader +
 			"fs_d6jc2s8fctc5g3p2m7g0\tUsers" + tsvRow +
 			"fs_d6jc2s8fctc5g3p2m7g0\tUsers/dana" + tsvRow},
-		{[]string{"du", "mac:/Users", "--depth", "1", "-o", "json"}, `{
+		{path: "Users", args: []string{"du", "mac:/Users", "--depth", "1", "-o", "json"}, want: `{
   "storage_id": "fs_d6jc2s8fctc5g3p2m7g0",
   "path": "Users",
   "kind": "directory",
@@ -63,8 +71,8 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "registered": []
 }
 `},
-		{[]string{"summary", "mac:/Users", "-o", "tsv"}, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
-		{[]string{"summary", "mac:/Users", "-o", "json"}, `{
+		{path: "Users", args: []string{"summary", "mac:/Users", "-o", "tsv"}, want: "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n"},
+		{path: "Users", args: []string{"summary", "mac:/Users", "-o", "json"}, want: `{
   "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0",
   "path": "Users",
   "observed_at": "2026-11-29T09:00:00.000000000Z",
@@ -98,40 +106,20 @@ func TestFirmlinkFolderSpelling(t *testing.T) {
   "abstained": false
 }
 `},
+		{path: "Users", args: []string{"show", "mac:/Users"},
+			want: "Path:           mac:/Users/\nRegistered:     2026-11-29 09:00 UTC\nPath measured:  never\n"},
+		{path: "Library/missing", args: []string{"du", "mac:/Library/missing"},
+			failed: &commandRun{exit: 1, stdout: "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n", stderr: refused + "mac:/Library\n"}},
+		{path: "Library/missing", args: []string{"du", "mac:/Library/missing", "-o", "tsv"},
+			failed: &commandRun{exit: 1, stdout: tsvHeader, stderr: refused + "mac:/Library/\n"}},
 	} {
-		got := run(c.args...)
-		if got.exit != 0 || got.stderr != "" || got.stdout != withInventoryAge(c.want, got.stdout) {
-			t.Errorf("%v: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", c.args, got.exit, got.stderr, got.stdout, c.want)
+		got := firmlinkFolderStandIn(t, c.path)(c.args...)
+		want := commandRun{stdout: c.want}
+		if c.failed != nil {
+			want = *c.failed
 		}
-	}
-}
-
-// TestFirmlinkFolderStep spells the firmlink's own folder, in du's step
-// for a missing path under /Library, as mac:/Library in table output
-// and mac:/Library/ in TSV output.
-func TestFirmlinkFolderStep(t *testing.T) {
-	run := firmlinkFolderStandIn(t, "Library/missing")
-	refused := "error: no such path in this inventory: mac:/Library/missing\n  to see what is there: varve ls "
-	for _, c := range []struct {
-		format, stdout, stderr string
-	}{
-		{"table", "Inventory as of 2026-11-29 09:00 UTC · @AGE@\n", refused + "mac:/Library\n"},
-		{"tsv", "storage_id\tpath\tfile_count\tsize_bytes\tmonthly_usd\tobserved_at\tallocated_bytes\tcoverage\tunpriced_objects\tunpriced_bytes\tprice_basis\tunsized_files\tunmeasured_entries\n", refused + "mac:/Library/\n"},
-	} {
-		got := run("du", "mac:/Library/missing", "-o", c.format)
-		if got.exit == 0 || got.stdout != withInventoryAge(c.stdout, got.stdout) || got.stderr != c.stderr {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q, want %q and %q", c.format, got.exit, got.stdout, got.stderr, c.stdout, c.stderr)
-		}
-	}
-}
-
-// TestFirmlinkFolderShow prints the registered firmlink folder's Path in
-// show as every command but du and summary spells it, with its trailing /.
-func TestFirmlinkFolderShow(t *testing.T) {
-	run := firmlinkFolderStandIn(t, "Users")
-	want := "Path:           mac:/Users/\nRegistered:     2026-11-29 09:00 UTC\nPath measured:  never\n"
-	if got := run("show", "mac:/Users"); got.exit != 0 || got.stderr != "" || got.stdout != want {
-		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", got.exit, got.stderr, got.stdout, want)
+		want.stdout = withInventoryAge(want.stdout, got.stdout)
+		got.check(t, want)
 	}
 }
 

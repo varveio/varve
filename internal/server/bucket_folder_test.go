@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -75,6 +74,7 @@ func (record *switchingInventory) use(inventory extid.Payload, manifest string) 
 // has at a key (InventoryBucketFolder), and counts its lookups. after, when
 // set, runs after each lookup has been answered, with its count.
 type keysInventory struct {
+	storage.InventoryReader
 	keys    map[string]map[string]storage.KeyInInventory
 	lookups atomic.Int32
 	after   func(lookup int32)
@@ -137,18 +137,13 @@ func (inventory *readingInventory) BucketUsage(ctx context.Context, bucket stora
 // read-only server reads the record, with the record it can switch.
 func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*apiv1.ClientWithResponses, *switchingInventory, func() (*apiv1.ClientWithResponses, *switchingInventory)) {
 	t.Helper()
-	database := filepath.Join(t.TempDir(), "varve.db")
-	store, err := sqlite.Open(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
+	store, database := openTestStore(t)
 	slug, region := "archive", "us-east-1"
 	bucket := addTestBucket(t, teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	for inventory, manifest := range map[extid.Payload]string{inv1: v1, inv2: v2} {
-		_, _, err = store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
+		_, _, err := store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
 			ID: inventory, StorageID: bucket, Location: t.TempDir(), ImportedAt: published,
 			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingFinishedAt: finished, ManifestSHA256: manifest},
 		})

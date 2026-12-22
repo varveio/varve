@@ -5,6 +5,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -84,6 +85,35 @@ func TestRefusedValueRedacted(t *testing.T) {
 				t.Errorf("sent %v, want no request", stand.sent)
 			}
 		})
+	}
+}
+
+// TestFlagValueNotUTF8 checks that a value of a metadata flag that is not
+// UTF-8 is refused for its form, as `--NAME needs FORM, got "VALUE"`,
+// before any request: JSON would change it on the wire.
+func TestFlagValueNotUTF8(t *testing.T) {
+	server, stand := serveRoutes(t, nil)
+	for _, tc := range []struct{ command, flag, form, value string }{
+		{"edit", "description", "TEXT", "a\x9bb"},
+		{"register", "description", "TEXT", "a\x9bb"},
+		{"edit", "tag", "KEY=VALUE", "team=a\x9bb"},
+		{"register", "tag", "KEY=VALUE", "te\x9bam=a"},
+		{"edit", "remove-tag", "KEY", "te\x9bam"},
+		{"edit", "attr", "KEY=VALUE", "k=a\x9bb"},
+		{"register", "attr", "KEY=VALUE", "k=a\x9bb"},
+		{"edit", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
+		{"register", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
+		{"edit", "remove-attr", "KEY", "k\x9b"},
+	} {
+		t.Run(tc.command+"/"+tc.flag, func(t *testing.T) {
+			runAgainst(t, server, tc.command, "work:a", "--"+tc.flag, tc.value).check(t, commandRun{
+				stderr: fmt.Sprintf("error: --%s needs %s, got %q\n  see: varve %s --help\n", tc.flag, tc.form, tc.value, tc.command),
+				exit:   exitUsage,
+			})
+		})
+	}
+	if len(stand.sent) != 0 {
+		t.Errorf("sent %d requests, want none", len(stand.sent))
 	}
 }
 

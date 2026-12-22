@@ -276,7 +276,7 @@ func (lister *InventoryLister) readPlace(ctx context.Context, id extid.StorageID
 // filesystemPlace is the folder the Filesystem id is at on this machine
 // (check 4), with the record it was read from.
 func (lister *InventoryLister) filesystemPlace(ctx context.Context, id extid.StorageID) (listingPlace, error) {
-	record, err := lister.service.repository.GetFilesystemByID(ctx, id.Payload)
+	record, err := lister.store.GetFilesystemByID(ctx, id.Payload)
 	if err != nil {
 		return listingPlace{}, err
 	}
@@ -302,14 +302,14 @@ func (lister *InventoryLister) checkReachable(ctx context.Context, place listing
 	if place.filesystem == nil {
 		return nil
 	}
-	current, err := lister.service.repository.GetFilesystemByID(ctx, place.filesystem.ID)
+	current, err := lister.store.GetFilesystemByID(ctx, place.filesystem.ID)
 	if err != nil {
 		return err
 	}
 
 	checked := *place.filesystem
 	checked.MarkerExpected = current.MarkerExpected
-	_, err = lister.service.checkReachableRecord(ctx, checked)
+	_, err = lister.reachability.CheckReachableRecord(ctx, checked)
 	return err
 }
 

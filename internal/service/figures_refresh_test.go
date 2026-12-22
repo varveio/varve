@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/teststorage"
 )
 
 // storedRows are the stored totals of lake, one line a row: "own PATH",
@@ -168,6 +170,37 @@ func ownCounts(rows map[string]string) map[string][2]int64 {
 		counts[path] = [2]int64{files, size}
 	}
 	return counts
+}
+
+// A refresh of a prefix of a Bucket whose figures are complete counts the
+// range its version replaces only through a service that reads
+// inventories (Readers.Buckets): through one that reads none, the version
+// carries no figures.
+func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		paths  func(record bucketRecord) storage.RefreshSupport
+		counts bool
+	}{
+		{"the record's service", func(record bucketRecord) storage.RefreshSupport { return record.lister.backend.Service }, true},
+		{"a service with no inventory reader", func(record bucketRecord) storage.RefreshSupport {
+			return teststorage.New(record.lister.store, storage.Machine{}, storage.Readers{}, nil, nil)
+		}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
+			record.count(t)
+			record.store.put("a/b/more", 53, "STANDARD")
+
+			refreshed := refreshInto(t, record.lister, record.id, "a/b/", refreshOptions{paths: test.paths(record)})
+			if refreshed.version == nil {
+				t.Fatal("the read was written into no version")
+			}
+			if counted := refreshed.version.Counted != nil && refreshed.version.Figures != nil; counted != test.counts {
+				t.Errorf("the version was counted: %t, want %t", counted, test.counts)
+			}
+		})
+	}
 }
 
 // A registration that could not tell what the path above keeps leaves its

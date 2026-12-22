@@ -30,19 +30,17 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 		return storage.StoredFigures{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stampRow, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
 		return storage.StoredFigures{}, classify(err)
 	}
-	var figures storage.StoredFigures
-	if stamp.ObjectCount.Valid {
-		figures.InventoryFiles = &stamp.ObjectCount.Int64
-	}
-	if figures.InventoryID, err = optionalInventoryID(stamp.InventoryID); err != nil {
+	stamp, err := figuresStamp(stampRow)
+	if err != nil {
 		return storage.StoredFigures{}, err
 	}
-	if stamp.HandleManifestSha256.Valid {
-		figures.ManifestSHA256 = stamp.HandleManifestSha256.String
+	figures := storage.StoredFigures{InventoryID: stamp.InventoryID, ManifestSHA256: stamp.HandleManifestSHA256}
+	if stampRow.ObjectCount.Valid {
+		figures.InventoryFiles = &stampRow.ObjectCount.Int64
 	}
 	prefix := path
 	if everyRegistration {
@@ -51,11 +49,13 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	if figures.Registrations, err = usageRegistrations(ctx, queries, storagePK, prefix); err != nil {
 		return storage.StoredFigures{}, err
 	}
-	if id.Type != extid.Bucket || figures.InventoryID == nil || !stamp.HandleManifestSha256.Valid {
+	// Profiles are served from the version the handle names, complete
+	// or not: a profile's count of files is a hint (StoredFigures.files).
+	version, served := stamp.HandleVersion()
+	if id.Type != extid.Bucket || !served {
 		return figures, nil
 	}
-	manifest := stamp.HandleManifestSha256.String
-	figures.Complete = figuresComplete(stamp)
+	figures.Complete = stamp.Complete()
 
 	var above []string
 	ancestors := storage.AncestorsFor(extid.Bucket, path)
@@ -66,8 +66,8 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	for start := 0; start < len(above); start += pathReadBatchSize {
 		batch, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 			StoragePk:      storagePK,
-			InventoryID:    stamp.InventoryID,
-			ManifestSha256: nullString(manifest),
+			InventoryID:    version.InventoryID[:],
+			ManifestSha256: nullString(version.ManifestSHA256),
 			Paths:          above[start:min(start+pathReadBatchSize, len(above))],
 		})
 		if err != nil {
@@ -77,7 +77,7 @@ func (store *Store) StoredFigures(ctx context.Context, id extid.StorageID, path 
 	}
 	figures.Profiles = map[string]usage.Profile{}
 	for _, row := range rows {
-		if row.ProfileVersion != usage.ProfileVersion || row.Producer != usage.ProfileProducer {
+		if !usage.CurrentProfileFormat(row.ProfileVersion, row.Producer) {
 			continue
 		}
 		profile, err := decodeProfile(row.Profile)
@@ -216,29 +216,28 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 		level.Registrations = append(level.Registrations, batch...)
 	}
 
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
-	if err != nil {
-		return storage.LevelFigures{}, classify(err)
-	}
-	if id.Type != extid.Bucket || !figuresComplete(stamp) {
-		return level, nil
-	}
-	manifest := stamp.HandleManifestSha256.String
-	inventory, err := optionalInventoryID(stamp.InventoryID)
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
 		return storage.LevelFigures{}, err
 	}
+	// Unlike StoredFigures, which serves profiles from the version the
+	// handle names whether or not the figures are complete, a level's
+	// profile is served only while they are (storage.LevelFigures).
+	if id.Type != extid.Bucket || !stamp.Complete() {
+		return level, nil
+	}
+	version, _ := stamp.HandleVersion()
 	rows, err := queries.ListPathProfilesAt(ctx, sqlcgen.ListPathProfilesAtParams{
 		StoragePk:      storagePK,
-		InventoryID:    stamp.InventoryID,
-		ManifestSha256: nullString(manifest),
+		InventoryID:    version.InventoryID[:],
+		ManifestSha256: nullString(version.ManifestSHA256),
 		Paths:          []string{path},
 	})
 	if err != nil {
 		return storage.LevelFigures{}, classify(err)
 	}
 	for _, row := range rows {
-		if row.Path != path || row.ProfileVersion != usage.ProfileVersion || row.Producer != usage.ProfileProducer {
+		if row.Path != path || !usage.CurrentProfileFormat(row.ProfileVersion, row.Producer) {
 			continue
 		}
 		profile, err := decodeProfile(row.Profile)
@@ -246,7 +245,7 @@ func (store *Store) LevelFigures(ctx context.Context, id extid.StorageID, path s
 			return storage.LevelFigures{}, err
 		}
 		level.Profile = &profile
-		level.Version = storage.InventoryVersion{InventoryID: *inventory, ManifestSHA256: manifest}
+		level.Version = version
 	}
 	return level, nil
 }
@@ -262,25 +261,24 @@ func (store *Store) StoredPatterns(ctx context.Context, id extid.StorageID, path
 		return storage.StoredPatterns{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return storage.StoredPatterns{}, classify(err)
-	}
-	var layouts storage.StoredPatterns
-	if layouts.InventoryID, err = optionalInventoryID(stamp.InventoryID); err != nil {
 		return storage.StoredPatterns{}, err
 	}
-	if id.Type != extid.Bucket || layouts.InventoryID == nil || !stamp.HandleManifestSha256.Valid {
+	layouts := storage.StoredPatterns{InventoryID: stamp.InventoryID}
+	version, served := stamp.HandleVersion()
+	if id.Type != extid.Bucket || !served {
 		return layouts, nil
 	}
-	manifest := stamp.HandleManifestSha256.String
-	layouts.ManifestSHA256 = manifest
-	layouts.Complete = figuresComplete(stamp)
+	layouts.ManifestSHA256 = version.ManifestSHA256
+	layouts.Complete = stamp.Complete()
+	// The summary carries its own format, which its reader checks
+	// (storage.DecodeStoredPatterns), not the profile's beside it.
 	summary, err := queries.GetPathPatterns(ctx, sqlcgen.GetPathPatternsParams{
 		StoragePk:      storagePK,
 		Path:           path,
-		InventoryID:    stamp.InventoryID,
-		ManifestSha256: nullString(manifest),
+		InventoryID:    version.InventoryID[:],
+		ManifestSha256: nullString(version.ManifestSHA256),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return layouts, nil

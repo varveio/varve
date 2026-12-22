@@ -90,7 +90,7 @@ Update the `du` table and its adaptive terminal view for the rows that use the f
 Check the CLI's treatment of unknown measures and folded rows.
 [Table rows and columns](../../internal/cli/du.go) ·
 [Adaptive view](../../internal/cli/du_view.go) ·
-[TestDuFilesystemFigures](../../internal/cli/du_redact_test.go) ·
+[TestDuFilesystemFigures](../../internal/cli/du_test.go) ·
 [TestDuViewUnknownMeasures](../../internal/cli/du_view_test.go)
 
 In `StorageOverview.tsx`, follow the figure to its totals, folder rows or panel.

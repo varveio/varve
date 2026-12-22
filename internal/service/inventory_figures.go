@@ -26,7 +26,7 @@ func (source *listingSource) ReadFigures(ctx context.Context, id extid.StorageID
 
 // ReadPathFigures counts, as ReadFigures counts every key, the keys at or
 // under path alone (keySpan), read in their order: a read whose cost
-// follows the objects there (storage.PathFiguresReader).
+// follows the objects there (storage.FiguresCounter).
 func (source *listingSource) ReadPathFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {
 	return source.readFigures(ctx, id, figures, path, request)
 }

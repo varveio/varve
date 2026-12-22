@@ -31,9 +31,13 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 	if id.Type != extid.Bucket {
 		return storage.FiguresSource{}, nil
 	}
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stampRow, err := queries.GetFiguresStamp(ctx, storagePK)
 	if err != nil {
 		return storage.FiguresSource{}, classify(err)
+	}
+	stamp, err := figuresStamp(stampRow)
+	if err != nil {
+		return storage.FiguresSource{}, err
 	}
 	paths, err := queries.ListStoragePaths(ctx, storagePK)
 	if err != nil {
@@ -50,9 +54,9 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 	source := storage.FiguresSource{
 		Paths:      paths,
 		Automatic:  automatic,
-		Generation: stamp.RegistrationGeneration,
-		Coverage:   storage.InventoryCoverage(stamp.Coverage.String),
-		Complete:   figuresComplete(stamp),
+		Generation: stamp.Generation,
+		Coverage:   stamp.Coverage,
+		Complete:   stamp.Complete(),
 	}
 	if source.Complete {
 		lower, upper := prefixRange("")
@@ -67,11 +71,11 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 			}
 		}
 	}
-	if stamp.ObjectCount.Valid {
-		source.Objects = &stamp.ObjectCount.Int64
+	if stampRow.ObjectCount.Valid {
+		source.Objects = &stampRow.ObjectCount.Int64
 	}
-	if stamp.ScopePrefix.Valid {
-		source.ScopePrefix = &stamp.ScopePrefix.String
+	if stampRow.ScopePrefix.Valid {
+		source.ScopePrefix = &stampRow.ScopePrefix.String
 	}
 
 	row, err := queries.GetInventoryHandle(ctx, storagePK)
@@ -100,7 +104,7 @@ func (store *Store) FiguresSource(ctx context.Context, id extid.StorageID) (stor
 }
 
 // PublishFigures writes a build's figures in one transaction, as
-// storage.FiguresRecord says: when the storage's inventory in use is still
+// storage.FiguresRepository says: when the storage's inventory in use is still
 // the publication's, at its manifest on the inventory's row and on its
 // handle, and its registration generation is still the publication's, it
 // unregisters the automatic registrations the publication removes and
@@ -136,11 +140,12 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 	if err != nil {
 		return 0, err
 	}
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return 0, classify(err)
+		return 0, err
 	}
-	if err := checkFiguresStamp(stamp, publication); err != nil {
+	counted := storage.InventoryVersion{InventoryID: publication.InventoryID, ManifestSHA256: publication.ManifestSHA256}
+	if err := stamp.CheckPublication(counted, publication.Generation); err != nil {
 		return 0, err
 	}
 	generation, err := applyAutomatic(ctx, queries, storagePK, publication)
@@ -208,25 +213,6 @@ func (store *Store) PublishFigures(ctx context.Context, publication storage.Figu
 		return 0, classify(err)
 	}
 	return len(automatic), nil
-}
-
-// checkFiguresStamp refuses a publication whose inventory, manifest or
-// registration generation is not the storage's current one.
-func checkFiguresStamp(stamp sqlcgen.GetFiguresStampRow, publication storage.FiguresPublication) error {
-	current, err := optionalInventoryID(stamp.InventoryID)
-	if err != nil {
-		return err
-	}
-	manifest := publication.ManifestSHA256
-	switch {
-	case current == nil || *current != publication.InventoryID,
-		!stamp.InventoryManifestSha256.Valid || stamp.InventoryManifestSha256.String != manifest,
-		!stamp.HandleManifestSha256.Valid || stamp.HandleManifestSha256.String != manifest:
-		return &storage.FiguresChangedError{Change: storage.FiguresInventoryChanged, Current: current}
-	case stamp.RegistrationGeneration != publication.Generation:
-		return &storage.FiguresChangedError{Change: storage.FiguresRegistrationsChanged, Current: current}
-	}
-	return nil
 }
 
 // applyAutomatic unregisters the automatic registrations a publication
@@ -463,19 +449,14 @@ func deleteProfiles(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	return classify(queries.SetHandleProfiles(ctx, sqlcgen.SetHandleProfilesParams{StoragePk: storagePK}))
 }
 
-// clearVersionFigures clears what a new version of the inventory in use
-// may have changed, in the transaction that publishes it: with update's
-// other figures carried to it, the own totals, class rows and profiles of
-// the registered paths at, under and above the path whose keys it
-// replaced, and the profiles left are carried to the new manifest, as
-// their keys are unchanged; without them, every stored total of the
-// storage. Either way the handle's stamp goes, the figures being no
-// longer all there.
-func clearVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
-	if !update.KeepsOthers {
-		return clearStorageFigures(ctx, queries, storagePK)
-	}
-
+// clearReplacedRange clears what a new version of the inventory in use
+// may have changed, in the transaction that publishes it
+// (storage.VersionClearsReplacedRange): the own totals, class rows and
+// profiles of the registered paths at, under and above the path whose
+// keys it replaced, and the profiles left are carried to the new
+// manifest, as their keys are unchanged. The handle's stamp goes, the
+// figures being no longer all there.
+func clearReplacedRange(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, update storage.InventoryVersionUpdate) error {
 	replaced := update.ReplacedPath()
 	err := queries.ClearOwnFiguresAround(ctx, sqlcgen.ClearOwnFiguresAroundParams{StoragePk: storagePK, ReplacedPath: replaced})
 	if err != nil {

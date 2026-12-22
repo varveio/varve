@@ -14,14 +14,23 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-type liveBucketReadSource interface {
-	LiveBucketUsage(context.Context, BucketRecord, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LiveBucketPatterns(context.Context, BucketRecord, extid.StorageID, string, time.Duration) (pathshape.Summary, LiveRead, error)
-}
+// LiveReader reads what a storage holds now, without an inventory and
+// without writing to the record. A budget above zero bounds the listing
+// alone: a listing it stops ends the read with what was listed by then
+// (LiveRead.Stopped), whose totals or patterns are made after it.
+type LiveReader interface {
+	// LiveUsage and LivePatterns read a Filesystem's path below root, a
+	// directory held open since its marker was checked.
+	LiveUsage(ctx context.Context, root *os.File, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, LiveRead, error)
+	LivePatterns(ctx context.Context, root *os.File, filesystem FilesystemRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, LiveRead, error)
 
-type liveReadSource interface {
-	LiveUsage(context.Context, *os.File, extid.StorageID, string, usage.Request, time.Duration) (usage.Result, LiveRead, error)
-	LivePatterns(context.Context, *os.File, FilesystemRecord, extid.StorageID, string, time.Duration) (pathshape.Summary, LiveRead, error)
+	// LiveBucketUsage lists a Bucket's prefix, the root or a path ending
+	// in "/"; of any other path it looks up that one key, with no budget,
+	// and answers no totals, its facts what the lookup found (LiveRead's
+	// Kind and Entry, nil where no object has the key).
+	// LiveBucketPatterns lists the prefix path.
+	LiveBucketUsage(ctx context.Context, bucket BucketRecord, id extid.StorageID, path string, input usage.Request, budget time.Duration) (usage.Result, LiveRead, error)
+	LiveBucketPatterns(ctx context.Context, bucket BucketRecord, id extid.StorageID, path string, budget time.Duration) (pathshape.Summary, LiveRead, error)
 }
 
 // LiveRead holds facts about a read that did not use an inventory in the record.
@@ -65,16 +74,13 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 	if err != nil {
 		return nil, FilesystemRecord{}, err
 	}
-	opener, ok := s.markers.(interface {
-		OpenReadTop(context.Context, string) (*os.File, TopMarker, error)
-	})
-	if !ok {
+	if s.markers == nil {
 		return nil, FilesystemRecord{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
 	var root *os.File
 	err = s.checkLiveReachable(ctx, id, filesystem, func(ctx context.Context, directory string) (TopMarker, error) {
-		opened, top, err := opener.OpenReadTop(ctx, directory)
+		opened, top, err := s.markers.OpenReadTop(ctx, directory)
 		root = opened
 		return top, err
 	})
@@ -109,15 +115,14 @@ func (s *Service) LivePathPatterns(ctx context.Context, id extid.StorageID, path
 	}
 	defer root.Close()
 
-	source, ok := s.usages.(liveReadSource)
-	if !ok {
+	if s.usages == nil {
 		return pathshape.Summary{}, LiveRead{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
-	return source.LivePatterns(ctx, root, filesystem, id, path, budget)
+	return s.usages.LivePatterns(ctx, root, filesystem, id, path, budget)
 }
 
-func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (liveBucketReadSource, BucketRecord, error) {
+func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anonymous bool) (LiveReader, BucketRecord, error) {
 	bucket, err := s.entriesBucket(ctx, id)
 	if err != nil {
 		return nil, bucket, err
@@ -130,12 +135,11 @@ func (s *Service) liveBucketReader(ctx context.Context, id extid.StorageID, anon
 	return source, bucket, err
 }
 
-func (s *Service) bucketWalkSource() (liveBucketReadSource, error) {
-	source, ok := s.usages.(liveBucketReadSource)
-	if !ok {
+func (s *Service) bucketWalkSource() (LiveReader, error) {
+	if s.usages == nil {
 		return nil, apierr.New(apierr.CodeUnavailable, "no live reader of a Bucket is available", nil)
 	}
-	return source, nil
+	return s.usages, nil
 }
 
 // LiveProgress reports current counts to an in-process caller during a live read.

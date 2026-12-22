@@ -58,7 +58,7 @@ flowchart LR
   of a name. Varve splits the path at each slash and prints an ordinary
   space in the first or last position of each component as `\u{20}`.
   Interior spaces keep their spelling.
-  [printablePath](../../internal/cli/text.go) · [printableTarget](../../internal/cli/text.go) · [TestLsLiveTellsAnEndSpace](../../internal/cli/pathspace_linux_test.go)
+  [printablePath](../../internal/cli/text.go) · [printableTarget](../../internal/cli/text.go) · [TestOutputsEscapeAnEndSpace](../../internal/cli/text_test.go)
 - **The form to type.** Varve constructs this word from the original
   target. For a control or format character it uses Bash's `$'…'`
   quoting, with short escapes for line feed, tab and carriage return
@@ -67,7 +67,7 @@ flowchart LR
   or the literal characters `\u{` need distinguishing, ordinary single
   quotes preserve them. A table note counts the affected rows, and a
   wide list supplies the full words in **TYPE AS**.
-  [formToType](../../internal/cli/typeas.go) · [dollarWord](../../internal/cli/typeas.go) · [noteUntyped](../../internal/cli/typeas.go) · [typeAsColumn](../../internal/cli/typeas.go) · [TestFormToType](../../internal/cli/typeas_test.go) · [TestLsLiveTellsAnEndSpace](../../internal/cli/pathspace_linux_test.go)
+  [formToType](../../internal/cli/typeas.go) · [dollarWord](../../internal/cli/typeas.go) · [noteUntyped](../../internal/cli/typeas.go) · [typeAsColumn](../../internal/cli/typeas.go) · [TestFormToType](../../internal/cli/typeas_test.go) · [TestOutputsEscapeAnEndSpace](../../internal/cli/text_test.go)
 - **Machine output.** The CLI prints the path string as the server sent it,
   indenting the JSON response and escaping C1 controls (U+0080–U+009F) using
   JSON's four-digit Unicode escape. TSV escapes backslash, tab, line
@@ -105,7 +105,7 @@ can be addressed as `archive:report?sig=x`. See the
   `du` child (an entry under the requested path) has only raw bytes, its row
   shows one replacement character (�) per invalid byte. Its TSV path is
   `\N`. In JSON, `path` is null and `raw_key` carries the bytes in base64.
-  [readTargetOperand](../../internal/cli/resolve.go) · [TestRegisterRefusesTargetNotUTF8](../../internal/cli/resolve_utf8_linux_test.go) · [childPath](../../internal/cli/du.go) · [TestDuRowOfAChildWithoutAPath](../../internal/cli/du_child_test.go) · [UsageAddress](../../api/v1/spec/api/schemas/UsageAddress.md)
+  [readTargetOperand](../../internal/cli/resolve.go) · [TestTargetNotUTF8IsAMistake](../../internal/cli/resolve_linux_test.go) · [childPath](../../internal/cli/du.go) · [TestDuRowOfAChildWithoutAPath](../../internal/cli/du_test.go) · [UsageAddress](../../api/v1/spec/api/schemas/UsageAddress.md)
 - A command-line argument cannot contain U+0000. That target has no form
   to type. On Windows the CLI omits shell forms and directs the table
   reader to JSON for the exact path.

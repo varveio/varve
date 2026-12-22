@@ -142,10 +142,6 @@ type SummaryRegistered struct {
 	Subtree     SummaryMeasure
 }
 
-type usageInventoryRecordReader interface {
-	GetInventoryRecord(context.Context, extid.Payload) (InventoryRecord, error)
-}
-
 // Summarize reads the usage report of a folder or key prefix from the inventory
 // in use, with children down to query.Depth levels under the path, and the
 // panels and filters query asks for in the same read. It never reads the
@@ -216,11 +212,7 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 
 		if handle.InventoryID != nil {
-			reader, ok := s.repository.(usageInventoryRecordReader)
-			if !ok {
-				return Summary{}, apierr.New(apierr.CodeUnavailable, "inventory record reader unavailable", nil)
-			}
-			record, err := reader.GetInventoryRecord(ctx, *handle.InventoryID)
+			record, err := s.repository.GetInventoryRecord(ctx, *handle.InventoryID)
 			if err != nil {
 				return Summary{}, err
 			}
@@ -302,22 +294,20 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		result, facts, err = source.LiveBucketUsage(ctx, bucket, id, path, input, budget)
 		handle.ListingFinishedAt = &facts.Finished
 	} else if live {
-		source, ok := s.usages.(liveReadSource)
-		if !ok {
+		if s.usages == nil {
 			return Summary{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 		}
 		input.CollapseSingleChild = false
-		result, facts, err = source.LiveUsage(ctx, root, id, path, input, budget)
+		result, facts, err = s.usages.LiveUsage(ctx, root, id, path, input, budget)
 		handle.ListingFinishedAt = &facts.Finished
 	} else if filesystem {
 		result, run, err = s.filesystemUsage(ctx, request)
 	} else if object {
-		reader, ok := s.usages.(inventoryObjectReader)
-		if !ok {
+		if s.usages == nil {
 			return Summary{}, apierr.New(apierr.CodeUnavailable, "storage usage report producer is unavailable", nil)
 		}
 		var found InventoryObject
-		found, err = reader.InventoryBucketObject(ctx, id, bucket, path, *handle)
+		found, err = s.usages.InventoryBucketObject(ctx, id, bucket, path, *handle)
 		facts.Entry, facts.ObjectClass = found.Exact, found.Class
 		run.UnreadEntries = found.UnreadEntries
 		if found.Exact != nil {
@@ -466,11 +456,6 @@ func objectUsageClasses(entry *EntryExact, class string, minimums map[string]int
 		}
 	}
 	return []usage.ClassGroup{group}
-}
-
-// inventoryObjectReader looks up one exact key in a Bucket's inventory.
-type inventoryObjectReader interface {
-	InventoryBucketObject(context.Context, extid.StorageID, BucketRecord, string, InventoryHandleRecord) (InventoryObject, error)
 }
 
 // InventoryObject is what an inventory has at one exact Bucket key: Exact

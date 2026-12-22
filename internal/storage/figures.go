@@ -47,7 +47,7 @@ type FiguresSource struct {
 
 // FiguresPublication is a build's figures as one write publishes them, for
 // the inventory, manifest and registration generation they were counted
-// for (FiguresRecord.PublishFigures), with Read, the observation of every
+// for (FiguresRepository.PublishFigures), with Read, the observation of every
 // registered path they give, as putting the inventory in use reads them.
 // Unregister are the automatic registrations the build removes, Register
 // the folders it registers automatically, at RegisteredAt, and Remethod
@@ -92,14 +92,6 @@ type StoredPatterns struct {
 	Summary        []byte
 }
 
-// StoredPatternsReader reads StoredPatterns for a path, and every rule set
-// stored for a storage's paths, by path, of the format it gives
-// (PatternRules).
-type StoredPatternsReader interface {
-	StoredPatterns(ctx context.Context, id extid.StorageID, path string) (StoredPatterns, error)
-	PatternRules(ctx context.Context, id extid.StorageID) (map[string]PatternRules, error)
-}
-
 // PatternRules is one path's stored rules, in Format.
 type PatternRules struct {
 	Format int
@@ -130,26 +122,81 @@ func (err *FiguresChangedError) Error() string {
 	return "the stored totals were counted for an inventory or registered paths that changed: " + string(err.Change)
 }
 
-// FiguresRecord reads what a build of stored totals counts from and
-// publishes what it counted. PublishFigures writes, in one transaction,
-// the own totals, class rows and profile of every path, replacing any
-// the storage has, the handle's stamp of what they were counted for, the
-// inventory's totals where it has none, and the observations of the
-// publication's read, settled as a refresh's are, and returns, from the
-// same transaction, how many automatic registrations the storage then
-// has; or, with a FiguresChangedError when the inventory in use, its
-// manifest or the registration generation is not the publication's,
-// nothing. One that a person registered, tagged or edited since the
-// snapshot is manual, and not counted, though no generation moved.
-type FiguresRecord interface {
+// FiguresRepository stores a Bucket's stored totals: what a build counts
+// from and publishes, what a registration reads and publishes to keep them
+// exact, and what browsing, usage reports and path patterns read of them.
+type FiguresRepository interface {
+	// FiguresSource reads what a build of stored totals counts from, in
+	// one snapshot.
 	FiguresSource(ctx context.Context, id extid.StorageID) (FiguresSource, error)
+
+	// PublishFigures writes, in one transaction, the own totals, class
+	// rows and profile of every path, replacing any the storage has, the
+	// handle's stamp of what they were counted for, the inventory's
+	// totals where it has none, and the observations of the
+	// publication's read, settled as a refresh's are, and returns, from
+	// the same transaction, how many automatic registrations the storage
+	// then has; or, with a FiguresChangedError when the inventory in use,
+	// its manifest or the registration generation is not the
+	// publication's, nothing. One that a person registered, tagged or
+	// edited since the snapshot is manual, and not counted, though no
+	// generation moved.
 	PublishFigures(ctx context.Context, publication FiguresPublication) (int, error)
+
+	// StoredFigures reads, in one snapshot, what a usage report of path
+	// answers from (StoredFigures): the registered paths at or under
+	// path, or every one when everyRegistration is set. A usage report
+	// answers from it only while Complete is true and its inventory and
+	// manifest are those of the handle the report read; otherwise it
+	// reads the listing, or reads again where the inventory in use moved.
+	StoredFigures(ctx context.Context, id extid.StorageID, path string, everyRegistration bool) (StoredFigures, error)
+
+	// LevelFigures reads, in one snapshot, what a page of the children of
+	// the path level sizes its child prefixes from (LevelFigures): the
+	// registrations of children that are registered, and the level's own
+	// profile only where the figures are complete; a nil Profile leaves
+	// those prefixes to the inventory.
+	LevelFigures(ctx context.Context, id extid.StorageID, level string, children []string) (LevelFigures, error)
+
+	// StoredPatterns reads, in one snapshot, the patterns stored for path
+	// (StoredPatterns). getPathPatterns answers from them only while
+	// Complete is true, a summary is stored and their inventory and
+	// manifest are those of the handle it read; otherwise it reads the
+	// listing, or decides again where the inventory in use moved.
+	StoredPatterns(ctx context.Context, id extid.StorageID, path string) (StoredPatterns, error)
+
+	// PatternRules reads every rule set stored for the storage's paths,
+	// by path, each with the format it was stored in; none is an empty
+	// map.
+	PatternRules(ctx context.Context, id extid.StorageID) (map[string]PatternRules, error)
+
+	// HolderFigures reads, in one snapshot, the nearest registered path
+	// above path of a Bucket that has own totals: its path, its own
+	// totals, and the objects the stored totals count at or under it.
+	// found is false where the storage's figures are not complete or no
+	// path above has own totals; the registration then reads no holder.
+	HolderFigures(ctx context.Context, id extid.StorageID, path string) (holder string, own usage.OwnFigures, files int64, found bool, err error)
+
+	// PublishRegistrationFigures gives a path registered with no own
+	// totals the figures read for it since (RegistrationFigures), in a
+	// write of its own, as registering it with them does: where the
+	// stored totals are complete and the path is still registered with
+	// none. Where the record and the read disagree on the same objects,
+	// the stored totals of the storage are no longer complete.
+	PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures RegistrationFigures) error
 }
 
-// FiguresReader counts the listing of a storage's inventory in use into
+// FiguresCounter counts the listing of a Bucket's inventory in use into
 // stored totals (usage.AnalyzeInventory).
-type FiguresReader interface {
+type FiguresCounter interface {
+	// ReadFigures counts every key of the listing.
 	ReadFigures(ctx context.Context, id extid.StorageID, source FiguresSource, request usage.FiguresRequest) (usage.Figures, error)
+
+	// ReadPathFigures counts the keys at or under one path, as
+	// ReadFigures counts every key: of the root every key, of a path
+	// ending in "/" the keys that begin with it, and of any other path
+	// its exact key.
+	ReadPathFigures(ctx context.Context, id extid.StorageID, source FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error)
 }
 
 // InventoryAnalysis is what a build stored: the inventory and manifest it
@@ -216,13 +263,11 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	if err := options.check(); err != nil {
 		return InventoryAnalysis{}, err
 	}
-	record, recorded := s.repository.(FiguresRecord)
-	reader, reads := s.bucketSource.(FiguresReader)
-	if !recorded || !reads {
+	if s.bucketSource == nil {
 		return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored totals cannot be built by this server", nil)
 	}
 
-	source, err := record.FiguresSource(ctx, id)
+	source, err := s.repository.FiguresSource(ctx, id)
 	if err != nil {
 		return InventoryAnalysis{}, mapStorageNotFound(id, err)
 	}
@@ -260,7 +305,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	}
 
 	count := func(request usage.FiguresRequest) (usage.Figures, error) {
-		figures, err := reader.ReadFigures(ctx, id, source, request)
+		figures, err := s.bucketSource.ReadFigures(ctx, id, source, request)
 		var changed *FiguresChangedError
 		if errors.As(err, &changed) {
 			return usage.Figures{}, figuresConflict(id, *inventory, changed)
@@ -283,11 +328,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	}
 	var stored map[string]*pathshape.Rules
 	if mode == PatternCountsKnown {
-		reader, ok := s.repository.(StoredPatternsReader)
-		if !ok {
-			return InventoryAnalysis{}, apierr.New(apierr.CodeUnavailable, "stored patterns cannot be read by this server", nil)
-		}
-		rows, err := reader.PatternRules(ctx, id)
+		rows, err := s.repository.PatternRules(ctx, id)
 		if err != nil {
 			return InventoryAnalysis{}, err
 		}
@@ -362,7 +403,7 @@ func (s *Service) AnalyzeInventory(ctx context.Context, id extid.StorageID, opti
 	var changed *FiguresChangedError
 	// The automatic registrations the build leaves: those it registered,
 	// and those it kept that no person made manual while it read.
-	automaticPaths, err := record.PublishFigures(ctx, publication)
+	automaticPaths, err := s.repository.PublishFigures(ctx, publication)
 	if err != nil {
 		if errors.As(err, &changed) {
 			return InventoryAnalysis{}, figuresConflict(id, *inventory, changed)
@@ -439,11 +480,7 @@ func figuresRequest(source *FiguresSource) (usage.FiguresRequest, error) {
 // truncates only the paths where an omission lies: a count does not know
 // where.
 func (s *Service) figuresRead(ctx context.Context, id extid.StorageID, source FiguresSource, figures usage.Figures) (PathRead, error) {
-	reader, ok := s.repository.(usageInventoryRecordReader)
-	if !ok {
-		return PathRead{}, apierr.New(apierr.CodeUnavailable, "inventory record reader unavailable", nil)
-	}
-	record, err := reader.GetInventoryRecord(ctx, *source.Handle.InventoryID)
+	record, err := s.repository.GetInventoryRecord(ctx, *source.Handle.InventoryID)
 	if err != nil {
 		return PathRead{}, err
 	}

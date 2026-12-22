@@ -37,10 +37,11 @@ type lakeObject struct {
 
 // fakeLake is a Bucket's listing held in memory, sorted by key, that a
 // count and a registration read as they read the inventory in use
-// (storage.FiguresReader, storage.PathFiguresReader). It records the keys
+// (storage.FiguresCounter). It records the keys
 // of each read of one path, can refuse such reads, and can hold one at a
 // barrier.
 type fakeLake struct {
+	storage.InventoryReader
 	objects []lakeObject
 
 	mu      sync.Mutex
@@ -160,29 +161,14 @@ type lakeRecord struct {
 // as a whole listing of every object, ended after every object's time.
 func newLakeRecord(t *testing.T, lake *fakeLake) lakeRecord {
 	t.Helper()
-	ctx := t.Context()
 	service := testServiceWith(t, storage.Machine{}, storage.Readers{Buckets: lake})
 	store := storeOf(t, service)
 	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
 
-	ended := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	inventory := extid.Payload{7}
-	manifest := strings.Repeat("ab", 32)
+	imported := importedListing(id, extid.Payload{7}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	files := int64(len(lake.objects))
-	_, _, err := store.InsertExternalInventory(ctx, storage.ExternalInventory{
-		ID: inventory, StorageID: id, Location: "/lake", ImportedAt: ended,
-		Result: storage.InventoryResult{
-			Coverage: storage.InventoryCoverageFull, ListingStartedAt: &ended, ListingFinishedAt: ended,
-			ManifestSHA256: manifest, FileCount: &files,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle := storage.InventoryHandleRecord{InventoryID: &inventory, Location: "/lake", PublishedAt: ended, ManifestSHA256: manifest, AttachedAt: ended, ListingFinishedAt: &ended}
-	if _, err := store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
-		t.Fatal(err)
-	}
+	imported.Result.FileCount = &files
+	putInUse(t, store, imported)
 	return lakeRecord{service: service, store: store, id: id, lake: lake}
 }
 
@@ -588,8 +574,9 @@ func (figures lakeFigures) counted() []string {
 // unregistering it gives back the figures counted, byte for byte. Where
 // the path holds every object the path above it owns modified last, beside
 // others, the figures cannot tell the newest time left above: the read is
-// of that path's keys, or, where it holds more than ScanFileLimit objects,
-// the registered path has no figures.
+// of that path's keys, or, where it holds more than ScanFileLimit objects
+// or counted a class at another minimum than the Bucket's price list has
+// now, the registered path has no figures.
 func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -597,6 +584,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 		path       string
 		holder     string
 		limit      int64
+		region     string // the Bucket's region after the count
 	}{
 		{name: "above two registered paths", registered: []string{"a/b/c/", "a/d/e/"}, path: "a/"},
 		{name: "under a registered path", registered: []string{"a/"}, path: "a/d/"},
@@ -609,6 +597,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 		{name: "a doubled slash", registered: []string{"a/"}, path: "a//"},
 		{name: "the objects modified last above it", registered: []string{"a/", "a/b/"}, path: "a/n/", holder: "a/"},
 		{name: "the objects modified last above it, of many objects", registered: []string{"a/"}, path: "a/n/", holder: "a/", limit: 5},
+		{name: "the objects modified last above it, counted at another minimum", registered: []string{"a/"}, path: "a/n/", holder: "a/", region: "us-nowhere-1"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -624,6 +613,14 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 				fresh.register(t, path)
 			}
 			kept.count(t)
+			if test.region != "" {
+				// A region no price list names has no class minimums.
+				update := storage.StorageUpdate{S3: &storage.S3Update{Region: &test.region}}
+				if _, err := kept.service.UpdateStorage(t.Context(), storage.StorageRef{ID: &kept.id}, update); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unread := test.limit > 0 || test.region != ""
 			counted := kept.figures(t)
 			lake.keysRead()
 
@@ -633,7 +630,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 			got := kept.figures(t)
 			wantFresh(t, "register "+test.path, lake.objects, got, fresh.figures(t))
 			wantCounted := append([]string{""}, test.registered...)
-			if test.limit == 0 {
+			if !unread {
 				wantCounted = append(wantCounted, test.path)
 			}
 			slices.Sort(wantCounted)
@@ -651,7 +648,7 @@ func TestRegisteringKeepsFiguresWhereverThePathLies(t *testing.T) {
 						want = append(want, object.key)
 					}
 				}
-				if test.limit > 0 {
+				if unread {
 					break
 				}
 			}
@@ -743,19 +740,7 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		lake := focusLake()
 		kept := newLakeRecord(t, lake)
 		kept.count(t)
-		ended := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
-		inventory, manifest := extid.Payload{8}, strings.Repeat("cd", 32)
-		_, _, err := kept.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
-			ID: inventory, StorageID: kept.id, Location: "/lake2", ImportedAt: ended,
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &ended, ListingFinishedAt: ended, ManifestSHA256: manifest},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		handle := storage.InventoryHandleRecord{InventoryID: &inventory, Location: "/lake2", PublishedAt: ended, ManifestSHA256: manifest, AttachedAt: ended}
-		if _, err := kept.store.AttachInventoryHandle(t.Context(), kept.id, handle, nil); err != nil {
-			t.Fatal(err)
-		}
+		putInUse(t, kept.store, importedListing(kept.id, extid.Payload{8}, time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)))
 		kept.register(t, "a/")
 		if got := kept.figures(t); got.complete || len(lake.keysRead()) > 0 {
 			t.Errorf("figures complete %t, read %q; want neither", got.complete, lake.read)
@@ -766,19 +751,9 @@ func TestRegisteringWithoutARead(t *testing.T) {
 		kept := testServiceWith(t, storage.Machine{}, storage.Readers{Buckets: lake})
 		store := storeOf(t, kept)
 		id := addTestBucket(t, kept, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-lake", Region: stringPointer("us-east-1")})
-		ended := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-		inventory, manifest := extid.Payload{9}, strings.Repeat("ef", 32)
-		_, _, err := store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
-			ID: inventory, StorageID: id, Location: "/lake", ImportedAt: ended, ScopePrefix: "a/",
-			Result: storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ListingStartedAt: &ended, ListingFinishedAt: ended, ManifestSHA256: manifest},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		handle := storage.InventoryHandleRecord{InventoryID: &inventory, ScopePrefix: "a/", Location: "/lake", PublishedAt: ended, ManifestSHA256: manifest, AttachedAt: ended}
-		if _, err := store.AttachInventoryHandle(t.Context(), id, handle, nil); err != nil {
-			t.Fatal(err)
-		}
+		imported := importedListing(id, extid.Payload{9}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+		imported.ScopePrefix = "a/"
+		putInUse(t, store, imported)
 		record := lakeRecord{service: kept, store: store, id: id, lake: lake}
 		if _, err := kept.AnalyzeInventory(t.Context(), id, storage.FiguresOptions{}); err == nil {
 			t.Fatal("a count of a listing of one prefix stored totals")
@@ -790,11 +765,27 @@ func TestRegisteringWithoutARead(t *testing.T) {
 	})
 }
 
+// writeCounter is a record that counts the writes of registrations it is
+// asked for.
+type writeCounter struct {
+	*storesqlite.Store
+	writes *int
+}
+
+func (record writeCounter) ApplyRegistrationsAtomically(ctx context.Context, id extid.StorageID, writes []storage.RegistrationWrite, at time.Time) ([]storage.RegistrationWriteResult, error) {
+	*record.writes++
+	return record.Store.ApplyRegistrationsAtomically(ctx, id, writes, at)
+}
+
 // TestCanceledRegistrationWritesNothing cancels a registration while it
-// reads: the path is not registered and the figures are as counted.
+// reads: the record is asked for no write, whatever it would make of a
+// canceled one, the path is not registered and the figures are as counted.
 func TestCanceledRegistrationWritesNothing(t *testing.T) {
 	lake := focusLake()
 	kept := newLakeRecord(t, lake)
+	var writes int
+	now := func() time.Time { return time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC) }
+	kept.service = teststorage.New(writeCounter{Store: kept.store, writes: &writes}, storage.Machine{}, storage.Readers{Buckets: lake}, now, strings.NewReader(strings.Repeat("r", 256)))
 	kept.count(t)
 	counted := kept.figures(t)
 
@@ -802,6 +793,9 @@ func TestCanceledRegistrationWritesNothing(t *testing.T) {
 	lake.barrier = func(string) { cancel() }
 	if _, err := kept.service.CreatePath(ctx, kept.id, "a/", storage.PathPatch{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled registration = %v, want it canceled", err)
+	}
+	if writes != 0 {
+		t.Errorf("a canceled registration asked the record for %d writes, want none", writes)
 	}
 	if after := kept.figures(t); !reflect.DeepEqual(after, counted) {
 		t.Errorf("after a canceled registration: %+v, want the figures counted, %+v", after, counted)

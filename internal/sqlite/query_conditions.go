@@ -107,6 +107,7 @@ func appendCandidateConditions(statement *strings.Builder, arguments *[]any, res
 			*arguments = append(*arguments, string(method))
 		}
 	}
+	// Unless asked, a build's registrations change no match (pathcond.RegistrationMethod).
 	if filter.LeaveOutAutomatic {
 		statement.WriteString(" AND registration_method = 'manual'")
 	}
@@ -190,10 +191,10 @@ func jsonArgument(value any) string {
 	return string(data)
 }
 
-// appendTermCondition matches one literal term against the fields
-// SearchPathCandidates admits, so the query filter and search agree. The
-// storage's tags and attributes are each one uncorrelated set of paths,
-// read once rather than probed for every row.
+// appendTermCondition matches one literal term against the path, direct
+// description, direct tag values, and direct attribute keys or string
+// values. The storage's tags and attributes are each one uncorrelated set
+// of paths, read once rather than probed for every row.
 func appendTermCondition(statement *strings.Builder, arguments *[]any, storagePK int64, pattern string) {
 	statement.WriteString(`
     AND (

@@ -13,66 +13,6 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// TestWritersRefuseAnUnknownProvider writes a Bucket and a cloud account of
-// a provider this binary does not know straight to the store, each way the
-// store adds one, and finds each refused and nothing stored: the schema
-// leaves the provider open, so the store is what keeps it closed.
-func TestWritersRefuseAnUnknownProvider(t *testing.T) {
-	ctx := t.Context()
-	store := testStore(t)
-	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-
-	// No settings, and a namespace an S3 Bucket could have: every other
-	// check of the store passes, so only the provider is at fault.
-	bucket := storage.BucketRecord{
-		ID:        extid.Payload{4},
-		Slug:      "archive",
-		Provider:  "r2",
-		Namespace: "aws",
-		Name:      "example-archive",
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	if _, _, err := store.CreateBucket(ctx, bucket); err == nil {
-		t.Error("CreateBucket stored a Bucket of provider r2")
-	}
-	_, _, err := store.AddBucket(ctx, storage.BucketAddition{
-		Record: bucket,
-		Repeat: func(storage.Resource) error { return nil },
-		Admit:  func() error { return nil },
-	})
-	if err == nil {
-		t.Error("AddBucket stored a Bucket of provider r2")
-	}
-
-	account := storage.CloudAccountRecord{
-		ID:        extid.Payload{5},
-		Slug:      "lab-oci",
-		Name:      "lab-oci",
-		Provider:  "oci",
-		CreatedAt: now,
-		UpdatedAt: now,
-	}
-	_, _, err = store.AddCloudAccount(ctx, func([]storage.CloudAccountRecord) (storage.CloudAccountRecord, bool, error) {
-		return account, true, nil
-	})
-	if err == nil {
-		t.Error("AddCloudAccount stored a cloud account of provider oci")
-	}
-
-	buckets, err := store.ListBuckets(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	accounts, err := store.ListCloudAccounts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(buckets) != 0 || len(accounts) != 0 {
-		t.Errorf("store holds %+v and %+v after the refusals", buckets, accounts)
-	}
-}
-
 // TestAListingOfAnUnknownProviderIsNotListable reads, as createInventory
 // does before a listing starts, the listing binding of a Bucket a newer
 // binary gave a provider this binary does not know: it is
@@ -93,9 +33,7 @@ func TestAListingOfAnUnknownProviderIsNotListable(t *testing.T) {
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	if _, _, err := store.CreateBucket(ctx, bucket); err != nil {
-		t.Fatal(err)
-	}
+	addTestBucket(t, store, bucket)
 	if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = 'r2'"); err != nil {
 		t.Fatal(err)
 	}

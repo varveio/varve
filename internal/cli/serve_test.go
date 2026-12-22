@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/varveio/varve/internal/ui"
@@ -37,25 +38,39 @@ func TestServeFailureEscapesItsText(t *testing.T) {
 	}
 }
 
-// TestServerCommandsTakeTheGlobalVerbose checks that serve and ui read the
-// global boolean --verbose rather than a flag of their own.
-func TestServerCommandsTakeTheGlobalVerbose(t *testing.T) {
-	var serveLogs, uiVerbose bool
-	root := New(nil, nil, io.Discard, io.Discard, BuildInfo{}, Runners{
-		Serve: func(_ context.Context, options ServeOptions) error {
-			serveLogs = options.Logger != nil
-			return nil
-		},
-		UI: func(_ context.Context, _ io.Writer, _ ui.Options, verbose bool) error {
-			uiVerbose = verbose
-			return nil
-		},
-	})
-
-	if exit := Run(t.Context(), root, []string{"serve", "--verbose=true"}); exit != exitDone || !serveLogs {
-		t.Errorf("serve --verbose=true: exit %d, logger set %v; want %d and true", exit, serveLogs, exitDone)
-	}
-	if exit := Run(t.Context(), root, []string{"ui", "--verbose=true", "--no-open", "--insecure-no-auth", "--listen", "127.0.0.1:0"}); exit != exitDone || !uiVerbose {
-		t.Errorf("ui --verbose=true: exit %d, verbose %v; want %d and true", exit, uiVerbose, exitDone)
+// TestServerFlagsReachRunners runs serve and ui with --allowed-host twice,
+// --read-only and the global boolean --verbose, which they read rather
+// than a flag of their own, and checks that each reaches the runner.
+func TestServerFlagsReachRunners(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	hosts := []string{"first.example", "second.example:8080"}
+	for _, name := range []string{"serve", "ui"} {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			var readOnly, verbose bool
+			root := New(nil, nil, io.Discard, io.Discard, BuildInfo{}, Runners{
+				Serve: func(_ context.Context, options ServeOptions) error {
+					got, readOnly, verbose = options.Authorities, options.ReadOnly, options.Logger != nil
+					return nil
+				},
+				UI: func(_ context.Context, _ io.Writer, options ui.Options, logs bool) error {
+					got, readOnly, verbose = options.AllowedHosts, options.ReadOnly, logs
+					if !options.NoAuth {
+						t.Error("UI authentication is still enabled")
+					}
+					return nil
+				},
+			})
+			args := []string{name, "--allowed-host", hosts[0], "--allowed-host", hosts[1], "--read-only", "--verbose=true"}
+			if name == "ui" {
+				args = append(args, "--insecure-no-auth", "--no-open", "--listen", "127.0.0.1:0")
+			}
+			if exit := Run(t.Context(), root, args); exit != exitDone {
+				t.Fatalf("exit %d, want %d", exit, exitDone)
+			}
+			if !slices.Equal(got, hosts) || !readOnly || !verbose {
+				t.Errorf("allowed hosts %v, read-only %t, verbose %t; want %v, true and true", got, readOnly, verbose, hosts)
+			}
+		})
 	}
 }

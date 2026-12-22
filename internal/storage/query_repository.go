@@ -11,10 +11,9 @@ import (
 	"github.com/varveio/varve/internal/pathcond"
 )
 
-// QueryRepository filters, sorts, pages and searches registered paths.
+// QueryRepository filters, sorts and pages registered paths.
 type QueryRepository interface {
 	QueryPaths(context.Context, PathQuery) (PathQueryResult, error)
-	SearchPaths(context.Context, PathSearch) (PathSearchResult, error)
 }
 
 // PathFilter is what the rows of a query meet: the storages and place
@@ -231,41 +230,4 @@ type PathQueryResult struct {
 	// AttributeKeys are the attribute keys of the matching rows in byte
 	// order, when ListAttributeKeys asks for them.
 	AttributeKeys []AttributeKeyCount
-}
-
-// SearchMatchedField identifies direct retained text that matched at least one term.
-type SearchMatchedField string
-
-const (
-	// SearchMatchedPath reports a canonical path match.
-	SearchMatchedPath SearchMatchedField = "path"
-	// SearchMatchedDescription reports a direct description match.
-	SearchMatchedDescription SearchMatchedField = "description"
-	// SearchMatchedTagValue reports a direct tag-value match.
-	SearchMatchedTagValue SearchMatchedField = "tag_value"
-	// SearchMatchedAttribute reports a direct attribute key or string-value match.
-	SearchMatchedAttribute SearchMatchedField = "attribute"
-)
-
-// PathSearch applies literal text terms and effective-tag filters to retained paths.
-type PathSearch struct {
-	Terms []string
-	Tags  map[string][]string
-	Limit int
-}
-
-// PathSearchMatch is one ordered retained path search match.
-type PathSearchMatch struct {
-	PathRecord
-	// StorageSlug is nil for a Filesystem without an alias.
-	StorageSlug   *string
-	MatchedFields []SearchMatchedField
-	MatchedKeys   []string
-}
-
-// PathSearchResult is one stable-snapshot search result and its projection tags.
-type PathSearchResult struct {
-	Records []PathSearchMatch
-	Tags    map[string][]TagRecord
-	Total   int64
 }

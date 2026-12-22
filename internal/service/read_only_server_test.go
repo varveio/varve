@@ -796,8 +796,10 @@ func TestAReadOnlyServerEndsReadsNoOneWaitsFor(t *testing.T) {
 // TestAReadOnlyServiceReadsNothingLive asks the service of a read-only
 // composition, below the handler that refuses such requests, for live
 // reads of a Filesystem and a Bucket whose live listing is on: each is
-// refused before a Bucket is opened. Its Bucket children, asked for a
-// page of the provider's listing, open none either.
+// refused before a Bucket is opened, and so is a live refresh of a path
+// of each by the composition's refresher, which reads them as the service
+// does, with live listing off. Its Bucket children, asked for a page of
+// the provider's listing, open none either.
 func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	ctx := t.Context()
 	home := Home(t.TempDir())
@@ -808,6 +810,12 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 	opened := v1Over(t, backend, home)
 	filesystem, _ := opened.inventoryFilesystemID(t)
 	bucket := storageIDOf(t, opened.swathTestBucket(t, "fixture-bucket"))
+	registered := map[extid.StorageID]string{filesystem: "a", bucket: "a/"}
+	for id, path := range registered {
+		if _, err := opened.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := closeRecord(); err != nil {
 		t.Fatal(err)
 	}
@@ -835,6 +843,10 @@ func TestAReadOnlyServiceReadsNothingLive(t *testing.T) {
 		}
 		if _, _, err := record.service.LivePathPatterns(ctx, id, "", time.Minute, false); err == nil {
 			t.Errorf("the live patterns of %s were read", id)
+		}
+		var refusal *apierr.Error
+		if _, err := record.refresher.RefreshPath(ctx, id, registered[id], storage.PathRefreshRequest{Source: &live}); !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryRequired || refusal.Details()["reason"] != "live_listing_off" {
+			t.Errorf("a live refresh of %s = %v, want INVENTORY_REQUIRED for live_listing_off", id, err)
 		}
 	}
 	if opens != 0 {

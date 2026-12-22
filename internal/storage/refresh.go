@@ -7,7 +7,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 )
@@ -15,13 +14,26 @@ import (
 // Refresher coordinates synchronous storage observation publication.
 type Refresher struct {
 	repository RefreshRepository
-	resolver   RefreshObserverResolver
-	paths      *Service
+	resolver   RefreshResolver
+	paths      RefreshSupport
 	now        func() time.Time
 }
 
-// NewRefresher creates the storage refresh operation.
-func NewRefresher(repository RefreshRepository, resolver RefreshObserverResolver, paths *Service, now func() time.Time) *Refresher {
+// RefreshSupport is what a Refresher asks of the service whose registered
+// paths it refreshes (*Service): that a Filesystem of this machine is
+// reachable before a live read, and still on the same volume before the
+// read publishes, and the snapshot of a Bucket's stored figures that the
+// count of a new version of its inventory keeps exact.
+type RefreshSupport interface {
+	CheckReachable(ctx context.Context, id extid.StorageID) (ReachableRoot, error)
+	RecheckReachable(ctx context.Context, first ReachableRoot) error
+	UpdatableFiguresSource(ctx context.Context, id extid.StorageID) (*FiguresSource, error)
+}
+
+// NewRefresher creates the storage refresh operation. resolver, which
+// binds every read's observer, and paths, the service whose registered
+// paths it refreshes, are required.
+func NewRefresher(repository RefreshRepository, resolver RefreshResolver, paths RefreshSupport, now func() time.Time) *Refresher {
 	if now == nil {
 		now = time.Now
 	}
@@ -34,44 +46,21 @@ type refreshSourceKind uint8
 const (
 	refreshSourceLive refreshSourceKind = iota + 1
 	refreshSourceInventory
-	refreshSourceSwath
 )
 
 // refreshSource is the evidence source selected before allocation. handle is
-// the captured attached run for refreshSourceInventory; swath is the requested
-// import for refreshSourceSwath.
+// the captured attached run for refreshSourceInventory.
 type refreshSource struct {
 	kind   refreshSourceKind
 	handle InventoryHandleRecord
-	swath  *SwathImport
 }
 
 // resolveSource binds the selected source's observer.
 func (service *Refresher) resolveSource(ctx context.Context, id extid.StorageID, binding RefreshBinding, source refreshSource) (observation.MultiSource, error) {
-	switch source.kind {
-	case refreshSourceSwath:
-		resolver, ok := service.resolver.(SwathRefreshObserverResolver)
-		if !ok {
-			return nil, apierr.New(apierr.CodeCapabilityUnavailable, "Swath refresh is unavailable", nil)
-		}
-		observer, _, err := resolver.ResolveSwath(ctx, id, binding, *source.swath)
-		if err != nil {
-			return nil, err
-		}
-		return observer, nil
-	case refreshSourceInventory:
-		resolver, ok := service.resolver.(InventoryRefreshObserverResolver)
-		if !ok {
-			return nil, apierr.New(apierr.CodeCapabilityUnavailable, "inventory refresh is unavailable", nil)
-		}
-		observer, err := resolver.ResolveInventory(ctx, id, binding, source.handle)
-		if err != nil {
-			return nil, err
-		}
-		return observer, nil
-	default:
-		return service.resolver.Resolve(ctx, id, binding)
+	if source.kind == refreshSourceInventory {
+		return service.resolver.ResolveInventory(ctx, id, binding, source.handle)
 	}
+	return service.resolver.Resolve(ctx, id, binding)
 }
 
 // ObservationOf is the observation a refresh publishes for what an

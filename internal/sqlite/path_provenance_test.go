@@ -50,7 +50,7 @@ func TestImportedInventoryIsUsedOnlyByItsBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	handle.InventoryID = &id
-	if _, err := writeInventoryHandle(ctx, queries, other, pk, handle, nil); !isConstraint(err) {
+	if err := writeInventoryHandle(ctx, queries, pk, handle); !isConstraint(err) {
 		t.Fatalf("a handle naming another bucket's inventory returned %v, want foreign key failure", err)
 	}
 }

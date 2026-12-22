@@ -664,7 +664,7 @@ func moveFilesystem(t *testing.T, home Home, from, to string) {
 		resource.Filesystem.CurrentLocator = to
 		resource.Filesystem.MarkerExpected = true
 		return resource, nil
-	})
+	}, storage.UpdateStorageOptions{})
 	if err != nil || moved.Filesystem.CurrentLocator != to {
 		t.Fatalf("move = (%+v, %v)", moved, err)
 	}

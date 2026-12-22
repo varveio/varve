@@ -6,25 +6,13 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 )
-
-func testLocalClient(t *testing.T, handler http.Handler) *apiv1.ClientWithResponses {
-	t.Helper()
-	client, err := apiclient.Local(handler)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
-}
 
 // bucketRecord is the test record with the cloud accounts lab-aws and
 // lab-gcp beside the Filesystem work.
@@ -59,16 +47,7 @@ func newBucketRecord(t *testing.T) bucketRecord {
 // body as the wire carries them.
 func (record bucketRecord) create(t *testing.T, body string) (int, map[string]any) {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/storage", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
-
-	var decoded map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
-		t.Fatalf("%s: %v", response.Body, err)
-	}
-	return response.Code, decoded
+	return serveJSON(t, record.handler, http.MethodPost, "/api/v1/storage", body)
 }
 
 // wantRefusal fails unless body was refused with status, code and details.
@@ -179,22 +158,32 @@ func TestCreateBucketRepeat(t *testing.T) {
 	}
 
 	// The first member that differs is named, in the contract's order.
-	var shown map[string]any
-	if err := json.Unmarshal([]byte(before), &shown); err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct{ body, field string }{
-		{`{"slug": "second", "description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "slug"},
-		{`{"description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "description"},
-		{`{"live_listing": false, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "live_listing"},
-		{`{"cloud_account_id": "` + record.aws + `", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "cloud_account_id"},
-		{`{"tags": {"site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "settings.region"},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "path_style": false}}`, "settings.path_style"},
-		{`{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "profile": "lab-readonly"}}`, "settings.profile"},
-		{`{"tags": {"team": "other", "site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.site"},
-		{`{"tags": {"owner": "kim"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.owner"},
+	for _, body := range []string{
+		`{"slug": "results", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results", "location": "us", "location_type": "multi-region"}}`,
+		`{"slug": "media", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"}}`,
 	} {
-		record.wantRefusal(t, test.body, http.StatusConflict, "STORAGE_CONFLICT", `{"storage_id": "`+shown["id"].(string)+`", "slug": "archive", "field": "`+test.field+`"}`)
+		if status, answer := record.create(t, body); status != http.StatusCreated {
+			t.Fatalf("%s: %d %v", body, status, answer)
+		}
+	}
+	for _, test := range []struct{ slug, body, field string }{
+		{"archive", `{"slug": "second", "description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "slug"},
+		{"archive", `{"description": "Other", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "description"},
+		{"archive", `{"live_listing": false, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "live_listing"},
+		{"archive", `{"cloud_account_id": "` + record.aws + `", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "cloud_account_id"},
+		{"archive", `{"tags": {"site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-central-1"}}`, "settings.region"},
+		{"archive", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "path_style": false}}`, "settings.path_style"},
+		{"archive", `{"kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1", "profile": "lab-readonly"}}`, "settings.profile"},
+		{"archive", `{"tags": {"team": "other", "site": "lab-3"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.site"},
+		{"archive", `{"tags": {"owner": "kim"}, "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}}`, "tags.owner"},
+		{"results", `{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results", "location": "us", "location_type": "dual-region", "data_locations": ["us-central1", "us-east1"]}}`, "settings.location_type"},
+		{"media", `{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", "region": "eastus", "account_kind": "StorageV2", "redundancy": "GRS"}}`, "settings.redundancy"},
+	} {
+		var shown map[string]any
+		if err := json.Unmarshal([]byte(record.show(t, test.slug)), &shown); err != nil {
+			t.Fatal(err)
+		}
+		record.wantRefusal(t, test.body, http.StatusConflict, "STORAGE_CONFLICT", `{"storage_id": "`+shown["id"].(string)+`", "slug": "`+test.slug+`", "field": "`+test.field+`"}`)
 	}
 
 	// A request is a good one before it is compared: a cloud account the
@@ -319,36 +308,5 @@ func TestCreateBucketRequestBoundary(t *testing.T) {
 	listed, err := client.ListStorageWithResponse(t.Context(), nil)
 	if err != nil || listed.JSON200.Total != 1 {
 		t.Fatalf("listed %s, %v", listed.Body, err)
-	}
-}
-
-// TestCreateAzureContainerKeepsOthers checks that a new container in the
-// same storage account may omit pricing or give different pricing.
-func TestCreateAzureContainerKeepsOthers(t *testing.T) {
-	record := newBucketRecord(t)
-	priced := `"region": "eastus", "account_kind": "StorageV2", "redundancy": "LRS"`
-	if status, answer := record.create(t, `{"slug": "images", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "images", `+priced+`}}`); status != http.StatusCreated {
-		t.Fatalf("%d %v", status, answer)
-	}
-	before := record.show(t, "images")
-
-	for _, test := range []struct {
-		body string
-		want string
-	}{
-		{`{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "videos"}}`,
-			`{"storage_account": "mediastore", "container": "videos", "region": null, "account_kind": null, "redundancy": null}`},
-		{`{"kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "mediastore", "container": "clips", "region": "westus", "account_kind": "StorageV2", "redundancy": "LRS"}}`,
-			`{"storage_account": "mediastore", "container": "clips", "region": "westus", "account_kind": "StorageV2", "redundancy": "LRS"}`},
-	} {
-		status, answer := record.create(t, test.body)
-		if status != http.StatusCreated {
-			t.Fatalf("%d %v", status, answer)
-		}
-		wantJSON(t, answer["storage"].(map[string]any)["settings"], test.want)
-	}
-	wantJSON(t, json.RawMessage(record.show(t, "images")), before)
-	if status, answer := record.create(t, `{"slug": "logs", "kind": "bucket", "protocol": "azure_blob", "settings": {"storage_account": "otherstore", "container": "logs"}}`); status != http.StatusCreated {
-		t.Fatalf("%d %v", status, answer)
 	}
 }

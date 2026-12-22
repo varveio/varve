@@ -6,7 +6,9 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/storage"
@@ -85,4 +87,34 @@ func TestReservedKeysAreRefusedOnEveryWrite(t *testing.T) {
 func refusedKey(err error) bool {
 	var portable *apierr.Error
 	return errors.As(err, &portable) && (portable.Code() == apierr.CodeInvalidKey || portable.Code() == apierr.CodeInvalidRequest)
+}
+
+// TestRemovingEveryStorageTagKeepsVarveKeys removes every tag of a
+// Filesystem's root that also carries a tag Varve wrote: Varve's stays,
+// and removing it by name is refused as reserved.
+func TestRemovingEveryStorageTagKeepsVarveKeys(t *testing.T) {
+	ctx := context.Background()
+	service := testServiceWith(t, storage.Machine{Locate: everyFolderIsATop, Markers: &aliasDisk{}}, storage.Readers{})
+	added, err := service.AddFilesystem(ctx, storage.NewFilesystem{Folder: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := added.Resource.ID()
+	if _, err := storeOf(t, service).ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: "", Input: storage.RegisterPathInput{Tags: map[string]string{"varve.inventory": "kept", "site": "lab-2"}}}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	cleared, err := service.UpdateStorage(ctx, storage.StorageRef{ID: &id}, storage.StorageUpdate{ClearTags: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cleared.Tags, map[string]string{"varve.inventory": "kept"}) {
+		t.Errorf("tags after removing every tag = %v, want Varve's alone", cleared.Tags)
+	}
+
+	_, err = service.UpdateStorage(ctx, storage.StorageRef{ID: &id}, storage.StorageUpdate{Tags: map[string]*string{"varve.inventory": nil}})
+	var failure *apierr.Error
+	if !errors.As(err, &failure) || failure.Code() != apierr.CodeInvalidKey || !reflect.DeepEqual(failure.Details(), map[string]any{"key": "varve.inventory", "reason": "reserved"}) {
+		t.Fatalf("removing varve.inventory = %v, want INVALID_KEY reserved", err)
+	}
 }

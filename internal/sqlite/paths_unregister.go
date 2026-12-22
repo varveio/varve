@@ -60,12 +60,12 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 		return storage.MetadataState{}, err
 	}
 
-	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return storage.MetadataState{}, classify(err)
+		return storage.MetadataState{}, err
 	}
 	var own *usage.OwnFigures
-	if figuresComplete(before) {
+	if before.Complete() {
 		figures, counted, err := readOwnFigures(ctx, queries, storagePK, path)
 		if err != nil {
 			return storage.MetadataState{}, err
@@ -82,7 +82,7 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	if deleted != 1 {
 		return storage.MetadataState{}, fmt.Errorf("sqlite: unregistering a path deleted %d rows", deleted)
 	}
-	if figuresComplete(before) {
+	if before.Complete() {
 		if err := unregisterFigures(ctx, queries, storagePK, path, before, own); err != nil {
 			return storage.MetadataState{}, err
 		}

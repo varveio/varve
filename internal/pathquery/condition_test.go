@@ -391,3 +391,65 @@ func TestConditionMatchesAFile(t *testing.T) {
 		}
 	}
 }
+
+// TestConditionMatchesWithout leaves out of a match, for a key's group
+// under group_unfiltered_keys, each condition joined at the top level
+// that reads that key alone, effective or set on the path, however it is
+// written; it keeps a condition on the key that also reads another.
+// Parentheses around conditions joined by AND change nothing at any depth,
+// so a condition on team inside them stays. Each form is joined to a
+// condition on team that no form lowers to a filter member, so a row on
+// team core meets what is left whatever its project, and a row on another
+// team does not.
+func TestConditionMatchesWithout(t *testing.T) {
+	rows := []struct {
+		tags map[string]string
+		want bool
+	}{
+		{map[string]string{"project": "alpha", "team": "core"}, true},
+		{map[string]string{"project": "beta", "team": "core"}, true},
+		{map[string]string{"team": "core"}, true},
+		{map[string]string{"project": "alpha", "team": "other"}, false},
+	}
+	for _, own := range []string{
+		"project:alpha",
+		"project:alpha,zeta",
+		"project:al*",
+		"-project:beta",
+		"project:*",
+		"-project:*",
+		"project:>b",
+		"project:a..alz",
+		"(project:alpha OR project:zeta)",
+		"-(project:beta OR project:gamma)",
+		"project:alpha project:beta",
+		"project:al* -project:alpha",
+		"direct:project:alpha",
+		"direct:project:al*",
+		"(project:alpha OR direct:project:beta)",
+		"((project:al*) -project:beta)",
+		"(project:alpha team:core)",
+		"(project:alpha AND (team:core))",
+		"((project:al* team:core) -project:beta)",
+	} {
+		query, err := Parse(own+" (team:core OR team:lab)", time.Now())
+		if err != nil || query.Condition == nil {
+			t.Fatalf("Parse(%s) = %+v, %v; want a condition", own, query, err)
+		}
+		for _, row := range rows {
+			matched := query.Condition.MatchesWithout(pathcond.ConditionRow{Tags: row.tags, DirectTags: row.tags}, "project")
+			if matched != row.want {
+				t.Errorf("%s without project, row %v = %t, want %t", own, row.tags, matched, row.want)
+			}
+		}
+	}
+
+	// A condition that reads project and team is not project's alone.
+	query, err := Parse("(project:alpha OR team:other) (team:core OR team:lab)", time.Now())
+	if err != nil || query.Condition == nil {
+		t.Fatalf("Parse = %+v, %v; want a condition", query, err)
+	}
+	if query.Condition.MatchesWithout(pathcond.ConditionRow{Tags: map[string]string{"project": "beta", "team": "core"}}, "project") {
+		t.Error("a condition on project and team was left out of project's group")
+	}
+}

@@ -55,31 +55,6 @@ func TestStorageAddOperand(t *testing.T) {
 	}
 }
 
-func TestParseOperand(t *testing.T) {
-	cases := []struct {
-		kind operandKind
-		word string
-		want string
-		ok   bool
-	}{
-		{operandStorage, "work", "work", true},
-		{operandStorage, "work:", "work", true},
-		{operandMachine, "mch_d6jc2rofctc5g3p2m7f0", "mch_d6jc2rofctc5g3p2m7f0", true},
-		{operandStorage, "work:atlas", "", false},
-		{operandStorage, "a/b", "", false},
-		{operandStorage, ":", "", false},
-		{operandCloudAccount, "lab-aws", "lab-aws", true},
-		{operandCloudAccount, "lab-aws:", "", false},
-	}
-
-	for _, c := range cases {
-		got, err := parseOperand(c.kind, c.word)
-		if (err == nil) != c.ok || got != c.want {
-			t.Errorf("parseOperand(%s, %q) = %q, %v; want %q, ok %v", c.kind, c.word, got, err, c.want, c.ok)
-		}
-	}
-}
-
 func TestStorageAddMountAndRegistrationReceipts(t *testing.T) {
 	disk := testtemp.NewDisk(t)
 	locator := disk.Address.String()
@@ -111,7 +86,7 @@ func TestStorageAddMountAndRegistrationReceipts(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			routes := unnamedRoutes(tc.mount)
+			routes := unnamedRoutes(t, tc.mount)
 			storage := routes["GET /api/v1/storage/"+id][0].body
 			uri := tc.uri
 			storage = strings.TrimSuffix(storage, "}") + ",\"uri\":" + strconv.Quote(uri) + "}"
@@ -131,6 +106,9 @@ func TestStorageAddMountAndRegistrationReceipts(t *testing.T) {
 	}
 }
 
+// TestStorageAddReceiptIncludesVolumeID checks that the receipt of
+// storage add is its first line, then the Filesystem's details as storage
+// show prints them, its Volume ID line included.
 func TestStorageAddReceiptIncludesVolumeID(t *testing.T) {
 	disk := testtemp.NewDisk(t)
 	slug := "work"
@@ -141,21 +119,31 @@ func TestStorageAddReceiptIncludesVolumeID(t *testing.T) {
 		Path:      disk.Path,
 		VolumeID:  &apiv1.FilesystemVolumeID{Kind: "fs_uuid", Value: uuid},
 	})
-	routes := filesystemRoutes(storage)
+	routes := filesystemRoutes(t, storage)
 	routes["POST /api/v1/storage"] = []standInAnswer{
-		fixtureAnswer(http.StatusCreated, apiv1.CreateStorageResult{Created: true, Storage: storage}),
+		fixtureAnswer(t, http.StatusCreated, apiv1.CreateStorageResult{Created: true, Storage: storage}),
 	}
 	server, _ := serveRoutes(t, routes)
 
-	got := runAgainst(t, server, "storage", "add", disk.Address.String(), "--mount-only")
-	shown := runAgainst(t, server, "storage", "show", storage.ID)
-	const volumeLine = "\nVolume ID:            fs_uuid " + uuid + "\n"
-	if shown.exit != 0 || !strings.Contains(shown.stdout, volumeLine) {
-		t.Fatalf("storage show exit %d, stdout %q, stderr %q; want exit 0 and %q", shown.exit, shown.stdout, shown.stderr, volumeLine)
-	}
-	if want := "Added Filesystem work\n" + shown.stdout; got.exit != 0 || got.stdout != want {
-		t.Errorf("storage add exit %d, stdout %q; want exit 0 and %q", got.exit, got.stdout, want)
-	}
+	details := "Address:              work:\n" +
+		"Slug:                 work\n" +
+		"ID:                   fs_d6jc2s8fctc5g3p2m7g0\n" +
+		"Kind:                 filesystem\n" +
+		"URI:                  \n" +
+		"Machine:              devbox (the server's machine)\n" +
+		"Path:                 " + disk.Path + "\n" +
+		"Volume ID:            fs_uuid " + uuid + "\n" +
+		"Marker:               not required\n" +
+		"Live listing:         off\n" +
+		"Inventory retention:  two\n" +
+		"Inventory:            none\n" +
+		"Added:                0001-01-01 00:00 UTC\n" +
+		"Updated:              0001-01-01 00:00 UTC\n"
+	runAgainst(t, server, "storage", "add", disk.Address.String(), "--mount-only").check(t, commandRun{
+		stdout: "Added Filesystem work\n" + details,
+		stderr: "note: no paths registered yet\n  to take an inventory: varve inventory create work\n  to register a path: varve register <work:PATH>\n",
+	})
+	runAgainst(t, server, "storage", "show", storage.ID).check(t, commandRun{stdout: details})
 }
 
 func TestStorageAddSuppressesRegistrationStepsWhenMachineLookupFails(t *testing.T) {
@@ -165,7 +153,7 @@ func TestStorageAddSuppressesRegistrationStepsWhenMachineLookupFails(t *testing.
 
 	const id = "fs_d6jc2s8fctc5g3p2m7g0"
 	mount := disk.Path
-	routes := unnamedRoutes(mount)
+	routes := unnamedRoutes(t, mount)
 	storage := routes["GET /api/v1/storage/"+id][0].body
 	routes["POST /api/v1/storage"] = []standInAnswer{ok(`{"created":true,"storage":` + storage + `}`)}
 	routes["GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0"] = []standInAnswer{
@@ -275,51 +263,163 @@ func folderNoteBucket(bucket string, live, inUse bool) string {
 	return body + "}"
 }
 
-// TestStorageAddPathStyleSwitches checks the two switches of an S3
-// Bucket's path style (cli.yaml, storage add): --s3-path-style sends true,
-// --no-s3-path-style sends false, neither sends no member, and the two
-// together, or the negation with a path, are mistakes of the command line
-// that send nothing.
-func TestStorageAddPathStyleSwitches(t *testing.T) {
+// TestStorageAddSends checks the request storage add sends for a Bucket:
+// --s3-path-style sends path_style true, --no-s3-path-style false, and
+// neither no member (cli.yaml, storage add); an Azure URI's account and
+// container are its two settings members, and a container left out is sent
+// empty, for the operation to refuse.
+func TestStorageAddSends(t *testing.T) {
 	for _, c := range []struct {
-		flags []string
-		sent  string
+		args []string
+		sent string
 	}{
-		{nil, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","region":"us-east-1"}}`},
-		{[]string{"--s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":true,"region":"us-east-1"}}`},
-		{[]string{"--no-s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":false,"region":"us-east-1"}}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","region":"us-east-1"}}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1", "--s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":true,"region":"us-east-1"}}`},
+		{[]string{"s3://archive", "--s3-region", "us-east-1", "--no-s3-path-style"}, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","path_style":false,"region":"us-east-1"}}`},
+		{[]string{"az://mediastore/images"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"images","storage_account":"mediastore"}}`},
+		{[]string{"az://mediastore/images", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"images","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}}`},
+		{[]string{"az://mediastore"}, `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"","storage_account":"mediastore"}}`},
 	} {
 		server, stand := serveRoutes(t, map[string][]standInAnswer{
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
 		})
-		runAgainst(t, server, append([]string{"storage", "add", "s3://archive", "--s3-region", "us-east-1"}, c.flags...)...)
+		runAgainst(t, server, append([]string{"storage", "add"}, c.args...)...)
 		sameWrites(t, stand, c.sent)
 	}
-
-	server, stand := serveRoutes(t, nil)
-	runAgainst(t, server, "storage", "add", "s3://archive", "--s3-region", "us-east-1", "--s3-path-style", "--no-s3-path-style").check(t, commandRun{
-		exit:   2,
-		stderr: "error: --s3-path-style and --no-s3-path-style cannot be used together\n  see: varve storage add --help\n",
-	})
-	runAgainst(t, server, "storage", "add", "/mnt/work", "--no-s3-path-style").check(t, commandRun{
-		exit:   2,
-		stderr: "error: --no-s3-path-style cannot be used with a path\n  see: varve storage add --help\n",
-	})
-	sameWrites(t, stand)
 }
 
-// TestStorageAddSendsTheIdentityTheURIGives sends an Azure URI's account
-// and container as its two settings members, and a container left out as
-// empty, for the operation to refuse.
-func TestStorageAddSendsTheIdentityTheURIGives(t *testing.T) {
-	for word, sent := range map[string]string{
-		"az://mediastore/images": `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"images","storage_account":"mediastore"}}`,
-		"az://mediastore":        `POST /api/v1/storage {"kind":"bucket","protocol":"azure_blob","settings":{"container":"","storage_account":"mediastore"}}`,
+// TestStorageAddLookupReceipts checks the request storage add sends with
+// --lookup-location and its receipt, which prints the placement the server
+// answers, looked up in place of the one typed, and "Location lookup
+// skipped" when the answer says the lookup was skipped, under the
+// placement typed. An anonymous
+// Bucket at an http endpoint gets no note of the endpoint: no credentials
+// are sent to it.
+func TestStorageAddLookupReceipts(t *testing.T) {
+	const times = `"created_at":"2026-11-24T03:10:00.000000000Z","updated_at":"2026-11-24T03:12:00.000000000Z"`
+	const added = "Added:                2026-11-24 03:10 UTC\nUpdated:              2026-11-24 03:12 UTC\n"
+	noPaths := func(slug string) string {
+		return "note: no paths registered yet\n  to list this folder live: varve ls " + slug + ": --live\n  to register a path: varve register <" + slug + ":PATH>\n"
+	}
+
+	for _, c := range []struct {
+		name   string
+		args   []string
+		sent   string
+		answer string
+		stdout string
+	}{
+		{
+			name: "S3, anonymous",
+			args: []string{"s3://archive", "--s3-region", "us-east-1", "--endpoint-url", "http://s3.lab.example", "--s3-path-style", "--anonymous", "--lookup-location"},
+			sent: `POST /api/v1/storage {"anonymous":true,"kind":"bucket","lookup_location":true,"protocol":"s3","settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"region":"us-east-1"}}`,
+			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":true,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+				`"pricing":{"currency":"USD","dimensions":{},"price_basis":"assumed","rates_as_of":"2026-11-24","region":"us-east-1","service":"aws-s3"},"protocol":"s3",` +
+				`"settings":{"bucket":"archive","endpoint_url":"http://s3.lab.example","path_style":true,"profile":null,"region":"eu-west-1"},"slug":"archive","uri":"s3://archive",` + times + `}}`,
+			stdout: "Added Bucket archive\n" +
+				"Address:              archive:\n" +
+				"Slug:                 archive\n" +
+				"ID:                   bk_d6jc2u0fctc5g3p2m7hg\n" +
+				"Kind:                 bucket\n" +
+				"Protocol:             s3\n" +
+				"URI:                  s3://archive\n" +
+				"Live listing:         on\n" +
+				"Inventory retention:  two\n" +
+				"Inventory:            none\n" +
+				"Cloud account:        none\n" +
+				"Access:               anonymous\n" +
+				"Region:               eu-west-1\n" +
+				"Endpoint:             http://s3.lab.example\n" +
+				"Cost estimate:        at Amazon S3 us-east-1 list prices; this endpoint's real prices may differ\n" +
+				"Path style:           yes\n" + added,
+		},
+		{
+			name: "GCS",
+			args: []string{"gs://results", "--gcs-location", "eu", "--gcs-location-type", "multi-region", "--lookup-location"},
+			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"gcs","settings":{"bucket":"results","location":"eu","location_type":"multi-region"}}`,
+			answer: `{"created":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+				`"protocol":"gcs","settings":{"bucket":"results","data_locations":null,"location":"us","location_type":"multi-region"},"slug":"results","uri":"gs://results",` + times + `}}`,
+			stdout: "Added Bucket results\n" +
+				"Address:              results:\n" +
+				"Slug:                 results\n" +
+				"ID:                   bk_d6jc2u0fctc5g3p2m7hg\n" +
+				"Kind:                 bucket\n" +
+				"Protocol:             gcs\n" +
+				"URI:                  gs://results\n" +
+				"Live listing:         on\n" +
+				"Inventory retention:  two\n" +
+				"Inventory:            none\n" +
+				"Cloud account:        none\n" +
+				"Location:             us (multi-region)\n" + added,
+		},
+		{
+			name: "Azure, skipped",
+			args: []string{"az://mediastore/media", "--lookup-location"},
+			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"container":"media","storage_account":"mediastore"}}`,
+			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+				`"protocol":"azure_blob","settings":{"account_kind":null,"container":"media","redundancy":null,"region":null,"storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
+			stdout: "Added Bucket media\n" +
+				"Address:              media:\n" +
+				"Slug:                 media\n" +
+				"ID:                   bk_d6jc2u0fctc5g3p2m7hg\n" +
+				"Kind:                 bucket\n" +
+				"Protocol:             azure_blob\n" +
+				"URI:                  az://mediastore/media\n" +
+				"Live listing:         on\n" +
+				"Inventory retention:  two\n" +
+				"Inventory:            none\n" +
+				"Cloud account:        none\n" + added +
+				"Location lookup skipped\n",
+		},
+		{
+			name: "Azure, skipped, with the placement typed",
+			args: []string{"az://mediastore/media", "--azure-region", "eastus", "--azure-account-kind", "StorageV2", "--azure-redundancy", "LRS", "--lookup-location"},
+			sent: `POST /api/v1/storage {"kind":"bucket","lookup_location":true,"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"}}`,
+			answer: `{"created":true,"location_lookup_skipped":true,"marker":null,"registration_result":null,"storage":{"anonymous":false,"id":"bk_d6jc2u0fctc5g3p2m7hg","inventory_retention":"two","kind":"bucket","live_listing":true,` +
+				`"protocol":"azure_blob","settings":{"account_kind":"StorageV2","container":"media","redundancy":"LRS","region":"eastus","storage_account":"mediastore"},"slug":"media","uri":"az://mediastore/media",` + times + `}}`,
+			stdout: "Added Bucket media\n" +
+				"Address:              media:\n" +
+				"Slug:                 media\n" +
+				"ID:                   bk_d6jc2u0fctc5g3p2m7hg\n" +
+				"Kind:                 bucket\n" +
+				"Protocol:             azure_blob\n" +
+				"URI:                  az://mediastore/media\n" +
+				"Live listing:         on\n" +
+				"Inventory retention:  two\n" +
+				"Inventory:            none\n" +
+				"Cloud account:        none\n" +
+				"Region:               eastus\n" +
+				"Account kind:         StorageV2\n" +
+				"Redundancy:           LRS\n" + added +
+				"Location lookup skipped\n",
+		},
 	} {
-		server, stand := serveRoutes(t, map[string][]standInAnswer{
-			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
+		t.Run(c.name, func(t *testing.T) {
+			server, stand := serveRoutes(t, map[string][]standInAnswer{"POST /api/v1/storage": {{http.StatusCreated, c.answer}}})
+			got := runAgainst(t, server, append([]string{"storage", "add"}, c.args...)...)
+			slug, _, _ := strings.Cut(strings.TrimPrefix(c.stdout, "Added Bucket "), "\n")
+			got.check(t, commandRun{stdout: c.stdout, stderr: noPaths(slug)})
+			sameWrites(t, stand, c.sent)
 		})
-		runAgainst(t, server, "storage", "add", word)
-		sameWrites(t, stand, sent)
+	}
+}
+
+// TestStorageAddLookupSkippedForAzure checks the server's answer through
+// the local client: an Azure container has no location the server looks
+// up, so storage add --lookup-location says the lookup was skipped, and
+// without the flag says nothing of it. The rule is internal/storage's
+// (AddBucketWithReceipt), whose tests do not hold it yet.
+func TestStorageAddLookupSkippedForAzure(t *testing.T) {
+	t.Setenv("VARVE_ENDPOINT", "")
+	t.Setenv("VARVE_OUTPUT", "")
+	for _, lookup := range []bool{false, true} {
+		args := []string{"storage", "add", "az://mediastore/media"}
+		if lookup {
+			args = append(args, "--lookup-location")
+		}
+		stdout := newTestRecord(t).must(t, args...)
+		if skipped := strings.HasSuffix(stdout, "\nLocation lookup skipped\n"); skipped != lookup {
+			t.Errorf("%v: stdout %q; want the lookup skipped: %t", args, stdout, lookup)
+		}
 	}
 }

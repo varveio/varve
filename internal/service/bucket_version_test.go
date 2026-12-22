@@ -542,7 +542,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 			t.Fatal(err)
 		}
 		handle.InventoryID, handle.AttachedAt = &inventory, now
-		if _, err := store.AttachInventoryHandle(t.Context(), record.id, handle, nil); err != nil {
+		if err := putTestInventoryInUse(t.Context(), store, record.id, inventory, handle, now); err != nil {
 			t.Fatal(err)
 		}
 		files := folderFiles(t, location)

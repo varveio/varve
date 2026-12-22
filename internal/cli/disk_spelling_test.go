@@ -1,7 +1,7 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/service"
@@ -57,6 +56,9 @@ func ignoringCase(_ context.Context, root, _, path string) string {
 // registration of the path as typed wins over the disk's spelling: after a
 // folder is renamed in case alone, its old registration is still the one
 // shown, unregistered and relinked, never the folder's new registration.
+// The disk's spelling is followed only by the local client, which reads
+// this machine's disk (diskSpelling), so the test runs over a record on
+// this machine.
 func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
@@ -86,7 +88,7 @@ func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 
 	home := service.Home(filepath.Join(t.TempDir(), "home"))
 	run := func(args ...string) (string, string, int) {
-		return noteSession(t, home)(args...)
+		return recordSession(t, home)(args...)
 	}
 	if _, stderr, status := run("storage", "add", root, "--slug", "work", "--no-refresh"); status != 0 {
 		t.Fatalf("storage add: exit %d, stderr %q", status, stderr)
@@ -102,7 +104,7 @@ func TestTargetFollowsTheDiskSpelling(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(cli.UseSpellPath(ignoringCase))
+	t.Cleanup(useSpellPath(ignoringCase))
 
 	for _, c := range []struct {
 		name   string

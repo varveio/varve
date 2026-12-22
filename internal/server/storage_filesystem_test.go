@@ -6,18 +6,14 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	swathlocal "github.com/varveio/swath/source/local"
 
@@ -25,225 +21,10 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/responsecheck"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testtemp"
 )
-
-// diskRecord is a record on a machine whose mount table is made up: each
-// folder in tops is the top of a mount, and any other folder is on the
-// mount of the deepest top above it, or on / when none is. Markers are
-// read and written on the real disk, by the server's own marker reader, so
-// a test makes and inspects real .varveio-fs files at the tops.
-type diskRecord struct {
-	handler  http.Handler
-	database string
-	dir      string
-	tops     map[string]bool
-	creates  *markerCreates
-	adds     *pausedAdds
-}
-
-// pausedAdds is the record's store with steps run during an add: after,
-// once each Filesystem add has committed and before the add does anything
-// more; ownFolders, as the server's registration of Varve's own folders
-// after each add; and published, after each first observation the add's
-// folder gets is published and before the add answers.
-type pausedAdds struct {
-	*sqlite.Store
-	after      func()
-	ownFolders func(context.Context, extid.StorageID)
-	published  func()
-}
-
-func (store *pausedAdds) AddFilesystem(ctx context.Context, addition storage.FilesystemAddition) (storage.FilesystemAdded, error) {
-	added, err := store.Store.AddFilesystem(ctx, addition)
-	if err == nil && store.after != nil {
-		store.after()
-	}
-
-	return added, err
-}
-
-func (store *pausedAdds) PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
-	published, err := store.Store.PublishRegistrationObservation(ctx, id, path, claim, record, replace)
-	if err == nil && published && store.published != nil {
-		store.published()
-	}
-
-	return published, err
-}
-
-// filesystemAdded runs ownFolders, when the test set it.
-func (store *pausedAdds) filesystemAdded(ctx context.Context, id extid.StorageID) {
-	if store.ownFolders != nil {
-		store.ownFolders(ctx, id)
-	}
-}
-
-// markerCreates stands in front of the marker reader and writer: fail
-// refuses every creation with an error, as a read-only mount does, before
-// runs just before one, afterRead runs just after each read of the top of
-// a mount, and syncFail and synced stand in front of each sync.
-type markerCreates struct {
-	fail      error
-	before    func(directory string)
-	afterRead func(directory string)
-	// syncFail fails every sync of a marker found in place, and synced
-	// lists the directory of each one asked for.
-	syncFail error
-	synced   []string
-
-	// volumeID substitutes a known identity for the host probe's result.
-	volumeID *storage.VolumeID
-}
-
-// stagedDisk is the server's marker reader and writer with markerCreates in
-// front of its writes.
-type stagedDisk struct {
-	localfs.MarkerDisk
-	creates *markerCreates
-}
-
-func (disk stagedDisk) ReadTop(ctx context.Context, directory string) (storage.TopMarker, error) {
-	top, err := disk.MarkerDisk.ReadTop(ctx, directory)
-	if err == nil && top.Top() && disk.creates.volumeID != nil {
-		top.VolumeID = disk.creates.volumeID
-	}
-	if disk.creates.afterRead != nil {
-		disk.creates.afterRead(directory)
-	}
-
-	return top, err
-}
-
-func (disk stagedDisk) CreateMarker(ctx context.Context, directory, mount, id string) (storage.TopMarker, error) {
-	if disk.creates.fail != nil {
-		return storage.TopMarker{}, disk.creates.fail
-	}
-	if disk.creates.before != nil {
-		disk.creates.before(directory)
-	}
-
-	return disk.MarkerDisk.CreateMarker(ctx, directory, mount, id)
-}
-
-func (disk stagedDisk) SyncMarker(ctx context.Context, directory, id string) error {
-	disk.creates.synced = append(disk.creates.synced, directory)
-	if disk.creates.syncFail != nil {
-		return disk.creates.syncFail
-	}
-
-	return disk.MarkerDisk.SyncMarker(ctx, directory, id)
-}
-
-func newDiskRecord(t *testing.T, tops ...string) diskRecord {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	database := filepath.Join(t.TempDir(), "varve.db")
-	store, err := sqlite.Open(t.Context(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-
-	record := diskRecord{dir: dir, database: database, tops: map[string]bool{}, creates: &markerCreates{}, adds: &pausedAdds{Store: store}}
-	for _, top := range tops {
-		record.mount(t, top)
-	}
-	locate := func(_ context.Context, directory string) (mounts.Location, error) {
-		return record.locate(directory), nil
-	}
-	service := teststorage.New(record.adds, storage.Machine{
-		Files:    localfs.Inspector{},
-		Children: localfs.NewSource("test"),
-		Locate:   locate,
-		Markers: stagedDisk{
-			MarkerDisk: localfs.MarkerDisk{Locate: func(ctx context.Context, _ *os.File, directory string) (mounts.Location, error) {
-				return locate(ctx, directory)
-			}},
-			creates: record.creates,
-		},
-	}, storage.Readers{}, nil, nil)
-
-	refresher := storage.NewRefresher(record.adds, liveFilesystem{localfs.NewSource("test")}, service, nil)
-	record.handler = responsecheck.Handler(t, NewHandler(Backend{Service: service, Store: store, Observer: refresher, FilesystemAdded: record.adds.filesystemAdded}))
-
-	return record
-}
-
-// mount makes the folder name of the test directory, and the top of a
-// mount.
-func (record diskRecord) mount(t *testing.T, name string) string {
-	t.Helper()
-	top := record.path(t, name)
-	record.tops[top] = true
-	return top
-}
-
-// unmount makes a top an ordinary folder of the mount above it.
-func (record diskRecord) unmount(name string) {
-	delete(record.tops, filepath.Join(record.dir, name))
-}
-
-// path makes the folder name of the test directory and returns its
-// absolute path.
-func (record diskRecord) path(t *testing.T, name string) string {
-	t.Helper()
-	folder := filepath.Join(record.dir, name)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return folder
-}
-
-// diskTestURI gives the expected URI of a local disk fixture.
-func diskTestURI(path string) string {
-	wirePath := filepath.ToSlash(path)
-	if filepath.VolumeName(path) != "" {
-		wirePath = "/" + wirePath
-	}
-	return (&url.URL{Scheme: "file", Path: wirePath}).String()
-}
-
-// locate is the made-up mount table's answer for directory: the root of
-// its drive, "/" on Unix, unless a top holds it.
-func (record diskRecord) locate(directory string) mounts.Location {
-	point := filepath.VolumeName(directory) + string(filepath.Separator)
-	for top := range record.tops {
-		if (directory == top || strings.HasPrefix(directory, top+string(filepath.Separator))) && len(top) > len(point) {
-			point = top
-		}
-	}
-	inside := strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(directory, point)), "/")
-
-	return mounts.Location{Point: point, Path: inside, Mount: "mount:" + point}
-}
-
-// serve sends one request and answers the status and the decoded body.
-func (record diskRecord) serve(t *testing.T, method, target, body string) (int, map[string]any) {
-	t.Helper()
-	request := httptest.NewRequest(method, target, http.NoBody)
-	if body != "" {
-		request = httptest.NewRequest(method, target, strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
-		if method == http.MethodPatch {
-			request.Header.Set("Content-Type", "application/merge-patch+json")
-		}
-	}
-	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
-
-	var decoded map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
-		t.Fatalf("%s %s: %s: %v", method, target, response.Body, err)
-	}
-	return response.Code, decoded
-}
 
 // add posts a createStorage body for the folder and fails unless it is
 // answered with status.
@@ -354,26 +135,6 @@ func removeMarker(t *testing.T, top string) {
 	if err := os.Remove(filepath.Join(top, ".varveio-fs")); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func body(members string) string {
-	return "{" + members + "}"
-}
-
-func folder(path string, more ...string) string {
-	members := append([]string{`"path": ` + quote(path)}, more...)
-	return `"kind": "filesystem", "settings": {` + strings.Join(members, ", ") + `}`
-}
-
-func quote(text string) string {
-	data, _ := json.Marshal(text)
-	return string(data)
-}
-
-// storageOf is the storage of an answer of createStorage.
-func storageOf(answer map[string]any) map[string]any {
-	stored, _ := answer["storage"].(map[string]any)
-	return stored
 }
 
 const testFilesystemUUID = "11111111-1111-4111-8111-111111111111"
@@ -601,29 +362,6 @@ func TestCreateFilesystemMarkers(t *testing.T) {
 		"recorded_path": `+quote(one)+`}`)
 }
 
-// TestCreateFilesystemMarkerInPlace makes a Filesystem whose own marker is
-// found in place require it, on any answered repeat, and refuses a repeat
-// at a mount whose top lost the marker the Filesystem requires.
-func TestCreateFilesystemMarkerInPlace(t *testing.T) {
-	record := newDiskRecord(t, "one")
-	one := filepath.Join(record.dir, "one")
-	work := storageOf(record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated))
-	id := work["id"].(string)
-
-	putMarker(t, one, id+"\n")
-	repeat := storageOf(record.add(t, body(folder(one)), http.StatusOK))
-	wantJSON(t, repeat["settings"].(map[string]any)["marker_required"], `true`)
-	if repeat["updated_at"] == work["updated_at"] {
-		t.Fatal("finding the marker in place did not move updated_at")
-	}
-
-	removeMarker(t, one)
-	record.refused(t, http.MethodPost, "/api/v1/storage", body(folder(record.path(t, "one/lab"))),
-		http.StatusConflict, "STORAGE_UNREACHABLE", `{"storage_id": "`+id+`", "reason": "marker_missing"}`)
-	record.refused(t, http.MethodPost, "/api/v1/storage", body(folder(one, `"write_marker": true`)),
-		http.StatusConflict, "STORAGE_UNREACHABLE", `{"storage_id": "`+id+`", "reason": "marker_missing"}`)
-}
-
 // TestCreateFilesystemWritesItsMarker creates the marker only when asked,
 // only where there is none, exclusively; a file that cannot be created
 // leaves the Filesystem added, and one that appears first is never
@@ -738,121 +476,20 @@ func TestAddFilesystemRechecksTheMountBeforeItWrites(t *testing.T) {
 	}
 }
 
-// TestAddFilesystemMarksOnlyThePlaceItStillHas moves a Filesystem whose
-// add asked for its marker after the add committed and before the marker
-// is written. The add writes no marker at the old place and records no
-// requirement on the Filesystem at its new one, which stays reachable.
-func TestAddFilesystemMarksOnlyThePlaceItStillHas(t *testing.T) {
-	record := newDiskRecord(t, "one", "two")
-	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
-	record.adds.after = func() {
-		record.adds.after = nil
-		if status, moved := record.serve(t, http.MethodPatch, "/api/v1/storage/work", `{"kind": "filesystem", "settings": {"path": `+quote(two)+`}}`); status != http.StatusOK {
-			t.Fatalf("move during the add: %d %v", status, moved)
-		}
-	}
-
-	added := record.add(t, body(`"slug": "work", `+folder(one, `"write_marker": true`)), http.StatusCreated)
-	outcome := added["marker"].(map[string]any)
-	if outcome["outcome"] != "failed" {
-		t.Fatalf("marker = %v, want failed", outcome)
-	}
-	wantJSON(t, []any{outcome["error"].(map[string]any)["code"], outcome["error"].(map[string]any)["details"].(map[string]any)["reason"]},
-		`["MARKER_CONFLICT", "not_writable"]`)
-	filesystem := storageOf(added)["settings"].(map[string]any)
-	wantJSON(t, []any{filesystem["path"], filesystem["marker_required"]}, `[`+quote(two)+`, false]`)
-	if got := record.marker(t, one); got != "" {
-		t.Fatalf("marker at the old place = %q", got)
-	}
-	if status, moved := record.serve(t, http.MethodPatch, "/api/v1/storage/work", `{"kind": "filesystem", "settings": {"path": `+quote(one)+`}}`); status != http.StatusOK {
-		t.Fatalf("move back: %d %v", status, moved)
-	}
-}
-
-// TestWriteStorageMarkerLosingTheRaceAnswersInItsTransaction lets another
-// writer put a second recorded Filesystem's marker in place between the
-// read and the create. The refusal names that Filesystem, read through the
-// write transaction the call holds on the record's one connection, and
-// does not wait on that transaction until the request's deadline.
-func TestWriteStorageMarkerLosingTheRaceAnswersInItsTransaction(t *testing.T) {
-	record := newDiskRecord(t, "one", "two")
-	one := filepath.Join(record.dir, "one")
-	record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated)
-	other := storageOf(record.add(t, body(`"slug": "other", `+folder(filepath.Join(record.dir, "two"))), http.StatusCreated))
-	record.creates.before = func(directory string) { putMarker(t, directory, other["id"].(string)+"\n") }
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/storage/work/marker", http.NoBody)
-	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
-
-	var answer map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("%s: %v", response.Body, err)
-	}
-	failure, _ := answer["error"].(map[string]any)
-	details, _ := failure["details"].(map[string]any)
-	if response.Code != http.StatusConflict || failure["code"] != "MARKER_CONFLICT" || details["reason"] != "recorded_elsewhere" {
-		t.Fatalf("a lost race = %d %v, want 409 MARKER_CONFLICT recorded_elsewhere", response.Code, answer)
-	}
-}
-
-// TestAFoundMarkerIsRequiredOnlyOnceSynced finds the Filesystem's own
-// marker, as another call that published it and did not sync it leaves
-// it, and makes the Filesystem require it only once it is synced: a marker
-// that cannot be synced leaves the Filesystem not requiring it, whether a
-// marker write, an add or a move found it.
-func TestAFoundMarkerIsRequiredOnlyOnceSynced(t *testing.T) {
-	record := newDiskRecord(t, "one", "two")
-	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
-	id := storageOf(record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated))["id"].(string)
-	markerOne := filepath.Join(one, ".varveio-fs")
-	notWritable := `{"reason": "not_writable", "marker_path": ` + quote(markerOne) + `, "marker_id": null, "found_path": ` + quote(one) + `}`
-	record.creates.syncFail = syscall.EIO
-
-	// Another call publishes the marker as this one writes it.
-	record.creates.before = func(directory string) { putMarker(t, directory, id+"\n") }
-	status, answer := record.serve(t, http.MethodPost, "/api/v1/storage/work/marker", "")
-	failure, _ := answer["error"].(map[string]any)
-	if status != http.StatusConflict || failure["code"] != "MARKER_CONFLICT" {
-		t.Fatalf("a write that finds its marker unsynced = %d %v, want 409 MARKER_CONFLICT", status, answer)
-	}
-	wantJSON(t, failure["details"], notWritable)
-	record.creates.before = nil
-
-	// The marker is in place when the write, the add and the move read it.
-	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", "", http.StatusConflict, "MARKER_CONFLICT", notWritable)
-	record.refused(t, http.MethodPost, "/api/v1/storage", body(folder(one)), http.StatusServiceUnavailable, "UNAVAILABLE", `{}`)
-	putMarker(t, two, id+"\n")
-	removeMarker(t, one)
-	record.refused(t, http.MethodPatch, "/api/v1/storage/work", `{"kind": "filesystem", "settings": {"path": `+quote(two)+`}}`, http.StatusServiceUnavailable, "UNAVAILABLE", `{}`)
-	if len(record.creates.synced) != 4 {
-		t.Fatalf("syncs asked for = %v, want one per request", record.creates.synced)
-	}
-
-	record.creates.syncFail = nil
-	status, answer = record.serve(t, http.MethodPatch, "/api/v1/storage/work", `{"kind": "filesystem", "settings": {"path": `+quote(two)+`}}`)
-	if status != http.StatusOK {
-		t.Fatalf("a move once the marker syncs = %d %v", status, answer)
-	}
-	wantJSON(t, answer["settings"].(map[string]any)["marker_required"], `true`)
-}
-
-// TestWriteStorageMarker writes a Filesystem's marker at its place, finds
-// its own there, and refuses in the contract's order.
+// TestWriteStorageMarker answers writeStorageMarker on the wire: the
+// Filesystem with its marker outcome, by slug or by ID, the force member
+// read from the body, an unknown member refused, and a refusal with its
+// details. internal/storage TestWriteStorageMarker holds the outcomes and
+// the order of the refusals.
 func TestWriteStorageMarker(t *testing.T) {
-	record := newDiskRecord(t, "one", "two")
-	one, two := filepath.Join(record.dir, "one"), filepath.Join(record.dir, "two")
+	record := newDiskRecord(t, "one")
+	one := filepath.Join(record.dir, "one")
 	work := storageOf(record.add(t, body(`"slug": "work", `+folder(one)), http.StatusCreated))
 	id := work["id"].(string)
-	record.add(t, body(`"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "eu-west-1"}`), http.StatusCreated)
 	markerOne := filepath.Join(one, ".varveio-fs")
 
-	record.refused(t, http.MethodPost, "/api/v1/storage/archive/marker", "", http.StatusBadRequest, "INVALID_REQUEST", `{}`)
 	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", `{"Force": true}`, http.StatusBadRequest, "INVALID_REQUEST", `{"field": "Force"}`)
 
-	// A file that cannot be created leaves the Filesystem as it was.
 	record.creates.fail = syscall.EACCES
 	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", "", http.StatusConflict, "MARKER_CONFLICT",
 		`{"reason": "not_writable", "marker_path": `+quote(markerOne)+`, "marker_id": null, "found_path": `+quote(one)+`}`)
@@ -871,30 +508,11 @@ func TestWriteStorageMarker(t *testing.T) {
 	wantJSON(t, present["marker"], `{"path": `+quote(markerOne)+`, "outcome": "present", "error": null}`)
 	wantJSON(t, storageOf(present), jsonText(t, storageOf(written)))
 
-	// The marker the Filesystem requires is gone: written again only on the
-	// caller's word.
 	removeMarker(t, one)
 	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", `{"force": false}`, http.StatusConflict, "STORAGE_UNREACHABLE",
 		`{"storage_id": "`+id+`", "reason": "marker_missing"}`)
 	_, forced := record.serve(t, http.MethodPost, "/api/v1/storage/work/marker", `{"force": true}`)
 	wantJSON(t, forced["marker"].(map[string]any)["outcome"], `"written"`)
-
-	// force never replaces a marker that is there.
-	putMarker(t, one, "fs_d6jc2s8fctc5g3p2m7g0\n")
-	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", `{"force": true}`, http.StatusConflict, "MARKER_CONFLICT",
-		`{"reason": "unknown_id", "marker_path": `+quote(markerOne)+`, "marker_id": "fs_d6jc2s8fctc5g3p2m7g0", "found_path": `+quote(one)+`}`)
-
-	// Nothing is mounted at the Filesystem's place now.
-	record.unmount("one")
-	record.refused(t, http.MethodPost, "/api/v1/storage/work/marker", "", http.StatusConflict, "STORAGE_UNREACHABLE",
-		`{"storage_id": "`+id+`", "reason": "not_a_mount"}`)
-
-	// A Filesystem of another machine, before any disk is read.
-	other := storageOf(record.add(t, body(`"slug": "other", `+folder(two)), http.StatusCreated))["id"].(string)
-	record.moveToOtherMachine(t, other)
-	record.creates.before = func(string) { t.Fatal("a marker was written for another machine") }
-	record.refused(t, http.MethodPost, "/api/v1/storage/other/marker", `{"force": true}`, http.StatusConflict, "ON_OTHER_MACHINE",
-		`{"machine_id": `+quote(record.machineOf(t, other))+`, "storage_id": `+quote(other)+`}`)
 }
 
 // moveToOtherMachine records the Filesystem id on another machine of the
@@ -944,4 +562,92 @@ func storageValue(t *testing.T, id string) []byte {
 		t.Fatal(err)
 	}
 	return parsed.Payload[:]
+}
+
+// TestAFilesystemAddAnswersTheFolderItRegistered adds a Filesystem whose
+// folder the add registers; another call removes the folder and registers
+// it again, with a description and no refresh, after the add commits and
+// before its first observation claims the folder, or after that
+// observation is published and before the add answers. Either way the add
+// answers the registration it made, never the other call's, and the other
+// call's stays unobserved: a first observation that finds the folder
+// replaced failed with PATH_NOT_REGISTERED.
+func TestAFilesystemAddAnswersTheFolderItRegistered(t *testing.T) {
+	for _, published := range []bool{false, true} {
+		record := newDiskRecord(t, "disk")
+		lab := record.path(t, "disk/lab")
+		replace := func() { replaceFolder(t, record, "work", "lab") }
+		if published {
+			record.adds.published = func() {
+				record.adds.published = nil
+				replace()
+			}
+		} else {
+			record.adds.after = func() {
+				record.adds.after = nil
+				replace()
+			}
+		}
+
+		added := record.add(t, body(`"slug": "work", `+folder(lab)), http.StatusCreated)
+		result := added["registration_result"].(map[string]any)
+		registration := result["registration"].(map[string]any)
+		refresh := result["refresh"].(map[string]any)
+		if result["created"] != true || registration["path"] != "lab" || registration["description"] != nil {
+			t.Fatalf("published %t: registration = %v, want the folder the add registered", published, result)
+		}
+		if published && (refresh["outcome"] != "succeeded" || registration["observation"] == nil) {
+			t.Fatalf("published %t: refresh %v, observation %v, want the one the add published", published, refresh, registration["observation"])
+		}
+		if failure, _ := refresh["error"].(map[string]any); !published && (refresh["outcome"] != "failed" || failure["code"] != "PATH_NOT_REGISTERED" || registration["observation"] != nil) {
+			t.Fatalf("published %t: refresh %v, observation %v, want failed with PATH_NOT_REGISTERED", published, refresh, registration["observation"])
+		}
+
+		_, stored := record.serve(t, http.MethodGet, "/api/v1/storage/work/path?path=lab", "")
+		if stored["description"] != "a replacement" || stored["observation"] != nil {
+			t.Fatalf("published %t: stored = %v, want the other call's registration, unobserved", published, stored)
+		}
+	}
+}
+
+// TestAFilesystemAddAnswersWhatItsOwnFoldersWrote registers Varve's own
+// folders after an add, as the server does: what that writes on the add's
+// folder is in the answer, unless it removed the folder and registered it
+// again, when the answer is the registration the add made.
+func TestAFilesystemAddAnswersWhatItsOwnFoldersWrote(t *testing.T) {
+	record := newDiskRecord(t, "disk")
+	record.adds.ownFolders = func(_ context.Context, id extid.StorageID) {
+		record.adds.ownFolders = nil
+		if status, answer := record.serve(t, http.MethodPatch, "/api/v1/storage/"+id.String()+"/path?path=lab", `{"tags": {"owner": "varve"}}`); status != http.StatusOK {
+			t.Errorf("tag the folder: %d %v", status, answer)
+		}
+	}
+	added := record.add(t, body(`"slug": "work", `+folder(record.path(t, "disk/lab"))), http.StatusCreated)
+	registration := added["registration_result"].(map[string]any)["registration"].(map[string]any)
+	wantJSON(t, registration["tags"], `{"owner": "varve"}`)
+
+	record.adds.ownFolders = func(context.Context, extid.StorageID) {
+		record.adds.ownFolders = nil
+		replaceFolder(t, record, "work", "other")
+	}
+	added = record.add(t, body(folder(record.path(t, "disk/other"))), http.StatusOK)
+	result := added["registration_result"].(map[string]any)
+	refresh := result["refresh"].(map[string]any)
+	failure, _ := refresh["error"].(map[string]any)
+	if result["registration"].(map[string]any)["description"] != nil || refresh["outcome"] != "failed" || failure["code"] != "PATH_NOT_REGISTERED" {
+		t.Fatalf("registration = %v, want the one the add made, its observation failed with PATH_NOT_REGISTERED", result)
+	}
+}
+
+// replaceFolder removes path from the storage and registers it again with
+// a description and no refresh, as a concurrent call could.
+func replaceFolder(t *testing.T, record diskRecord, storage, path string) {
+	t.Helper()
+	if status, answer := record.serve(t, http.MethodDelete, "/api/v1/storage/"+storage+"/path?path="+path+"&force=true", ""); status != http.StatusOK {
+		t.Errorf("unregister %s: %d %v", path, status, answer)
+	}
+	created := `{"path": ` + quote(filepath.ToSlash(path)) + `, "description": "a replacement", "refresh": false}`
+	if status, answer := record.serve(t, http.MethodPost, "/api/v1/storage/"+storage+"/paths", created); status != http.StatusCreated {
+		t.Errorf("register %s: %d %v", path, status, answer)
+	}
 }

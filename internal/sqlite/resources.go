@@ -265,47 +265,30 @@ func setRoot(resource *storage.Resource, description any, updatedAt string) erro
 // reads and every write are of one snapshot. It writes only what differs,
 // with the time now, and nothing when nothing does; a refusal writes
 // nothing. A new slug rewrites varve.storage_slug on the folders that carry
-// the storage's varve.storage_id. It answers the storage read back in the
-// same transaction.
-func (store *Store) UpdateStorage(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange) (storage.Resource, error) {
-	return store.UpdateStorageSelecting(ctx, ref, now, change, nil)
-}
-
-// UpdateStorageSelecting is UpdateStorage that also changes the inventory
-// in use in the same transaction, after the storage's own members: selection
-// puts its prepared inventory in use (UseInventory), or with a nil Use
-// takes the one in use out of use (ClearInventory); nil leaves it. A
-// use is tried again as retryUse says.
-func (store *Store) UpdateStorageSelecting(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, selection *storage.InventorySelection) (storage.Resource, error) {
-	return store.updateStorageWithSelection(ctx, ref, now, change, selection, nil)
-}
-
-// UpdateStorageWithAzurePricing writes the named container's patch and
-// propagates its pricing within the same transaction.
-func (store *Store) UpdateStorageWithAzurePricing(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, selection *storage.InventorySelection, copyPricing storage.AzurePricingChange) (storage.Resource, error) {
-	return store.updateStorageWithSelection(ctx, ref, now, change, selection, copyPricing)
-}
-
-func (store *Store) updateStorageWithSelection(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, selection *storage.InventorySelection, copyPricing storage.AzurePricingChange) (storage.Resource, error) {
+// the storage's varve.storage_id. It applies options as
+// storage.UpdateStorageOptions states, putting an inventory in use with
+// UseInventory, retried as retryUse says, and taking one out of use with
+// ClearInventory. It answers the storage read back in the same transaction.
+func (store *Store) UpdateStorage(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, options storage.UpdateStorageOptions) (storage.Resource, error) {
 	var prepared *storage.InventoryUse
-	if selection != nil {
-		prepared = selection.Use
+	if options.Selection != nil {
+		prepared = options.Selection.Use
 	}
 
 	var updated storage.Resource
 	err := retryUse(ctx, prepared, func(use *storage.InventoryUse) error {
-		selecting := selection
+		txOptions := options
 		if use != nil {
-			selecting = &storage.InventorySelection{Use: use, Kept: selection.Kept}
+			txOptions.Selection = &storage.InventorySelection{Use: use, Kept: options.Selection.Kept}
 		}
 		var err error
-		updated, err = store.updateStorageTransaction(ctx, ref, now, change, selecting, copyPricing)
+		updated, err = store.updateStorageTransaction(ctx, ref, now, change, txOptions)
 		return err
 	})
 	return updated, err
 }
 
-func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, selection *storage.InventorySelection, copyPricing storage.AzurePricingChange) (storage.Resource, error) {
+func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, options storage.UpdateStorageOptions) (storage.Resource, error) {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return storage.Resource{}, classify(err)
@@ -334,12 +317,12 @@ func (store *Store) updateStorageTransaction(ctx context.Context, ref storage.St
 	if err := writeStorageChange(ctx, queries, current, changed, formatTime(now)); err != nil {
 		return storage.Resource{}, err
 	}
-	if copyPricing != nil {
-		if err := writeAzureAccountPricing(ctx, queries, *changed.Bucket, formatTime(now), copyPricing); err != nil {
+	if options.CopyAzurePricing != nil {
+		if err := writeAzureAccountPricing(ctx, queries, *changed.Bucket, formatTime(now), options.CopyAzurePricing); err != nil {
 			return storage.Resource{}, err
 		}
 	}
-	if err := writeSelection(ctx, queries, id, selection, now); err != nil {
+	if err := writeSelection(ctx, queries, id, options.Selection, now); err != nil {
 		return storage.Resource{}, err
 	}
 

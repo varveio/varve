@@ -135,7 +135,7 @@ func TestFilesystemInventoryRefreshKeepsPathsHiddenByABoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := record.store.AttachInventoryHandle(ctx, id, handle, nil); err != nil {
+	if err := putTestInventoryInUse(ctx, record.store, id, inventoryID, handle, finished); err != nil {
 		t.Fatal(err)
 	}
 

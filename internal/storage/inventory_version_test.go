@@ -38,6 +38,7 @@ func (store *heldPublication) PublishPathRefresh(ctx context.Context, id extid.S
 // versionedInventory reads each path as a directory holding the files its
 // manifest names, and records the manifests it was read at.
 type versionedInventory struct {
+	storage.RefreshResolver
 	mu    sync.Mutex
 	files map[string]int64
 	reads []string
@@ -75,13 +76,13 @@ func (read versionedRead) ObserveMany(_ context.Context, _ observation.Target, p
 // that.
 func TestRefreshFromAReplacedVersionReadsTheCurrentOne(t *testing.T) {
 	ctx := t.Context()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
 	listed := fixture.now.Add(-time.Hour)
 	inventory := extid.Payload{1}
-	versionA := putInUse(t, fixture.store, fixture.id, inventory, listed).ManifestSHA256
+	versionA := putInUse(t, fixture.store, importedListing(fixture.id, inventory, listed)).ManifestSHA256
 	versionB := "b" + versionA[1:]
 	for _, path := range []string{"parent", "parent/folder"} {
-		if _, err := fixture.store.RegisterPath(ctx, fixture.id, path, nil, listed.Add(-time.Hour)); err != nil {
+		if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: path}}, listed.Add(-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,12 +189,12 @@ func (resolver *movedBeforeOpen) ResolveInventory(ctx context.Context, id extid.
 // publishes B's figures.
 func TestRefreshFromAVersionGoneBeforeItOpenedReadsTheCurrentOne(t *testing.T) {
 	ctx := t.Context()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
 	listed := fixture.now.Add(-time.Hour)
 	inventory := extid.Payload{1}
-	versionA := putInUse(t, fixture.store, fixture.id, inventory, listed).ManifestSHA256
+	versionA := putInUse(t, fixture.store, importedListing(fixture.id, inventory, listed)).ManifestSHA256
 	versionB := "b" + versionA[1:]
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "parent", nil, listed.Add(-time.Hour)); err != nil {
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "parent"}}, listed.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -264,9 +265,48 @@ func TestSettleAncestorsKeepsAPathPreparedAsUnchanged(t *testing.T) {
 	}
 }
 
+// TestSettleAncestorsRefusesASavedFigureOfAnotherVersion: a path above
+// the refreshed one whose figure was derived from its saved observation is
+// published only while that observation is still of the expected version.
+// One of another version, or of none, refuses the publication with
+// ErrInventoryVersionChanged, so that the caller reads again.
+func TestSettleAncestorsRefusesASavedFigureOfAnotherVersion(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	walked := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	expected := storage.InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: "a"}
+	replaced := storage.InventoryVersion{InventoryID: extid.Payload{1}, ManifestSHA256: "z"}
+	directory := storage.ObservationRecord{Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{Count: 3}}
+	update := storage.InventoryVersionUpdate{
+		Expected:       expected,
+		ManifestSHA256: "b",
+		Read:           storage.PathRead{StorageID: id, Path: "a/b", EndedAt: walked},
+		Ancestors:      []storage.AncestorObservation{{Path: "a", Record: directory, FromSaved: true}},
+	}
+
+	for _, test := range []struct {
+		name    string
+		version *storage.InventoryVersion
+		want    error
+	}{
+		{"of the expected version", &expected, nil},
+		{"of another version", &replaced, storage.ErrInventoryVersionChanged},
+		{"of no version", nil, storage.ErrInventoryVersionChanged},
+	} {
+		publications, err := update.SettleAncestors([]storage.AncestorState{{Path: "a", Version: test.version}})
+		if !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", test.name, err, test.want)
+			continue
+		}
+		if test.want == nil && (len(publications) != 1 || publications[0].Path != "a" || publications[0].Record.Run != "b") {
+			t.Errorf("%s: publications = %+v, want a alone, at the new manifest", test.name, publications)
+		}
+	}
+}
+
 // liveVersionObserver supplies a complete folder read and a fixed next
 // manifest, leaving version selection and publication to the real refresher.
 type liveVersionObserver struct {
+	storage.RefreshResolver
 	at       time.Time
 	expected storage.InventoryVersion
 	manifest string
@@ -331,7 +371,7 @@ func (observer *liveVersionObserver) PrepareVersion(_ context.Context, read stor
 // publishes a version and leaves both references null otherwise.
 func TestLiveFolderRefreshNamesInventoryOnlyWhenItPublishesAVersion(t *testing.T) {
 	ctx := t.Context()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true})
 	store := fixture.store
 	inventory := extid.Payload{1}
 	listed := fixture.now.Add(-time.Hour)
@@ -363,7 +403,7 @@ func TestLiveFolderRefreshNamesInventoryOnlyWhenItPublishesAVersion(t *testing.T
 	if settled, _, err := store.SettleListing(ctx, settlement, "", noFolders); err != nil || !settled {
 		t.Fatalf("settle listing = (%t, %v)", settled, err)
 	}
-	if _, err := store.RegisterPath(ctx, fixture.id, path, nil, fixture.now.Add(-time.Minute)); err != nil {
+	if _, err := store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: path}}, fixture.now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 

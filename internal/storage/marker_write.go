@@ -48,7 +48,7 @@ func (s *Service) writeAddedMarker(ctx context.Context, added FilesystemAdded, m
 		filesystem.MarkerExpected = true
 		current.Filesystem = &filesystem
 		return current, nil
-	})
+	}, UpdateStorageOptions{})
 	added.Marker = &write
 	if errors.Is(err, errMarkerNotCreated) {
 		return added, nil
@@ -168,7 +168,7 @@ func (s *Service) WriteStorageMarker(ctx context.Context, ref StorageRef, force 
 		filesystem.MarkerExpected = true
 		current.Filesystem = &filesystem
 		return current, nil
-	})
+	}, UpdateStorageOptions{})
 	if err != nil {
 		return Resource{}, MarkerWrite{}, err
 	}

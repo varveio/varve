@@ -15,6 +15,7 @@ import (
 )
 
 type filesystemResolver struct {
+	storage.RefreshResolver
 	source *localfs.Source
 }
 

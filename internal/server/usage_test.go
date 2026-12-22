@@ -8,18 +8,21 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	openapi "github.com/oapi-codegen/runtime/types"
+	"github.com/varveio/pathshape"
 	swathlisting "github.com/varveio/swath/reader/listing"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/teststorage"
 	"github.com/varveio/varve/internal/testwalk"
@@ -28,16 +31,19 @@ import (
 )
 
 // memoryInventory is a Bucket's inventory listing held in memory, its keys
-// and sizes, which the usage report engine itself counts.
+// and sizes, which the usage report engine itself counts. unread counts the
+// entries its listing could not read, the only shortfall of its coverage.
 type memoryInventory struct {
+	storage.StorageUsageSource
 	objects     map[string]int64
 	classes     map[string]string
 	modified    map[string]time.Time
 	publishedAt time.Time
+	unread      int64
 }
 
 func (inventory memoryInventory) BucketUsage(ctx context.Context, _ storage.BucketRecord, request storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
-	run := usage.Run{Objects: inventory, ID: "manifest", PublishedAt: inventory.publishedAt}
+	run := usage.Run{Objects: inventory, ID: "manifest", PublishedAt: inventory.publishedAt, UnreadEntries: inventory.unread}
 	result, err := usage.Compute(ctx, run, request.Usage)
 	return result, run, err
 }
@@ -49,6 +55,11 @@ func (inventory memoryInventory) InventoryBucketObject(_ context.Context, _ exti
 	}
 
 	return storage.InventoryObject{Exact: &storage.EntryExact{SizeBytes: &size}}, nil
+}
+
+// UsageLimits are the defaults of a server's own machine.
+func (memoryInventory) UsageLimits() storage.UsageLimits {
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
 }
 
 func (memoryInventory) FilesystemUsage(context.Context, storage.FilesystemRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
@@ -203,8 +214,24 @@ func TestGetUsageOfABucket(t *testing.T) {
 	}
 }
 
-// memoryBucketClient serves the S3 Bucket archive, in us-east-1, whose
-// inventory in use, of a complete listing, holds objects.
+// TestGetUsageOfAListingWithUnreadEntries answers the usage of a Bucket
+// whose inventory could not read 3 entries, which alone truncated it: the
+// report is truncated, and says that those entries are the only reason.
+func TestGetUsageOfAListingWithUnreadEntries(t *testing.T) {
+	backend, _, _, _ := memoryBucketBackend(t, memoryInventory{objects: map[string]int64{"atlas/a.txt": 400}, unread: 3})
+	response, err := localClient(t, backend).GetUsageWithResponse(t.Context(), "archive", nil)
+	if err != nil || response.JSON200 == nil {
+		t.Fatalf("usage = %v, %v", response, err)
+	}
+	if !sameJSON(t, map[string]any{
+		"coverage":            response.JSON200.Coverage,
+		"unread_entries":      response.JSON200.UnreadEntries,
+		"unread_entries_only": response.JSON200.UnreadEntriesOnly,
+	}, map[string]any{"coverage": "truncated", "unread_entries": 3, "unread_entries_only": 3}) {
+		t.Fatalf("usage = %s, want truncated by 3 unread entries alone", response.Body)
+	}
+}
+
 // TestGetUsageCountsFolderMarkers says how many of the objects the subtree
 // counts are folder markers, keys of 0 bytes ending in "/", with a key
 // under them or none; an object of bytes so named and an empty file are
@@ -242,6 +269,8 @@ func TestGetUsageCountsFolderMarkers(t *testing.T) {
 	}
 }
 
+// memoryBucketClient serves the S3 Bucket archive, in us-east-1, whose
+// inventory in use, of a complete listing, holds objects.
 func memoryBucketClient(t *testing.T, objects map[string]int64) (*apiv1.ClientWithResponses, extid.StorageID, extid.Payload, time.Time) {
 	t.Helper()
 	return memoryBucketClientWithClasses(t, objects, nil)
@@ -274,6 +303,9 @@ func memoryBucketBackend(t *testing.T, objects memoryInventory) (Backend, extid.
 	}
 
 	repository := inventoryInUse{Store: record.store, id: bucket, handle: storage.InventoryHandleRecord{InventoryID: &inventory, PublishedAt: published, ManifestSHA256: manifest, ListingFinishedAt: &finished}}
+	if objects.unread > 0 {
+		repository.handle.UnreadEntriesOnly = &objects.unread
+	}
 	objects.publishedAt = published
 	service := teststorage.New(repository, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{Usages: objects}, nil, nil)
 
@@ -414,6 +446,10 @@ type objectWithoutLengthInventory struct {
 	storage.StorageUsageSource
 }
 
+func (objectWithoutLengthInventory) UsageLimits() storage.UsageLimits {
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+}
+
 func (objectWithoutLengthInventory) InventoryBucketObject(_ context.Context, _ extid.StorageID, _ storage.BucketRecord, key string, _ storage.InventoryHandleRecord) (storage.InventoryObject, error) {
 	if key != "no-length" {
 		return storage.InventoryObject{}, nil
@@ -441,19 +477,243 @@ func TestUsageAllocationSortPlacesZeroBeforeUnknown(t *testing.T) {
 }
 
 // TestUsageSizeOrdersByTheShownFigure orders rows by size as each storage
-// shows them: by space on disk in a Filesystem and by length in a Bucket.
+// shows them, when sort=size is asked and when no sort is named: by space
+// on disk in a Filesystem and by length in a Bucket.
 func TestUsageSizeOrdersByTheShownFigure(t *testing.T) {
-	children := func() []apiv1.UsageChild {
-		return []apiv1.UsageChild{
-			{Path: new("long/"), Subtree: apiv1.Measure{SizeBytes: new(int64(1000)), AllocatedBytes: new(int64(4096))}},
-			{Path: new("dense/"), Subtree: apiv1.Measure{SizeBytes: new(int64(10)), AllocatedBytes: new(int64(8192))}},
+	size := apiv1.UsageSortSize
+	for _, test := range []struct {
+		name       string
+		sort       *apiv1.UsageSort
+		filesystem bool
+		want       []string
+	}{
+		{"FilesystemWithoutSort", nil, true, []string{"dense/", "long/"}},
+		{"FilesystemBySize", &size, true, []string{"dense/", "long/"}},
+		{"BucketWithoutSort", nil, false, []string{"long/", "dense/"}},
+		{"BucketBySize", &size, false, []string{"long/", "dense/"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			asked, err := usageAskedOf(apiv1.GetUsageParams{Sort: test.sort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := apiv1.PathUsage{Children: []apiv1.UsageChild{
+				{Path: new("long/"), Subtree: apiv1.Measure{SizeBytes: new(int64(1000)), AllocatedBytes: new(int64(4096))}},
+				{Path: new("dense/"), Subtree: apiv1.Measure{SizeBytes: new(int64(10)), AllocatedBytes: new(int64(8192))}},
+			}}
+			sortUsage(&body, asked.sort, test.filesystem)
+			var got []string
+			for _, child := range body.Children {
+				got = append(got, *child.Path)
+			}
+			if !slices.Equal(got, test.want) {
+				t.Errorf("rows %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// TestMeasuresAddWhatIsKnown publishes each size as the sum of the values
+// the listing records, with the counts of what it leaves out beside it, and
+// a null size only where something was counted and none of it is known:
+// in a usage report, a usage report's analysis and a path summary.
+func TestMeasuresAddWhatIsKnown(t *testing.T) {
+	type wire = map[string]any
+	partial := wire{"file_count": 3, "size_bytes": 5, "allocated_bytes": 4096, "unsized_files": 1, "unmeasured_entries": 2}
+	none := wire{"file_count": 1, "size_bytes": nil, "allocated_bytes": nil, "unsized_files": 1, "unmeasured_entries": 1}
+	lengths := wire{"file_count": 3, "size_bytes": 5, "allocated_bytes": nil, "unsized_files": 1, "unmeasured_entries": 0}
+
+	known := usage.Measure{Objects: 3, Bytes: 5, Unsized: 1, Allocation: usage.Allocation{Bytes: 4096, Known: 2, Missing: 2}}
+	unknown := usage.Measure{Objects: 1, Unsized: 1, Allocation: usage.Allocation{Missing: 1}}
+	analysis := usageAnalysisMeasures{filesystem: true}
+	bucket := usageAnalysisMeasures{}
+	for _, test := range []struct {
+		name string
+		got  any
+		want wire
+	}{
+		{"usage", measureFromDomain(storage.SummaryMeasure{Files: 3, SizeBytes: 5, AllocatedBytes: new(int64(4096)), UnsizedFiles: 1, UnmeasuredEntries: 2}), partial},
+		{"usage report of nothing known", measureFromDomain(storage.SummaryMeasure{Files: 1, UnsizedFiles: 1, UnmeasuredEntries: 1}), none},
+		{"analysis", analysis.analysisMeasure(known), partial},
+		{"analysis of nothing known", analysis.analysisMeasure(unknown), none},
+		{"analysis of lengths alone", bucket.analysisMeasure(known), lengths},
+		{"summary", patternMeasure(pathshape.Measure{Count: 3, Size: 5, Unsized: 1}), lengths},
+		{"summary of nothing known", patternMeasure(pathshape.Measure{Count: 1, Unsized: 1}),
+			wire{"file_count": 1, "size_bytes": nil, "allocated_bytes": nil, "unsized_files": 1, "unmeasured_entries": 0}},
+	} {
+		if !sameJSON(t, test.got, test.want) {
+			t.Errorf("%s = %+v, want %v", test.name, test.got, test.want)
 		}
 	}
-	for filesystem, want := range map[bool]string{true: "dense/", false: "long/"} {
-		body := apiv1.PathUsage{Children: children()}
-		sortUsage(&body, apiv1.UsageSortSize, filesystem)
-		if got := *body.Children[0].Path; got != want {
-			t.Errorf("filesystem %t: first row %s, want %s", filesystem, got, want)
+}
+
+// TestUnpricedBytesAddWhatIsKnown publishes the known lengths of the
+// unpriced objects, and null only where none of them has a known length.
+func TestUnpricedBytesAddWhatIsKnown(t *testing.T) {
+	some := objprice.Unpriced(1, 5).Plus(objprice.Unsized(1))
+	if cost := usageCost(&some, 0); cost.UnpricedObjects != 2 || cost.UnpricedBytes == nil || *cost.UnpricedBytes != 5 {
+		t.Errorf("one sized and one unsized object unpriced = %+v, want 2 objects and 5 bytes", cost)
+	}
+	none := objprice.Unsized(1)
+	if cost := usageCost(&none, 0); cost.UnpricedObjects != 1 || cost.UnpricedBytes != nil {
+		t.Errorf("one unsized object unpriced = %+v, want 1 object and null bytes", cost)
+	}
+}
+
+// TestLargestFilesAbsentWhereNoLengthIsRecorded leaves the largest files
+// out of an analysis of a listing that records no file's length, and gives
+// an empty list where lengths are recorded and the filter keeps no file.
+func TestLargestFilesAbsentWhereNoLengthIsRecorded(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		result usage.Result
+		want   bool
+	}{
+		{"no length recorded", usage.Result{Scoped: usage.Measure{Objects: 2, Unsized: 2}, Total: usage.Measure{Objects: 2, Unsized: 2}}, false},
+		{"no file kept", usage.Result{Scoped: usage.Measure{Objects: 2, Bytes: 7, Unsized: 1}}, true},
+		{"no file", usage.Result{}, true},
+	} {
+		asked := usageParts{apiv1.UsagePartLargestFiles: true}
+		parts, _ := asked.fromDomain(storage.Summary{Panels: storage.UsagePanels{Result: test.result}}, false, nil)
+		got := parts.LargestFiles
+		if (got != nil) != test.want || got != nil && len(*got) != 0 {
+			t.Errorf("%s: largest files = %v, want present %t and empty", test.name, got, test.want)
 		}
 	}
+}
+
+// TestUsageQueryReadsAnInstant reads a usage report's query that holds
+// RFC 3339 instants, which the server reads as a request's timestamp:
+// with an offset, with nine fractional digits, none rounded, and a date
+// for its whole day in UTC.
+// The query is the one parameter that filters by time: a parameter by
+// another name is unknown.
+func TestUsageQueryReadsAnInstant(t *testing.T) {
+	backend, _, _, _ := memoryBucketBackend(t, memoryInventory{
+		objects: map[string]int64{"a": 1, "b": 1, "c": 1},
+		modified: map[string]time.Time{
+			"a": time.Date(2026, 2, 28, 23, 59, 59, 0, time.UTC),
+			"b": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+			"c": time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC),
+		},
+	})
+	client := localClient(t, backend)
+	read := func(raw string) (int64, error) {
+		t.Helper()
+		response, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
+			request.URL.RawQuery = raw
+			return nil
+		})
+		if err != nil {
+			return 0, err
+		}
+		if response.JSON200 == nil || response.JSON200.Subtree.FileCount == nil {
+			t.Fatalf("%s: %s", raw, response.Body)
+		}
+		return *response.JSON200.Subtree.FileCount, nil
+	}
+
+	for query, want := range map[string]int64{
+		"modified:>=2026-03-01T00:00:00Z":                                2, // b, c
+		"modified:>=2026-03-01T02:00:00+02:00":                           2, // the same instant, with an offset
+		"modified:>=2026-03-01T00:00:00Z modified:<2026-03-02T00:00:00Z": 1, // b
+		"modified:<2026-03-01T00:00:00.000000001Z":                       2, // a, b: nine digits, none rounded
+		"modified:2026-03-01":                                            1, // b: the day
+	} {
+		if got, err := read("query=" + url.QueryEscape(query)); err != nil || got != want {
+			t.Errorf("%s: %d files, %v; want %d", query, got, err, want)
+		}
+	}
+
+	// A raw "+" is a space: refused at the term, never read as another
+	// instant.
+	_, err := read("query=modified:>=2026-03-01T02:00:00+02:00")
+	failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	wantFailureDetails(t, failure, map[string]any{"field": "query", "start": 11, "end": 30})
+
+	_, err = read("modified_at_gte=2026-03-01T00:00:00Z")
+	failure = wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+	if failure.Message() != "unknown query parameter" {
+		t.Errorf("modified_at_gte: %q, want unknown query parameter", failure.Message())
+	}
+}
+
+// TestUsageQueryIsRefusedAsFilterQueryIs refuses a usage report's query
+// that cannot be read as the paths query's filter.query is refused, with
+// the field query and the position of the fault in characters, and one
+// given empty or twice.
+func TestUsageQueryIsRefusedAsFilterQueryIs(t *testing.T) {
+	client, _, _, _ := memoryBucketClient(t, nil)
+	for raw, details := range map[string]map[string]any{
+		"query=" + url.QueryEscape("ext:bam registered:>now-7d"): {"field": "query", "start": 8, "end": 19},
+		"query=" + url.QueryEscape("a:😀 path:x"):                 {"field": "query", "start": 4, "end": 9},
+		"query=sigma":           {"field": "query", "start": 0, "end": 5},
+		"query=":                {"field": "query"},
+		"query=%FF":             {"field": "query"},
+		"query=a:b&query=c:d":   {"field": "query"},
+		"query=a:b&tag=owner=x": {"field": "tag"},
+	} {
+		_, err := client.GetUsageWithResponse(t.Context(), "archive", nil, func(_ context.Context, request *http.Request) error {
+			request.URL.RawQuery = raw
+			return nil
+		})
+		failure := wantFailure(t, err, apierr.CodeInvalidRequest, http.StatusBadRequest)
+		wantFailureDetails(t, failure, details)
+		if raw == "query=ext%3Abam+registered%3A%3Enow-7d" {
+			if want := "query: registered: is of a registered path, not of a file; it is read in a paths query (at character 9)"; failure.Message() != want {
+				t.Errorf("message %q, want %q", failure.Message(), want)
+			}
+		}
+	}
+}
+
+// newUsageQueryBackend serves a Bucket whose objects fall in every size
+// band, one of unknown length; with extensions in either case, behind a
+// compression suffix and none; modified on each side of a bound, with
+// none and after the listing's end; under paths tagged at two depths, one
+// overriding the other, and under none.
+func newUsageQueryBackend(t *testing.T) Backend {
+	t.Helper()
+	day := func(year int, month time.Month, day int) time.Time {
+		return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	}
+	objects := map[string]int64{
+		"atlas/empty.txt":       0,
+		"atlas/r1.bam":          100,
+		"atlas/r2.BAM":          20000,
+		"atlas/old/r3.fastq.gz": 2 << 20,
+		"atlas/old/notes":       5,
+		"orion/big.cram":        100 << 20,
+		"orion/future.bam":      300,
+		"orion/sub/y.tsv.zst":   1 << 20,
+		"loose/x.txt":           16 << 10,
+		"loose/unknown.bam":     -1,
+	}
+	modified := map[string]time.Time{
+		"atlas/empty.txt":       day(2026, 3, 1),
+		"atlas/r1.bam":          day(2026, 3, 1).Add(-time.Second),
+		"atlas/r2.BAM":          day(2026, 3, 2).Add(12 * time.Hour),
+		"atlas/old/r3.fastq.gz": day(2025, 6, 1),
+		"orion/big.cram":        day(2026, 11, 20),
+		"orion/future.bam":      day(2027, 1, 1),
+		"orion/sub/y.tsv.zst":   day(2026, 5, 1),
+		"loose/x.txt":           day(2026, 3, 1).Add(time.Microsecond),
+		"loose/unknown.bam":     day(2026, 4, 1),
+	}
+	backend, _, _, _ := memoryBucketBackend(t, memoryInventory{objects: objects, modified: modified})
+
+	client := localClient(t, backend)
+	off := false
+	for path, tags := range map[string]map[string]*string{
+		"atlas/":     {"project": new("atlas"), "owner": new("ana")},
+		"atlas/old/": {"owner": new("bo")},
+		"orion/":     {"project": new("orion")},
+	} {
+		response, err := client.RegisterPathWithResponse(t.Context(), "archive", apiv1.CreatePathRequest{Path: path, Refresh: &off, Tags: wire.Of(tags)})
+		if err != nil || response.StatusCode() >= 300 {
+			t.Fatalf("register %s = %v, %v", path, response, err)
+		}
+	}
+
+	return backend
 }

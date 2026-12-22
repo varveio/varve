@@ -8,7 +8,6 @@ import (
 
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
@@ -23,17 +22,17 @@ var setCurrent = refresh.SetCurrent
 // stays the authority: Varve's reads open the version it names, never
 // CURRENT.
 type currentKeeping struct {
-	*sqlite.Store
+	storage.RefreshRepository
 }
 
-// PublishInventoryVersion publishes update (sqlite.Store's) and then moves
+// PublishInventoryVersion publishes update (the embedded RefreshRepository's) and then moves
 // the listing's CURRENT to it (moveCurrent). A pointer that does not move
 // leaves the version published, and the refresh as it is: the pointer is
 // then behind the record, never ahead of it. Any failure to move it is
 // taken so, a missing .swath/lock as much as another writer's pointer:
 // swath's own move can fail for reasons the record does not share.
 func (store currentKeeping) PublishInventoryVersion(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (storage.PathRefreshResult, error) {
-	result, err := store.Store.PublishInventoryVersion(ctx, id, update)
+	result, err := store.RefreshRepository.PublishInventoryVersion(ctx, id, update)
 	if err == nil {
 		_ = store.moveCurrent(ctx, id, update)
 	}

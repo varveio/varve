@@ -7,7 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/storage"
@@ -89,5 +93,30 @@ func TestQueryPathsSortsByTag(t *testing.T) {
 	first := record.query(t, `{`+scope+`,"sort":"threads","limit":2}`)
 	for _, other := range []string{`"sort":"stage"`, `"sort":"@threads"`, `"sort":"path"`, `"sort":"threads","direction":"desc"`} {
 		record.refused(t, http.MethodPost, "/api/v1/paths/query", `{`+scope+`,`+other+`,"limit":2,"cursor":"`+*first.NextCursor+`"}`, apierr.CodeInvalidCursor, nil)
+	}
+}
+
+// TestListPathsSortsByModified orders listPaths by the time each path's
+// file was last modified, oldest first ascending and newest first
+// descending, across pages of two.
+func TestListPathsSortsByModified(t *testing.T) {
+	record := newQueryRecord(t)
+	for name, month := range map[string]time.Month{"a": time.March, "b": time.January, "c": time.April, "d": time.February} {
+		writeTree(t, record.root, map[string]string{"runs/" + name: "x"})
+		modified := time.Date(2026, month, 1, 12, 0, 0, 0, time.UTC)
+		if err := os.Chtimes(filepath.Join(record.root, "runs", name), modified, modified); err != nil {
+			t.Fatal(err)
+		}
+		record.register(t, "work", "runs/"+name, "")
+	}
+
+	for _, tc := range []struct{ direction, want string }{
+		{"asc", "runs/b,runs/d,runs/a,runs/c"},
+		{"desc", "runs/c,runs/a,runs/d,runs/b"},
+	} {
+		got := record.listAll(t, "work", values("under_path", "runs", "sort", "modified", "direction", tc.direction), 2)
+		if strings.Join(got, ",") != tc.want {
+			t.Errorf("sort modified %s = %v, want %s", tc.direction, got, tc.want)
+		}
 	}
 }

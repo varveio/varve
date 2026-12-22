@@ -1,18 +1,11 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
-	"bytes"
-	"context"
-	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/cli"
 )
 
 // osc8 opens a terminal hyperlink and starts a line, as a hostile server
@@ -21,13 +14,6 @@ const osc8 = `\u001b]8;;http://x\u0007\n`
 
 // osc8Shown is osc8 as a text view writes it.
 const osc8Shown = `\u{1B}]8;;http://x\u{7}\u{A}`
-
-// The IDs the hostile server answers for.
-const (
-	bucketID    = "bk_00000000000000000000"
-	machineID   = "mch_00000000000000000000"
-	inventoryID = "inv_00000000000000000000"
-)
 
 // hostileAnswers are the answers of a server that puts osc8 in each text
 // a detail view prints, by request path.
@@ -115,35 +101,19 @@ var hostileAnswers = map[string]string{
 // server's answer: no escape character reaches the text, which prints
 // each osc8 escaped, and -o json writes the answer's text exactly.
 func TestTextViewsEscapeServerText(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 
-	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		body, ok := hostileAnswers[request.URL.Path]
-		if !ok {
-			t.Logf("unanswered %s %s", request.Method, request.URL)
-			writer.Header().Set("Content-Type", "application/json")
-			writer.WriteHeader(http.StatusNotFound)
-			_, _ = writer.Write([]byte(`{"error": {"code": "STORAGE_NOT_FOUND", "message": "no", "details": {}}}`))
-			return
-		}
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(body))
-	})
-
-	connect := func(context.Context, func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		client, err := apiclient.Local(handler)
-		return client, func() error { return nil }, err
+	routes := map[string][]standInAnswer{}
+	for path, body := range hostileAnswers {
+		routes["GET "+path] = []standInAnswer{ok(body)}
 	}
+	server, _ := serveRoutes(t, routes)
 	run := func(args ...string) string {
 		t.Helper()
-		var stdout, stderr bytes.Buffer
-		root := cli.New(connect, connect, &stdout, &stderr, cli.BuildInfo{}, cli.Runners{})
-		if status := cli.Run(t.Context(), root, args); status != 0 {
-			t.Fatalf("%v exited %d: %s", args, status, stderr.String())
-		}
-		return stdout.String()
+		got := runAgainst(t, server, args...)
+		got.succeeds(t, args...)
+		return got.stdout
 	}
 
 	for _, view := range []struct {

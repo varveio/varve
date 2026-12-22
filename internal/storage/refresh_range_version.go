@@ -73,23 +73,14 @@ type SavedAncestor struct {
 	Observation *ObservationRecord
 }
 
-// versionPublisher publishes a prepared version of the inventory in use.
-type versionPublisher interface {
-	PublishInventoryVersion(ctx context.Context, id extid.StorageID, update InventoryVersionUpdate) (PathRefreshResult, error)
-}
-
 // rangeVersion is the writer of one live refresh that may write its read
 // into the inventory in use, or nil when the refresh cannot: a request
-// under a limit, whose read may stop early, an observer or a repository
-// that writes no version.
+// under a limit, whose read may stop early, or an observer that writes no
+// version.
 func (service *Refresher) rangeVersion(request PathRefreshRequest, observer observation.MultiSource) RangeVersionWriter {
 	if request.MaxDuration != nil || request.MaxEntries != nil {
 		return nil
 	}
-	if _, publishes := service.repository.(versionPublisher); !publishes {
-		return nil
-	}
-
 	writer, _ := observer.(RangeVersionWriter)
 	return writer
 }
@@ -119,7 +110,7 @@ func (service *Refresher) captureRange(ctx context.Context, id extid.StorageID, 
 func (service *Refresher) prepareVersion(ctx context.Context, writer RangeVersionWriter, read PathRead) (*InventoryVersionUpdate, error) {
 	var ancestors []SavedAncestor
 	for _, path := range PathAndAbove(read.StorageID, read.Path)[1:] {
-		row, err := service.paths.repository.GetRegisteredPath(ctx, read.StorageID.Owner(), path)
+		row, err := service.repository.GetRegisteredPath(ctx, read.StorageID.Owner(), path)
 		if errors.Is(err, ErrPathRecordNotFound) {
 			continue
 		}
@@ -132,7 +123,7 @@ func (service *Refresher) prepareVersion(ctx context.Context, writer RangeVersio
 	var count *versionCount
 	if counter, counts := writer.(VersionCounter); counts && read.StorageID.Type == extid.Bucket {
 		var err error
-		if count, err = service.paths.versionCount(ctx, read.StorageID); err != nil {
+		if count, err = service.versionCount(ctx, read.StorageID); err != nil {
 			return nil, err
 		}
 		if count != nil {
@@ -179,9 +170,5 @@ func (service *Refresher) registeredBeside(ctx context.Context, read PathRead) (
 // publishVersion publishes a prepared version. The answer is a live
 // read's: the folder was read from storage, and no inventory was.
 func (service *Refresher) publishVersion(ctx context.Context, version *InventoryVersionUpdate) (PathRefreshResult, error) {
-	publisher, ok := service.repository.(versionPublisher)
-	if !ok {
-		return PathRefreshResult{}, errors.New("refresh: the repository publishes no inventory version")
-	}
-	return publisher.PublishInventoryVersion(ctx, version.Read.StorageID, *version)
+	return service.repository.PublishInventoryVersion(ctx, version.Read.StorageID, *version)
 }

@@ -5,12 +5,14 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -21,30 +23,18 @@ func TestQueryTermsMatchSearchFieldsOnEverySelectionPath(t *testing.T) {
 	id := testFilesystem(t, store)
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 
-	for _, path := range []string{"by-path-march", "by-description", "by-tag", "by-attribute-key", "by-attribute-value", "by-number", "by-tag-key", "inherits/child"} {
-		if _, err := store.RegisterPath(ctx, id, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+	writes := []storage.RegistrationWrite{
+		{Path: "by-path-march"},
+		{Path: "by-description", Input: storage.RegisterPathInput{Description: new("MARCH 100% done")}},
+		{Path: "by-tag", Input: storage.RegisterPathInput{Tags: map[string]string{"note": "march"}}},
+		{Path: "by-attribute-key", Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"march_run": true}}},
+		{Path: "by-attribute-value", Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"month": "march"}}},
+		{Path: "by-number", Input: storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"count": 3}}},
+		{Path: "by-tag-key", Input: storage.RegisterPathInput{Tags: map[string]string{"march": "yes"}}},
+		{Path: "inherits", Input: storage.RegisterPathInput{Tags: map[string]string{"note": "march"}}},
+		{Path: "inherits/child"},
 	}
-	if _, err := store.SetDescription(ctx, id.Owner(), "by-description", "MARCH 100% done", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "by-tag", map[string]string{"note": "march"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetPathAttributes(ctx, id, "by-attribute-key", map[string]storage.AttributeValue{"march_run": true}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetPathAttributes(ctx, id, "by-attribute-value", map[string]storage.AttributeValue{"month": "march"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetPathAttributes(ctx, id, "by-number", map[string]storage.AttributeValue{"count": 3}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "by-tag-key", map[string]string{"march": "yes"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, id.Owner(), "inherits", map[string]string{"note": "march"}, now); err != nil {
+	if _, err := store.ApplyRegistrationsAtomically(ctx, id, writes, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,9 +67,7 @@ func TestQueryTermsMatchSearchFieldsOnEverySelectionPath(t *testing.T) {
 	}
 }
 
-// TestQueryTermsAgreeWithSearch pins the query filter's hand-composed term
-// condition to SearchPathCandidates, which defines the same match in sqlc.
-func TestQueryTermsAgreeWithSearch(t *testing.T) {
+func TestQueryTermsHandleLiteralsCaseAndAttributeTypes(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t)
 	filesystemID := testFilesystem(t, store)
@@ -98,77 +86,115 @@ func TestQueryTermsAgreeWithSearch(t *testing.T) {
 	addTestBucket(t, store, bucketRecord)
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucketRecord.ID}}
 
-	for _, path := range []string{"Runs/March", "runs/april", "plain", "inherits/child"} {
-		if _, err := store.RegisterPath(ctx, filesystemID, path, nil, now); err != nil {
-			t.Fatal(err)
-		}
+	fsWrites := []storage.RegistrationWrite{
+		{Path: "Runs/March"},
+		{Path: "runs/april", Input: storage.RegisterPathInput{Description: new(`quarterly CAFÉ 100% \done`)}},
+		{Path: "plain", Input: storage.RegisterPathInput{
+			Tags: map[string]string{"team": "orbit"},
+			Attributes: map[string]storage.AttributeValue{
+				"owner":   "marigold",
+				"retries": 7,
+				"pinned":  true,
+			},
+		}},
+		{Path: "inherits", Input: storage.RegisterPathInput{Tags: map[string]string{"team": "nebula"}}},
+		{Path: "inherits/child"},
 	}
-	if _, err := store.RegisterPath(ctx, bucketID, "logs//march_%/", nil, now); err != nil {
+	if _, err := store.ApplyRegistrationsAtomically(ctx, filesystemID, fsWrites, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SetDescription(ctx, filesystemID.Owner(), "runs/april", `quarterly CAFÉ 100% \done`, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, filesystemID.Owner(), "plain", map[string]string{"team": "orbit"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.PatchTags(ctx, filesystemID.Owner(), "inherits", map[string]string{"team": "nebula"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SetPathAttributes(ctx, filesystemID, "plain", map[string]storage.AttributeValue{
-		"owner":   "marigold",
-		"retries": 7,
-		"pinned":  true,
-	}, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, store, bucketID, "logs//march_%/", storage.RegisterPathInput{}, now)
 
-	for _, terms := range [][]string{
-		{"march"},
-		{"MARCH"},
-		{"runs"},
-		{"runs", "april"},
-		{"quarterly"},
-		{"café"},
-		{"CAFÉ"},
-		{"100%"},
-		{`\done`},
-		{"_"},
-		{"%"},
-		{"//"},
-		{"orbit"},
-		{"team"},
-		{"nebula"},
-		{"marigold"},
-		{"owner"},
-		{"7"},
-		{"true"},
-		{"r"},
-		{"absent"},
+	fs := func(path string) string { return filesystemID.String() + ":" + path }
+	bk := func(path string) string { return bucketID.String() + ":" + path }
+
+	for _, tc := range []struct {
+		terms []string
+		want  []string
+	}{
+		{[]string{"march"}, []string{bk("logs//march_%/"), fs("Runs/March")}},
+		{[]string{"MARCH"}, []string{bk("logs//march_%/"), fs("Runs/March")}},
+		{[]string{"runs"}, []string{fs("Runs/March"), fs("runs/april")}},
+		{[]string{"runs", "april"}, []string{fs("runs/april")}},
+		{[]string{"quarterly"}, []string{fs("runs/april")}},
+		{[]string{"café"}, []string{}},
+		{[]string{"CAFÉ"}, []string{fs("runs/april")}},
+		{[]string{"100%"}, []string{fs("runs/april")}},
+		{[]string{`\done`}, []string{fs("runs/april")}},
+		{[]string{"_"}, []string{bk("logs//march_%/")}},
+		{[]string{"%"}, []string{bk("logs//march_%/"), fs("runs/april")}},
+		{[]string{"//"}, []string{bk("logs//march_%/")}},
+		{[]string{"orbit"}, []string{fs("plain")}},
+		{[]string{"team"}, []string{}},
+		{[]string{"nebula"}, []string{fs("inherits")}},
+		{[]string{"marigold"}, []string{fs("plain")}},
+		{[]string{"owner"}, []string{fs("plain")}},
+		{[]string{"7"}, []string{}},
+		{[]string{"true"}, []string{}},
+		{[]string{"absent"}, []string{}},
 	} {
-		t.Run(strings.Join(terms, " "), func(t *testing.T) {
-			searched, err := store.SearchPaths(ctx, storage.PathSearch{Terms: terms, Tags: map[string][]string{}, Limit: 1000})
+		t.Run(strings.Join(tc.terms, " "), func(t *testing.T) {
+			queried, err := store.QueryPaths(ctx, storage.PathQuery{Filter: storage.PathFilter{Terms: tc.terms}, Limit: 1000})
 			if err != nil {
 				t.Fatal(err)
-			}
-			queried, err := store.QueryPaths(ctx, storage.PathQuery{Filter: storage.PathFilter{Terms: terms}, Limit: 1000})
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			want := []string{}
-			for _, record := range searched.Records {
-				want = append(want, record.StorageID.String()+":"+record.Path)
 			}
 			got := []string{}
 			for _, record := range queried.Records {
 				got = append(got, record.StorageID.String()+":"+record.Path)
 			}
-			sort.Strings(want)
+			want := append([]string{}, tc.want...)
 			sort.Strings(got)
-
+			sort.Strings(want)
 			if !reflect.DeepEqual(got, want) || queried.Total != int64(len(want)) {
-				t.Fatalf("query matched (%d) %q, search matched %q", queried.Total, got, want)
+				t.Fatalf("query matched (%d) %q, want %q", queried.Total, got, want)
+			}
+		})
+	}
+}
+
+func TestQueryPathsRejectsLegacyNULWithoutDisclosure(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		inject func(context.Context, *Store) error
+	}{
+		{
+			name: "description",
+			inject: func(ctx context.Context, store *Store) error {
+				_, err := store.db.ExecContext(ctx, `UPDATE paths
+SET description = CAST(x'6265666f726500746f70736563726574' AS TEXT)
+WHERE path = 'legacy/'`)
+				return err
+			},
+		},
+		{
+			name: "tag value",
+			inject: func(ctx context.Context, store *Store) error {
+				_, err := store.db.ExecContext(ctx, `INSERT INTO path_tags (
+  storage_pk,
+  path,
+  key,
+  value
+) VALUES ((SELECT storage_pk FROM storage_resources WHERE resource_kind = 'filesystem'), 'legacy/', 'legacy', CAST(x'6265666f726500746f70736563726574' AS TEXT))`)
+				return err
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			store := testStore(t)
+			id := testFilesystem(t, store)
+			registerTestPath(t, store, id, "legacy/", storage.RegisterPathInput{}, time.Now().UTC())
+			if err := test.inject(ctx, store); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := store.QueryPaths(ctx, storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"before"}}, Limit: 100})
+			var portable *apierr.Error
+			if !errors.As(err, &portable) || portable.Code() != apierr.CodeInternal {
+				t.Fatalf("legacy NUL error = %v", err)
+			}
+			if len(portable.Details()) != 0 || strings.Contains(portable.Error(), "topsecret") || strings.Contains(portable.Error(), "before") {
+				t.Fatalf("legacy NUL error disclosed stored text: %#v", portable)
 			}
 		})
 	}

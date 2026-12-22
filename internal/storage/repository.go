@@ -27,17 +27,12 @@ var (
 	ErrPathRecordNotFound = errors.New("prefix not found")
 	// ErrPathNotRegistered reports that refresh addressed a path with no path row.
 	ErrPathNotRegistered = errors.New("path is not registered")
-	// ErrInventoryHandleChanged reports that the attached inventory, or the
-	// preference to refresh from it, is no longer what a refresh selected.
+	// ErrInventoryHandleChanged reports that the attached inventory is no
+	// longer what a refresh selected.
 	ErrInventoryHandleChanged = errors.New("attached inventory changed")
-	// ErrLocatorConflict reports an incompatible Filesystem locator reuse:
-	// another Filesystem of this machine is already at the locator.
-	ErrLocatorConflict = errors.New("filesystem locator conflict")
 	// ErrSlugConflict reports a slug already owned by another Filesystem or
 	// Bucket; slugs are unique across all storage resources.
 	ErrSlugConflict = errors.New("storage slug conflict")
-	// ErrBucketConflict reports incompatible reuse of a Bucket binding or slug.
-	ErrBucketConflict = errors.New("bucket conflict")
 	// ErrCloudAccountNotFound reports a missing cloud account.
 	ErrCloudAccountNotFound = errors.New("cloud account not found")
 	// ErrCloudAccountConflict reports a cloud account whose slug, or whose
@@ -137,11 +132,6 @@ type FilesystemRecord struct {
 	BootVolumeGroup *BootVolumeGroup
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
-
-	// RootDescription, when set on creation, is written as the root's
-	// description in the same transaction as the Filesystem. A read never
-	// sets it.
-	RootDescription *string
 }
 
 // BucketRecord is the adapter-neutral persisted Bucket and provider binding.
@@ -408,10 +398,25 @@ type TagRecord struct {
 	Value string
 }
 
-// RefreshRepository reads the resource's inventory handle and owns
-// conditional path observation publication.
+// RefreshRepository is what a refresh reads and writes of the record: the
+// storage's inventory handle and records, the bindings its reads use, and
+// the conditional publication of what a refresh observed, whether read
+// live, from the inventory in use, from a listing named, or written into a
+// new version of the inventory in use. It reads Filesystems and Buckets
+// as the service whose paths are refreshed reads them (RefreshSupport), so
+// that a composition that changes them, a read-only server's with live
+// listing off, changes them for both.
 type RefreshRepository interface {
-	GetInventoryHandle(context.Context, extid.StorageID) (InventoryHandleRecord, bool, error)
+	InventoryRepository
+
+	// GetFilesystemByID reads a Filesystem by ID, or ErrFilesystemNotFound.
+	GetFilesystemByID(ctx context.Context, id extid.Payload) (FilesystemRecord, error)
+
+	// GetBucketByID reads a Bucket by ID, or ErrBucketNotFound.
+	GetBucketByID(ctx context.Context, id extid.Payload) (BucketRecord, error)
+
+	// GetRegisteredPath reads a registered path row, or ErrPathRecordNotFound.
+	GetRegisteredPath(ctx context.Context, owner extid.StorageOrMachineID, path string) (PathRecord, error)
 
 	// ClaimRegistrationObservation reads, in one transaction, a
 	// registered path's registration, refresh generation and the inventory
@@ -463,6 +468,26 @@ type RefreshRepository interface {
 	// writes what it gives, or nothing when it refuses. A path named that
 	// is no longer registered is ErrPathRecordNotFound.
 	PublishPathRefresh(ctx context.Context, id extid.StorageID, read PathRead) (PathRefreshResult, error)
+
+	// PublishNamedRefresh writes a refresh read from a listing named
+	// behind its fence, in one write transaction: it checks the inventory
+	// again there as before the read (CheckNamedFence), so that nothing is
+	// written once it is gone, changed or no longer the listing read, then
+	// settles read against the path and the registered paths under it as
+	// their rows are there, and writes every observation the settlement
+	// gives. An inventory gone is ErrInventoryNotFound.
+	PublishNamedRefresh(ctx context.Context, id extid.StorageID, fence NamedListingFence, read PathRead) (PathRefreshResult, error)
+
+	// PublishInventoryVersion publishes a new version of the storage's
+	// inventory in use in one write transaction, or refuses with
+	// ErrInventoryVersionChanged, writing nothing, when the inventory in
+	// use is no longer update.Expected. It settles the read of the path
+	// refreshed, the registered paths under it and those above it as from
+	// the inventory at the new manifest, carries or clears the stored
+	// totals as update decides, and sets the new manifest, coverage and
+	// totals on the inventory and its handle. The result is the read's
+	// settlement, a live read's.
+	PublishInventoryVersion(ctx context.Context, id extid.StorageID, update InventoryVersionUpdate) (PathRefreshResult, error)
 }
 
 // FilesystemChildrenSource lists a Filesystem's contents from an open root
@@ -589,19 +614,66 @@ type BucketChildrenSource interface {
 	ListBucketChildren(context.Context, BucketRecord, BucketChildrenRequest) (BucketChildrenResult, error)
 }
 
-// BucketLevelSortChecker checks a Bucket level read from its inventory
-// before it is read whole.
-type BucketLevelSortChecker interface {
-	// CheckLevelSortable refuses, with SORT_READ_LIMIT, a level under
-	// prefix that has too many entries to order, or holds too many
-	// objects for every one of its child prefixes to be summed for a
-	// sort.
+// InventoryReader is what a service reads levels, keys and totals of
+// inventories, and a Bucket's levels live, through (Readers.Buckets): the
+// levels of a listing of entries and the checks made before one is read
+// or served again, a key of a Bucket a path resolves to, the own totals of
+// the Filesystems a grouped query reads, the counts of stored totals, and
+// where a public GCS Bucket is kept.
+type InventoryReader interface {
+	BucketChildrenSource
+	FilesystemInventoryChildrenSource
+	FiguresCounter
+
+	// TotalFilesystemInventoryDirectories measures together the
+	// directories of one page of a Filesystem's inventory level, whose
+	// totals the level was listed without.
+	TotalFilesystemInventoryDirectories(ctx context.Context, id extid.StorageID, filesystem FilesystemRecord, handle InventoryHandleRecord, path string, directories []FilesystemInventoryDirectory) ([]FilesystemEntry, error)
+
+	// CheckLevelSortable refuses, with SORT_READ_LIMIT, a Bucket level
+	// under prefix, read from its inventory, that has too many entries to
+	// order, or holds too many objects for every one of its child
+	// prefixes to be summed for a sort. It is asked before the level is
+	// read whole.
 	CheckLevelSortable(ctx context.Context, bucket BucketRecord, id extid.StorageID, handle InventoryHandleRecord, prefix string) error
+
+	// CheckInventoryListing checks again, before a level cached from the
+	// listing handle names is served, that the listing is still the one
+	// handle names and one the reader reads.
+	CheckInventoryListing(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord) error
+
+	// BucketObjectPresent looks up one exact key of a Bucket, in its
+	// inventory when handle is not nil and else live, anonymously with
+	// anonymous. A confirmed miss of an inventory is ErrNotInInventory.
+	BucketObjectPresent(ctx context.Context, id extid.StorageID, bucket BucketRecord, key string, handle *InventoryHandleRecord, anonymous bool) (bool, error)
+
+	// InventoryBucketFolder looks up one key of a Bucket in the version of
+	// its inventory handle names (KeyInInventory), with one lookup, and
+	// with folder a page of one entry under key+"/". A version no longer
+	// readable is ErrInventoryMoved.
+	InventoryBucketFolder(ctx context.Context, id extid.StorageID, bucket BucketRecord, key string, handle InventoryHandleRecord, folder bool) (KeyInInventory, error)
+
+	// ReadGroupOwn reads the inventory in use of the Filesystem id into
+	// the own totals of the members of selection and the paths inside
+	// them (GroupInventory.Own).
+	ReadGroupOwn(ctx context.Context, id extid.StorageID, selection GroupInventory) (map[string]*GroupOwn, error)
+
+	// PublicGCSLocation reads where a public GCS Bucket is kept, with the
+	// unsigned binding it is listed with, for the prices of a level of it
+	// read live. The caller bounds it with ctx.
+	PublicGCSLocation(ctx context.Context, bucket BucketRecord) (BucketLocation, error)
 }
 
-// InventoryRepository reads a resource's attached inventory handle.
+// InventoryRepository reads a storage's inventory handle and an
+// inventory's record.
 type InventoryRepository interface {
-	GetInventoryHandle(context.Context, extid.StorageID) (InventoryHandleRecord, bool, error)
+	// GetInventoryHandle reads the handle of the storage's inventory in
+	// use; false when it has none.
+	GetInventoryHandle(ctx context.Context, id extid.StorageID) (InventoryHandleRecord, bool, error)
+
+	// GetInventoryRecord reads the record of the inventory id, or
+	// ErrInventoryNotFound when the record holds no such inventory.
+	GetInventoryRecord(ctx context.Context, id extid.Payload) (InventoryRecord, error)
 }
 
 // OwnFolderRepository writes Varve's own rows.
@@ -637,6 +709,7 @@ type Repository interface {
 	MachineRepository
 	OwnFolderRepository
 	StorageRemovalRepository
+	FiguresRepository
 }
 
 // FilesystemRegistration is the normalized result of inspecting one selected directory.
@@ -645,8 +718,18 @@ type FilesystemRegistration struct {
 	CurrentLocator  string
 }
 
-// FilesystemInspector validates Filesystem creation without scanning descendants.
+// FilesystemInspector validates Filesystem creation without scanning
+// descendants, and checks a path on a Filesystem's disk before a write may
+// register it.
 type FilesystemInspector interface {
 	InspectFilesystem(string) (FilesystemRegistration, error)
 	SameDirectory(FilesystemRegistration, string) bool
+
+	// LookAtPath walks path one component at a time from the Filesystem's
+	// root at locator, follows no symbolic link and reads no contents. It
+	// refuses a path that is a symbolic link or has one among its
+	// components with INVALID_PATH, and returns path in the spelling the
+	// disk returns for each component that exists. A root it cannot open is
+	// no refusal: path is returned as given.
+	LookAtPath(ctx context.Context, locator, path string) (string, error)
 }

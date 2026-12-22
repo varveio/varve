@@ -68,13 +68,13 @@ func TestUnregisteredFolderPublication(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()
-			fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true}, false)
+			fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{LiveListing: true})
 			store, id := fixture.store, fixture.id
 			listed := fixture.now.Add(-time.Hour)
 			initial := extid.Payload{1}
 			putManagedTruncatedInUse(t, fixture, initial, listed)
 			for _, path := range []string{"parent", "parent/folder/child", "sibling"} {
-				if _, err := store.RegisterPath(ctx, id, path, nil, listed); err != nil {
+				if _, err := store.ApplyRegistrationsAtomically(ctx, id, []storage.RegistrationWrite{{Path: path}}, listed); err != nil {
 					t.Fatal(err)
 				}
 			}

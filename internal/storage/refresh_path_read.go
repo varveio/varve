@@ -72,9 +72,8 @@ func (service *Refresher) RefreshPath(ctx context.Context, id extid.StorageID, p
 // pathStorage reads the storage named, with whether Varve reads it live
 // from here: a Filesystem of the server's machine, or a Bucket.
 func (service *Refresher) pathStorage(ctx context.Context, id extid.StorageID) (pathStorage, error) {
-	repository := service.paths.repository
 	if id.Type == extid.Filesystem {
-		filesystem, err := repository.GetFilesystemByID(ctx, id.Payload)
+		filesystem, err := service.repository.GetFilesystemByID(ctx, id.Payload)
 		if errors.Is(err, ErrFilesystemNotFound) {
 			return pathStorage{}, mapStorageNotFound(id, ErrStorageNotFound)
 		}
@@ -84,7 +83,7 @@ func (service *Refresher) pathStorage(ctx context.Context, id extid.StorageID) (
 		return pathStorage{id: id, filesystem: filesystem, liveListing: filesystem.LiveListing, readableHere: filesystem.OnRecordMachine}, nil
 	}
 
-	bucket, err := repository.GetBucketByID(ctx, id.Payload)
+	bucket, err := service.repository.GetBucketByID(ctx, id.Payload)
 	if errors.Is(err, ErrBucketNotFound) {
 		return pathStorage{}, mapStorageNotFound(id, ErrStorageNotFound)
 	}
@@ -351,20 +350,9 @@ func applyInventoryCoverage(read PathRead, ownership InventoryOwnership) {
 	}
 }
 
-// inventoryRecords reads the record of an inventory.
-type inventoryRecords interface {
-	GetInventoryRecord(ctx context.Context, id extid.Payload) (InventoryRecord, error)
-}
-
-// inventoryOwnership treats an inventory as external when the repository
-// cannot read inventory records.
+// inventoryOwnership reads who owns the inventory id names.
 func (service *Refresher) inventoryOwnership(ctx context.Context, id extid.Payload) (InventoryOwnership, error) {
-	records, ok := service.repository.(inventoryRecords)
-	if !ok {
-		return InventoryExternal, nil
-	}
-
-	record, err := records.GetInventoryRecord(ctx, id)
+	record, err := service.repository.GetInventoryRecord(ctx, id)
 	return record.Ownership, err
 }
 

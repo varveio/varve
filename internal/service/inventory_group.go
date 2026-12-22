@@ -96,12 +96,7 @@ func (source *listingSource) inventoryGroupCoverage(ctx context.Context, handle 
 	if handle.InventoryID == nil {
 		return "", nil
 	}
-	reader, ok := source.inventories.handles.(inventoryRecordReader)
-	if !ok {
-		return "", apierr.New(apierr.CodeUnavailable, "inventory record reader unavailable", nil)
-	}
-
-	record, err := reader.GetInventoryRecord(ctx, *handle.InventoryID)
+	record, err := source.inventories.handles.GetInventoryRecord(ctx, *handle.InventoryID)
 	if err != nil || record.Result == nil {
 		return "", err
 	}

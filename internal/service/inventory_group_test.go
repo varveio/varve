@@ -102,9 +102,7 @@ func seedGroupInventory(t *testing.T, backend server.Backend, selected extid.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle.AttachedAt = time.Now()
-	handle.InventoryID = &recorded.ID
-	if _, err := store.AttachInventoryHandle(ctx, selected, handle, nil); err != nil {
+	if err := putTestInventoryInUse(ctx, store, selected, recorded.ID, handle, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if selected.Type == extid.Bucket {

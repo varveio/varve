@@ -16,17 +16,38 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// figuresComplete reports whether the stored totals of a storage are
-// complete by its stamp: counted for its inventory in use at the manifest
-// of its handle, with its profiles at that manifest, and at its
-// registration generation (record.md).
-func figuresComplete(stamp sqlcgen.GetFiguresStampRow) bool {
-	manifest := stamp.HandleManifestSha256
-	return stamp.InventoryID != nil && manifest.Valid &&
-		stamp.InventoryManifestSha256.Valid && stamp.InventoryManifestSha256.String == manifest.String &&
-		stamp.FiguresManifestSha256.Valid && stamp.FiguresManifestSha256.String == manifest.String &&
-		stamp.ProfilesManifestSha256.Valid && stamp.ProfilesManifestSha256.String == manifest.String &&
-		stamp.FiguresRegistrationGeneration.Valid && stamp.FiguresRegistrationGeneration.Int64 == stamp.RegistrationGeneration
+// figuresStamp is the stamp of a storage's stored totals that row holds,
+// for storage to decide on (storage.FiguresStamp): a null manifest is "".
+// Its error is an inventory ID of another length, which the schema's keys
+// rule out.
+func figuresStamp(row sqlcgen.GetFiguresStampRow) (storage.FiguresStamp, error) {
+	inventory, err := optionalInventoryID(row.InventoryID)
+	if err != nil {
+		return storage.FiguresStamp{}, err
+	}
+	stamp := storage.FiguresStamp{
+		Generation:              row.RegistrationGeneration,
+		InventoryID:             inventory,
+		InventoryManifestSHA256: row.InventoryManifestSha256.String,
+		Coverage:                storage.InventoryCoverage(row.Coverage.String),
+		HandleManifestSHA256:    row.HandleManifestSha256.String,
+		FiguresManifestSHA256:   row.FiguresManifestSha256.String,
+		ProfilesManifestSHA256:  row.ProfilesManifestSha256.String,
+	}
+	if row.FiguresRegistrationGeneration.Valid {
+		stamp.FiguresGeneration = &row.FiguresRegistrationGeneration.Int64
+	}
+	return stamp, nil
+}
+
+// readFiguresStamp reads the stamp of a storage's stored totals
+// (figuresStamp).
+func readFiguresStamp(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) (storage.FiguresStamp, error) {
+	row, err := queries.GetFiguresStamp(ctx, storagePK)
+	if err != nil {
+		return storage.FiguresStamp{}, classify(err)
+	}
+	return figuresStamp(row)
 }
 
 // keepFiguresComplete stamps the handle's figures with the registration
@@ -65,8 +86,8 @@ func keepFiguresComplete(ctx context.Context, queries *sqlcgen.Queries, storageP
 // prepared and the record disagree on the same objects, or what is taken
 // away is more than that path holds, the record is not what the figures
 // say: it leaves them for a count to replace, no longer complete.
-func registerFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, before sqlcgen.GetFiguresStampRow, prepared *storage.RegistrationFigures) error {
-	manifest := before.FiguresManifestSha256.String
+func registerFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, before storage.FiguresStamp, prepared *storage.RegistrationFigures) error {
+	manifest := before.FiguresManifestSHA256
 	change := usage.OwnUnknown
 	if prepared != nil && prepared.Path == path {
 		var err error
@@ -86,7 +107,7 @@ func registerFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 // are complete and the path is still registered with none. Where the
 // record and figures disagree on the same objects, it clears the stamp of
 // the stored totals, which are then no longer complete
-// (storage.RegistrationFiguresPublisher).
+// (storage.FiguresRepository).
 func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.StorageID, figures storage.RegistrationFigures) error {
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -99,11 +120,11 @@ func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.Sto
 	if err != nil {
 		return err
 	}
-	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return classify(err)
+		return err
 	}
-	if !figuresComplete(before) {
+	if !before.Complete() {
 		return nil
 	}
 	row, err := queries.GetPathOwnFigures(ctx, sqlcgen.GetPathOwnFiguresParams{StoragePk: storagePK, Path: figures.Path})
@@ -133,13 +154,8 @@ func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.Sto
 // the objects left above path came out: OwnExact where it wrote,
 // OwnUnknown where it wrote nothing and path stays with no figures, and
 // OwnInconsistent where it wrote nothing for a record that disagrees.
-func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, before sqlcgen.GetFiguresStampRow, prepared storage.RegistrationFigures) (usage.OwnChange, error) {
-	inventory, err := optionalInventoryID(before.InventoryID)
-	if err != nil {
-		return 0, err
-	}
-	if inventory == nil || *inventory != prepared.InventoryID || before.FiguresManifestSha256.String != prepared.ManifestSHA256 ||
-		before.Coverage.String != string(prepared.Coverage) {
+func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, before storage.FiguresStamp, prepared storage.RegistrationFigures) (usage.OwnChange, error) {
+	if !before.CountedFor(storage.InventoryVersion{InventoryID: prepared.InventoryID, ManifestSHA256: prepared.ManifestSHA256}, prepared.Coverage) {
 		return usage.OwnUnknown, nil
 	}
 	path := prepared.Path
@@ -200,7 +216,7 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 		return change, nil
 	}
 
-	coverage := storage.InventoryCoverage(before.Coverage.String)
+	coverage := before.Coverage
 	if err := replaceOwnFigures(ctx, queries, storagePK, *holder, left, coverage); err != nil {
 		return 0, err
 	}
@@ -222,21 +238,21 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 // registered path above it that has own totals (usage.AddOwn). Where that
 // path has none, or a class of the two was counted at another minimum, it
 // leaves the figures no longer complete.
-func unregisterFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, before sqlcgen.GetFiguresStampRow, own *usage.OwnFigures) error {
+func unregisterFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, before storage.FiguresStamp, own *usage.OwnFigures) error {
 	if own != nil {
 		folded, err := foldOwn(ctx, queries, storagePK, path, *own, before)
 		if err != nil || !folded {
 			return err
 		}
 	}
-	return keepFiguresComplete(ctx, queries, storagePK, before.FiguresManifestSha256.String)
+	return keepFiguresComplete(ctx, queries, storagePK, before.FiguresManifestSHA256)
 }
 
 // foldOwn gives own, the own totals of path, unregistered, to the
 // nearest registered path above it that has own totals (usage.AddOwn),
 // and reports whether it could: not where no path above has them, or a
 // class of the two was counted at another minimum.
-func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, before sqlcgen.GetFiguresStampRow) (bool, error) {
+func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, before storage.FiguresStamp) (bool, error) {
 	holder, held, err := nearestCounted(ctx, queries, storagePK, path)
 	if err != nil || holder == nil {
 		return false, err
@@ -249,8 +265,7 @@ func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, pat
 		}
 		labels[class.Label] = true
 	}
-	coverage := storage.InventoryCoverage(before.Coverage.String)
-	return true, replaceOwnFigures(ctx, queries, storagePK, *holder, sum, coverage)
+	return true, replaceOwnFigures(ctx, queries, storagePK, *holder, sum, before.Coverage)
 }
 
 // relinkFigures keeps the complete figures of a Bucket exact through a
@@ -259,7 +274,7 @@ func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, pat
 // (foldOwn), from owns, read before it is; each it registers has none;
 // and the figures stay complete where every one could be given.
 type relinkFigures struct {
-	before   sqlcgen.GetFiguresStampRow
+	before   storage.FiguresStamp
 	complete bool
 	owns     map[string]usage.OwnFigures
 }
@@ -268,11 +283,11 @@ type relinkFigures struct {
 // figures complete takes: the stamp, and the own totals of every path at
 // or under the two.
 func readRelinkFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, from, to string) (*relinkFigures, error) {
-	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return nil, classify(err)
+		return nil, err
 	}
-	figures := &relinkFigures{before: before, complete: figuresComplete(before), owns: map[string]usage.OwnFigures{}}
+	figures := &relinkFigures{before: before, complete: before.Complete(), owns: map[string]usage.OwnFigures{}}
 	if !figures.complete {
 		return figures, nil
 	}
@@ -323,7 +338,7 @@ func (figures *relinkFigures) finish(ctx context.Context, queries *sqlcgen.Queri
 	if !figures.complete {
 		return nil
 	}
-	return keepFiguresComplete(ctx, queries, storagePK, figures.before.FiguresManifestSha256.String)
+	return keepFiguresComplete(ctx, queries, storagePK, figures.before.FiguresManifestSHA256)
 }
 
 // nearestCounted is the nearest registered path above path of a Bucket
@@ -394,7 +409,7 @@ func replaceOwnFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 // path of a Bucket that has own totals, with them and the objects the
 // complete figures count at or under it: its own and those of every
 // registered path under it, which hold each object there once
-// (storage.HolderFiguresReader). It needs no stored profile, which a
+// (storage.FiguresRepository). It needs no stored profile, which a
 // refresh of a folder under the path deletes. found is false where the
 // figures of the storage are not complete, or no path above has own
 // totals.
@@ -404,11 +419,11 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 		return "", usage.OwnFigures{}, 0, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	stamp, err := queries.GetFiguresStamp(ctx, storagePK)
+	stamp, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return "", usage.OwnFigures{}, 0, false, classify(err)
+		return "", usage.OwnFigures{}, 0, false, err
 	}
-	if id.Type != extid.Bucket || !figuresComplete(stamp) {
+	if id.Type != extid.Bucket || !stamp.Complete() {
 		return "", usage.OwnFigures{}, 0, false, nil
 	}
 	holder, own, err := nearestCounted(ctx, queries, storagePK, path)
@@ -426,9 +441,9 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 // keepVersionFigures keeps the complete figures of a Bucket, stamped as
 // before, exact through update, a new version of its inventory in use
 // that replaced the keys of one range, in the transaction that publishes
-// it (storage.VersionFigures), and reports whether it could: the figures
-// were counted for the version replaced and update counted that range,
-// the registered paths of the range with own totals are those counted,
+// it (storage.VersionFigures), where update.FiguresAction(before) is
+// storage.VersionKeepsFigures, and reports whether it could: the
+// registered paths of the range with own totals are those counted,
 // each with its own totals in the version replaced, and the holder of the
 // range, where the range is not a registered path's with own totals,
 // keeps an own newest time it can tell (usage.ReplaceOwn); the other
@@ -440,20 +455,8 @@ func (store *Store) HolderFigures(ctx context.Context, id extid.StorageID, path 
 // changed, carries every other profile to the new version, and stamps the
 // figures complete for it. Where it cannot, it writes nothing, and the
 // caller clears the figures as before.
-func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, before sqlcgen.GetFiguresStampRow, update storage.InventoryVersionUpdate) (bool, error) {
+func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, before storage.FiguresStamp, update storage.InventoryVersionUpdate) (bool, error) {
 	figures := update.Figures
-	if figures == nil || !update.KeepsOthers || !figuresComplete(before) || update.ReplacedHolder {
-		return false, nil
-	}
-	inventory, err := optionalInventoryID(before.InventoryID)
-	if err != nil {
-		return false, err
-	}
-	if *inventory != figures.InventoryID || figures.ManifestSHA256 != update.ManifestSHA256 ||
-		before.FiguresManifestSha256.String != update.Expected.ManifestSHA256 || before.Coverage.String != string(figures.Coverage) ||
-		figures.Prefix != update.ReplacedPath() {
-		return false, nil
-	}
 
 	prefix := figures.Prefix
 	lower, upper := prefixRange(prefix)
@@ -505,7 +508,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	if err != nil || carried != 1 {
 		return false, err
 	}
-	coverage := storage.InventoryCoverage(before.Coverage.String)
+	coverage := before.Coverage
 	if holder != nil {
 		if err := replaceOwnFigures(ctx, queries, storagePK, *holder, holderOwn, coverage); err != nil {
 			return false, err

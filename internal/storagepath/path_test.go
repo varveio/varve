@@ -32,3 +32,20 @@ func TestValidIsResourceAware(t *testing.T) {
 		}
 	}
 }
+
+// TestValidTakesSpacesAtTheEdgesOfAComponent accepts, for a Filesystem
+// and a Bucket alike, a path whose components begin or end with a space
+// or a tab: a name is kept as it is spelled, never trimmed.
+func TestValidTakesSpacesAtTheEdgesOfAComponent(t *testing.T) {
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
+	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
+
+	for _, value := range []string{"x ", " lead", " my runs/x ", "runs/ ", "tab\t/\tx"} {
+		if !Valid(filesystem, value) {
+			t.Errorf("Filesystem path %q was rejected", value)
+		}
+		if !Valid(bucket, value) {
+			t.Errorf("Bucket path %q was rejected", value)
+		}
+	}
+}

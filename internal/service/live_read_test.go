@@ -134,6 +134,8 @@ func (lister walkedLister) Walk(ctx context.Context, request listing.WalkRequest
 	return lister.walk.Walk(ctx, request, emit)
 }
 
+func (walkedLister) Close() error { return nil }
+
 // heldLister is a lister whose walk hands on its whole listing, even
 // when the walk's budget has already ended, and then holds until the
 // budget ends. A real walk can deliver a batch as its budget ends.
@@ -291,6 +293,71 @@ func TestLiveWalksEmitOneBatchAtATime(t *testing.T) {
 			if request.ConcurrentEmit {
 				t.Errorf("%s: live walk asked its lister for concurrent emits", name)
 			}
+		}
+	}
+}
+
+// lookedUpLister is a lister whose one question is a lookup, which it
+// answers with found, after it calls cancel when it has one.
+type lookedUpLister struct {
+	swathsource.Lister
+	found  listing.LookupResult
+	cancel context.CancelFunc
+}
+
+func (lister lookedUpLister) Lookup(context.Context, []byte) (listing.LookupResult, error) {
+	if lister.cancel != nil {
+		lister.cancel()
+	}
+	return lister.found, nil
+}
+
+// TestLiveTargetStopsAtANestedMountAndOnCancellation looks up the folder a
+// live read of a Filesystem starts from: one on the root's device is a
+// folder to read; one on another device is a nested mount, which the read
+// does not walk (TestLiveUsageDoesNotWalkANestedMount); and a lookup
+// canceled while it reads is the cancellation, whatever the listing
+// answers, not a path that is not a folder.
+func TestLiveTargetStopsAtANestedMountAndOnCancellation(t *testing.T) {
+	folder := func(device uint64) listing.LookupResult {
+		return listing.LookupResult{State: listing.LookupPresent, Entry: &listing.Entry{Key: []byte("data/"), Kind: listing.KindDir, Device: &device}}
+	}
+	gone := listing.LookupResult{State: listing.LookupUnknown, Reason: listing.ErrNotFound}
+	for _, test := range []struct {
+		name     string
+		found    listing.LookupResult
+		canceled bool
+		issue    storage.EntryIssue
+		err      error
+	}{
+		{name: "on the root's device", found: folder(1)},
+		{name: "on another device", found: folder(2), issue: storage.EntryIssueNestedMount},
+		{name: "canceled", found: gone, canceled: true, err: context.Canceled},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		lister := lookedUpLister{found: test.found}
+		if test.canceled {
+			lister.cancel = cancel
+		}
+		facts, err := liveTarget(ctx, lister, new(uint64(1)), "data")
+		cancel()
+		if !errors.Is(err, test.err) {
+			t.Errorf("%s: error %v, want %v", test.name, err, test.err)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		var kind storage.EntryKind
+		var issue storage.EntryIssue
+		if facts.Kind != nil {
+			kind = *facts.Kind
+		}
+		if facts.Issue != nil {
+			issue = *facts.Issue
+		}
+		if kind != storage.EntryKindDirectory || issue != test.issue {
+			t.Errorf("%s: kind %q, issue %q; want a folder with issue %q", test.name, kind, issue, test.issue)
 		}
 	}
 }

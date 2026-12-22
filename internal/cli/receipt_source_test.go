@@ -1,137 +1,81 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
-	"strings"
+	"strconv"
 	"testing"
-
-	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apiv1"
-	"github.com/varveio/varve/internal/cli"
-	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/testtemp"
 )
 
-// TestReceiptNamesItsInventory checks that a size read from an inventory
-// says which listing it came from and when that listing ended, and that a
-// live read adds nothing (cli.yaml, register's and refresh's `prints`).
+// TestReceiptNamesItsInventory checks that the receipt of register and
+// refresh says which inventory a size was read from and when its listing
+// ended, and that a live read adds nothing but the size on disk
+// (cli.yaml, register's and refresh's `prints`).
 func TestReceiptNamesItsInventory(t *testing.T) {
-	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
 
-	home := service.Home(filepath.Join(t.TempDir(), "home"))
-	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
-		backend, closeRecord, err := service.OpenBackend(ctx, home, "test")
-		if err != nil {
-			return nil, nil, err
-		}
-		client, err := apiclient.Local(service.NewAPIHandler(backend))
-		if err != nil {
-			return nil, nil, errors.Join(err, closeRecord())
-		}
-		return client, closeRecord, nil
+	const (
+		bucket    = "bk_d6jc2u0fctc5g3p2m7hg"
+		disk      = "fs_d6jc2s8fctc5g3p2m7g0"
+		inventory = "inv_d6jf8q0fctc5g3p2m7k0"
+		listed    = "2026-11-25T12:23:40.998079000Z"
+		at        = "2026-11-24T03:10:00.000000000Z"
+	)
+	archive := `{"id": "` + bucket + `", "slug": "archive", "kind": "bucket", "inventory_id": "` + inventory + `"}`
+	registration := func(storage, path, observation string) string {
+		return `{"storage_id": "` + storage + `", "path": "` + path + `", "registered_at": "` + at + `", "observation": ` + observation + `}`
 	}
-	run := func(t *testing.T, args ...string) string {
-		t.Helper()
-		var stdout, stderr bytes.Buffer
-		command := cli.New(connect, connect, &stdout, &stderr, cli.BuildInfo{}, cli.Runners{})
-		if exit := cli.Run(t.Context(), command, args); exit != 0 {
-			t.Fatalf("%v: exit %d\nstdout: %s\nstderr: %s", args, exit, &stdout, &stderr)
-		}
-		return stdout.String()
+	fromInventory := func(kind, entry, subtree string) string {
+		return `{"source": "inventory", "inventory_id": "` + inventory + `", "observed_at": "` + listed + `", "kind": "` + kind + `", "coverage": "full", "entry": ` + entry + `, "subtree": ` + subtree + `}`
+	}
+	live := func(size int) string {
+		return `{"source": "live", "inventory_id": null, "observed_at": "` + at + `", "kind": "file", "coverage": "full", "subtree": null,
+			"entry": {"size_bytes": ` + strconv.Itoa(size) + `, "allocated_bytes": 4096, "last_modified_at": "2026-01-01T00:00:00.000000000Z"}}`
+	}
+	top := registration(bucket, "top.txt", fromInventory("object", `{"size_bytes": 2000, "allocated_bytes": null, "last_modified_at": "2026-01-01T00:00:00.000000000Z"}`, "null"))
+	mixed := registration(bucket, "mixed/", fromInventory("prefix", "null", `{"file_count": 3, "size_bytes": 1053, "allocated_bytes": null, "last_modified_at": "2026-01-01T00:00:00.000000000Z"}`))
+	registered := func(registration, source string) string {
+		return `{"created": true, "changed": true, "refresh": {"outcome": "succeeded", "source": "` + source + `", "error": null}, "registration": ` + registration + `}`
+	}
+	refreshed := func(storage, path, registration, source string) string {
+		return `{"source": "` + source + `", "target": {"storage_id": "` + storage + `", "path": "` + path + `"}, "registration": ` + registration + `, "updated_count": 1, "unchanged_count": 0, "unchanged": []}`
 	}
 
-	t.Run("from an inventory", func(t *testing.T) {
-		run(t, "storage", "add", "s3://fixture-bucket", "--slug", "archive", "--s3-region", "us-east-1", "--no-live-listing")
-		fixture, err := filepath.Abs("../service/testdata/s3-classes")
-		if err != nil {
-			t.Fatal(err)
-		}
+	from := ", from inventory " + inventory + " of 2026-11-25 12:23 UTC)\n"
+	measured := "Registered:     2026-11-24 03:10 UTC\nPath measured:  2026-11-25 12:23 UTC, inventory " + inventory + "\n"
+	topFields := "Path:           archive:top.txt\n" + measured +
+		"Kind:           object\nCoverage:       full\nSize:           2.0 KiB\nModified:       2026-01-01 00:00 UTC\n"
+	mixedFields := "Path:           archive:mixed/\n" + measured +
+		"Kind:           prefix\nCoverage:       full\nFiles:          3\nSize:           1.0 KiB\nModified:       2026-01-01 00:00 UTC\n"
+	liveFields := func(size string) string {
+		return "Path:           disk:msg\nRegistered:     2026-11-24 03:10 UTC\nPath measured:  2026-11-24 03:10 UTC, live\n" +
+			"Kind:           file\nCoverage:       full\nOn disk:        4.0 KiB\nSize:           " + size + "\nModified:       2026-01-01 00:00 UTC\n"
+	}
 
-		var bucket apiv1.Storage
-		if err := json.Unmarshal([]byte(run(t, "storage", "show", "archive", "-o", "json")), &bucket); err != nil {
-			t.Fatal(err)
-		}
-
-		bucketID, err := extid.Parse(bucket.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := useFixture(t.Context(), home, extid.StorageID{ID: bucketID}, fixture); err != nil {
-			t.Fatal(err)
-		}
-
-		var using apiv1.Storage
-		if err := json.Unmarshal([]byte(run(t, "storage", "show", "archive", "-o", "json")), &using); err != nil {
-			t.Fatal(err)
-		}
-		if using.InventoryID == nil {
-			t.Fatal("archive has no inventory in use after the fixture")
-		}
-
-		// The fixture's listing ended at 2026-11-25T12:23:40Z; there is no
-		// bucket behind it, so these figures can only be the listing's.
-		from := ", from inventory " + *using.InventoryID + " of 2026-11-25 12:23 UTC)\n"
-
-		measured := "Registered:     TIME\n" +
-			"Path measured:  2026-11-25 12:23 UTC, inventory " + *using.InventoryID + "\n"
-		top := "Path:           archive:top.txt\n" + measured +
-			"Kind:           object\nCoverage:       full\nSize:           2.0 KiB\nModified:       2026-01-01 00:00 UTC\n"
-		mixed := "Path:           archive:mixed/\n" + measured +
-			"Kind:           prefix\nCoverage:       full\nFiles:          3\nSize:           1.0 KiB\nModified:       2026-01-01 00:00 UTC\n"
-		for _, c := range []struct {
-			command, target, want string
-		}{
-			{"register", "archive:top.txt", "Registered archive:top.txt (2.0 KiB" + from + top},
-			{"refresh", "archive:top.txt", "Refreshed archive:top.txt (2.0 KiB" + from + top},
-			{"register", "archive:mixed/", "Registered archive:mixed/ (3 files, 1.0 KiB" + from + mixed},
-		} {
-			got := run(t, c.command, c.target)
-			if receiptRegistrationTime.ReplaceAllString(got, "Registered:     TIME") != c.want {
-				t.Errorf("%s printed %q, want %q", c.command, got, c.want)
-			}
-		}
-	})
-
-	t.Run("live", func(t *testing.T) {
-		root := testtemp.ResolvedDir(t)
-		if err := os.WriteFile(filepath.Join(root, "msg"), []byte("old"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		run(t, "storage", "add", root, "--slug", "disk", "--no-refresh")
-
-		// The Filesystem added is the mount that holds root, so the path's
-		// spelling under it depends on the machine; its brackets do not.
-		target := filepath.Join(root, "msg")
-
-		// The brackets give the file's space on disk, the platform's, as
-		// the line On disk: under them does; the line Size: gives its size.
-		receipt := func(command, verb, size string) {
-			t.Helper()
-			got := run(t, command, target)
-			line, fields, _ := strings.Cut(got, "\n")
-			_, onDisk, _ := strings.Cut(fields, "\nOn disk:")
-			onDisk, _, _ = strings.Cut(onDisk, "\n")
-			onDisk = strings.TrimSpace(onDisk)
-			if onDisk == "" || !strings.HasPrefix(line, verb+" disk:") || !strings.HasSuffix(line, "/msg ("+onDisk+" on disk)") || !strings.Contains(fields, "\nSize:           "+size+"\n") || fields != run(t, "show", target) {
-				t.Errorf("%s printed %q, want %s disk:…/msg (ON DISK on disk) followed by show fields with that On disk: and Size: %s", command, got, verb, size)
-			}
-		}
-
-		receipt("register", "Registered", "3 B")
-		if err := os.WriteFile(filepath.Join(root, "msg"), []byte("much-longer"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		receipt("refresh", "Refreshed", "11 B")
-	})
+	for _, c := range []struct {
+		args   []string
+		route  string
+		answer string
+		want   string
+	}{
+		{[]string{"register", "archive:top.txt"}, "POST /api/v1/storage/" + bucket + "/paths", registered(top, "inventory"),
+			"Registered archive:top.txt (2.0 KiB" + from + topFields},
+		{[]string{"refresh", "archive:top.txt"}, "POST /api/v1/storage/" + bucket + "/path/refresh", refreshed(bucket, "top.txt", top, "inventory"),
+			"Refreshed archive:top.txt (2.0 KiB" + from + topFields},
+		{[]string{"register", "archive:mixed/"}, "POST /api/v1/storage/" + bucket + "/paths", registered(mixed, "inventory"),
+			"Registered archive:mixed/ (3 files, 1.0 KiB" + from + mixedFields},
+		{[]string{"register", "disk:msg"}, "POST /api/v1/storage/" + disk + "/paths", registered(registration(disk, "msg", live(3)), "live"),
+			"Registered disk:msg (4.0 KiB on disk)\n" + liveFields("3 B")},
+		{[]string{"refresh", "disk:msg"}, "POST /api/v1/storage/" + disk + "/path/refresh", refreshed(disk, "msg", registration(disk, "msg", live(11)), "live"),
+			"Refreshed disk:msg (4.0 KiB on disk)\n" + liveFields("11 B")},
+	} {
+		server, _ := serveRoutes(t, map[string][]standInAnswer{
+			"GET /api/v1/storage/archive": {ok(archive)},
+			"GET /api/v1/storage/disk":    {ok(`{"id": "` + disk + `", "slug": "disk", "kind": "filesystem", "settings": {"path": "/srv/disk", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`)},
+			c.route:                       {ok(c.answer)},
+		})
+		runAgainst(t, server, c.args...).check(t, commandRun{stdout: c.want})
+	}
 }

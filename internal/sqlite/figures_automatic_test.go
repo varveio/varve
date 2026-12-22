@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/storage"
 )
@@ -64,33 +63,6 @@ func TestPublishFiguresRegistersAutomatically(t *testing.T) {
 	}
 }
 
-// Two builds plan from the same record: A removes y/, registered by
-// object count, and B, applying the rule of parents, keeps it as a parent.
-// B publishes first, which moves no generation; A's removal then refuses,
-// since y/ is no longer the registration A planned against, and writes
-// nothing: y/ stays B's, as if A had read after B.
-func TestPublishFiguresRefusesARemovalOfARowAnotherBuildMoved(t *testing.T) {
-	record := newFiguresRecord(t)
-	if _, err := record.store.PublishFigures(t.Context(), record.automaticPublication(t, []string{"y/"}, nil)); err != nil {
-		t.Fatal(err)
-	}
-	removal := record.automaticPublication(t, nil, []string{"y/"})
-	move := record.automaticPublication(t, nil, nil)
-	move.Remethod = map[string]storage.RegistrationMethod{"y/": storage.RegisteredAsParent}
-
-	if _, err := record.store.PublishFigures(t.Context(), move); err != nil {
-		t.Fatal(err)
-	}
-	var changed *storage.FiguresChangedError
-	if _, err := record.store.PublishFigures(t.Context(), removal); !errors.As(err, &changed) || changed.Change != storage.FiguresRegistrationsChanged {
-		t.Fatalf("PublishFigures = %v, want the registrations changed", err)
-	}
-	want := map[string]storage.RegistrationMethod{"y/": storage.RegisteredAsParent}
-	if source := record.source(t); !maps.Equal(source.Automatic, want) {
-		t.Errorf("automatic = %q, want %q", source.Automatic, want)
-	}
-}
-
 // A publication that would unregister a path a write of metadata made a
 // manual registration while it counted writes nothing, and says the
 // registrations changed; so does one counted before a registration.
@@ -100,9 +72,7 @@ func TestPublishFiguresRefusesARemovalOfAPromotedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	removal := record.automaticPublication(t, []string{"z/"}, []string{"y/"})
-	if _, err := record.store.RegisterPath(t.Context(), record.id, "y/", map[string]string{"team": "keep"}, record.listed); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.id, "y/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, record.listed)
 
 	var changed *storage.FiguresChangedError
 	if _, err := record.store.PublishFigures(t.Context(), removal); !errors.As(err, &changed) || changed.Change != storage.FiguresRegistrationsChanged {
@@ -138,21 +108,11 @@ func TestMetadataPromotesAnAutomaticRegistration(t *testing.T) {
 	// Either method is promoted alike.
 	execAll(t, record.store.db, "UPDATE paths SET registration_method = 'parent' WHERE path IN ('t/', 'r/', 'rawa/')")
 	ctx, now := t.Context(), record.listed
-	if _, err := record.store.SetDescription(ctx, record.id.Owner(), "d/", "a run", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.store.ClearDescription(ctx, record.id.Owner(), "d/", now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.store.SetPathAttributes(ctx, record.id, "at/", map[string]storage.AttributeValue{"n": 1.0}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.store.RegisterPath(ctx, record.id, "t/", map[string]string{"team": "keep"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := record.store.RegisterPath(ctx, record.id, "r/", nil, now); err != nil {
-		t.Fatal(err)
-	}
+	registerTestPath(t, record.store, record.id, "d/", storage.RegisterPathInput{Description: new("a run")}, now)
+	registerTestPath(t, record.store, record.id, "d/", storage.RegisterPathInput{ClearDescription: true, OnlyIfRegistered: true}, now)
+	registerTestPath(t, record.store, record.id, "at/", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"n": 1.0}}, now)
+	registerTestPath(t, record.store, record.id, "t/", storage.RegisterPathInput{Tags: map[string]string{"team": "keep"}}, now)
+	registerTestPath(t, record.store, record.id, "r/", storage.RegisterPathInput{}, now)
 	execAll(t, record.store.db, "INSERT INTO path_tags (storage_pk, path, key, value) SELECT storage_pk, 'v/', 'varve.kind', 'x' FROM storage_resources")
 	// Any writer, not only these, promotes: the record's triggers do it.
 	execAll(t, record.store.db, "UPDATE paths SET description = 'raw' WHERE path = 'rawd/'")
@@ -170,29 +130,6 @@ func TestMetadataPromotesAnAutomaticRegistration(t *testing.T) {
 	// The record holds only the methods it knows.
 	if _, err := record.store.db.ExecContext(ctx, "UPDATE paths SET registration_method = 'discovery' WHERE path = 'v/'"); err == nil {
 		t.Error("the record took a method it does not know")
-	}
-}
-
-// Registering an automatic registration makes it a manual one, which the
-// write reports as created, as for a folder that is not registered, and
-// stamps in registered_at and updated_at, with no observation.
-func TestRegisteringAnAutomaticRegistrationCreatesIt(t *testing.T) {
-	record := newFiguresRecord(t)
-	if _, err := record.store.PublishFigures(t.Context(), record.automaticPublication(t, []string{"y/"}, nil)); err != nil {
-		t.Fatal(err)
-	}
-	later := record.listed.Add(time.Hour)
-	results, err := record.store.ApplyRegistrations(t.Context(), record.id, []storage.RegistrationWrite{{Path: "y/"}}, later)
-	if err != nil || results[0].Err != nil {
-		t.Fatal(err, results[0].Err)
-	}
-	registration := results[0].State.Registration
-	if !results[0].Created || registration.RegistrationMethod != storage.RegisteredManually || !registration.RegisteredAt.Equal(later) || !registration.UpdatedAt.Equal(later) || registration.Observation != nil {
-		t.Errorf("result %+v, registration %+v", results[0], registration)
-	}
-	again, err := record.store.ApplyRegistrations(t.Context(), record.id, []storage.RegistrationWrite{{Path: "y/"}}, later.Add(time.Hour))
-	if err != nil || again[0].MetadataChanged {
-		t.Errorf("registering a manual registration again: %+v, %v", again[0], err)
 	}
 }
 

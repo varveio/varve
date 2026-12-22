@@ -244,6 +244,20 @@ func AddOwn(own, other OwnFigures) OwnFigures {
 	return sum
 }
 
+// ClassesAtMinimums reports whether every class of classes was counted at
+// the minimum that minimums, a rate card's class minimums, has for it now;
+// a class the card does not name has a minimum of 0. Billable bytes
+// counted at another minimum, as after a change of the Bucket's settings,
+// which clears nothing, are not priced and not read against.
+func ClassesAtMinimums(classes []OwnClass, minimums map[string]int64) bool {
+	for _, class := range classes {
+		if class.Minimum != minimums[class.Label] {
+			return false
+		}
+	}
+	return true
+}
+
 // OwnChange is how taking some of a path's own objects away from its own
 // totals came out (SubtractOwn).
 type OwnChange int

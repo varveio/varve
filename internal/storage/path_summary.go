@@ -13,32 +13,32 @@ import (
 	"github.com/varveio/varve/internal/extid"
 )
 
-type patternSource interface {
-	BucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathshape.Summary, error)
-}
+// PatternReader reads the patterns of a path from the listing of a
+// storage's inventory that a handle names. A Bucket's are read from the
+// version handle names alone, and refused with an error that wraps
+// ErrInventoryMoved where that version is gone.
+type PatternReader interface {
+	// BucketPatterns reads the patterns of a Bucket path. recorded is
+	// the files the inventory's record counts under path, 0 where it
+	// counts none there.
+	BucketPatterns(ctx context.Context, bucket BucketRecord, id extid.StorageID, handle InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, error)
 
-type filesystemPatternSource interface {
-	FilesystemPatterns(context.Context, FilesystemRecord, extid.StorageID, InventoryHandleRecord, string, int64) (pathshape.Summary, int64, bool, error)
-}
+	// LargeBucketPatterns reads the patterns of a Bucket path with no
+	// limit on the objects it reads (PatternsRequest.ReadLarge). Where the
+	// context has a deadline, the first pass stops once a share of the
+	// time left is spent, and both passes read the objects it read by
+	// then, the first in the order of their keys: stopped reports that.
+	LargeBucketPatterns(ctx context.Context, bucket BucketRecord, id extid.StorageID, handle InventoryHandleRecord, path string) (summary pathshape.Summary, stopped bool, err error)
 
-// bucketFileCounter counts the objects at or under a path of a Bucket in
-// the listing a handle names from where their keys lie, reading no
-// object: nil, and no error, where the listing cannot place them. It
-// counts the version handle names alone, and refuses with an error that
-// wraps ErrInventoryMoved where that version is gone.
-type bucketFileCounter interface {
-	BucketFiles(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (*int64, error)
-}
+	// FilesystemPatterns reads the patterns of a Filesystem path, with
+	// the entries it could not read and whether it left out anything
+	// else. recorded is as BucketPatterns has it.
+	FilesystemPatterns(ctx context.Context, filesystem FilesystemRecord, id extid.StorageID, handle InventoryHandleRecord, path string, recorded int64) (summary pathshape.Summary, unread int64, omitted bool, err error)
 
-// largePatternSource reads the patterns of a Bucket path with no limit on
-// the objects it reads (PatternsRequest.ReadLarge). Where the context has a
-// deadline, the first pass stops once a share of the time left is spent,
-// and both passes read the objects it read by then, the first in the
-// order of their keys: stopped reports that. Like the patternSource of a
-// Bucket, it reads the version handle names alone, and refuses with an
-// error that wraps ErrInventoryMoved where that version is gone.
-type largePatternSource interface {
-	LargeBucketPatterns(context.Context, BucketRecord, extid.StorageID, InventoryHandleRecord, string) (summary pathshape.Summary, stopped bool, err error)
+	// BucketFiles counts the objects at or under a path of a Bucket from
+	// where their keys lie, reading no object: nil, and no error, where
+	// the listing cannot place them.
+	BucketFiles(ctx context.Context, bucket BucketRecord, id extid.StorageID, handle InventoryHandleRecord, path string) (*int64, error)
 }
 
 // PatternsRequest is how PathPatterns answers one summary.
@@ -127,8 +127,7 @@ func (read *patternsRead) close() {
 
 // SupportsPathPatterns reports whether the inventory reader supplies Bucket patterns.
 func (s *Service) SupportsPathPatterns() bool {
-	_, ok := s.usages.(patternSource)
-	return ok
+	return s.usages != nil
 }
 
 // PathPatterns computes patterns and returns the inventory record whose
@@ -201,11 +200,10 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		return answer, InventoryRequired(id.Owner(), ReasonNoInventory, "no inventory is in use for this storage")
 	}
 
-	reader, ok := s.repository.(usageInventoryRecordReader)
-	if !ok || handle.InventoryID == nil {
+	if handle.InventoryID == nil {
 		return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 	}
-	answer.Inventory, err = reader.GetInventoryRecord(ctx, *handle.InventoryID)
+	answer.Inventory, err = s.repository.GetInventoryRecord(ctx, *handle.InventoryID)
 	if err != nil {
 		return answer, err
 	}
@@ -231,12 +229,12 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 		// by the read, which says so.
 		if known {
 			answer.Files = &recorded
-		} else if counter, ok := s.usages.(bucketFileCounter); ok {
+		} else if s.usages != nil {
 			readCtx, err := read.start(ctx)
 			if err != nil {
 				return answer, err
 			}
-			if answer.Files, err = counter.BucketFiles(readCtx, bucket, id, *handle, path); err != nil {
+			if answer.Files, err = s.usages.BucketFiles(readCtx, bucket, id, *handle, path); err != nil {
 				return answer, s.patternsReadError(readCtx, id, answer.Inventory.ID, err)
 			}
 		}
@@ -254,13 +252,12 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 	}
 
 	if id.Type == extid.Filesystem {
-		source, available := s.usages.(filesystemPatternSource)
-		if !available {
+		if s.usages == nil {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
 		var unread int64
 		var omitted bool
-		answer.Summary, unread, omitted, err = source.FilesystemPatterns(readCtx, filesystem, id, *handle, path, recorded)
+		answer.Summary, unread, omitted, err = s.usages.FilesystemPatterns(readCtx, filesystem, id, *handle, path, recorded)
 		if err == nil && answer.Inventory.Result != nil && (unread > 0 || omitted) {
 			facts := *answer.Inventory.Result
 			if omitted {
@@ -272,22 +269,20 @@ func (s *Service) pathPatterns(ctx context.Context, id extid.StorageID, path str
 			answer.Inventory.Result = &facts
 		}
 	} else if request.ReadLarge {
-		source, available := s.usages.(largePatternSource)
-		if !available {
+		if s.usages == nil {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		answer.Summary, answer.Stopped, err = source.LargeBucketPatterns(readCtx, bucket, id, *handle, path)
+		answer.Summary, answer.Stopped, err = s.usages.LargeBucketPatterns(readCtx, bucket, id, *handle, path)
 		if err == nil && answer.Stopped && answer.Inventory.Result != nil {
 			facts := *answer.Inventory.Result
 			facts.Coverage, facts.UnreadEntriesOnly = InventoryCoverageTruncated, nil
 			answer.Inventory.Result = &facts
 		}
 	} else {
-		source, available := s.usages.(patternSource)
-		if !available {
+		if s.usages == nil {
 			return answer, apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		answer.Summary, err = source.BucketPatterns(readCtx, bucket, id, *handle, path, recorded)
+		answer.Summary, err = s.usages.BucketPatterns(readCtx, bucket, id, *handle, path, recorded)
 	}
 	if err != nil {
 		answer.Summary, answer.Stopped = pathshape.Summary{}, false
@@ -340,6 +335,7 @@ func (s *Service) patternsLimitReason(ctx context.Context, id extid.StorageID, h
 	case path == "":
 		return UsageLimitFiguresNotCounted, nil
 	}
+	// An automatic registration counts: it was made to have stored totals.
 	_, err := s.repository.GetRegisteredPath(ctx, id.Owner(), path)
 	if errors.Is(err, ErrPathRecordNotFound) {
 		return UsageLimitNotRegistered, nil
@@ -370,15 +366,14 @@ func patternsFileLimit(files int64, reason string) error {
 // otherwise, when the listing is read instead. It reads no listing,
 // whatever the files under path.
 func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (pathshape.Summary, bool, error) {
-	reader, ok := s.repository.(StoredPatternsReader)
-	if id.Type != extid.Bucket || !ok || handle.InventoryID == nil {
+	if id.Type != extid.Bucket || handle.InventoryID == nil {
 		return pathshape.Summary{}, false, nil
 	}
-	stored, err := reader.StoredPatterns(ctx, id, path)
+	stored, err := s.repository.StoredPatterns(ctx, id, path)
 	if err != nil {
 		return pathshape.Summary{}, false, err
 	}
-	if stored.InventoryID == nil || *stored.InventoryID != *handle.InventoryID || stored.ManifestSHA256 != handle.ManifestSHA256 {
+	if !handle.sameVersion(stored.InventoryID, stored.ManifestSHA256) {
 		// Patterns of another version are no answer. Where the inventory
 		// in use has moved since handle was read, to a version with
 		// patterns stored or not, or to none, decide again there.
@@ -386,7 +381,7 @@ func (s *Service) storedPathPatterns(ctx context.Context, id extid.StorageID, ha
 		if err != nil {
 			return pathshape.Summary{}, false, err
 		}
-		if current == nil || current.InventoryID == nil || *current.InventoryID != *handle.InventoryID || current.ManifestSHA256 != handle.ManifestSHA256 {
+		if current == nil || !handle.sameVersion(current.InventoryID, current.ManifestSHA256) {
 			return pathshape.Summary{}, false, ErrInventoryMoved
 		}
 		return pathshape.Summary{}, false, nil
@@ -446,11 +441,10 @@ func (s *Service) recordedFiles(ctx context.Context, id extid.StorageID, handle 
 // inventory handle names at its manifest, and whether they hold one: none
 // where the record's inventory in use is another one now.
 func (s *Service) storedFiles(ctx context.Context, id extid.StorageID, handle InventoryHandleRecord, path string) (int64, bool, error) {
-	reader, ok := s.repository.(StoredFiguresReader)
-	if id.Type != extid.Bucket || !ok {
+	if id.Type != extid.Bucket {
 		return 0, false, nil
 	}
-	figures, err := reader.StoredFigures(ctx, id, path, false)
+	figures, err := s.repository.StoredFigures(ctx, id, path, false)
 	if err != nil {
 		return 0, false, err
 	}

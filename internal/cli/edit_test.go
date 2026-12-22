@@ -1,114 +1,74 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package cli_test
+package cli
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
+	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/varveio/varve/internal/service"
-	"github.com/varveio/varve/internal/testtemp"
 )
 
-func TestPathMetadataUTF8(t *testing.T) {
-	home := service.Home(filepath.Join(t.TempDir(), "record"))
-	run := func(args ...string) string {
-		t.Helper()
-		stdout, stderr, exit := noteSession(t, home)(args...)
-		if exit != 0 {
-			t.Fatalf("%q: exit %d: %s", args, exit, stderr)
-		}
-		return stdout
-	}
+// TestPathWriteTSV checks -o tsv of the commands that write one path: the
+// path written as one row, after the header unless --no-header, and
+// nothing at all where the answer holds no registration.
+func TestPathWriteTSV(t *testing.T) {
+	const update = "PATCH " + tsvPathBase + "/path"
+	path := answeredPath("answered")
+	row := wantedPathRow("answered")
+	withoutDescription := strings.Replace(path, `"description":"a\tb\nc"`, `"description":null`, 1)
+	withoutAttribute := strings.Replace(path, `,"attributes":{"run":7}`, "", 1)
+	rowWithoutDescription := strings.Replace(row, "a\\tb\\nc\t", "\\N\t", 1)
+	rowWithoutAttribute := strings.Replace(row, `{"run":7}`, `{}`, 1)
 
-	const description = "café 茶�"
-	run("storage", "add", testtemp.ResolvedDir(t), "--slug", "lab", "--no-refresh")
-	run("register", "lab:a", "-d", description, "--tag", "team=x", "--attr", "k=v", "--no-refresh")
-	shown := run("show", "lab:a", "-o", "json")
-	var written struct {
-		Description string
-	}
-	if err := json.Unmarshal([]byte(shown), &written); err != nil {
-		t.Fatal(err)
-	}
-	if got := written.Description; got != description {
-		t.Errorf("stored description = %q, want %q", got, description)
-	}
-
-	// checkUnchanged checks that lab:a is as it was registered and that
-	// lab:b, which every refused register names, was never registered.
-	checkUnchanged := func(t *testing.T) {
-		t.Helper()
-		if got := run("show", "lab:a", "-o", "json"); got != shown {
-			t.Errorf("lab:a changed to %s, want %s", got, shown)
-		}
-		_, stderr, exit := noteSession(t, home)("show", "lab:b")
-		if exit == 0 || !strings.Contains(stderr, "is not registered") {
-			t.Errorf("show lab:b: exit %d, stderr %q; want lab:b not registered", exit, stderr)
-		}
-	}
-
-	for _, tc := range []struct{ command, target, flag, form, value string }{
-		{"edit", "lab:a", "description", "TEXT", "a\x9bb"},
-		{"register", "lab:b", "description", "TEXT", "a\x9bb"},
-		{"edit", "lab:a", "tag", "KEY=VALUE", "team=a\x9bb"},
-		{"register", "lab:b", "tag", "KEY=VALUE", "te\x9bam=a"},
-		{"edit", "lab:a", "remove-tag", "KEY", "te\x9bam"},
-		{"edit", "lab:a", "attr", "KEY=VALUE", "k=a\x9bb"},
-		{"register", "lab:b", "attr", "KEY=VALUE", "k=a\x9bb"},
-		{"edit", "lab:a", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
-		{"register", "lab:b", "attr-json", "KEY=JSON", "j=\"a\x9bb\""},
-		{"edit", "lab:a", "remove-attr", "KEY", "k\x9b"},
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		route  string
+		answer standInAnswer
+		// stdout is printed with the header, row without it.
+		stdout, row string
+	}{
+		{"register", []string{"register", "archive:requested", "--no-refresh", "--description", "a\tb\nc", "--tag", "team=lab", "--attr-json", "run=7"},
+			"POST " + tsvPathBase + "/paths", standInAnswer{http.StatusCreated, `{"registration":` + path + `}`}, tsvPathHeader + row, row},
+		{"refresh", []string{"refresh", "archive:requested"}, "POST " + tsvPathBase + "/path/refresh", ok(`{"registration":` + path + `}`), tsvPathHeader + row, row},
+		{"edit", []string{"edit", "archive:requested", "--remove-description"}, update, ok(`{"registration":` + withoutDescription + `}`), tsvPathHeader + rowWithoutDescription, rowWithoutDescription},
+		{"edit an attribute", []string{"edit", "archive:requested", "--remove-attr", "run"}, update, ok(`{"registration":` + withoutAttribute + `}`), tsvPathHeader + rowWithoutAttribute, rowWithoutAttribute},
+		{"tag", []string{"tag", "archive:requested", "team=lab"}, update, ok(`{"registration":` + path + `}`), tsvPathHeader + row, row},
+		{"untag", []string{"untag", "archive:requested", "phase"}, update, ok(`{"registration":` + path + `}`), tsvPathHeader + row, row},
+		{"edit of a path not registered", []string{"edit", "archive:missing", "--remove-description"}, update, ok(`{"registration":null}`), "", ""},
+		{"untag of a path not registered", []string{"untag", "archive:missing", "phase"}, update, ok(`{"registration":null}`), "", ""},
 	} {
-		t.Run(tc.command+"/"+tc.flag, func(t *testing.T) {
-			stdout, stderr, exit := noteSession(t, home)(tc.command, tc.target, "--"+tc.flag, tc.value)
-			want := fmt.Sprintf("error: --%s needs %s, got %q\n  see: varve %s --help\n", tc.flag, tc.form, tc.value, tc.command)
-			if exit != 2 || stdout != "" || stderr != want {
-				t.Errorf("exit %d, want 2; stdout %q; stderr %q, want %q", exit, stdout, stderr, want)
-			}
-			checkUnchanged(t)
-		})
-	}
-
-	file := filepath.Join(t.TempDir(), "paths.json")
-	if err := os.WriteFile(file, []byte("{\"items\":[{\"path\":\"b\",\"description\":\"a\x9bb\"}]}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ test, name, label string }{
-		{"file", file, file},
-		{"stdin", "-", "standard input"},
-	} {
-		t.Run("register/"+tc.test, func(t *testing.T) {
-			if tc.name == "-" {
-				useStdin(t, file)
-			}
-			stdout, stderr, exit := noteSession(t, home)("register", "lab:", "-f", tc.name)
-			want := fmt.Sprintf("error: %s: it is not one JSON object\n  see: varve register --help\n", tc.label)
-			if exit != 2 || stdout != "" || stderr != want {
-				t.Errorf("exit %d, want 2; stdout %q; stderr %q, want %q", exit, stdout, stderr, want)
-			}
-			checkUnchanged(t)
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := serveRoutes(t, map[string][]standInAnswer{
+				"GET /api/v1/storage/archive": {ok(standInArchive)},
+				tc.route:                      {tc.answer},
+			})
+			args := append(tc.args, "-o", "tsv")
+			runAgainst(t, server, args...).check(t, commandRun{stdout: tc.stdout})
+			runAgainst(t, server, append(args, "--no-header")...).check(t, commandRun{stdout: tc.row})
 		})
 	}
 }
 
-// useStdin makes the file at name the process's standard input until the
-// test ends.
-func useStdin(t *testing.T, name string) {
-	t.Helper()
-	stdin, err := os.Open(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved := os.Stdin
-	os.Stdin = stdin
-	t.Cleanup(func() {
-		os.Stdin = saved
-		stdin.Close()
+func TestRefreshInventoryTSV(t *testing.T) {
+	const header = "id\tstorage_id\tscope_prefix\tstatus\townership\tin_use\tresult.file_count\tresult.size_bytes\tfinished_at\tresult.coverage\tcreated_at\tlocation\tresult.unsized_files\tresult.unmeasured_entries\n"
+	const inventory = `{"id":"` + standInInventoryID + `","storage_id":"` + tsvPathID +
+		`","scope_prefix":null,"status":"pending","ownership":"managed","in_use":false,"created_at":"` + tsvPathTime + `","location":"listing"}`
+	const finished = `{"id":"` + standInInventoryID + `","storage_id":"` + tsvPathID +
+		`","scope_prefix":null,"status":"completed","ownership":"managed","in_use":true,"created_at":"` + tsvPathTime +
+		`","finished_at":"` + tsvPathTime + `","location":"listing","result":{"file_count":12,"size_bytes":600,"unsized_files":0,"coverage":"full"}}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                   {ok(standInArchive)},
+		"POST " + tsvPathBase + "/path/refresh":         {{http.StatusAccepted, `{"inventory":` + inventory + `}`}},
+		"GET /api/v1/inventories/" + standInInventoryID: {ok(finished)},
 	})
+	prefix := standInInventoryID + "\t" + tsvPathID + "\t\\N\t"
+	pending := prefix + "pending\tmanaged\tfalse\t\\N\t\\N\t\\N\t\\N\t" + tsvPathTime + "\tlisting\t\\N\t\\N\n"
+	completed := prefix + "completed\tmanaged\ttrue\t12\t600\t" + tsvPathTime + "\tfull\t" + tsvPathTime + "\tlisting\t0\t0\n"
+	runAgainst(t, server, "refresh", "archive:", "-o", "tsv", "--no-wait").check(t, commandRun{stdout: header + pending})
+	runAgainst(t, server, "refresh", "archive:", "-o", "tsv", "--no-header").check(t, commandRun{stdout: completed})
+	if got := stand.queries("GET /api/v1/inventories/" + standInInventoryID); len(got) != 1 {
+		t.Errorf("getInventory calls = %d, want 1", len(got))
+	}
 }

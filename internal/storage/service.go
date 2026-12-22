@@ -33,7 +33,7 @@ type Service struct {
 	repository   Repository
 	files        FilesystemInspector
 	children     FilesystemChildrenSource
-	bucketSource BucketChildrenSource
+	bucketSource InventoryReader
 	now          func() time.Time
 	random       io.Reader
 	hostname     func() (string, error)
@@ -84,9 +84,11 @@ func NoHostname() (string, error) {
 
 // Readers are what a service reads and removes of Buckets and inventories.
 // A nil member leaves what it serves unavailable, each with its own answer,
-// except Locations, which New requires.
+// except Locations, which New requires; a member that is not nil serves
+// every method of its interface. Varve's own compositions give Buckets
+// and Usages one reader, the read-only server's included.
 type Readers struct {
-	Buckets      BucketChildrenSource
+	Buckets      InventoryReader
 	Usages       StorageUsageSource
 	ListingFiles ListingFilesRemover
 

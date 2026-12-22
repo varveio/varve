@@ -46,6 +46,12 @@ func TestSchemeSlugWrites(t *testing.T) {
 		if response.Code != tc.status {
 			t.Errorf("%s %s: got %d %s", tc.route, tc.body, response.Code, response.Body)
 		}
+		if tc.status == 200 {
+			var machine apiv1.Machine
+			if err := json.Unmarshal(response.Body.Bytes(), &machine); err != nil || machine.Slug != "data" {
+				t.Errorf("%s %s: answered %s, want the machine with slug data", tc.route, tc.body, response.Body)
+			}
+		}
 		if tc.status == 400 {
 			var body apiv1.Error
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {

@@ -21,7 +21,14 @@ import (
 // uncountedUsage is a Filesystem usage report of one file that leaves out
 // uncounted entries the listing could not identify, from a listing that
 // could not read unread entries.
-type uncountedUsage struct{ uncounted, unread int64 }
+type uncountedUsage struct {
+	storage.StorageUsageSource
+	uncounted, unread int64
+}
+
+func (uncountedUsage) UsageLimits() storage.UsageLimits {
+	return storage.UsageLimits{Rows: storage.UsageReadLimit, Folders: storage.UsageFolderLimit}
+}
 
 func (uncountedUsage) BucketUsage(context.Context, storage.BucketRecord, storage.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	return usage.Result{}, usage.Run{}, errors.New("not a Bucket")

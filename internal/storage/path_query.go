@@ -121,6 +121,8 @@ func MembersOf(result PathQueryResult, key string, members []GroupMember) []Grou
 	return own
 }
 
+// groupInventoryReader reads the own totals of a grouped query's members
+// from a Filesystem's inventory in use (readGroupOwn).
 type groupInventoryReader interface {
 	ReadGroupOwn(context.Context, extid.StorageID, GroupInventory) (map[string]*GroupOwn, error)
 }
@@ -138,14 +140,13 @@ func (s *Service) ReadGroupInventories(ctx context.Context, result PathQueryResu
 		if s == nil {
 			return apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
-		reader, ok := s.bucketSource.(groupInventoryReader)
-		if !ok {
+		if s.bucketSource == nil {
 			return apierr.New(apierr.CodeUnavailable, "inventory reader unavailable", nil)
 		}
 		if selection.Handle.Location == "" {
 			return inventoryNotUsable(id, *selection.Handle.InventoryID)
 		}
-		own, err := readGroupOwn(ctx, reader, id, selection, admit)
+		own, err := readGroupOwn(ctx, s.bucketSource, id, selection, admit)
 		if err != nil {
 			return err
 		}
@@ -236,14 +237,12 @@ func PriceGroupFigures(result PathQueryResult) error {
 }
 
 // countedAt reports whether every class of own was counted at the minimum
-// the rate card has for it now.
+// the rate card has for it now (usage.ClassesAtMinimums).
 func (cost *storageCost) countedAt(own map[string]*GroupOwn) bool {
 	minimums := cost.prices.ClassMinimums()
 	for _, figure := range own {
-		for _, class := range figure.Classes {
-			if class.Minimum != minimums[class.Label] {
-				return false
-			}
+		if !usage.ClassesAtMinimums(figure.Classes, minimums) {
+			return false
 		}
 	}
 	return true

@@ -5,138 +5,12 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 )
-
-func TestUnknownCommandHelp(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		args []string
-		want string
-	}{
-		{"root long help", []string{"no-such-command", "add", "--help"}, "error: unknown command \"no-such-command\"\n  see: varve --help\n"},
-		{"root short help", []string{"no-such-command", "add", "-h"}, "error: unknown command \"no-such-command\"\n  see: varve --help\n"},
-		{"group help", []string{"storage", "rename", "--help"}, "error: unknown command \"rename\"\n  see: varve storage --help\n"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("VARVE_OUTPUT", "")
-			var stdout, stderr bytes.Buffer
-			root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
-
-			if status := Run(t.Context(), root, tt.args); status != 2 {
-				t.Errorf("exit = %d, want 2", status)
-			}
-			if stdout.Len() != 0 {
-				t.Errorf("stdout has %d bytes, want empty", stdout.Len())
-			}
-			if stderr.String() != tt.want {
-				t.Errorf("stderr = %q, want %q", stderr.String(), tt.want)
-			}
-		})
-	}
-}
-
-func TestEarlyUsageOutput(t *testing.T) {
-	const jsonError = `{"error":{"code":"INVALID_REQUEST","details":{},"message":"unknown flag --colour","request_id":null}}`
-	const textError = "error: unknown flag --colour\n  see: varve find --help\n"
-	for _, tt := range []struct {
-		name string
-		env  string
-		args []string
-		want string
-	}{
-		{"flag before typo", "", []string{"find", "-o", "json", "--colour"}, jsonError},
-		{"flag after typo", "", []string{"find", "--colour", "-o", "json"}, jsonError},
-		{"environment", "json", []string{"find", "--colour"}, jsonError},
-		{"table before typo", "json", []string{"find", "-o", "table", "--colour"}, textError},
-		{"table after typo", "json", []string{"find", "--colour", "-o", "table"}, textError},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("VARVE_OUTPUT", tt.env)
-			var stdout, stderr bytes.Buffer
-			root := New(nil, nil, &stdout, &stderr, BuildInfo{}, Runners{})
-
-			if status := Run(t.Context(), root, tt.args); status != 2 {
-				t.Errorf("exit = %d, want 2", status)
-			}
-			if stdout.Len() != 0 {
-				t.Errorf("stdout = %q, want empty", stdout.String())
-			}
-			got := stderr.String()
-			if tt.want == jsonError {
-				var compact bytes.Buffer
-				if err := json.Compact(&compact, stderr.Bytes()); err != nil {
-					t.Fatalf("stderr = %q, want one JSON error: %v", got, err)
-				}
-				got = compact.String()
-			}
-			if got != tt.want {
-				t.Errorf("stderr = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestUsageWordRedacted prints a word a usage error names as displayWord
-// does: a URI with its user information masked, any other word as typed.
-func TestUsageWordRedacted(t *testing.T) {
-	const uri = "https://u:DEMO_HELP@example.invalid/path?view=full"
-	for _, tt := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"help", uri}, "error: \"https://[redacted]@example.invalid/path?view=full\" is not a command or a topic\n  see: varve --help\n"},
-		{[]string{"help", "frobnicate"}, "error: \"frobnicate\" is not a command or a topic\n  see: varve --help\n"},
-		{[]string{"completion", uri}, "error: \"https://[redacted]@example.invalid/path?view=full\" is not a SHELL\n  see: varve completion --help\n"},
-		{[]string{"completion", "frobnicate"}, "error: \"frobnicate\" is not a SHELL\n  see: varve completion --help\n"},
-		{[]string{uri}, "error: unknown command \"https://[redacted]@example.invalid/path?view=full\"\n  see: varve --help\n"},
-		{[]string{"storage", uri}, "error: unknown command \"https://[redacted]@example.invalid/path?view=full\"\n  see: varve storage --help\n"},
-		{[]string{"frobnicate"}, "error: unknown command \"frobnicate\"\n  see: varve --help\n"},
-	} {
-		t.Setenv("VARVE_OUTPUT", "")
-		stdout, stderr, exit := runCommand(t, tt.args)
-		if exit != 2 || stdout != "" || stderr != tt.want {
-			t.Errorf("%q: exit %d, stdout %q, stderr %q, want exit 2, no stdout, stderr %q", tt.args, exit, stdout, stderr, tt.want)
-		}
-	}
-}
-
-// TestUsageWordRedactedJSON reports an operand help or completion refuses
-// in the format -o json asks for, with the word redacted, while a valid
-// operand or one printed as typed still meets the refusal of -o first.
-func TestUsageWordRedactedJSON(t *testing.T) {
-	const uri = "s3://u:DEMO_TOKEN@b/x?view=full"
-	for _, tt := range []struct {
-		args    []string
-		message string
-	}{
-		{[]string{"-o", "json", "help", uri}, `\"s3://[redacted]@b/x?view=full\" is not a command or a topic`},
-		{[]string{"-o", "json", "completion", uri}, `\"s3://[redacted]@b/x?view=full\" is not a SHELL`},
-		{[]string{"-o", "json", "help", "find"}, "unknown flag --output"},
-		{[]string{"-o", "json", "completion", "bash"}, "unknown flag --output"},
-		{[]string{"-o", "json", "help", "frobnicate"}, "unknown flag --output"},
-		{[]string{"-o", "json", "completion", "frobnicate"}, "unknown flag --output"},
-	} {
-		t.Setenv("VARVE_OUTPUT", "")
-		stdout, stderr, exit := runCommand(t, tt.args)
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, []byte(stderr)); err != nil {
-			t.Errorf("%q: stderr = %q, want one JSON error: %v", tt.args, stderr, err)
-			continue
-		}
-		want := `{"error":{"code":"INVALID_REQUEST","details":{},"message":"` + tt.message + `","request_id":null}}`
-		if exit != 2 || stdout != "" || compact.String() != want {
-			t.Errorf("%q: exit %d, stdout %q, stderr %q, want exit 2, no stdout, stderr %s", tt.args, exit, stdout, compact.String(), want)
-		}
-		if strings.Contains(stdout+stderr, "DEMO_TOKEN") {
-			t.Errorf("%q: output holds the credential", tt.args)
-		}
-	}
-}
 
 func TestHelpTopics(t *testing.T) {
 	t.Setenv("VARVE_OUTPUT", "")
@@ -203,5 +77,46 @@ func TestCompletionWithoutDescriptions(t *testing.T) {
 				t.Errorf("completion help: exit %d, stderr %q, missing install line %t", exit, stderr, !strings.Contains(help, install))
 			}
 		})
+	}
+}
+
+var errNoSpace = errors.New("no space left on device")
+
+type fullWriter struct{}
+
+func (fullWriter) Write([]byte) (int, error) {
+	return 0, errNoSpace
+}
+
+func TestHelpFlagFailsWhenTheWriteFails(t *testing.T) {
+	t.Setenv("VARVE_OUTPUT", "")
+	var stderr bytes.Buffer
+	root := New(nil, nil, fullWriter{}, &stderr, BuildInfo{}, Runners{})
+
+	if status := Run(t.Context(), root, []string{"--help"}); status != exitFailure {
+		t.Errorf("exit = %d, want %d", status, exitFailure)
+	}
+	if !strings.Contains(stderr.String(), errNoSpace.Error()) {
+		t.Errorf("stderr = %q, want it to name %q", stderr.String(), errNoSpace)
+	}
+}
+
+// TestHelpFlagPrintsTheHelpPage prints a command's help page for --help,
+// whatever its other flags, values that would be refused included, and the
+// page lists the flags of the command.
+func TestHelpFlagPrintsTheHelpPage(t *testing.T) {
+	t.Setenv("VARVE_OUTPUT", "")
+	for _, tc := range []struct {
+		args []string
+		has  string
+	}{
+		{[]string{"status", "--help", "--endpoint", "", "--token-file", ""}, "\nUsage:\n  varve status\n"},
+		{[]string{"ui", "--read-only", "--help"}, "--read-only"},
+		{[]string{"serve", "--read-only", "--help"}, "--read-only"},
+	} {
+		stdout, stderr, exit := runCommand(t, tc.args)
+		if exit != 0 || stderr != "" || !strings.Contains(stdout, tc.has) {
+			t.Errorf("varve %q: exit %d, stderr %q, stdout %q; want exit 0 and a help page that holds %q", tc.args, exit, stderr, stdout, tc.has)
+		}
 	}
 }

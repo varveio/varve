@@ -168,7 +168,7 @@ func nearestRegisteredAncestor(ctx context.Context, queries *sqlcgen.Queries, st
 	_, _ = ancestors.Next()
 	for ancestor, ok := ancestors.Next(); ok; ancestor, ok = ancestors.Next() {
 		if row, err := queries.GetRegisteredPath(ctx, sqlcgen.GetRegisteredPathParams{StoragePk: storagePK, Path: ancestor}); err == nil {
-			if row.RegistrationMethod == string(storage.RegisteredManually) {
+			if storage.RegistrationMethod(row.RegistrationMethod).Manual() {
 				return ancestor, nil
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -177,35 +177,6 @@ func nearestRegisteredAncestor(ctx context.Context, queries *sqlcgen.Queries, st
 	}
 
 	return "", errors.New("storage root registration is missing")
-}
-
-// RegisterPath atomically registers one path and applies optional direct tags.
-func (store *Store) RegisterPath(ctx context.Context, id extid.StorageID, path string, tags map[string]string, now time.Time) (bool, error) {
-	return store.RegisterPathWithMetadata(ctx, id, path, storage.RegisterPathInput{Tags: tags}, now)
-}
-
-// RegisterPathWithMetadata atomically registers one path and applies optional direct metadata.
-func (store *Store) RegisterPathWithMetadata(ctx context.Context, id extid.StorageID, path string, input storage.RegisterPathInput, now time.Time) (bool, error) {
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return false, err
-	}
-	result, err := registerPath(ctx, queries, storagePK, storage.RegistrationWrite{Path: path, Input: input}, now)
-	if err != nil {
-		return false, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return false, classify(err)
-	}
-	return result.Created || result.MetadataChanged, nil
 }
 
 // ApplyRegistrations writes a batch of registrations to one storage resource,
@@ -469,119 +440,6 @@ func writeAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK in
 	return changed || set, nil
 }
 
-// SetDescription atomically registers one path and stores its direct description.
-func (store *Store) SetDescription(ctx context.Context, id extid.StorageOrMachineID, path, description string, now time.Time) (storage.RegistrationWriteResult, error) {
-	if err := refuseMachinePath(id, path); err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	if id.Type == extid.Machine {
-		changed, err := store.setMachineDescription(ctx, id, &description, now)
-		return storage.RegistrationWriteResult{MetadataChanged: changed}, err
-	}
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getOwnerPK(ctx, queries, id)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	result, err := queries.SetDescription(ctx, sqlcgen.SetDescriptionParams{
-		Description:   description,
-		UpdatedAt:     stamp,
-		StoragePk:     storagePK,
-		Path:          path,
-		Description_2: description,
-	})
-	if err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-
-	return storage.RegistrationWriteResult{Created: created, MetadataChanged: changed != 0}, nil
-}
-
-// ClearDescription atomically clears direct prose without changing registration.
-func (store *Store) ClearDescription(ctx context.Context, id extid.StorageOrMachineID, path string, now time.Time) (bool, error) {
-	if id.Type == extid.Machine {
-		if path != "" {
-			return false, nil
-		}
-		return store.setMachineDescription(ctx, id, nil, now)
-	}
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getOwnerPK(ctx, queries, id)
-	if err != nil {
-		return false, err
-	}
-	result, err := queries.ClearDescription(ctx, sqlcgen.ClearDescriptionParams{UpdatedAt: formatTime(now), StoragePk: storagePK, Path: path})
-	if err != nil {
-		return false, classify(err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return false, classify(err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, classify(err)
-	}
-
-	return changed != 0, nil
-}
-
-// SetPathAttributes atomically registers a path and stores direct attributes.
-func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, path string, attributes map[string]storage.AttributeValue, now time.Time) (storage.RegistrationWriteResult, error) {
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	stamp := formatTime(now)
-	created, err := ensureRegisteredPath(ctx, queries, storagePK, path, now, nil)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	changed, err := upsertAttributes(ctx, queries, storagePK, path, attributes)
-	if err != nil {
-		return storage.RegistrationWriteResult{}, err
-	}
-	if changed {
-		if err := queries.TouchRegisteredPath(ctx, sqlcgen.TouchRegisteredPathParams{UpdatedAt: stamp, StoragePk: storagePK, Path: path}); err != nil {
-			return storage.RegistrationWriteResult{}, classify(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return storage.RegistrationWriteResult{}, classify(err)
-	}
-	return storage.RegistrationWriteResult{Created: created, MetadataChanged: changed}, nil
-}
-
 // ensureRegisteredPath registers path when it has no row and reports
 // whether it created one. A new row of a Bucket whose stored totals are
 // complete keeps them complete and exact, with figures, those read for it,
@@ -590,9 +448,9 @@ func (store *Store) SetPathAttributes(ctx context.Context, id extid.StorageID, p
 // every request that does not ask for them, becomes a manual one
 // registered at now, which it reports as created, and changes no figure.
 func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, now time.Time, figures *storage.RegistrationFigures) (created bool, err error) {
-	before, err := queries.GetFiguresStamp(ctx, storagePK)
+	before, err := readFiguresStamp(ctx, queries, storagePK)
 	if err != nil {
-		return false, classify(err)
+		return false, err
 	}
 	stamp := formatTime(now)
 	result, err := queries.UpsertRegistration(ctx, sqlcgen.UpsertRegistrationParams{
@@ -611,7 +469,7 @@ func ensureRegisteredPath(ctx context.Context, queries *sqlcgen.Queries, storage
 		chosen, err := queries.ChooseRegistration(ctx, sqlcgen.ChooseRegistrationParams{Now: stamp, StoragePk: storagePK, Path: path})
 		return chosen == 1, classify(err)
 	}
-	if !figuresComplete(before) {
+	if !before.Complete() {
 		return true, nil
 	}
 	return true, registerFigures(ctx, queries, storagePK, path, before, figures)
@@ -648,42 +506,6 @@ func upsertAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK i
 		changed = changed || rowChanged
 	}
 
-	return changed, nil
-}
-
-// RemovePathAttributes atomically removes direct attributes without registration.
-func (store *Store) RemovePathAttributes(ctx context.Context, id extid.StorageID, path string, keys []string, now time.Time) (bool, error) {
-	tx, err := store.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, classify(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	queries := sqlcgen.New(tx)
-	storagePK, err := getStoragePK(ctx, queries, id)
-	if err != nil {
-		return false, err
-	}
-	changed := false
-	for _, key := range keys {
-		result, queryErr := queries.DeleteDirectAttribute(ctx, sqlcgen.DeleteDirectAttributeParams{StoragePk: storagePK, Path: path, Key: key})
-		if queryErr != nil {
-			return false, classify(queryErr)
-		}
-		rowChanged, rowsErr := rowsChanged(result)
-		if rowsErr != nil {
-			return false, rowsErr
-		}
-		changed = changed || rowChanged
-	}
-	if changed {
-		if err := queries.TouchRegisteredPath(ctx, sqlcgen.TouchRegisteredPathParams{UpdatedAt: formatTime(now), StoragePk: storagePK, Path: path}); err != nil {
-			return false, classify(err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return false, classify(err)
-	}
 	return changed, nil
 }
 
@@ -736,15 +558,6 @@ func parseAttributeValue(encoded string) (storage.AttributeValue, error) {
 		return nil, errors.New("database contains non-scalar attribute JSON")
 	}
 	return value, nil
-}
-
-// refuseMachinePath keeps a machine to its one registered path, its root: a
-// write that would register another path under a machine is refused.
-func refuseMachinePath(id extid.StorageOrMachineID, path string) error {
-	if id.Type == extid.Machine && path != "" {
-		return errors.New("a machine has no registered path but its root")
-	}
-	return nil
 }
 
 func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.GetRegisteredPathRow) (storage.PathRecord, error) {

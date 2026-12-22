@@ -24,6 +24,10 @@ listings and count them, and the acceptance suite. These run on Linux. On
 main the race detector runs the whole suite. Tests of a caller of a walk
 use `internal/testwalk`, which hands batches over in any order the walk
 contract permits and overwrites each once emit returns.
+The rules a store of the record keeps are tested once, in
+[internal/testrecord](../../internal/testrecord), through the interfaces the
+domain and the server read the record by; the SQLite store runs that suite
+from its own tests, as any other store would.
 The public CI also runs Go checks on macOS and Windows and acceptance tests on macOS.
 See [Windows arm64 lacks a native CI run](../guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
 

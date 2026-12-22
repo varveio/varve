@@ -26,9 +26,9 @@ import (
 // truncated, as du on the same inventory says it is.
 func TestExternalInventoryThatLeftSomethingOutTruncatesWhatItFound(t *testing.T) {
 	ctx := context.Background()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
 	registered := fixture.now.Add(-2 * time.Hour)
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "visible", nil, registered); err != nil {
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "visible"}}, registered); err != nil {
 		t.Fatal(err)
 	}
 	listed := fixture.now.Add(-time.Hour)
@@ -68,8 +68,8 @@ func TestExternalInventoryThatLeftSomethingOutTruncatesWhatItFound(t *testing.T)
 // and require_full accepts it.
 func TestManagedInventoryThatLeftSomethingOutKeepsWhatItFound(t *testing.T) {
 	ctx := context.Background()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "visible", nil, fixture.now.Add(-2*time.Hour)); err != nil {
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "visible"}}, fixture.now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	listed := fixture.now.Add(-time.Hour)
@@ -94,7 +94,7 @@ func TestManagedInventoryThatLeftSomethingOutKeepsWhatItFound(t *testing.T) {
 // preparation captured.
 func TestExternalInventoryThatLeftSomethingOutTruncatesPathsRegisteredLater(t *testing.T) {
 	ctx := context.Background()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
 	listed := fixture.now.Add(-time.Hour)
 	inventoryID := extid.Payload{1}
 	row := storage.ExternalInventory{
@@ -116,7 +116,7 @@ func TestExternalInventoryThatLeftSomethingOutTruncatesPathsRegisteredLater(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "late", nil, fixture.now); err != nil {
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "late"}}, fixture.now); err != nil {
 		t.Fatal(err)
 	}
 	if result, err := fixture.store.PutInventoryInUse(ctx, use, fixture.now); err != nil || result.Refusal != nil {
@@ -215,8 +215,8 @@ func putManagedTruncatedInUse(t *testing.T, fixture filesystemInventoryFixture, 
 // listing in use and by name. Its only omission is below mnt on device 2.
 func TestNamedManagedInventoryKeepsSiblingCoverage(t *testing.T) {
 	ctx := t.Context()
-	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{}, false)
-	if _, err := fixture.store.RegisterPath(ctx, fixture.id, "good", nil, fixture.now.Add(-2*time.Hour)); err != nil {
+	fixture := newFilesystemInventoryFixture(t, storage.FilesystemRecord{})
+	if _, err := fixture.store.ApplyRegistrationsAtomically(ctx, fixture.id, []storage.RegistrationWrite{{Path: "good"}}, fixture.now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	listed := fixture.now.Add(-time.Hour)
@@ -235,7 +235,7 @@ func TestNamedManagedInventoryKeepsSiblingCoverage(t *testing.T) {
 	good := listing.Entry{Key: []byte("good/"), Kind: listing.KindDir, Device: new(uint64(1)), AllocatedBytes: &blocks}
 	file := listing.Entry{Key: []byte("good/file"), Kind: listing.KindFile, Device: good.Device, AllocatedBytes: &blocks, Links: &links}
 	mount := listing.Entry{Key: []byte("mnt/"), Kind: listing.KindDir, Device: new(uint64(2)), AllocatedBytes: &blocks}
-	resolver := siblingMountListing{good, file, mount}
+	resolver := siblingMountListing{entries: []listing.Entry{good, file, mount}}
 	refresher := fixture.refresher(resolver)
 
 	fromInventory, requireFull := storage.EntrySourceInventory, true
@@ -260,7 +260,10 @@ func TestNamedManagedInventoryKeepsSiblingCoverage(t *testing.T) {
 
 // siblingMountListing serves synthetic listing rows to the real Filesystem
 // reader so the test does not need to mount a device.
-type siblingMountListing []listing.Entry
+type siblingMountListing struct {
+	storage.RefreshResolver
+	entries []listing.Entry
+}
 
 func (entries siblingMountListing) Resolve(context.Context, extid.StorageID, storage.RefreshBinding) (reconcile.MultiSource, error) {
 	return nil, errors.New("the test binds no live observer")
@@ -284,7 +287,7 @@ func (entries siblingMountListing) ResolveNamedListing(ctx context.Context, id e
 
 func (entries siblingMountListing) Page(_ context.Context, request listing.PageRequest) (listing.Page, error) {
 	var page listing.Page
-	for _, entry := range entries {
+	for _, entry := range entries.entries {
 		key, under := strings.CutPrefix(string(entry.Key), string(request.Prefix))
 		if under && key != "" && !strings.Contains(strings.TrimSuffix(key, "/"), "/") {
 			page.Entries = append(page.Entries, entry)
@@ -294,7 +297,7 @@ func (entries siblingMountListing) Page(_ context.Context, request listing.PageR
 }
 
 func (entries siblingMountListing) Lookup(_ context.Context, key []byte) (listing.LookupResult, error) {
-	for _, entry := range entries {
+	for _, entry := range entries.entries {
 		if string(entry.Key) == string(key) || string(entry.Key) == string(key)+"/" {
 			return listing.LookupResult{State: listing.LookupPresent, Entry: &entry}, nil
 		}
@@ -303,7 +306,7 @@ func (entries siblingMountListing) Lookup(_ context.Context, key []byte) (listin
 }
 
 func (entries siblingMountListing) Walk(_ context.Context, request listing.WalkRequest, emit func(listing.WalkBatch) error) (listing.WalkSummary, error) {
-	for _, entry := range entries {
+	for _, entry := range entries.entries {
 		if strings.HasPrefix(string(entry.Key), string(request.Prefix)) {
 			if err := emit(listing.WalkBatch{Entries: []listing.Entry{entry}}); err != nil {
 				return listing.WalkSummary{}, err
