@@ -50,6 +50,7 @@ jobs:
       - run: ./scripts/release/tag-test.sh
       - run: ./scripts/release/draft-test.sh
       - run: ./scripts/ci/acceptance-systems-test.sh
+      - run: ./scripts/ci/acceptance-shards-test.sh
       - run: go mod tidy -diff
       - name: Markdown links
         run: go test -count=1 ./.github/markdown
@@ -106,11 +107,13 @@ jobs:
 
   # Linux, macOS and Windows on main. A pull request runs Linux alone, unless
   # it changes something that differs between them: acceptance-systems.sh.
+  # macOS and Windows split their scenarios between three jobs each, which
+  # run at once: acceptance-shards.sh.
   acceptance-systems:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      os: ${{ steps.systems.outputs.os }}
+      matrix: ${{ steps.systems.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,15 +127,18 @@ jobs:
         run: |
           os=$(./scripts/ci/acceptance-systems.sh "$EVENT" "$BASE" "$HEAD")
           echo "Acceptance runs on $os"
-          echo "os=$os" >> "$GITHUB_OUTPUT"
+          matrix=$(./scripts/ci/acceptance-shards.sh matrix "$os")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   # The scenarios exercise Unix sockets, signals and filesystem permissions.
+  # Each job runs one shard of one system's scenarios. The first shard also
+  # runs the harness's own tests, and it alone saves the caches.
   acceptance:
     needs: acceptance-systems
+    name: acceptance (${{ matrix.os }}${{ matrix.shards > 1 && format(', {0} of {1}', matrix.shard, matrix.shards) || '' }})
     strategy:
       fail-fast: false
-      matrix:
-        os: ${{ fromJSON(needs.acceptance-systems.outputs.os) }}
+      matrix: ${{ fromJSON(needs.acceptance-systems.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -146,7 +152,12 @@ jobs:
         run: ./scripts/ci/windows-acceptance-drive.ps1
       - name: Acceptance
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
         run: |
+          names=$(bash scripts/ci/acceptance-shards.sh names "$SHARD" "$SHARDS")
+          run=$(bash scripts/ci/acceptance-shards.sh run "$SHARD" "$SHARDS")
           bin="$RUNNER_TEMP/varve"
           [[ "$RUNNER_OS" != Windows ]] || bin+=.exe
           go build -o "$bin" ./cmd/varve
@@ -162,9 +173,26 @@ jobs:
           cd acceptance
           # -v names every skipped scenario in the log of a green job.
           set -o pipefail
-          VARVE_BIN="$bin" go test -count=1 -timeout=30m -v ./... | tee "$RUNNER_TEMP/acceptance.log"
-          grep -F -- '--- SKIP' "$RUNNER_TEMP/acceptance.log" || true
-      - if: ${{ !cancelled() }}
+          harness="$RUNNER_TEMP/harness.log" log="$RUNNER_TEMP/acceptance.log"
+          : > "$harness"
+          if [[ "$SHARD" == 1 ]]; then
+            # The harness's own tests, once for each system.
+            VARVE_BIN="$bin" go test -count=1 -timeout=30m -v -skip '^TestScenarios$' ./... | tee "$harness"
+          fi
+          VARVE_BIN="$bin" go test -count=1 -timeout=30m -v -run "$run" ./... | tee "$log"
+          # go test passes a -run that selects nothing: every scenario of the
+          # shard, and no other, must have reported. The log holds the
+          # scenarios' output, which may be binary: -a reads it as text.
+          want=$(LC_ALL=C sort <<< "$names")
+          ran=$({ grep -aoE -- '--- (PASS|FAIL|SKIP): TestScenarios/[a-z0-9-]+ ' "$log" || true; } | cut -d/ -f2 | tr -d ' ' | LC_ALL=C sort)
+          if [[ "$ran" != "$want" ]]; then
+            echo "::error::The scenarios that reported are not those of shard $SHARD of $SHARDS."
+            echo "Not reported:"; LC_ALL=C comm -23 <(echo "$want") <(echo "$ran")
+            echo "Not in the shard, or reported twice:"; LC_ALL=C comm -13 <(echo "$want") <(echo "$ran")
+            exit 1
+          fi
+          grep -ahF -- '--- SKIP' "$harness" "$log" || true
+      - if: ${{ !cancelled() && matrix.shard == 1 }}
         uses: ./.github/actions/save-go-cache
 
   # The release archives, built as the Release workflow builds them, so that a
