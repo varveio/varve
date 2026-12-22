@@ -47,6 +47,66 @@ func (buffer *lockedBuffer) String() string {
 	return buffer.buffer.String()
 }
 
+// untilTestDeadline returns the context of a server or command that a test
+// stops once it has printed what the test waits for. The only clock is go
+// test's -timeout: the context ends a tenth of the time left before the
+// test's deadline, so that one that never prints it fails its own test,
+// with what it did print, instead of running into the package's timeout.
+// A run with no timeout gets go test's default of ten minutes, so that it
+// still ends.
+func untilTestDeadline(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		deadline = time.Now().Add(10 * time.Minute)
+	}
+
+	return context.WithDeadline(t.Context(), deadline.Add(-time.Until(deadline)/10))
+}
+
+// tcpAnnouncement is the line serve announces its TCP listener on.
+var tcpAnnouncement = regexp.MustCompile(`listening on http://(127\.0\.0\.1:\d+); token in (\S+)\n`)
+
+// listenOutput is the standard error of a serve with --listen: it keeps what
+// is written and sends the TCP listener's address and token file, once serve
+// has announced them.
+type listenOutput struct {
+	lockedBuffer
+	once      sync.Once
+	announced chan []string
+}
+
+func newListenOutput() *listenOutput {
+	return &listenOutput{announced: make(chan []string, 1)}
+}
+
+func (output *listenOutput) Write(data []byte) (int, error) {
+	written, err := output.lockedBuffer.Write(data)
+	if match := tcpAnnouncement.FindStringSubmatch(output.String()); match != nil {
+		output.once.Do(func() { output.announced <- match })
+	}
+
+	return written, err
+}
+
+// waitForListener returns the address and token file of the TCP listener
+// that the serve run under ctx announces on output. done, which must be
+// buffered, receives what serve returned, and keeps it for the caller.
+func waitForListener(t *testing.T, ctx context.Context, output *listenOutput, done chan error) (address, tokenPath string) {
+	t.Helper()
+	select {
+	case match := <-output.announced:
+		return match[1], match[2]
+	case err := <-done:
+		done <- err
+		t.Fatalf("serve returned %v before announcing its listener (context: %v), stderr %q", err, ctx.Err(), output.String())
+	case <-ctx.Done():
+		t.Fatalf("serve did not announce its listener before the test's deadline, stderr %q", output.String())
+	}
+
+	return "", ""
+}
+
 func isolateEndpointEnvironment(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -84,15 +144,15 @@ func TestServeListenRequiresTokenForV1Read(t *testing.T) {
 	home, _ := seedHome(t)
 	t.Setenv("VARVE_HOME", string(home))
 	socketPath := filepath.Join(testtemp.SocketDirectory(t), "varve.sock")
-	var serverOutput lockedBuffer
-	ctx, cancel := context.WithCancel(context.Background())
+	serverOutput := newListenOutput()
+	ctx, cancel := untilTestDeadline(t)
 	done := make(chan error, 1)
 	go func() {
 		done <- serve(ctx, cli.ServeOptions{
 			Socket: socketPath,
 			Listen: "127.0.0.1:0",
-			Stderr: &serverOutput,
-			Logger: slog.New(slog.NewTextHandler(&serverOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			Stderr: serverOutput,
+			Logger: slog.New(slog.NewTextHandler(serverOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		})
 	}()
 	stopped := false
@@ -108,15 +168,8 @@ func TestServeListenRequiresTokenForV1Read(t *testing.T) {
 	}
 	defer stop()
 
-	announcement := regexp.MustCompile(`listening on http://(127\.0\.0\.1:\d+); token in (\S+)\n`)
-	var match []string
-	for deadline := time.Now().Add(10 * time.Second); match == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("serve did not announce its listener: %q", serverOutput.String())
-		}
-		match = announcement.FindStringSubmatch(serverOutput.String())
-	}
-	endpoint, tokenPath := "http://"+match[1], match[2]
+	address, tokenPath := waitForListener(t, ctx, serverOutput, done)
+	endpoint := "http://" + address
 	content, err := os.ReadFile(tokenPath)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +313,7 @@ func TestServeAnnounces(t *testing.T) {
 				args = append(args, "--listen", address)
 			}
 
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			ctx, cancel := untilTestDeadline(t)
 			defer cancel()
 			var output bytes.Buffer
 			want := "varve: listening on " + socket + "\n"
@@ -289,6 +342,9 @@ func TestServeAnnounces(t *testing.T) {
 				}
 			})
 			status := cli.Run(ctx, newRoot(io.Discard, stderr, cancel), args)
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				t.Fatalf("serve did not announce its listeners before the test's deadline: exit %d, stderr %q, want %q", status, output.String(), want)
+			}
 			if status != 0 || output.String() != want {
 				t.Fatalf("exit %d, stderr must contain exactly the requested listener announcements", status)
 			}
@@ -319,23 +375,15 @@ func TestServeReadOnlyListenKeepsItsTokenOutOfTheHome(t *testing.T) {
 		}
 
 		socketPath := filepath.Join(testtemp.SocketDirectory(t), "varve.sock")
-		var serverOutput lockedBuffer
-		ctx, cancel := context.WithCancel(t.Context())
+		serverOutput := newListenOutput()
+		ctx, cancel := untilTestDeadline(t)
 		done := make(chan error, 1)
 		go func() {
-			done <- serve(ctx, cli.ServeOptions{Socket: socketPath, Listen: "127.0.0.1:0", ReadOnly: true, Stderr: &serverOutput})
+			done <- serve(ctx, cli.ServeOptions{Socket: socketPath, Listen: "127.0.0.1:0", ReadOnly: true, Stderr: serverOutput})
 		}()
 
-		announcement := regexp.MustCompile(`listening on http://(127\.0\.0\.1:\d+); token in (\S+)\n`)
-		var match []string
-		for deadline := time.Now().Add(10 * time.Second); match == nil; time.Sleep(10 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				cancel()
-				t.Fatalf("serve did not announce its listener: %q", serverOutput.String())
-			}
-			match = announcement.FindStringSubmatch(serverOutput.String())
-		}
-		endpoint, tokenPath := "http://"+match[1], match[2]
+		address, tokenPath := waitForListener(t, ctx, serverOutput, done)
+		endpoint := "http://" + address
 		if relative, err := filepath.Rel(string(home), tokenPath); err == nil && filepath.IsLocal(relative) {
 			t.Errorf("home token %v: the read-only listener's token is in the home: %s", homeToken, tokenPath)
 		}

@@ -5,14 +5,12 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/cli"
 )
@@ -31,7 +29,7 @@ func TestServeOnNamedPipe(t *testing.T) {
 	home := isolateEndpointEnvironment(t)
 	endpoint := "npipe:///varve-test-" + rand.Text()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := untilTestDeadline(t)
 	defer cancel()
 	var output lockedBuffer
 	announced := make(chan struct{})
@@ -48,7 +46,7 @@ func TestServeOnNamedPipe(t *testing.T) {
 	select {
 	case <-announced:
 	case <-ctx.Done():
-		t.Fatalf("serve did not announce its listeners: %v, stderr %q", ctx.Err(), output.String())
+		t.Fatalf("serve did not announce its listeners before the test's deadline, stderr %q", output.String())
 	case status := <-served:
 		t.Fatalf("serve exit %d, stderr %q", status, output.String())
 	}
