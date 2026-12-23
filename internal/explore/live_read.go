@@ -69,7 +69,9 @@ func (s *Service) localFilesystem(ctx context.Context, id extid.StorageID) (stor
 }
 
 // openLiveFilesystem keeps the directory open after its reachability
-// check so the reader stays on the inspected disk.
+// check so the reader stays on the inspected disk. A Filesystem whose live
+// listing is off is refused before its disk is opened
+// (api/v1/spec/api/schemas/Storage.md#live_listing).
 func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*os.File, storage.FilesystemRecord, error) {
 	filesystem, err := s.localFilesystem(ctx, id)
 	if err != nil {
@@ -79,15 +81,16 @@ func (s *Service) openLiveFilesystem(ctx context.Context, id extid.StorageID) (*
 		return nil, storage.FilesystemRecord{}, apierr.New(apierr.CodeUnavailable, "no live reader of a Filesystem is available", nil)
 	}
 
+	if !filesystem.LiveListing {
+		return nil, storage.FilesystemRecord{}, storage.LiveListingOff(id)
+	}
+
 	var root *os.File
 	err = s.checkLiveReachable(ctx, id, filesystem, func(ctx context.Context, directory string) (storage.TopMarker, error) {
 		opened, top, err := s.roots.OpenReadTop(ctx, directory)
 		root = opened
 		return top, err
 	})
-	if err == nil && !filesystem.LiveListing {
-		err = storage.LiveListingOff(id)
-	}
 	if err != nil {
 		if root != nil {
 			root.Close()
