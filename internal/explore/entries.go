@@ -644,7 +644,7 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 	var read level
 	var err error
 	if bucket == nil {
-		read, err = s.readInventoryLevel(ctx, id, path, *handle, deferTotals)
+		read, err = s.readInventoryLevel(ctx, id, path, *handle, storage.FilesystemContentsRequest{DeferTotals: deferTotals})
 	} else {
 		read, err = s.bucketLevel(ctx, id, *bucket, path, 0, handle, false, cost)
 	}
@@ -658,14 +658,15 @@ func (s *Service) inventoryFolderLevel(ctx context.Context, id extid.StorageID, 
 	return read, err
 }
 
-// inventoryLevel reads one level from the inventory in use, never from
-// the storage. A request's budget bounds a live read only, so this read has
-// none.
+// inventoryLevel reads one level of a Filesystem from the version of its
+// inventory that handle names, never from the storage. A version that is
+// gone is ErrInventoryMoved. A request's budget bounds a live read only, so
+// this read has none.
 func (s *Service) inventoryLevel(ctx context.Context, id extid.StorageID, path string, handle storage.InventoryHandleRecord) (level, error) {
-	return s.readInventoryLevel(ctx, id, path, handle, false)
+	return s.readInventoryLevel(ctx, id, path, handle, storage.FilesystemContentsRequest{OneVersion: true})
 }
 
-func (s *Service) readInventoryLevel(ctx context.Context, id extid.StorageID, path string, handle storage.InventoryHandleRecord, deferTotals bool) (level, error) {
+func (s *Service) readInventoryLevel(ctx context.Context, id extid.StorageID, path string, handle storage.InventoryHandleRecord, request storage.FilesystemContentsRequest) (level, error) {
 	if id.Type == extid.Bucket {
 		bucket, err := s.entriesBucket(ctx, id)
 		if err != nil {
@@ -683,7 +684,8 @@ func (s *Service) readInventoryLevel(ctx context.Context, id extid.StorageID, pa
 	}
 
 	read := func(ctx context.Context, cursor *string) (storage.FilesystemContentsResult, error) {
-		return s.bucketSource.ListFilesystemInventoryChildren(ctx, filesystem, handle, storage.FilesystemContentsRequest{ID: id, Scope: path, Limit: childrenSortPageSize, Cursor: cursor, DeferTotals: deferTotals})
+		request.ID, request.Scope, request.Limit, request.Cursor = id, path, childrenSortPageSize, cursor
+		return s.bucketSource.ListFilesystemInventoryChildren(ctx, filesystem, handle, request)
 	}
 	return filesystemLevel(ctx, ctx, id, path, read)
 }

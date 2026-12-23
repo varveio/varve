@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/varveio/swath/reader"
@@ -20,6 +21,8 @@ import (
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/teststorage"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // versionedRecord is a record whose Filesystem work holds README (7
@@ -98,6 +101,12 @@ func (record versionedRecord) handle(t *testing.T) storage.InventoryHandleRecord
 // listing end so a refresh from the inventory can replace it.
 func (record versionedRecord) version(t *testing.T) string {
 	t.Helper()
+	return record.versionCovering(t, storage.InventoryCoverageFull)
+}
+
+// versionCovering is version with coverage as the one its record gives it.
+func (record versionedRecord) versionCovering(t *testing.T, coverage storage.InventoryCoverage) string {
+	t.Helper()
 	handle := record.handle(t)
 	if handle.ListingFinishedAt == nil {
 		t.Fatal("inventory in use has no listing finish time")
@@ -106,7 +115,7 @@ func (record versionedRecord) version(t *testing.T) string {
 	version := swathtest.WriteInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
 	files, bytes := int64(4), int64(5117)
 	totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-	swathtest.PublishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
+	swathtest.PublishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, coverage, "data", *handle.ListingFinishedAt, version.PublishedAt)
 	return version.ManifestSHA256
 }
 
@@ -288,7 +297,8 @@ func TestExternalInventoryHasNoVersions(t *testing.T) {
 // version, then the record moves to a later one and the read version's
 // manifest is removed: a read that must keep to the version it was given
 // refuses, as INVALID_CURSOR, and reads nothing, while any other read
-// reads the later version.
+// reads the later version. A usage report of the storage or its machine
+// keeps to its version, and refuses as moved.
 func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 	record := newVersionedRecord(t)
 	record.version(t)
@@ -321,6 +331,95 @@ func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
 		if refused != exact || called == exact {
 			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
 		}
+	}
+
+	filesystem, err := store.GetFilesystemByID(t.Context(), record.id.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := usage.Request{Components: true, FilesystemMeasures: true}
+	if _, _, err := source.FilesystemUsage(t.Context(), filesystem, explore.StorageUsageRequest{ID: record.id, Usage: asked, Handle: &older}); !errors.Is(err, explore.ErrInventoryMoved) {
+		t.Errorf("usage of the storage at the removed version = %v, want it moved", err)
+	}
+	mounts := []explore.UsageMount{{Filesystem: filesystem, Handle: &older}}
+	if _, err := source.MachineUsage(t.Context(), mounts, asked, func(key string) string { return "/" + key }); !errors.Is(err, explore.ErrInventoryMoved) {
+		t.Errorf("usage of the machine at the removed version = %v, want it moved", err)
+	}
+}
+
+// movedAfterCount is a source of usage reports whose inventory moves on
+// once, after the first report is counted and its listing is closed.
+type movedAfterCount struct {
+	explore.StorageUsageSource
+	move func()
+}
+
+func (source movedAfterCount) FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	defer source.move()
+	return source.StorageUsageSource.FilesystemUsage(ctx, filesystem, request)
+}
+
+func (source movedAfterCount) MachineUsage(ctx context.Context, mounts []explore.UsageMount, request usage.Request, panelPath func(string) string) (explore.MachineUsageRead, error) {
+	defer source.move()
+	return source.StorageUsageSource.MachineUsage(ctx, mounts, request, panelPath)
+}
+
+// TestUsageOfAnEmptyPathKeepsToItsVersion counts a path that is an empty
+// folder in one version, of full coverage, and a file in the next, which is
+// truncated. The next is published, and the first one's manifest removed,
+// after the count and before the path's entry is looked up. The report has
+// the entry and the coverage of the next.
+func TestUsageOfAnEmptyPathKeepsToItsVersion(t *testing.T) {
+	for name, summarize := range map[string]func(*explore.Service, storage.FilesystemRecord, string) (explore.Summary, error){
+		"storage": func(service *explore.Service, filesystem storage.FilesystemRecord, _ string) (explore.Summary, error) {
+			id := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: filesystem.ID}}
+			return service.Summarize(t.Context(), id, "data/item", explore.UsageQuery{})
+		},
+		"machine": func(service *explore.Service, filesystem storage.FilesystemRecord, work string) (explore.Summary, error) {
+			summary, err := service.SummarizeMachine(t.Context(), extid.NewMachineID(filesystem.Machine.ID), filepath.Join(work, "data/item"), explore.UsageQuery{})
+			return summary.Summary, err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := newVersionedRecord(t)
+			item := filepath.Join(record.work, "data", "item")
+			if err := os.Mkdir(item, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			record.version(t)
+			first := record.handle(t)
+			move := sync.OnceFunc(func() {
+				if err := os.Remove(item); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(item, make([]byte, 9), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				record.versionCovering(t, storage.InventoryCoverageTruncated)
+				if err := os.Remove(swathtest.VersionFile(t, first.Location, first.ManifestSHA256)); err != nil {
+					t.Fatal(err)
+				}
+			})
+
+			store := record.lister.store
+			filesystem, err := store.GetFilesystemByID(t.Context(), record.id.Payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reads := New(store, Options{})
+			t.Cleanup(func() { _ = reads.Close() })
+			service := teststorage.NewExplore(store, explore.Readers{Buckets: reads, Usages: movedAfterCount{reads, move}}, nil)
+			summary, err := summarize(service, filesystem, record.work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if summary.Kind == nil || summary.Entry == nil || summary.Entry.SizeBytes == nil {
+				t.Fatalf("kind %v, entry %v; want the file", summary.Kind, summary.Entry)
+			}
+			if *summary.Kind != explore.EntryKindFile || *summary.Entry.SizeBytes != 9 || !summary.Truncated {
+				t.Fatalf("a %s of %d bytes, truncated %t; want the file of 9 bytes, truncated", *summary.Kind, *summary.Entry.SizeBytes, summary.Truncated)
+			}
+		})
 	}
 }
 

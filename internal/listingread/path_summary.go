@@ -129,9 +129,6 @@ func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.
 		return pathshape.Summary{}, false, usageCause(err)
 	}
 	defer listing.close()
-	if listing.version != handle.ManifestSHA256 {
-		return pathshape.Summary{}, false, explore.ErrInventoryMoved
-	}
 	if err := storage.CheckInventoryScope(id, handle, path); err != nil {
 		return pathshape.Summary{}, false, err
 	}

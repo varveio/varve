@@ -66,7 +66,7 @@ func (record profiledRecord) GetInventoryHandle(context.Context, extid.StorageID
 }
 
 func (record profiledRecord) GetInventoryRecord(_ context.Context, id extid.Payload) (storage.InventoryRecord, error) {
-	return storage.InventoryRecord{ID: id, Result: &storage.InventoryResult{Coverage: storage.InventoryCoverageFull}}, nil
+	return storage.InventoryRecord{ID: id, Result: &storage.InventoryResult{Coverage: storage.InventoryCoverageFull, ManifestSHA256: record.handle.ManifestSHA256}}, nil
 }
 
 func (record profiledRecord) GetBucketByID(_ context.Context, id extid.Payload) (storage.BucketRecord, error) {

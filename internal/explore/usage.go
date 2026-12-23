@@ -41,7 +41,9 @@ type StorageUsageSource interface {
 	// BucketUsage and FilesystemUsage compute a usage report from a
 	// Bucket's or a Filesystem's attached inventory. A resource with no
 	// inventory fails with INVENTORY_REQUIRED, never by reading another
-	// source.
+	// source. These, MachineUsage and InventoryBucketObject read only the
+	// version that a handle they are given names. Where the inventory moved
+	// on and that version is gone, they refuse with ErrInventoryMoved.
 	BucketUsage(ctx context.Context, bucket storage.BucketRecord, request StorageUsageRequest) (usage.Result, usage.Run, error)
 	FilesystemUsage(ctx context.Context, filesystem storage.FilesystemRecord, request StorageUsageRequest) (usage.Result, usage.Run, error)
 

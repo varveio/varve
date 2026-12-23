@@ -168,11 +168,13 @@ func levelTotal(ctx context.Context, inventory swathsource.Inventory, request ex
 // inventory has no object at exactly that key. A key that only begins
 // other keys is no object.
 func (source *listingSource) InventoryBucketObject(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle storage.InventoryHandleRecord) (explore.InventoryObject, error) {
-	object, _, err := source.inventoryBucketObject(ctx, id, bucket, key, handle)
+	object, _, err := source.inventoryBucketObject(ctx, id, bucket, key, handle, true)
 	return object, err
 }
 
-func (source *listingSource) inventoryBucketObject(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle storage.InventoryHandleRecord) (explore.InventoryObject, bool, error) {
+// inventoryBucketObject looks up key and reports whether the inventory has
+// proof of its absence. exact is as readInventoryVersion has it.
+func (source *listingSource) inventoryBucketObject(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle storage.InventoryHandleRecord, exact bool) (explore.InventoryObject, bool, error) {
 	if err := storage.CheckInventoryScope(id, handle, key); err != nil {
 		return explore.InventoryObject{}, false, err
 	}
@@ -193,7 +195,7 @@ func (source *listingSource) inventoryBucketObject(ctx context.Context, id extid
 		}
 		return false, nil
 	}
-	if _, err := source.readInventory(ctx, recordInventorySource(bucket), id, handle, 0, read); err != nil {
+	if _, err := source.readInventoryVersion(ctx, recordInventorySource(bucket), id, handle, 0, exact, read); err != nil {
 		return explore.InventoryObject{}, false, err
 	}
 

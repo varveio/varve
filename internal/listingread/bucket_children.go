@@ -242,7 +242,7 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 // A confirmed inventory miss returns explore.ErrNotInInventory.
 func (source *listingSource) BucketObjectPresent(ctx context.Context, id extid.StorageID, bucket storage.BucketRecord, key string, handle *storage.InventoryHandleRecord, anonymous bool) (bool, error) {
 	if handle != nil {
-		object, absent, err := source.inventoryBucketObject(ctx, id, bucket, key, *handle)
+		object, absent, err := source.inventoryBucketObject(ctx, id, bucket, key, *handle, false)
 		if absent {
 			return false, explore.ErrNotInInventory
 		}

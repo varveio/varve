@@ -126,26 +126,36 @@ type SummaryRegistered struct {
 // panels and filters query asks for in the same read. It never reads the
 // storage: with no inventory in use it is INVENTORY_REQUIRED.
 // The inventory ID and the end of its listing come from the selected handle.
-// Coverage comes from the inventory record identified by that handle.
+// Coverage comes from the inventory record at the version that handle names.
 //
-// A Bucket's report reads its stored totals in a snapshot of their own;
-// where that snapshot is of another inventory or version than the one the
-// report pinned, the report is read again, up to summarizeAttempts times.
+// The figures and the coverage are of that one version. The handle, the
+// record, the listing and a Bucket's stored totals are read apart. Where one
+// of them is of another version, or another inventory, the report is read
+// again (summarizeOneVersion).
 func (s *Service) Summarize(ctx context.Context, id extid.StorageID, path string, query UsageQuery) (Summary, error) {
+	return summarizeOneVersion(func() (Summary, error) {
+		return s.summarize(ctx, id, path, query, usageSource{})
+	})
+}
+
+// summarizeAttempts bounds how many times a report whose inventory in use
+// keeps changing under it is read.
+const summarizeAttempts = 3
+
+// summarizeOneVersion is the report that summarize reads, read again from
+// the start while it is ErrInventoryMoved, up to summarizeAttempts times.
+func summarizeOneVersion[T any](summarize func() (T, error)) (T, error) {
 	for attempt := 1; ; attempt++ {
-		summary, err := s.summarize(ctx, id, path, query, usageSource{})
-		if !errors.Is(err, errInventoryMoved) {
+		summary, err := summarize()
+		if !errors.Is(err, ErrInventoryMoved) {
 			return summary, err
 		}
 		if attempt == summarizeAttempts {
-			return Summary{}, apierr.New(apierr.CodeUnavailable, "the inventory in use changed while its usage was read; try again", nil)
+			var none T
+			return none, apierr.New(apierr.CodeUnavailable, "the inventory in use changed while its usage was read; try again", nil)
 		}
 	}
 }
-
-// summarizeAttempts bounds how many times Summarize reads a report whose
-// inventory in use keeps changing under it.
-const summarizeAttempts = 3
 
 // SummarizeLive reads a Filesystem or Bucket without publishing its figures.
 func (s *Service) SummarizeLive(ctx context.Context, id extid.StorageID, path string, query UsageQuery, budget time.Duration, anonymous bool) (Summary, error) {
@@ -182,7 +192,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 		}
 		defer root.Close()
 	} else if !live {
-		handle, err = s.inventoryHandle(ctx, id)
+		var recorded *storage.InventoryResult
+		handle, recorded, err = s.inventoryVersion(ctx, id)
 		if err != nil {
 			return Summary{}, storage.MapStorageNotFound(id, err)
 		}
@@ -190,14 +201,8 @@ func (s *Service) summarize(ctx context.Context, id extid.StorageID, path string
 			return Summary{}, storage.InventoryRequired(id.Owner(), storage.ReasonNoInventory, "no inventory is in use for this storage")
 		}
 
-		if handle.InventoryID != nil {
-			record, err := s.store.GetInventoryRecord(ctx, *handle.InventoryID)
-			if err != nil {
-				return Summary{}, err
-			}
-			if record.Result != nil {
-				coverage = record.Result.Coverage
-			}
+		if recorded != nil {
+			coverage = recorded.Coverage
 		}
 		child, err = storage.InventoryScopeChild(id, *handle, path)
 		if err != nil {

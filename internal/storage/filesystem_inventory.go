@@ -109,6 +109,10 @@ type FilesystemContentsRequest struct {
 	Limit       int
 	Cursor      *string
 	MaxDuration time.Duration
+
+	// OneVersion keeps a read of an inventory to the version its handle
+	// names. A version that is gone is refused, not replaced by a later one.
+	OneVersion bool
 }
 
 // FilesystemContentsResult is one contents page.

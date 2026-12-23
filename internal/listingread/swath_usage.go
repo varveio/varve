@@ -90,18 +90,20 @@ type usageListing struct {
 	scope              []byte
 	recorded, manifest string
 	close              func()
-
-	// version is the manifest of the version leased, which may be a
-	// later one than the handle asked for named (inventoryBrowser.acquire).
-	version string
 }
 
 // openUsageListing leases the inventory handle names and opens it for a
-// usage report read.
+// usage report read. A lease of a later version than handle's
+// (inventoryBrowser.acquire) is refused with explore.ErrInventoryMoved, so
+// one version's facts are never joined to another's rows.
 func (source *listingSource) openUsageListing(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, lengths bool) (usageListing, error) {
 	lease, err := source.inventories.acquire(ctx, inventory, id, handle)
 	if err != nil {
 		return usageListing{}, inventoryListingRefusal(id, handle, err)
+	}
+	if lease.handle.ManifestSHA256 != handle.ManifestSHA256 {
+		lease.release()
+		return usageListing{}, explore.ErrInventoryMoved
 	}
 	opened := lease.openInventory.listing
 	lister, err := source.openInventory(opened.dataset)
@@ -109,7 +111,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 		lease.release()
 		return usageListing{}, err
 	}
-	listing := usageListing{id: id, inventory: handle.InventoryID, opened: opened, version: lease.handle.ManifestSHA256, close: func() {
+	listing := usageListing{id: id, inventory: handle.InventoryID, opened: opened, close: func() {
 		_ = lister.Close()
 		lease.release()
 	}}
@@ -356,10 +358,13 @@ func usageFailure(ctx context.Context, cause error) error {
 	return usageCause(cause)
 }
 
-// usageCause preserves recorded-listing refusals and a read-only server's,
-// reports other refusals and unsupported inventories as browsing does, and
-// maps other failures to unavailable.
+// usageCause preserves a move to another version, recorded-listing refusals
+// and a read-only server's. It reports other refusals and unsupported
+// inventories as browsing does, and maps other failures to unavailable.
 func usageCause(cause error) error {
+	if errors.Is(cause, explore.ErrInventoryMoved) {
+		return cause
+	}
 	var gone *apierr.Error
 	if errors.As(cause, &gone) && (gone.Code() == apierr.CodeInventoryNotUsable || gone.Code() == apierr.CodeReadOnly) {
 		return gone
