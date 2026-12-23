@@ -53,3 +53,9 @@ func refuseLinkedRecord(path string) error {
 
 	return nil
 }
+
+// sidecarDeleted reports false: only Windows refuses access to a file
+// because it is being deleted.
+func sidecarDeleted(path string, err error) bool {
+	return false
+}
