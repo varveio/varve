@@ -20,6 +20,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	storesqlite "github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 	"golang.org/x/sys/unix"
 )
@@ -178,7 +179,7 @@ func TestFilesystemRootUnavailableFailsWithoutObservationChanges(t *testing.T) {
 	}
 	live := storage.EntrySourceLive
 	_, err := fixture.record.backend.Refresher.RefreshPath(context.Background(), fixture.id, "node", storage.PathRefreshRequest{Source: &live})
-	if !hasCode(err, apierr.CodeStorageUnreachable) {
+	if !swathtest.HasCode(err, apierr.CodeStorageUnreachable) {
 		t.Fatalf("refresh under an unavailable root error = %v, want STORAGE_UNREACHABLE", err)
 	}
 	if after := fixture.readRecord("").Observation; !reflect.DeepEqual(after, beforeRoot) {
@@ -220,11 +221,11 @@ func newFilesystemObservationFixture(t *testing.T) filesystemObservationFixture 
 	record := openV1Record(t)
 
 	slug := "fixture"
-	created, err := record.addStorage(context.Background(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: newStorageSettings(apiv1.NewFilesystem{Path: root}), Slug: &slug})
+	created, err := record.AddStorage(context.Background(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: root}), Slug: &slug})
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := storageIDOf(t, created.Storage)
+	id := swathtest.StorageIDOf(t, created.Storage)
 	store, err := storesqlite.Open(context.Background(), record.home.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +242,7 @@ func newFilesystemObservationFixture(t *testing.T) filesystemObservationFixture 
 // register registers path without a first observation.
 func (fixture filesystemObservationFixture) register(path string) {
 	fixture.t.Helper()
-	if _, err := fixture.record.register(context.Background(), fixture.id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+	if _, err := fixture.record.Register(context.Background(), fixture.id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 		fixture.t.Fatalf("register %q: %v", path, err)
 	}
 }
@@ -250,7 +251,7 @@ func (fixture filesystemObservationFixture) register(path string) {
 func (fixture filesystemObservationFixture) refresh(path string) apiv1.RefreshResult {
 	fixture.t.Helper()
 	live := apiv1.SourceLive
-	response, err := fixture.record.refresh(context.Background(), fixture.id.String(), path, apiv1.RefreshRequest{Source: &live})
+	response, err := fixture.record.Refresh(context.Background(), fixture.id.String(), path, apiv1.RefreshRequest{Source: &live})
 	if err != nil {
 		fixture.t.Fatalf("refresh %q: %v", path, err)
 	}

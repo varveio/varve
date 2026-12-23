@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestImportKeptToOneFilesystemThroughTheBackendIsTruncated imports, through
@@ -19,9 +21,9 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 		dataset  func(t *testing.T, root string) string
 		coverage string
 	}{
-		"kept to one filesystem": {oneFilesystemListing, "truncated"},
+		"kept to one filesystem": {swathtest.OneFilesystemListing, "truncated"},
 		"unfiltered": {func(t *testing.T, root string) string {
-			return localDatasetAt(t, localFixture, root)
+			return swathtest.LocalAt(t, swathtest.LocalEntries, root)
 		}, "full"},
 	} {
 		record := newWiredRecord(t)
@@ -30,11 +32,11 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, created := record.call(t, http.MethodPost, "/api/v1/storage", string(body)); status != http.StatusCreated {
+		if status, created := record.Call(t, http.MethodPost, "/api/v1/storage", string(body)); status != http.StatusCreated {
 			t.Fatalf("%s: add the Filesystem = %d %v", name, status, created)
 		}
 
-		status, imported := record.importing(t, "work", map[string]any{"location": test.dataset(t, root), "use": false})
+		status, imported := record.Importing(t, "work", map[string]any{"location": test.dataset(t, root), "use": false})
 		if status != http.StatusCreated {
 			t.Fatalf("%s: importInventory = %d %v", name, status, imported)
 		}
@@ -56,13 +58,13 @@ func TestImportOfARangeWithAnUnknownCountGivesNoExactCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, created := record.call(t, http.MethodPost, "/api/v1/storage", string(body)); status != http.StatusCreated {
+	if status, created := record.Call(t, http.MethodPost, "/api/v1/storage", string(body)); status != http.StatusCreated {
 		t.Fatalf("add the Filesystem = %d %v", status, created)
 	}
 
-	dataset := localDatasetAt(t, localFixture, root)
-	editManifest(t, dataset, func(manifest map[string]any) {
-		extension := swathExtension(manifest)
+	dataset := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+		extension := swathtest.Extension(manifest)
 		finished := extension["coverage"].(map[string]any)["listing_finished_at"]
 		extension["version"] = 2
 		extension["refreshed_ranges"] = []any{map[string]any{
@@ -74,7 +76,7 @@ func TestImportOfARangeWithAnUnknownCountGivesNoExactCount(t *testing.T) {
 		}}
 	})
 
-	status, imported := record.importing(t, "work", map[string]any{"location": dataset, "use": false})
+	status, imported := record.Importing(t, "work", map[string]any{"location": dataset, "use": false})
 	if status != http.StatusCreated {
 		t.Fatalf("importInventory = %d %v", status, imported)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestResumeAnswersAnActiveListingBeforeAnotherMachine resumes an
@@ -20,13 +21,13 @@ func TestResumeAnswersAnActiveListingBeforeAnotherMachine(t *testing.T) {
 	skipWithoutSIGTERM(t)
 	record := newListerRecord(t)
 	id := record.recordOrphan(t)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 	t.Setenv(hangingListerVariable, "1")
 	record.startListing(t)
 
-	storageID, err := extid.ParseStorageID(record.inventory(t, id)["storage_id"].(string))
+	storageID, err := extid.ParseStorageID(record.Inventory(t, id)["storage_id"].(string))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,5 +39,5 @@ func TestResumeAnswersAnActiveListingBeforeAnotherMachine(t *testing.T) {
 	moveToMachine(t, db, storageID.Payload, "elsewhere")
 
 	status, answer := record.attempt(t, id, "resume")
-	wantError(t, "resumeInventory of a listed Filesystem of another machine", status, answer, http.StatusConflict, "INVENTORY_ACTIVE", nil)
+	swathtest.WantError(t, "resumeInventory of a listed Filesystem of another machine", status, answer, http.StatusConflict, "INVENTORY_ACTIVE", nil)
 }

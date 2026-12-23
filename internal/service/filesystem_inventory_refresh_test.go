@@ -6,7 +6,6 @@ package service
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -48,7 +48,7 @@ func publishedFigures(t *testing.T, selected *v1Record, id extid.StorageID, path
 		return "null"
 	}
 
-	return asJSON(t, map[string]any{
+	return swathtest.AsJSON(t, map[string]any{
 		"kind":       observation.Kind,
 		"exact":      observation.Exact,
 		"stats":      observation.Stats,
@@ -105,23 +105,6 @@ func refreshPaths(ctx context.Context, t *testing.T, selected *v1Record, id exti
 	return results
 }
 
-// from is a refresh request naming its source.
-func from(source storage.EntrySource) storage.PathRefreshRequest {
-	return storage.PathRefreshRequest{Source: &source}
-}
-
-// refreshableDatasetAt is a local fixture recorded as a listing of root
-// kept to its filesystem, as varve's own listings are: the one kind of
-// Filesystem listing a refresh reads.
-func refreshableDatasetAt(t *testing.T, fixture, root string) string {
-	t.Helper()
-	directory := localDatasetAt(t, fixture, root)
-	editManifest(t, directory, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["filters"] = []any{map[string]any{"filter": "one_file_system", "value": nil}}
-	})
-	return directory
-}
-
 // TestFilesystemRefreshFromInventoryMatchesALiveRefresh is the parity a
 // Filesystem refresh from an inventory rests on: over one unchanged tree
 // with hard links inside one registered path and across two, a symbolic
@@ -134,7 +117,7 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 
 	for _, directory := range []string{"empty", "one/deep/deeper", "two/left", "two/right"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
@@ -159,7 +142,7 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceLive), tops...)
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceLive), tops...)
 	live := map[string]string{}
 	for _, path := range paths {
 		live[path] = publishedFigures(t, selected, id, path)
@@ -168,7 +151,7 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 	listInUse(t, selected, id)
 
 	var updated int64
-	for _, refreshed := range refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), tops...) {
+	for _, refreshed := range refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), tops...) {
 		updated += refreshed.UpdatedCount
 	}
 	if updated != int64(len(paths)) {
@@ -195,23 +178,23 @@ func TestFilesystemRefreshFromInventoryMatchesALiveRefresh(t *testing.T) {
 func TestFilesystemInventoryThatFeedsNoRefresh(t *testing.T) {
 	for name, dataset := range map[string]func(t *testing.T, root string) string{
 		"not kept to one filesystem": func(t *testing.T, root string) string {
-			return localDatasetAt(t, localFixture, root)
+			return swathtest.LocalAt(t, swathtest.LocalEntries, root)
 		},
 		"names alone": func(t *testing.T, root string) string {
-			return refreshableDatasetAt(t, localNamesFixture, root)
+			return swathtest.RefreshableDatasetAt(t, swathtest.LocalNames, root)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			selected := openV1Record(t)
-			id, root := selected.inventoryFilesystemID(t)
+			id, root := selected.InventoryFilesystemID(t)
 			// v1 puts neither listing in use (INVENTORY_NOT_USABLE), so the
 			// store puts it in use, as a record that held it in use would.
 			seedGroupInventory(t, selected.backend, id, dataset(t, root))
 
 			registerUnobserved(t, selected, id, []string{"dir"})
 
-			if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "dir", from(storage.EntrySourceInventory)); err == nil {
+			if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "dir", swathtest.From(storage.EntrySourceInventory)); err == nil {
 				t.Fatalf("refresh from a listing %s = nil, want it refused", name)
 			}
 			if observation := observationOf(t, selected, id, "dir"); observation != nil {
@@ -237,20 +220,20 @@ func TestFilesystemInventoryWithUnreadEntriesTruncatesEveryDirectory(t *testing.
 	refreshFrom := func(unreadable int) map[string]*storage.ObservationRecord {
 		ctx := context.Background()
 		selected := openV1Record(t)
-		id, root := selected.inventoryFilesystemID(t)
+		id, root := selected.InventoryFilesystemID(t)
 		registerUnobserved(t, selected, id, paths)
 
-		location := refreshableDatasetAt(t, localFixture, root)
+		location := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)
 		if unreadable > 0 {
-			editManifest(t, location, func(manifest map[string]any) {
-				coverage := swathExtension(manifest)["coverage"].(map[string]any)
+			swathtest.EditManifest(t, location, func(manifest map[string]any) {
+				coverage := swathtest.Extension(manifest)["coverage"].(map[string]any)
 				coverage["complete"], coverage["unreadable"] = false, unreadable
 			})
 		}
-		if err := selected.importInUse(ctx, id.String(), location); err != nil {
+		if err := selected.ImportInUse(ctx, id.String(), location); err != nil {
 			t.Fatal(err)
 		}
-		refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "dir", "empty", "a.txt")
+		refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "dir", "empty", "a.txt")
 		return observationsOf(t, selected, id, paths)
 	}
 
@@ -259,7 +242,7 @@ func TestFilesystemInventoryWithUnreadEntriesTruncatesEveryDirectory(t *testing.
 
 	for _, path := range directories {
 		got, want := unread[path], whole[path]
-		if got == nil || want == nil || got.Stats == nil || want.Stats == nil || asJSON(t, got.Stats) != asJSON(t, want.Stats) {
+		if got == nil || want == nil || got.Stats == nil || want.Stats == nil || swathtest.AsJSON(t, got.Stats) != swathtest.AsJSON(t, want.Stats) {
 			t.Errorf("%q = %+v, want the whole listing's stats in %+v", path, got, want)
 			continue
 		}
@@ -274,7 +257,7 @@ func TestFilesystemInventoryWithUnreadEntriesTruncatesEveryDirectory(t *testing.
 	}
 
 	file, wholeFile := unread["a.txt"], whole["a.txt"]
-	if file == nil || wholeFile == nil || file.Coverage != observation.CoverageTruncated || file.Exact == nil || asJSON(t, file.Exact) != asJSON(t, wholeFile.Exact) {
+	if file == nil || wholeFile == nil || file.Coverage != observation.CoverageTruncated || file.Exact == nil || swathtest.AsJSON(t, file.Exact) != swathtest.AsJSON(t, wholeFile.Exact) {
 		t.Errorf("a.txt = %+v, want it truncated, as the listing does not say where its unread entries are, with the exact facts of %+v", file, wholeFile)
 	}
 }
@@ -295,7 +278,7 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 
 	for _, directory := range []string{"one/locked/deep", "two"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
@@ -339,7 +322,7 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	for _, path := range []string{"one", "one/locked"} {
 		assertObserved(t, "live "+path, liveObservations[path], observation.CoverageTruncated, unreadLive)
 		assertObserved(t, "listed "+path, listedObservations[path], observation.CoverageTruncated, unreadListed)
-		if asJSON(t, listedObservations[path].Stats) != asJSON(t, liveObservations[path].Stats) {
+		if swathtest.AsJSON(t, listedObservations[path].Stats) != swathtest.AsJSON(t, liveObservations[path].Stats) {
 			t.Errorf("%q stats from the listing = %+v, live = %+v", path, listedObservations[path].Stats, liveObservations[path].Stats)
 		}
 	}
@@ -351,7 +334,7 @@ func TestFilesystemInventoryOfAnUnreadableFolderGivesLowerBounds(t *testing.T) {
 	// from it is full, as the live read gives it.
 	assertObserved(t, "live two", liveObservations["two"], observation.CoverageFull, exclusions{})
 	assertObserved(t, "listed two", listedObservations["two"], observation.CoverageFull, exclusions{})
-	if asJSON(t, listedObservations["two"].Stats) != asJSON(t, liveObservations["two"].Stats) {
+	if swathtest.AsJSON(t, listedObservations["two"].Stats) != swathtest.AsJSON(t, liveObservations["two"].Stats) {
 		t.Errorf("sibling stats from the listing = %+v, live = %+v", listedObservations["two"].Stats, liveObservations["two"].Stats)
 	}
 
@@ -368,7 +351,7 @@ func registerUnobserved(t *testing.T, selected *v1Record, id extid.StorageID, pa
 	t.Helper()
 
 	for _, path := range paths {
-		if _, err := selected.register(context.Background(), id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(context.Background(), id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -379,7 +362,7 @@ func registerUnobserved(t *testing.T, selected *v1Record, id extid.StorageID, pa
 func listInUse(t *testing.T, selected *v1Record, id extid.StorageID) {
 	t.Helper()
 
-	if settled := selected.listInventory(t, id.String()); settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
+	if settled := selected.ListInventory(t, id.String()); settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
 		t.Fatalf("settled inventory = %+v, want it completed and in use", settled)
 	}
 }
@@ -409,18 +392,6 @@ func assertObserved(t *testing.T, name string, observation *storage.ObservationR
 	}
 }
 
-// asJSON is a published value as text, so two values with unexported or
-// map fields compare whole.
-func asJSON(t *testing.T, value any) string {
-	t.Helper()
-
-	text, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(text)
-}
-
 // TestFilesystemInventoryRefreshReportsNothingAbsent leaves a registered
 // path the listing does not hold as it was: a file a live refresh observed
 // keeps that observation, though the listing is newer, and the refresh
@@ -428,27 +399,27 @@ func asJSON(t *testing.T, value any) string {
 func TestFilesystemInventoryRefreshReportsNothingAbsent(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	if err := os.WriteFile(filepath.Join(root, "only-in-the-tree"), []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	registerUnobserved(t, selected, id, []string{"only-in-the-tree"})
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceLive), "only-in-the-tree")
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceLive), "only-in-the-tree")
 
-	location := refreshableDatasetAt(t, localFixture, root)
+	location := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)
 	finished := time.Now().Add(time.Minute).UTC()
-	setSwathPublishedAt(t, location, finished)
-	editManifest(t, location, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = finished.Format(time.RFC3339Nano)
+	swathtest.SetPublishedAt(t, location, finished)
+	swathtest.EditManifest(t, location, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = finished.Format(time.RFC3339Nano)
 	})
-	if err := selected.importInUse(ctx, id.String(), location); err != nil {
+	if err := selected.ImportInUse(ctx, id.String(), location); err != nil {
 		t.Fatal(err)
 	}
 	if source, _ := observationSource(t, selected, id, ""); source != storage.ObservationSourceInventory {
 		t.Fatalf("root observation source = %q, want the newer inventory", source)
 	}
 
-	refreshed := refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "only-in-the-tree")[0]
+	refreshed := refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "only-in-the-tree")[0]
 	if len(refreshed.Unchanged) != 1 || refreshed.Unchanged[0].Path != "only-in-the-tree" || refreshed.Unchanged[0].Reason != storage.UnchangedNotReached {
 		t.Fatalf("refresh = %+v, want the path the listing lacks not reached", refreshed)
 	}
@@ -466,7 +437,7 @@ func TestFilesystemInventoryRefreshReportsNothingAbsent(t *testing.T) {
 func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	db, err := sql.Open("sqlite", selected.home.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
@@ -474,16 +445,16 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
 
-	for _, request := range []storage.PathRefreshRequest{{}, from(storage.EntrySourceLive)} {
-		if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", request); !hasCode(err, apierr.CodeOnOtherMachine) {
+	for _, request := range []storage.PathRefreshRequest{{}, swathtest.From(storage.EntrySourceLive)} {
+		if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", request); !swathtest.HasCode(err, apierr.CodeOnOtherMachine) {
 			t.Fatalf("refresh without an inventory = %v", err)
 		}
 	}
-	imported, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: refreshableDatasetAt(t, localFixture, root)})
+	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)})
 	if err != nil || !imported.Inventory.InUse || imported.Inventory.Result == nil {
 		t.Fatalf("import = (%+v, %v)", imported, err)
 	}
-	read, err := selected.getStorage(ctx, id.String())
+	read, err := selected.GetStorage(ctx, id.String())
 	if err != nil || read.InventoryID == nil || *read.InventoryID != imported.Inventory.ID {
 		t.Fatalf("inventory in use = (%v, %v), want %s", read.InventoryID, err, imported.Inventory.ID)
 	}
@@ -492,7 +463,7 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 		t.Fatalf("root after the import = (%q, %v), want the inventory's figures", source, observedAt)
 	}
 
-	if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir"}); err != nil {
+	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir"}); err != nil {
 		t.Fatal(err)
 	}
 	registered := observationOf(t, selected, id, "dir")
@@ -507,10 +478,10 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 	if plain := observationOf(t, selected, id, "dir"); plain == nil || plain.Stats == nil || plain.Stats.Count != 2 {
 		t.Fatalf("dir after a plain refresh = %+v", plain)
 	}
-	if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "dir", from(storage.EntrySourceLive)); !hasCode(err, apierr.CodeOnOtherMachine) {
+	if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "dir", swathtest.From(storage.EntrySourceLive)); !swathtest.HasCode(err, apierr.CodeOnOtherMachine) {
 		t.Fatalf("live refresh on another machine = %v", err)
 	}
-	if set, err := selected.updateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(imported.Inventory.ID)}); err != nil || set.InventoryID == nil || *set.InventoryID != imported.Inventory.ID {
+	if set, err := selected.UpdateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(imported.Inventory.ID)}); err != nil || set.InventoryID == nil || *set.InventoryID != imported.Inventory.ID {
 		t.Fatalf("inventory on another machine = (%+v, %v)", set, err)
 	}
 }
@@ -520,27 +491,27 @@ func TestOtherMachineFilesystemRefreshesFromItsInventory(t *testing.T) {
 func TestFilesystemInventoryRefreshKeepsNewerLiveFigures(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	seedGroupInventory(t, selected.backend, id, refreshableDatasetAt(t, localFixture, root))
-	read, err := selected.getStorage(ctx, id.String())
+	id, root := selected.InventoryFilesystemID(t)
+	seedGroupInventory(t, selected.backend, id, swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root))
+	read, err := selected.GetStorage(ctx, id.String())
 	if err != nil || read.InventoryID == nil {
 		t.Fatalf("inventory in use = (%v, %v)", read.InventoryID, err)
 	}
 	if source, observedAt := observationSource(t, selected, id, ""); source != "" || observedAt != nil {
 		t.Fatalf("root after seeding = (%q, %v), want no observation", source, observedAt)
 	}
-	if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "empty"}); err != nil {
+	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "empty"}); err != nil {
 		t.Fatal(err)
 	}
 	if source, _ := observationSource(t, selected, id, "empty"); source != storage.ObservationSourceInventory {
 		t.Fatalf("path registered with a seeded inventory has source %q, want the inventory's figures", source)
 	}
 
-	if _, err := selected.updateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(*read.InventoryID)}); err != nil {
+	if _, err := selected.UpdateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(*read.InventoryID)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"dir", "newer-than-the-listing"} {
-		if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path}); err != nil {
+		if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -563,7 +534,7 @@ func TestFilesystemInventoryRefreshKeepsNewerLiveFigures(t *testing.T) {
 		t.Fatalf("plain refresh = %+v, want a live walk of the tree", walked)
 	}
 
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "dir", "newer-than-the-listing")
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "dir", "newer-than-the-listing")
 	kept := observationOf(t, selected, id, "dir")
 	if kept == nil || kept.Source != storage.ObservationSourceLive || kept.Stats == nil || kept.Stats.Count != 1 {
 		t.Fatalf("dir after the inventory refresh = %+v, want the newer live observation kept", kept)

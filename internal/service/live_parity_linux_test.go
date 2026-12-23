@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -27,8 +28,8 @@ import (
 func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 	root := testtemp.NewDisk(t)
 	record := openV1Record(t)
-	disk := record.addFilesystem(t, root.Path)
-	if filesystemSettings(t, disk).Path != root.Path {
+	disk := record.AddFilesystem(t, root.Path)
+	if swathtest.FilesystemSettings(t, disk).Path != root.Path {
 		t.Fatal("the mounted fixture was not selected")
 	}
 	for _, name := range []string{"left", "right", "unreadable"} {
@@ -61,16 +62,16 @@ func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	usage, err := record.client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{})
+	usage, err := record.Client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{})
 	var refused *apierr.Error
 	if !errors.As(err, &refused) || refused.Code() != apierr.CodeInventoryRequired {
 		t.Fatalf("default usage = %v, %v; want INVENTORY_REQUIRED", usage, err)
 	}
-	live, err := record.client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{Source: new(apiv1.SourceLive)})
+	live, err := record.Client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{Source: new(apiv1.SourceLive)})
 	if err != nil || live.JSON200 == nil || live.JSON200.InventoryID != nil {
 		t.Fatalf("live usage = %v, %v; want an answer with null inventory_id", live, err)
 	}
-	livePatterns, err := record.client.GetPathPatternsWithResponse(ctx, disk.ID, &apiv1.GetPathPatternsParams{Source: new(apiv1.SourceLive)})
+	livePatterns, err := record.Client.GetPathPatternsWithResponse(ctx, disk.ID, &apiv1.GetPathPatternsParams{Source: new(apiv1.SourceLive)})
 	if err != nil || livePatterns.JSON200 == nil || !reflect.DeepEqual(livePatterns.JSON200.Subtree, live.JSON200.Subtree) {
 		t.Fatalf("live summary = %v, %v; want the live du totals", livePatterns, err)
 	}
@@ -85,11 +86,11 @@ func TestLiveUsageMatchesSavedFilesystem(t *testing.T) {
 	if result.Class != "incomplete" {
 		t.Fatalf("save unreadable fixture: %v, %v; want an incomplete saved inventory", result, err)
 	}
-	imported, err := record.client.ImportInventoryWithResponse(ctx, disk.ID, apiv1.ImportInventoryJSONRequestBody{Location: dataset, Use: new(true)})
+	imported, err := record.Client.ImportInventoryWithResponse(ctx, disk.ID, apiv1.ImportInventoryJSONRequestBody{Location: dataset, Use: new(true)})
 	if err != nil || imported.JSON201 == nil {
 		t.Fatalf("import inventory = %v, %v", imported, err)
 	}
-	saved, err := record.client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{})
+	saved, err := record.Client.GetUsageWithResponse(ctx, disk.ID, &apiv1.GetUsageParams{})
 	if err != nil || saved.JSON200 == nil || saved.JSON200.InventoryID == nil {
 		t.Fatalf("saved usage = %v, %v; want the imported inventory", saved, err)
 	}
@@ -126,12 +127,12 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 					}
 					swapped = true
 				}
-				return everyFolderIsAMount(ctx, path)
+				return swathtest.EveryFolderIsAMount(ctx, path)
 			})
 			t.Cleanup(restore)
 			record := openV1Record(t)
-			disk := record.addFilesystem(t, root)
-			if filesystemSettings(t, disk).Path != root {
+			disk := record.AddFilesystem(t, root)
+			if swathtest.FilesystemSettings(t, disk).Path != root {
 				t.Fatal("the mounted fixture was not selected")
 			}
 			armed = true
@@ -139,19 +140,19 @@ func TestLiveReadKeepsInspectedRoot(t *testing.T) {
 			var count *int64
 			switch command {
 			case "du":
-				result, err := record.client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Source: new(apiv1.SourceLive)})
+				result, err := record.Client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Source: new(apiv1.SourceLive)})
 				if err != nil || result.JSON200 == nil {
 					t.Fatalf("live usage = %v, %v", result, err)
 				}
 				count = result.JSON200.Subtree.FileCount
 			case "summary":
-				result, err := record.client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Source: new(apiv1.SourceLive)})
+				result, err := record.Client.GetPathPatternsWithResponse(t.Context(), disk.ID, &apiv1.GetPathPatternsParams{Source: new(apiv1.SourceLive)})
 				if err != nil || result.JSON200 == nil {
 					t.Fatalf("live summary = %v, %v", result, err)
 				}
 				count = result.JSON200.Subtree.FileCount
 			case "ls":
-				result, err := record.client.ListEntriesWithResponse(t.Context(), disk.ID, &apiv1.ListEntriesParams{Source: new(apiv1.SourceLive)})
+				result, err := record.Client.ListEntriesWithResponse(t.Context(), disk.ID, &apiv1.ListEntriesParams{Source: new(apiv1.SourceLive)})
 				if err != nil || result.JSON200 == nil {
 					t.Fatalf("live listing = %v, %v", result, err)
 				}

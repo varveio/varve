@@ -9,32 +9,20 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
-// versionRefresh is what one refresh of a path, run by a Refresher as
-// refreshPath runs it, did with the inventory in use: the version it
-// offered the record, nil when it wrote its read into none, and the debug
-// record of the inventory version (logVersion).
-type versionRefresh struct {
-	version *storage.InventoryVersionUpdate
-	result  storage.PathRefreshResult
-	err     error
-	log     string
-}
-
-// refreshOptions shape one refresh: beforeWalk, when set, changes the tree
-// once as the walk of the read written into the inventory starts; refuse,
-// when set, is the record's answer to the version offered, which is then
-// not published, as a refresh stopped before its transaction is.
+// refreshOptions shape one refresh: refuse, when set, is the record's
+// answer to the version offered, which is then not published, as a refresh
+// stopped before its transaction is.
 type refreshOptions struct {
-	request    storage.PathRefreshRequest
-	beforeWalk func()
-	refuse     error
+	request storage.PathRefreshRequest
+	refuse  error
 
 	// paths, when set, is the service the refresher asks in place of the
 	// record's.
@@ -61,39 +49,34 @@ func (store *offeringStore) PublishInventoryVersion(ctx context.Context, id exti
 
 // refreshInto refreshes path in the storage id of lister through a
 // Refresher over the record, with a resolver built as the composition
-// builds it, under the record's limits. It fails the test on an error
+// builds it (listingread.Reads.Resolver). It fails the test on an error
 // unless options refuse the version.
-func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path string, options refreshOptions) versionRefresh {
+func refreshInto(t *testing.T, lister *listerRecord, id extid.StorageID, path string, options refreshOptions) swathtest.VersionRefresh {
 	t.Helper()
 	var log strings.Builder
-	browser := newInventoryBrowser(lister.store)
-	browser.setLogger(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { _ = browser.Close() })
+	reads := listingread.New(lister.store, listingread.Options{Logger: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	t.Cleanup(func() { _ = reads.Close() })
 
-	resolved := resolverOptions{limits: lister.limits}
-	if options.beforeWalk != nil {
-		resolved.beforeWalk = sync.OnceFunc(options.beforeWalk)
-	}
 	store := &offeringStore{currentKeeping: currentKeeping{lister.store}, refuse: options.refuse}
 	var paths storage.RefreshSupport = lister.backend.Service
 	if options.paths != nil {
 		paths = options.paths
 	}
-	refresher := storage.NewRefresher(store, newRefreshObserverResolver("test", browser, resolved), paths, nil)
+	refresher := storage.NewRefresher(store, reads.Resolver("test"), paths, nil)
 
 	result, err := refresher.RefreshPath(t.Context(), id, path, options.request)
 	if err != nil && options.refuse == nil {
 		t.Fatalf("refresh %s: %v", path, err)
 	}
-	refreshed := versionRefresh{result: result, err: err, log: log.String()}
+	refreshed := swathtest.VersionRefresh{Result: result, Err: err, Log: log.String()}
 	if len(store.offered) > 0 {
-		refreshed.version = &store.offered[len(store.offered)-1]
+		refreshed.Version = &store.offered[len(store.offered)-1]
 	}
 	return refreshed
 }
 
 // refreshInto is refreshInto of path in the record's Filesystem.
-func (record versionedRecord) refreshInto(t *testing.T, path string, options refreshOptions) versionRefresh {
+func (record versionedRecord) refreshInto(t *testing.T, path string, options refreshOptions) swathtest.VersionRefresh {
 	t.Helper()
 	return refreshInto(t, record.lister, record.id, path, options)
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -40,14 +41,15 @@ func TestAServerLogsARetentionFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = selected.Close() })
 	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(work)+`}}`); status != http.StatusCreated {
+	record.Lister = swathtest.Lister{Served: record}
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(work)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}
 
-	_, firstFolder := record.completedListing(t)
+	_, firstFolder := record.CompletedListing(t)
 	holdRetentionFiles(t, firstFolder)
-	record.completedListing(t)
-	third, _ := record.completedListing(t)
+	record.CompletedListing(t)
+	third, _ := record.CompletedListing(t)
 	record.closeLister(t)
 
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")

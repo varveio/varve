@@ -93,15 +93,13 @@ func readOnlyRoute(pattern string) bool {
 	return strings.HasPrefix(pattern, http.MethodGet+" ") || readOnlyPosts[pattern] != ""
 }
 
-// The reasons a read-only server gives in the details of READ_ONLY.
+// The reasons a read-only server gives in the details of READ_ONLY;
+// storage.ReadOnlyRemoteInventory is the third.
 const (
 	// readOnlyOperation is the reason for an operation it does not answer.
 	readOnlyOperation = "operation"
 	// readOnlyLiveRead is the reason for a read that asks for a storage live.
 	readOnlyLiveRead = "live_read"
-	// ReadOnlyRemoteInventory is the reason for a read of an inventory kept
-	// in an object store, given with its storage_id and inventory_id.
-	ReadOnlyRemoteInventory = "remote_inventory"
 )
 
 var errReadOnly = apierr.New(apierr.CodeReadOnly, "This Varve server is read-only.", map[string]any{"reason": readOnlyOperation})

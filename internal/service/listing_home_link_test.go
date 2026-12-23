@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -43,9 +44,9 @@ func listedUnderALinkedHome(t *testing.T) linkedHome {
 	if err := os.Mkdir(filepath.Join(root, "dir"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	id := storageIDOf(t, selected.addFilesystem(t, root))
+	id := swathtest.StorageIDOf(t, selected.AddFilesystem(t, root))
 	inventory := requestListing(t, selected, id)
-	if _, err := selected.register(t.Context(), id.String(), apiv1.CreatePathRequest{Path: "dir", Refresh: new(false)}); err != nil {
+	if _, err := selected.Register(t.Context(), id.String(), apiv1.CreatePathRequest{Path: "dir", Refresh: new(false)}); err != nil {
 		t.Fatalf("register dir = %v", err)
 	}
 
@@ -55,7 +56,7 @@ func listedUnderALinkedHome(t *testing.T) linkedHome {
 // namedRefresh refreshes dir from the listing named.
 func (home linkedHome) namedRefresh(t *testing.T) error {
 	t.Helper()
-	_, err := home.selected.refresh(t.Context(), home.storage.String(), "dir", apiv1.RefreshRequest{InventoryID: &home.inventory})
+	_, err := home.selected.Refresh(t.Context(), home.storage.String(), "dir", apiv1.RefreshRequest{InventoryID: &home.inventory})
 	return err
 }
 
@@ -63,10 +64,10 @@ func (home linkedHome) namedRefresh(t *testing.T) error {
 // reads it.
 func (home linkedHome) putInUse(t *testing.T) error {
 	t.Helper()
-	if _, err := home.selected.updateStorage(t.Context(), home.storage.String(), apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
+	if _, err := home.selected.UpdateStorage(t.Context(), home.storage.String(), apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
 		t.Fatalf("take out of use = %v", err)
 	}
-	_, err := home.selected.updateStorage(t.Context(), home.storage.String(), apiv1.StoragePatch{InventoryID: wire.Of(home.inventory)})
+	_, err := home.selected.UpdateStorage(t.Context(), home.storage.String(), apiv1.StoragePatch{InventoryID: wire.Of(home.inventory)})
 	return err
 }
 

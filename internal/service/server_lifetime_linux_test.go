@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestServerCloseIsBoundedWhenASettlementHangs closes a server that
@@ -38,11 +39,12 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 	t.Cleanup(func() { _ = selected.backend.Lister.Close(context.Background()) })
 
 	record := &listerRecord{backend: selected.backend, store: selected.store, serve: wiredServer(t, selected.backend), home: home, work: work}
+	record.Lister = swathtest.Lister{Served: record}
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": "`+work+`"}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}
 	id := record.startListing(t)
-	storageID := record.inventory(t, id)["storage_id"].(string)
+	storageID := record.Inventory(t, id)["storage_id"].(string)
 	manifest := filepath.Join(home.InventoriesDirectory(), storageID, id, "manifest.json")
 	if err := syscall.Mkfifo(manifest, 0o600); err != nil {
 		t.Fatal(err)

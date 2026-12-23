@@ -97,7 +97,7 @@ func lookupAnswer(found listing.LookupResult) string {
 }
 
 // expectedAnswers is what ask learns from the tree that
-// internal/service/testdata/gen.sh lists into local-entries.
+// internal/swathtest/testdata/gen.sh lists into local-entries.
 var expectedAnswers = answers{
 	Pages: map[string][]string{
 		"": {
@@ -163,7 +163,7 @@ func TestOneFunctionAsksLiveAndInventory(t *testing.T) {
 	}
 	defer live.Close()
 
-	dataset, err := reader.OpenDir(ctx, filepath.Join("..", "service", "testdata", "local-entries"), seekparquet.OpenOptions{})
+	dataset, err := reader.OpenDir(ctx, filepath.Join("..", "swathtest", "testdata", "local-entries"), seekparquet.OpenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestOneFunctionAsksLiveAndInventory(t *testing.T) {
 }
 
 // fixtureTree builds, in a temporary directory, the local tree that
-// internal/service/testdata/gen.sh lists into local-entries. On a volume that
+// internal/swathtest/testdata/gen.sh lists into local-entries. On a volume that
 // refuses names that are not UTF-8, as APFS does, it leaves those entries
 // out and reports false.
 func fixtureTree(t *testing.T) (string, bool) {

@@ -36,7 +36,7 @@ func TestAChildOutlivesTheThreadThatStartedIt(t *testing.T) {
 	t.Setenv(childRoleVariable, "wait-for-release")
 
 	child, thread := startOnEndingThread(t, func() (*InventoryChild, error) {
-		child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, os.Stderr, owner, folder, 0)
+		child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, thisChild(t), os.Stderr, owner, folder, 0)
 		if err != nil {
 			return nil, err
 		}

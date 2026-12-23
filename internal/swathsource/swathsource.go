@@ -104,7 +104,7 @@ func lister(opened *source.Source, err error) (Lister, error) {
 // through its address, without credentials when anonymous. A host that
 // does not resolve fails it before swath is asked (CheckHost).
 func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (*source.Source, error) {
-	location, options, err := bucketSource(bucket, anonymous)
+	location, options, err := bucketSource(bucket, anonymous, os.Getenv(emulatorVariable))
 	if err != nil {
 		return nil, err
 	}
@@ -115,11 +115,12 @@ func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool
 	return source.Open(ctx, location, options)
 }
 
-// bucketSource is the address and options swath opens bucket by. Varve
-// refuses a provider it does not accept before swath sees the Bucket. An
-// anonymous source, asked for one read or recorded on the Bucket, reads
-// through no profile.
-func bucketSource(bucket storage.BucketRecord, anonymous bool) (string, source.Options, error) {
+// bucketSource is the address and options swath opens bucket by, a GCS
+// Bucket at the emulator that emulator, a STORAGE_EMULATOR_HOST value,
+// names (gcsOptions). Varve refuses a provider it does not accept before
+// swath sees the Bucket. An anonymous source, asked for one read or
+// recorded on the Bucket, reads through no profile.
+func bucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) (string, source.Options, error) {
 	var location string
 	var options source.Options
 	switch bucket.Provider {
@@ -132,7 +133,7 @@ func bucketSource(bucket storage.BucketRecord, anonymous bool) (string, source.O
 	case storage.BucketProviderGCS:
 		location = "gs://" + bucket.Name
 		if !bucket.PublicEndpoint() {
-			options = gcsOptions()
+			options = gcsOptions(emulator)
 		}
 	case storage.BucketProviderAzure:
 		location, options = AzureSource(bucket.Namespace, bucket.Name)
@@ -189,11 +190,16 @@ func s3Options(bucket storage.BucketRecord) (source.Options, error) {
 	return options, nil
 }
 
-// gcsOptions reach the emulator that STORAGE_EMULATOR_HOST names, without
-// credentials, as Google's client library does; swath's gcs provider does
-// not read that variable. Otherwise they reach Google's service.
-func gcsOptions() source.Options {
-	endpoint := GCSEmulatorEndpoint(os.Getenv("STORAGE_EMULATOR_HOST"))
+// emulatorVariable names the GCS emulator, as Google's client library
+// reads it.
+const emulatorVariable = "STORAGE_EMULATOR_HOST"
+
+// gcsOptions reach the emulator that emulator, a STORAGE_EMULATOR_HOST
+// value, names, without credentials, as Google's client library does;
+// swath's gcs provider does not read that variable. Otherwise they reach
+// Google's service.
+func gcsOptions(emulator string) source.Options {
+	endpoint := GCSEmulatorEndpoint(emulator)
 	if endpoint == "" {
 		return source.Options{}
 	}

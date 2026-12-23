@@ -15,6 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // keyHeldStore is the record's store where the first ActiveInventory
@@ -47,7 +48,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 	record := newListerRecord(t)
 	store := &keyHeldStore{InventoryListStore: record.store, held: make(chan struct{}), reused: make(chan extid.StorageID)}
 	record.withListerOver(t, store)
-	work := record.workID(t)
+	work := record.WorkID(t)
 	db, err := sql.Open("sqlite", "file:"+record.home.DatabasePath()+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +66,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 	if status, answer := record.serve(http.MethodDelete, "/api/v1/storage/work?force=true", ""); status != http.StatusOK {
 		t.Fatalf("deleteStorage = %d %v", status, answer)
 	}
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(t.TempDir())+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "other", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(t.TempDir())+`}}`); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, added)
 	}
 	_, added := record.serve(http.MethodGet, "/api/v1/storage/other", "")
@@ -87,7 +88,7 @@ func TestAListOfOneStorageSettlesNoInventoryOfAnother(t *testing.T) {
 
 	store.reused <- other
 	answer := <-listed
-	wantError(t, "listInventories of the removed work", answer.status, answer.body, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
+	swathtest.WantError(t, "listInventories of the removed work", answer.status, answer.body, http.StatusNotFound, "STORAGE_NOT_FOUND", nil)
 	inventory, err := record.backend.Store.GetInventoryRecord(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)

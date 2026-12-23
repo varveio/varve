@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/swath/command"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // damageableDirectoryListing gives each key its own part so damaging a data
@@ -20,8 +21,8 @@ import (
 func damageableDirectoryListing(t *testing.T) (*v1Record, string, func()) {
 	t.Helper()
 	record := openV1Record(t)
-	id, root := record.inventoryFilesystemID(t)
-	writeMachineFiles(t, root, map[string]int{
+	id, root := record.InventoryFilesystemID(t)
+	swathtest.WriteMachineFiles(t, root, map[string]int{
 		"a.txt": 1, "b.txt": 1, "c.txt": 1, "dir/b.txt": 10, "dir/nested/c.bin": 100,
 		"e": 1, "f": 1, "g": 1, "h": 1,
 	})
@@ -57,8 +58,8 @@ func damageableDirectoryListing(t *testing.T) (*v1Record, string, func()) {
 
 func assertDamagedRead(t *testing.T, record *v1Record, route string) {
 	t.Helper()
-	wired := wiredRecord{handler: NewAPIHandler(record.backend)}
-	status, body := wired.call(t, http.MethodGet, route, "")
+	wired := wiredRecord{Wired: swathtest.Wired{Handler: NewAPIHandler(record.backend)}}
+	status, body := wired.Call(t, http.MethodGet, route, "")
 	failure, _ := body["error"].(map[string]any)
 	details, ok := failure["details"].(map[string]any)
 	if status != http.StatusConflict || failure["code"] != "INVENTORY_NOT_USABLE" || !ok || details["reason"] != "unreadable" {
@@ -69,7 +70,7 @@ func assertDamagedRead(t *testing.T, record *v1Record, route string) {
 func TestInventoryPageSkipsDamageUnderOffPageFolder(t *testing.T) {
 	record, id, damage := damageableDirectoryListing(t)
 	damage()
-	page, err := record.entries(t.Context(), id, apiv1.ListEntriesParams{Limit: new(1)})
+	page, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Limit: new(1)})
 	if err != nil {
 		t.Errorf("first name page refused: %v", err)
 	} else if len(page.Items) != 1 || page.Items[0].DisplayName != "a.txt" || page.Total == nil || *page.Total != 8 || page.Listing.Coverage != apiv1.CoverageFull || len(page.Warnings) != 0 {
@@ -84,7 +85,7 @@ func TestInventoryContinuationReadsDamagedDirectory(t *testing.T) {
 	record, id, damage := damageableDirectoryListing(t)
 	params := apiv1.ListEntriesParams{Limit: new(1)}
 	for range 3 {
-		page, err := record.entries(t.Context(), id, params)
+		page, err := record.Entries(t.Context(), id, params)
 		if err != nil || page.NextCursor == nil {
 			t.Fatal(page, err)
 		}

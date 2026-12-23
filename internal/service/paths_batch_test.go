@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestABatchObservesFromTheInventoryInUse registers two paths of a Bucket
@@ -26,11 +27,11 @@ func TestABatchObservesFromTheInventoryInUse(t *testing.T) {
 	ctx := context.Background()
 	record := openV1Record(t)
 	id := record.gcsTestBucket(t, false).ID
-	if err := record.importInUse(ctx, id, copySwathTestDataset(t, swathFixture(t, gcsFixture))); err != nil {
+	if err := record.ImportInUse(ctx, id, swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := record.client.ApplyPathBatchWithBodyWithResponse(ctx, id, "application/json", strings.NewReader(`{"items":[{"path":"a/"},{"path":"not-listed/"}]}`))
+	response, err := record.Client.ApplyPathBatchWithBodyWithResponse(ctx, id, "application/json", strings.NewReader(`{"items":[{"path":"a/"},{"path":"not-listed/"}]}`))
 	if err != nil || response.JSON200 == nil {
 		t.Fatalf("applyPathBatch = %v %s", err, response.Body)
 	}

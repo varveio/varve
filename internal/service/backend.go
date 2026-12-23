@@ -11,14 +11,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/listingrun"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathlist"
 )
 
 // OpenStampedServer opens a long-running server reporting build, the
@@ -70,7 +73,7 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
 		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
-		backend.Lister = newInventoryLister(settling, record.service, refresher, home, Home(backend.ListingHome), record.limits)
+		backend.Lister = newInventoryLister(settling, record.service, refresher, home, record.listingHome, record.runner)
 		closeRecord := func() error {
 			return errors.Join(settling.closeWritable(), record.close())
 		}
@@ -124,16 +127,15 @@ func (emptyRecordFolderError) TemporaryFolder() bool {
 // composition is the domain over one opened store of one home, as every
 // server and in-process client of this package has it.
 type composition struct {
-	store          *sqlite.Store
-	home           Home
-	listingFiles   listingFiles
-	bucketChildren *listingSource
-	liveReads      *liveReads
-	limits         *listingLimits
-	service        *storage.Service
-	explore        *explore.Service
-	resolver       *refreshObserverResolver
-	refresher      *storage.Refresher
+	store       *sqlite.Store
+	home        Home
+	listingHome Home
+	runner      listingrun.Runner
+	reads       listingread.Reads
+	service     *storage.Service
+	explore     *explore.Service
+	resolver    storage.RefreshResolver
+	refresher   *storage.Refresher
 }
 
 // compose builds the domain over store, the record of home: this
@@ -148,7 +150,7 @@ type composition struct {
 // folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
 func compose(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
-	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, logger)
+	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger})
 }
 
 // newCursorSecret is a cursor secret of this process, drawn once for a
@@ -161,19 +163,20 @@ func newCursorSecret() []byte {
 }
 
 // composeOver is compose with the service and the refresher reading
-// their storage through repository, which reads store, and machine, and
+// their storage through repository, which reads store, and machine,
 // exploration listing a Filesystem's folders live through children, nil
-// for none. The storage and explore services are both given
-// cursorSecret, so that the server takes the cursors of each.
-func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
-	files := listingFiles{home: listingRoot(home)}
-	store.SetListingHome(string(files.home))
-	reads := newListingReads(store, string(home))
-	bucketChildren := reads.listingSource
-	bucketChildren.inventories.setLogger(logger)
+// for none, and the listing reads built with options, whose record home is
+// home's. The storage and explore services are both given cursorSecret, so
+// that the server takes the cursors of each.
+func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options) composition {
+	root := listingRoot(home)
+	store.SetListingHome(string(root))
+	options.RecordHome = string(home)
+	reads := listingread.New(store, options)
+	runner := newListingRunner(root, store, reads)
 	service, err := storage.New(repository, machine, storage.Readers{
 		Figures:      reads,
-		ListingFiles: files,
+		ListingFiles: runner.Files(),
 		Locations:    storage.ProviderLocations,
 	}, cursorSecret, nil, nil)
 	if err != nil {
@@ -189,20 +192,19 @@ func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.
 		panic(err) // a composition of this package gives a whole cursor secret
 	}
 
-	resolver := newRefreshObserverResolver(version, bucketChildren.inventories, resolverOptions{limits: reads.limits()})
+	resolver := reads.Resolver(version)
 	refresher := storage.NewRefresher(currentKeeping{repository}, resolver, service, nil)
 
 	return composition{
-		store:          store,
-		home:           home,
-		listingFiles:   files,
-		bucketChildren: bucketChildren,
-		liveReads:      reads.liveReads,
-		limits:         reads.limits(),
-		service:        service,
-		explore:        explorer,
-		resolver:       resolver,
-		refresher:      refresher,
+		store:       store,
+		home:        home,
+		listingHome: root,
+		runner:      runner,
+		reads:       reads,
+		service:     service,
+		explore:     explorer,
+		resolver:    resolver,
+		refresher:   refresher,
 	}
 }
 
@@ -211,43 +213,6 @@ func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.
 type serviceRecord interface {
 	storage.Repository
 	storage.RefreshRepository
-}
-
-// reads is what the composition's service reads storages through.
-func (record composition) reads() listingReads {
-	return listingReads{listingSource: record.bucketChildren, liveReads: record.liveReads}
-}
-
-// listingReads is what a service reads storages through
-// (storage.Readers.Figures, and explore.Readers.Buckets and Usages):
-// inventories and a Bucket's children through the listing source, and
-// what a storage holds now through the live reads.
-type listingReads struct {
-	*listingSource
-	*liveReads
-}
-
-// newListingReads builds the listing source over handles and the live
-// reads of the record in recordHome, which share one listingLimits.
-func newListingReads(handles storage.InventoryRepository, recordHome string) listingReads {
-	reads := listingReads{listingSource: newListingSource(handles), liveReads: newLiveReads(recordHome)}
-	limits := &listingLimits{}
-	reads.listingSource.limits, reads.liveReads.limits = limits, limits
-	if reads.listingSource.inventories != nil {
-		reads.listingSource.inventories.limits = limits
-	}
-	return reads
-}
-
-// limits are the listingLimits the reads share.
-func (reads listingReads) limits() *listingLimits {
-	return reads.listingSource.limits
-}
-
-// setOpenLive makes both open a Bucket's live lister with open.
-func (reads listingReads) setOpenLive(open func(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (swathsource.Lister, error)) {
-	reads.listingSource.openLive = open
-	reads.liveReads.openLive = open
 }
 
 // backend is the v1 server's backend over the composition: its store,
@@ -259,8 +224,8 @@ func (reads listingReads) setOpenLive(open func(ctx context.Context, bucket stor
 // remover.
 func (record composition) backend() server.Backend {
 	home := record.home
-	root := record.listingFiles.home
-	lister := newInventoryLister(record.store, record.service, record.refresher, home, root, record.limits)
+	root := record.listingHome
+	lister := newInventoryLister(record.store, record.service, record.refresher, home, root, record.runner)
 
 	return server.Backend{
 		Service:     record.service,
@@ -273,11 +238,75 @@ func (record composition) backend() server.Backend {
 		Mounts:      mounts.Read,
 
 		FilesystemAdded:  newOwnFolders(home, record.service, nil).FilesystemAdded,
-		Inventories:      storage.NewInventoryImporter(record.store, importListings{limits: record.limits}, record.refresher, home.InventoriesDirectory(), nil, nil),
+		Inventories:      storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, home.InventoriesDirectory(), nil, nil),
 		Lister:           lister,
-		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.listingFiles, string(home)),
+		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.runner.Files(), string(home)),
 	}
 }
+
+// newInventoryLister composes the lister of the record over store and
+// reachability, for the record's home home, with runner writing its files
+// from root, that home as it was resolved when the backend was composed
+// (listingRoot); refresher puts each listing of a whole storage that
+// completes in use, reading it from its folder under root, below which
+// the read follows no link. The root of each listing of a
+// Filesystem it starts is checked first (rootCheck).
+func newInventoryLister(store storage.InventoryListStore, reachability storage.ReachabilityChecker, refresher *storage.Refresher, home, root Home, runner listingrun.Runner) *storage.InventoryLister {
+	own, valid := ownHome(home)
+	lister := storage.NewInventoryLister(store, reachability, runner.Files(), runner, own, valid)
+
+	// A root check produces no observation, so its source has no producer
+	// version.
+	roots := rootCheck{roots: localfs.NewSource("")}
+	return lister.PuttingInUse(refresher, string(root)).CheckingSource(roots)
+}
+
+// newListingRunner is the runner of the record's listings, written from
+// root, with bindings and reads: this executable started again as the
+// listing child, in this process's whole environment, which swathlist
+// filters (swathlist.Command), within listingStopAllowance.
+func newListingRunner(root Home, bindings listingrun.Bindings, reads listingread.Reads) listingrun.Runner {
+	runner, err := listingrun.New(listingrun.Options{
+		Home:          string(root),
+		Bindings:      bindings,
+		Reads:         reads,
+		Program:       thisExecutable,
+		Arguments:     []string{swathlist.ChildArgument},
+		Environment:   os.Environ,
+		StopAllowance: listingStopAllowance,
+	})
+	if err != nil {
+		panic(err) // listingStopAllowance is positive
+	}
+	return runner
+}
+
+// thisExecutable is this executable's path, which varve starts again as
+// a listing child (cmd/varve, swathlist.RunChild), resolved for each
+// attempt (listingrun.Options.Program), so that an attempt finds the
+// binary where os.Executable says it is then, as each did before the
+// runner took its program. An error resolving it fails that attempt
+// alone.
+func thisExecutable() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("locate this executable: %w", err)
+	}
+	return executable, nil
+}
+
+// listingStopAllowance is how long a lister asked to stop (SIGTERM) has
+// to exit before it is killed (listingrun.Options.StopAllowance). It
+// bounds how long an inventory stays canceling in a process that lives:
+// the listing is then settled from what the lister left. A lister whose
+// carrier has died exits once it has passed too (swathlist.FollowCarrier).
+// A variable so that a test can shorten it.
+var listingStopAllowance = 10 * time.Second
+
+// listingSettleAllowance is how long closing the record waits, beyond
+// listingStopAllowance, for its stopped listings to be reaped and settled
+// (closeAfterListings). A variable so that a test can shorten it.
+var listingSettleAllowance = 5 * time.Second
 
 // closeAfterListings closes the backend within one deadline,
 // listingStopAllowance and listingSettleAllowance from its call: first the
@@ -326,5 +355,5 @@ func closeWithin(ctx context.Context, closeRecord func() error) error {
 
 // close closes the Bucket children and then the store.
 func (record composition) close() error {
-	return errors.Join(record.bucketChildren.Close(), record.store.Close())
+	return errors.Join(record.reads.Close(), record.store.Close())
 }

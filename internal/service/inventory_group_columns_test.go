@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // groupColumnsRecord has a pipeline's task in a Bucket without an
@@ -20,22 +21,22 @@ import (
 func groupColumnsRecord(t *testing.T) (wiredRecord, string) {
 	t.Helper()
 	record := newWiredRecord(t)
-	inventoried := record.addGCSBucket(t, "fixture-gcs")
-	plain := record.addGCSBucket(t, "plain-gcs")
+	inventoried := record.AddGCSBucket(t, "fixture-gcs")
+	plain := record.AddGCSBucket(t, "plain-gcs")
 	for bucket, kind := range map[string]string{inventoried: "output", plain: "task"} {
 		body := fmt.Sprintf(`{"path":"","tags":{"pipeline":"p","kind":%q},"refresh":false}`, kind)
-		if status, answer := record.call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
+		if status, answer := record.Call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
-	if status, answer := record.call(t, "POST", "/api/v1/storage/"+inventoried+"/paths", `{"path":"c/","attributes":{"role":"y"},"refresh":false}`); status != 201 && status != 200 {
+	if status, answer := record.Call(t, "POST", "/api/v1/storage/"+inventoried+"/paths", `{"path":"c/","attributes":{"role":"y"},"refresh":false}`); status != 201 && status != 200 {
 		t.Fatalf("register c/ = %d %v", status, answer)
 	}
 	typed, err := extid.Parse(inventoried)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listing := gcsListing(t)
+	listing := swathtest.GcsListing(t)
 	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, listing)
 	return record, listing
 }
@@ -49,7 +50,7 @@ func TestGroupBasisCountsItsOwnStorages(t *testing.T) {
 	record, _ := groupColumnsRecord(t)
 	query := func(body string) map[string]any {
 		t.Helper()
-		status, answer := record.call(t, "POST", "/api/v1/paths/query", body)
+		status, answer := record.Call(t, "POST", "/api/v1/paths/query", body)
 		if status != 200 {
 			t.Fatalf("query %s = %d %v", body, status, answer)
 		}
@@ -66,7 +67,7 @@ func TestGroupBasisCountsItsOwnStorages(t *testing.T) {
 		"pipeline":     groups["pipeline"],
 		"kind":         groups["kind"],
 		"summary":      body["summary"],
-		"columns of p": at(body, "groups.pipeline.values").([]any)[0].(map[string]any)["columns"],
+		"columns of p": swathtest.At(body, "groups.pipeline.values").([]any)[0].(map[string]any)["columns"],
 	} {
 		want := "subtree 1"
 		if name == "kind" {
@@ -94,7 +95,7 @@ func TestHiddenGroupColumnsReadNoOtherPaths(t *testing.T) {
 
 	rows := map[string]any{}
 	for _, columns := range []string{``, `,"group_columns":"kind"`} {
-		status, body := record.call(t, "POST", "/api/v1/paths/query", `{"filter":{"query":"kind:task"},"include":["groups"],"group_by":["pipeline"],"group_unfiltered_keys":true`+columns+`}`)
+		status, body := record.Call(t, "POST", "/api/v1/paths/query", `{"filter":{"query":"kind:task"},"include":["groups"],"group_by":["pipeline"],"group_unfiltered_keys":true`+columns+`}`)
 		if status != 200 {
 			t.Fatalf("query%s = %d %v", columns, status, body)
 		}
@@ -113,7 +114,7 @@ func TestHiddenGroupColumnsReadNoOtherPaths(t *testing.T) {
 // cost, as a group of every matching path does, and has no value.
 func TestSummaryStatesItsStorages(t *testing.T) {
 	record, _ := groupColumnsRecord(t)
-	status, body := record.call(t, "POST", "/api/v1/paths/query", `{"include":["summary","groups"],"group_by":["pipeline"]}`)
+	status, body := record.Call(t, "POST", "/api/v1/paths/query", `{"include":["summary","groups"],"group_by":["pipeline"]}`)
 	if status != 200 {
 		t.Fatalf("query = %d %v", status, body)
 	}

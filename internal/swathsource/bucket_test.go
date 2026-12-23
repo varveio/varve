@@ -88,7 +88,7 @@ func describeObject(entry listing.Entry) string {
 }
 
 // expectedBucketAnswers is what askBucket learns from the keys that
-// internal/service/testdata/gen.sh lists into s3-objects.
+// internal/swathtest/testdata/gen.sh lists into s3-objects.
 var expectedBucketAnswers = bucketAnswers{
 	Pages: map[string][]string{
 		"": {
@@ -143,7 +143,7 @@ func TestBucketListersAnswerAsTheirInventory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
-	dataset, err := reader.OpenDir(ctx, filepath.Join("..", "service", "testdata", "s3-objects"), seekparquet.OpenOptions{})
+	dataset, err := reader.OpenDir(ctx, filepath.Join("..", "swathtest", "testdata", "s3-objects"), seekparquet.OpenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

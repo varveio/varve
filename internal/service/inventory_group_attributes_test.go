@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // A group adds up the attributes of each matching path once, the nested
@@ -15,7 +16,7 @@ import (
 // inventory and so uses the subtree rule.
 func TestGroupAttributesOnPartitionAndRecordAlone(t *testing.T) {
 	record := newWiredRecord(t)
-	bucket := record.addGCSBucket(t, "fixture-gcs")
+	bucket := record.AddGCSBucket(t, "fixture-gcs")
 	typed, err := extid.Parse(bucket)
 	if err != nil {
 		t.Fatal(err)
@@ -25,14 +26,14 @@ func TestGroupAttributesOnPartitionAndRecordAlone(t *testing.T) {
 		`{"path":"logs/","attributes":{"run.hours":4,"run.status":"FAILED"},"refresh":false}`,
 		`{"path":"tmp/","attributes":{"run.hours":"n/a"},"refresh":false}`,
 	} {
-		if status, answer := record.call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
+		if status, answer := record.Call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
-	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, gcsListing(t))
+	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GcsListing(t))
 
 	for figures, basis := range map[string]string{"all": "partition", "record": "subtree"} {
-		status, body := record.call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))
+		status, body := record.Call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))
 		if status != 200 {
 			t.Fatalf("%s: query = %d %v", figures, status, body)
 		}
@@ -56,7 +57,7 @@ func TestGroupAttributesOnPartitionAndRecordAlone(t *testing.T) {
 // equals that value but for the value itself.
 func TestSummaryIsTheOneValueOfAllPaths(t *testing.T) {
 	record := newWiredRecord(t)
-	bucket := record.addGCSBucket(t, "fixture-gcs")
+	bucket := record.AddGCSBucket(t, "fixture-gcs")
 	typed, err := extid.Parse(bucket)
 	if err != nil {
 		t.Fatal(err)
@@ -66,14 +67,14 @@ func TestSummaryIsTheOneValueOfAllPaths(t *testing.T) {
 		`{"path":"logs/","attributes":{"run.hours":4,"run.status":"FAILED"},"refresh":false}`,
 		`{"path":"tmp/","attributes":{"run.hours":"n/a"},"refresh":false}`,
 	} {
-		if status, answer := record.call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
+		if status, answer := record.Call(t, "POST", "/api/v1/storage/"+bucket+"/paths", body); status != 201 && status != 200 {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
-	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, gcsListing(t))
+	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GcsListing(t))
 
 	for _, figures := range []string{"all", "record"} {
-		status, body := record.call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups","summary"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))
+		status, body := record.Call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups","summary"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))
 		if status != 200 {
 			t.Fatalf("%s: query = %d %v", figures, status, body)
 		}

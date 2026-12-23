@@ -214,7 +214,7 @@ func TestCreateInventoryListsTheRootItChecked(t *testing.T) {
 			}
 			record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
 
-			status, created := record.create(t, "")
+			status, created := record.Create(t, "")
 			if status != http.StatusCreated {
 				t.Fatalf("createInventory = %d %v", status, created)
 			}
@@ -232,7 +232,7 @@ func TestCreateInventoryListsTheRootItChecked(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
+			ended := record.WaitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 			if ended["in_use"] != true {
 				return
 			}
@@ -266,7 +266,7 @@ func TestCreateInventoryListsTheMarkedVolumeItChecked(t *testing.T) {
 	}
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
 
-	status, created := record.create(t, "")
+	status, created := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, created)
 	}
@@ -285,7 +285,7 @@ func TestCreateInventoryListsTheMarkedVolumeItChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ended := record.waitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, created["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	if ended["in_use"] == true {
 		t.Fatalf("the inventory in use lists the folder left at work's path, without the marker the record expects: %v", ended)
 	}
@@ -307,7 +307,7 @@ func TestResumeInventoryRefusesAReplacedRoot(t *testing.T) {
 	}
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
 	orphan := record.recordOrphan(t)
-	if interrupted := record.inventory(t, orphan); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, orphan); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 

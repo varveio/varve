@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	swath "github.com/varveio/swath/command"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func TestUnreadEntriesOnlySurvivesReopen(t *testing.T) {
@@ -30,16 +31,16 @@ func TestUnreadEntriesOnlySurvivesReopen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	denyCoverageRead(t, locked)
+	swathtest.DenyCoverageRead(t, locked)
 
 	record := openListerRecord(t, home, work)
 	if status, body := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data","refresh":false}`); status != http.StatusCreated {
 		t.Fatalf("register: %d %v", status, body)
 	}
 	refreshCoverage(t, record, `{"source":"live"}`)
-	assertUnreadCoverage(t, observedCoverage(t, record), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, observedCoverage(t, record), "truncated", 1)
 
-	ended := listOnce(t, record)
+	ended := record.ListOnce(t)
 	id := ended["id"].(string)
 	if ended["in_use"] != true {
 		t.Fatalf("settled listing is not in use: %v", ended)
@@ -49,23 +50,23 @@ func TestUnreadEntriesOnlySurvivesReopen(t *testing.T) {
 	}
 	record = openListerRecord(t, home, work)
 
-	assertUnreadCoverage(t, record.inventory(t, id)["result"].(map[string]any), "truncated", 1)
-	assertUnreadCoverage(t, getCoverage(t, record, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
-	machine := getCoverage(t, record, "/api/v1/machines/-/usage?path="+url.QueryEscape(data))
-	assertUnreadCoverage(t, machine, "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, record.Inventory(t, id)["result"].(map[string]any), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, record.Get(t, "/api/v1/storage/work/usage?path=data"), "truncated", 1)
+	machine := record.Get(t, "/api/v1/machines/-/usage?path="+url.QueryEscape(data))
+	swathtest.AssertUnreadCoverage(t, machine, "truncated", 1)
 
 	pageRoute := "/api/v1/storage/work/entries?source=inventory&path=data&limit=1"
-	page := getCoverage(t, record, pageRoute)
+	page := record.Get(t, pageRoute)
 	assertInventoryPageUnreadCoverage(t, page)
 	cursor, ok := page["next_cursor"].(string)
 	if !ok || cursor == "" {
 		t.Fatalf("first page has no continuation: %v", page)
 	}
-	next := getCoverage(t, record, pageRoute+"&cursor="+url.QueryEscape(cursor))
+	next := record.Get(t, pageRoute+"&cursor="+url.QueryEscape(cursor))
 	assertInventoryPageUnreadCoverage(t, next)
 
 	refreshCoverage(t, record, `{"source":"inventory"}`)
-	assertUnreadCoverage(t, observedCoverage(t, record), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, observedCoverage(t, record), "truncated", 1)
 }
 
 func TestUnreadEntriesOnlyOmittedAfterBudgetStop(t *testing.T) {
@@ -84,7 +85,7 @@ func TestUnreadEntriesOnlyOmittedAfterBudgetStop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	denyCoverageRead(t, locked)
+	swathtest.DenyCoverageRead(t, locked)
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), work)
 	if status, body := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data","refresh":false}`); status != http.StatusCreated {
 		t.Fatalf("register: %d %v", status, body)
@@ -95,7 +96,7 @@ func TestUnreadEntriesOnlyOmittedAfterBudgetStop(t *testing.T) {
 	if exclusions["over_budget"] == float64(0) {
 		t.Fatalf("the walk must hit its entry budget: %v", exclusions)
 	}
-	assertUnreadCoverage(t, observation, "truncated", 0)
+	swathtest.AssertUnreadCoverage(t, observation, "truncated", 0)
 }
 
 func TestUnreadEntriesOnlyAbsentForFilteredAndNamesListings(t *testing.T) {
@@ -127,15 +128,15 @@ func TestUnreadEntriesOnlyAbsentForFilteredAndNamesListings(t *testing.T) {
 				t.Fatalf("import: %d %v", status, imported)
 			}
 			inventory := imported["inventory"].(map[string]any)
-			shown := record.inventory(t, inventory["id"].(string))
-			assertUnreadCoverage(t, shown["result"].(map[string]any), test.coverage, 0)
+			shown := record.Inventory(t, inventory["id"].(string))
+			swathtest.AssertUnreadCoverage(t, shown["result"].(map[string]any), test.coverage, 0)
 		})
 	}
 }
 
 func assertInventoryPageUnreadCoverage(t *testing.T, page map[string]any) {
 	t.Helper()
-	assertUnreadCoverage(t, page["listing"].(map[string]any), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, page["listing"].(map[string]any), "truncated", 1)
 	warnings := page["warnings"].([]any)
 	if len(warnings) != 1 {
 		t.Fatalf("page warnings = %v, want one unread_entries warning", warnings)
@@ -144,21 +145,6 @@ func assertInventoryPageUnreadCoverage(t *testing.T, page map[string]any) {
 	if warning["code"] != "unread_entries" || warning["count"] != float64(1) {
 		t.Fatalf("page warning = %v, want unread_entries counted once", warning)
 	}
-}
-
-func denyCoverageRead(t *testing.T, path string) {
-	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("chmod 000 does not deny root")
-	}
-	if err := os.Chmod(path, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chmod(path, 0o700); err != nil {
-			t.Error(err)
-		}
-	})
 }
 
 func refreshCoverage(t *testing.T, record *listerRecord, request string) {
@@ -170,22 +156,5 @@ func refreshCoverage(t *testing.T, record *listerRecord, request string) {
 
 func observedCoverage(t *testing.T, record *listerRecord) map[string]any {
 	t.Helper()
-	return getCoverage(t, record, "/api/v1/storage/work/path?path=data")["observation"].(map[string]any)
-}
-
-func getCoverage(t *testing.T, record *listerRecord, route string) map[string]any {
-	t.Helper()
-	status, body := record.serve(http.MethodGet, route, "")
-	if status != http.StatusOK {
-		t.Fatalf("%s: %d %v", route, status, body)
-	}
-	return body
-}
-
-func assertUnreadCoverage(t *testing.T, body map[string]any, coverage string, unread int64) {
-	t.Helper()
-	value, present := body["unread_entries_only"]
-	if body["coverage"] != coverage || present != (unread > 0) || present && value != float64(unread) {
-		t.Fatalf("coverage = %v, unread_entries_only = %v (present %t), want %s with %d (zero means absent)", body["coverage"], value, present, coverage, unread)
-	}
+	return record.Get(t, "/api/v1/storage/work/path?path=data")["observation"].(map[string]any)
 }

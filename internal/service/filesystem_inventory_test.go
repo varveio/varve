@@ -12,18 +12,16 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
-	"github.com/varveio/swath/reader"
-	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // localExpectation is a local fixture's DuckDB-derived content: every entry,
@@ -40,7 +38,7 @@ type localExpectation struct {
 
 func loadLocalExpectation(t *testing.T, name string) localExpectation {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", name+".expected.json"))
+	data, err := os.ReadFile(swathtest.Dataset(t, name) + ".expected.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,12 +142,12 @@ func (expected localExpectation) children(scope string) []string {
 // followed, empty directories listed, and a name that is not UTF-8 shown
 // inert with its key bytes. The tree is never read.
 func TestFilesystemInventoryContents(t *testing.T) {
-	for _, fixture := range []string{localFixture, localNamesFixture} {
+	for _, fixture := range []string{swathtest.LocalEntries, swathtest.LocalNames} {
 		t.Run(fixture, func(t *testing.T) {
 			ctx := context.Background()
 			selected := openV1Record(t)
-			id, root := selected.inventoryFilesystemID(t)
-			seedGroupInventory(t, selected.backend, id, localDatasetAt(t, fixture, root))
+			id, root := selected.InventoryFilesystemID(t)
+			seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, fixture, root))
 			expected := loadLocalExpectation(t, fixture)
 
 			for _, scope := range []string{"", "dir/", "dir/nested/", "empty/"} {
@@ -286,8 +284,8 @@ func equalTimeText(got *time.Time, want *string) bool {
 func TestFilesystemInventoryCursorsAndFailures(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	first := localDatasetAt(t, localFixture, root)
+	id, root := selected.InventoryFilesystemID(t)
+	first := swathtest.LocalAt(t, swathtest.LocalEntries, root)
 	seedGroupInventory(t, selected.backend, id, first)
 	page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1})
 	if err != nil || page.NextCursor == nil {
@@ -296,15 +294,15 @@ func TestFilesystemInventoryCursorsAndFailures(t *testing.T) {
 	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); err != nil {
 		t.Fatalf("second page: %v", err)
 	}
-	if _, err := selected.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !swathtest.HasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("cursor in another directory = %v", err)
 	}
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localNamesFixture, root))
-	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !hasCode(err, apierr.CodeInvalidCursor) {
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalNames, root))
+	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 1, Cursor: page.NextCursor}); !swathtest.HasCode(err, apierr.CodeInvalidCursor) {
 		t.Fatalf("stale cursor = %v", err)
 	}
 
-	unreadable := localDatasetAt(t, localFixture, root)
+	unreadable := swathtest.LocalAt(t, swathtest.LocalEntries, root)
 	seedGroupInventory(t, selected.backend, id, unreadable)
 	if err := os.RemoveAll(filepath.Join(unreadable, "data")); err != nil {
 		t.Fatal(err)
@@ -318,11 +316,6 @@ func TestFilesystemInventoryCursorsAndFailures(t *testing.T) {
 	}
 }
 
-func hasCode(err error, code apierr.Code) bool {
-	var portable *apierr.Error
-	return errors.As(err, &portable) && portable.Code() == code
-}
-
 // TestOtherMachineFilesystemBrowsesItsInventory browses an inventory of a Filesystem recorded on another machine, whose tree this
 // machine cannot read, and still refuses a live refresh of it.
 func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
@@ -330,7 +323,7 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 	home := Home(t.TempDir())
 	database := home.DatabasePath()
 	selected := openV1RecordAt(t, home)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	db, err := sql.Open("sqlite", database)
 	if err != nil {
 		t.Fatal(err)
@@ -338,7 +331,7 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
 
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localFixture, root))
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 	page, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -347,10 +340,10 @@ func TestOtherMachineFilesystemBrowsesItsInventory(t *testing.T) {
 	for _, entry := range page.Items {
 		keys = append(keys, entryKey(entry))
 	}
-	if want := loadLocalExpectation(t, localFixture).children(""); strings.Join(keys, "|") != strings.Join(want, "|") {
+	if want := loadLocalExpectation(t, swathtest.LocalEntries).children(""); strings.Join(keys, "|") != strings.Join(want, "|") {
 		t.Fatalf("root contents = %q, want %q", keys, want)
 	}
-	if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", from(storage.EntrySourceLive)); !hasCode(err, apierr.CodeOnOtherMachine) {
+	if _, err := selected.backend.Refresher.RefreshPath(ctx, id, "", swathtest.From(storage.EntrySourceLive)); !swathtest.HasCode(err, apierr.CodeOnOtherMachine) {
 		t.Fatalf("live refresh on another machine = %v", err)
 	}
 }
@@ -365,11 +358,11 @@ func TestFilesystemInventoryStoppedAtMounts(t *testing.T) {
 	selected := openV1Record(t)
 	browse := func(location, path string) explore.EntryPage {
 		t.Helper()
-		id, root := selected.inventoryFilesystemID(t)
-		dataset := localDatasetAt(t, localFixture, root)
+		id, root := selected.InventoryFilesystemID(t)
+		dataset := swathtest.LocalAt(t, swathtest.LocalEntries, root)
 		if location == "one_filesystem" {
-			editManifest(t, dataset, func(manifest map[string]any) {
-				swathExtension(manifest)["coverage"].(map[string]any)["filters"] = []any{map[string]any{"filter": "one_file_system", "value": nil}}
+			swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+				swathtest.Extension(manifest)["coverage"].(map[string]any)["filters"] = []any{map[string]any{"filter": "one_file_system", "value": nil}}
 			})
 		}
 		seedGroupInventory(t, selected.backend, id, dataset)
@@ -399,10 +392,10 @@ func TestFilesystemInventoryStoppedAtMounts(t *testing.T) {
 func TestFilesystemInventoryExcludedEntryTruncatesItsAncestors(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	dataset := localDatasetAt(t, localFixture, root)
-	editManifest(t, dataset, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["exclusions"] = []any{"dir/nested/inventories/"}
+	id, root := selected.InventoryFilesystemID(t)
+	dataset := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["exclusions"] = []any{"dir/nested/inventories/"}
 	})
 	seedGroupInventory(t, selected.backend, id, dataset)
 
@@ -418,68 +411,6 @@ func TestFilesystemInventoryExcludedEntryTruncatesItsAncestors(t *testing.T) {
 	}
 }
 
-// TestExcludesBelowMatchesDirectoryBoundary matches an exclusion under a
-// level on a directory boundary: "dir/nested2/" is not under "dir/nested/".
-func TestExcludesBelowMatchesDirectoryBoundary(t *testing.T) {
-	metadata := reader.Metadata{Coverage: &reader.Coverage{Exclusions: []string{"dir/nested2/inventories/"}}}
-	for _, test := range []struct {
-		scope string
-		below bool
-	}{
-		{"", true},
-		{"dir/", true},
-		{"dir/nested2/", true},
-		{"dir/nested/", false},
-		{"empty/", false},
-	} {
-		if below := excludesBelow(metadata, []byte(test.scope)); below != test.below {
-			t.Errorf("scope %q: excluded below = %t, want %t", test.scope, below, test.below)
-		}
-	}
-}
-
-// TestExcludedMountComparesDevices decides from the directory's and its
-// parent's devices, or the root's for a directory directly in the root:
-// the same device lists in full; another device, or an unknown one, may be
-// a mount the listing skipped.
-func TestExcludedMountComparesDevices(t *testing.T) {
-	one, two := uint64(1), uint64(2)
-	for _, test := range []struct {
-		name      string
-		directory *uint64
-		parent    *uint64
-		same      bool
-	}{
-		{"same device", &one, &one, true},
-		{"another device", &two, &one, false},
-		{"unknown device", nil, &one, false},
-	} {
-		if same := sameDevice(test.directory, test.parent); same != test.same {
-			t.Errorf("%s: same = %t", test.name, same)
-		}
-	}
-	for _, test := range []struct {
-		name  string
-		root  *uint64
-		issue *storage.EntryIssue
-	}{
-		{"root's device", &one, nil},
-		{"another device than the root's", &two, new(storage.EntryIssueNestedMount)},
-		{"unknown root device", nil, new(storage.EntryIssueError)},
-	} {
-		root := func(context.Context) (*uint64, error) { return test.root, nil }
-		issue, err := listedDirectoryIssue(context.Background(), nil, listing.Entry{Key: []byte("empty/"), Device: &one}, root)
-		if err != nil || !reflect.DeepEqual(issue, test.issue) {
-			t.Errorf("directory in the root, %s: issue = %v, %v", test.name, issue, err)
-		}
-	}
-	for scope, parent := range map[string]string{"a/": "", "a/b/": "a/", "a/b/c/": "a/b/"} {
-		if got := string(parentDirectoryKey([]byte(scope))); got != parent {
-			t.Errorf("parent of %q = %q, want %q", scope, got, parent)
-		}
-	}
-}
-
 // TestFilesystemInventoryDirectoryTotals gives each listed directory its
 // files beneath it, as a Filesystem refresh counts them: files only, their
 // bytes, unknown bytes when the listing has no sizes, and in a
@@ -490,11 +421,11 @@ func TestFilesystemInventoryDirectoryTotals(t *testing.T) {
 	selected := openV1Record(t)
 	listing := func(fixture string, filters []any) map[string]*explore.EntrySubtree {
 		t.Helper()
-		id, root := selected.inventoryFilesystemID(t)
-		dataset := localDatasetAt(t, fixture, root)
+		id, root := selected.InventoryFilesystemID(t)
+		dataset := swathtest.LocalAt(t, fixture, root)
 		if filters != nil {
-			editManifest(t, dataset, func(manifest map[string]any) {
-				swathExtension(manifest)["coverage"].(map[string]any)["filters"] = filters
+			swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+				swathtest.Extension(manifest)["coverage"].(map[string]any)["filters"] = filters
 			})
 		}
 		seedGroupInventory(t, selected.backend, id, dataset)
@@ -509,7 +440,7 @@ func TestFilesystemInventoryDirectoryTotals(t *testing.T) {
 		return subtrees
 	}
 
-	full := listing(localFixture, nil)
+	full := listing(swathtest.LocalEntries, nil)
 	for path, want := range map[string]struct{ files, bytes int64 }{
 		"dir":   {2, 8192},
 		"empty": {0, 0},
@@ -522,10 +453,10 @@ func TestFilesystemInventoryDirectoryTotals(t *testing.T) {
 		t.Fatalf("a file or symlink has totals: %+v, %+v", full["a.txt"], full["link"])
 	}
 
-	if names := listing(localNamesFixture, nil)["dir"]; names == nil || names.Files != 2 || names.AllocatedBytes != nil {
+	if names := listing(swathtest.LocalNames, nil)["dir"]; names == nil || names.Files != 2 || names.AllocatedBytes != nil {
 		t.Fatalf("names-only dir totals = %+v, want 2 files of unknown bytes", names)
 	}
-	mounts := listing(localFixture, []any{map[string]any{"filter": "one_file_system", "value": nil}})
+	mounts := listing(swathtest.LocalEntries, []any{map[string]any{"filter": "one_file_system", "value": nil}})
 	if empty := mounts["empty"]; empty == nil || empty.Files != 0 || empty.AllocatedBytes == nil || *empty.AllocatedBytes != 0 || mounts["dir"] == nil {
 		t.Fatalf("one_filesystem totals: empty %+v, dir %+v, want 0 files of 0 bytes for the empty directory on the root's device", empty, mounts["dir"])
 	}

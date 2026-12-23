@@ -78,7 +78,7 @@ func TestWindowsListingChildKeepsInputFailure(t *testing.T) {
 	}
 	defer owner.Close()
 
-	command, err := childCommand(nil, os.Stderr)
+	command, err := childCommand(thisChild(t), nil, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func startWindowsCarrierTest(t *testing.T, role string, allowance time.Duration)
 		t.Fatal(err)
 	}
 	listing := Listing{Source: ready.Addr().String(), Output: directory, Report: filepath.Join(directory, "report")}
-	child, err := startChild(listing, os.Stderr, owner, folder, allowance)
+	child, err := startChild(listing, thisChild(t), os.Stderr, owner, folder, allowance)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +501,7 @@ func TestWindowsListingKeepsItsWorkspaceAfterPreparation(t *testing.T) {
 	if err := os.MkdirAll(replacementWorkspace, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	child, err := workspace.StartInventory(files, 1, FilesystemListing(t.TempDir()), ownership, time.Second)
+	child, err := workspace.StartInventory(files, 1, FilesystemListing(t.TempDir()), thisChild(t), ownership, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -834,7 +834,11 @@ func runCarrierRole(dir string) int {
 	}
 	defer folder.Close()
 
-	child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, os.Stderr, owner, folder, orphanLimit)
+	command, err := thisExecutable()
+	if err != nil {
+		return failRole(err)
+	}
+	child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, command, os.Stderr, owner, folder, orphanLimit)
 	if err != nil {
 		return failRole(err)
 	}

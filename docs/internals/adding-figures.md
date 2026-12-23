@@ -61,7 +61,7 @@ Both live and saved Filesystem reports feed the usage tally. Check that `LiveUsa
 supplies the same inputs the figure needs from a saved listing. Carry the tally's result into
 `explore.Summary` through `inventorySummary`, which both readers use. For an exact
 Bucket object, follow `bucketObjectSummary` in the same file.
-[LiveUsage](../../internal/service/live_read.go) ·
+[LiveUsage](../../internal/listingread/live_read.go) ·
 [Usage summary](../../internal/explore/usage_summary.go)
 
 For Filesystems, keep file length separate from allocation in folders, age and size

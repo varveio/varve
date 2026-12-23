@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/swath/command"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -28,11 +29,11 @@ func TestUsagePartsKeepTheBaseFigures(t *testing.T) {
 	ctx := context.Background()
 
 	bucket, id := usageClient(t)
-	if err := bucket.importInUse(ctx, id.String(), copySwathTestDataset(t, swathFixture(t, s3Fixture))); err != nil {
+	if err := bucket.ImportInUse(ctx, id.String(), swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"deep/", "a/c/"} {
-		if _, err := bucket.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Description: wire.Of("kept"), Refresh: new(false)}); err != nil {
+		if _, err := bucket.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Description: wire.Of("kept"), Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,35 +41,27 @@ func TestUsagePartsKeepTheBaseFigures(t *testing.T) {
 		checkBaseFigures(t, bucket, id.String(), path)
 	}
 
-	disk, root := bucket.inventoryFilesystem(t)
-	writeMachineFiles(t, root, map[string]int{"top/one/two/a.bin": 4000, "top/one/two/b.txt": 5, "side/c.txt": 7, "d.txt": 1})
+	disk, root := bucket.InventoryFilesystem(t)
+	swathtest.WriteMachineFiles(t, root, map[string]int{"top/one/two/a.bin": 4000, "top/one/two/b.txt": 5, "side/c.txt": 7, "d.txt": 1})
 	dataset := filepath.Join(t.TempDir(), "listing")
-	if _, err := command.List(ctx, command.ListOptions{Source: root, Output: dataset, Metadata: filesystemListingTier(), OneFileSystem: true}); err != nil {
+	if _, err := command.List(ctx, command.ListOptions{Source: root, Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := bucket.importInUse(ctx, disk.ID, dataset); err != nil {
+	if err := bucket.ImportInUse(ctx, disk.ID, dataset); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"top", "top/one/two"} {
 		tags := wire.Of(map[string]*string{"team": new("red")})
-		if _, err := bucket.register(ctx, disk.ID, apiv1.CreatePathRequest{Path: path, Description: wire.Of("kept"), Tags: tags, Refresh: new(false)}); err != nil {
+		if _, err := bucket.Register(ctx, disk.ID, apiv1.CreatePathRequest{Path: path, Description: wire.Of("kept"), Tags: tags, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, path := range []string{"", "top", "top/one", "top/one/two", "side"} {
 		checkBaseFigures(t, bucket, disk.ID, path)
-		for _, part := range everyPart[1:] {
+		for _, part := range swathtest.EveryPart[1:] {
 			checkPartBesidePanelPath(t, bucket, disk.ID, path, part)
 		}
 	}
-}
-
-// everyPart asks a usage report for every part.
-var everyPart = []apiv1.UsagePart{
-	apiv1.UsagePartPanelPath, apiv1.UsagePartUnfiltered, apiv1.UsagePartTimeline, apiv1.UsagePartAges,
-	apiv1.UsagePartSizeBands, apiv1.UsagePartTypes, apiv1.UsagePartLargestFiles,
-	apiv1.UsagePartLargestOnePercentSizeBytes, apiv1.UsagePartMedianBytes, apiv1.UsagePartDescribed,
-	apiv1.UsagePartInspection, apiv1.UsagePartTags, apiv1.UsagePartHints, apiv1.UsagePartKinds, apiv1.UsagePartSpace,
 }
 
 // checkBaseFigures fails when the usage report of path, asked for alone, and
@@ -77,14 +70,14 @@ func checkBaseFigures(t *testing.T, record *v1Record, storage, path string) {
 	t.Helper()
 	ctx := context.Background()
 
-	alone, err := record.client.GetUsageWithResponse(ctx, storage, &apiv1.GetUsageParams{Path: &path})
+	alone, err := record.Client.GetUsageWithResponse(ctx, storage, &apiv1.GetUsageParams{Path: &path})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if alone.StatusCode() != http.StatusOK {
 		t.Fatalf("usage report of %q = %s", path, alone.Body)
 	}
-	parts, err := record.client.GetUsageWithResponse(ctx, storage, &apiv1.GetUsageParams{Path: &path, Include: &everyPart})
+	parts, err := record.Client.GetUsageWithResponse(ctx, storage, &apiv1.GetUsageParams{Path: &path, Include: &swathtest.EveryPart})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +109,7 @@ func checkPartBesidePanelPath(t *testing.T, record *v1Record, storage, path stri
 
 	var answers [2]map[string]any
 	for index, include := range [][]apiv1.UsagePart{{part}, {part, apiv1.UsagePartPanelPath}} {
-		response, err := record.client.GetUsageWithResponse(context.Background(), storage, &apiv1.GetUsageParams{Path: &path, Include: &include})
+		response, err := record.Client.GetUsageWithResponse(context.Background(), storage, &apiv1.GetUsageParams{Path: &path, Include: &include})
 		if err != nil {
 			t.Fatal(err)
 		}

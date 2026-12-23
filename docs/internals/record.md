@@ -38,7 +38,7 @@ with no transaction open, once, in ranges of consecutive keys read at once,
 each in key order: each range keeps the folders open at its key on a stack
 and decides each folder when its keys are past, and the folders open where
 ranges meet are added up and decided after
-([ordered ranges](../../internal/service/figures_ordered.go)). It then
+([ordered ranges](../../internal/listingread/figures_ordered.go)). It then
 writes in one transaction every path's own
 totals, its class rows, its profile and its observation, and stamps the
 handle with the manifest and the storage's `registration_generation` it
@@ -105,7 +105,7 @@ Replacing the handle, or clearing it, clears every stored total of the
 storage. A new version of the inventory in use that a refresh of a
 Bucket's folder wrote keeps them complete: the refresh asks the version's
 preparation to count the folder's keys in the old version and the new one
-([count](../../internal/service/range_version_figures.go)), and the write
+([count](../../internal/listingread/range_version_figures.go)), and the write
 of the version checks the old counts against the record, gives each
 registered path under the folder its own totals and profile, replaces
 the holder's part with `usage.ReplaceOwn`, deletes the profiles above the

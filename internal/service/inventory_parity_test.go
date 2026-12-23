@@ -16,14 +16,15 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
 func TestInventoryListFollowsPagesAndFilters(t *testing.T) {
 	record := newListerRecord(t)
-	completed := record.completedInventory(t)["id"]
+	completed := record.CompletedInventory(t)["id"]
 	failed := record.recordOrphan(t)
-	folder := filepath.Join(record.home.InventoriesDirectory(), record.workID(t).String())
+	folder := filepath.Join(record.home.InventoriesDirectory(), record.WorkID(t).String())
 	if err := os.Rename(folder, folder+".aside"); err != nil {
 		testtemp.SkipOpenFolderRename(t, err)
 		t.Fatal(err)
@@ -47,11 +48,11 @@ func TestInventoryListFollowsPagesAndFilters(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(folder, interrupted), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: payload, StorageID: record.workID(t), RequestedAt: now})
+	_, created, err := record.store.InsertPendingInventory(t.Context(), storage.PendingInventory{ID: payload, StorageID: record.WorkID(t), RequestedAt: now})
 	if err != nil || !created {
 		t.Fatalf("insert pending inventory = %t, %v", created, err)
 	}
-	if got := record.inventory(t, interrupted)["status"]; got != "interrupted" {
+	if got := record.Inventory(t, interrupted)["status"]; got != "interrupted" {
 		t.Fatalf("another inventory settled as %v, want interrupted", got)
 	}
 
@@ -97,7 +98,7 @@ func TestInventoryReportsPublishingPhase(t *testing.T) {
 	}
 	for _, state := range []string{"draining", "publishing", "done"} {
 		writeInventorySample(t, files.Folder(), time.Now().UTC(), state, 7)
-		item := record.inventory(t, id)
+		item := record.Inventory(t, id)
 		progress, _ := item["progress"].(map[string]any)
 		want := state
 		if state == "done" {
@@ -111,11 +112,11 @@ func TestInventoryReportsPublishingPhase(t *testing.T) {
 
 func TestInventoryReportsStoredBytes(t *testing.T) {
 	record := newListerRecord(t)
-	first := record.completedInventory(t)
-	second := record.completedInventory(t)
+	first := record.CompletedInventory(t)
+	second := record.CompletedInventory(t)
 	want := inventoryManifestBytes(t, first) + inventoryManifestBytes(t, second)
 
-	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, oneFilesystemListing(t, record.work)))
+	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
@@ -142,7 +143,7 @@ func TestInventoryReportsStoredBytes(t *testing.T) {
 
 func TestInventoryStoredBytesMeasuresNamedPart(t *testing.T) {
 	record := newListerRecord(t)
-	item := record.completedInventory(t)
+	item := record.CompletedInventory(t)
 	id := item["id"].(string)
 	want := inventoryManifestBytes(t, item)
 	part := listingPart(t, item["location"].(string))
@@ -156,21 +157,21 @@ func TestInventoryStoredBytesMeasuresNamedPart(t *testing.T) {
 	if writeErr != nil || closeErr != nil {
 		t.Fatalf("grow part by one byte: write %v, close %v", writeErr, closeErr)
 	}
-	if got, present := record.inventory(t, id)["stored_bytes"]; !present || got != float64(want+1) {
+	if got, present := record.Inventory(t, id)["stored_bytes"]; !present || got != float64(want+1) {
 		t.Errorf("grown part stored_bytes = %v, want %d", got, want+1)
 	}
 
 	if err := os.Remove(part); err != nil {
 		t.Fatal(err)
 	}
-	if got, present := record.inventory(t, id)["stored_bytes"]; present {
+	if got, present := record.Inventory(t, id)["stored_bytes"]; present {
 		t.Errorf("missing part stored_bytes = %v, want absent", got)
 	}
 }
 
 func TestInventoryStoredBytesRefusesLinkedPart(t *testing.T) {
 	record := newListerRecord(t)
-	item := record.completedInventory(t)
+	item := record.CompletedInventory(t)
 	inventoryManifestBytes(t, item)
 	part := listingPart(t, item["location"].(string))
 	parked := filepath.Join(t.TempDir(), filepath.Base(part))
@@ -178,14 +179,14 @@ func TestInventoryStoredBytesRefusesLinkedPart(t *testing.T) {
 		t.Fatal(err)
 	}
 	testtemp.Symlink(t, parked, part)
-	if got, present := record.inventory(t, item["id"].(string))["stored_bytes"]; present {
+	if got, present := record.Inventory(t, item["id"].(string))["stored_bytes"]; present {
 		t.Errorf("linked part stored_bytes = %v, want absent", got)
 	}
 }
 
 func TestInventoryStoredBytesRefusesLinkedManifest(t *testing.T) {
 	record := newListerRecord(t)
-	item := record.completedInventory(t)
+	item := record.CompletedInventory(t)
 	if _, known := item["stored_bytes"]; !known {
 		t.Fatal("completed inventory has no measured footprint")
 	}
@@ -203,7 +204,7 @@ func TestInventoryStoredBytesRefusesLinkedManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	testtemp.Symlink(t, parked, manifest)
-	if size, exists := record.inventory(t, item["id"].(string))["stored_bytes"]; exists {
+	if size, exists := record.Inventory(t, item["id"].(string))["stored_bytes"]; exists {
 		t.Errorf("linked manifest stored_bytes = %v, want absent", size)
 	}
 }
@@ -237,13 +238,13 @@ func inventoryManifestBytes(t *testing.T, item map[string]any) int64 {
 
 func TestInventoryReportsArtifactAvailability(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, oneFilesystemListing(t, record.work)))
+	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
 	imported := answer["inventory"].(map[string]any)
 	id := imported["id"].(string)
-	shown := record.inventory(t, id)
+	shown := record.Inventory(t, id)
 	for name, item := range map[string]map[string]any{"import": imported, "get": shown} {
 		result := item["result"].(map[string]any)
 		if result["artifact_state"] != "available" {
@@ -264,7 +265,7 @@ func TestInventoryReportsArtifactAvailability(t *testing.T) {
 		if _, err := db.ExecContext(t.Context(), "UPDATE inventories SET artifact_state = ? WHERE id = ?", state, payload.Payload[:]); err != nil {
 			t.Fatal(err)
 		}
-		result := record.inventory(t, id)["result"].(map[string]any)
+		result := record.Inventory(t, id)["result"].(map[string]any)
 		if result["artifact_state"] != state {
 			t.Errorf("get artifact_state = %v, want %s", result["artifact_state"], state)
 		}
@@ -273,12 +274,12 @@ func TestInventoryReportsArtifactAvailability(t *testing.T) {
 
 func TestDeleteInventoryPreservesArtifactAvailability(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, oneFilesystemListing(t, record.work)))
+	status, answer := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", importInventoryBody(t, swathtest.OneFilesystemListing(t, record.work)))
 	if status != http.StatusCreated {
 		t.Fatalf("import status = %d", status)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	shown := record.inventory(t, id)["result"].(map[string]any)
+	shown := record.Inventory(t, id)["result"].(map[string]any)
 	if shown["artifact_state"] != "available" {
 		t.Fatalf("get artifact_state = %v, want available", shown["artifact_state"])
 	}
@@ -305,7 +306,7 @@ func importInventoryBody(t *testing.T, location string) string {
 // listingPart is the path of the one part of the listing at location.
 func listingPart(t *testing.T, location string) string {
 	t.Helper()
-	parts := openSnapshot(t, location, "").Metadata().Manifest.Parts
+	parts := swathtest.OpenSnapshot(t, location, "").Metadata().Manifest.Parts
 	if len(parts) != 1 {
 		t.Fatalf("listing has %d parts, want one", len(parts))
 	}
