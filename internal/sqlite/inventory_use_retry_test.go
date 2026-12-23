@@ -72,14 +72,14 @@ func TestSettlingTheHoldersListingReadsItsFolderOutsideTheTransaction(t *testing
 		use.Read.Captured[row.Path] = true
 	}
 	var asked []string
-	use.ReadMore = func(_ context.Context, paths []string) (map[string]storage.ObservationRecord, error) {
+	use.ReadMore = func(_ context.Context, paths []string) (storage.PathRead, error) {
 		asked = append(asked, paths...)
 		if writerHeld(t, path) {
 			t.Error("the listing was read with the record's writer held")
 		}
 		folder := foundObject()
 		folder.Kind = observation.KindDirectory
-		return map[string]storage.ObservationRecord{"home/inventories": folder}, nil
+		return storage.PathRead{Found: map[string]storage.ObservationRecord{"home/inventories": folder}}, nil
 	}
 	plan := func(storage.OwnFolderPlace, storage.ListedStorage) []storage.OwnFolderRow {
 		return []storage.OwnFolderRow{{Path: "home/inventories"}}
@@ -139,19 +139,19 @@ func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
 
 	var asked []string
 	var held []bool
-	use.ReadMore = func(ctx context.Context, paths []string) (map[string]storage.ObservationRecord, error) {
+	use.ReadMore = func(ctx context.Context, paths []string) (storage.PathRead, error) {
 		asked = append(asked, paths...)
 		held = append(held, writerHeld(t, record.path))
 		if !held[len(held)-1] && len(held) <= useRetries {
 			// Another registration arrives while the listing is read.
 			if _, err := record.store.ApplyRegistrationsAtomically(ctx, record.bucket, []storage.RegistrationWrite{{Path: fmt.Sprintf("late-%d", len(held))}}, ended); err != nil {
-				return nil, err
+				return storage.PathRead{}, err
 			}
 		}
 		if held[len(held)-1] {
 			rows, err := reader.RegisteredPathsUnder(ctx, record.bucket, "")
 			if err != nil {
-				return nil, err
+				return storage.PathRead{}, err
 			}
 			for _, row := range rows {
 				if row.ObservedAt != nil {
@@ -163,7 +163,7 @@ func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
 		for _, path := range paths {
 			found[path] = foundObject()
 		}
-		return found, nil
+		return storage.PathRead{Found: found}, nil
 	}
 	result, err := record.store.PutInventoryInUse(t.Context(), use, inventoryTestTime)
 	if err != nil {

@@ -34,11 +34,12 @@ type InventoryUse struct {
 
 	// ReadMore reads, from the same listing, the paths registered after
 	// Read captured its own, so that a path registered in between is
-	// settled like every other. The write transaction does not call it:
-	// it rolls back naming those paths, and its caller reads them outside
-	// it and tries again (WithPaths). Nil keeps such a path as it is
-	// (not_reached), for its own first read.
-	ReadMore func(ctx context.Context, paths []string) (map[string]ObservationRecord, error)
+	// settled like every other: what it found at each, and where it
+	// cannot say that nothing is there (PathRead.Blocked). The write
+	// transaction does not call it: it rolls back naming those paths, and
+	// its caller reads them outside it and tries again (WithPaths). Nil
+	// keeps such a path as it is (not_reached), for its own first read.
+	ReadMore func(ctx context.Context, paths []string) (PathRead, error)
 
 	// ReadMoreInTransaction has the write transaction call ReadMore
 	// itself, holding the record: the last resort of a caller whose
@@ -238,12 +239,12 @@ func (service *Refresher) PrepareInventoryUse(ctx context.Context, inventory Usa
 		InventoryID: inventoryID,
 		Handle:      handle,
 		Read:        read,
-		ReadMore: func(ctx context.Context, paths []string) (map[string]ObservationRecord, error) {
-			found, err := service.readInventoryPaths(ctx, id, inventoryID, binding, handle, paths)
+		ReadMore: func(ctx context.Context, paths []string) (PathRead, error) {
+			more, err := service.readInventoryPaths(ctx, id, inventoryID, binding, handle, paths)
 			if err == nil && unplaced {
-				leftOut(found)
+				leftOut(more.Found)
 			}
-			return found, err
+			return more, err
 		},
 	}, nil
 }
@@ -300,14 +301,16 @@ func (service *Refresher) checkVolume(ctx context.Context, id extid.StorageID, i
 }
 
 // readInventoryPaths reads paths, none of them the root, from the listing
-// handle names, as one more part of the read PrepareInventoryUse made. It
-// reads the listing alone, through binding, and never the record. An
-// observer reads the addressed prefix first. The anchor is included with
-// the new paths, and retained only if it is itself newly registered.
-func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.StorageID, inventory extid.Payload, binding RefreshBinding, handle InventoryHandleRecord, paths []string) (map[string]ObservationRecord, error) {
+// handle names, as one more part of the read PrepareInventoryUse made: the
+// PathRead returned holds only what the listing says of them, for
+// WithPaths. It reads the listing alone, through binding, and never the
+// record. An observer reads the addressed prefix first. The anchor is
+// included with the new paths, and retained only if it is itself newly
+// registered.
+func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.StorageID, inventory extid.Payload, binding RefreshBinding, handle InventoryHandleRecord, paths []string) (PathRead, error) {
 	observer, err := service.resolveSource(ctx, id, binding, refreshSource{kind: refreshSourceInventory, handle: handle})
 	if err != nil {
-		return nil, unreadable(ctx, id, inventory, err)
+		return PathRead{}, unreadable(ctx, id, inventory, err)
 	}
 	defer closeObserver(observer)
 
@@ -319,14 +322,15 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 	}
 	results, err := observation.ObserveMany(ctx, observer, observation.Target{Path: scope}, requested, observation.Limits{})
 	if err != nil {
-		return nil, unreadable(ctx, id, inventory, err)
+		return PathRead{}, unreadable(ctx, id, inventory, err)
 	}
 
-	found := foundAt(results)
 	if !anchorIncluded {
-		delete(found, scope)
+		results = results[1:]
 	}
-	return found, nil
+	more := PathRead{Path: scope}
+	more.captureResults(results)
+	return more, nil
 }
 
 // unreadable is the context's error when it is done, a storage that is
@@ -352,22 +356,28 @@ func readRefusal(err error) string {
 	return UseRefusedUnreadable
 }
 
-// WithPaths is read with the observations found at paths, which it was
-// not asked about before, as paths it captured.
-func (read PathRead) WithPaths(paths []string, found map[string]ObservationRecord) PathRead {
-	read.Captured = maps.Clone(read.Captured)
-	read.Found = maps.Clone(read.Found)
-	if read.Captured == nil {
-		read.Captured = map[string]bool{}
-	}
-	if read.Found == nil {
-		read.Found = map[string]ObservationRecord{}
-	}
+// WithPaths is read with paths, which it was not asked about before, as
+// paths it captured, and with all that more, a read of those paths alone
+// from the same listing, says of them: what it found at each, and where it
+// cannot say that nothing is there.
+func (read PathRead) WithPaths(paths []string, more PathRead) PathRead {
+	captured := make(map[string]bool, len(paths))
 	for _, path := range paths {
-		read.Captured[path] = true
-		if record, ok := found[path]; ok {
-			read.Found[path] = record
-		}
+		captured[path] = true
 	}
+
+	read.Captured = joined(read.Captured, captured)
+	read.Found = joined(read.Found, more.Found)
+	read.Blocked = joined(read.Blocked, more.Blocked)
+	read.Unwalked = joined(read.Unwalked, more.Unwalked)
+	read.LeftOutByDesign = joined(read.LeftOutByDesign, more.LeftOutByDesign)
 	return read
+}
+
+// joined is a new map of what base and added hold.
+func joined[V any](base, added map[string]V) map[string]V {
+	all := make(map[string]V, len(base)+len(added))
+	maps.Copy(all, base)
+	maps.Copy(all, added)
+	return all
 }
