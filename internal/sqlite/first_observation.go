@@ -73,6 +73,19 @@ func (store *Store) ClaimRegistrationObservation(ctx context.Context, id extid.S
 // refresh generation, and inventory handle. With replace, publication also
 // advances the refresh generation.
 func (store *Store) PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
+	return store.publishRegistrationObservation(ctx, id, path, claim, record, replace, true)
+}
+
+// PublishPassedOverObservation publishes against the claimed registration
+// and refresh generation, whatever inventory is attached.
+func (store *Store) PublishPassedOverObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
+	return store.publishRegistrationObservation(ctx, id, path, claim, record, replace, false)
+}
+
+// publishRegistrationObservation writes record to the claimed registration
+// at the claimed generation in one transaction, and, with handle, only
+// while the claimed inventory handle is still the one attached.
+func (store *Store) publishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace, handle bool) (bool, error) {
 	if !observation.KindValidFor(id.Type, record.Kind) {
 		return false, errObservationKindInvalid
 	}
@@ -94,8 +107,10 @@ func (store *Store) PublishRegistrationObservation(ctx context.Context, id extid
 	if err := requireClaimedRegistration(ctx, queries, storagePK, path, claim); err != nil {
 		return false, err
 	}
-	if err := requireClaimedHandle(ctx, queries, id, storagePK, claim, store.listingHome); err != nil {
-		return false, err
+	if handle {
+		if err := requireClaimedHandle(ctx, queries, id, storagePK, claim, store.listingHome); err != nil {
+			return false, err
+		}
 	}
 
 	params := firstObservationParams(storagePK, path, claim.Generation, record)
