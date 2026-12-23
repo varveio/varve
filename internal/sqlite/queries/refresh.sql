@@ -4,8 +4,8 @@ SELECT
   CAST(s.current_locator AS TEXT) AS current_locator,
   CASE
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
-    ELSE COALESCE(machines.name, '')
-  END AS machine
+    ELSE COALESCE(machines.machine_id, X'')
+  END AS other_machine_id
 FROM storage_resources AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
 WHERE s.resource_kind = 'filesystem'

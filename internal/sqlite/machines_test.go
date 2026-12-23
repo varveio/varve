@@ -6,6 +6,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,5 +142,62 @@ func TestStorageOnlyWritesRefuseAMachineRow(t *testing.T) {
 	var rows int
 	if err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM paths`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("paths under the machine = (%d, %v), want none", rows, err)
+	}
+}
+
+// TestAListingBindingNamesTheOtherMachineByID asks for the listing binding
+// of a Filesystem of another machine: the refusal names that machine by its
+// ID, as the contract's ErrorCode does.
+func TestAListingBindingNamesTheOtherMachineByID(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	filesystem := testFilesystem(t, store)
+	machine := extid.NewMachineID(extid.Payload{0xc1})
+	if _, err := store.db.ExecContext(ctx, `INSERT INTO machines (machine_id, name, created_at, updated_at)
+VALUES (?, 'rig', '2026-11-23T12:00:00.000000000Z', '2026-11-23T12:00:00.000000000Z')`, machine.Payload[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE storage_resources
+SET machine_pk = (SELECT machine_pk FROM machines WHERE name = 'rig')
+WHERE storage_id = ?`, filesystem.Payload[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := store.InventoryListingBinding(ctx, filesystem)
+	var refusal *apierr.Error
+	if !errors.As(storage.MapOtherMachine(err), &refusal) || refusal.Code() != apierr.CodeFilesystemOnOtherMachine {
+		t.Fatalf("InventoryListingBinding() = %v, want %s", err, apierr.CodeFilesystemOnOtherMachine)
+	}
+	want := map[string]any{"machine_id": machine.String(), "storage_id": filesystem.String()}
+	if !maps.Equal(refusal.Details(), want) {
+		t.Errorf("details = %v, want %v", refusal.Details(), want)
+	}
+}
+
+// TestAListingBindingRefusesAFilesystemOfAMissingMachine asks for the
+// listing binding of a Filesystem whose machine is not in the record, as
+// only a damaged record holds it. The binding is refused, never read as a
+// Filesystem of this machine.
+func TestAListingBindingRefusesAFilesystemOfAMissingMachine(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t)
+	filesystem := testFilesystem(t, store)
+	// The store has one connection, so the pragmas hold for the update.
+	for _, statement := range []string{
+		"PRAGMA foreign_keys = OFF",
+		"UPDATE storage_resources SET machine_pk = 999 WHERE resource_kind = 'filesystem'",
+		"PRAGMA foreign_keys = ON",
+	} {
+		if _, err := store.db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	binding, err := store.InventoryListingBinding(ctx, filesystem)
+	if err == nil {
+		t.Fatalf("InventoryListingBinding() = %+v, want a refusal", binding)
+	}
+	if want := "database contains invalid filesystem machine"; !strings.Contains(err.Error(), want) {
+		t.Errorf("InventoryListingBinding() = %v, want %q", err, want)
 	}
 }

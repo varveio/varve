@@ -318,7 +318,7 @@ func MapOtherMachine(err error) error {
 
 	return apierr.New(apierr.CodeFilesystemOnOtherMachine, "filesystem is on another machine", map[string]any{
 		"storage_id": extid.ID{Type: extid.Filesystem, Payload: other.FilesystemID}.String(),
-		"machine":    other.Machine,
+		"machine_id": extid.NewMachineID(other.MachineID).String(),
 	})
 }
 

@@ -917,6 +917,28 @@ func TestSummaryRefusals(t *testing.T) {
 				"  report it with varve version output at https://github.com/varveio/varve/issues\n",
 		}},
 		{"a disk of another machine", map[string][]standInAnswer{
+			"GET /api/v1/storage/work":                      {ok(filesystem)},
+			"GET /api/v1/storage/" + id:                     {ok(filesystem)},
+			"GET /api/v1/record":                            {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
+			"GET /api/v1/storage/" + id + "/path-patterns":  {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","storage_id":"` + id + `"},"request_id":null}}`}},
+			"GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0": {ok(`{"id":"mch_d6jc2rofctc5g3p2m7f0","slug":"other"}`)},
+		}, []string{"summary", "work:"}, commandRun{
+			exit: 1,
+			stderr: "error: work is a disk of the machine other, not of the one this record is on\n" +
+				"  to read it live: run the command on other\n",
+		}},
+		{"a disk of another machine the server does not find", map[string][]standInAnswer{
+			"GET /api/v1/storage/work":                      {ok(filesystem)},
+			"GET /api/v1/storage/" + id:                     {ok(filesystem)},
+			"GET /api/v1/record":                            {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},
+			"GET /api/v1/storage/" + id + "/path-patterns":  {{status: http.StatusConflict, body: `{"error":{"code":"ON_OTHER_MACHINE","message":"filesystem is on another machine","details":{"machine_id":"mch_d6jc2rofctc5g3p2m7f0","storage_id":"` + id + `"},"request_id":null}}`}},
+			"GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0": {refusal(http.StatusNotFound, "MACHINE_NOT_FOUND", `{"machine": "mch_d6jc2rofctc5g3p2m7f0"}`)},
+		}, []string{"summary", "work:"}, commandRun{
+			exit: 1,
+			stderr: "error: work is a disk of the machine mch_d6jc2rofctc5g3p2m7f0, not of the one this record is on\n" +
+				"  to read it live: run the command on mch_d6jc2rofctc5g3p2m7f0\n",
+		}},
+		{"a disk of another machine, as an older server names it", map[string][]standInAnswer{
 			"GET /api/v1/storage/work":                     {ok(filesystem)},
 			"GET /api/v1/storage/" + id:                    {ok(filesystem)},
 			"GET /api/v1/record":                           {ok(`{"own_machine":{"id":"mch_d6jc2rofctc5g3p2m7hg"}}`)},

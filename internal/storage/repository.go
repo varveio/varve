@@ -69,10 +69,10 @@ func (err *MachineNameRequiredError) Error() string {
 // machine, so this record cannot read, refresh, or bind its storage.
 type OtherMachineError struct {
 	FilesystemID extid.Payload
-	Machine      string
+	MachineID    extid.Payload
 }
 
-// Error returns a stable message without the machine name.
+// Error returns a stable message without the machine.
 func (err *OtherMachineError) Error() string {
 	return "filesystem is on another machine"
 }

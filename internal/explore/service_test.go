@@ -6,6 +6,7 @@ package explore_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"testing"
 
@@ -127,4 +128,39 @@ func TestServiceWithOnlyARecord(t *testing.T) {
 			t.Fatal("SupportsPathPatterns() = true, want false")
 		}
 	})
+}
+
+// onOtherMachine is a record in which every Filesystem is on machine, which
+// is not the record's own.
+type onOtherMachine struct {
+	explore.Store
+	machine storage.MachineRef
+}
+
+func (store onOtherMachine) GetFilesystemByID(_ context.Context, id extid.Payload) (storage.FilesystemRecord, error) {
+	return storage.FilesystemRecord{ID: id, CurrentLocator: "file:///srv", Machine: store.machine, LiveListing: true}, nil
+}
+
+func (onOtherMachine) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	return storage.InventoryHandleRecord{}, false, nil
+}
+
+// TestALiveListingNamesTheOtherMachineByID lists live a Filesystem of
+// another machine. The refusal's details are the machine's ID and the
+// Filesystem's, and nothing else, as the contract's ErrorCode gives them.
+func TestALiveListingNamesTheOtherMachineByID(t *testing.T) {
+	machine := extid.NewMachineID(extid.Payload{0xc1})
+	filesystem := extid.StorageID{ID: extid.ID{Type: extid.Filesystem, Payload: extid.Payload{0xf1}}}
+	service := teststorage.NewExplore(onOtherMachine{machine: storage.MachineRef{ID: machine.Payload, Name: "rig"}}, explore.Readers{}, nil)
+
+	live := storage.EntrySourceLive
+	_, err := service.ListEntries(t.Context(), filesystem, "", explore.EntriesRequest{Source: &live, Limit: 100})
+	wantAPIError(t, err, apierr.CodeFilesystemOnOtherMachine, "filesystem is on another machine")
+
+	var refusal *apierr.Error
+	errors.As(err, &refusal)
+	want := map[string]any{"machine_id": machine.String(), "storage_id": filesystem.String()}
+	if !maps.Equal(refusal.Details(), want) {
+		t.Errorf("details = %v, want %v", refusal.Details(), want)
+	}
 }
