@@ -5,8 +5,8 @@ package swathtest
 
 import "encoding/json"
 
-// JsonFilesystemPath quotes a native path for a Filesystem request fixture.
-func JsonFilesystemPath(path string) string {
+// JSONFilesystemPath quotes a native path for a Filesystem request fixture.
+func JSONFilesystemPath(path string) string {
 	encoded, _ := json.Marshal(path)
 	return string(encoded)
 }

@@ -53,7 +53,7 @@ func (contextBindings) InventoryAttachmentBinding(ctx context.Context, _ extid.S
 
 // TestARunnerListsInItsChildWithTheEnvironmentItIsGiven builds a runner
 // from its options alone, as a host does, with this test binary as its
-// child and an allowed environment, and lists a folder of one file: the
+// child and this process's environment, and lists a folder of one file: the
 // child lists it into the inventory's folder under the home, the attempt
 // has completed, and the listing reads back that file, while another
 // process would see the listing carried only until it is released.
@@ -62,7 +62,7 @@ func TestARunnerListsInItsChildWithTheEnvironmentItIsGiven(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "one"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := newRunner(t, Options{Home: home, Bindings: contextBindings{}, Program: os.Executable, Arguments: []string{swathlist.ChildArgument}, Environment: AllowedEnvironment(), StopAllowance: time.Second})
+	runner := newRunner(t, Options{Home: home, Bindings: contextBindings{}, Program: os.Executable, Arguments: []string{swathlist.ChildArgument}, Environment: os.Environ, StopAllowance: time.Second})
 	storageID := extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}
 
 	process, err := runner.Hold(storageID, extid.Payload{})
@@ -119,7 +119,7 @@ func TestARunnerResolvesItsProgramForEachAttempt(t *testing.T) {
 		}
 		return executable, nil
 	}
-	runner := newRunner(t, Options{Home: home, Bindings: contextBindings{}, Program: program, Arguments: []string{swathlist.ChildArgument}, Environment: AllowedEnvironment(), StopAllowance: time.Second})
+	runner := newRunner(t, Options{Home: home, Bindings: contextBindings{}, Program: program, Arguments: []string{swathlist.ChildArgument}, Environment: os.Environ, StopAllowance: time.Second})
 
 	process, err := runner.Hold(extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}, extid.Payload{})
 	if err != nil {

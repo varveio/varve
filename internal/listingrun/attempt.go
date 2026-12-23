@@ -36,8 +36,8 @@ func stopWithin(child *swathlist.InventoryChild, allowance time.Duration) error 
 // next attempt. A folder of the inventory that is not there, or a
 // symbolic link in place of a folder, is storage.ErrListingFilesMissing;
 // a lock another process holds is storage.ErrListingHeld.
-func (lister Runner) Reopen(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
-	workspace, err := lister.inspect(storageID)
+func (runner Runner) Reopen(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
+	workspace, err := runner.inspect(storageID)
 	if err != nil {
 		return nil, reopenError(err)
 	}
@@ -66,7 +66,7 @@ func (lister Runner) Reopen(storageID extid.StorageID, id extid.Payload) (storag
 	if err != nil {
 		return nil, errors.Join(err, ownership.Release(), workspace.Close())
 	}
-	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, reads: lister.reads}, ownership: ownership, carriesOn: carriesOn, start: lister.start}, nil
+	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, reads: runner.reads}, ownership: ownership, carriesOn: carriesOn, start: runner.start}, nil
 }
 
 func reopenError(err error) error {

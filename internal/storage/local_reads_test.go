@@ -68,7 +68,6 @@ var localReads = map[string]struct {
 	"listingrun/details.go listingread.OpenImportFolder": {1, "a managed listing's folder under Options.Home, measured"},
 	"listingrun/details.go localfs.OpenMemberDirectory":  {1, "a managed listing's version manifests under Options.Home"},
 	"listingrun/details.go localfs.OpenDirectory":        {1, "a managed listing's version manifests under Options.Home"},
-	"listingrun/environment.go os.Environ":               {1, "the variables a host allows its children (AllowedEnvironment), which it passes as Options.Environment"},
 }
 
 // localEntryPoints are this package's own functions that read the

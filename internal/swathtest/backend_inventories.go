@@ -5,9 +5,9 @@ package swathtest
 
 import "testing"
 
-// GcsListing is a copy of the committed listing of the bucket fixture-gcs,
+// GCSListing is a copy of the committed listing of the bucket fixture-gcs,
 // in a folder of its own.
-func GcsListing(t *testing.T) string {
+func GCSListing(t *testing.T) string {
 	t.Helper()
 	return Copy(t, Dataset(t, GCSObjects))
 }

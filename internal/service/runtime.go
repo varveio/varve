@@ -63,10 +63,10 @@ func (home Home) InventoriesDirectory() string {
 	return filepath.Join(string(home), inventoriesDirectoryName)
 }
 
-// HomeDirectory returns the default varve home, ~/.varveio, as an absolute
+// homeDirectory returns the default varve home, ~/.varveio, as an absolute
 // path. A user home given as a relative path is replaced by the directory
 // it names, so the home selected is the one the relative path reaches.
-func HomeDirectory() (string, error) {
+func homeDirectory() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", apierr.Wrap(apierr.CodeUnavailable, err.Error()+"; set VARVE_HOME to the folder for your record", nil, err)
@@ -95,7 +95,7 @@ func ResolveHome() (Home, error) {
 		return checkHome(Home(absolute))
 	}
 
-	directory, err := HomeDirectory()
+	directory, err := homeDirectory()
 	if err != nil {
 		return "", err
 	}
@@ -217,10 +217,10 @@ func NewAPIHandler(backend server.Backend) http.Handler {
 	return server.NewLoggedHandler(backend, slog.New(slog.DiscardHandler))
 }
 
-// NewServerHandler returns the handler for the local v1 API that a
+// newServerHandler returns the handler for the local v1 API that a
 // long-running server serves, logging to logger what a request meets that
 // its answer does not carry (server.NewLoggedHandler).
-func NewServerHandler(backend server.Backend, logger *slog.Logger) http.Handler {
+func newServerHandler(backend server.Backend, logger *slog.Logger) http.Handler {
 	return server.NewLoggedHandler(backend, logger)
 }
 

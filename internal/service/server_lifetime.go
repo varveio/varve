@@ -63,9 +63,9 @@ func (selected *Server) Upgraded() (from, to int64, ok bool) {
 }
 
 // Handler is the v1 API over the record, logging to the default logger
-// (NewServerHandler).
+// (newServerHandler).
 func (selected *Server) Handler() http.Handler {
-	return NewServerHandler(selected.backend, slog.Default())
+	return newServerHandler(selected.backend, slog.Default())
 }
 
 // Run calls serve with the handler and returns what it returns. Varve's

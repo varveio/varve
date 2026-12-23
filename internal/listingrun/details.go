@@ -26,8 +26,8 @@ import (
 
 // InventorySupervised reports whether the workspace's supervisor lock is
 // held. An unreadable workspace or lock leaves supervision unknown.
-func (lister Runner) InventorySupervised(ctx context.Context, storageID extid.StorageID, id extid.Payload) *bool {
-	workspace, err := lister.inspect(storageID)
+func (runner Runner) InventorySupervised(ctx context.Context, storageID extid.StorageID, id extid.Payload) *bool {
+	workspace, err := runner.inspect(storageID)
 	if err != nil {
 		return nil
 	}
@@ -42,8 +42,8 @@ func (lister Runner) InventorySupervised(ctx context.Context, storageID extid.St
 
 // InventoryResumeReason reads the workspace without claiming it. The
 // resume operation makes its own decision after acquiring ownership.
-func (lister Runner) InventoryResumeReason(storageID extid.StorageID, id extid.Payload) storage.InventoryResumeReason {
-	workspace, err := lister.inspect(storageID)
+func (runner Runner) InventoryResumeReason(storageID extid.StorageID, id extid.Payload) storage.InventoryResumeReason {
+	workspace, err := runner.inspect(storageID)
 	if err != nil {
 		return workspaceResumeReason(false, false, err)
 	}
@@ -69,8 +69,8 @@ func workspaceResumeReason(checkpointed, empty bool, err error) storage.Inventor
 
 // Progress maps the current Swath sample to the reported counts and
 // phase.
-func (lister Runner) Progress(storageID extid.StorageID, id extid.Payload) *storage.InventoryProgress {
-	workspace, err := lister.inspect(storageID)
+func (runner Runner) Progress(storageID extid.StorageID, id extid.Payload) *storage.InventoryProgress {
+	workspace, err := runner.inspect(storageID)
 	if err != nil {
 		return nil
 	}
@@ -109,18 +109,18 @@ func inventorySamplePhase(state string) storage.InventoryProgressPhase {
 // version manifests and the distinct listing files they name; the initial
 // one is manifest.json, never the version swath's CURRENT names. An
 // unreadable manifest or listing file leaves the size unknown.
-func (lister Runner) InventoryStoredBytes(ctx context.Context, storageID extid.StorageID, id extid.Payload, digest string) *int64 {
-	if lister.home == "" {
+func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.StorageID, id extid.Payload, digest string) *int64 {
+	if runner.home == "" {
 		return nil
 	}
-	location := filepath.Join(lister.home, inventoriesFolder, storageID.String(), extid.NewInventoryID(id).String())
+	location := filepath.Join(runner.home, inventoriesFolder, storageID.String(), extid.NewInventoryID(id).String())
 	folder, err := listingread.OpenImportFolder(ctx, location)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = folder.Close() }()
 
-	dataset, err := lister.reads.OpenFolderVersion(ctx, folder, digest)
+	dataset, err := runner.reads.OpenFolderVersion(ctx, folder, digest)
 	if err != nil {
 		return nil
 	}

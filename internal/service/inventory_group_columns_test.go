@@ -36,7 +36,7 @@ func groupColumnsRecord(t *testing.T) (wiredRecord, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listing := swathtest.GcsListing(t)
+	listing := swathtest.GCSListing(t)
 	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, listing)
 	return record, listing
 }

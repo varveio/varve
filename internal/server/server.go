@@ -88,10 +88,9 @@ type Backend struct {
 	// reports it; "" leaves getRecord NOT_IMPLEMENTED, unless NoHome.
 	Home string
 
-	// NoHome says the record is kept on no machine's disk, as a server
-	// that holds records in a database keeps them: getRecord answers
-	// home_path null, and a managed inventory's location is its folder
-	// under ListingHome. Home is then "".
+	// NoHome makes getRecord answer home_path null, and makes a managed
+	// inventory's location its folder under ListingHome. Home is then "".
+	// It does not change where the record is stored.
 	NoHome bool
 
 	// Name is the server's name, as getRecord reports it; "" is "varve".

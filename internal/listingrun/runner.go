@@ -120,8 +120,7 @@ type Options struct {
 	// swath's diagnostics and Varve's token out of it and adds what makes
 	// swath take an S3 endpoint only from the listing (swathlist.Command).
 	// Its STORAGE_EMULATOR_HOST, when set, also names the GCS emulator a
-	// listing of GCS is sent to. A host that holds secrets of its own in
-	// its environment passes AllowedEnvironment.
+	// listing of GCS is sent to.
 	Environment func() []string
 
 	// StopAllowance is how long a lister asked to stop (SIGTERM) has to
@@ -154,8 +153,8 @@ func New(options Options) (Runner, error) {
 // Files removes what the runner wrote in its home, by the runner's own
 // names and without following a link: the storage.ListingFilesRemover of
 // a composition (swathlist.ListingFiles).
-func (lister Runner) Files() swathlist.ListingFiles {
-	return swathlist.ListingFiles{InventoriesDirectory: filepath.Join(lister.home, inventoriesFolder)}
+func (runner Runner) Files() swathlist.ListingFiles {
+	return swathlist.ListingFiles{InventoriesDirectory: filepath.Join(runner.home, inventoriesFolder)}
 }
 
 // inventoriesFolder is the folder of the home that holds each storage's
@@ -166,8 +165,8 @@ const inventoriesFolder = "inventories"
 // creates and locks the inventory's lock files and its folder there. What
 // it writes stays in that folder as it was opened, even when a symbolic
 // link is put in place of one of its folders.
-func (lister Runner) Hold(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
-	workspace, err := swathlist.OpenWorkspace(lister.home, inventoriesFolder, storageID.String())
+func (runner Runner) Hold(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
+	workspace, err := swathlist.OpenWorkspace(runner.home, inventoriesFolder, storageID.String())
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +179,7 @@ func (lister Runner) Hold(storageID extid.StorageID, id extid.Payload) (storage.
 		return nil, errors.Join(err, ownership.Abandon(), workspace.Close())
 	}
 
-	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, reads: lister.reads}, ownership: ownership, start: lister.start}, nil
+	return &listingProcess{workspaceEvidence: workspaceEvidence{workspace: workspace, files: files, reads: runner.reads}, ownership: ownership, start: runner.start}, nil
 }
 
 // Inspect opens the storage's folder of inventories rooted in the home, as
@@ -190,28 +189,28 @@ func (lister Runner) Hold(storageID extid.StorageID, id extid.Payload) (storage.
 // from what is in its place whether its listing goes on. The evidence knows
 // whether the storage is an Azure container from its stored binding, as a
 // listing Run started does from its target.
-func (lister Runner) Inspect(ctx context.Context, storageID extid.StorageID, id extid.Payload) (storage.ListingInspection, error) {
-	workspace, err := lister.inspect(storageID)
+func (runner Runner) Inspect(ctx context.Context, storageID extid.StorageID, id extid.Payload) (storage.ListingInspection, error) {
+	workspace, err := runner.inspect(storageID)
 	if err != nil {
 		return nil, err
 	}
 
-	azure, err := lister.azureContainer(ctx, storageID)
+	azure, err := runner.azureContainer(ctx, storageID)
 	if err != nil {
 		return nil, errors.Join(err, workspace.Close())
 	}
-	return folderInspection{workspaceEvidence{workspace: workspace, files: workspace.Files(extid.NewInventoryID(id).String()), azure: azure, reads: lister.reads}}, nil
+	return folderInspection{workspaceEvidence{workspace: workspace, files: workspace.Files(extid.NewInventoryID(id).String()), azure: azure, reads: runner.reads}}, nil
 }
 
 // azureContainer reports whether the stored binding of storageID is an
 // Azure container's. It asks the storage nothing, so it reads a Bucket
 // with a setting this binary does not know as its inventory reads do, and
 // one of a provider it does not know as not an Azure container.
-func (lister Runner) azureContainer(ctx context.Context, storageID extid.StorageID) (bool, error) {
+func (runner Runner) azureContainer(ctx context.Context, storageID extid.StorageID) (bool, error) {
 	if storageID.Type != extid.Bucket {
 		return false, nil
 	}
-	binding, err := lister.bindings.InventoryAttachmentBinding(ctx, storageID)
+	binding, err := runner.bindings.InventoryAttachmentBinding(ctx, storageID)
 	if storage.IsProviderNotListable(err) {
 		return false, nil
 	}
@@ -222,8 +221,8 @@ func (lister Runner) azureContainer(ctx context.Context, storageID extid.Storage
 	return ok && bucket.Provider == storage.BucketProviderAzure, nil
 }
 
-func (lister Runner) inspect(storageID extid.StorageID) (*swathlist.Workspace, error) {
-	return swathlist.InspectWorkspace(lister.home, inventoriesFolder, storageID.String())
+func (runner Runner) inspect(storageID extid.StorageID) (*swathlist.Workspace, error) {
+	return swathlist.InspectWorkspace(runner.home, inventoriesFolder, storageID.String())
 }
 
 // workspaceEvidence is what swath left of an inventory, read through its
