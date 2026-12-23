@@ -19,7 +19,7 @@ import (
 // TestAChildsCommandHasItsEnvironmentAlone and
 // TestAChildGivenNoEnvironmentHasNoneOfThisProcesss.
 func TestAnAllowedEnvironmentKeepsOnlyWhatItNames(t *testing.T) {
-	t.Setenv("CLOUD_SERVER_CELL_DSN", "postgres://user:secret@db/cell")
+	t.Setenv("HOST_DATABASE_URL", "postgres://user:secret@db/records")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
 	t.Setenv("HOME", "/home/server")
 	t.Setenv("TMPDIR", "/var/tmp/listings")
@@ -36,7 +36,7 @@ func TestAnAllowedEnvironmentKeepsOnlyWhatItNames(t *testing.T) {
 			t.Errorf("the child's environment %q lacks %s", command.Env, kept)
 		}
 	}
-	for _, name := range []string{"CLOUD_SERVER_CELL_DSN", "AWS_SECRET_ACCESS_KEY", "HOME"} {
+	for _, name := range []string{"HOST_DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "HOME"} {
 		if lookupVariable(command.Env, name) != "" {
 			t.Errorf("the child's environment %q has %s", command.Env, name)
 		}
