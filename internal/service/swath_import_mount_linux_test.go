@@ -57,21 +57,35 @@ func TestListingFilesOnAnotherDeviceThanTheirFolderAreRead(t *testing.T) {
 	})
 }
 
-// A listing of a folder not kept to one filesystem, with a row on another
-// device than the folder's, is refused as scoped with no cause: a listing
-// kept to one filesystem still lists that row, so listing again with
-// --one-file-system would not mend it (importScopeDevices). The file in
-// the overlay's folder reports another device, as the top of a nested
-// mount does.
-func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
+// importOverlayFolder imports, into a Filesystem registered at a
+// split-device overlay, a listing of its folder lab, checks that nothing
+// was recorded and returns the import's error. The folder holds the file
+// a, which reports another device than lab's, and each named
+// subdirectory, which reports lab's own. The listing is not kept to one
+// filesystem.
+func importOverlayFolder(t *testing.T, subdirectories ...string) error {
+	t.Helper()
 	overlay := swathtest.SplitDeviceOverlay(t)
 	record := openV1Record(t)
 	folder := filepath.Join(overlay, "lab")
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "a"), []byte("data"), 0o644); err != nil {
+	file := filepath.Join(folder, "a")
+	if err := os.WriteFile(file, []byte("data"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if !swathtest.OtherDevices(t, folder, file) {
+		t.Fatal("the file reports its folder's device")
+	}
+	for _, name := range subdirectories {
+		subdirectory := filepath.Join(folder, name)
+		if err := os.Mkdir(subdirectory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if swathtest.OtherDevices(t, folder, subdirectory) {
+			t.Fatal("the subdirectory reports another device than its folder")
+		}
 	}
 	disk := record.AddFilesystem(t, overlay)
 	dataset := filepath.Join(t.TempDir(), "listing")
@@ -82,9 +96,36 @@ func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
 	}
 
 	_, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset, Use: new(false)})
+	if recorded := record.inventoriesOf(t, disk.ID); len(recorded) != 0 {
+		t.Errorf("inventories after the import = %+v, want none", recorded)
+	}
+	return err
+}
+
+// A listing of a folder not kept to one filesystem, with an entry on
+// another device than the folder's beside entries that record the
+// folder's, is refused as scoped with no cause: a listing kept to one
+// filesystem still lists that entry, so listing again with
+// --one-file-system would not mend it (importScopeDevices). The empty
+// subdirectory records the folder's device; the file beside it reports
+// another, as the top of a nested mount does.
+func TestImportOfAFolderWithAnotherDeviceInsideHasNoCause(t *testing.T) {
+	err := importOverlayFolder(t, "sub")
 	var refusal *apierr.Error
 	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "scoped" || refusal.Details()["cause"] != nil {
 		t.Fatalf("import error = %v, want INVALID_INVENTORY scoped with no cause", err)
+	}
+}
+
+// "One none of whose entries records that device [...] is
+// `other_storage`" (importInventory-prefix): the folder holds only a
+// file that reports another device, so no entry of its listing records
+// the folder's.
+func TestImportOfAFolderWithOnlyAnotherDeviceInsideIsOfAnotherStorage(t *testing.T) {
+	err := importOverlayFolder(t)
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidInventory || refusal.Details()["reason"] != "other_storage" {
+		t.Fatalf("import error = %v, want INVALID_INVENTORY other_storage", err)
 	}
 }
 
