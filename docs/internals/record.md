@@ -123,11 +123,11 @@ than the record, clears every stored total of the storage.
 
 Where giving a registered path of the range with no own totals its own
 would leave the holder unable to tell its newest time, the version first
-withholds them (`withheldGains`): each such path with no path of the
+withholds them (`WithheldGains`): each such path with no path of the
 range with own totals above it keeps none, and the holder keeps its
 objects. Only if the holder still cannot tell its newest time does the
 version clear the figures.
-[keepVersionFigures and withheldGains](../../internal/sqlite/figures_registration.go) ·
+[keepVersionFigures](../../internal/sqlite/figures_registration.go) · [WithheldGains](../../internal/storage/figures_version.go) ·
 [TestRefreshGivesFiguresToAPathWithNone](../../internal/service/figures_refresh_test.go)
 
 With its rules of automatic registration, the build counts the folders

@@ -798,6 +798,57 @@ func TestCanceledRegistrationWritesNothing(t *testing.T) {
 	}
 }
 
+// TestABatchWhoseCallerLeavesAtAReadOfFigures registers k,
+// a/x.dat and top.bin by one batch while its caller leaves at a read of
+// figures. Left at the read of k's, made before the batch is written, the
+// batch writes nothing. Left at the read of a/x.dat's, which the batch
+// makes once it is written (the root holds all three), the batch is
+// written and a/x.dat and top.bin keep no own totals, as a path whose
+// listing cannot be read; the next build counts them.
+func TestABatchWhoseCallerLeavesAtAReadOfFigures(t *testing.T) {
+	items := []storage.PathBatchItem{{Path: "k"}, {Path: "a/x.dat"}, {Path: "top.bin"}}
+	for _, test := range []struct {
+		at      string
+		counted []string
+	}{
+		{"k", nil},
+		{"a/x.dat", []string{"", "k"}},
+	} {
+		t.Run("at "+test.at, func(t *testing.T) {
+			lake := focusLake()
+			kept, fresh := newLakeRecord(t, lake), newLakeRecord(t, lake)
+			kept.count(t)
+			counted := kept.figures(t)
+
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			lake.barrier = func(path string) {
+				if path == test.at {
+					leave()
+				}
+			}
+			_, err := kept.service.ApplyPathBatch(ctx, kept.id, storage.PathBatch{Items: items})
+			lake.barrier = nil
+			got := kept.figures(t)
+			if test.counted == nil {
+				if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(got, counted) {
+					t.Fatalf("a batch left before it is written = %v, registered %q; want it canceled, with %q", err, got.paths, counted.paths)
+				}
+				return
+			}
+			if counted := got.counted(); !got.complete || !slices.Equal(counted, test.counted) {
+				t.Errorf("complete %t, paths with own totals %q, want complete with %q", got.complete, counted, test.counted)
+			}
+			kept.count(t)
+			for _, item := range items {
+				fresh.register(t, item.Path)
+			}
+			fresh.count(t)
+			wantFresh(t, "the build after a batch left once written", lake.objects, kept.figures(t), fresh.figures(t))
+		})
+	}
+}
+
 // TestRegistrationDuringACount registers a path while a count reads: the
 // count stores nothing, and the registration keeps the figures exact.
 func TestRegistrationDuringACount(t *testing.T) {

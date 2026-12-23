@@ -76,6 +76,35 @@ type VersionFigures struct {
 	RulesFormat    int
 }
 
+// WithheldGains is figures.Rest with the own objects of each path of the
+// range that has no own totals before the version and no path of the
+// range with them above it, whose objects the holder of the range held,
+// each of which it deletes from gains: those paths stay without figures,
+// and the holder keeps their objects, as before the version. The holder
+// then gives up only what it held of the range that a path of the range
+// with own totals holds now, and its newest time may be told where it
+// could not be had it given up those paths' objects too.
+func (figures *VersionFigures) WithheldGains(gains map[string]usage.OwnFigures) usage.OwnFigures {
+	rest := figures.Rest
+	for path, own := range figures.Own {
+		if _, counted := figures.Old[path]; counted {
+			continue
+		}
+		held := true
+		ancestors := AncestorsFor(extid.Bucket, path)
+		ancestors.Next() // the path itself
+		for ancestor, ok := ancestors.Next(); ok && held; ancestor, ok = ancestors.Next() {
+			_, counted := figures.Old[ancestor]
+			held = !counted
+		}
+		if held {
+			rest = usage.AddOwn(rest, own)
+			delete(gains, path)
+		}
+	}
+	return rest
+}
+
 // versionCount is a request to count a version's range, with what makes
 // its figures once counted: the snapshot of the storage's figures and the
 // samples of the new version's read.

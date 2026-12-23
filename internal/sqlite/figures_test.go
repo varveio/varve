@@ -6,12 +6,13 @@ package sqlite
 import (
 	"errors"
 	"fmt"
-	"github.com/varveio/varve/internal/observation"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/varveio/varve/internal/observation"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
