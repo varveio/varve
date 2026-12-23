@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -19,8 +18,8 @@ import (
 )
 
 // TestServerCloseIsBoundedWhenASettlementHangs closes a server that
-// carries a stopped listing it cannot settle: reading its result waits on
-// a named pipe in place of its manifest. Close returns within its bound,
+// carries a stopped listing it cannot settle: writing its outcome waits on
+// another connection that holds the record's write lock. Close returns within its bound,
 // while the record is still open, with an error that names the listing,
 // carries the deadline and says the next reader settles it. The record
 // closes once, only after the listing's worker has returned.
@@ -45,10 +44,7 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 	}
 	id := record.startListing(t)
 	storageID := record.Inventory(t, id)["storage_id"].(string)
-	manifest := filepath.Join(home.InventoriesDirectory(), storageID, id, "manifest.json")
-	if err := syscall.Mkfifo(manifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	release := holdRecordWrites(t, home)
 	owner := filepath.Join(home.InventoriesDirectory(), storageID, id+".owner")
 	workerHeld, closes := recordCloses(t, selected, owner)
 
@@ -57,7 +53,7 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 	select {
 	case err = <-closed:
 	case <-time.After(5 * time.Second):
-		unblockPipe(t, manifest)
+		release()
 		t.Fatal("closing the server did not return within 5s of a 500ms bound")
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -72,11 +68,11 @@ func TestServerCloseIsBoundedWhenASettlementHangs(t *testing.T) {
 
 	select {
 	case <-workerHeld:
-		unblockPipe(t, manifest)
+		release()
 		t.Fatal("the record closed while the listing's worker could still read it")
 	default:
 	}
-	unblockPipe(t, manifest)
+	release()
 	select {
 	case held := <-workerHeld:
 		if held {

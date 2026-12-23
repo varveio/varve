@@ -11,10 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -43,8 +45,24 @@ func runChildTests(m *testing.M) int {
 	case "supervisor":
 		return runSupervisorRole(os.Args[1])
 	case "helper":
+		alive, err := helperReady(os.Args[1])
+		if err != nil {
+			return fail(err)
+		}
+		defer alive.Close()
 		waitForFileWithin(filepath.Join(os.Args[1], "release"), orphanLimit)
 		return 0
+	case "deaf-helper":
+		signal.Ignore(syscall.SIGTERM)
+		alive, err := helperReady(os.Args[1])
+		if err != nil {
+			return fail(err)
+		}
+		defer alive.Close()
+		waitForFileWithin(filepath.Join(os.Args[1], "release"), orphanLimit)
+		return 0
+	case "acknowledging-helper":
+		return acknowledgeStop(os.Args[1])
 	}
 
 	return m.Run()
@@ -66,8 +84,7 @@ func TestOwnerLockOutlivesItsSupervisor(t *testing.T) {
 	})
 
 	requireFile(t, filepath.Join(dir, "supervisor-ready"))
-	childPID := readPID(t, filepath.Join(dir, "child-ready"))
-	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
+	requireFile(t, filepath.Join(dir, "child-ready"))
 	requireHeld(t, dir, "owner", true)
 	requireHeld(t, dir, "supervisor", true)
 
@@ -107,8 +124,7 @@ func TestChildKeepsOwnerLockFromHelpers(t *testing.T) {
 			}
 			waitChild(t, child)
 
-			helperPID := readPID(t, filepath.Join(dir, "helper-started"))
-			t.Cleanup(func() { _ = syscall.Kill(helperPID, syscall.SIGKILL) })
+			requireFile(t, filepath.Join(dir, "helper-started"))
 			requireHeld(t, dir, "owner", test.heldByHelp)
 
 			release(t, dir)
@@ -228,6 +244,23 @@ func runChildRole(role string) int {
 		return waitForRelease(listing.Output)
 	case "deaf":
 		return ignoreStop(listing.Output)
+	case "deaf-with-helper":
+		if code := startHelper(listing.Output, "leak"); code != 0 {
+			return code
+		}
+		return ignoreStop(listing.Output)
+	case "deaf-with-acknowledging-helper":
+		if code := startHelperAs(listing.Output, "acknowledging-helper", nil); code != 0 {
+			return code
+		}
+		return ignoreStop(listing.Output)
+	case "exit-leaving-deaf-helper":
+		return startHelperAs(listing.Output, "deaf-helper", os.Stdout)
+	case "stop-leaving-deaf-helper":
+		if code := startHelperAs(listing.Output, "deaf-helper", nil); code != 0 {
+			return code
+		}
+		return waitForStop(listing.Output)
 	case "cut-off":
 		fmt.Print(`{"progress":{"RowsFetched":3}}` + "\n" + `{"end":{"status":1,"class":"ok"`)
 		return 0
@@ -253,6 +286,16 @@ func runChildRole(role string) int {
 		return 0
 	case "babble":
 		return babble(listing.Output)
+	case "source-denied-end":
+		writer := &lineWriter{output: os.Stdout}
+		writer.write(childLine{End: endLineOf(swath.ListResult{Status: swath.ListFailed, Class: "fatal", Cause: "access_denied", ExitCode: 1}, fmt.Errorf("list: %w", swath.ErrSourceDenied))})
+		return 1
+	case "completed-end-with-volume":
+		writer := &lineWriter{output: os.Stdout}
+		writer.write(childLine{End: &endLine{VolumeID: &testVolumeID, Status: swath.ListCompleted, Class: "ok", Complete: true}})
+		return 0
+	case "overlong-then-stall":
+		return overlongThenStall(listing.Output)
 	}
 
 	return fail(fmt.Errorf("unknown child role %q", role))
@@ -284,6 +327,67 @@ func babble(dir string) int {
 		_, _ = os.Stdout.Write(chunk)
 	}
 	return fail(errors.New("never killed"))
+}
+
+// testVolumeID is the volume a test child says its listing's root is on.
+var testVolumeID = swathlocal.VolumeID{Kind: swathlocal.VolumeIDFSUUID, Value: "22222222-2222-4222-8222-222222222222"}
+
+// overlongThenStall ignores SIGTERM and a closed pipe, writes one byte more
+// of a line than a parent reads, keeping its standard output open, says it
+// is ready in dir, and waits to be killed. The parent closes the pipe
+// before it kills, and may do so before the last byte is written, so that
+// write may fail with EPIPE.
+func overlongThenStall(dir string) int {
+	signal.Ignore(syscall.SIGTERM, syscall.SIGPIPE)
+	if _, err := os.Stdout.Write(bytes.Repeat([]byte("x"), maxLineBytes+1)); err != nil && !errors.Is(err, syscall.EPIPE) {
+		return fail(err)
+	}
+	if err := writeReady(filepath.Join(dir, "child-ready"), strconv.Itoa(os.Getpid())); err != nil {
+		return fail(err)
+	}
+	time.Sleep(orphanLimit)
+	return fail(errors.New("never killed"))
+}
+
+// helperReady takes, in a helper, the helper-alive lock in dir, then says
+// in dir that it is ready, its signals set. The helper holds the lock it
+// returns until it has nothing more to do in dir, so that release can tell
+// when that is: it defers the lock's Close, which also keeps the lock's
+// file reachable until then. A lock that nothing refers to is closed, and
+// so released, when the garbage collector finds it.
+func helperReady(dir string) (*Lock, error) {
+	alive, err := CreateLock(filepath.Join(dir, "helper-alive"))
+	if err != nil {
+		return nil, err
+	}
+	if err := writeReady(filepath.Join(dir, "helper-ready"), ""); err != nil {
+		_ = alive.Close()
+		return nil, err
+	}
+	return alive, nil
+}
+
+// acknowledgeStop, a helper, says it is ready in dir, then writes
+// helper-stopped there and exits once it is sent SIGTERM; released first,
+// it exits without writing it.
+func acknowledgeStop(dir string) int {
+	stopped := make(chan os.Signal, 1)
+	signal.Notify(stopped, syscall.SIGTERM)
+	alive, err := helperReady(dir)
+	if err != nil {
+		return fail(err)
+	}
+	defer alive.Close()
+	released := make(chan bool, 1)
+	go func() { released <- waitForFileWithin(filepath.Join(dir, "release"), orphanLimit) }()
+	select {
+	case <-stopped:
+		if err := writeReady(filepath.Join(dir, "helper-stopped"), ""); err != nil {
+			return fail(err)
+		}
+	case <-released:
+	}
+	return 0
 }
 
 // waitForStop prepares the child as RunChild does, says it is ready in
@@ -337,20 +441,32 @@ func startHelper(dir, mode string) int {
 	if mode == "keep" {
 		keepOwnerLockFromHelpers()
 	}
+	return startHelperAs(dir, "helper", nil)
+}
 
+// startHelperAs starts a helper process in role, which inherits the owner
+// lock and, when not nil, stdout as its standard output, says so in dir,
+// and returns once the helper is ready (helperReady).
+func startHelperAs(dir, role string, stdout *os.File) int {
 	executable, err := os.Executable()
 	if err != nil {
 		return fail(err)
 	}
 
 	helper := exec.Command(executable, dir)
-	helper.Env = append(os.Environ(), testRoleVariable+"=helper")
+	helper.Env = append(os.Environ(), testRoleVariable+"="+role)
+	if stdout != nil {
+		helper.Stdout = stdout
+	}
 	if err := helper.Start(); err != nil {
 		return fail(err)
 	}
 
 	if err := writeReady(filepath.Join(dir, "helper-started"), strconv.Itoa(helper.Process.Pid)); err != nil {
 		return fail(err)
+	}
+	if !waitForFileWithin(filepath.Join(dir, "helper-ready"), orphanLimit) {
+		return fail(errors.New("the helper was never ready"))
 	}
 
 	return 0
@@ -462,28 +578,18 @@ func requireFile(t *testing.T, path string) {
 	}
 }
 
-func readPID(t *testing.T, path string) int {
-	t.Helper()
-
-	requireFile(t, path)
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pid, err := strconv.Atoi(strings.TrimSpace(string(content)))
-	if err != nil {
-		t.Fatalf("pid file %s: %v", path, err)
-	}
-
-	return pid
-}
-
+// release writes the release file in dir, which ends a helper or a child
+// waiting for it, and waits for a helper started in dir to have exited.
 func release(t *testing.T, dir string) {
 	t.Helper()
 
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o600); err != nil && !os.IsNotExist(err) {
 		t.Error(err)
+	}
+	// A helper sees release only while dir is there: wait for it to have
+	// exited before dir can be removed.
+	if _, err := os.Stat(filepath.Join(dir, "helper-alive")); err == nil {
+		waitForHeld(t, dir, "helper-alive", false)
 	}
 }
 
@@ -571,6 +677,166 @@ func TestStopEndsTheChild(t *testing.T) {
 	}
 }
 
+// startChildInGroup starts a listing child in role, in a process group of
+// its own when ownGroup is set, that inherits owner, which it closes, and
+// checks the child's group. The child is killed when the test ends. Only
+// Linux starts a child in a group of its own.
+func startChildInGroup(t *testing.T, role, dir string, owner *Lock, ownGroup bool) *InventoryChild {
+	t.Helper()
+	if ownGroup && runtime.GOOS != "linux" {
+		t.Skip("only Linux starts a child in a process group of its own")
+	}
+
+	t.Setenv(childRoleVariable, role)
+	folder, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := thisChild(t)
+	command.OwnProcessGroup = ownGroup
+	child, err := startChild(Listing{Source: dir, Output: dir, Report: "report"}, command, os.Stderr, owner, folder, 0)
+	_ = folder.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Kill() })
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	group, err := syscall.Getpgid(child.command.Process.Pid)
+	if err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Fatal(err)
+	}
+	if want := map[bool]int{false: syscall.Getpgrp(), true: child.command.Process.Pid}[ownGroup]; err == nil && group != want {
+		t.Fatalf("the child's process group = %d, want %d", group, want)
+	}
+	return child
+}
+
+// TestStopAsksWhatTheChildStartedInItsOwnGroupToStop stops a listing
+// child that does not stop when asked and that started a helper, which
+// inherited its owner lock and acknowledges SIGTERM by exiting. With
+// OwnProcessGroup the child leads a group of its own and the helper is
+// asked to stop with it, before anything kills either; by default the
+// child shares this process's group, only it is asked to stop, and the
+// helper outlives the child's end, still holding the lock.
+func TestStopAsksWhatTheChildStartedInItsOwnGroupToStop(t *testing.T) {
+	for _, ownGroup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("OwnProcessGroup=%t", ownGroup), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Cleanup(func() { release(t, dir) })
+			owner, err := CreateLock(filepath.Join(dir, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			child := startChildInGroup(t, "deaf-with-acknowledging-helper", dir, owner, ownGroup)
+			requireFile(t, filepath.Join(dir, "child-ready"))
+			requireFile(t, filepath.Join(dir, "helper-started"))
+
+			if err := child.Stop(); err != nil {
+				t.Fatal(err)
+			}
+			if ownGroup {
+				requireFile(t, filepath.Join(dir, "helper-stopped"))
+			}
+			if err := child.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := waitChild(t, child); !errors.Is(err, ErrListingLost) {
+				t.Fatalf("End() error = %v, want ErrListingLost of a killed child", err)
+			}
+			if ownGroup {
+				waitForHeld(t, dir, "owner", false)
+				return
+			}
+			requireHeld(t, dir, "owner", true)
+			if _, err := os.Stat(filepath.Join(dir, "helper-stopped")); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("the helper of a child in this process's group was asked to stop: %v", err)
+			}
+		})
+	}
+}
+
+// TestKillEndsWhatTheChildStartedInItsOwnGroup kills, without asking it to
+// stop, a listing child that started a helper, which inherited its owner
+// lock. With OwnProcessGroup the child leads a group of its own and the
+// helper ends with it, and with it the lock it held; by default the child
+// shares this process's group and the helper outlives it, still holding
+// the lock.
+func TestKillEndsWhatTheChildStartedInItsOwnGroup(t *testing.T) {
+	for _, ownGroup := range []bool{false, true} {
+		t.Run(fmt.Sprintf("OwnProcessGroup=%t", ownGroup), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Cleanup(func() { release(t, dir) })
+			owner, err := CreateLock(filepath.Join(dir, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			child := startChildInGroup(t, "deaf-with-helper", dir, owner, ownGroup)
+			requireFile(t, filepath.Join(dir, "child-ready"))
+			requireFile(t, filepath.Join(dir, "helper-started"))
+
+			if err := child.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := waitChild(t, child); !errors.Is(err, ErrListingLost) {
+				t.Fatalf("End() error = %v, want ErrListingLost of a killed child", err)
+			}
+			if ownGroup {
+				waitForHeld(t, dir, "owner", false)
+			} else {
+				requireHeld(t, dir, "owner", true)
+			}
+		})
+	}
+}
+
+// TestWhatTheChildStartedInItsOwnGroupEndsWithIt runs a listing child that
+// started a helper, which inherited its owner lock and ignores SIGTERM,
+// and that then exits by itself, the helper holding its standard output
+// open, or exits promptly once asked to stop. With OwnProcessGroup the
+// helper ends once the child has exited, and with it the lock it held;
+// by default the helper outlives the child, still holding the lock.
+func TestWhatTheChildStartedInItsOwnGroupEndsWithIt(t *testing.T) {
+	for _, test := range []struct {
+		role string
+		stop bool
+	}{
+		{role: "exit-leaving-deaf-helper"},
+		{role: "stop-leaving-deaf-helper", stop: true},
+	} {
+		for _, ownGroup := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/OwnProcessGroup=%t", test.role, ownGroup), func(t *testing.T) {
+				dir := t.TempDir()
+				t.Cleanup(func() { release(t, dir) })
+				owner, err := CreateLock(filepath.Join(dir, "owner"))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				child := startChildInGroup(t, test.role, dir, owner, ownGroup)
+				requireFile(t, filepath.Join(dir, "helper-started"))
+				if test.stop {
+					requireFile(t, filepath.Join(dir, "child-ready"))
+					if err := child.Stop(); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				waitChild(t, child)
+				if ownGroup {
+					waitForHeld(t, dir, "owner", false)
+				} else {
+					requireHeld(t, dir, "owner", true)
+				}
+			})
+		}
+	}
+}
+
 // TestAKilledChildIsLost kills a listing child that does not stop when
 // asked: it said nothing of how its listing ended, so its end is
 // ErrListingLost, saying how it ended.
@@ -654,28 +920,33 @@ func TestAChildThatEndsMidDocumentIsLost(t *testing.T) {
 	}
 }
 
-// TestAChildThatKeepsWritingIsKilled reads a listing child that writes a
-// line that is not a listing message, then more than its pipe holds, and
-// ignores SIGTERM: without Stop or Kill from the test, it is killed, its
-// end is ErrListingLost, and the owner lock it inherited is released.
+// TestAChildThatKeepsWritingIsKilled reads listing children that ignore
+// SIGTERM and write what is not a listing message: a line that is not one,
+// then more than its pipe holds; or a line one byte longer than a parent
+// reads, then nothing, its standard output left open. Without Stop or Kill
+// from the test, each is killed, its end is ErrListingLost, and the owner
+// lock it inherited is released.
 func TestAChildThatKeepsWritingIsKilled(t *testing.T) {
-	dir := t.TempDir()
-	owner, err := CreateLock(filepath.Join(dir, "owner"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, role := range []string{"babble", "overlong-then-stall"} {
+		t.Run(role, func(t *testing.T) {
+			dir := t.TempDir()
+			owner, err := CreateLock(filepath.Join(dir, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	child := startTestChild(t, "babble", Listing{Source: dir, Output: dir, Report: "report"}, os.Stderr, owner)
-	if err := owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-	requireFile(t, filepath.Join(dir, "child-ready"))
+			child := startTestChild(t, role, Listing{Source: dir, Output: dir, Report: "report"}, os.Stderr, owner)
+			if err := owner.Close(); err != nil {
+				t.Fatal(err)
+			}
 
-	_, err = waitChild(t, child)
-	if !errors.Is(err, ErrListingLost) || !errors.Is(err, errNotAMessage) || !strings.Contains(err.Error(), "signal: killed") {
-		t.Fatalf("End() error = %v, want ErrListingLost of a child killed for a line that is not a message", err)
+			_, err = waitChild(t, child)
+			if !errors.Is(err, ErrListingLost) || !errors.Is(err, errNotAMessage) || !strings.Contains(err.Error(), "signal: killed") {
+				t.Fatalf("End() error = %v, want ErrListingLost of a child killed for a line that is not a message", err)
+			}
+			requireHeld(t, dir, "owner", false)
+		})
 	}
-	requireHeld(t, dir, "owner", false)
 }
 
 func TestCommittedPartialListingKeepsHeldRootVolumeID(t *testing.T) {

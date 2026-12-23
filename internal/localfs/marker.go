@@ -313,7 +313,7 @@ func readMarkerAt(opened *os.File, top storage.TopMarker) storage.TopMarker {
 	}
 
 	file, err := openFileAt(int(opened.Fd()), MarkerName)
-	if errors.Is(err, errNotRegularFile) {
+	if errors.Is(err, ErrNotRegularFile) {
 		return unreadable(top, "filesystem marker is not a regular file")
 	}
 	if err != nil {

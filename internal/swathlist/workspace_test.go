@@ -13,7 +13,30 @@ import (
 	"github.com/varveio/varve/internal/testtemp"
 )
 
+// TestAFolderMovedAsideBetweenItsLookAndItsOpenIsNotAbsent moves a
+// workspace's folder aside between its look and its open and puts a link
+// in its place, to nothing or to the folder moved. Neither link is taken
+// for the folder, and the folder, which may still be in use, is not said
+// to be absent.
 func TestAFolderMovedAsideBetweenItsLookAndItsOpenIsNotAbsent(t *testing.T) {
+	for _, test := range []struct{ name, target string }{
+		{"a link to nothing", "missing"},
+		{"a link to the folder", "fs_one.aside"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			home := movedAsideAtOpen(t, func(folder string) {
+				testtemp.Symlink(t, test.target, folder)
+			})
+			requireNotRealFolder(t, inspectFolder(home))
+		})
+	}
+}
+
+// movedAsideAtOpen makes the workspace fs_one in the home it returns, and
+// has the next open of its folder find the folder moved to fs_one.aside
+// and what replace puts at its path.
+func movedAsideAtOpen(t *testing.T, replace func(folder string)) string {
+	t.Helper()
 	home := t.TempDir()
 	workspace, err := OpenWorkspace(home, "inventories", "fs_one")
 	if err != nil {
@@ -29,18 +52,28 @@ func TestAFolderMovedAsideBetweenItsLookAndItsOpenIsNotAbsent(t *testing.T) {
 			return
 		}
 		if err := os.Rename(folder, folder+".aside"); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return
 		}
-		testtemp.Symlink(t, "missing", folder)
+		replace(folder)
 	}
 	t.Cleanup(func() { betweenLookAndOpen = func(string) {} })
+	return home
+}
 
+// inspectFolder is the error of InspectWorkspace of fs_one in home.
+func inspectFolder(home string) error {
 	inspected, err := InspectWorkspace(home, "inventories", "fs_one")
 	if err == nil {
 		_ = inspected.Close()
 	}
+	return err
+}
+
+func requireNotRealFolder(t *testing.T, err error) {
+	t.Helper()
 	if !errors.Is(err, ErrNotRealFolder) || errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("inspect a folder moved aside for a dangling link = %v, want ErrNotRealFolder and not fs.ErrNotExist", err)
+		t.Fatalf("inspect a folder moved aside = %v, want ErrNotRealFolder and not fs.ErrNotExist", err)
 	}
 }
 

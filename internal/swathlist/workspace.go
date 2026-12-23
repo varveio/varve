@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"time"
 
 	"github.com/varveio/varve/internal/swathrun"
@@ -72,13 +74,16 @@ func openWorkspace(home, inventories, storageID string, create bool) (*Workspace
 		}
 		root = next
 	}
-	return &Workspace{root: root, path: root.Name(), ownDevice: ownDevice}, nil
+	return &Workspace{root: root, path: filepath.Clean(root.Name()), ownDevice: ownDevice}, nil
 }
 
 // openRealFolder opens the folder name in parent, made when missing and
-// create, as it was looked at without following a link: a folder that is
-// a symbolic link, or that another replaced between the look and the
-// open, is refused.
+// create. The name is looked at without following a link before the open
+// and again after it, and what was opened has to be the folder found there
+// both times: a folder that is a symbolic link, even to the folder that
+// was there, or that another replaced meanwhile, is refused. The open does
+// not wait on a named pipe put in the folder's place. The Name of the root
+// it returns can end in "/.", which filepath.Clean removes.
 func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error) {
 	if create {
 		if err := parent.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -94,10 +99,18 @@ func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error)
 	}
 
 	betweenLookAndOpen(name)
-	child, err := parent.OpenRoot(name)
-	if errors.Is(err, fs.ErrNotExist) {
+	path := name
+	if runtime.GOOS != "windows" {
+		// On Unix, os.Root opens the last component of a path as any file,
+		// which waits on a named pipe, and those before it as directories
+		// only, which does not. On Windows it opens each as a directory.
+		path += "/."
+	}
+	child, err := parent.OpenRoot(path)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		// The folder was there when looked at: another moved it away, or
-		// put a link to nothing in its place, and it may still be in use.
+		// put a link to nothing or another file in its place, and it may
+		// still be in use.
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRealFolder}
 	}
 	if err != nil {
@@ -108,7 +121,12 @@ func openRealFolder(parent *os.Root, name string, create bool) (*os.Root, error)
 		_ = child.Close()
 		return nil, err
 	}
-	if !os.SameFile(named, opened) {
+	after, err := parent.Lstat(name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		_ = child.Close()
+		return nil, err
+	}
+	if err != nil || !os.SameFile(named, opened) || !os.SameFile(opened, after) {
 		_ = child.Close()
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRealFolder}
 	}
@@ -203,11 +221,13 @@ func (workspace *Workspace) ProbeOwner(files InventoryFiles) (bool, error) {
 // ReadReport is ReadReport of the report of the inventory's attempt in the
 // workspace.
 func (workspace *Workspace) ReadReport(files InventoryFiles, attempt int64) (*swathrun.Outcome, error) {
-	return decodeReport(workspace.root.ReadFile(files.reportName(attempt)))
+	return decodeReport(readRunFile(workspace.root, files.reportName(attempt), reportLimit))
 }
 
 // ReadManifest is ReadManifest of the inventory's run folder in the
-// workspace, without an opener: it reads no listing.
+// workspace, without an opener: it reads no listing. It reads at most
+// manifestLimit (64 MiB) of the manifest, whatever a host admits or bounds
+// for listing reads (listingread.Options).
 func (workspace *Workspace) ReadManifest(files InventoryFiles, source ListedSource) (*swathrun.Manifest, error) {
 	folder, err := workspace.OpenFolder(files)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -217,8 +237,8 @@ func (workspace *Workspace) ReadManifest(files InventoryFiles, source ListedSour
 		return nil, fmt.Errorf("read inventory manifest: %w", err)
 	}
 	defer folder.Close()
-	content, err := folder.ReadFile(manifestName)
-	facts, _, err := decodeManifest(content, err, source, folder.Name())
+	content, err := readRunFile(folder, manifestName, manifestLimit)
+	facts, _, err := decodeManifest(content, err, source, filepath.Clean(folder.Name()))
 	return facts, err
 }
 
@@ -233,11 +253,11 @@ func (workspace *Workspace) ReadProgress(files InventoryFiles) (*swathrun.Sample
 		return nil, fmt.Errorf("read Swath progress: %w", err)
 	}
 	defer folder.Close()
-	return decodeProgress(folder.ReadFile(filepath.Join(swathWorkspace, progressName)))
+	return decodeProgress(readRunFile(folder, swathWorkspace+"/"+progressName, progressLimit))
 }
 
 // OpenFolder opens the inventory's run folder in the workspace, rooted
-// and as a real folder; it creates nothing.
+// and as a real folder (openRealFolder); it creates nothing.
 func (workspace *Workspace) OpenFolder(files InventoryFiles) (*os.Root, error) {
 	return openRealFolder(workspace.root, files.id, false)
 }

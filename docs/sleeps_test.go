@@ -30,7 +30,7 @@ var testSleeps = map[string]int{
 	"internal/listingread": 1,
 	"internal/server":      5,
 	"internal/service":     14,
-	"internal/swathlist":   6,
+	"internal/swathlist":   7,
 	"internal/usage":       1,
 }
 

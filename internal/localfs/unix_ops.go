@@ -33,11 +33,6 @@ func directoryPath(path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-// errNotRegularFile reports that an already-open descriptor is not a regular
-// file. A pre-open stat cannot prove the type of what the open reached, so the
-// descriptor itself decides.
-var errNotRegularFile = errors.New("not a regular file")
-
 // adoptRegularFile takes ownership of fd and returns it only when it is a
 // regular file, closing it otherwise. Marker opens pass O_NONBLOCK so a FIFO
 // swapped in after the pre-open stat cannot block the open; this rejects that
@@ -51,7 +46,7 @@ func adoptRegularFile(fd int) (*os.File, error) {
 	}
 	if info.Mode != modeRegular {
 		file.Close()
-		return nil, errNotRegularFile
+		return nil, ErrNotRegularFile
 	}
 
 	return file, nil

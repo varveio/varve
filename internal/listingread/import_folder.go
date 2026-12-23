@@ -5,10 +5,12 @@ package listingread
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
@@ -18,12 +20,13 @@ import (
 
 // ImportFolder is the folder of a listing, opened for an import. A
 // listing named by an import location is opened as directory, one
-// component at a time from the root, following no symbolic link, and
-// each of its files is opened relative to that descriptor, again
-// following none, so that no link on the way to the folder or inside it
-// reads a file elsewhere. A listing made in the managed store is read
-// through root, an os.Root of its folder. Every file opened either way is
-// checked to be a regular file. The device a file or a directory below
+// component at a time from the root, following no symbolic link; a
+// listing made in the managed store is opened as the directory of root,
+// an os.Root of its folder. Each of its files is opened relative to that
+// descriptor, again following no link and without waiting on a named
+// pipe, and checked to be a regular file, so that no link on the way to
+// the folder or inside it reads a file elsewhere and nothing put in a
+// file's place blocks the read. The device a file or a directory below
 // the folder is on is not looked at: stopping at another device is the
 // rule of a walk of a Filesystem, not of reading a listing where its
 // folder is, and a file system that stacks others, as overlayfs does, can
@@ -57,56 +60,63 @@ func (folder *ImportFolder) Directory() *os.File {
 	return folder.directory
 }
 
-// Open opens the regular file at the slash-separated name in the folder.
-// Through root, it is looked at before it is opened, and refused then
-// when it is not a regular file, and looked at again once open, and
-// refused when it is not that same regular file; one put in its place
-// between the two is opened before it is refused. Through directory,
-// openMember opens it.
+// Open opens the regular file at the slash-separated name in the folder
+// (openMember); through root, from the directory root opens. There, an open
+// refused because the name is not a regular file's is fs.ErrNotExist
+// (refusedAsNotRegular), since no later read would open it either. Any
+// other failure is returned as it is, for a later read to try again.
 func (folder *ImportFolder) Open(ctx context.Context, name string) (seekparquet.SourceFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if folder.directory != nil {
-		return folder.openMember(ctx, name)
+		return openMember(ctx, folder.directory, name)
 	}
 
-	path := filepath.FromSlash(name)
-	before, err := folder.root.Stat(path)
+	directory, err := folder.root.Open(".")
 	if err != nil {
 		return nil, err
 	}
-	if !before.Mode().IsRegular() {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-	}
-
-	file, err := folder.root.Open(path)
+	defer func() { _ = directory.Close() }()
+	file, err := openMember(ctx, directory, name)
 	if err != nil {
+		if folder.refusedAsNotRegular(name, err) {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		}
 		return nil, err
 	}
-	after, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return nil, err
-	}
-	if !after.Mode().IsRegular() || !os.SameFile(before, after) {
-		_ = file.Close()
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-	}
-	return folderFile{File: file, size: after.Size()}, nil
+	return file, nil
 }
 
-// openMember opens the regular file at the slash-separated name in the
-// folder's directory, one component at a time, following no symbolic
-// link, and refuses a file at the end that is not a regular one.
-func (folder *ImportFolder) openMember(ctx context.Context, name string) (seekparquet.SourceFile, error) {
+// refusedAsNotRegular reports whether err, from openMember of name through
+// root, says that name is not a regular file's. ErrNotRegularFile and, for
+// a link, ELOOP say so by themselves. A socket's ENXIO or EOPNOTSUPP can
+// also be a device that failed, so it counts only when a look at the name
+// finds something that is not a regular file. That look decides nothing
+// for any other error: what is at the name now does not explain it.
+func (folder *ImportFolder) refusedAsNotRegular(name string, err error) bool {
+	if errors.Is(err, localfs.ErrNotRegularFile) || errors.Is(err, syscall.ELOOP) {
+		return true
+	}
+	if !errors.Is(err, syscall.ENXIO) && !errors.Is(err, syscall.EOPNOTSUPP) {
+		return false
+	}
+	info, err := folder.root.Lstat(filepath.FromSlash(name))
+	return err == nil && !info.Mode().IsRegular()
+}
+
+// openMember opens the regular file at the slash-separated name in
+// directory, one component at a time, following no symbolic link and
+// waiting on no named pipe (localfs.OpenMember), and refuses a file at the
+// end that is not a regular one.
+func openMember(ctx context.Context, directory *os.File, name string) (seekparquet.SourceFile, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
 	}
 
-	parent := folder.directory
+	parent := directory
 	release := func() {
-		if parent != folder.directory {
+		if parent != directory {
 			_ = parent.Close()
 		}
 	}

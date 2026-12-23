@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,8 +53,10 @@ type progressFile struct {
 // ReadProgress returns the progress sample swath keeps in the run folder
 // (.swath/progress.json), or nil when there is none or it does not parse.
 // swath replaces the file atomically, so a read never sees a partial one.
+// A link, anything but a regular file, or one over progressLimit, is an
+// error (readRunFile).
 func ReadProgress(folder string) (*swathrun.Sample, error) {
-	return decodeProgress(os.ReadFile(filepath.Join(folder, swathWorkspace, progressName)))
+	return decodeProgress(readFileAt(folder, swathWorkspace+"/"+progressName, progressLimit))
 }
 
 // decodeProgress is the progress sample of content, the progress file as
@@ -94,9 +95,11 @@ type reportFile struct {
 
 // ReadReport returns the outcome of record of the report at path, or nil
 // when the report is missing, does not parse or records no outcome class.
-// swath replaces a report atomically, so a report it wrote is whole.
+// swath replaces a report atomically, so a report it wrote is whole. A
+// link, anything but a regular file, or one over reportLimit, is an error
+// (readRunFile).
 func ReadReport(path string) (*swathrun.Outcome, error) {
-	return decodeReport(os.ReadFile(path))
+	return decodeReport(readFileAt(filepath.Dir(path), filepath.Base(path), reportLimit))
 }
 
 // decodeReport is the outcome of record of content, the report as read
@@ -268,7 +271,9 @@ func decodeSwath(raw json.RawMessage) *manifestSwath {
 // and absent when a part records no size, a negative one, or a total that
 // does not fit an int64. A manifest file that does not
 // parse is a committed manifest that shows nothing, so its run settles on
-// it. Only a failure to read the file, or the end of ctx, is an error.
+// it. Only a failure to read the file, or the end of ctx, is an error: a
+// link, anything but a regular file, or one over manifestLimit, cannot be
+// read (readRunFile).
 //
 // It left nothing out (swathrun.Manifest.NothingLeftOut) when it is
 // complete, excludes at most its own output folder (CoverageExclusions),
@@ -276,7 +281,7 @@ func decodeSwath(raw json.RawMessage) *manifestSwath {
 // root's filesystem. Such a listing is checked against its committed rows
 // when open is available.
 func ReadManifest(ctx context.Context, folder string, source ListedSource, open OpenListing) (*swathrun.Manifest, error) {
-	content, err := os.ReadFile(filepath.Join(folder, manifestName))
+	content, err := readFileAt(folder, manifestName, manifestLimit)
 	facts, keptToOneFilesystem, err := decodeManifest(content, err, source, folder)
 	if err != nil || !keptToOneFilesystem || open == nil {
 		return facts, err

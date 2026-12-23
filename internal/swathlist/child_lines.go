@@ -4,12 +4,12 @@
 package swathlist
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	swath "github.com/varveio/swath/command"
 	swathlocal "github.com/varveio/swath/source/local"
@@ -51,6 +51,19 @@ var listingReasons = []struct {
 	{name: "usage", reason: swath.ErrUsage},
 }
 
+// maxLineBytes is the longest line, its newline included, that a parent
+// reads of its child (readEnd). A progress line is under a KiB; an end
+// line's message is at most maxEndMessage bytes, which JSON's escapes
+// make at most six times longer.
+const maxLineBytes = 1 << 20
+
+// maxEndMessage is the most bytes of swath's error message that a child's
+// end line gives (endLineOf).
+const maxEndMessage = 64 << 10
+
+// errLineTooLong is a child's line longer than maxLineBytes.
+var errLineTooLong = fmt.Errorf("a line longer than %d bytes", maxLineBytes)
+
 // childLine is one line a listing child writes on its standard output: its
 // listing's progress, or, last, how its listing ended.
 type childLine struct {
@@ -73,7 +86,7 @@ type endLine struct {
 }
 
 // endLineOf is the end line of a listing swath.List ended with result and
-// err.
+// err, its message cut to maxEndMessage bytes (capMessage).
 func endLineOf(result swath.ListResult, err error) *endLine {
 	line := &endLine{
 		Status:    result.Status,
@@ -87,13 +100,26 @@ func endLineOf(result swath.ListResult, err error) *endLine {
 		return line
 	}
 
-	line.Message = err.Error()
+	line.Message = capMessage(err.Error())
 	for _, known := range listingReasons {
 		if errors.Is(err, known.reason) {
 			line.Reasons = append(line.Reasons, known.name)
 		}
 	}
 	return line
+}
+
+// capMessage is message cut to at most maxEndMessage bytes, at the start
+// of a character, with an ellipsis after a cut.
+func capMessage(message string) string {
+	if len(message) <= maxEndMessage {
+		return message
+	}
+	cut := maxEndMessage - len("…")
+	for cut > 0 && !utf8.RuneStart(message[cut]) {
+		cut--
+	}
+	return message[:cut] + "…"
 }
 
 // listingEnd is the ListingEnd the line gives.
@@ -164,11 +190,16 @@ func (writer *lineWriter) write(line childLine) {
 // fresh listing until its end line and returns how its listing ended.
 // Lines that stop before the end line, a last line cut off before its
 // newline included, or a line that is not a listing message of the
-// listing asked for, are an error matching ErrListingLost.
+// listing asked for, are an error matching ErrListingLost. A line longer
+// than maxLineBytes is one that is not a listing message, refused as soon
+// as that many bytes of it without a newline have been read.
 func readEnd(lines io.Reader, resume bool) (ListingEnd, error) {
-	reader := bufio.NewReader(lines)
+	reader := &lineReader{source: lines}
 	for {
-		content, err := reader.ReadBytes('\n')
+		content, err := reader.readLine()
+		if errors.Is(err, errLineTooLong) {
+			return ListingEnd{}, fmt.Errorf("%w: %w: %w", ErrListingLost, errNotAMessage, err)
+		}
 		if errors.Is(err, io.EOF) {
 			if len(content) > 0 {
 				return ListingEnd{}, fmt.Errorf("%w: its last line was cut off", ErrListingLost)
@@ -186,6 +217,57 @@ func readEnd(lines io.Reader, resume bool) (ListingEnd, error) {
 		if line.End != nil {
 			return line.End.listingEnd(), nil
 		}
+	}
+}
+
+// lineReader reads a child's lines of at most maxLineBytes each. Unlike
+// bufio.Reader.ReadSlice, which waits for a newline or a full buffer, it
+// returns from each read that leaves a line without a newline at the bound,
+// so a child that stops writing just past it is refused at once.
+type lineReader struct {
+	source io.Reader
+
+	// buffer holds pending, the bytes read and not yet returned, at its
+	// start once readLine has begun; it grows to at most maxLineBytes.
+	buffer  []byte
+	pending []byte
+	err     error
+}
+
+// readLine returns the next line, its newline included, valid until the
+// next call. A line without its newline comes with the error that ended
+// the reads, and one of maxLineBytes bytes without a newline is
+// errLineTooLong.
+func (reader *lineReader) readLine() ([]byte, error) {
+	if reader.buffer == nil {
+		reader.buffer = make([]byte, 0, 4<<10)
+	}
+	reader.pending = append(reader.buffer[:0], reader.pending...)
+	scanned := 0
+	for {
+		if i := bytes.IndexByte(reader.pending[scanned:], '\n'); i >= 0 {
+			end := scanned + i + 1
+			line := reader.pending[:end]
+			reader.pending = reader.pending[end:]
+			return line, nil
+		}
+		if len(reader.pending) >= maxLineBytes {
+			return nil, errLineTooLong
+		}
+		if reader.err != nil {
+			line := reader.pending
+			reader.pending = nil
+			return line, reader.err
+		}
+
+		scanned = len(reader.pending)
+		if scanned == cap(reader.pending) {
+			reader.buffer = append(make([]byte, 0, min(2*cap(reader.pending), maxLineBytes)), reader.pending...)
+			reader.pending = reader.buffer
+		}
+		n, err := reader.source.Read(reader.pending[scanned:cap(reader.pending)])
+		reader.pending = reader.pending[:scanned+n]
+		reader.err = err
 	}
 }
 

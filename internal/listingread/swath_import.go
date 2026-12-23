@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -91,7 +92,7 @@ func readFolderListing(ctx context.Context, binding storage.RefreshBinding, open
 	if beginImport != nil {
 		beginImport()
 	}
-	return readOpenedListing(ctx, listing, source, root.Name(), true, volumeID, limits.linkedFileLimit())
+	return readOpenedListing(ctx, listing, source, filepath.Clean(root.Name()), true, volumeID, limits.linkedFileLimit())
 }
 
 // readOpenedListing is ReadListing of the listing opened, of source. It is

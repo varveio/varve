@@ -5,11 +5,15 @@ package swathlist
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -112,4 +116,192 @@ func requireThreadGone(t *testing.T, thread int) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("thread %d did not exit within %s", thread, waitLimit)
+}
+
+// TestNoSignalReachesTheGroupOfAReapedChild holds a stop's signal to the
+// group of a listing child that ignores it at the point of delivery,
+// ends the child there, and lets the child's waiter see it exit, the
+// waiter then wanting the lock that the signal in flight holds: the waiter
+// can neither signal the group nor reap the child until the signal is
+// delivered, so it reaches the child's own group, never one that took its
+// ID once the child was reaped. No group is signaled once its child is
+// found reaped.
+func TestNoSignalReachesTheGroupOfAReapedChild(t *testing.T) {
+	awaitExitBefore, killGroupBefore := awaitExit, killGroup
+	t.Cleanup(func() { awaitExit, killGroup = awaitExitBefore, killGroupBefore })
+	exited := make(chan struct{})
+	awaitExit = func(pid int) error {
+		err := awaitExitBefore(pid)
+		// The waiter takes the signals' lock next (observeExit).
+		close(exited)
+		return err
+	}
+	var (
+		child      *InventoryChild
+		inFlight   atomic.Bool
+		violations = make(chan string, 8)
+	)
+	reaped := func(group int) bool {
+		var info unix.Siginfo
+		return unix.Waitid(unix.P_PID, group, &info, unix.WEXITED|unix.WNOWAIT|unix.WNOHANG, nil) != nil
+	}
+	killGroup = func(group int, signal syscall.Signal) error {
+		if signal != syscall.SIGTERM {
+			if inFlight.Load() {
+				violations <- fmt.Sprintf("the waiter sent %v to the group while a stop's signal was in flight", signal)
+			}
+			if reaped(group) {
+				violations <- fmt.Sprintf("the waiter sent %v to the group of a reaped child", signal)
+				return nil
+			}
+			return killGroupBefore(group, signal)
+		}
+
+		inFlight.Store(true)
+		defer inFlight.Store(false)
+		if err := child.command.Process.Kill(); err != nil {
+			violations <- fmt.Sprintf("kill the child: %v", err)
+		}
+		<-exited
+		if child.signals.TryLock() {
+			child.signals.Unlock()
+			violations <- "a stop's signal to the group was in flight without the lock the waiter takes before it reaps the child"
+		}
+		if reaped(group) {
+			violations <- "the child was reaped while a stop's signal to its group was in flight"
+			return nil
+		}
+		return killGroupBefore(group, signal)
+	}
+
+	dir := t.TempDir()
+	owner, err := CreateLock(filepath.Join(dir, "owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child = startChildInGroup(t, "deaf", dir, owner, true)
+	requireFile(t, filepath.Join(dir, "child-ready"))
+
+	if err := child.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	waitChild(t, child)
+	close(violations)
+	for violation := range violations {
+		t.Error(violation)
+	}
+}
+
+// TestAChildWhoseExitCannotBeObservedIsSignaledAlone starts listing
+// children in process groups of their own whose exit this process cannot
+// observe before reaping them (awaitExit fails), and once their waiters
+// have given up on their groups (ungrouped), stops one that stops when
+// asked and kills one that does not. No signal is sent to their groups,
+// whose IDs nothing then keeps theirs, yet each ends, and the failure is
+// ObservationErr's.
+func TestAChildWhoseExitCannotBeObservedIsSignaledAlone(t *testing.T) {
+	awaitExitBefore, killGroupBefore := awaitExit, killGroup
+	t.Cleanup(func() { awaitExit, killGroup = awaitExitBefore, killGroupBefore })
+	awaitExit = func(int) error { return unix.ENOSYS }
+	var groupSignals atomic.Int32
+	killGroup = func(group int, signal syscall.Signal) error {
+		groupSignals.Add(1)
+		return killGroupBefore(group, signal)
+	}
+
+	for _, test := range []struct {
+		role  string
+		end   func(*InventoryChild) error
+		check func(ListingEnd, error) bool
+	}{
+		{role: "wait-for-stop", end: (*InventoryChild).Stop, check: func(end ListingEnd, err error) bool {
+			return err == nil && end.Result.Status == swath.ListCanceled
+		}},
+		{role: "deaf", end: (*InventoryChild).Kill, check: func(_ ListingEnd, err error) bool {
+			return errors.Is(err, ErrListingLost) && strings.Contains(err.Error(), "signal: killed")
+		}},
+	} {
+		t.Run(test.role, func(t *testing.T) {
+			dir := t.TempDir()
+			owner, err := CreateLock(filepath.Join(dir, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			child := startChildInGroup(t, test.role, dir, owner, true)
+			requireUngrouped(t, child)
+			// The child acts on SIGTERM, or ignores it, once it is ready.
+			requireFile(t, filepath.Join(dir, "child-ready"))
+
+			if err := test.end(child); err != nil {
+				t.Fatal(err)
+			}
+			if end, err := waitChild(t, child); !test.check(end, err) {
+				t.Fatalf("End() = (%+v, %v), want the child ended as it was asked", end, err)
+			}
+			if err := child.ObservationErr(); !errors.Is(err, unix.ENOSYS) {
+				t.Fatalf("ObservationErr() = %v, want the failure to observe the child's exit", err)
+			}
+			if n := groupSignals.Load(); n != 0 {
+				t.Fatalf("%d signals sent to the group of a child whose exit was not observed", n)
+			}
+		})
+	}
+}
+
+// requireUngrouped waits, within waitLimit, until child's waiter has
+// given up on its group (observeExit).
+func requireUngrouped(t *testing.T, child *InventoryChild) {
+	t.Helper()
+
+	deadline := time.Now().Add(waitLimit)
+	for time.Now().Before(deadline) {
+		child.signals.Lock()
+		ungrouped := child.ungrouped
+		child.signals.Unlock()
+		if ungrouped {
+			return
+		}
+		runtime.Gosched()
+	}
+	t.Fatalf("the child's waiter did not give up on its group within %s", waitLimit)
+}
+
+// TestAChildsEndOutlivesAFailedExitObservation runs listing children in
+// process groups of their own whose exit this process cannot observe
+// before reaping them (awaitExit fails), one ending its listing denied its
+// source, one completing it on a known volume. Each child's end is as it
+// said, with no error: the failure is ObservationErr's alone.
+func TestAChildsEndOutlivesAFailedExitObservation(t *testing.T) {
+	awaitExitBefore := awaitExit
+	t.Cleanup(func() { awaitExit = awaitExitBefore })
+	awaitExit = func(int) error { return unix.ENOSYS }
+
+	for _, test := range []struct {
+		role  string
+		check func(ListingEnd) bool
+	}{
+		{role: "source-denied-end", check: func(end ListingEnd) bool {
+			return end.Result.Status == swath.ListFailed && errors.Is(end.Err, swath.ErrSourceDenied)
+		}},
+		{role: "completed-end-with-volume", check: func(end ListingEnd) bool {
+			return end.Result.Status == swath.ListCompleted && end.Err == nil && end.VolumeID != nil && *end.VolumeID == testVolumeID
+		}},
+	} {
+		t.Run(test.role, func(t *testing.T) {
+			dir := t.TempDir()
+			owner, err := CreateLock(filepath.Join(dir, "owner"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			child := startChildInGroup(t, test.role, dir, owner, true)
+
+			end, err := waitChild(t, child)
+			if err != nil || !test.check(end) {
+				t.Fatalf("End() = (%+v, %v), want the end the child said", end, err)
+			}
+			if err := child.ObservationErr(); !errors.Is(err, unix.ENOSYS) {
+				t.Fatalf("ObservationErr() = %v, want the failure to observe the child's exit", err)
+			}
+		})
+	}
 }
