@@ -114,6 +114,13 @@ To update totals above a folder, Varve may need to reread an incomplete
 listing. On a registered path, give the live refresh a time limit to
 update only the path measurements. [Refresh](../concepts/refresh.md).
 
+## A refresh inside a folder can shrink the folder's total
+
+After a limited or truncated refresh of a registered folder, a complete
+live refresh of a registered path inside it can update the inventory in use.
+The folder then takes its figure from the inventory and loses what its own
+refresh found. Refresh the folder again, or [list the storage](list-a-storage.md).
+
 ## A new path of a Bucket can wait for an analysis
 
 Registering a path in an analyzed Bucket reads the inventory under it.

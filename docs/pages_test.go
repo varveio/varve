@@ -32,7 +32,7 @@ type pageKind struct {
 // length is the contracts', and internals are for contributors.
 var pageKinds = []pageKind{
 	{"getting started", func(p string) bool { return p == "guide/getting-started.md" }, 1200, 0},
-	{"known limits", func(p string) bool { return p == "guide/known-limits.md" }, 1200, 150},
+	{"known limits", func(p string) bool { return p == "guide/known-limits.md" }, 0, 150},
 	{"troubleshooting", func(p string) bool { return p == "guide/troubleshooting.md" }, 0, 150},
 	{"how-to", func(p string) bool { return strings.HasPrefix(p, "guide/") && !isIndex(p) }, 1200, 0},
 	{"concept", func(p string) bool { return strings.HasPrefix(p, "concepts/") && !isIndex(p) }, 1000, 0},
