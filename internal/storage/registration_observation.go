@@ -16,7 +16,8 @@ const registrationLiveBudget = 5 * time.Second
 
 // registrationAttempts bounds how often a first observation selects its
 // source again because the inventory it read was replaced before it
-// published.
+// published. After the last, the live read is the next source
+// (Refresher.ObserveRegistration).
 const registrationAttempts = 3
 
 // ErrAlreadyObserved ends a first observation of a path that has one.

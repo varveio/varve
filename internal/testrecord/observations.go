@@ -24,6 +24,7 @@ func testObservations(t *testing.T, open Open) {
 		{"RoundTrip", testObservationRoundTrip},
 		{"PublishFences", testObservationPublishFences},
 		{"HandleFence", testObservationHandleFence},
+		{"PassedOver", testObservationPassedOver},
 		{"RegisteredPathsUnder", testRegisteredPathsUnder},
 		{"PathRefresh", testPathRefresh},
 		{"PathRefreshRefused", testPathRefreshRefused},
@@ -301,6 +302,55 @@ func testObservationHandleFence(t *testing.T, open Open) {
 		t.Errorf("a publication claimed with the inventory attached now = (%t, %v), want written", published, err)
 	}
 	wantSame(t, "observation after the publication", r.observation(lake, "runs/"), &seen)
+}
+
+// testObservationPassedOver publishes a first observation that passed
+// the inventory in use over (PublishPassedOverObservation) against a
+// claim made with no inventory attached, after one was put in use: it
+// writes, whatever is attached. It keeps every other fence of
+// PublishRegistrationObservation: a second first observation of the row
+// writes nothing, a replacing one needs the claim's generation, which a
+// replacement moves, and a registration unregistered since its claim is
+// storage.ErrRegistrationGone and writes nothing.
+func testObservationPassedOver(t *testing.T, open Open) {
+	r := newRecord(t, open)
+	lake := r.addBucket(r.gcsBucket("lake", "lake"))
+	r.register(lake, "runs/", storage.RegisterPathInput{}, at(1))
+	r.register(lake, "gone/", storage.RegisterPathInput{}, at(1))
+	claim := func(path string, replace bool) storage.FirstObservationClaim {
+		t.Helper()
+		claim, err := r.store.ClaimRegistrationObservation(r.ctx(), lake, path, 0, replace)
+		if err != nil {
+			t.Fatalf("ClaimRegistrationObservation(%q) = %v", path, err)
+		}
+		return claim
+	}
+	publish := func(what, path string, claim storage.FirstObservationClaim, seen storage.ObservationRecord, replace, want bool) {
+		t.Helper()
+		if published, err := r.store.PublishPassedOverObservation(r.ctx(), lake, path, claim, seen, replace); err != nil || published != want {
+			t.Errorf("%s: PublishPassedOverObservation = (%t, %v), want %t", what, published, err, want)
+		}
+	}
+	first, second := subtree(observation.KindPrefix, 5, 1, 10, nil, 1), subtree(observation.KindPrefix, 6, 2, 20, nil, 1)
+
+	none, gone := claim("runs/", false), claim("gone/", false)
+	inventory, _ := r.external(lake, "gs://inventories/lake", 1, 0)
+	r.use(lake, inventory, 2)
+	publish("a claim made with no inventory attached", "runs/", none, first, false, true)
+	publish("the same first claim again", "runs/", none, second, false, false)
+	wantSame(t, "observation after the first observation", r.observation(lake, "runs/"), &first)
+
+	stale := claim("runs/", true)
+	publish("a replacement", "runs/", stale, second, true, true)
+	publish("a replacement at a generation moved past", "runs/", stale, subtree(observation.KindPrefix, 7, 3, 30, nil, 1), true, false)
+	wantSame(t, "observation after the replacements", r.observation(lake, "runs/"), &second)
+
+	r.unregister(lake, "gone/")
+	published, err := r.store.PublishPassedOverObservation(r.ctx(), lake, "gone/", gone, first, false)
+	wantIs(t, "PublishPassedOverObservation of an unregistered path", err, storage.ErrRegistrationGone)
+	if published {
+		t.Errorf("PublishPassedOverObservation of an unregistered path reports that it wrote")
+	}
 }
 
 // testRegisteredPathsUnder reads the registered paths a refresh of a path

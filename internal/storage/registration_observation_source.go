@@ -39,6 +39,9 @@ func (service *Refresher) ObserveFirst(ctx context.Context, id extid.StorageID, 
 // the path, or none, is ErrRegistrationGone. With replace, it can
 // overwrite an existing observation. It retries source selection if the
 // attached inventory changes, and returns nil if nothing is published.
+// When the inventory changes under every attempt, the listings it read
+// are passed over and a live read is the next source (passOver), unless
+// one of them had something at the path.
 // A read from the inventory reads the keys at or under the path, whatever
 // their number, for as long as that takes.
 func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.StorageID, path string, key RegistrationKey, options RegistrationRead) (*ObservationRecord, error) {
@@ -49,6 +52,7 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 	reader := firstReader{service: service, id: id, path: path, live: options.Live, anonymous: options.Anonymous}
 	replace := options.Replace
 	var generation int64
+	listed := false
 	for attempt := range registrationAttempts {
 		claim, err := service.repository.ClaimRegistrationObservation(ctx, id, path, key, replace)
 		if errors.Is(err, ErrAlreadyObserved) {
@@ -79,6 +83,7 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 
 		published, err := service.repository.PublishRegistrationObservation(ctx, id, path, claim, record, replace)
 		if errors.Is(err, ErrInventoryHandleChanged) {
+			listed = listed || record.Source == ObservationSourceInventory
 			continue
 		}
 		if err != nil || !published {
@@ -86,7 +91,38 @@ func (service *Refresher) ObserveRegistration(ctx context.Context, id extid.Stor
 		}
 		return &record, nil
 	}
-	return nil, nil
+
+	// A listing that had something at the path was replaced before its
+	// figures were published: no live read is published in its place.
+	if listed {
+		return nil, nil
+	}
+	return reader.passOver(ctx, key, generation, replace)
+}
+
+// passOver is the first observation once the inventory in use was
+// replaced under every attempt, none of the listings read having had
+// anything at the path. Each is passed over, as an inventory that does
+// not list the path is, and the live read is the next source where one
+// is allowed (api/v1/spec/api/schemas/Storage.md, The first observation
+// of a path being registered); where none is, nothing is read. The read
+// keeps the reader's live deadline. It is published to the registration
+// key names at the generation of the last attempt's claim, in one
+// transaction and whatever inventory is attached then
+// (PublishPassedOverObservation), so that a further replacement does not
+// leave the path unobserved.
+func (reader *firstReader) passOver(ctx context.Context, key RegistrationKey, generation int64, replace bool) (*ObservationRecord, error) {
+	record, found, err := reader.fromLiveWhereAllowed(ctx)
+	if err != nil || !found {
+		return nil, err
+	}
+
+	claim := FirstObservationClaim{RegistrationKey: key, Generation: generation}
+	published, err := reader.service.repository.PublishPassedOverObservation(ctx, reader.id, reader.path, claim, record, replace)
+	if err != nil || !published {
+		return nil, err
+	}
+	return &record, nil
 }
 
 // firstReader reads one path's first observation, choosing its source
@@ -115,6 +151,13 @@ func (reader *firstReader) read(ctx context.Context, claim FirstObservationClaim
 	if err := reader.recheck(ctx, claim, replace); err != nil {
 		return ObservationRecord{}, false, err
 	}
+	return reader.fromLiveWhereAllowed(ctx)
+}
+
+// fromLiveWhereAllowed is fromLive where the reader may read live and the
+// storage allows it, being read from here with live listing on, and
+// nothing elsewhere.
+func (reader *firstReader) fromLiveWhereAllowed(ctx context.Context) (ObservationRecord, bool, error) {
 	if !reader.live {
 		return ObservationRecord{}, false, nil
 	}
