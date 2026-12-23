@@ -176,12 +176,12 @@ func TestUseInventoryReadsAPathRegisteredAfterItsReadWasPrepared(t *testing.T) {
 
 	registerTestPath(t, record.store, record.bucket, "late", storage.RegisterPathInput{}, ended.Add(time.Hour))
 	var asked []string
-	use.ReadMore = func(_ context.Context, paths []string) (map[string]storage.ObservationRecord, error) {
+	use.ReadMore = func(_ context.Context, paths []string) (storage.PathRead, error) {
 		asked = append(asked, paths...)
 		if writerHeld(t, record.path) {
 			t.Error("the listing was read with the record's writer held")
 		}
-		return map[string]storage.ObservationRecord{"late": foundObject()}, nil
+		return storage.PathRead{Found: map[string]storage.ObservationRecord{"late": foundObject()}}, nil
 	}
 	var since *registeredSinceRead
 	if _, err := record.commit(t, use); !errors.As(err, &since) || !slices.Equal(since.paths, []string{"late"}) || asked != nil {
@@ -319,12 +319,12 @@ func TestAutomaticUseRefusedKeepsTheSelectionAndRecordsWhy(t *testing.T) {
 
 	use := record.use(t, second, ended.Add(time.Hour))
 	registerTestPath(t, record.store, record.bucket, "late", storage.RegisterPathInput{}, ended)
-	use.ReadMore = func(ctx context.Context, _ []string) (map[string]storage.ObservationRecord, error) {
+	use.ReadMore = func(ctx context.Context, _ []string) (storage.PathRead, error) {
 		named := storage.NamedStorage{ID: record.bucket, Slug: "bucket-b"}
 		if _, err := record.store.UnregisterPath(ctx, named, "late", false, func(storage.MetadataState) error { return nil }); err != nil {
 			t.Error(err)
 		}
-		return nil, storage.InventoryNotUsable(record.bucket, second, storage.UseRefusedUnreadable, nil)
+		return storage.PathRead{}, storage.InventoryNotUsable(record.bucket, second, storage.UseRefusedUnreadable, nil)
 	}
 
 	result, err := record.store.PutInventoryInUse(t.Context(), use, inventoryTestTime)
