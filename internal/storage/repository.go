@@ -452,6 +452,17 @@ type RefreshRepository interface {
 	// (observation.KindValidFor) is refused, and writes nothing.
 	PublishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
 
+	// PublishPassedOverObservation writes record to path as
+	// PublishRegistrationObservation does, in one transaction and with
+	// the same checks of the registration's key, the generation, an
+	// unobserved row or, with replace, one observed no later than
+	// record, and the kind, except that it reads no inventory handle:
+	// it writes whatever inventory is attached, or none, and ignores
+	// claim's Handle and Attached. It is the publication of a first
+	// observation that passed the inventory in use over, because that
+	// inventory was replaced under each of its attempts.
+	PublishPassedOverObservation(ctx context.Context, id extid.StorageID, path string, claim FirstObservationClaim, record ObservationRecord, replace bool) (bool, error)
+
 	// InventoryListingBinding returns the binding a live read of the
 	// resource uses; a Filesystem on another machine fails with
 	// *OtherMachineError. It fences nothing.

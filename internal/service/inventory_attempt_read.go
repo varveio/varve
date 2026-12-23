@@ -80,6 +80,16 @@ func (store *settlingStore) PublishRegistrationObservation(ctx context.Context, 
 	return writable.PublishRegistrationObservation(ctx, id, path, claim, record, replace)
 }
 
+// PublishPassedOverObservation publishes through the record opened for writing.
+func (store *settlingStore) PublishPassedOverObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace bool) (bool, error) {
+	writable, err := store.openWritable(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer store.inUse.Done()
+	return writable.PublishPassedOverObservation(ctx, id, path, claim, record, replace)
+}
+
 // openWritable is the record opened for writing, opened by the first call
 // outside the lock, within ctx and until the store closes. The caller
 // calls inUse.Done once it has finished with the record it returns.
