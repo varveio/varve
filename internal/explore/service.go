@@ -181,7 +181,7 @@ func requireLocalFilesystem(record storage.FilesystemRecord) error {
 		return nil
 	}
 
-	return storage.MapOtherMachine(&storage.OtherMachineError{FilesystemID: record.ID, Machine: record.Machine.Name})
+	return storage.MapOtherMachine(&storage.OtherMachineError{FilesystemID: record.ID, MachineID: record.Machine.ID})
 }
 
 func filesystemStorageID(payload extid.Payload) extid.StorageID {

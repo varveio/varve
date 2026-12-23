@@ -120,8 +120,8 @@ SELECT
   CAST(s.current_locator AS TEXT) AS current_locator,
   CASE
     WHEN s.machine_pk = (SELECT machine_pk FROM record_machine) THEN NULL
-    ELSE COALESCE(machines.name, '')
-  END AS machine
+    ELSE COALESCE(machines.machine_id, X'')
+  END AS other_machine_id
 FROM storage_resources AS s
 LEFT JOIN machines ON machines.machine_pk = s.machine_pk
 WHERE s.resource_kind = 'filesystem'
@@ -131,13 +131,13 @@ WHERE s.resource_kind = 'filesystem'
 type GetFilesystemRefreshTargetRow struct {
 	StoragePk      int64       `db:"storage_pk"`
 	CurrentLocator string      `db:"current_locator"`
-	Machine        interface{} `db:"machine"`
+	OtherMachineID interface{} `db:"other_machine_id"`
 }
 
 func (q *Queries) GetFilesystemRefreshTarget(ctx context.Context, storageID []byte) (GetFilesystemRefreshTargetRow, error) {
 	row := q.db.QueryRowContext(ctx, getFilesystemRefreshTarget, storageID)
 	var i GetFilesystemRefreshTargetRow
-	err := row.Scan(&i.StoragePk, &i.CurrentLocator, &i.Machine)
+	err := row.Scan(&i.StoragePk, &i.CurrentLocator, &i.OtherMachineID)
 	return i, err
 }
 

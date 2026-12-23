@@ -91,15 +91,31 @@ func inventoryRefreshTarget(ctx context.Context, queries *sqlcgen.Queries, id ex
 	if err != nil {
 		return storage.RefreshBinding{}, err
 	}
-	_, elsewhere := nullableString(target.Machine)
-	if !elsewhere && target.Machine != nil {
-		return storage.RefreshBinding{}, errors.New("database contains invalid filesystem machine")
+	_, elsewhere, err := otherMachineID(target.OtherMachineID)
+	if err != nil {
+		return storage.RefreshBinding{}, err
 	}
 	binding, err := storage.NewFilesystemRefreshBinding(target.CurrentLocator)
 	if elsewhere {
 		binding = binding.OnAnotherMachine()
 	}
 	return binding, err
+}
+
+// otherMachineID is the ID of the machine a Filesystem is on, and false for
+// the record's own machine, which the query gives as NULL.
+func otherMachineID(value any) (extid.Payload, bool, error) {
+	if value == nil {
+		return extid.Payload{}, false, nil
+	}
+
+	var id extid.Payload
+	payload, ok := value.([]byte)
+	if !ok || len(payload) != len(id) {
+		return extid.Payload{}, false, errors.New("database contains invalid filesystem machine")
+	}
+	copy(id[:], payload)
+	return id, true, nil
 }
 
 // refreshTarget is the resource a refresh that reads the storage is
@@ -116,10 +132,12 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 		if err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		if machine, ok := nullableString(target.Machine); ok {
-			return storage.RefreshBinding{}, &storage.OtherMachineError{FilesystemID: id.Payload, Machine: machine}
-		} else if target.Machine != nil {
-			return storage.RefreshBinding{}, errors.New("database contains invalid filesystem machine")
+		machine, elsewhere, err := otherMachineID(target.OtherMachineID)
+		if err != nil {
+			return storage.RefreshBinding{}, err
+		}
+		if elsewhere {
+			return storage.RefreshBinding{}, &storage.OtherMachineError{FilesystemID: id.Payload, MachineID: machine}
 		}
 		binding, err := storage.NewFilesystemRefreshBinding(target.CurrentLocator)
 		return binding, err

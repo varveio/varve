@@ -873,9 +873,10 @@ func (link accountLink) otherProvider() (providerAccount, bool) {
 }
 
 func (s *session) describeOtherMachine(ctx context.Context, details failureDetails) failureText {
+	// An older server names the machine itself, in machine, and gives no ID.
 	machine := details.text("machine")
-	if machine == "" {
-		machine = s.machineSlug(ctx, details.text("machine_id"))
+	if id := details.text("machine_id"); id != "" {
+		machine = s.machineSlug(ctx, id)
 	}
 	if details.isNull("storage_id") {
 		return failureText{sentence: machine + " is not the machine this record is on"}
