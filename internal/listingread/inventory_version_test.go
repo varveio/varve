@@ -435,3 +435,44 @@ func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
 		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)
 	}
 }
+
+// TestGroupedReadTakesTheCoverageOfTheVersionItReads: a grouped query reads
+// the record, and a version of another coverage is published before it reads
+// the inventory. Its figures are truncated as the version they are read
+// from is: the one the record named, or the later one when the first's
+// manifest is gone.
+func TestGroupedReadTakesTheCoverageOfTheVersionItReads(t *testing.T) {
+	for name, test := range map[string]struct {
+		removed   bool
+		truncated bool
+	}{
+		"the version it named":                      {removed: false, truncated: false},
+		"the later version, its own having no file": {removed: true, truncated: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record := newVersionedRecord(t)
+			record.version(t)
+			query := storage.PathQuery{Filter: storage.PathFilter{StorageIDs: []extid.StorageID{record.id}}, Summary: true}
+			result, err := record.lister.store.QueryPaths(t.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			named := result.InventoryInUse[record.id].Handle
+
+			record.versionCovering(t, storage.InventoryCoverageTruncated)
+			if test.removed {
+				if err := os.Remove(swathtest.VersionFile(t, named.Location, named.ManifestSHA256)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := record.lister.backend.Explore.ReadGroupInventories(t.Context(), result, nil); err != nil {
+				t.Fatal(err)
+			}
+			own := result.InventoryInUse[record.id].Own["data"]
+			if own == nil || own.Files != 2 || own.Truncated != test.truncated {
+				t.Fatalf("data = %+v, want 2 files, truncated %t", own, test.truncated)
+			}
+		})
+	}
+}
