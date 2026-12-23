@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -370,8 +371,24 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 	}))
 	t.Cleanup(answering.Close)
 
-	refused := httptest.NewServer(http.NotFoundHandler())
-	refused.Close()
+	// The dial refuses this address itself. The port of a server that was
+	// closed is free for any other to take, and then something answers.
+	const refusedAddr = "127.0.0.1:1"
+	const refused = "http://" + refusedAddr
+	originalTransport := http.DefaultTransport
+	transport := originalTransport.(*http.Transport).Clone()
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == refusedAddr {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+		}
+		return dial(ctx, network, address)
+	}
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		transport.CloseIdleConnections()
+		http.DefaultTransport = originalTransport
+	})
 
 	path := filepath.ToSlash(filepath.Join(t.TempDir(), "absent@local.sock"))
 	socket := "unix:///" + strings.TrimPrefix(strings.ReplaceAll(path, ":", "%3A"), "/")
@@ -394,8 +411,8 @@ func TestEndpointWithoutAnAnswer(t *testing.T) {
 	}{
 		{"UNAVAILABLE", answering.URL, false, "error: " + message + "\n"},
 		{"UNAVAILABLE as JSON", answering.URL, true, `{"error": {"code": "UNAVAILABLE", "message": "` + message + `", "details": {}, "request_id": null}}`},
-		{"no server", refused.URL, false, "error: the server at " + refused.URL + " cannot be reached\n"},
-		{"no server as JSON", refused.URL, true, `{"error": {"code": "UNAVAILABLE", "message": "the server at ` + refused.URL + ` cannot be reached", "details": {}, "request_id": null}}`},
+		{"no server", refused, false, "error: the server at " + refused + " cannot be reached\n"},
+		{"no server as JSON", refused, true, `{"error": {"code": "UNAVAILABLE", "message": "the server at ` + refused + ` cannot be reached", "details": {}, "request_id": null}}`},
 		{"no socket", socket, false, "error: the server at " + socket + " cannot be reached\n"},
 		{"not found by another server", missing, false, "error: no Varve server answered at " + missing + ": check the address (a server under a base path is addressed with it, e.g. https://host/path)\n"},
 		{"unavailable from another server", unavailable, false, "error: the server is unavailable right now\n"},
