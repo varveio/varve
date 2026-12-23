@@ -31,6 +31,7 @@ import (
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -74,7 +75,7 @@ func TestPublicBucketRegionDiscovery(t *testing.T) {
 				fmt.Fprint(w, `<ListBucketResult><Contents><Key>prefix/a</Key><Size>4</Size><StorageClass>STANDARD</StorageClass></Contents><Contents><Key>prefix/b</Key><Size>5</Size><StorageClass>STANDARD</StorageClass></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 			}))
 			defer provider.Close()
-			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
 					t.Fatal("unexpected transient binding")
 				}
@@ -192,7 +193,7 @@ func TestPublicGCSPlacement(t *testing.T) {
 				}
 			}))
 			defer provider.Close()
-			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				return source.Open(ctx, storage.BucketURI(b), source.Options{Endpoint: provider.URL + "/storage/v1/", Anonymous: anon})
 			})
 			if test == "paging" {
@@ -237,7 +238,7 @@ func TestPublicBucketCommandParity(t *testing.T) {
 		fmt.Fprint(w, `<ListBucketResult><Contents><Key>atlas/a</Key><Size>9</Size><StorageClass>STANDARD_IA</StorageClass><LastModified>2025-01-01T00:00:00Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>`)
 	}))
 	defer provider.Close()
-	h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+	h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 		if !anon || !b.PublicEndpoint() {
 			t.Fatal("unexpected provider binding")
 		}
@@ -328,7 +329,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 	for _, uri := range []string{"gs://fixture-data/atlas/", "gs://private-placement/atlas/", "az://acct/cont/d/", "az://acct/cont/atlas/"} {
 		t.Run(uri, func(t *testing.T) {
 			h := newBrowseHarness(t)
-			fake := fakeAzureAccount{hierarchical: strings.HasSuffix(uri, "atlas/"), listings: new(atomic.Int32)}
+			fake := swathtest.FakeAzureAccount{Hierarchical: strings.HasSuffix(uri, "atlas/"), Listings: new(atomic.Int32)}
 			var requests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -355,7 +356,7 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				fmt.Fprint(w, `{"kind":"storage#objects","items":[{"name":"atlas/file","bucket":"fixture-data","generation":"1700000000000000","etag":"fixture","size":"9","updated":"2025-01-01T00:00:00Z","storageClass":"STANDARD"}]}`)
 			}))
 			defer provider.Close()
-			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
 					t.Fatal("unexpected transient binding")
 				}
@@ -376,10 +377,10 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 			if requests.Load() == 0 {
 				t.Fatal("no provider requests")
 			}
-			if strings.HasPrefix(uri, "az://") && fake.hierarchical {
+			if strings.HasPrefix(uri, "az://") && fake.Hierarchical {
 				var failure *apierr.Error
-				if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotListable || fake.listings.Load() != 0 {
-					t.Fatalf("namespace refusal %v, listings %d", err, fake.listings.Load())
+				if !errors.As(err, &failure) || failure.Code() != apierr.CodeStorageNotListable || fake.Listings.Load() != 0 {
+					t.Fatalf("namespace refusal %v, listings %d", err, fake.Listings.Load())
 				}
 			} else if err != nil || usage.Cost == nil || usage.Subtree.Files != 1 {
 				t.Fatalf("usage %+v, %v", usage, err)
@@ -414,7 +415,7 @@ func TestPublicBucketCLIErrors(t *testing.T) {
 				}
 			}))
 			defer provider.Close()
-			h.source.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
+			h.setOpenLive(func(ctx context.Context, b storage.BucketRecord, anon bool) (swathsource.Lister, error) {
 				if tc.status == 0 {
 					return nil, listing.ErrUnavailable
 				}
@@ -503,7 +504,7 @@ func TestPublicBucketCLIReadBackend(t *testing.T) {
 
 	home := Home(t.TempDir())
 	t.Run("seed record", func(t *testing.T) {
-		openV1RecordAt(t, home).swathTestBucket(t, "already-recorded")
+		openV1RecordAt(t, home).SwathTestBucket(t, "already-recorded")
 	})
 	connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
 		backend, closeRecord, err := OpenReadBackend(ctx, home, "test")
@@ -564,9 +565,9 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 	record := openV1Record(t)
 	add := func(slug, endpoint string) string {
 		t.Helper()
-		result, err := record.addStorage(t.Context(), apiv1.CreateStorageRequest{
+		result, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
 			Slug: &slug, Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3),
-			Settings: newStorageSettings(apiv1.NewS3Bucket{
+			Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
 				Bucket: "fixture-bucket", Region: "us-east-1", EndpointURL: &endpoint, PathStyle: new(true),
 			}),
 			LiveListing: new(true),
@@ -613,7 +614,7 @@ func TestRecordedPublicBucketHTTP(t *testing.T) {
 		}
 	}
 	refused(new("us-west-2"), apierr.CodeInvalidRequest, "field", "s3_region")
-	_, err = record.updateStorage(t.Context(), id, apiv1.StoragePatch{LiveListing: wire.Of(false)})
+	_, err = record.UpdateStorage(t.Context(), id, apiv1.StoragePatch{LiveListing: wire.Of(false)})
 	if err != nil {
 		t.Fatal(err)
 	}

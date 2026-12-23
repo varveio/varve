@@ -162,15 +162,15 @@ func (workspace *Workspace) RemoveFolder(files InventoryFiles) error {
 	return workspace.root.Remove(files.id)
 }
 
-// StartInventory starts the listing child of attempt of the inventory
-// whose files are files (startChild), for listing into the inventory's run
-// folder with the attempt's report beside it. The child is anchored to the
+// StartInventory starts child as the listing child of attempt of the
+// inventory whose files are files (startChild), for listing into the
+// inventory's run folder with the attempt's report beside it. The child is anchored to the
 // workspace: it runs in the folder that was opened, and its output, report
 // and log are names in it. It inherits ownership's owner lock and writes
 // its log to the attempt's log, never to this process's. It follows this
 // process: once this process has ended, however it ended, the child is
 // asked to stop and exits when stopAllowance has passed (FollowCarrier).
-func (workspace *Workspace) StartInventory(files InventoryFiles, attempt int64, listing Listing, ownership *Ownership, stopAllowance time.Duration) (*InventoryChild, error) {
+func (workspace *Workspace) StartInventory(files InventoryFiles, attempt int64, listing Listing, child Command, ownership *Ownership, stopAllowance time.Duration) (*InventoryChild, error) {
 	log, err := workspace.root.OpenFile(files.logName(attempt), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create inventory log: %w", err)
@@ -185,7 +185,7 @@ func (workspace *Workspace) StartInventory(files InventoryFiles, attempt int64, 
 
 	listing.Output = files.FolderName()
 	listing.Report = files.reportName(attempt)
-	return startChild(listing, log, ownership.owner, folder, stopAllowance)
+	return startChild(listing, child, log, ownership.owner, folder, stopAllowance)
 }
 
 // ProbeOwner reports, as ProbeLock does, whether the inventory's owner

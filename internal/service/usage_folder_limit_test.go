@@ -13,6 +13,8 @@ import (
 
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // withFolderLimit runs with explore.UsageFolderLimit at limit.
@@ -27,10 +29,10 @@ func withFolderLimit(t *testing.T, limit int) {
 // counted.
 func childFolders(t *testing.T, children int) bucketRecord {
 	t.Helper()
-	store := newObjectStore(t, "example-lake")
-	store.pageSize = 1000
+	store := testobjectstore.New(t, "example-lake")
+	store.SetPageSize(1000)
 	for child := range children {
-		store.put(fmt.Sprintf("c%04d/x.dat", child), int64(1+child), "STANDARD")
+		store.Put(fmt.Sprintf("c%04d/x.dat", child), int64(1+child), "STANDARD")
 	}
 	record := newBucketRecordOn(t, store)
 	record.count(t)
@@ -54,28 +56,28 @@ func TestUsageHoldsAtMostTheFolderLimit(t *testing.T) {
 
 	withFolderLimit(t, 300)
 	status, answer := usageOf("depth=1&all_children=true")
-	if status != http.StatusOK || len(at(answer, "children").([]any)) != 256 || at(answer, "children_left_out.folder_count") != float64(144) {
+	if status != http.StatusOK || len(swathtest.At(answer, "children").([]any)) != 256 || swathtest.At(answer, "children_left_out.folder_count") != float64(144) {
 		t.Fatalf("every child of 400 past a limit of 300 = %d %v; want the stored 256 and 144 left out", status, answer["children_left_out"])
 	}
 	status, answer = usageOf("depth=1&query=ext%3Adat")
-	wantError(t, "a filtered level of 400 folders past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
+	swathtest.WantError(t, "a filtered level of 400 folders past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(300), "limit_files": float64(explore.UsageReadLimit), "path": ""})
 
 	status, answer = usageOf("depth=1&sort=name")
-	wantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
+	swathtest.WantError(t, "a level of 400 folders by name past a limit of 300", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(300)})
-	if message, _ := at(answer, "error.message").(string); !strings.Contains(message, "its stored totals name only its 256 largest, by size") {
+	if message, _ := swathtest.At(answer, "error.message").(string); !strings.Contains(message, "its stored totals name only its 256 largest, by size") {
 		t.Errorf("a level of 400 folders by name past a limit of 300 is refused with %q, which does not say its stored totals name the largest", message)
 	}
 	status, answer = usageOf("depth=0&query=ext%3Adat")
-	if status != http.StatusOK || at(answer, "subtree.file_count") != float64(400) || answer["children"] != nil && len(at(answer, "children").([]any)) != 0 {
+	if status != http.StatusOK || swathtest.At(answer, "subtree.file_count") != float64(400) || answer["children"] != nil && len(swathtest.At(answer, "children").([]any)) != 0 {
 		t.Fatalf("the totals alone of a filtered level of 400 folders past a limit of 300 = %d %v", status, answer)
 	}
 
 	withFolderLimit(t, 500)
 	status, answer = usageOf("depth=1&all_children=true")
-	if status != http.StatusOK || len(at(answer, "children").([]any)) != 400 || answer["children_left_out"] != nil {
-		t.Fatalf("every child of 400 within a limit of 500 = %d, %d children, %v left out", status, len(at(answer, "children").([]any)), answer["children_left_out"])
+	if status != http.StatusOK || len(swathtest.At(answer, "children").([]any)) != 400 || answer["children_left_out"] != nil {
+		t.Fatalf("every child of 400 within a limit of 500 = %d, %d children, %v left out", status, len(swathtest.At(answer, "children").([]any)), answer["children_left_out"])
 	}
 }
 
@@ -102,7 +104,7 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 		t.Fatalf("a filtered level of 40 objects on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := serve(http.MethodGet, filtered, "")
-	wantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
+	swathtest.WantError(t, "a filtered level of 40 objects past a read-only limit of 30", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "detail_not_stored", "limit_files": float64(30), "file_count": float64(40)})
 
 	readOnlyUsage = explore.UsageLimits{Rows: 100, Folders: 20}
@@ -112,12 +114,12 @@ func TestAReadOnlyServerReadsLessForAUsageReport(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
 	status, answer = wiredServer(t, readOnly.backend)(http.MethodGet, filtered, "")
-	wantError(t, "a filtered level of 40 folders past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
+	swathtest.WantError(t, "a filtered level of 40 folders past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "USAGE_READ_LIMIT",
 		map[string]any{"reason": "many_folders", "limit_folders": float64(20), "limit_files": float64(100)})
 
 	// The totals alone hold no folder.
 	status, answer = wiredServer(t, readOnly.backend)(http.MethodGet, "/api/v1/storage/lake/usage?path=&depth=0&query=ext%3Adat", "")
-	if status != http.StatusOK || at(answer, "subtree.file_count") != float64(40) {
+	if status != http.StatusOK || swathtest.At(answer, "subtree.file_count") != float64(40) {
 		t.Fatalf("the totals alone of a filtered level of 40 folders past a read-only limit of 20 = %d %v", status, answer)
 	}
 }
@@ -142,16 +144,16 @@ func TestAReadOnlyServerSortsAtMostTheFolderLimit(t *testing.T) {
 		t.Fatalf("a level of 40 entries by size on a server of one's own machine = %d %v", status, answer)
 	}
 	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, sorted, "")
-	wantError(t, "a level of 40 entries by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
+	swathtest.WantError(t, "a level of 40 entries by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
 		map[string]any{"field": "sort", "reason": "entries", "limit_entries": float64(20)})
 }
 
 // A sort refused of a key prefix named without its final slash names in
 // details.path the key prefix the read answered for.
 func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
-	store := newObjectStore(t, "example-lake")
+	store := testobjectstore.New(t, "example-lake")
 	for child := range 40 {
-		store.put(fmt.Sprintf("wide/c%04d/x.dat", child), int64(1+child), "STANDARD")
+		store.Put(fmt.Sprintf("wide/c%04d/x.dat", child), int64(1+child), "STANDARD")
 	}
 	record := newBucketRecordOn(t, store)
 	previous := readOnlyUsage
@@ -164,6 +166,6 @@ func TestASortRefusalNamesThePathItAnsweredFor(t *testing.T) {
 	t.Cleanup(func() { _ = readOnly.Close() })
 
 	status, answer := wiredServer(t, readOnly.backend)(http.MethodGet, "/api/v1/storage/lake/entries?path=wide&sort=size", "")
-	wantError(t, "a level of 40 entries under wide/ by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
+	swathtest.WantError(t, "a level of 40 entries under wide/ by size past a read-only limit of 20", status, answer, http.StatusUnprocessableEntity, "SORT_READ_LIMIT",
 		map[string]any{"field": "sort", "reason": "entries", "limit_entries": float64(20), "path": "wide/"})
 }

@@ -114,7 +114,7 @@ func TestStartInventoryListsWithReportAndLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	child, err := workspace.StartInventory(files, 1, FilesystemListing(source), ownership, 0)
+	child, err := workspace.StartInventory(files, 1, FilesystemListing(source), thisChild(t), ownership, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

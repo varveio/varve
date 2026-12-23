@@ -12,15 +12,16 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func TestNamesOnlyInventoryEntryPages(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	record := openV1Record(t)
-	created, base := record.inventoryFilesystem(t)
-	id := storageIDOf(t, created)
-	seedGroupInventory(t, record.backend, id, localDatasetAt(t, localNamesFixture, base))
+	created, base := record.InventoryFilesystem(t)
+	id := swathtest.StorageIDOf(t, created)
+	seedGroupInventory(t, record.backend, id, swathtest.LocalAt(t, swathtest.LocalNames, base))
 
 	below, err := record.backend.Explore.ListEntries(ctx, id, "dir", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 2})
 	if err != nil {
@@ -37,7 +38,7 @@ func TestNamesOnlyInventoryEntryPages(t *testing.T) {
 	for _, direction := range []apiv1.Direction{apiv1.DirectionAsc, apiv1.DirectionDesc} {
 		params := apiv1.ListEntriesParams{Source: new(apiv1.SourceInventory), Limit: new(1), Sort: new(apiv1.EntrySortFileSize), Direction: &direction}
 		for _, name := range []string{"empty", "a.txt"} {
-			response, err := record.client.ListEntriesWithResponse(ctx, id.String(), &params)
+			response, err := record.Client.ListEntriesWithResponse(ctx, id.String(), &params)
 			if err != nil {
 				t.Fatal(err)
 			}

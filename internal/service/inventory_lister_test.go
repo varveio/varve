@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -22,10 +21,13 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/listingrun"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -175,32 +177,37 @@ const (
 // handler, and the folder of its Filesystem work. store is the record's
 // store, which backend reads, for writes the API does not make.
 type listerRecord struct {
+	swathtest.Lister
 	backend     server.Backend
 	store       *sqlite.Store
 	closeRecord func() error
 	serve       func(method, target, body string) (int, map[string]any)
 	home        Home
 	work        string
-	// limits are the listingLimits of the record's composition, nil
-	// for a server opened elsewhere.
-	limits *listingLimits
+}
+
+// Serve answers method on target with body through the record's handler
+// (swathtest.Served).
+func (record *listerRecord) Serve(method, target, body string) (int, map[string]any) {
+	return record.serve(method, target, body)
 }
 
 // openListerRecord opens the record of home, adding the Filesystem work at
 // the folder work when it is not recorded yet.
 func openListerRecord(t *testing.T, home Home, work string) *listerRecord {
 	t.Helper()
-	composed, backend, closeRecord, err := openComposition(t.Context(), home, "test", newCursorSecret())
+	_, backend, closeRecord, err := openComposition(t.Context(), home, "test", newCursorSecret())
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := &listerRecord{backend: backend, store: recordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work, limits: composed.limits}
+	record := &listerRecord{backend: backend, store: swathtest.RecordStore(t, backend), closeRecord: closeRecord, serve: wiredServer(t, backend), home: home, work: work}
+	record.Lister = swathtest.Lister{Served: record}
 	t.Cleanup(func() { _ = closeRecord() })
 
 	if status, _ := record.serve(http.MethodGet, "/api/v1/storage/work", ""); status == http.StatusOK {
 		return record
 	}
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(work)+`}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(work)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add work: %d %v", status, added)
 	}
 	return record
@@ -223,46 +230,6 @@ func newListerRecord(t *testing.T) *listerRecord {
 	return openListerRecord(t, Home(filepath.Join(work, "home")), work)
 }
 
-func (record *listerRecord) create(t *testing.T, body string) (int, map[string]any) {
-	t.Helper()
-	return record.serve(http.MethodPost, "/api/v1/storage/work/inventories", body)
-}
-
-func (record *listerRecord) inventory(t *testing.T, id string) map[string]any {
-	t.Helper()
-	status, inventory := record.serve(http.MethodGet, "/api/v1/inventories/"+id, "")
-	if status != http.StatusOK {
-		t.Fatalf("getInventory %s = %d %v", id, status, inventory)
-	}
-	return inventory
-}
-
-// waitFor reads the inventory until its status is one of statuses, for at
-// most two minutes, as a loaded machine can take long to settle a listing,
-// and a little less than the test has left, so that the failure names the
-// inventory before go test's own timeout stops the run.
-func (record *listerRecord) waitFor(t *testing.T, id string, statuses ...string) map[string]any {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Minute)
-	if end, ok := t.Deadline(); ok {
-		if early := end.Add(-5 * time.Second); early.Before(deadline) && time.Now().Before(early) {
-			deadline = early
-		}
-	}
-	for {
-		inventory := record.inventory(t, id)
-		for _, status := range statuses {
-			if inventory["status"] == status {
-				return inventory
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("inventory %s is %v, not one of %v", id, inventory["status"], statuses)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 // TestCreateInventoryListsAFilesystemAndRegistersItsFolder lists a
 // Filesystem with a path registered: the listing completes in use, the
 // storage names it, the registered path has its observation from it, and
@@ -273,7 +240,7 @@ func TestCreateInventoryListsAFilesystemAndRegistersItsFolder(t *testing.T) {
 		t.Fatalf("createPath data = %d %v", status, answer)
 	}
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated || answer["created"] != true {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
@@ -283,7 +250,7 @@ func TestCreateInventoryListsAFilesystemAndRegistersItsFolder(t *testing.T) {
 	}
 	id := started["id"].(string)
 
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["in_use"] != true || ended["use_error"] != nil || ended["error"] != nil || ended["progress"] != nil {
 		t.Fatalf("ended = %v", ended)
 	}
@@ -329,13 +296,13 @@ func TestCreateInventoryListsAFilesystemAndRegistersItsFolder(t *testing.T) {
 func TestSettlementObservesTheFoldersItRegisters(t *testing.T) {
 	t.Setenv(stopReasonVariable, "limit")
 	record := newListerRecord(t)
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
 
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "failed" {
 		t.Fatalf("ended = %v", ended)
 	}
@@ -362,12 +329,12 @@ func TestCreateInventoryOfAListingShortOfItsEndFails(t *testing.T) {
 	t.Setenv(stopReasonVariable, "limit")
 	record := newListerRecord(t)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	failure, _ := ended["error"].(map[string]any)
 	details, _ := failure["details"].(map[string]any)
 	if ended["status"] != "failed" || ended["result"] != nil || failure["code"] != "LISTING_FAILED" || details["reason"] != "incomplete" {
@@ -399,12 +366,12 @@ func TestAMalformedEndInterruptsTheInventory(t *testing.T) {
 			t.Setenv(endReportVariable, test.report)
 			record := newListerRecord(t)
 
-			status, answer := record.create(t, "")
+			status, answer := record.Create(t, "")
 			if status != http.StatusCreated {
 				t.Fatalf("createInventory = %d %v", status, answer)
 			}
 			id := answer["inventory"].(map[string]any)["id"].(string)
-			ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
+			ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled")
 			if ended["status"] != "interrupted" || ended["result"] != nil {
 				t.Fatalf("ended = %v, want interrupted", ended)
 			}
@@ -441,16 +408,16 @@ func TestSettlementTagsTheStorageFolderAsItIsNamedWhenItSettles(t *testing.T) {
 	}
 	defer db.Close()
 	backend := record.backend
-	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: record.store, db: db}, backend.Service, backend.Refresher, record.home, record.home, nil)
+	backend.Lister = newInventoryLister(renamingStore{InventoryListStore: record.store, db: db}, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, record.store))
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	inventory := answer["inventory"].(map[string]any)
-	record.waitFor(t, inventory["id"].(string), "completed", "failed", "interrupted", "canceled")
+	record.WaitFor(t, inventory["id"].(string), "completed", "failed", "interrupted", "canceled")
 
 	status, path := record.serve(http.MethodGet, "/api/v1/storage/renamed/path?path=home/inventories/"+inventory["storage_id"].(string), "")
 	if status != http.StatusOK {
@@ -483,7 +450,7 @@ func TestCreateInventoryWritesNothingThroughALinkedInventoriesFolder(t *testing.
 			}
 			testtemp.DirectoryLink(t, elsewhere, link)
 
-			status, answer := record.create(t, "")
+			status, answer := record.Create(t, "")
 			if status == http.StatusCreated || status == http.StatusOK {
 				t.Fatalf("createInventory through a link = %d %v", status, answer)
 			}
@@ -498,13 +465,14 @@ func TestCreateInventoryWritesNothingThroughALinkedInventoriesFolder(t *testing.
 // open and the inventory held, moves that folder away and puts a symbolic
 // link to elsewhere in its place, before the child starts.
 type swappingRunner struct {
-	swathLister
+	listingrun.Runner
+	home      Home
 	link      func(target, path string)
 	elsewhere string
 }
 
 func (runner swappingRunner) Hold(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
-	process, err := runner.swathLister.Hold(storageID, id)
+	process, err := runner.Runner.Hold(storageID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -546,15 +514,16 @@ func TestTheListingStaysInTheFolderItsInventoryWasHeldIn(t *testing.T) {
 	backend := record.backend
 	own, valid := ownHome(record.home)
 	runner := swappingRunner{
-		swathLister: swathLister{home: record.home, bindings: record.store},
-		elsewhere:   elsewhere,
-		link:        func(target, path string) { testtemp.DirectoryLink(t, target, path) },
+		Runner:    listingRunner(record.home, record.store),
+		home:      record.home,
+		elsewhere: elsewhere,
+		link:      func(target, path string) { testtemp.DirectoryLink(t, target, path) },
 	}
-	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, listingFiles{home: listingRoot(record.home)}, runner, own, valid)
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner.Files(), runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
@@ -585,11 +554,12 @@ func TestTheListingStaysInTheFolderItsInventoryWasHeldIn(t *testing.T) {
 // unloggableRunner is swath's runner with a folder where the first
 // attempt's log goes, so the child cannot be started.
 type unloggableRunner struct {
-	swathLister
+	listingrun.Runner
+	home Home
 }
 
 func (runner unloggableRunner) Hold(storageID extid.StorageID, id extid.Payload) (storage.ListingProcess, error) {
-	process, err := runner.swathLister.Hold(storageID, id)
+	process, err := runner.Runner.Hold(storageID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -604,16 +574,16 @@ func TestCreateInventoryWhoseListerCannotStartFails(t *testing.T) {
 	record := newListerRecord(t)
 	backend := record.backend
 	own, valid := ownHome(record.home)
-	runner := unloggableRunner{swathLister{home: record.home, bindings: record.store}}
-	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, listingFiles{home: listingRoot(record.home)}, runner, own, valid)
+	runner := unloggableRunner{listingRunner(record.home, record.store), record.home}
+	backend.Lister = storage.NewInventoryLister(record.store, backend.Service, runner.Files(), runner, own, valid)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	ended := record.waitFor(t, answer["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, answer["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	failure, _ := ended["error"].(map[string]any)
 	if ended["status"] != "failed" || failure["code"] != "LISTING_FAILED" || ended["resumable"] != false {
 		t.Fatalf("ended = %v", ended)
@@ -630,24 +600,24 @@ func TestARunningListingShowsItsProgress(t *testing.T) {
 	t.Setenv(progressListerVariable, "1")
 	record := newListerRecord(t)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	record.waitFor(t, id, "running")
+	record.WaitFor(t, id, "running")
 	deadline := time.Now().Add(30 * time.Second)
-	for record.inventory(t, id)["progress"] == nil && time.Now().Before(deadline) {
+	for record.Inventory(t, id)["progress"] == nil && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
 	items := record.inventoriesOf(t, "status=running")["items"].([]any)
-	status, joined := record.create(t, "")
+	status, joined := record.Create(t, "")
 	if status != http.StatusOK || joined["created"] != false {
 		t.Fatalf("a second createInventory = %d %v", status, joined)
 	}
 	shown := map[string]map[string]any{
-		"getInventory":    record.inventory(t, id),
+		"getInventory":    record.Inventory(t, id),
 		"listInventories": items[0].(map[string]any),
 		"createInventory": joined["inventory"].(map[string]any),
 	}
@@ -664,17 +634,17 @@ func TestCreateInventoryJoinsTheListingOnItsWayAndCloseInterruptsIt(t *testing.T
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 
-	status, answer := record.create(t, "{}")
+	status, answer := record.Create(t, "{}")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	running := record.waitFor(t, id, "running")
+	running := record.WaitFor(t, id, "running")
 	if running["attempt_started_at"] == nil || running["finished_at"] != nil || running["result"] != nil {
 		t.Fatalf("running = %v", running)
 	}
 
-	status, joined := record.create(t, "")
+	status, joined := record.Create(t, "")
 	if status != http.StatusOK || joined["created"] != false || joined["inventory"].(map[string]any)["id"] != id {
 		t.Fatalf("a second createInventory = %d %v", status, joined)
 	}
@@ -683,7 +653,7 @@ func TestCreateInventoryJoinsTheListingOnItsWayAndCloseInterruptsIt(t *testing.T
 	}
 
 	_ = record.backend.Lister.Close(context.Background())
-	stopped := record.inventory(t, id)
+	stopped := record.Inventory(t, id)
 	if stopped["status"] != "interrupted" || stopped["finished_at"] == nil || stopped["result"] != nil || stopped["error"] != nil || stopped["resumable"] != true {
 		t.Fatalf("stopped = %v", stopped)
 	}
@@ -706,7 +676,7 @@ func TestCreateInventoryRefusesWhatItDoesNotList(t *testing.T) {
 		{"an unknown member", `{"extra": 1}`, http.StatusBadRequest, "INVALID_REQUEST", ""},
 		{"the withdrawn prefix member", `{"scope_prefix": "data"}`, http.StatusBadRequest, "INVALID_REQUEST", "scope_prefix"},
 	} {
-		status, answer := record.create(t, test.body)
+		status, answer := record.Create(t, test.body)
 		failure, _ := answer["error"].(map[string]any)
 		if status != test.status || failure == nil || failure["code"] != test.code {
 			t.Errorf("%s: %d %v", test.name, status, answer)
@@ -739,7 +709,7 @@ func TestCreateInventoryOnAnotherMachine(t *testing.T) {
 	defer db.Close()
 	moveToMachine(t, db, storageID.Payload, "elsewhere")
 
-	status, answer := record.create(t, `{}`)
+	status, answer := record.Create(t, `{}`)
 	failure, _ := answer["error"].(map[string]any)
 	if status != http.StatusConflict || failure == nil || failure["code"] != "ON_OTHER_MACHINE" {
 		t.Fatalf("a Filesystem of another machine = %d %v", status, answer)
@@ -775,11 +745,11 @@ func TestReadsSettleAListingNoProcessCarries(t *testing.T) {
 				}
 			}
 
-			settled := record.inventory(t, id)
+			settled := record.Inventory(t, id)
 			if settled["status"] != "interrupted" || settled["finished_at"] == nil || settled["attempt_started_at"] != nil {
 				t.Fatalf("settled = %v", settled)
 			}
-			if status, answer := record.create(t, ""); status != http.StatusCreated {
+			if status, answer := record.Create(t, ""); status != http.StatusCreated {
 				t.Fatalf("createInventory after the settled one = %d %v", status, answer)
 			}
 		})
@@ -797,7 +767,7 @@ func TestAReadSettlesOnlyWhatItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := `{"slug": "other", "kind": "filesystem", "settings": {"path": ` + jsonFilesystemPath(t.TempDir()) + `}}`
+	other := `{"slug": "other", "kind": "filesystem", "settings": {"path": ` + swathtest.JsonFilesystemPath(t.TempDir()) + `}}`
 	if status, answer := record.serve(http.MethodPost, "/api/v1/storage", other); status != http.StatusCreated {
 		t.Fatalf("add other: %d %v", status, answer)
 	}
@@ -825,7 +795,7 @@ func TestAReadSettlesOnlyWhatItNames(t *testing.T) {
 // lock: no process carries it.
 func (record *listerRecord) recordOrphan(t *testing.T) string {
 	t.Helper()
-	storageID := record.workID(t)
+	storageID := record.WorkID(t)
 	id, err := extid.NewPayload(time.Now(), strings.NewReader(strings.Repeat("x", 16)))
 	if err != nil {
 		t.Fatal(err)
@@ -842,22 +812,11 @@ func (record *listerRecord) recordOrphan(t *testing.T) string {
 	return extid.NewInventoryID(id).String()
 }
 
-// workID is the storage ID of work.
-func (record *listerRecord) workID(t *testing.T) extid.StorageID {
-	t.Helper()
-	_, work := record.serve(http.MethodGet, "/api/v1/storage/work", "")
-	storageID, err := extid.ParseStorageID(work["id"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return storageID
-}
-
 // settledFailedUnknown reads the inventory id and fails t unless it is
 // failed with the reason unknown.
 func (record *listerRecord) settledFailedUnknown(t *testing.T, id string) {
 	t.Helper()
-	settled := record.inventory(t, id)
+	settled := record.Inventory(t, id)
 	failure, _ := settled["error"].(map[string]any)
 	details, _ := failure["details"].(map[string]any)
 	if settled["status"] != "failed" || failure["code"] != "LISTING_FAILED" || details["reason"] != "unknown" {
@@ -875,7 +834,7 @@ func TestAListingWhoseFolderIsReplacedIsSettledFailed(t *testing.T) {
 		t.Run(replacement, func(t *testing.T) {
 			record := newListerRecord(t)
 			id := record.recordOrphan(t)
-			folder := filepath.Join(record.home.InventoriesDirectory(), record.workID(t).String())
+			folder := filepath.Join(record.home.InventoriesDirectory(), record.WorkID(t).String())
 			if err := os.Rename(folder, folder+".aside"); err != nil {
 				t.Fatal(err)
 			}
@@ -898,12 +857,12 @@ func TestAListingWhoseFolderIsReplacedIsSettledFailed(t *testing.T) {
 // interrupted.
 func TestAListingWhoseFolderIsRenamedOnceRecordedIsSettledFailed(t *testing.T) {
 	record := newListerRecord(t)
-	storageID := record.workID(t)
+	storageID := record.WorkID(t)
 	id, err := extid.NewPayload(time.Now(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := swathLister{home: record.home, bindings: record.store}.Hold(storageID, id)
+	held, err := listingRunner(record.home, record.store).Hold(storageID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1003,7 +962,7 @@ func TestAListingRecordedAfterTheSweepIsSettledBeforeItIsAnswered(t *testing.T) 
 				t.Fatal(err)
 			}
 			backend := record.backend
-			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home, nil)
+			backend.Lister = newInventoryLister(lateOrphanStore{InventoryListStore: record.store, orphan: id.Payload}, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, record.store))
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 
@@ -1063,7 +1022,7 @@ func TestReadsThatKeepMeetingDeadListingsAreRetried(t *testing.T) {
 			record := newListerRecord(t)
 			record.recordOrphan(t)
 			backend := record.backend
-			backend.Lister = newInventoryLister(orphaningStore{record.store}, backend.Service, backend.Refresher, record.home, record.home, nil)
+			backend.Lister = newInventoryLister(orphaningStore{record.store}, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, record.store))
 			t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 			serve := wiredServer(t, backend)
 
@@ -1079,31 +1038,6 @@ func TestReadsThatKeepMeetingDeadListingsAreRetried(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestInspectCanceledBindingRead(t *testing.T) {
-	record := openV1Record(t)
-	lister := swathLister{home: record.home, bindings: record.store}
-	bucket := extid.StorageID{ID: extid.ID{Type: extid.Bucket}}
-	if err := os.MkdirAll(filepath.Join(string(record.home), inventoriesDirectoryName, bucket.String()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	inspection, err := lister.Inspect(ctx, bucket, extid.Payload{})
-	if inspection != nil {
-		defer inspection.Close()
-	}
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Inspect error = %v, want %v", err, context.Canceled)
-	}
-}
-
-// jsonFilesystemPath quotes a native path for a Filesystem request fixture.
-func jsonFilesystemPath(path string) string {
-	encoded, _ := json.Marshal(path)
-	return string(encoded)
 }
 
 // TestStoppingAnUnfinishedResumeRecordsStopped stops a resumed listing
@@ -1139,7 +1073,7 @@ func TestStoppingAnUnfinishedResumeRecordsStopped(t *testing.T) {
 	if err := record.backend.Lister.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if stopped := record.inventory(t, id); stopped["status"] != "interrupted" || stopped["resume_reason"] != "checkpoint_available" {
+	if stopped := record.Inventory(t, id); stopped["status"] != "interrupted" || stopped["resume_reason"] != "checkpoint_available" {
 		t.Fatalf("first attempt = %v, want an interrupted run with a checkpoint", stopped)
 	}
 
@@ -1150,8 +1084,14 @@ func TestStoppingAnUnfinishedResumeRecordsStopped(t *testing.T) {
 	if err := next.backend.Lister.Close(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	stopped := next.inventory(t, id)
+	stopped := next.Inventory(t, id)
 	if stopped["attempt"] != 2.0 || stopped["status"] != "interrupted" || stopped["interruption_reason"] != "stopped" {
 		t.Fatalf("second attempt = %v, want interrupted with reason stopped", stopped)
 	}
+}
+
+// listingRunner is the runner the composition builds for home, with the
+// stored bindings of bindings and the reads' defaults.
+func listingRunner(home Home, bindings listingrun.Bindings) listingrun.Runner {
+	return newListingRunner(home, bindings, listingread.Reads{})
 }

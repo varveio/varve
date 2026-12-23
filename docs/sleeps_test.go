@@ -25,12 +25,13 @@ import (
 // more calls than its entry, or with calls and no entry, fails. When a
 // directory needs fewer, lower or delete its entry.
 var testSleeps = map[string]int{
-	"cmd/varve":          1,
-	"internal/cli":       2,
-	"internal/server":    5,
-	"internal/service":   18,
-	"internal/swathlist": 6,
-	"internal/usage":     1,
+	"cmd/varve":            1,
+	"internal/cli":         2,
+	"internal/listingread": 1,
+	"internal/server":      5,
+	"internal/service":     14,
+	"internal/swathlist":   6,
+	"internal/usage":       1,
 }
 
 // TestTestSleepsDoNotGrow counts the calls of time.Sleep in the test

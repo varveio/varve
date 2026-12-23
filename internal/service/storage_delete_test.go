@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestOpenBackendRemovesABucketsOwnFolder removes a Bucket through the
@@ -31,7 +32,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	t.Cleanup(func() { _ = closeRecord() })
 	serve := wiredServer(t, backend)
 
-	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(dir)+`}}`)
+	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(dir)+`}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add the home's folder: %d %v", status, added)
 	}
@@ -49,7 +50,7 @@ func TestOpenBackendRemovesABucketsOwnFolder(t *testing.T) {
 	// writes it, and a person's path inside that folder.
 	ownFolder := "home/inventories/" + id
 	input := storage.RegisterPathInput{Tags: map[string]string{"varve.storage_id": id}}
-	if _, err := recordStore(t, backend).ApplyRegistrationsAtomically(t.Context(), holder, []storage.RegistrationWrite{{Path: ownFolder, Input: input}}, time.Now().UTC()); err != nil {
+	if _, err := swathtest.RecordStore(t, backend).ApplyRegistrationsAtomically(t.Context(), holder, []storage.RegistrationWrite{{Path: ownFolder, Input: input}}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	notes := ownFolder + "/notes"
@@ -90,7 +91,7 @@ func homeHolder(t *testing.T) (func(method, target, body string) (int, map[strin
 	t.Cleanup(func() { _ = closeRecord() })
 	serve := wiredServer(t, backend)
 
-	if status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+jsonFilesystemPath(dir)+`}}`); status != http.StatusCreated {
+	if status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JsonFilesystemPath(dir)+`}}`); status != http.StatusCreated {
 		t.Fatalf("add the home's folder: %d %v", status, added)
 	}
 	return serve, home

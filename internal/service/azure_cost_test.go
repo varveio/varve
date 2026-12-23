@@ -13,6 +13,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/objprice"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -32,7 +33,7 @@ func createAzureContainer(ctx context.Context, record *v1Record, storageAccount,
 		container.Region, container.AccountKind, container.Redundancy = &pricing.region, &pricing.accountKind, &pricing.redundancy
 	}
 
-	created, err := record.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: newStorageSettings(container), Slug: &slug})
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: swathtest.NewStorageSettings(container), Slug: &slug})
 	return created.Storage, err
 }
 
@@ -73,18 +74,18 @@ func TestAzurePricingSettingsLocal(t *testing.T) {
 		t.Fatalf("add with other pricing = %v", err)
 	}
 	region := "eastus"
-	if _, err := selected.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: newStorageSettings(apiv1.NewAzureBlobContainer{Container: "images", StorageAccount: "otherstore", Region: &region})}); !hasCode(err, apierr.CodeInvalidRequest) {
+	if _, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: swathtest.NewStorageSettings(apiv1.NewAzureBlobContainer{Container: "images", StorageAccount: "otherstore", Region: &region})}); !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
 		t.Fatalf("add with a region alone = %v, want INVALID_REQUEST", err)
 	}
 
 	changedRegion := "westeurope"
 	changedKind := apiv1.AzureAccountKindBlobStorage
 	changedRedundancy := apiv1.AzureRedundancyGRS
-	updated, err := selected.updateStorage(ctx, videos.ID, azurePricingPatch(changedRegion, changedKind, changedRedundancy))
+	updated, err := selected.UpdateStorage(ctx, videos.ID, azurePricingPatch(changedRegion, changedKind, changedRedundancy))
 	if err != nil || !hasAzurePricing(updated, "westeurope", apiv1.AzureAccountKindBlobStorage, apiv1.AzureRedundancyGRS) {
 		t.Fatalf("set pricing = (%+v, %v)", updated.Settings, err)
 	}
-	shown, err := selected.getStorage(ctx, images.ID)
+	shown, err := selected.GetStorage(ctx, images.ID)
 	if err != nil || !hasAzurePricing(shown, "eastus", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS) {
 		t.Fatalf("another container of the storage account after set = (%+v, %v)", shown.Settings, err)
 	}
@@ -98,23 +99,23 @@ func TestAzurePricingSettingsLocal(t *testing.T) {
 		"bad kind":      azurePricingPatch(changedRegion, "Premium", changedRedundancy),
 		"bad redundant": azurePricingPatch(changedRegion, changedKind, "XRS"),
 	} {
-		if _, err := selected.updateStorage(ctx, images.ID, patch); !hasCode(err, apierr.CodeInvalidRequest) {
+		if _, err := selected.UpdateStorage(ctx, images.ID, patch); !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
 			t.Fatalf("%s: set = %v, want INVALID_REQUEST", name, err)
 		}
 	}
 
-	archive, err := selected.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "archive", Region: "us-east-1"})})
+	archive, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "archive", Region: "us-east-1"})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := selected.updateStorage(ctx, archive.Storage.ID, azurePricingPatch(changedRegion, changedKind, changedRedundancy)); !hasCode(err, apierr.CodeInvalidRequest) {
+	if _, err := selected.UpdateStorage(ctx, archive.Storage.ID, azurePricingPatch(changedRegion, changedKind, changedRedundancy)); !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
 		t.Fatalf("S3 set with Azure pricing = %v, want INVALID_REQUEST", err)
 	}
 }
 
 // azurePricedFixture is a whole, complete swath/azure-objects/v1 listing of
 // the Azure container "priced-container" in the storage account
-// "pricedacct", written like azureFixture by a one-off program outside the
+// "pricedacct", written like swathtest.AzureObjects by a one-off program outside the
 // repository with SeekParquet's writer, whose blobs are large enough that
 // each access tier prices to a distinct nonzero amount: archive/backup.tar
 // 13 GiB Archive, cold/old.bin 11 GiB Cold, disks/os.vhd 3 GiB with no
@@ -134,8 +135,8 @@ func TestAzureContainerCostFromItsStorageAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := storageIDOf(t, created)
-	if err := selected.importInUse(ctx, created.ID, swathFixture(t, azurePricedFixture)); err != nil {
+	id := swathtest.StorageIDOf(t, created)
+	if err := selected.ImportInUse(ctx, created.ID, swathtest.Dataset(t, azurePricedFixture)); err != nil {
 		t.Fatal(err)
 	}
 	prices, err := objprice.Azure("eastus", objprice.AzureStorageV2, "LRS", false)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/varveio/swath/refresh"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
@@ -78,7 +79,7 @@ func (store currentKeeping) moveCurrent(ctx context.Context, id extid.StorageID,
 // too, but CURRENT there is not Varve's to write.
 func (store currentKeeping) publishedFolder(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (string, error) {
 	handle, attached, err := store.GetInventoryHandle(ctx, id)
-	if err != nil || id.Type != extid.Filesystem || !attached || !handle.Managed || remoteLocation(handle.Location) ||
+	if err != nil || id.Type != extid.Filesystem || !attached || !handle.Managed || listingread.RemoteLocation(handle.Location) ||
 		handle.InventoryID == nil || *handle.InventoryID != update.Expected.InventoryID ||
 		handle.ManifestSHA256 != update.ManifestSHA256 {
 		return "", err

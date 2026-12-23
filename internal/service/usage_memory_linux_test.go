@@ -19,6 +19,8 @@ import (
 
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/server"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // TestUsageReadMemory measures the memory the server process takes to
@@ -67,23 +69,23 @@ func TestUsageReadMemory(t *testing.T) {
 
 // buildManyFolders records in home the Bucket TestUsageReadMemory reads.
 func buildManyFolders(t *testing.T, home string, folders, deeper int) {
-	store := newObjectStore(t, "example-lake")
-	store.pageSize = 1000
+	store := testobjectstore.New(t, "example-lake")
+	store.SetPageSize(1000)
 	size := func(folder int) int64 { return int64(1 + folder*37%1000) }
 	for folder := range folders {
-		store.put(fmt.Sprintf("many/f%07d/x.dat", folder), size(folder), "STANDARD")
+		store.Put(fmt.Sprintf("many/f%07d/x.dat", folder), size(folder), "STANDARD")
 	}
 	for folder := range 1000 {
-		store.put(fmt.Sprintf("counted/f%07d/x.dat", folder), size(folder), "STANDARD")
+		store.Put(fmt.Sprintf("counted/f%07d/x.dat", folder), size(folder), "STANDARD")
 	}
 	for folder := range deeper {
-		store.put(fmt.Sprintf("deep/f%07d/g/x.dat", folder), size(folder), "STANDARD")
+		store.Put(fmt.Sprintf("deep/f%07d/g/x.dat", folder), size(folder), "STANDARD")
 	}
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	record := bucketRecord{lister: openListerRecord(t, Home(filepath.Join(home, "home")), home), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	if status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
@@ -92,8 +94,8 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	for id := at(answer, "inventory.id").(string); ; time.Sleep(time.Second) {
-		switch status := record.lister.inventory(t, id)["status"]; status {
+	for id := swathtest.At(answer, "inventory.id").(string); ; time.Sleep(time.Second) {
+		switch status := record.lister.Inventory(t, id)["status"]; status {
 		case "completed":
 			record.count(t)
 			return

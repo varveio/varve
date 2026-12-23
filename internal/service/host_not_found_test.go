@@ -21,6 +21,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestAnUnresolvableHostIsNamedAtOnce adds S3 Buckets at an endpoint whose
@@ -30,7 +31,7 @@ import (
 // the Bucket's under it; the listing an inventory starts ends failed with
 // LISTING_FAILED, the same reason and the host; all of it well within the
 // half minute swath's retries would spend. The host is of .invalid, which
-// the tests' resolver answers as not found (fixtureHosts), and the test
+// the tests' resolver answers as not found (swathtest.FixtureHosts), and the test
 // runs with no proxy, which would resolve the host itself. Nothing is
 // sent should a read get past that answer: no lookup reaches a DNS server
 // (resolveNothing), and a listing child records its document and ends.
@@ -62,8 +63,8 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 	ctx := t.Context()
 	record := openV1Record(t)
 	endpoint := "https://minio.nonexistent.invalid:9000"
-	created, err := record.addStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{
+		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
 			Bucket:      "archive",
 			Region:      "lab",
 			EndpointURL: &endpoint,
@@ -74,7 +75,7 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := storageIDOf(t, created.Storage)
+	id := swathtest.StorageIDOf(t, created.Storage)
 	want := map[string]any{"storage_id": id.String(), "reason": "host_not_found", "host": host}
 	started := time.Now()
 
@@ -84,7 +85,7 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 		t.Errorf("path style %v: live listEntries = %v, want STORAGE_UNREACHABLE with details %v", pathStyle, err, want)
 	}
 
-	if _, err := record.register(ctx, created.Storage.ID, apiv1.CreatePathRequest{Path: "a/", Refresh: new(false)}); err != nil {
+	if _, err := record.Register(ctx, created.Storage.ID, apiv1.CreatePathRequest{Path: "a/", Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = record.backend.Refresher.RefreshPath(ctx, id, "a/", storage.PathRefreshRequest{Source: new(storage.EntrySourceLive)})
@@ -92,7 +93,7 @@ func readsNameHost(t *testing.T, pathStyle bool, host string) {
 		t.Errorf("path style %v: live refresh = %v, want STORAGE_UNREACHABLE with details %v", pathStyle, err, want)
 	}
 
-	listed := record.listInventory(t, created.Storage.ID)
+	listed := record.ListInventory(t, created.Storage.ID)
 	failure := listed.Error
 	wantListing := map[string]any{"reason": "host_not_found", "host": host}
 	if listed.Status != apiv1.InventoryStatusFailed || failure == nil || failure.Code != "LISTING_FAILED" || !reflect.DeepEqual(failure.Details, wantListing) {

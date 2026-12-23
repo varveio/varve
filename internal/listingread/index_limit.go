@@ -1,0 +1,63 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package listingread
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	seekparquet "github.com/varveio/seekparquet/go"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// indexLimit reports whether err is the reader's refusal to keep more key
+// page indexes than Limits.IndexMemory allows: a listing too large for the
+// memory a read keeps, not a fault of the listing.
+func indexLimit(err error) bool {
+	var limit *seekparquet.LimitError
+	return errors.As(err, &limit) && limit.Limit == seekparquet.LimitIndexMemory
+}
+
+// markIndexLimit is err, a failure to open or read a recorded listing,
+// marked with storage.ErrIndexLimit when it is the index limit
+// (indexLimit), so that storage refuses the inventory with the reason
+// index_too_large; any other error is returned as it is.
+func markIndexLimit(err error) error {
+	if !indexLimit(err) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", storage.ErrIndexLimit, err)
+}
+
+// indexLimitRefusal is INVENTORY_NOT_USABLE with the reason index_too_large
+// for the inventory handle records, when err, met reading it, is the
+// index limit (indexLimit); any other error, and any error of a handle
+// that records no inventory, is returned as it is.
+func indexLimitRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
+	if handle.InventoryID == nil || !indexLimit(err) {
+		return err
+	}
+	return apierr.Wrap(apierr.CodeInventoryNotUsable, "the key indexes of the listing of the inventory in use need more memory than a read keeps", map[string]any{
+		"storage_id":   id.String(),
+		"inventory_id": extid.NewInventoryID(*handle.InventoryID).String(),
+		"reason":       storage.UseRefusedIndexLimit,
+	}, storage.ErrIndexLimit)
+}
+
+// indexLimitedScan is the objects of the inventory handle records, whose
+// scans refuse the index limit as indexLimitRefusal does.
+type indexLimitedScan struct {
+	usage.Scanner
+	id     extid.StorageID
+	handle storage.InventoryHandleRecord
+}
+
+// ScanBatches scans as the objects do.
+func (scan indexLimitedScan) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error {
+	return indexLimitRefusal(scan.id, scan.handle, scan.Scanner.ScanBatches(ctx, prefix, workers, fn))
+}

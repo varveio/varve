@@ -13,6 +13,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storage"
 )
 
 // layout names what swath writes in one folder: the files whose names
@@ -431,4 +434,28 @@ func sameFolder(folder *os.Root, info fs.FileInfo) (*os.Root, error) {
 		return nil, errors.Join(err, folder.Close())
 	}
 	return folder, nil
+}
+
+// ListingFiles is the storage.ListingFilesRemover of the listings Varve
+// writes in InventoriesDirectory: it removes them by the lister's own
+// names and without following a link.
+type ListingFiles struct {
+	InventoriesDirectory string
+}
+
+// RemoveListings removes what the lister wrote for each listing, and
+// reports every failure.
+func (files ListingFiles) RemoveListings(ctx context.Context, listings []storage.ListingFiles) error {
+	var errs []error
+	for _, listing := range listings {
+		inventoryFiles := NewInventoryFiles(files.InventoriesDirectory, listing.StorageID.String(), extid.NewInventoryID(listing.InventoryID).String())
+		errs = append(errs, RemoveInventoryFiles(ctx, inventoryFiles, listing.Attempts))
+	}
+	return errors.Join(errs...)
+}
+
+// RemoveStorageFolder removes the storage's folder of inventories when it
+// holds nothing.
+func (files ListingFiles) RemoveStorageFolder(_ context.Context, storageID extid.StorageID) error {
+	return RemoveStorageFolder(files.InventoriesDirectory, storageID.String())
 }

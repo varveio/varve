@@ -70,7 +70,7 @@ func TestAttemptLogCollision(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			child, err := workspace.StartInventory(files, 2, FilesystemListing(t.TempDir()), ownership, 0)
+			child, err := workspace.StartInventory(files, 2, FilesystemListing(t.TempDir()), thisChild(t), ownership, 0)
 			if child != nil {
 				_ = child.Stop()
 				<-child.Done()

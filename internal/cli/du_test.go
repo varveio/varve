@@ -64,7 +64,7 @@ func duUsage(id, path, members string) standInAnswer {
 }
 
 // duArchiveRoot is getUsage of archive: at depth 1 from the inventory of
-// internal/service/testdata/s3-classes, as the record answers it.
+// internal/swathtest/testdata/s3-classes, as the record answers it.
 var duArchiveRoot = duUsage(duArchiveID, "", `"kind": "prefix", "coverage": "full", "folder_markers": 1,
 	"pricing": {"currency": "USD", "dimensions": {}, "price_basis": "provider", "rates_as_of": "2026-11-24", "region": "us-east-1", "service": "aws-s3"},
 	"subtree": {"file_count": 12, "size_bytes": 335650, "unmeasured_entries": 0, "unsized_files": 0},
@@ -763,7 +763,7 @@ func TestDuAnswersFromTheRecord(t *testing.T) {
 	}
 	bucket := extid.StorageID{ID: bucketID}
 	// The production import's fixture, with a classless object.
-	fixture, err := filepath.Abs("../service/testdata/s3-classes")
+	fixture, err := filepath.Abs("../swathtest/testdata/s3-classes")
 	if err != nil {
 		t.Fatal(err)
 	}

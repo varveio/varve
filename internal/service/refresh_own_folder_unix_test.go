@@ -10,15 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/localfs"
-	reconcile "github.com/varveio/varve/internal/observation"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // ownFolder is a partialFolder whose Varve home is top/home, inside the
@@ -34,16 +28,7 @@ type ownFolder struct {
 func newOwnFolder(t *testing.T) ownFolder {
 	t.Helper()
 	folder := newPartialFolderHome(t, false, "top/home")
-	_, storage := folder.serve(http.MethodGet, "/api/v1/storage/work", "")
-	ownOutput := "top/home/inventories/" + storage["id"].(string) + "/" + folder.inventory
-	// Varve measures the inventory's folder once the listing has ended,
-	// after the listing is answered.
-	for deadline := time.Now().Add(10 * time.Second); folder.observation(t, ownOutput) == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the inventory's folder %s has no figure", ownOutput)
-		}
-	}
-	return ownFolder{partialFolder: folder, ownOutput: ownOutput}
+	return ownFolder{partialFolder: folder, ownOutput: folder.OwnOutput(t, folder.inventory)}
 }
 
 // TestUnregisteredFolderHoldingVarvesHome refreshes top, which is not
@@ -75,9 +60,9 @@ func TestUnregisteredFolderHoldingVarvesHome(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(locked, "inside"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				denyCoverageRead(t, locked)
+				swathtest.DenyCoverageRead(t, locked)
 			}
-			kept := folder.observation(t, folder.ownOutput)
+			kept := folder.Observation(t, folder.ownOutput)
 
 			request := `{}`
 			if test.requireFull {
@@ -98,18 +83,18 @@ func TestUnregisteredFolderHoldingVarvesHome(t *testing.T) {
 			if test.locked {
 				coverage, unread = "truncated", 1
 			}
-			assertUnreadCoverage(t, answer, coverage, unread)
-			assertUnreadCoverage(t, folder.result(t), coverage, unread)
+			swathtest.AssertUnreadCoverage(t, answer, coverage, unread)
+			swathtest.AssertUnreadCoverage(t, folder.result(t), coverage, unread)
 			if answer["unchanged_count"] != float64(1) {
 				t.Fatalf("answer = %s, want the inventory's folder alone kept", raw)
 			}
 			if unchanged := answer["unchanged"].([]any)[0].(map[string]any); unchanged["path"] != folder.ownOutput || unchanged["reason"] != "not_reached" {
 				t.Fatalf("kept = %v, want %s not_reached", unchanged, folder.ownOutput)
 			}
-			if got := folder.observation(t, folder.ownOutput); got["observed_at"] != kept["observed_at"] || got["subtree"].(map[string]any)["file_count"] != kept["subtree"].(map[string]any)["file_count"] {
+			if got := folder.Observation(t, folder.ownOutput); got["observed_at"] != kept["observed_at"] || got["subtree"].(map[string]any)["file_count"] != kept["subtree"].(map[string]any)["file_count"] {
 				t.Fatalf("the inventory's folder = %v, want the figure it had, %v", got, kept)
 			}
-			assertUnreadCoverage(t, getCoverage(t, folder.listerRecord, "/api/v1/storage/work/usage?path=top/home"), "full", 0)
+			swathtest.AssertUnreadCoverage(t, folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=top/home"), "full", 0)
 		})
 	}
 }
@@ -120,7 +105,7 @@ func TestUnregisteredFolderHoldingVarvesHome(t *testing.T) {
 // it had rather than one of nothing.
 func TestRegisteredFolderHoldingVarvesHomeKeepsTheInventorysFolder(t *testing.T) {
 	folder := newOwnFolder(t)
-	kept := folder.observation(t, folder.ownOutput)
+	kept := folder.Observation(t, folder.ownOutput)
 
 	status, raw, answer := folder.refresh(t, "top/home", `{}`)
 	if status != http.StatusOK {
@@ -129,75 +114,8 @@ func TestRegisteredFolderHoldingVarvesHomeKeepsTheInventorysFolder(t *testing.T)
 	if registration := answer["registration"].(map[string]any)["observation"].(map[string]any); registration["inventory_id"] == nil {
 		t.Fatalf("answer = %s, want the read written into the inventory", raw)
 	}
-	if got := folder.observation(t, folder.ownOutput); got["observed_at"] != kept["observed_at"] || got["subtree"].(map[string]any)["file_count"] != kept["subtree"].(map[string]any)["file_count"] {
+	if got := folder.Observation(t, folder.ownOutput); got["observed_at"] != kept["observed_at"] || got["subtree"].(map[string]any)["file_count"] != kept["subtree"].(map[string]any)["file_count"] {
 		t.Fatalf("the inventory's folder = %v, want the figure it had, %v", got, kept)
-	}
-}
-
-// TestPlainWalkAroundTheInventorysFolderReadsWhatIsGone: a refresh of a
-// folder holding the inventory's own folder that swath declines before
-// its walk, here for a base version the inventory does not hold, falls
-// back to a plain walk, which reads that folder like any other: a
-// registered folder removed from it is absent, not one the walk left out
-// by design.
-func TestPlainWalkAroundTheInventorysFolderReadsWhatIsGone(t *testing.T) {
-	folder := newOwnFolder(t)
-	gone := folder.ownOutput + "/gone"
-	if err := os.Mkdir(filepath.Join(folder.work, filepath.FromSlash(gone)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+gone+`","refresh":false}`); status != http.StatusCreated {
-		t.Fatalf("register %s: %d %v", gone, status, body)
-	}
-	if err := os.Remove(filepath.Join(folder.work, filepath.FromSlash(gone))); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := t.Context()
-	store := folder.store
-	_, work := folder.serve(http.MethodGet, "/api/v1/storage/work", "")
-	id, err := extid.ParseStorageID(work["id"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := store.InventoryListingBinding(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser := newInventoryBrowser(store)
-	t.Cleanup(func() { _ = browser.Close() })
-	resolved, err := newRefreshObserverResolver("test", browser, resolverOptions{}).Resolve(ctx, id, binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	observer := resolved.(*versionObserver)
-	t.Cleanup(func() { _ = observer.Close() })
-	inUse, ok, err := store.InventoryInUse(ctx, id)
-	if err != nil || !ok {
-		t.Fatalf("inventory in use = %v, %v", ok, err)
-	}
-	if captured, err := observer.CaptureRange(ctx, id, "top", inUse, storage.CaptureWhole); err != nil || !captured {
-		t.Fatalf("CaptureRange = %v, %v (declined: %v)", captured, err, observer.declined)
-	}
-	if !slices.Equal(observer.armed.captured.(*localfs.FolderCapture).LeftOut, []string{folder.ownOutput + "/"}) {
-		t.Fatal("the capture does not leave the inventory's folder out")
-	}
-	observer.armed.version.base = strings.Repeat("0", 64)
-
-	results, err := observer.ObserveMany(ctx, reconcile.Target{Path: "top"}, []string{"top", folder.ownOutput, gone}, reconcile.Limits{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if observer.armed.version.prepared {
-		t.Fatal("swath wrote a version of the read")
-	}
-	for _, result := range results {
-		if result.LeftOutByDesign {
-			t.Fatalf("%s was left out by design by a plain walk", result.Path)
-		}
-	}
-	if !results[2].Meaningful || results[2].Result.Kind != reconcile.KindAbsent {
-		t.Fatalf("%s = %+v, want it absent", gone, results[2])
 	}
 }
 
@@ -222,7 +140,7 @@ func TestInventoryReadInTheInventorysFolderKeepsWhatItHad(t *testing.T) {
 	if answer["unchanged_count"] != float64(1) || answer["unchanged"].([]any)[0].(map[string]any)["reason"] != "not_reached" {
 		t.Fatalf("refresh = %s, want the path kept, not reached", raw)
 	}
-	if got := folder.observation(t, inside); got != nil {
+	if got := folder.Observation(t, inside); got != nil {
 		t.Fatalf("%s = %v, want no figure, as before", inside, got)
 	}
 }
@@ -241,7 +159,7 @@ func TestUnregisteredFolderHoldingVarvesHomeWithManyUnreadFolders(t *testing.T) 
 		if err := os.MkdirAll(filepath.Join(locked, "inside"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		denyCoverageRead(t, locked)
+		swathtest.DenyCoverageRead(t, locked)
 	}
 	before := folder.result(t)["manifest_digest"]
 
@@ -249,7 +167,7 @@ func TestUnregisteredFolderHoldingVarvesHomeWithManyUnreadFolders(t *testing.T) 
 	if status != http.StatusOK {
 		t.Fatalf("refresh = %d %s, want it written into the inventory", status, raw)
 	}
-	assertUnreadCoverage(t, answer, "truncated", many)
+	swathtest.AssertUnreadCoverage(t, answer, "truncated", many)
 	if result := folder.result(t); result["coverage"] != "truncated" || result["manifest_digest"] == before {
 		t.Fatalf("inventory = %v, want a new truncated version", result)
 	}

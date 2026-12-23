@@ -19,14 +19,15 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
 func TestScopedBucketEmptyAncestor(t *testing.T) {
 	record, id := scopedImportBucket(t)
 	const scope = "a/b/"
-	dataset := bucketPrefixDataset(t, scope, "gs://fixture-gcs/"+scope, true)
-	imported, err := record.importInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
+	dataset := swathtest.BucketPrefixDataset(t, scope, "gs://fixture-gcs/"+scope, true)
+	imported, err := record.ImportInventory(t.Context(), id, apiv1.ImportInventoryRequest{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestScopedBucketEmptyAncestor(t *testing.T) {
 	}
 
 	t.Run("usage", func(t *testing.T) {
-		got, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: new("a/")})
+		got, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: new("a/")})
 		if err != nil || got.Kind == nil || *got.Kind != apiv1.EntryKindPrefix ||
 			got.Coverage != apiv1.CoverageTruncated || got.UnreadEntriesOnly != nil ||
 			got.Subtree.FileCount != nil || got.Subtree.SizeBytes != nil ||
@@ -45,12 +46,12 @@ func TestScopedBucketEmptyAncestor(t *testing.T) {
 	})
 
 	t.Run("depth zero and empty scope", func(t *testing.T) {
-		ancestor, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: new("a/"), Depth: new(0)})
+		ancestor, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: new("a/"), Depth: new(0)})
 		if err != nil || ancestor.Coverage != apiv1.CoverageTruncated || len(ancestor.Children) != 0 {
 			t.Errorf("depth-zero ancestor = %+v, %v, want truncated coverage and no children", ancestor, err)
 		}
 
-		scoped, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: new(scope)})
+		scoped, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: new(scope)})
 		if err != nil || scoped.Kind != nil || scoped.Coverage != apiv1.CoverageFull ||
 			scoped.Subtree.FileCount == nil || *scoped.Subtree.FileCount != 0 ||
 			scoped.Subtree.SizeBytes == nil || *scoped.Subtree.SizeBytes != 0 {
@@ -60,20 +61,20 @@ func TestScopedBucketEmptyAncestor(t *testing.T) {
 
 	t.Run("outside prefix and object", func(t *testing.T) {
 		for _, path := range []string{"a/b-old/", "a/b"} {
-			_, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: &path})
+			_, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: &path})
 			assertOutsideScope(t, err, id, imported.Inventory.ID, scope, path)
 		}
 	})
 
 	t.Run("outside analysis", func(t *testing.T) {
 		path := "a/b-old/"
-		_, err := record.client.GetUsageWithResponse(t.Context(), id, &apiv1.GetUsageParams{Path: &path, Include: &everyPart})
+		_, err := record.Client.GetUsageWithResponse(t.Context(), id, &apiv1.GetUsageParams{Path: &path, Include: &swathtest.EveryPart})
 		assertOutsideScope(t, err, id, imported.Inventory.ID, scope, path)
 	})
 
 	t.Run("ancestor entries", func(t *testing.T) {
 		for _, check := range []struct{ path, child string }{{"", "a/"}, {"a/", scope}} {
-			page, err := record.entries(t.Context(), id, apiv1.ListEntriesParams{Path: &check.path})
+			page, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Path: &check.path})
 			if err != nil || len(page.Items) != 1 || page.Items[0].Path == nil || *page.Items[0].Path != check.child ||
 				page.Total != nil || page.NextCursor != nil || page.Listing.Coverage != apiv1.CoverageTruncated ||
 				page.Listing.UnreadEntriesOnly != nil || len(page.Warnings) != 0 {
@@ -88,7 +89,7 @@ func TestScopedBucketEmptyAncestor(t *testing.T) {
 
 	t.Run("outside entries", func(t *testing.T) {
 		for _, path := range []string{"a/b-old/", "a/b"} {
-			_, err := record.entries(t.Context(), id, apiv1.ListEntriesParams{Path: &path})
+			_, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Path: &path})
 			assertOutsideScope(t, err, id, imported.Inventory.ID, scope, path)
 		}
 	})
@@ -107,15 +108,15 @@ func assertOutsideScope(t *testing.T, err error, id, inventory, scope, path stri
 
 func TestScopedBucketZeroByteObject(t *testing.T) {
 	record := openV1Record(t)
-	bucket, err := record.addStorage(t.Context(), apiv1.CreateStorageRequest{
-		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
+	bucket, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
+		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := bucket.Storage.ID
 	for path, group := range map[string]string{"": "ancestor", "lab-old/": "outside", "lab/missing/": "inside"} {
-		if _, err := record.register(t.Context(), id, apiv1.CreatePathRequest{
+		if _, err := record.Register(t.Context(), id, apiv1.CreatePathRequest{
 			Path: path, Tags: wire.Of(map[string]*string{"team": &group}), Refresh: new(false),
 		}); err != nil {
 			t.Fatal(err)
@@ -141,18 +142,18 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := record.importInUse(t.Context(), id, dataset); err != nil {
+	if err := record.ImportInUse(t.Context(), id, dataset); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Run("usage report figures", func(t *testing.T) {
-		got, err := record.usage(t.Context(), id, apiv1.GetUsageParams{})
+		got, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{})
 		if err != nil || got.Subtree.FileCount == nil || *got.Subtree.FileCount != 1 ||
 			got.Subtree.SizeBytes != nil || got.Subtree.AllocatedBytes != nil ||
 			len(got.Children) != 1 || got.Children[0].Subtree.SizeBytes != nil || got.Direct.FileCount != nil {
 			t.Errorf("root usage report = %+v, %v, want 1 file and unknown sizes", got, err)
 		}
-		scoped, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: new("lab/")})
+		scoped, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: new("lab/")})
 		if err != nil || scoped.Subtree.FileCount == nil || *scoped.Subtree.FileCount != 1 ||
 			scoped.Subtree.SizeBytes == nil || *scoped.Subtree.SizeBytes != 0 || scoped.Coverage != apiv1.CoverageFull {
 			t.Errorf("scope usage report = %+v, %v, want 1 file and measured zero bytes", scoped, err)
@@ -160,11 +161,11 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 	})
 
 	t.Run("object and entries inside scope", func(t *testing.T) {
-		object, err := record.usage(t.Context(), id, apiv1.GetUsageParams{Path: new("lab/empty")})
+		object, err := record.Usage(t.Context(), id, apiv1.GetUsageParams{Path: new("lab/empty")})
 		if err != nil || object.Entry == nil || object.Entry.SizeBytes == nil || *object.Entry.SizeBytes != 0 {
 			t.Errorf("exact object = %+v, %v, want a zero-byte object", object, err)
 		}
-		page, err := record.entries(t.Context(), id, apiv1.ListEntriesParams{Path: new("lab/")})
+		page, err := record.Entries(t.Context(), id, apiv1.ListEntriesParams{Path: new("lab/")})
 		if err != nil || page.Total == nil || *page.Total != 1 || page.Listing.Coverage != apiv1.CoverageFull ||
 			len(page.Items) != 1 || page.Items[0].Path == nil || *page.Items[0].Path != "lab/empty" {
 			t.Errorf("scope entries = %+v, %v, want the one measured object", page, err)
@@ -172,7 +173,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 	})
 
 	t.Run("analysis figures", func(t *testing.T) {
-		response, err := record.client.GetUsageWithResponse(t.Context(), id, &apiv1.GetUsageParams{Include: &everyPart})
+		response, err := record.Client.GetUsageWithResponse(t.Context(), id, &apiv1.GetUsageParams{Include: &swathtest.EveryPart})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,7 +186,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 	})
 
 	t.Run("groups not counted", func(t *testing.T) {
-		result, err := record.query(t.Context(), apiv1.PathQuery{
+		result, err := record.Query(t.Context(), apiv1.PathQuery{
 			Filter:  &apiv1.PathFilter{StorageIds: new([]string{id})},
 			GroupBy: new([]apiv1.Key{"team"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}),
 		})
@@ -209,7 +210,7 @@ func TestScopedBucketZeroByteObject(t *testing.T) {
 func TestScopedFilesystemReaders(t *testing.T) {
 	record := openV1Record(t)
 	root := t.TempDir()
-	disk := record.addFilesystem(t, root)
+	disk := record.AddFilesystem(t, root)
 	if err := os.MkdirAll(filepath.Join(root, "lab"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -219,14 +220,14 @@ func TestScopedFilesystemReaders(t *testing.T) {
 	const scope = "lab"
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if _, err := command.List(t.Context(), command.ListOptions{
-		Source: root, Output: dataset, Metadata: filesystemListingTier(), OneFileSystem: true,
+		Source: root, Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	editManifest(t, dataset, func(manifest map[string]any) {
-		swathExtension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": scope + "/"}
+	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": scope + "/"}
 	})
-	if err := record.importInUse(t.Context(), disk.ID, dataset); err != nil {
+	if err := record.ImportInUse(t.Context(), disk.ID, dataset); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(root, scope, "file")); err != nil {
@@ -241,7 +242,7 @@ func TestScopedFilesystemReaders(t *testing.T) {
 			{"", scope, true, true},
 			{scope, scope + "/file", false, false},
 		} {
-			page, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &check.path})
+			page, err := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &check.path})
 			if err != nil || len(page.Items) != 1 || page.Items[0].Path == nil || *page.Items[0].Path != check.child ||
 				(page.Listing.Coverage == apiv1.CoverageTruncated) != check.truncated {
 				t.Errorf("entries at %q = %+v, %v, want one scoped child %q", check.path, page, err, check.child)
@@ -255,7 +256,7 @@ func TestScopedFilesystemReaders(t *testing.T) {
 
 	t.Run("usage", func(t *testing.T) {
 		for _, path := range []string{"", scope} {
-			got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
+			got, err := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
 			if err != nil || got.Kind == nil || *got.Kind != apiv1.EntryKindDirectory ||
 				got.Subtree.FileCount == nil || *got.Subtree.FileCount != 1 ||
 				got.Subtree.SizeBytes == nil || *got.Subtree.SizeBytes != 4 ||
@@ -269,7 +270,7 @@ func TestScopedFilesystemReaders(t *testing.T) {
 func TestFolderRootedFilesystemReaders(t *testing.T) {
 	record := openV1Record(t)
 	root := t.TempDir()
-	disk := record.addFilesystem(t, root)
+	disk := record.AddFilesystem(t, root)
 	const scope = "a/lab"
 	const nested = scope + "/nested"
 	folder := filepath.Join(root, filepath.FromSlash(scope))
@@ -282,7 +283,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		}
 	}
 	for path, group := range map[string]string{"a": "ancestor", scope: "scope", nested: "nested", "a/lab-old": "outside"} {
-		if _, err := record.register(t.Context(), disk.ID, apiv1.CreatePathRequest{
+		if _, err := record.Register(t.Context(), disk.ID, apiv1.CreatePathRequest{
 			Path: path, Tags: wire.Of(map[string]*string{"team": &group}), Refresh: new(false),
 		}); err != nil {
 			t.Fatal(err)
@@ -290,11 +291,11 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 	}
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if _, err := command.List(t.Context(), command.ListOptions{
-		Source: folder, Output: dataset, Metadata: filesystemListingTier(), OneFileSystem: true,
+		Source: folder, Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := record.importInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
 		t.Fatalf("folder import in use = %t, err = %v", imported.Inventory.InUse, err)
 	}
@@ -314,7 +315,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 			{scope, scope + "/file", nested, 1},
 			{nested, nested + "/file", nested + "/file", 0},
 		} {
-			page, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &check.path})
+			page, err := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &check.path})
 			var paths []string
 			for _, item := range page.Items {
 				if item.Path != nil {
@@ -348,13 +349,13 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 				}
 			}
 			if check.last == scope && (subtree == nil || subtree.AllocatedBytes == nil || subtree.UnmeasuredEntries != 1) {
-				t.Errorf("listed folder subtree = %s, want the listed sum and one unmeasured entry", asJSON(t, subtree))
+				t.Errorf("listed folder subtree = %s, want the listed sum and one unmeasured entry", swathtest.AsJSON(t, subtree))
 			}
 		}
 	})
 
 	t.Run("usage report and analysis", func(t *testing.T) {
-		page, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new(scope)})
+		page, err := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new(scope)})
 		if err != nil || len(page.Items) != 2 || page.Items[0].Entry == nil || page.Items[1].Subtree == nil {
 			t.Fatalf("entries at %q: want the file and nested directory, got %+v, %v", scope, page.Items, err)
 		}
@@ -371,7 +372,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 			if path == nested {
 				want = 1
 			}
-			got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
+			got, err := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
 			if err != nil || got.Subtree.FileCount == nil || *got.Subtree.FileCount != want ||
 				got.Subtree.SizeBytes == nil || *got.Subtree.SizeBytes != 4*want ||
 				got.Kind == nil || *got.Kind != apiv1.EntryKindDirectory ||
@@ -387,7 +388,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 			}
 			allocated := got.Subtree.AllocatedBytes
 			if path == scope && (allocated == nil || *allocated != known) {
-				t.Errorf("usage at %q: allocated_bytes = %s, want the listed sum %d", path, asJSON(t, allocated), known)
+				t.Errorf("usage at %q: allocated_bytes = %s, want the listed sum %d", path, swathtest.AsJSON(t, allocated), known)
 			}
 			if path == nested && allocated == nil {
 				t.Errorf("usage at %q: allocated_bytes is null for a listed directory", path)
@@ -397,7 +398,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 			}
 			if path == "" || path == "a" {
 				if (allocated == nil) != (known == 0) || allocated != nil && *allocated != known {
-					t.Errorf("usage above scope at %q: got %s with coverage %q, want the partial lower bound from %d listed bytes", path, asJSON(t, got.Subtree), got.Coverage, known)
+					t.Errorf("usage above scope at %q: got %s with coverage %q, want the partial lower bound from %d listed bytes", path, swathtest.AsJSON(t, got.Subtree), got.Coverage, known)
 				}
 				child := "a"
 				if path == "a" {
@@ -407,7 +408,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 					t.Errorf("usage report at %q: want only child %q, got %+v", path, child, got.Children)
 				}
 			}
-			response, err := record.client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Path: &path, Include: &everyPart})
+			response, err := record.Client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Path: &path, Include: &swathtest.EveryPart})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -422,12 +423,12 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 	// folder's own entry as unmeasured.
 	t.Run("one figure at the folder", func(t *testing.T) {
 		receipt := imported.Inventory.Result
-		report, usageErr := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: new(scope)})
-		page, entriesErr := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new("a")})
-		registered, pathErr := record.path(t.Context(), disk.ID, scope)
+		report, usageErr := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: new(scope)})
+		page, entriesErr := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new("a")})
+		registered, pathErr := record.Path(t.Context(), disk.ID, scope)
 		if receipt == nil || usageErr != nil || entriesErr != nil || len(page.Items) != 1 || page.Items[0].Subtree == nil ||
 			pathErr != nil || registered.Observation == nil || registered.Observation.Subtree == nil {
-			t.Fatalf("receipt %s, usage %v, entries %v, path %v: want each answer at %q", asJSON(t, receipt), usageErr, entriesErr, pathErr, scope)
+			t.Fatalf("receipt %s, usage %v, entries %v, path %v: want each answer at %q", swathtest.AsJSON(t, receipt), usageErr, entriesErr, pathErr, scope)
 		}
 
 		entry := page.Items[0].Subtree
@@ -444,45 +445,45 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		for name, got := range answers {
 			if got.allocated == nil || stored.AllocatedBytes == nil || *got.allocated != *stored.AllocatedBytes || got.unmeasured != 1 {
 				t.Errorf("%s at %q: allocated_bytes = %s with %d unmeasured, want %s with 1 like the stored path figures",
-					name, scope, asJSON(t, got.allocated), got.unmeasured, asJSON(t, stored.AllocatedBytes))
+					name, scope, swathtest.AsJSON(t, got.allocated), got.unmeasured, swathtest.AsJSON(t, stored.AllocatedBytes))
 			}
 		}
 	})
 
 	t.Run("largest keeps listed files", func(t *testing.T) {
-		page, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new(scope)})
+		page, err := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: new(scope)})
 		if err != nil || len(page.Items) == 0 || page.Items[0].Entry == nil {
 			t.Fatalf("entries at %q = %+v, %v, want the listed file", scope, page.Items, err)
 		}
 		allocated := page.Items[0].Entry.AllocatedBytes
 		if allocated == nil || *allocated <= 0 {
-			t.Fatalf("listed file allocated_bytes = %s, want positive bytes", asJSON(t, allocated))
+			t.Fatalf("listed file allocated_bytes = %s, want positive bytes", swathtest.AsJSON(t, allocated))
 		}
 
-		got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{
+		got, err := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{
 			Path: new(scope), View: new(apiv1.UsageViewLargest),
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got.Subtree.AllocatedBytes == nil || got.Subtree.UnmeasuredEntries != 1 {
-			t.Errorf("folder subtree = %s, want the listed sum and one unmeasured entry", asJSON(t, got.Subtree))
+			t.Errorf("folder subtree = %s, want the listed sum and one unmeasured entry", swathtest.AsJSON(t, got.Subtree))
 		}
 		if got.Largest != nil {
 			for _, item := range *got.Largest {
 				if item.Path == scope+"/file" {
 					if item.Subtree.AllocatedBytes == nil || *item.Subtree.AllocatedBytes != *allocated {
-						t.Errorf("largest file allocated_bytes = %s, want %d", asJSON(t, item.Subtree.AllocatedBytes), *allocated)
+						t.Errorf("largest file allocated_bytes = %s, want %d", swathtest.AsJSON(t, item.Subtree.AllocatedBytes), *allocated)
 					}
 					return
 				}
 			}
 		}
-		t.Errorf("largest = %s, want %q with %d allocated bytes", asJSON(t, got.Largest), scope+"/file", *allocated)
+		t.Errorf("largest = %s, want %q with %d allocated bytes", swathtest.AsJSON(t, got.Largest), scope+"/file", *allocated)
 	})
 
 	t.Run("empty extension filter has measured zero allocation", func(t *testing.T) {
-		got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{
+		got, err := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{
 			Path: new(scope), Query: new("ext:txt"),
 		})
 		if err != nil {
@@ -492,19 +493,19 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 		if got.Subtree.FileCount == nil || *got.Subtree.FileCount != 0 ||
 			got.Subtree.AllocatedBytes == nil || *got.Subtree.AllocatedBytes != 0 ||
 			got.Subtree.UnmeasuredEntries != 0 {
-			t.Errorf("filtered subtree = %s, want file_count, allocated_bytes and unmeasured_entries all 0", asJSON(t, got.Subtree))
+			t.Errorf("filtered subtree = %s, want file_count, allocated_bytes and unmeasured_entries all 0", swathtest.AsJSON(t, got.Subtree))
 		}
 	})
 
 	t.Run("exact file", func(t *testing.T) {
 		path := nested + "/file"
-		got, err := record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
+		got, err := record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
 		if err != nil || got.Kind == nil || *got.Kind != apiv1.EntryKindFile ||
 			got.Entry == nil || got.Entry.SizeBytes == nil || *got.Entry.SizeBytes != 4 {
 			t.Errorf("usage report at %q: want exact file of 4 bytes, err = %v", path, err)
 		}
 
-		_, err = record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &path})
+		_, err = record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &path})
 		var refusal *apierr.Error
 		if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInvalidPath ||
 			refusal.Details()["reason"] != "not_a_folder" {
@@ -513,7 +514,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 	})
 
 	t.Run("partition totals", func(t *testing.T) {
-		result, err := record.query(t.Context(), apiv1.PathQuery{
+		result, err := record.Query(t.Context(), apiv1.PathQuery{
 			Filter:  &apiv1.PathFilter{StorageIds: new([]string{disk.ID})},
 			GroupBy: new([]apiv1.Key{"team"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups}),
 		})
@@ -531,7 +532,7 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 			}
 			name := *row.Value
 			if name == "scope" && (row.AllocatedBytes == nil || row.UnmeasuredEntries != 1) {
-				t.Errorf("scope group: allocation (%v, %d left out), want the folder root alone left out", deref(row.AllocatedBytes), row.UnmeasuredEntries)
+				t.Errorf("scope group: allocation (%v, %d left out), want the folder root alone left out", swathtest.Deref(row.AllocatedBytes), row.UnmeasuredEntries)
 			}
 			count := want[name]
 			if name == "outside" {
@@ -546,11 +547,11 @@ func TestFolderRootedFilesystemReaders(t *testing.T) {
 
 	t.Run("outside prefix", func(t *testing.T) {
 		path := "a/lab-old"
-		_, err := record.entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &path})
+		_, err := record.Entries(t.Context(), disk.ID, apiv1.ListEntriesParams{Path: &path})
 		assertOutsideScope(t, err, disk.ID, imported.Inventory.ID, scope, path)
-		_, err = record.usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
+		_, err = record.Usage(t.Context(), disk.ID, apiv1.GetUsageParams{Path: &path})
 		assertOutsideScope(t, err, disk.ID, imported.Inventory.ID, scope, path)
-		_, err = record.client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Path: &path, Include: &everyPart})
+		_, err = record.Client.GetUsageWithResponse(t.Context(), disk.ID, &apiv1.GetUsageParams{Path: &path, Include: &swathtest.EveryPart})
 		assertOutsideScope(t, err, disk.ID, imported.Inventory.ID, scope, path)
 	})
 }

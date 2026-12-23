@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,16 +18,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/cli"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -82,12 +80,12 @@ func newVersionedRecord(t *testing.T) versionedRecord {
 // use, and answers its ID.
 func (record versionedRecord) list(t *testing.T) string {
 	t.Helper()
-	status, answer := record.lister.create(t, "")
+	status, answer := record.lister.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	id := at(answer, "inventory.id").(string)
-	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
+	id := swathtest.At(answer, "inventory.id").(string)
+	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("listing = %v", ended)
 	}
 	return id
@@ -113,10 +111,10 @@ func (record versionedRecord) version(t *testing.T) string {
 		t.Fatal("inventory in use has no listing finish time")
 	}
 
-	version := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
+	version := swathtest.WriteInventoryVersion(t, handle.Location, handle.ManifestSHA256, record.work, "data/")
 	files, bytes := int64(4), int64(5117)
 	totals := storage.InventoryTotals{ObjectCount: &files, TotalBytes: &bytes}
-	publishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
+	swathtest.PublishInventoryVersion(t, record.lister.store, record.id, *handle.InventoryID, handle.ManifestSHA256, version.ManifestSHA256, totals, storage.InventoryCoverageFull, "data", *handle.ListingFinishedAt, version.PublishedAt)
 	return version.ManifestSHA256
 }
 
@@ -174,10 +172,10 @@ func (record versionedRecord) reads(t *testing.T) versionReads {
 	if status != http.StatusOK {
 		t.Fatalf("grouped find = %d %v", status, grouped)
 	}
-	values, _ := at(grouped, "groups.team.values").([]any)
+	values, _ := swathtest.At(grouped, "groups.team.values").([]any)
 	for _, value := range values {
-		if at(value, "value") == "keep" {
-			reads.groupFiles, reads.groupBytes = at(value, "file_count"), at(value, "size_bytes")
+		if swathtest.At(value, "value") == "keep" {
+			reads.groupFiles, reads.groupBytes = swathtest.At(value, "file_count"), swathtest.At(value, "size_bytes")
 		}
 	}
 
@@ -254,7 +252,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 	}
 	// Stored bytes measure the inventory's retained files independently
 	// of the figures read from its selected version.
-	if stored := record.lister.inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
+	if stored := record.lister.Inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
 		t.Fatalf("stored bytes = %v, want %d for all retained manifests and their listing files", stored, wantStored)
 	}
 	t.Run("exact swath namespace", func(t *testing.T) {
@@ -272,7 +270,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 
 		// An over-limit owned manifest cannot be measured. Skipping it
 		// would report the other retained files' bytes as a partial total.
-		if stored, ok := record.lister.inventory(t, record.current)["stored_bytes"]; ok {
+		if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"]; ok {
 			t.Fatalf("stored bytes = %v, want omitted for an over-limit owned manifest", stored)
 		}
 	})
@@ -282,14 +280,14 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		if err := os.WriteFile(foreignManifest, []byte(deepJSON), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if stored := record.lister.inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
+		if stored := record.lister.Inventory(t, record.current)["stored_bytes"]; stored != float64(wantStored) {
 			t.Fatalf("stored bytes = %v, want %d with a foreign manifest nested 10001 deep", stored, wantStored)
 		}
 		malformed := strings.Replace(deepJSON, "0]", "0,]", 1)
 		if err := os.WriteFile(foreignManifest, []byte(malformed), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if stored, ok := record.lister.inventory(t, record.current)["stored_bytes"]; ok {
+		if stored, ok := record.lister.Inventory(t, record.current)["stored_bytes"]; ok {
 			t.Fatalf("stored bytes = %v, want omitted for a malformed deep manifest", stored)
 		}
 		if err := os.WriteFile(foreignManifest, []byte(deepJSON), 0o644); err != nil {
@@ -310,9 +308,9 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 		"in use 2": `{"source": "inventory", "expected_inventory_id": "` + record.current + `"}`,
 	} {
 		status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/work/path/refresh?path="+url.QueryEscape("data"), body)
-		data := at(answer, "registration.observation")
-		if status != http.StatusOK || answer["updated_count"] != 1.0 || at(data, "source") != "inventory" ||
-			at(data, "inventory_id") != record.current || at(data, "subtree.file_count") != 2.0 || at(data, "subtree.size_bytes") != 5100.0 {
+		data := swathtest.At(answer, "registration.observation")
+		if status != http.StatusOK || answer["updated_count"] != 1.0 || swathtest.At(data, "source") != "inventory" ||
+			swathtest.At(data, "inventory_id") != record.current || swathtest.At(data, "subtree.file_count") != 2.0 || swathtest.At(data, "subtree.size_bytes") != 5100.0 {
 			t.Fatalf("refresh data from the inventory %s = %d %v", name, status, answer)
 		}
 	}
@@ -329,7 +327,7 @@ func TestInventoryVersionIsReadEverywhere(t *testing.T) {
 // on, and how many its manifest's parts commit.
 func versionRows(t *testing.T, handle storage.InventoryHandleRecord) (int64, int64) {
 	t.Helper()
-	dataset := openSnapshot(t, handle.Location, handle.ManifestSHA256)
+	dataset := swathtest.OpenSnapshot(t, handle.Location, handle.ManifestSHA256)
 	inventory, err := swathsource.OpenInventory(dataset)
 	if err != nil {
 		t.Fatal(err)
@@ -357,9 +355,9 @@ func retainedFixtureBytes(t *testing.T, location string, digests ...string) int6
 	t.Helper()
 	files := []string{filepath.Join(location, "manifest.json")}
 	for _, digest := range digests {
-		files = append(files, versionFile(t, location, digest))
+		files = append(files, swathtest.VersionFile(t, location, digest))
 	}
-	for file := range folderFiles(t, location) {
+	for file := range swathtest.FolderFiles(t, location) {
 		if filepath.Ext(file) == ".parquet" {
 			files = append(files, filepath.Join(location, file))
 		}
@@ -411,9 +409,9 @@ func TestFolderRefreshJSONNamesPublishedInventory(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if receipt["source"] != "live" || receipt["inventory_id"] != id || at(receipt, "registration.observation.inventory_id") != id {
+	if receipt["source"] != "live" || receipt["inventory_id"] != id || swathtest.At(receipt, "registration.observation.inventory_id") != id {
 		t.Fatalf("refresh JSON source = %v, inventory_id = %v, registration.observation.inventory_id = %v, want live and %s in both IDs",
-			receipt["source"], receipt["inventory_id"], at(receipt, "registration.observation.inventory_id"), id)
+			receipt["source"], receipt["inventory_id"], swathtest.At(receipt, "registration.observation.inventory_id"), id)
 	}
 }
 
@@ -428,14 +426,14 @@ func TestManagedInventoryRefusesUnreadableManifest(t *testing.T) {
 			location := record.handle(t).Location
 			manifest := filepath.Join(location, "manifest.json")
 			if version == "later" {
-				manifest = versionFile(t, location, record.version(t))
+				manifest = swathtest.VersionFile(t, location, record.version(t))
 			}
 			testtemp.Unreadable(t, manifest)
 
 			status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/work/entries", "")
-			if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" ||
-				at(answer, "error.details.reason") != "unreadable" || at(answer, "error.details.inventory_id") != record.current ||
-				at(answer, "error.details.storage_id") != record.id.String() {
+			if status != http.StatusConflict || swathtest.At(answer, "error.code") != "INVENTORY_NOT_USABLE" ||
+				swathtest.At(answer, "error.details.reason") != "unreadable" || swathtest.At(answer, "error.details.inventory_id") != record.current ||
+				swathtest.At(answer, "error.details.storage_id") != record.id.String() {
 				t.Fatalf("entries = %d %v, want 409 INVENTORY_NOT_USABLE with reason unreadable and inventory %s", status, answer, record.current)
 			}
 			code, _, stderr := runVersionCLI(t, record, "ls", "work:data", "-o", "table")
@@ -448,194 +446,6 @@ func TestManagedInventoryRefusesUnreadableManifest(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestInventoryVersionRefusesAnotherManifest refuses the inventory in use
-// when the file that should be its version, manifest.json before any
-// version and the version's own manifest after, holds other bytes.
-func TestInventoryVersionRefusesAnotherManifest(t *testing.T) {
-	record := newVersionedRecord(t)
-	location := record.handle(t).Location
-	versioned := newVersionedRecord(t)
-	digest := versioned.version(t)
-
-	for name, test := range map[string]struct {
-		record versionedRecord
-		file   string
-	}{
-		"manifest.json":   {record, filepath.Join(location, "manifest.json")},
-		"a later version": {versioned, versionFile(t, versioned.handle(t).Location, digest)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			appendByte(t, test.file)
-			handle := test.record.handle(t)
-			if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
-				t.Fatalf("open = %v, want a refusal", err)
-			}
-			binding, err := test.record.lister.store.InventoryAttachmentBinding(t.Context(), test.record.id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resolver := newRefreshObserverResolver("1", newInventoryBrowser(test.record.lister.store), resolverOptions{})
-			_, err = resolver.ResolveInventory(t.Context(), test.record.id, binding, handle)
-			assertRefusedHandleCause(t, err, "not the attached dataset")
-		})
-	}
-}
-
-func appendByte(t *testing.T, name string) {
-	t.Helper()
-	file, err := os.OpenFile(name, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := file.WriteString(" "); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestInventoryVersionReadAfterItsManifestWasRemoved reads the handle at
-// one version, then the record moves to a later one and the read version's
-// manifest is removed before the inventory is opened: the browser reads
-// the handle again once and leases the later version, and a refresh that
-// read the old handle reads the record again.
-func TestInventoryVersionReadAfterItsManifestWasRemoved(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.version(t)
-	read := record.handle(t)
-
-	later := record.version(t)
-	if err := os.Remove(versionFile(t, read.Location, read.ManifestSHA256)); err != nil {
-		t.Fatal(err)
-	}
-
-	store := record.lister.store
-	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	browser := newInventoryBrowser(store)
-	t.Cleanup(func() { _ = browser.Close() })
-	lease, err := browser.acquire(t.Context(), source, record.id, read)
-	if err != nil {
-		t.Fatalf("acquire at the removed version: %v", err)
-	}
-	defer lease.release()
-	if lease.handle.ManifestSHA256 != later || manifestSHA256(lease.listing.dataset.Metadata()) != later {
-		t.Fatalf("leased %s, want the later version %s", lease.handle.ManifestSHA256, later)
-	}
-
-	resolver := newRefreshObserverResolver("1", newInventoryBrowser(store), resolverOptions{})
-	if _, err := resolver.ResolveInventory(t.Context(), record.id, binding, read); !errors.Is(err, storage.ErrInventoryVersionChanged) {
-		t.Fatalf("refresh from the removed version = %v, want the version changed", err)
-	}
-}
-
-// reopened opens the inventory in use of record as a read opens it
-// (reopenSwathListing), and closes it.
-func (record versionedRecord) reopened(t *testing.T) error {
-	t.Helper()
-	binding, err := record.lister.store.InventoryAttachmentBinding(t.Context(), record.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	listing, err := reopenSwathListing(t.Context(), record.handle(t), source, nil, datasetReads{})
-	if err == nil {
-		_ = listing.Close()
-	}
-	return err
-}
-
-// TestInventoryVersionChecksAFileWhenAReadTouchesIt: a listing that has
-// only its manifest.json has every part checked at each opening, so a
-// damaged part refuses it there. A version a refresh wrote is opened by
-// its manifest alone: a file of it damaged afterwards does not refuse the
-// opening, and the read that touches the file fails.
-func TestInventoryVersionChecksAFileWhenAReadTouchesIt(t *testing.T) {
-	t.Run("a listing as first written", func(t *testing.T) {
-		record := newVersionedRecord(t)
-		for file := range record.files(t) {
-			if filepath.Ext(file) == ".parquet" {
-				if err := os.Truncate(filepath.Join(record.handle(t).Location, file), 16); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		if err := record.reopened(t); err == nil {
-			t.Fatal("the listing opened with a damaged part, want it refused")
-		}
-	})
-
-	t.Run("a version a refresh wrote", func(t *testing.T) {
-		record := newVersionedRecord(t)
-		before := record.files(t)
-		record.version(t)
-
-		var patch string
-		written, _ := added(before, record.files(t))
-		for _, file := range written {
-			if filepath.Ext(file) == ".parquet" {
-				patch = filepath.Join(record.handle(t).Location, file)
-			}
-		}
-		if patch == "" {
-			t.Fatalf("the version wrote no file of rows: %v", written)
-		}
-		if err := os.Truncate(patch, 16); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := record.reopened(t); err != nil {
-			t.Fatalf("the version's opening = %v, want it to read the manifest alone", err)
-		}
-		if data, err := record.lister.backend.Explore.Summarize(t.Context(), record.id, "data", explore.UsageQuery{Depth: 1}); err == nil {
-			t.Fatalf("summarize data from the damaged file = %+v, want an error", data.Subtree)
-		}
-	})
-}
-
-// TestExternalInventoryHasNoVersions puts an imported listing in use and
-// has swath write a later version of it beside its manifest.json: a handle
-// that names that version is refused as one whose manifest changed, since
-// an inventory that is not Varve's own is read at its manifest.json alone.
-func TestExternalInventoryHasNoVersions(t *testing.T) {
-	wired, inventory, root := inventoryInUseRecord(t, "dir")
-	if status, answer := wired.patchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`); status != http.StatusOK {
-		t.Fatalf("updateStorage = %d %v", status, answer)
-	}
-	_, described := wired.call(t, http.MethodGet, "/api/v1/storage/work", "")
-	id, err := extid.ParseStorageID(described["id"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, _, err := wired.store.GetInventoryHandle(context.Background(), id)
-	if err != nil || handle.Managed {
-		t.Fatalf("handle = %+v, %v, want an external one", handle, err)
-	}
-	if _, err := wired.backend.Explore.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10}); err != nil {
-		t.Fatalf("entries of the external inventory: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	later := writeInventoryVersion(t, handle.Location, handle.ManifestSHA256, root, "dir/")
-	handle.ManifestSHA256, handle.PublishedAt = later.ManifestSHA256, later.PublishedAt
-	if _, err := openRecordedDataset(t.Context(), handle, nil, datasetReads{}); !errors.Is(err, errRefusedInventory) {
-		t.Fatalf("open = %v, want a refusal", err)
 	}
 }
 
@@ -725,58 +535,5 @@ func TestReadRefreshRefusesIncompleteWalk(t *testing.T) {
 	}
 	if code, stdout, stderr := runVersionCLI(t, record, "show", target, "-o", "json"); code != 0 || stdout != observation {
 		t.Fatalf("observation changed after incomplete refresh: %d, %s\n%s", code, stderr, stdout)
-	}
-}
-
-// TestInventoryReadOfOneVersionRefusesALaterOne reads the handle at one
-// version, then the record moves to a later one and the read version's
-// manifest is removed: a read that must keep to the version it was given
-// refuses, as INVALID_CURSOR, and reads nothing, while any other read
-// reads the later version.
-func TestInventoryReadOfOneVersionRefusesALaterOne(t *testing.T) {
-	record := newVersionedRecord(t)
-	record.version(t)
-	older := record.handle(t)
-	record.version(t)
-	if err := os.Remove(versionFile(t, older.Location, older.ManifestSHA256)); err != nil {
-		t.Fatal(err)
-	}
-
-	store := record.lister.store
-	binding, err := store.InventoryAttachmentBinding(t.Context(), record.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inventory, err := bindingInventorySource(binding)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source := newListingSource(store)
-	t.Cleanup(func() { _ = source.Close() })
-	for _, exact := range []bool{true, false} {
-		called := false
-		read := func(context.Context, context.Context, swathsource.Inventory, reader.Metadata, rootDevice, prefixRows) (bool, error) {
-			called = true
-			return false, nil
-		}
-		_, err := source.readInventoryVersion(t.Context(), inventory, record.id, older, 0, exact, read)
-		var refusal *apierr.Error
-		refused := errors.As(err, &refusal) && refusal.Code() == apierr.CodeInvalidCursor && errors.Is(err, explore.ErrInventoryMoved)
-		if refused != exact || called == exact {
-			t.Errorf("a read keeping to its version (%t) = %v, read %t", exact, err, called)
-		}
-	}
-}
-
-// TestGroupedQueryMeetsTheIndexLimit groups the paths of a Filesystem
-// whose inventory in use, opened again, needs more memory for its key
-// indexes than a read keeps: the query is refused with
-// INVENTORY_NOT_USABLE and the reason index_too_large, not as unreadable.
-func TestGroupedQueryMeetsTheIndexLimit(t *testing.T) {
-	record := newVersionedRecord(t)
-	lowerRecordedIndexLimit(record.lister.limits)
-	status, answer := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]}}`)
-	if status != http.StatusConflict || at(answer, "error.code") != "INVENTORY_NOT_USABLE" || at(answer, "error.details.reason") != "index_too_large" {
-		t.Errorf("grouped query = %d %v, want INVENTORY_NOT_USABLE with the reason index_too_large", status, answer)
 	}
 }

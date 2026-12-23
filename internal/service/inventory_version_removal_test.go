@@ -15,6 +15,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestRemovingARefreshedInventoryRemovesItsVersions refreshes data into
@@ -60,7 +61,7 @@ func TestRemovingARefreshedInventoryRemovesItsVersions(t *testing.T) {
 				t.Fatalf("the inventory's folder after %s: %v, want it gone", name, err)
 			}
 			storageFolder := filepath.Dir(listed.Location)
-			if left := filesOf(filesUnder(t, record.lister.home.InventoriesDirectory()), record.current); len(left) != 0 {
+			if left := swathtest.FilesOf(swathtest.FilesUnder(t, record.lister.home.InventoriesDirectory()), record.current); len(left) != 0 {
 				t.Fatalf("files of the inventory after %s: %q, want none", name, left)
 			}
 			if name == "deleteStorage" {

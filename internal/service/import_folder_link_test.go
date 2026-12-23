@@ -9,20 +9,21 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
 func TestImportLocationComponents(t *testing.T) {
 	base := t.TempDir()
 	dataset := filepath.Join(base, "real", "dataset")
-	if err := os.CopyFS(dataset, os.DirFS(swathFixture(t, gcsFixture))); err != nil {
+	if err := os.CopyFS(dataset, os.DirFS(swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Run("plain", func(t *testing.T) {
 		record := newWiredRecord(t)
-		id := record.addGCSBucket(t, "fixture-gcs")
-		status, answer := record.importing(t, id, map[string]any{"location": dataset})
+		id := record.AddGCSBucket(t, "fixture-gcs")
+		status, answer := record.Importing(t, id, map[string]any{"location": dataset})
 		if status != http.StatusCreated || answer["created"] != true {
 			t.Fatalf("plain import = %d %v", status, answer)
 		}
@@ -36,10 +37,10 @@ func TestImportLocationComponents(t *testing.T) {
 		testtemp.DirectoryLink(t, filepath.Join("..", "real"), filepath.Join(sel, "via"))
 
 		record := newWiredRecord(t)
-		id := record.addGCSBucket(t, "fixture-gcs")
-		status, answer := record.importing(t, id, map[string]any{"location": filepath.Join(sel, "via", "dataset")})
-		wantError(t, "intermediate directory link", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"})
-		if page := record.inventories(t, ""); page["total"] != float64(0) {
+		id := record.AddGCSBucket(t, "fixture-gcs")
+		status, answer := record.Importing(t, id, map[string]any{"location": filepath.Join(sel, "via", "dataset")})
+		swathtest.WantError(t, "intermediate directory link", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"})
+		if page := record.Inventories(t, ""); page["total"] != float64(0) {
 			t.Fatalf("inventories after refusal = %v", page)
 		}
 	})

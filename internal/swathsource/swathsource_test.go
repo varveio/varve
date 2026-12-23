@@ -64,17 +64,17 @@ func TestBucketSourceAnonymously(t *testing.T) {
 		{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile},
 		{Provider: storage.BucketProviderGCS, Name: "research"},
 	} {
-		_, options, err := bucketSource(bucket, true)
+		_, options, err := bucketSource(bucket, true, "")
 		if err != nil || !options.Anonymous || options.Profile != "" {
 			t.Errorf("anonymous %s source = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
 		}
-		_, options, err = bucketSource(bucket, false)
+		_, options, err = bucketSource(bucket, false, "")
 		if err != nil || options.Anonymous {
 			t.Errorf("%s source = %+v, %v; want credentials", bucket.Provider, options, err)
 		}
 
 		bucket.Anonymous = true
-		_, options, err = bucketSource(bucket, false)
+		_, options, err = bucketSource(bucket, false, "")
 		if err != nil || !options.Anonymous || options.Profile != "" {
 			t.Errorf("%s source of a Bucket recorded anonymous = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
 		}

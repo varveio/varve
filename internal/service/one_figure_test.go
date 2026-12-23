@@ -17,48 +17,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
-
-// figures is what one reader reports for one path. Every reader of the
-// path, read at the same inventory, gives the same figures, a null apart
-// from a 0; nil is no figures at all, a null subtree or no row.
-type figures struct {
-	files, size, allocated *int64
-	unsized, unmeasured    int64
-}
-
-func (f *figures) String() string {
-	if f == nil {
-		return "no figures"
-	}
-	text := func(value *int64) string {
-		if value == nil {
-			return "null"
-		}
-		return strconv.FormatInt(*value, 10)
-	}
-	return fmt.Sprintf("files=%s size=%s allocated=%s unsized=%d unmeasured=%d",
-		text(f.files), text(f.size), text(f.allocated), f.unsized, f.unmeasured)
-}
-
-func ofMeasure(m apiv1.Measure) *figures {
-	return &figures{m.FileCount, m.SizeBytes, m.AllocatedBytes, m.UnsizedFiles, m.UnmeasuredEntries}
-}
-
-func ofFacts(s *apiv1.SubtreeFacts) *figures {
-	if s == nil {
-		return nil
-	}
-	return &figures{&s.FileCount, s.SizeBytes, s.AllocatedBytes, s.UnsizedFiles, s.UnmeasuredEntries}
-}
 
 // figureFixture is a Filesystem tree or a Bucket's objects, listed whole
 // or from scope, and the paths whose readers are compared.
@@ -102,8 +69,8 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 	p := &figureProbe{v1Record: openV1Record(t)}
 	dataset := filepath.Join(t.TempDir(), "listing")
 	if f.bucket {
-		created, err := p.addStorage(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs),
-			Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false)})
+		created, err := p.AddStorage(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs),
+			Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,24 +79,24 @@ func openFigureFixture(t *testing.T, f figureFixture) *figureProbe {
 	} else {
 		root := t.TempDir()
 		writeFigureTree(t, root, f)
-		disk := p.addFilesystem(t, root)
-		p.storage, p.root, p.machine = disk.ID, filesystemSettings(t, disk).Path, filesystemSettings(t, disk).MachineID
+		disk := p.AddFilesystem(t, root)
+		p.storage, p.root, p.machine = disk.ID, swathtest.FilesystemSettings(t, disk).Path, swathtest.FilesystemSettings(t, disk).MachineID
 		_, err := command.List(t.Context(), command.ListOptions{Source: filepath.Join(root, filepath.FromSlash(f.scope)),
-			Output: dataset, Metadata: filesystemListingTier(), OneFileSystem: true})
+			Output: dataset, Metadata: swathtest.FilesystemListingTier(), OneFileSystem: true})
 		if _, written := os.Stat(filepath.Join(dataset, "manifest.json")); err != nil && (f.locked == "" || written != nil) {
 			t.Fatal(err)
 		}
 	}
 	for _, path := range f.targets {
 		tag := "p:" + path
-		if _, err := p.register(t.Context(), p.storage, apiv1.CreatePathRequest{Path: path, Refresh: new(false),
+		if _, err := p.Register(t.Context(), p.storage, apiv1.CreatePathRequest{Path: path, Refresh: new(false),
 			Tags: wire.Of(map[string]*string{"probe": &tag})}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	imported, err := p.importInventory(t.Context(), p.storage, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := p.ImportInventory(t.Context(), p.storage, apiv1.ImportInventoryRequest{Location: dataset})
 	if err != nil || !imported.Inventory.InUse {
-		t.Fatalf("import = %+v, %v, want it in use", asJSON(t, imported.Inventory.UseError), err)
+		t.Fatalf("import = %+v, %v, want it in use", swathtest.AsJSON(t, imported.Inventory.UseError), err)
 	}
 	p.receipt = imported.Inventory.Result
 	if f.bucket && f.scope == "" {
@@ -201,22 +168,9 @@ func listGCSObjects(t *testing.T, prefix string, objects map[string]int64, datas
 	}
 }
 
-// parentOf is the folder or key prefix directly above path.
-func parentOf(path string) string {
-	trimmed := strings.TrimSuffix(path, "/")
-	end := strings.LastIndex(trimmed, "/")
-	switch {
-	case end < 0:
-		return ""
-	case trimmed != path:
-		return path[:end+1]
-	}
-	return path[:end]
-}
-
 func (p *figureProbe) usageAt(t *testing.T, path string) apiv1.PathUsage {
 	t.Helper()
-	got, err := p.usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path, View: new(apiv1.UsageViewLargest)})
+	got, err := p.Usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path, View: new(apiv1.UsageViewLargest)})
 	if err != nil {
 		t.Fatalf("getUsage at %q: %v", path, err)
 	}
@@ -228,7 +182,7 @@ func (p *figureProbe) usageAt(t *testing.T, path string) apiv1.PathUsage {
 // Summarize instead of reading each object; a fixture's few are read.
 func (p *figureProbe) summaryAt(t *testing.T, path string) apiv1.PathUsage {
 	t.Helper()
-	got, err := p.usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path})
+	got, err := p.Usage(t.Context(), p.storage, apiv1.GetUsageParams{Path: &path})
 	if err != nil {
 		t.Fatalf("getUsage summary at %q: %v", path, err)
 	}
@@ -236,12 +190,12 @@ func (p *figureProbe) summaryAt(t *testing.T, path string) apiv1.PathUsage {
 }
 
 // machineUsage is the machine's usage at path, or of the whole machine.
-func (p *figureProbe) machineUsage(t *testing.T, path *string) *figures {
-	response, err := p.client.GetMachineUsageWithResponse(t.Context(), p.machine, &apiv1.GetMachineUsageParams{Path: path})
+func (p *figureProbe) machineUsage(t *testing.T, path *string) *swathtest.Figures {
+	response, err := p.Client.GetMachineUsageWithResponse(t.Context(), p.machine, &apiv1.GetMachineUsageParams{Path: path})
 	if err != nil || response.JSON200 == nil {
-		t.Fatalf("getMachineUsage at %v = %v, %s", deref(path), err, response.Body)
+		t.Fatalf("getMachineUsage at %v = %v, %s", swathtest.Deref(path), err, response.Body)
 	}
-	return ofMeasure(response.JSON200.Subtree)
+	return swathtest.OfMeasure(response.JSON200.Subtree)
 }
 
 // figureReaders are the readers of a path's figures, each named by its
@@ -249,92 +203,94 @@ func (p *figureProbe) machineUsage(t *testing.T, path *string) *figures {
 // the others are compared with. refreshPath is last: it republishes.
 type figureReader struct {
 	name string
-	read func(t *testing.T, p *figureProbe, path string) *figures
+	read func(t *testing.T, p *figureProbe, path string) *swathtest.Figures
 }
 
 var figureReaders = []figureReader{
-	{"getUsage", func(t *testing.T, p *figureProbe, path string) *figures { return ofMeasure(p.usageAt(t, path).Subtree) }},
-	{"getUsage summary", func(t *testing.T, p *figureProbe, path string) *figures {
-		return ofMeasure(p.summaryAt(t, path).Subtree)
+	{"getUsage", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		return swathtest.OfMeasure(p.usageAt(t, path).Subtree)
 	}},
-	{"getUsage summary registered", func(t *testing.T, p *figureProbe, path string) *figures {
+	{"getUsage summary", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		return swathtest.OfMeasure(p.summaryAt(t, path).Subtree)
+	}},
+	{"getUsage summary registered", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		items := p.summaryAt(t, path).Registered
 		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
-			return ofMeasure(items[at].Subtree)
+			return swathtest.OfMeasure(items[at].Subtree)
 		}
 		return nil
 	}},
-	{"getUsage registered", func(t *testing.T, p *figureProbe, path string) *figures {
+	{"getUsage registered", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		items := p.usageAt(t, path).Registered
 		if at := slices.IndexFunc(items, func(item apiv1.UsageRegisteredPath) bool { return item.Path == path }); at >= 0 {
-			return ofMeasure(items[at].Subtree)
+			return swathtest.OfMeasure(items[at].Subtree)
 		}
 		return nil
 	}},
-	{"getUsage largest", func(t *testing.T, p *figureProbe, path string) *figures {
+	{"getUsage largest", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		if largest := p.usageAt(t, path).Largest; largest != nil && len(*largest) > 0 && (*largest)[0].Path == path {
-			return ofMeasure((*largest)[0].Subtree)
+			return swathtest.OfMeasure((*largest)[0].Subtree)
 		}
 		return nil
 	}},
-	{"getUsage child of parent", func(t *testing.T, p *figureProbe, path string) *figures {
-		children := p.usageAt(t, parentOf(path)).Children
+	{"getUsage child of parent", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		children := p.usageAt(t, swathtest.ParentOf(path)).Children
 		if at := slices.IndexFunc(children, func(child apiv1.UsageChild) bool { return child.Path != nil && *child.Path == path }); at >= 0 {
-			return ofMeasure(children[at].Subtree)
+			return swathtest.OfMeasure(children[at].Subtree)
 		}
 		return nil
 	}},
-	{"listEntries of parent", func(t *testing.T, p *figureProbe, path string) *figures {
-		page, err := p.entries(t.Context(), p.storage, apiv1.ListEntriesParams{Path: new(parentOf(path)), Limit: new(1000)})
+	{"listEntries of parent", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		page, err := p.Entries(t.Context(), p.storage, apiv1.ListEntriesParams{Path: new(swathtest.ParentOf(path)), Limit: new(1000)})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if at := slices.IndexFunc(page.Items, func(item apiv1.Entry) bool { return item.Path != nil && *item.Path == path }); at >= 0 {
-			return ofFacts(page.Items[at].Subtree)
+			return swathtest.OfFacts(page.Items[at].Subtree)
 		}
 		return nil
 	}},
-	{"getPath", func(t *testing.T, p *figureProbe, path string) *figures {
-		registered, err := p.path(t.Context(), p.storage, path)
+	{"getPath", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		registered, err := p.Path(t.Context(), p.storage, path)
 		if err != nil || registered.Observation == nil {
 			t.Fatalf("getPath %q = %+v, %v, want an observation", path, registered, err)
 		}
-		return ofFacts(registered.Observation.Subtree)
+		return swathtest.OfFacts(registered.Observation.Subtree)
 	}},
-	{"getPathPatterns", func(t *testing.T, p *figureProbe, path string) *figures {
-		response, err := p.client.GetPathPatternsWithResponse(t.Context(), p.storage, &apiv1.GetPathPatternsParams{Path: &path})
+	{"getPathPatterns", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		response, err := p.Client.GetPathPatternsWithResponse(t.Context(), p.storage, &apiv1.GetPathPatternsParams{Path: &path})
 		if err != nil || response.JSON200 == nil {
 			t.Fatalf("getPathPatterns at %q = %v, %v", path, err, string(response.Body))
 		}
-		return ofMeasure(response.JSON200.Subtree)
+		return swathtest.OfMeasure(response.JSON200.Subtree)
 	}},
-	{"queryPaths group", func(t *testing.T, p *figureProbe, path string) *figures {
-		result, err := p.query(t.Context(), apiv1.PathQuery{Filter: &apiv1.PathFilter{StorageIds: new([]string{p.storage})},
+	{"queryPaths group", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		result, err := p.Query(t.Context(), apiv1.PathQuery{Filter: &apiv1.PathFilter{StorageIds: new([]string{p.storage})},
 			GroupBy: new([]apiv1.Key{"probe"}), Include: new([]apiv1.PathQueryInclude{apiv1.PathQueryIncludeGroups})})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, row := range result.Groups["probe"].Values {
 			if row.Value != nil && *row.Value == "p:"+path {
-				return &figures{row.FileCount, row.SizeBytes, row.AllocatedBytes, row.UnsizedFiles, row.UnmeasuredEntries}
+				return &swathtest.Figures{Files: row.FileCount, Size: row.SizeBytes, Allocated: row.AllocatedBytes, Unsized: row.UnsizedFiles, Unmeasured: row.UnmeasuredEntries}
 			}
 		}
 		return nil
 	}},
-	{"importInventory result", func(t *testing.T, p *figureProbe, path string) *figures {
+	{"importInventory result", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		r := p.receipt
-		return &figures{&r.FileCount, r.SizeBytes, r.AllocatedBytes, *r.UnsizedFiles, r.UnmeasuredEntries}
+		return &swathtest.Figures{Files: &r.FileCount, Size: r.SizeBytes, Allocated: r.AllocatedBytes, Unsized: *r.UnsizedFiles, Unmeasured: r.UnmeasuredEntries}
 	}},
-	{"getMachineUsage", func(t *testing.T, p *figureProbe, path string) *figures {
+	{"getMachineUsage", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
 		return p.machineUsage(t, new(filepath.Join(p.root, filepath.FromSlash(path))))
 	}},
-	{"getMachineUsage of the machine", func(t *testing.T, p *figureProbe, _ string) *figures { return p.machineUsage(t, nil) }},
-	{"refreshPath", func(t *testing.T, p *figureProbe, path string) *figures {
-		result, err := p.refresh(t.Context(), p.storage, path, apiv1.RefreshRequest{Source: new(apiv1.SourceInventory), RequireFull: new(false)})
+	{"getMachineUsage of the machine", func(t *testing.T, p *figureProbe, _ string) *swathtest.Figures { return p.machineUsage(t, nil) }},
+	{"refreshPath", func(t *testing.T, p *figureProbe, path string) *swathtest.Figures {
+		result, err := p.Refresh(t.Context(), p.storage, path, apiv1.RefreshRequest{Source: new(apiv1.SourceInventory), RequireFull: new(false)})
 		if err != nil || result.Registration == nil || result.Registration.Observation == nil {
 			t.Fatalf("refreshPath %q = %+v, %v, want the registered path's observation", path, result, err)
 		}
-		return ofFacts(result.Registration.Observation.Subtree)
+		return swathtest.OfFacts(result.Registration.Observation.Subtree)
 	}},
 }
 
@@ -361,7 +317,7 @@ var figureExemptions = []struct {
 	{[]string{"refreshPath", "getPathPatterns"}, above, "importInventory-reads, *Refresh a path or summarize its files*: refused above the prefix"},
 	{[]string{"listEntries of parent"}, above, "importInventory-reads, *List entries above the prefix*: null subtree above the prefix"},
 	{[]string{"getUsage child of parent"}, func(f figureFixture, path string) bool {
-		return above(f, parentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })
+		return above(f, swathtest.ParentOf(path)) && !slices.ContainsFunc(slices.Collect(maps.Keys(f.files)), func(key string) bool { return within(key, path) })
 	}, "importInventory-prefix: above the folder, a Measure that counts no file has null figures and counts of 0"},
 	{[]string{"getPath", "refreshPath", "listEntries of parent", "getUsage child of parent"}, keyAlone,
 		"refreshPath-buckets, *A Bucket's path*: a prefix whose only key is itself is an object, with no subtree and no child row"},
@@ -401,12 +357,12 @@ var zeroGapReaders = []string{"getPath", "importInventory result", "refreshPath"
 const zeroGapReason = "known, no issue yet: 0 known bytes beside an unmeasured entry is stored, received and listed as null"
 
 // zeroGap says whether got is want but for its 0 known bytes given as null.
-func zeroGap(want, got *figures) bool {
-	if want == nil || got == nil || want.allocated == nil || *want.allocated != 0 || want.unmeasured == 0 || got.allocated != nil {
+func zeroGap(want, got *swathtest.Figures) bool {
+	if want == nil || got == nil || want.Allocated == nil || *want.Allocated != 0 || want.Unmeasured == 0 || got.Allocated != nil {
 		return false
 	}
 	nulled := *want
-	nulled.allocated = nil
+	nulled.Allocated = nil
 	return nulled.String() == got.String()
 }
 
@@ -419,11 +375,11 @@ func TestEveryReaderGivesAPathOneFigure(t *testing.T) {
 				t.Skip("no folder can be made unreadable to this user")
 			}
 			p := openFigureFixture(t, f)
-			got := map[string]map[string]*figures{}
+			got := map[string]map[string]*swathtest.Figures{}
 			for _, reader := range figureReaders {
 				for _, path := range f.targets {
 					if got[path] == nil {
-						got[path] = map[string]*figures{}
+						got[path] = map[string]*swathtest.Figures{}
 					}
 					if figureExemption(f, reader.name, path) == "" {
 						got[path][reader.name] = reader.read(t, p, path)
@@ -471,77 +427,4 @@ func figureExemption(f figureFixture, reader, path string) string {
 		}
 	}
 	return ""
-}
-
-// figureOperations are the operations whose answer carries a path's
-// figures that no reader above reads, each with the reason. The set is
-// derived from the contract (a schema with a file_count), so a new
-// operation fails TestEveryFigureOperationIsClassified until it is read or
-// listed here: no one has to remember it, and a list needs no annotation.
-var figureOperations = map[string][]string{
-	"a Path's stored observation, as getPath gives it": {"listPaths", "registerPath", "updatePath",
-		"relinkPath", "unregisterPath", "applyPathBatch", "addStorage"},
-	"an Inventory's result, the receipt importInventory gives": {"createInventory", "getInventory",
-		"listInventories", "cancelInventory", "deleteInventory", "resumeInventory", "refreshMachine"},
-	"queryPaths with its query in the URL, answered alike": {"queryPathsGet"},
-	"a live read of an unrecorded Bucket, with no inventory": {"getPublicBucketUsage", "getPublicBucketPathPatterns",
-		"listPublicBucketEntries"},
-}
-
-func TestEveryFigureOperationIsClassified(t *testing.T) {
-	doc, err := openapi3.NewLoader().LoadFromFile("../../api/v1/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	derived := map[string]bool{}
-	for _, item := range doc.Paths.Map() {
-		for _, operation := range item.Operations() {
-			for code, response := range operation.Responses.Map() {
-				if !strings.HasPrefix(code, "2") || response.Value == nil {
-					continue
-				}
-				for _, media := range response.Value.Content {
-					if carriesFigures(media.Schema, map[*openapi3.Schema]bool{}) {
-						derived[operation.OperationID] = true
-					}
-				}
-			}
-		}
-	}
-	classified := map[string]bool{}
-	for _, reader := range figureReaders {
-		classified[strings.Fields(reader.name)[0]] = true
-	}
-	for _, ids := range figureOperations {
-		for _, id := range ids {
-			classified[id] = true
-		}
-	}
-	for id := range classified {
-		if !derived[id] {
-			t.Errorf("%s is read or listed as a reader of figures, but its answer carries none", id)
-		}
-	}
-	for _, id := range slices.Sorted(maps.Keys(derived)) {
-		if !classified[id] {
-			t.Errorf("%s answers a path's figures: read it in figureReaders or list it in figureOperations with the reason", id)
-		}
-	}
-}
-
-// carriesFigures says whether schema or one it holds has a file_count.
-func carriesFigures(schema *openapi3.SchemaRef, seen map[*openapi3.Schema]bool) bool {
-	if schema == nil || schema.Value == nil || seen[schema.Value] {
-		return false
-	}
-	value := schema.Value
-	seen[value] = true
-	if _, ok := value.Properties["file_count"]; ok {
-		return true
-	}
-	held := slices.Concat(value.AllOf, value.OneOf, value.AnyOf, []*openapi3.SchemaRef{value.Items, value.AdditionalProperties.Schema})
-	for _, property := range value.Properties {
-		held = append(held, property)
-	}
-	return slices.ContainsFunc(held, func(s *openapi3.SchemaRef) bool { return carriesFigures(s, seen) })
 }

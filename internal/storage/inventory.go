@@ -102,6 +102,11 @@ func PublishedRefreshFrom(owner InventoryHandleOwner) *RefreshFrom {
 	return &preference
 }
 
+// ReadOnlyRemoteInventory is the reason, in the details of READ_ONLY, for
+// a read-only server's refusal to read an inventory kept in an object
+// store, given with its storage_id and inventory_id.
+const ReadOnlyRemoteInventory = "remote_inventory"
+
 func inventoryScopePrefix(record InventoryRecord) string {
 	if record.ScopePrefix == nil {
 		return ""

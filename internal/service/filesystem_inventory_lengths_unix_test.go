@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // allocatedBytes is the space on disk of the entry at path, as du counts
@@ -41,8 +42,8 @@ func TestInventoryEntriesCarryBothSizes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	record := openV1Record(t)
-	created, base := record.inventoryFilesystem(t)
-	id := storageIDOf(t, created)
+	created, base := record.InventoryFilesystem(t)
+	id := swathtest.StorageIDOf(t, created)
 	root := filepath.Join(base, "top")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -70,11 +71,11 @@ func TestInventoryEntriesCarryBothSizes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if listed := record.listInventory(t, created.ID); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
+	if listed := record.ListInventory(t, created.ID); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
 		t.Fatalf("inventory = %+v, want it completed and in use", listed)
 	}
 
-	v1 := record.client
+	v1 := record.Client
 	source := apiv1.SourceInventory
 	top := "top"
 	response, err := v1.ListEntriesWithResponse(ctx, id.String(), &apiv1.ListEntriesParams{Path: &top, Source: &source})
@@ -117,7 +118,7 @@ func TestInventoryEntriesCarryBothSizes(t *testing.T) {
 func TestInventoryUsageCountsFilesystemRoot(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
-	filesystem, root := record.inventoryFilesystem(t)
+	filesystem, root := record.InventoryFilesystem(t)
 	file := filepath.Join(root, "file")
 	if err := os.WriteFile(file, []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
@@ -129,7 +130,7 @@ func TestInventoryUsageCountsFilesystemRoot(t *testing.T) {
 		if inventory.Status != apiv1.InventoryStatusCompleted || !inventory.InUse {
 			t.Fatalf("inventory = %+v, want it completed and in use", inventory)
 		}
-		got, err := record.usage(ctx, filesystem.ID, apiv1.GetUsageParams{})
+		got, err := record.Usage(ctx, filesystem.ID, apiv1.GetUsageParams{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,16 +140,16 @@ func TestInventoryUsageCountsFilesystemRoot(t *testing.T) {
 	}
 
 	t.Run("create", func(t *testing.T) {
-		check(t, record.listInventory(t, filesystem.ID))
+		check(t, record.ListInventory(t, filesystem.ID))
 	})
 	t.Run("refresh", func(t *testing.T) {
-		response, err := record.client.RefreshPathWithResponse(ctx, filesystem.ID, &apiv1.RefreshPathParams{Path: ""}, apiv1.RefreshRequest{})
+		response, err := record.Client.RefreshPathWithResponse(ctx, filesystem.ID, &apiv1.RefreshPathParams{Path: ""}, apiv1.RefreshRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if response.JSON202 == nil {
 			t.Fatalf("root refresh = %d %s, want an inventory listing", response.StatusCode(), response.Body)
 		}
-		check(t, record.waitInventory(t, response.JSON202.Inventory.ID))
+		check(t, record.WaitInventory(t, response.JSON202.Inventory.ID))
 	})
 }

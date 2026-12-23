@@ -11,6 +11,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // largestItem is an item of usage report.largest as a test states it; cost is
@@ -152,8 +153,8 @@ func TestUsageLargestOfABucket(t *testing.T) {
 func TestUsageLargestOfAFilesystem(t *testing.T) {
 	ctx := t.Context()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir/nested", Refresh: new(false)}); err != nil {
+	id, root := selected.InventoryFilesystemID(t)
+	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "dir/nested", Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	backend, closeBackend, err := OpenBackend(ctx, selected.home, "test")
@@ -165,7 +166,7 @@ func TestUsageLargestOfAFilesystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localFixture, root))
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 
 	depth, view := 0, apiv1.UsageViewLargest
 	response, err := client.GetUsageWithResponse(ctx, id.String(), &apiv1.GetUsageParams{Depth: &depth, View: &view})
@@ -188,7 +189,7 @@ func TestUsageLargestOfAFilesystem(t *testing.T) {
 
 	bad := apiv1.UsageView("smallest")
 	_, err = client.GetUsageWithResponse(ctx, id.String(), &apiv1.GetUsageParams{View: &bad})
-	if !hasCode(err, apierr.CodeInvalidRequest) {
+	if !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
 		t.Fatalf("view=smallest = %v, want INVALID_REQUEST", err)
 	}
 }

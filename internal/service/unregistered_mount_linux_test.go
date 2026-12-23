@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/varveio/varve/internal/swathtest"
 	"golang.org/x/sys/unix"
 )
 
@@ -32,7 +33,7 @@ func TestRequireFullPublishesAFolderWhoseOnlyExtraIsANestedMount(t *testing.T) {
 	if status, body := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"data","refresh":false}`); status != http.StatusCreated {
 		t.Fatalf("register data: %d %v", status, body)
 	}
-	listed := listOnce(t, record)
+	listed := record.ListOnce(t)
 	folder := partialFolder{listerRecord: record, inventory: listed["id"].(string)}
 	digest := folder.result(t)["manifest_digest"]
 
@@ -52,13 +53,13 @@ func TestRequireFullPublishesAFolderWhoseOnlyExtraIsANestedMount(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("refresh: %d %s, want the read published", status, raw)
 	}
-	assertUnreadCoverage(t, answer, "full", 0)
+	swathtest.AssertUnreadCoverage(t, answer, "full", 0)
 	if exclusions := answer["exclusions"].(map[string]any); exclusions["nested_mount"] != float64(1) {
 		t.Fatalf("answer = %s, want one nested mount", raw)
 	}
 	if got := folder.result(t)["manifest_digest"]; got == digest {
 		t.Fatalf("manifest digest = %v, want a new version", got)
 	}
-	assertUnreadCoverage(t, folder.observation(t, "data"), "full", 0)
-	assertUnreadCoverage(t, folder.result(t), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data"), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.result(t), "full", 0)
 }

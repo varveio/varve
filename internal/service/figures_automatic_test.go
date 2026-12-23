@@ -19,6 +19,8 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 	"github.com/varveio/varve/internal/usage"
 )
 
@@ -29,10 +31,10 @@ import (
 // big/x/0000, an object's key, is registered too.
 func automaticLake(t *testing.T) bucketRecord {
 	t.Helper()
-	objects := map[string]storeObject{}
+	objects := map[string]testobjectstore.Object{}
 	add := func(folder string, count int) {
 		for index := range count {
-			objects[fmt.Sprintf("%s%04d", folder, index)] = storeObject{size: 10}
+			objects[fmt.Sprintf("%s%04d", folder, index)] = testobjectstore.Object{Size: 10}
 		}
 	}
 	add("big/x/", 3000)
@@ -48,21 +50,21 @@ func automaticLake(t *testing.T) bucketRecord {
 
 // largeLake is newBucketRecord with the store answering a thousand keys a
 // page, for a listing of thousands of objects.
-func largeLake(t *testing.T, objects map[string]storeObject, registered ...string) bucketRecord {
+func largeLake(t *testing.T, objects map[string]testobjectstore.Object, registered ...string) bucketRecord {
 	t.Helper()
-	store := newObjectStore(t, "example-lake")
-	store.pageSize = 1000
+	store := testobjectstore.New(t, "example-lake")
+	store.SetPageSize(1000)
 	for _, key := range slices.Sorted(maps.Keys(objects)) {
-		store.put(key, objects[key].size, objects[key].class)
+		store.Put(key, objects[key].Size, objects[key].Class)
 	}
 
 	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.url + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
-	id, err := extid.ParseStorageID(at(added, "storage.id").(string))
+	id, err := extid.ParseStorageID(swathtest.At(added, "storage.id").(string))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +142,7 @@ func wantAutomatic(t *testing.T, answer map[string]any, registered, removed, kep
 	if answer["read_count"] != float64(reads) {
 		t.Fatalf("read_count = %v, want %d", answer["read_count"], reads)
 	}
-	got := at(answer, "automatic").(map[string]any)
+	got := swathtest.At(answer, "automatic").(map[string]any)
 	want := map[string]any{"registered_count": float64(registered), "removed_count": float64(removed), "kept_count": float64(kept), "invalid_name_count": float64(0), "truncated": false}
 	for member, value := range want {
 		if got[member] != value {
@@ -225,7 +227,7 @@ func (record bucketRecord) totals(t *testing.T, filter string) (map[string]float
 		t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 	}
 	groups := map[string]float64{}
-	for _, value := range at(answer, "groups.team.values").([]any) {
+	for _, value := range swathtest.At(answer, "groups.team.values").([]any) {
 		fields := value.(map[string]any)
 		name := "null"
 		if fields["value"] != nil {
@@ -236,7 +238,7 @@ func (record bucketRecord) totals(t *testing.T, filter string) (map[string]float
 		}
 	}
 	// A scope with no member has no figure: -1.
-	summary, counted := at(answer, "summary.file_count").(float64)
+	summary, counted := swathtest.At(answer, "summary.file_count").(float64)
 	if !counted {
 		summary = -1
 	}
@@ -286,7 +288,7 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 		if status != http.StatusOK {
 			t.Fatalf("status = %d %v", status, answer)
 		}
-		return at(answer, "status.counts.registered_path_count").(float64), at(answer, "status.measurements.never_refreshed_path_count").(float64)
+		return swathtest.At(answer, "status.counts.registered_path_count").(float64), swathtest.At(answer, "status.measurements.never_refreshed_path_count").(float64)
 	}
 	registered, never := counts()
 
@@ -301,7 +303,7 @@ func TestAutomaticRegistrationChangesNoTotal(t *testing.T) {
 		t.Errorf("status counts %v, %v after; %v, %v before", afterRegistered, afterNever, registered, never)
 	}
 	status, values := record.lister.serve(http.MethodGet, "/api/v1/tag-keys/team/values?basis=effective", "")
-	if status != http.StatusOK || len(values["items"].([]any)) != 1 || at(values, "items").([]any)[0].(map[string]any)["path_count"] != float64(2) {
+	if status != http.StatusOK || len(values["items"].([]any)) != 1 || swathtest.At(values, "items").([]any)[0].(map[string]any)["path_count"] != float64(2) {
 		t.Errorf("effective values of team = %d %v, want keep on the 2 manual paths", status, values)
 	}
 
@@ -416,12 +418,12 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("grouped = %d %v", status, grouped)
 	}
-	for _, value := range at(grouped, "groups.team.values").([]any) {
+	for _, value := range swathtest.At(grouped, "groups.team.values").([]any) {
 		if fields := value.(map[string]any); fields["value"] == "keep" && (fields["path_count"] != float64(2) || fields["file_count"] != float64(2651)) {
 			t.Errorf("keep = %v, want 2 paths of 2,651 files", fields)
 		}
 	}
-	if at(grouped, "summary.path_count") != float64(3) || grouped["omitted_automatic_count"] != float64(3) {
+	if swathtest.At(grouped, "summary.path_count") != float64(3) || grouped["omitted_automatic_count"] != float64(3) {
 		t.Errorf("summary %v, %v left out", grouped["summary"], grouped["omitted_automatic_count"])
 	}
 
@@ -429,7 +431,7 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 	// registered, as for one before the count, unless the request includes
 	// automatic registrations.
 	status, path := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/", "")
-	wantError(t, "getPath big/", status, path, http.StatusNotFound, "PATH_NOT_REGISTERED", map[string]any{"path": "big/", "nearest_registered_path": ""})
+	swathtest.WantError(t, "getPath big/", status, path, http.StatusNotFound, "PATH_NOT_REGISTERED", map[string]any{"path": "big/", "nearest_registered_path": ""})
 	status, path = record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=big/&include_automatic=true", "")
 	if status != http.StatusOK || path["registration_method"] != "object_count" {
 		t.Errorf("getPath big/ with include_automatic = %d %v", status, path)
@@ -461,11 +463,11 @@ func TestPathQueriesLeaveAutomaticRegistrationsOut(t *testing.T) {
 func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 	record := automaticLake(t)
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 2500, "register_limit": 2}`)
-	wantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(2500), "register_limit": float64(2), "automatic_path_count": float64(3)})
 
 	status, answer = record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_parents": false, "register_min_objects": null, "register_limit": 2}`)
-	wantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
+	swathtest.WantError(t, "analyzeInventory with a limit and no rule", status, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "register_limit"})
 
 	status, listed := record.lister.serve(http.MethodPost, "/api/v1/paths/query", `{"filter": {"query": "automatic:true"}}`)
 	if status != http.StatusOK || len(listed["items"].([]any)) != 0 {
@@ -476,13 +478,13 @@ func TestAnalyzeInventoryRefusesPastTheRegistrationLimit(t *testing.T) {
 // A build that finds many more folders than its limit keeps the figures of
 // no more of them than the limit, and still refuses with how many there are.
 func TestAnalyzeInventoryCountsEveryFolderPastTheLimit(t *testing.T) {
-	objects := map[string]storeObject{}
+	objects := map[string]testobjectstore.Object{}
 	for folder := range 1500 {
-		objects[fmt.Sprintf("f%04d/x", folder)] = storeObject{size: 1}
+		objects[fmt.Sprintf("f%04d/x", folder)] = testobjectstore.Object{Size: 1}
 	}
 	record := largeLake(t, objects, "f0003/")
 	status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 1, "register_limit": 5}`)
-	wantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
+	swathtest.WantError(t, "analyzeInventory past the limit", status, answer, http.StatusUnprocessableEntity, "REGISTRATION_LIMIT",
 		map[string]any{"storage_id": record.id.String(), "register_min_objects": float64(1), "register_limit": float64(5), "automatic_path_count": float64(1499)})
 }
 
@@ -532,7 +534,7 @@ func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 	}
 
 	status, report := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/usage?depth=1&path=big/", "")
-	if status != http.StatusOK || at(report, "subtree.file_count") != float64(5000) || len(report["children"].([]any)) != 3 {
+	if status != http.StatusOK || swathtest.At(report, "subtree.file_count") != float64(5000) || len(report["children"].([]any)) != 3 {
 		t.Errorf("usage of big/ = %d %v", status, report)
 	}
 	status, page := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/entries?limit=500&path=&include_automatic=true", "")
@@ -547,7 +549,7 @@ func TestAutomaticRegistrationChangesNoShare(t *testing.T) {
 		}
 		found = true
 		registration, _ := entry["registration"].(map[string]any)
-		if registration == nil || registration["registration_method"] != "object_count" || at(entry, "subtree.file_count") != float64(5000) {
+		if registration == nil || registration["registration_method"] != "object_count" || swathtest.At(entry, "subtree.file_count") != float64(5000) {
 			t.Errorf("big/ on the root's page = %v", entry)
 		}
 	}
@@ -607,7 +609,7 @@ func TestUnfilteredGroupsChangeNoTotal(t *testing.T) {
 			t.Fatalf("queryPaths = %d %v", status, answer)
 		}
 		groups := map[string]float64{}
-		for _, value := range at(answer, "groups.team.values").([]any) {
+		for _, value := range swathtest.At(answer, "groups.team.values").([]any) {
 			fields := value.(map[string]any)
 			name := "null"
 			if fields["value"] != nil {
@@ -615,7 +617,7 @@ func TestUnfilteredGroupsChangeNoTotal(t *testing.T) {
 			}
 			groups[name] = fields["file_count"].(float64)
 		}
-		return groups, at(answer, "summary.file_count").(float64)
+		return groups, swathtest.At(answer, "summary.file_count").(float64)
 	}
 	record.build(t, `{"register_parents": false, "register_min_objects": null}`)
 	groups, summary := totals()
@@ -631,18 +633,18 @@ func TestUnfilteredGroupsChangeNoTotal(t *testing.T) {
 // of more child folders than a profile names, with folders of two storage
 // classes and an automatic one.
 func TestNamePageFromAProfileOfManyFolders(t *testing.T) {
-	objects := map[string]storeObject{}
+	objects := map[string]testobjectstore.Object{}
 	for index := range 300 {
 		class := "STANDARD"
 		if index%3 == 0 {
 			class = "STANDARD_IA"
 		}
 		for item := range 1 + index%4 {
-			objects[fmt.Sprintf("f%03d/%d", index, item)] = storeObject{size: int64(1000 + index*10 + item), class: class}
+			objects[fmt.Sprintf("f%03d/%d", index, item)] = testobjectstore.Object{Size: int64(1000 + index*10 + item), Class: class}
 		}
 	}
 	for index := range 3000 {
-		objects[fmt.Sprintf("auto/%04d", index)] = storeObject{size: 7, class: "STANDARD"}
+		objects[fmt.Sprintf("auto/%04d", index)] = testobjectstore.Object{Size: 7, Class: "STANDARD"}
 	}
 	record := largeLake(t, objects)
 	record.build(t, `{"register_min_objects": 3000, "register_parents": false}`)
@@ -668,10 +670,10 @@ func TestNamePageFromAProfileOfManyFolders(t *testing.T) {
 			auto = entry
 		}
 	}
-	if auto == nil || at(auto, "registration.registration_method") != "object_count" || at(auto, "subtree.file_count") != float64(3000) {
+	if auto == nil || swathtest.At(auto, "registration.registration_method") != "object_count" || swathtest.At(auto, "subtree.file_count") != float64(3000) {
 		t.Fatalf("auto/ on the page = %v", auto)
 	}
-	if len(stored["items"].([]any)) != 301 || at(stored, "listing.coverage") != "full" {
+	if len(stored["items"].([]any)) != 301 || swathtest.At(stored, "listing.coverage") != "full" {
 		t.Fatalf("page = %d items, listing %v", len(stored["items"].([]any)), stored["listing"])
 	}
 
@@ -739,7 +741,7 @@ var pathCounters = []string{"allocation_unknown_count", "size_unknown_count", "c
 // its objects under: they count nowhere, as before, unless the query
 // lists automatic registrations, which counts each by itself.
 func TestHidingChangesNoFigure(t *testing.T) {
-	record := largeLake(t, map[string]storeObject{"a/top.bin": {size: 10}, "a/auto/loose.bin": {size: 20}, "a/auto/manual/item.bin": {size: 30}}, "a/", "a/auto/manual/", "e/empty/none/")
+	record := largeLake(t, map[string]testobjectstore.Object{"a/top.bin": {Size: 10}, "a/auto/loose.bin": {Size: 20}, "a/auto/manual/item.bin": {Size: 30}}, "a/", "a/auto/manual/", "e/empty/none/")
 	for path, body := range map[string]string{"": `{"attributes": {"run": 7}}`, "a/": `{"tags": {"team": "ml"}, "attributes": {"run": 7}}`, "a/auto/manual/": `{"tags": {"owner": "bo"}}`} {
 		if status, patched := record.lister.serve(http.MethodPatch, "/api/v1/storage/lake/path?path="+path, body); status != http.StatusOK {
 			t.Fatalf("patch %s = %d %v", path, status, patched)
@@ -785,7 +787,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 			delete(summary, "storages")
 		}
 		groups := map[string]any{}
-		for _, value := range at(answer, "groups.team.values").([]any) {
+		for _, value := range swathtest.At(answer, "groups.team.values").([]any) {
 			fields := value.(map[string]any)
 			// A value's counts of paths count the paths it lists: those
 			// the list leaves out add whole figures, and none is missing.
@@ -896,7 +898,7 @@ func TestHidingChangesNoFigure(t *testing.T) {
 func TestAnalyzeInventoryTakesASmallRegisterMinObjects(t *testing.T) {
 	record := automaticLake(t)
 	answer := record.build(t, `{"register_min_objects": 1000}`)
-	if answer["read_count"] != float64(1) || at(answer, "automatic.registered_count").(float64) < 3 {
+	if answer["read_count"] != float64(1) || swathtest.At(answer, "automatic.registered_count").(float64) < 3 {
 		t.Fatalf("build = %v", answer)
 	}
 	record.registrations(t)
@@ -917,7 +919,7 @@ func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 	}
 	// Its inventory still holds it back: the refusal counts no path.
 	status, answer := record.lister.serve(http.MethodDelete, "/api/v1/storage/lake", "")
-	if status != http.StatusConflict || at(answer, "error.details.path_count") != float64(0) || at(answer, "error.details.inventory_count") != float64(1) {
+	if status != http.StatusConflict || swathtest.At(answer, "error.details.path_count") != float64(0) || swathtest.At(answer, "error.details.inventory_count") != float64(1) {
 		t.Fatalf("removeStorage = %d %v, want no path counted", status, answer)
 	}
 }
@@ -928,18 +930,18 @@ func TestAutomaticRegistrationsDoNotBlockRemoval(t *testing.T) {
 func TestAnalyzeInventoryRegistersByObjectCountByDefault(t *testing.T) {
 	record := automaticLake(t)
 	answer := record.build(t, `{}`)
-	if at(answer, "automatic.register_min_objects") != float64(storage.DefaultRegisterMinObjects) || at(answer, "automatic.register_parents") != true {
+	if swathtest.At(answer, "automatic.register_min_objects") != float64(storage.DefaultRegisterMinObjects) || swathtest.At(answer, "automatic.register_parents") != true {
 		t.Errorf("a plain build = %v", answer["automatic"])
 	}
 	answer = record.build(t, `{"register_min_objects": null}`)
-	if at(answer, "automatic.register_min_objects") != nil {
+	if swathtest.At(answer, "automatic.register_min_objects") != nil {
 		t.Errorf("a build with the rule off = %v", answer["automatic"])
 	}
 	if answer = record.build(t, `{"register_min_objects": null, "register_parents": false}`); answer["automatic"] != nil {
 		t.Errorf("a build with neither rule = %v", answer["automatic"])
 	}
 	status, refused := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/analysis", `{"register_min_objects": 0}`)
-	if status != http.StatusBadRequest || at(refused, "error.details.field") != "register_min_objects" {
+	if status != http.StatusBadRequest || swathtest.At(refused, "error.details.field") != "register_min_objects" {
 		t.Errorf("register_min_objects 0 = %d %v", status, refused)
 	}
 }
@@ -950,7 +952,7 @@ func TestAnalyzeInventoryRegistersByObjectCountByDefault(t *testing.T) {
 // it, unless include_automatic; a path under it that is not registered
 // names the manual registration above it as its nearest.
 func TestListingsTakeAnAutomaticRegistrationAsNoRegistration(t *testing.T) {
-	record := largeLake(t, map[string]storeObject{"a/top.bin": {size: 10}, "a/auto/loose.bin": {size: 20}, "a/auto/manual/item.bin": {size: 30}}, "a/", "a/auto/manual/", "e/empty/none/")
+	record := largeLake(t, map[string]testobjectstore.Object{"a/top.bin": {Size: 10}, "a/auto/loose.bin": {Size: 20}, "a/auto/manual/item.bin": {Size: 30}}, "a/", "a/auto/manual/", "e/empty/none/")
 	record.build(t, `{}`)
 	if methods, _ := record.methods(t); methods["a/auto/"] != "parent" {
 		t.Fatalf("methods = %v, want a/auto/ a parent", methods)
@@ -981,7 +983,7 @@ func TestListingsTakeAnAutomaticRegistrationAsNoRegistration(t *testing.T) {
 	}
 
 	status, answer := record.lister.serve(http.MethodGet, "/api/v1/storage/lake/path?path=a%2Fauto%2Floose.bin", "")
-	if status != http.StatusNotFound || at(answer, "error.details.nearest_registered_path") != "a/" {
+	if status != http.StatusNotFound || swathtest.At(answer, "error.details.nearest_registered_path") != "a/" {
 		t.Errorf("getPath of a/auto/loose.bin = %d %v, want PATH_NOT_REGISTERED naming a/", status, answer)
 	}
 }

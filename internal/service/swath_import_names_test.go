@@ -13,6 +13,7 @@ import (
 	swath "github.com/varveio/swath/command"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestImportNamesOnlyCountsItsFiles imports a complete listing of names
@@ -22,13 +23,13 @@ import (
 func TestImportNamesOnlyCountsItsFiles(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 
-	imported, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: localDatasetAt(t, localNamesFixture, root), Use: new(false)})
+	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: swathtest.LocalAt(t, swathtest.LocalNames, root), Use: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown, err := selected.inventory(ctx, imported.Inventory.ID)
+	shown, err := selected.Inventory(ctx, imported.Inventory.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestImportNamesOnlyCountsItsFiles(t *testing.T) {
 func TestImportNamesOnlyFoldersSumsNoLength(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	if err := os.MkdirAll(filepath.Join(root, "a", "b"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +64,15 @@ func TestImportNamesOnlyFoldersSumsNoLength(t *testing.T) {
 	if _, err := swath.List(ctx, swath.ListOptions{Source: root, Output: location, Stderr: io.Discard}); err != nil {
 		t.Fatalf("fixture listing: %v", err)
 	}
-	editManifest(t, location, func(manifest map[string]any) {
-		swathExtension(manifest)["collected"] = map[string]any{"metadata": "names", "columns": []any{}}
+	swathtest.EditManifest(t, location, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["collected"] = map[string]any{"metadata": "names", "columns": []any{}}
 	})
 
-	imported, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location, Use: new(false)})
+	imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: location, Use: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown, err := selected.inventory(ctx, imported.Inventory.ID)
+	shown, err := selected.Inventory(ctx, imported.Inventory.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -199,5 +200,30 @@ func TestChildEnvironment(t *testing.T) {
 	want := []string{"HOME=/people/alice", "AWS_PROFILE=archive", "VARVE_TOKEN_FILE_BACKUP=/run/secrets/backup", ignoreEndpointEnvironment}
 	if !slices.Equal(got, want) {
 		t.Fatalf("childEnvironment() = %q, want %q", got, want)
+	}
+}
+
+// TestAChildsCommandHasItsEnvironmentAlone builds, and does not start, the
+// command of a child whose environment names one variable: the command has
+// it, filtered by childEnvironment, and none of this process's, so a
+// variable of this process its caller left out is absent; a command with
+// no program is refused before anything starts. That a child started with
+// no environment has none of this process's is
+// TestAChildGivenNoEnvironmentHasNoneOfThisProcesss.
+func TestAChildsCommandHasItsEnvironmentAlone(t *testing.T) {
+	t.Setenv("VARVE_TEST_PARENT_SECRET", "kept-out")
+	command, err := childCommand(Command{Path: "/bin/lister", Args: []string{"child"}, Env: []string{"PATH=/bin", "SWATH_CPUPROFILE=/data/varve.db"}}, nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"PATH=/bin", ignoreEndpointEnvironment}; !slices.Equal(command.Env, want) {
+		t.Fatalf("the child's environment = %q, want %q", command.Env, want)
+	}
+	if want := []string{"/bin/lister", "child"}; command.Path != "/bin/lister" || !slices.Equal(command.Args, want) {
+		t.Fatalf("the child's command = %s %q, want /bin/lister %q", command.Path, command.Args, want)
+	}
+
+	if _, err := childCommand(Command{Env: []string{"PATH=/bin"}}, nil, io.Discard); err == nil {
+		t.Fatal("a command with no program was built")
 	}
 }

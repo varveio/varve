@@ -18,7 +18,10 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
 	"github.com/varveio/varve/internal/responsecheck"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // automaticCase is one request of an operation that takes or answers a
@@ -144,9 +147,9 @@ var stamped = regexp.MustCompile(`"(observed_at|registered_at|updated_at|invento
 // made on two records alike, and its answers differ only by what each
 // record stamps (stamped).
 func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
-	objects := map[string]storeObject{"top.txt": {size: 3}, "man/m1": {size: 5}, "other/o1": {size: 7}, "deep/y1": {size: 13}}
+	objects := map[string]testobjectstore.Object{"top.txt": {Size: 3}, "man/m1": {Size: 5}, "other/o1": {Size: 7}, "deep/y1": {Size: 13}}
 	for _, key := range []string{"auto/a1", "auto/a2", "auto/sub/b1", "auto/sub/b2", "deep/x/1", "deep/x/2", "deep/x/3", "deep/x/4"} {
-		objects[key] = storeObject{size: 11}
+		objects[key] = testobjectstore.Object{Size: 11}
 	}
 	unregistered := `{"register_min_objects": 1000, "register_parents": false}`
 	automatic := `{"register_min_objects": 4, "register_parents": false}`
@@ -162,8 +165,8 @@ func TestAnAutomaticRegistrationIsAFolderThatIsNotRegistered(t *testing.T) {
 	for index, request := range reads {
 		before[index] = omittedCount.ReplaceAll(serve(request), nil)
 	}
-	if answer := record.build(t, automatic); at(answer, "automatic.registered_count") != 2.0 {
-		t.Fatalf("analyzeInventory registered %v, want auto/ and deep/x/", at(answer, "automatic"))
+	if answer := record.build(t, automatic); swathtest.At(answer, "automatic.registered_count") != 2.0 {
+		t.Fatalf("analyzeInventory registered %v, want auto/ and deep/x/", swathtest.At(answer, "automatic"))
 	}
 	if methods, _ := record.methods(t); methods["auto/"] != "object_count" || methods["deep/x/"] != "object_count" {
 		t.Fatalf("registrations = %v", methods)
@@ -256,7 +259,7 @@ func firstDifference(unregistered, automatic []byte) string {
 // for auto as given, unless the read includes automatic registrations,
 // which then answers auto/.
 func TestAnAutomaticRegistrationDecidesNoPathWithoutItsSlash(t *testing.T) {
-	objects := map[string]storeObject{"top.txt": {size: 3}, "auto/a1": {size: 5}, "auto/a2": {size: 7}}
+	objects := map[string]testobjectstore.Object{"top.txt": {Size: 3}, "auto/a1": {Size: 5}, "auto/a2": {Size: 7}}
 	record := newBucketRecord(t, objects)
 	record.build(t, `{"register_min_objects": 2, "register_parents": false}`)
 	if methods, _ := record.methods(t); methods["auto/"] != "object_count" {

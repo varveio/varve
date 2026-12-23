@@ -98,10 +98,10 @@ func stoppedBucketListing(t *testing.T, provider *gatedS3, anonymous bool) (*lis
 	}
 	id := created["id"].(string)
 	waitClosed(t, provider.asked)
-	record.waitFor(t, id, "running")
+	record.WaitFor(t, id, "running")
 
 	_ = record.backend.Lister.Close(context.Background())
-	if stopped := record.inventory(t, id); stopped["status"] != "interrupted" || stopped["resumable"] != true {
+	if stopped := record.Inventory(t, id); stopped["status"] != "interrupted" || stopped["resumable"] != true {
 		t.Fatalf("the stopped listing reads %v", stopped)
 	}
 	if !record.checkpointed(t, "paged", id) {
@@ -138,7 +138,7 @@ func TestAResumeAfterTheBucketIsMadeAnonymousListsWithCredentials(t *testing.T) 
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
 
-	completed := next.waitFor(t, id, "completed", "failed", "interrupted")
+	completed := next.WaitFor(t, id, "completed", "failed", "interrupted")
 	result, _ := completed["result"].(map[string]any)
 	if completed["status"] != "completed" || completed["anonymous"] != false || result == nil || result["file_count"] != 2.0 || result["size_bytes"] != 12.0 {
 		t.Fatalf("the resumed listing reads %v", completed)
@@ -164,7 +164,7 @@ func TestAResumeAfterTheBucketIsMadeCredentialedListsAnonymously(t *testing.T) {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
 
-	completed := next.waitFor(t, id, "completed", "failed", "interrupted")
+	completed := next.WaitFor(t, id, "completed", "failed", "interrupted")
 	result, _ := completed["result"].(map[string]any)
 	if completed["status"] != "completed" || completed["anonymous"] != true || result == nil || result["file_count"] != 1.0 || result["size_bytes"] != 5.0 {
 		t.Fatalf("the resumed listing reads %v", completed)
@@ -195,7 +195,7 @@ func TestAResumeWhoseCredentialsAreGoneFails(t *testing.T) {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
 
-	failed := next.waitFor(t, id, "completed", "failed", "interrupted")
+	failed := next.WaitFor(t, id, "completed", "failed", "interrupted")
 	cause, _ := failed["error"].(map[string]any)
 	details, _ := cause["details"].(map[string]any)
 	if failed["status"] != "failed" || failed["anonymous"] != false || cause["code"] != "LISTING_FAILED" || details["reason"] != "access_denied" {
@@ -217,7 +217,7 @@ func (record *listerRecord) checkpointed(t *testing.T, slug, id string) bool {
 		t.Fatal(err)
 	}
 
-	process, err := swathLister{home: record.home}.Reopen(storageID, inventoryID.Payload)
+	process, err := listingRunner(record.home, nil).Reopen(storageID, inventoryID.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}

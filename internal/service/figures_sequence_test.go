@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // sequenceOptions are what one sequence of steps on a counted Bucket does:
@@ -56,7 +59,7 @@ var sequenceFolders = []string{"a/", "a/b/", "a/b-1/", "a/b/c/", "d/", "d/e/", "
 func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceOptions, tally map[string]int) {
 	t.Helper()
 	classes := []string{"STANDARD", "STANDARD_IA", "GLACIER_IR"}
-	store := newObjectStore(t, "example-lake")
+	store := testobjectstore.New(t, "example-lake")
 	for index := range 4 + random.IntN(20) {
 		folder := ""
 		if random.IntN(5) > 0 {
@@ -67,11 +70,11 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 		if folder != "" && random.IntN(6) == 0 {
 			key, size = folder, 0 // a folder marker
 		}
-		store.put(key, size, classes[random.IntN(len(classes))])
+		store.Put(key, size, classes[random.IntN(len(classes))])
 	}
 	candidates := func() []string {
 		paths := slices.Clone(sequenceFolders)
-		for key := range store.objects {
+		for key := range store.Objects() {
 			if !slices.Contains(paths, key) {
 				paths = append(paths, key)
 			}
@@ -152,14 +155,14 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 		case "refresh":
 			folder := sequenceFolders[random.IntN(len(sequenceFolders))]
 			for change := range 1 + random.IntN(3) {
-				keys := slices.DeleteFunc(slices.Sorted(maps.Keys(store.objects)), func(key string) bool { return !strings.HasPrefix(key, folder) })
+				keys := slices.DeleteFunc(slices.Sorted(maps.Keys(store.Objects())), func(key string) bool { return !strings.HasPrefix(key, folder) })
 				switch {
 				case len(keys) > 0 && random.IntN(3) == 0:
-					store.remove(keys[random.IntN(len(keys))])
+					store.Remove(keys[random.IntN(len(keys))])
 				case len(keys) > 0 && random.IntN(2) == 0:
-					store.put(keys[random.IntN(len(keys))], 1+random.Int64N(200_000), classes[random.IntN(len(classes))])
+					store.Put(keys[random.IntN(len(keys))], 1+random.Int64N(200_000), classes[random.IntN(len(classes))])
 				default:
-					store.put(fmt.Sprintf("%snew-%d-%d.dat", folder, step, change), 1+random.Int64N(200_000), classes[random.IntN(len(classes))])
+					store.Put(fmt.Sprintf("%snew-%d-%d.dat", folder, step, change), 1+random.Int64N(200_000), classes[random.IntN(len(classes))])
 				}
 			}
 			label += ": refresh " + folder
@@ -290,9 +293,9 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 			continue
 		}
 		fresh.count(t)
-		wantKept(t, label, store.objects, got, fresh.storedRows(t), touched, refreshed, tally)
+		wantKept(t, label, store.Objects(), got, fresh.storedRows(t), touched, refreshed, tally)
 		if t.Failed() {
-			t.Fatalf("%s: registered %v, objects %v", label, slices.Sorted(maps.Keys(registered)), slices.Sorted(maps.Keys(store.objects)))
+			t.Fatalf("%s: registered %v, objects %v", label, slices.Sorted(maps.Keys(registered)), slices.Sorted(maps.Keys(store.Objects())))
 		}
 		if options.recount {
 			kept.count(t)
@@ -313,7 +316,7 @@ func runSequence(t *testing.T, random *rand.Rand, name string, options sequenceO
 // fresh's; no current profile of a path above that folder, nor any
 // profile of a path with no own totals. It adds to tally the paths
 // checked and those with no own totals.
-func wantKept(t *testing.T, step string, objects map[string]storeObject, got, fresh map[string]string, touched []string, refreshed string, tally map[string]int) {
+func wantKept(t *testing.T, step string, objects map[string]testobjectstore.Object, got, fresh map[string]string, touched []string, refreshed string, tally map[string]int) {
 	t.Helper()
 	var gotPaths, freshPaths []string
 	for key := range got {
@@ -399,7 +402,7 @@ func holds(path, key string) bool {
 // class rows, is no wrong number, but the objects the figures count at or
 // under a registered path never exceed those there, and are all of them
 // where the path has own totals.
-func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got map[string]string) {
+func wantOwnRows(t *testing.T, step string, objects map[string]testobjectstore.Object, got map[string]string) {
 	t.Helper()
 	counted := map[string]bool{}
 	for key := range got {
@@ -407,7 +410,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 			counted[path] = true
 		}
 	}
-	held := map[string][]storeObject{}
+	held := map[string][]testobjectstore.Object{}
 	for key, object := range objects {
 		owner := ownerOf(counted, key)
 		held[owner] = append(held[owner], object)
@@ -424,12 +427,12 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 		classes := map[string][]int64{}
 		for _, object := range held[path] {
 			files++
-			size += object.size
-			classes[object.class] = append(classes[object.class], object.size)
+			size += object.Size
+			classes[object.Class] = append(classes[object.Class], object.Size)
 			switch {
-			case object.modified.After(newest):
-				newest, atNewest = object.modified, 1
-			case object.modified.Equal(newest):
+			case object.Modified.After(newest):
+				newest, atNewest = object.Modified, 1
+			case object.Modified.Equal(newest):
 				atNewest++
 			}
 		}
@@ -475,7 +478,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 	for key, value := range got {
 		rest, class := strings.CutPrefix(key, "class ")
 		path, label, _ := strings.Cut(rest, " ")
-		if class && !slices.ContainsFunc(held[path], func(object storeObject) bool { return object.class == label }) {
+		if class && !slices.ContainsFunc(held[path], func(object testobjectstore.Object) bool { return object.Class == label }) {
 			t.Errorf("%s: %s = %s, which none of its objects are", step, key, value)
 		}
 	}
@@ -494,7 +497,7 @@ func wantOwnRows(t *testing.T, step string, objects map[string]storeObject, got 
 		}
 		for key, object := range objects {
 			if holds(path, key) {
-				there[0], there[1] = there[0]+1, there[1]+object.size
+				there[0], there[1] = there[0]+1, there[1]+object.Size
 			}
 		}
 		if sum[0] > there[0] || sum[1] > there[1] || counted[path] && sum != there {
@@ -513,7 +516,7 @@ func wantCleared(t *testing.T, step string, kept bucketRecord, got map[string]st
 		return
 	}
 	answer := kept.queryAnswer(t, `{"include": ["summary"], "filter": {"storage_ids": ["`+kept.id.String()+`"]}}`)
-	summary := at(answer, "summary").(map[string]any)
+	summary := swathtest.At(answer, "summary").(map[string]any)
 	if uncounted, _ := summary["without_stored_totals_count"].(float64); summary["file_count"] != nil || uncounted < 1 || summary["totals_in_ancestor_count"] != float64(0) {
 		t.Errorf("%s: a query of the cleared figures = %v, want the paths uncounted and no figure", step, summary)
 	}
@@ -557,14 +560,14 @@ func wantSameAnswers(t *testing.T, step string, kept, fresh bucketRecord, tally 
 			continue
 		}
 		tally["public answers compared with paths counted above"]++
-		summary := at(got, "summary").(map[string]any)
+		summary := swathtest.At(got, "summary").(map[string]any)
 		if summary["without_stored_totals_count"].(float64)+summary["totals_in_ancestor_count"].(float64) != float64(uncounted) {
 			t.Errorf("%s: queryPaths with filter %q counts %v uncounted and %v counted above; %d paths have no own totals", step, filter, summary["without_stored_totals_count"], summary["totals_in_ancestor_count"], uncounted)
 		}
 		if filter != "" {
 			continue
 		}
-		wantSummary := at(want, "summary").(map[string]any)
+		wantSummary := swathtest.At(want, "summary").(map[string]any)
 		for _, field := range []string{"file_count", "size_bytes", "unsized_files", "last_modified_at", "estimated_storage_cost"} {
 			if !jsonEqual(summary[field], wantSummary[field]) {
 				t.Errorf("%s: the summary's %s = %v, a fresh count's %v", step, field, summary[field], wantSummary[field])
@@ -648,9 +651,9 @@ func TestStepsKeepFiguresOfAFreshCount(t *testing.T) {
 // *When stored totals are cleared*), and so should the batch: it reads
 // b.dat's figures once c.dat's are published.
 func TestABatchRegistersWhereTheFirstTookTheNewest(t *testing.T) {
-	store := newObjectStore(t, "example-lake")
+	store := testobjectstore.New(t, "example-lake")
 	for _, key := range []string{"a.dat", "b.dat", "c.dat"} {
-		store.put(key, 10, "STANDARD")
+		store.Put(key, 10, "STANDARD")
 	}
 	for _, atomic := range []bool{false, true} {
 		record := newBucketRecordOn(t, store)

@@ -18,21 +18,8 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
-
-// workID is the ID of the record's Filesystem work.
-func workID(t *testing.T, record *listerRecord) extid.StorageID {
-	t.Helper()
-	status, work := record.serve(http.MethodGet, "/api/v1/storage/work", "")
-	if status != http.StatusOK {
-		t.Fatalf("getStorage work = %d %v", status, work)
-	}
-	id, err := extid.ParseStorageID(work["id"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
 
 // TestARecoveredListingOfAnotherStorageCompletesNothing puts, in the
 // folder of an inventory of work that no process carries, a whole listing
@@ -49,12 +36,12 @@ func TestARecoveredListingOfAnotherStorageCompletesNothing(t *testing.T) {
 			if ofWork {
 				root = record.work
 			}
-			folder := filepath.Join(record.home.InventoriesDirectory(), workID(t, record).String(), orphan)
-			if err := os.CopyFS(folder, os.DirFS(refreshableDatasetAt(t, localFixture, root))); err != nil {
+			folder := filepath.Join(record.home.InventoriesDirectory(), record.WorkID(t).String(), orphan)
+			if err := os.CopyFS(folder, os.DirFS(swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root))); err != nil {
 				t.Fatal(err)
 			}
 
-			settled := record.inventory(t, orphan)
+			settled := record.Inventory(t, orphan)
 			_, work := record.serve(http.MethodGet, "/api/v1/storage/work", "")
 			if ofWork {
 				if settled["status"] != "completed" || settled["result"] == nil {
@@ -96,18 +83,18 @@ func TestCreateJoinsTheLiveListingBeforeItChecksTheSource(t *testing.T) {
 	record := newListerRecord(t)
 	source := refusingSource{refuse: &atomic.Bool{}, refused: &atomic.Int32{}}
 	backend := record.backend
-	backend.Lister = newInventoryLister(record.store, backend.Service, backend.Refresher, record.home, record.home, nil).CheckingSource(source)
+	backend.Lister = newInventoryLister(record.store, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, record.store)).CheckingSource(source)
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.serve = wiredServer(t, backend)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
 
 	source.refuse.Store(true)
-	status, joined := record.create(t, "")
+	status, joined := record.Create(t, "")
 	inventory, _ := joined["inventory"].(map[string]any)
 	if status != http.StatusOK || joined["created"] != false || inventory["id"] != id {
 		t.Fatalf("a second createInventory with the root refused = %d %v", status, joined)
@@ -117,7 +104,7 @@ func TestCreateJoinsTheLiveListingBeforeItChecksTheSource(t *testing.T) {
 	}
 
 	_ = backend.Lister.Close(context.Background())
-	if status, answer := record.create(t, ""); status == http.StatusCreated || status == http.StatusOK || source.refused.Load() != 1 {
+	if status, answer := record.Create(t, ""); status == http.StatusCreated || status == http.StatusOK || source.refused.Load() != 1 {
 		t.Fatalf("createInventory after the listing stopped = %d %v, root refused %d times", status, answer, source.refused.Load())
 	}
 }
@@ -150,10 +137,10 @@ func TestCreateThatLosesTheInsertJoinsTheWinnerAndLeavesNothing(t *testing.T) {
 	}
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
-	id := workID(t, record)
+	id := record.WorkID(t)
 	store := heldInsertStore{InventoryListStore: record.store, first: &atomic.Bool{}, reached: make(chan struct{}, 1), release: make(chan struct{})}
 	backend := record.backend
-	lister := newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home, nil)
+	lister := newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, store))
 	t.Cleanup(func() { _ = lister.Close(context.Background()) })
 	release := sync.OnceFunc(func() { close(store.release) })
 	defer release()
@@ -211,14 +198,14 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	record := newListerRecord(t)
 
-	status, answer := record.create(t, "")
+	status, answer := record.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	listed := answer["inventory"].(map[string]any)["id"].(string)
 	waitForFile(t, ready)
 
-	dataset := refreshableDatasetAt(t, localFixture, record.work)
+	dataset := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, record.work)
 	body := inventoryImportForUse(t, dataset)
 	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", body)
 	importedInventory, _ := imported["inventory"].(map[string]any)
@@ -226,7 +213,7 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	if status != http.StatusCreated || importedInventory["in_use"] != true {
 		t.Fatalf("importInventory with use = %d %v", status, imported)
 	}
-	if held := record.inventory(t, listed); held["status"] != "pending" && held["status"] != "running" {
+	if held := record.Inventory(t, listed); held["status"] != "pending" && held["status"] != "running" {
 		t.Fatalf("the listing held before it lists is %v", held)
 	}
 	if _, work := record.serve(http.MethodGet, "/api/v1/storage/work", ""); work["inventory_id"] != importedID {
@@ -236,14 +223,14 @@ func TestAnImportDuringAListingIsReplacedWhenTheListingSettles(t *testing.T) {
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ended := record.waitFor(t, listed, "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, listed, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["in_use"] != true {
 		t.Fatalf("the listing ended %v", ended)
 	}
 	if _, work := record.serve(http.MethodGet, "/api/v1/storage/work", ""); work["inventory_id"] != listed {
 		t.Fatalf("after the listing settled, work names %v in use, want %s", work["inventory_id"], listed)
 	}
-	if replaced := record.inventory(t, importedID); replaced["in_use"] != false {
+	if replaced := record.Inventory(t, importedID); replaced["in_use"] != false {
 		t.Fatalf("the import after the listing settled = %v", replaced)
 	}
 }

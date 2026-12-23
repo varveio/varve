@@ -11,6 +11,7 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // uncountedRecord is storedRecord with no inventory analysis, its inventory
@@ -27,8 +28,8 @@ func uncountedRecord(t *testing.T, files int64) *listerRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	useStoredListing(t, record.store, extid.StorageID{ID: typed}, storedListing(t, storedObjects), 1, files)
-	for _, body := range storedPaths {
+	useStoredListing(t, record.store, extid.StorageID{ID: typed}, swathtest.StoredListing(t, swathtest.StoredObjects), 1, files)
+	for _, body := range swathtest.StoredPaths {
 		if status, answer := record.serve("POST", "/api/v1/storage/priced/paths", body); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", body, status, answer)
 		}
@@ -93,7 +94,7 @@ func TestUsageTheStoredFiguresCannotAnswerIsRead(t *testing.T) {
 // it: an inventory analysis where no stored totals are counted, whatever
 // the request; a smaller path of the same Bucket is read.
 func TestUsageOfMoreThanAReadIsRefusedWithItsCount(t *testing.T) {
-	record := uncountedRecord(t, int64(len(storedObjects)))
+	record := uncountedRecord(t, int64(len(swathtest.StoredObjects)))
 	read := explore.UsageReadLimit
 	explore.UsageReadLimit = 5
 	t.Cleanup(func() { explore.UsageReadLimit = read })

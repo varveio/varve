@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -22,9 +23,9 @@ func TestInventoryInUseRefusesUnreadableManifest(t *testing.T) {
 	}
 
 	record := openV1Record(t)
-	disk, root := record.inventoryFilesystem(t)
-	location := oneFilesystemListing(t, root)
-	imported, err := record.importInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: location})
+	disk, root := record.InventoryFilesystem(t)
+	location := swathtest.OneFilesystemListing(t, root)
+	imported, err := record.ImportInventory(t.Context(), disk.ID, apiv1.ImportInventoryRequest{Location: location})
 	if err != nil {
 		t.Fatal(err)
 	}

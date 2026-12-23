@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -26,22 +27,22 @@ import (
 func TestImportMatchesAnS3ListingByName(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
-	dataset := copySwathTestDataset(t, swathFixture(t, s3Fixture))
-	setSwathSourceBucket(t, dataset, "test-bucket")
+	id := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
+	dataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	swathtest.SetSourceBucket(t, dataset, "test-bucket")
 
-	imported, err := selected.importInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
+	imported, err := selected.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !imported.Created || !imported.Inventory.InUse {
 		t.Fatalf("import = %+v, want a new inventory in use", imported)
 	}
-	repeated, err := selected.importInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
+	repeated, err := selected.ImportInventory(ctx, id, apiv1.ImportInventoryRequest{Location: dataset})
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown, err := selected.inventory(ctx, imported.Inventory.ID)
+	shown, err := selected.Inventory(ctx, imported.Inventory.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +62,10 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 		}
 	}
 
-	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
-	gcsDataset := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	setSwathSourceBucket(t, gcsDataset, "test-bucket")
-	whole, err := selected.importInventory(ctx, gcs, apiv1.ImportInventoryRequest{Location: gcsDataset})
+	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
+	gcsDataset := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.SetSourceBucket(t, gcsDataset, "test-bucket")
+	whole, err := selected.ImportInventory(ctx, gcs, apiv1.ImportInventoryRequest{Location: gcsDataset})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +83,15 @@ func TestImportMatchesAnS3ListingByName(t *testing.T) {
 func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	s3 := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
-	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
+	s3 := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "test-bucket", Region: "us-east-1"})})
+	gcs := selected.offlineBucket(t, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}), Slug: new(apiv1.Slug("gcs"))})
 
-	otherName := copySwathTestDataset(t, swathFixture(t, s3Fixture))
-	setSwathSourceBucket(t, otherName, "another-bucket")
-	s3Listing := copySwathTestDataset(t, swathFixture(t, s3Fixture))
-	setSwathSourceBucket(t, s3Listing, "test-bucket")
-	gcsListing := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	setSwathSourceBucket(t, gcsListing, "test-bucket")
+	otherName := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	swathtest.SetSourceBucket(t, otherName, "another-bucket")
+	s3Listing := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	swathtest.SetSourceBucket(t, s3Listing, "test-bucket")
+	gcsListing := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.SetSourceBucket(t, gcsListing, "test-bucket")
 
 	for _, refused := range []struct {
 		name, storage, location string
@@ -99,7 +100,7 @@ func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 		{"an S3 listing into a Cloud Storage Bucket", gcs, s3Listing},
 		{"a Cloud Storage listing into an S3 Bucket", s3, gcsListing},
 	} {
-		_, err := selected.importInventory(ctx, refused.storage, apiv1.ImportInventoryRequest{Location: refused.location})
+		_, err := selected.ImportInventory(ctx, refused.storage, apiv1.ImportInventoryRequest{Location: refused.location})
 		var portable *apierr.Error
 		if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidInventory || portable.Details()["reason"] != "other_storage" {
 			t.Errorf("%s: import = %v, want INVALID_INVENTORY other_storage", refused.name, err)
@@ -111,7 +112,7 @@ func TestImportRefusesAnotherBucketOfTheName(t *testing.T) {
 			t.Errorf("%s inventories after the refusals = %+v, want none", id, listed)
 		}
 		for _, path := range []string{"", "nulls/"} {
-			if got, err := selected.path(ctx, id, path); err != nil || got.Observation != nil {
+			if got, err := selected.Path(ctx, id, path); err != nil || got.Observation != nil {
 				t.Errorf("%s %q after the refusals = (%+v, %v), want unobserved", id, path, got, err)
 			}
 		}
@@ -124,12 +125,12 @@ func (record *v1Record) offlineBucket(t *testing.T, request apiv1.CreateStorageR
 	t.Helper()
 	ctx := context.Background()
 	request.LiveListing = new(false)
-	created, err := record.addStorage(ctx, request)
+	created, err := record.AddStorage(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := created.Storage.ID
-	if _, err := record.register(ctx, id, apiv1.CreatePathRequest{Path: "nulls/", Refresh: new(false)}); err != nil {
+	if _, err := record.Register(ctx, id, apiv1.CreatePathRequest{Path: "nulls/", Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -139,11 +140,11 @@ func (record *v1Record) offlineBucket(t *testing.T, request apiv1.CreateStorageR
 func (record *v1Record) inventoriesOf(t *testing.T, storage string) []apiv1.Inventory {
 	t.Helper()
 	filter := apiv1.InventoryStorageParam(storage)
-	response, err := record.client.ListInventoriesWithResponse(context.Background(), &apiv1.ListInventoriesParams{Storage: &filter})
+	response, err := record.Client.ListInventoriesWithResponse(context.Background(), &apiv1.ListInventoriesParams{Storage: &filter})
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := firstBody(response.StatusCode(), response.Body, response.JSON200)
+	page, err := swathtest.FirstBody(response.StatusCode(), response.Body, response.JSON200)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,8 +159,8 @@ func (record *v1Record) inventoriesOf(t *testing.T, storage string) []apiv1.Inve
 func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	created, err := selected.addStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}),
+	created, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{
+		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "test-bucket"}),
 		LiveListing: new(false),
 	})
 	if err != nil {
@@ -167,32 +168,32 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 	}
 	id := created.Storage.ID
 	description := "keep"
-	if _, err := selected.register(ctx, id, apiv1.CreatePathRequest{Path: "nulls/", Description: wire.Of(description), Refresh: new(false)}); err != nil {
+	if _, err := selected.Register(ctx, id, apiv1.CreatePathRequest{Path: "nulls/", Description: wire.Of(description), Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
-	registered, err := selected.path(ctx, id, "nulls/")
+	registered, err := selected.Path(ctx, id, "nulls/")
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := registered.RegisteredAt.Add(time.Second).UTC()
 	second := first.Add(time.Second)
 
-	if err := selected.importInUse(ctx, id, gcsListingAt(t, -1, first)); err != nil {
+	if err := selected.ImportInUse(ctx, id, gcsListingAt(t, -1, first)); err != nil {
 		t.Fatal(err)
 	}
-	present, err := selected.path(ctx, id, "nulls/")
+	present, err := selected.Path(ctx, id, "nulls/")
 	if err != nil || present.Observation == nil || present.Observation.Kind != apiv1.ObservedKindPrefix || present.Observation.Subtree == nil || present.Observation.Subtree.FileCount != 1 {
 		t.Fatalf("nulls/ after the first listing = (%+v, %v), want a prefix of one object", present, err)
 	}
 
-	if err := selected.importInUse(ctx, id, gcsListingAt(t, 0, second)); err != nil {
+	if err := selected.ImportInUse(ctx, id, gcsListingAt(t, 0, second)); err != nil {
 		t.Fatal(err)
 	}
 	gone := checkAbsent(t, selected, id, description, second)
 	if gone.ObservedAt.Equal(present.Observation.ObservedAt.Time) {
 		t.Fatalf("nulls/ observed_at stayed %v after the later listing", gone.ObservedAt)
 	}
-	root, err := selected.path(ctx, id, "")
+	root, err := selected.Path(ctx, id, "")
 	if err != nil || root.Observation == nil || root.Observation.Subtree == nil || root.Observation.Subtree.FileCount != 0 {
 		t.Fatalf("root after the empty listing = (%+v, %v), want no object", root, err)
 	}
@@ -201,7 +202,7 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(corrupt, "data", "part-00000.parquet"), []byte("corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := selected.importInUse(ctx, id, corrupt); err == nil {
+	if err := selected.ImportInUse(ctx, id, corrupt); err == nil {
 		t.Fatal("corrupt listing put in use")
 	}
 	if still := checkAbsent(t, selected, id, description, second); !still.ObservedAt.Equal(gone.ObservedAt.Time) {
@@ -215,13 +216,13 @@ func TestImportPublishesAbsenceWithoutProvider(t *testing.T) {
 func gcsListingAt(t *testing.T, parts int, finished time.Time) string {
 	t.Helper()
 
-	directory := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	setSwathSourceBucket(t, directory, "test-bucket")
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.SetSourceBucket(t, directory, "test-bucket")
 	if parts >= 0 {
-		keepSwathParts(t, directory, parts)
+		swathtest.KeepParts(t, directory, parts)
 	}
-	editManifest(t, directory, func(manifest map[string]any) {
-		swath := swathExtension(manifest)
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+		swath := swathtest.Extension(manifest)
 		coverage := swath["coverage"].(map[string]any)
 		coverage["listing_started_at"] = finished.Add(-time.Millisecond).Format(time.RFC3339Nano)
 		coverage["listing_finished_at"] = finished.Format(time.RFC3339Nano)
@@ -236,7 +237,7 @@ func gcsListingAt(t *testing.T, parts int, finished time.Time) string {
 func checkAbsent(t *testing.T, selected *v1Record, id, description string, observedAt time.Time) apiv1.Observation {
 	t.Helper()
 
-	gone, err := selected.path(context.Background(), id, "nulls/")
+	gone, err := selected.Path(context.Background(), id, "nulls/")
 	if err != nil || gone.Observation == nil {
 		t.Fatalf("nulls/ = (%+v, %v), want it observed", gone, err)
 	}
