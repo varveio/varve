@@ -63,11 +63,12 @@ func TestOpenPassesASidecarBeingDeleted(t *testing.T) {
 }
 
 // TestOpenRefusesARecordBeingDeleted covers the database file or the
-// migration lock being deleted, with the deletion completing, for Open,
-// between its inspection of the folder and its creation of a missing
-// record: every open is refused, and none creates the file again. This
-// also held when an open refused a sidecar being deleted; the test keeps
-// what passes for a sidecar from passing for these two.
+// migration lock being deleted: every open is refused where it inspects
+// the folder, and none creates the file again once the deletion has
+// completed. Were an Open to pass that inspection, the hook would complete
+// the deletion before the record is created, and the test would find the
+// new file. This also held when an open refused a sidecar being deleted;
+// the test keeps what passes for a sidecar from passing for these two.
 func TestOpenRefusesARecordBeingDeleted(t *testing.T) {
 	for _, suffix := range []string{"", ".migrate.lock"} {
 		for name, open := range windowsRecordOpens {
