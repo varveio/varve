@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bookmark, ChartColumn, Folder, RotateCcw } from "lucide-react";
+import { Bookmark, ChartColumn, Folder, RotateCcw, Shapes } from "lucide-react";
 import { LocationLink } from "../components/LocationLink";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { inventoryQuery } from "../api/v1/inventories";
@@ -13,7 +13,7 @@ import { LoadingRegion } from "../components/ui/region";
 import { Skeleton } from "../components/ui/skeleton";
 import { pathRecordQuery, registeredAutomatically } from "../explorer/legacyRows";
 import { FilesView, LocationDetails, locationSegments, type StorageResource } from "../explorer/StorageExplorer";
-import { filesState, inventoriesHref, overviewState, pathsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
+import { filesState, inventoriesHref, overviewState, pathsState, patternsState, recordHref, resourceHref, tagsToOverview, tagsToPaths, type LocationView, type RecordSearch } from "../navigation";
 import { AddTagProvider } from "../paths/addTag";
 import { attachedRun, type AttachedRun } from "../paths/Observation";
 import { LocationBreadcrumb } from "../paths/LocationBreadcrumb";
@@ -43,7 +43,8 @@ import { AbsentPath } from "./AbsentPath";
 import { useReplaceAddress } from "./replaceAddress";
 import { InventoryFigures } from "./InventoryFigures";
 import { unlistedCost, UnlistedCostNote } from "./PathCost";
-import { pathPatternsQuery, WhatsInside } from "./WhatsInside";
+import { pathPatternsQuery, PatternsLens } from "./PatternsLens";
+import { PatternsLine } from "./PatternsLine";
 
 /** LocationTarget addresses one storage resource and a canonical path inside it. */
 export type LocationTarget = {
@@ -75,6 +76,7 @@ function ResetView({ href, wordsMayHide }: { href: string; wordsMayHide: boolean
  */
 function viewChoices(search: RecordSearch, view: LocationView, storageFigures: boolean): (string | undefined)[] {
   if (view === "files") return [search.sort];
+  if (view === "patterns") return [];
   if (view === "overview") return [search["o.q"], search["o.res"], search.measure === "files" || search.measure === "cost" ? search.measure : undefined];
   const measure = parseMeasure(search.measure);
   const groupMeasure = search.group && measure && measure.kind !== defaultMeasure(storageFigures) ? search.measure : undefined;
@@ -95,9 +97,10 @@ export function TabCount({ count }: { count: number | undefined }) {
 
 /**
  * LocationPage renders one location: its header (breadcrumb, title, one line of figures), what
- * the record says of it (the Registered card), and one of three lenses on what is inside. Inside
- * is the summary and the folder's direct contents, one level at a time; Registered paths is the
- * searchable flat population; Overview summarizes the inventory in use. Inside and Overview keep
+ * the record says of it (the Registered card), and one of four lenses on what is inside. Inside
+ * is the folder's direct contents, one level at a time; Patterns is the shapes its file names
+ * repeat; Registered paths is the
+ * searchable flat population; Overview summarizes the inventory in use. Inside, Patterns and Overview keep
  * themselves while walking; a Registered paths row opens its own location. A bare location URL
  * opens Inside, at a storage's root as at any folder, unless it asks something of Registered paths (a query, a filter, a grouping, its
  * columns or a sort Inside does not have) or a files query of the Overview. The whole record at `/` has
@@ -139,7 +142,10 @@ export function LocationPage({ location, now, search }: {
   // A Filesystem with no inventory has no Overview to show.
   const inventoryKnown = location?.resource.inventory_id !== undefined || storage.isSuccess;
   const overviewShown = Boolean(location) && !(location?.kind === "filesystem" && inventoryKnown && !hasRun);
-  const explicit: LocationView | undefined = search.view === "paths" || search.view === "files" || (search.view === "overview" && overviewShown) ? search.view : undefined;
+  // Patterns are read from an inventory, by a server that looks for them.
+  const { features } = useRecordMachine();
+  const patternsShown = Boolean(location) && (!inventoryKnown || hasRun) && features.includes("path-patterns");
+  const explicit: LocationView | undefined = search.view === "paths" || search.view === "files" || (search.view === "patterns" && patternsShown) || (search.view === "overview" && overviewShown) ? search.view : undefined;
   // A query, a record filter, a grouping, a choice of columns or a sort by anything but name, size
   // or modified time belongs to Registered paths; a files query alone to the Overview.
   const listSort = parseSort(search.sort);
@@ -181,8 +187,7 @@ export function LocationPage({ location, now, search }: {
   const registeredFile = (aboutRow?.kind === "file" || aboutRow?.kind === "object") && !aboutRow.path.endsWith("/");
   const [setup, setSetup] = useState({ held: false, dismissed: false });
   // What Inside and the header line read, asked together with the listing: the path's usage, which
-  // prices what is under it, and its summary, which no lens but Inside shows.
-  const { features } = useRecordMachine();
+  // prices what is under it, and its summary, which Inside and Patterns show.
   const usage = useQuery({ ...pageQuery(location?.resource.id ?? "", location?.relativePath ?? ""), enabled: Boolean(location) && hasRun && !registeredFile });
   // A file that is not registered is known from the inventory in use, whose usage read names what is at the path itself.
   const listedFile = Boolean(location) && !aboutRow && (usage.data?.kind === "file" || usage.data?.kind === "object") && usage.data.entry !== null && !location!.relativePath.endsWith("/");
@@ -199,7 +204,7 @@ export function LocationPage({ location, now, search }: {
   const answeredFolder = slashless && [usage.data?.path, current.data?.path, refusedFor(usage.error)].includes(`${location.relativePath}/`) ? `${location.relativePath}/` : undefined;
   const deciding = slashless && (current.isLoading || usage.isLoading);
   useReplaceAddress(location && answeredFolder !== undefined ? resourceHref("bucket", linkAddress(location.resource, answeredFolder), answeredFolder) : undefined);
-  const summarized = Boolean(location) && view === "files" && hasRun && !file && !bareKey && features.includes("path-patterns");
+  const summarized = Boolean(location) && (view === "files" || view === "patterns") && hasRun && !file && !bareKey && features.includes("path-patterns");
   // A storage's root is as large as its inventory, whose own read says how many files it lists: a
   // root over the summary's limit is not asked for one, which the server would only refuse.
   const rootKnown = location?.relativePath !== "" || (inventory.isSuccess && !overSummaryLimit(inventory.data.result?.file_count));
@@ -215,7 +220,7 @@ export function LocationPage({ location, now, search }: {
   }, [inventoryID, location?.relativePath, location?.resource.id, queryClient, tooBig]);
 
   // Home has no trail: its one segment would only repeat the Record title beneath it.
-  const walking = view === "overview" ? overviewState(search) : view === "paths" ? pathsSearch : filesState(search);
+  const walking = view === "overview" ? overviewState(search) : view === "paths" ? pathsSearch : view === "patterns" ? patternsState(search) : filesState(search);
   // The trail is the places above the page; the title names the page itself, once, and copies its
   // path. A Filesystem shown as `machine › /path` keeps that whole segment, which links its machine.
   const segments = location ? locationSegments(location.kind, location.resource, location.relativePath, walking) : [];
@@ -256,6 +261,7 @@ export function LocationPage({ location, now, search }: {
         <LocationTab active={view === "files"} href={recordHref({ ...search, ask: undefined, view: "files" }, base)} lens>
           <Folder aria-hidden />Inside
         </LocationTab>
+        {patternsShown && <LocationTab active={view === "patterns"} href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} lens><Shapes aria-hidden />Patterns</LocationTab>}
         <LocationTab active={view === "paths"} href={recordHref(pathsState(view === "paths" ? search : tagsToPaths(search)), base)} lens>
           <Bookmark aria-hidden />Registered paths
           <TabCount count={count.data} />
@@ -269,7 +275,7 @@ export function LocationPage({ location, now, search }: {
       </div>
     </div>
 
-    <div className="lens-body min-w-0" data-lens={view === "files" ? "inside" : view === "overview" ? "overview" : "paths"}>
+    <div className="lens-body min-w-0" data-lens={view === "files" ? "inside" : view}>
       {view === "overview"
         ? <FilesView
           {...location}
@@ -279,25 +285,26 @@ export function LocationPage({ location, now, search }: {
             ? <StorageOverview {...location} asks controls={controls} search={search} sectionLabel="Overview" />
             : <StorageOverview {...location} asks controls={controls} noInventory={noInventory} search={search} />}
         />
+        : view === "patterns"
+        ? <PatternsLens
+            inventoryID={inventoryID}
+            key={JSON.stringify([location.resource.id, location.relativePath])}
+            kind={location.kind}
+            offered={features.includes("path-patterns")}
+            patterns={patterns}
+            relativePath={location.relativePath}
+            resource={location.resource}
+            rootSize={location.relativePath !== "" ? undefined : inventory.isSuccess ? overSummaryLimit(inventory.data.result?.file_count) ? "over" : "under" : inventory.isError ? "under" : "pending"}
+            selfRegistered={current.isPending ? undefined : Boolean(aboutRow)}
+            usage={usage}
+          />
         : view === "files"
         // A root's saved views stand above its listing, so the listing waits for the root's own read: nothing is pushed down once it is drawn.
         ? (storage.isPending && storage.fetchStatus !== "idle" && location.resource.inventory_id === undefined) || (location.relativePath === "" && !display.settled)
           ? <LoadingRegion label="Loading storage">Loading…</LoadingRegion>
           : bareKey && !usage.isError ? (usage.isPending || current.isPending) && <LoadingRegion label="Looking for this path">Loading…</LoadingRegion> : <>
             {location.relativePath === "" && <SavedViews base={base} kind={location.kind} resource={location.resource} views={display.views} />}
-            {hasRun && <WhatsInside
-              inventoryID={inventoryID}
-              key={JSON.stringify([location.resource.id, location.relativePath])}
-              kind={location.kind}
-              offered={features.includes("path-patterns")}
-              patterns={patterns}
-              relativePath={location.relativePath}
-              resource={location.resource}
-              rootSize={location.relativePath !== "" ? undefined : inventory.isSuccess ? overSummaryLimit(inventory.data.result?.file_count) ? "over" : "under" : inventory.isError ? "under" : "pending"}
-              selfRegistered={current.isPending ? undefined : Boolean(aboutRow)}
-              usage={usage}
-            />}
-            <FilesView hasRun={hasRun} inside kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
+            <FilesView hasRun={hasRun} inside lead={summarized && <PatternsLine href={recordHref({ ...search, ask: undefined, view: "patterns" }, base)} onDisk={location.kind === "filesystem"} pending={patterns.isLoading} summary={patterns.data && (!usage.data || usage.data.inventory_id === patterns.data.inventory_id) ? patterns.data : undefined} />} kind={location.kind} relativePath={location.relativePath} resource={location.resource} search={search} />
           </>
         : paths}
     </div>

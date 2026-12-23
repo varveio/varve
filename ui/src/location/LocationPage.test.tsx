@@ -757,7 +757,7 @@ it("shows a file the inventory lists as a file: its own size, no lenses, and no 
   expect(await screen.findByRole("complementary", { name: "Not registered: report.html" })).toBeTruthy();
   expect(document.querySelector(".location-grid")?.getAttribute("data-record")).toBe("alone");
   expect(screen.queryByRole("navigation", { name: "Location views" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "What’s inside" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Patterns" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await waitFor(() => expect(asked()).toContain("/usage"));
   expect(asked().filter((path) => path === "/entries" || path === "/path-patterns" || path === "/paths")).toEqual([]);
@@ -835,7 +835,10 @@ it("asks a large folder of a Bucket for its summary once, which the server refus
     [`/api/v1/storage/${archive.id}/entries`]: { items: [], next_cursor: null, total: 0, listing: null, warnings: [] },
   } });
 
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  // Inside asks for its one line and says nothing of the refusal; the Patterns tab says it, from the same read.
+  await waitFor(() => expect(asked()).toContain("/path-patterns"));
+  fireEvent.click(await screen.findByRole("link", { name: "Patterns" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toMatch(/^This folder holds 2,345,678 objects, too many to describe on the spot\./);
   expect(asked().filter((path) => path === "/path-patterns")).toEqual(["/path-patterns"]);
   expect(readLarge).toEqual([""]);

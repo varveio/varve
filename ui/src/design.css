@@ -1352,9 +1352,7 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
    are in ink, a pattern is monospace with each varying part tinted, and what the table leaves
    out follows it in quiet lines. */
 .inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.inside-pattern svg { flex: none; width: 14px; height: 14px; color: var(--dim); transition: transform 150ms; }
 .inside-source { flex: none; font-size: 12px; line-height: 18px; color: var(--dim); }
-.inside-card { overflow: hidden; }
 /* A registered path's lead: what its owner wrote of it, under its title, then the command that prints the same. */
 .record-lead { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 12px; max-width: 920px; }
 .record-lead .description-field { max-width: 920px; }
@@ -1382,7 +1380,6 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .saved-path-foot .related-row { padding-block: 3px; border-radius: 8px; }
 .saved-path-foot .related-link { display: none; }
 .saved-path-skeleton { height: 156px; border-radius: 12px; }
-.inside-skeleton-command { width: 220px; height: 16px; border-radius: 6px; }
 .saved-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; font-size: 13px; }
 .saved-heading h2 { font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary-text); }
 .saved-all { color: var(--link); font-size: 13px; line-height: 18px; border-radius: 4px; }
@@ -1397,8 +1394,6 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .saved-card-answer { font-size: 13px; line-height: 18px; color: var(--secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .location-source { font-size: 12.5px; color: var(--secondary-text); overflow-wrap: anywhere; }
 .related-size { color: var(--secondary-text); }
-/* A summary card that holds its quiet line alone is as low as that line. */
-.inside-body:has(> .inside-note:only-child) { padding-block: 8px; }
 /* A path's key facts close its header as a row of small labeled values, each label above its value: two rows at most. On a phone a label stands before its value, three rows at most. A long value is cut once, at its end, whole in its hover. An error's value is marked as a related path's is. */
 .key-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; max-height: 88px; overflow: hidden; margin: 10px 0 0; padding: 0; min-width: 0; }
 .fact { display: flex; flex: none; flex-direction: column; gap: 0; min-width: 0; max-width: 100%; }
@@ -1440,69 +1435,22 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .inside-command:last-child { border-bottom: 0; }
 .inside-command code { flex: 1; min-width: 0; font-size: 12.5px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inside-prompt { color: var(--dim); user-select: none; }
-.inside-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px 16px; }
 .inside-lead { font-size: 15px; line-height: 22px; }
 .inside-figure { font-weight: 550; font-variant-numeric: tabular-nums; }
-.inside-aside, .inside-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
-.inside-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
-.inside-table th { padding: 0 8px 4px; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: 0.04em; text-transform: uppercase; text-align: left; white-space: nowrap; color: var(--dim); }
-.inside-table td { padding: 5px 8px; border-top: 1px solid var(--row-divider); vertical-align: top; }
-.inside-table :is(th, td):first-child { padding-left: 0; }
-/* The last column takes the room the figures leave, and never widens the table: a long name wraps and a description is cut. */
-.inside-table :is(th, td):last-child { width: 100%; max-width: 0; padding-right: 0; }
-.inside-table .inside-number { width: 1%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.inside-table td.inside-number + td.inside-number { color: var(--secondary-text); }
-.inside-pattern { display: inline-flex; align-items: flex-start; gap: 4px; min-height: 0; margin-left: -4px; padding: 0 4px; border-radius: 6px; font-size: 12.5px; line-height: 20px; text-align: left; overflow-wrap: anywhere; }
-.inside-pattern svg { margin-top: 3px; }
-.inside-pattern:hover { background: var(--hover); }
-.inside-brace { padding: 1px 3px; border-radius: 4px; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
-.inside-members { margin-left: 18px; font-size: 12px; line-height: 18px; color: var(--secondary-text); }
-.inside-details td { padding-top: 0; padding-bottom: 12px; border-top: 0; }
-.inside-detail { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-left: 18px; padding: 8px 12px; border-radius: 8px; background: var(--sunken); }
-.inside-detail + .inside-detail { margin-top: 6px; }
-.inside-detail-head { font-size: 12px; line-height: 16px; color: var(--secondary-text); }
-.inside-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12.5px; line-height: 20px; }
-.inside-fields > div { display: contents; }
-.inside-fields dt { font-size: 12px; }
-.inside-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.inside-kind { color: var(--secondary-text); }
-.inside-kind::after { content: " ·"; }
-.inside-examples { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.inside-note { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
 .inside-path { font-size: 12px; line-height: 18px; color: var(--foreground); overflow-wrap: anywhere; }
-.inside-folder { font-size: 12.5px; overflow-wrap: anywhere; }
-.inside-table .inside-pattern-head { padding-left: 26px; }
 .inside-foot { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
 .inside-foot:empty { display: none; }
 .inside-split { display: block; }
 .inside-split .inside-figure { color: var(--foreground); }
-.inside-more, .inside-inline { min-height: 0; padding: 0; font-size: 13px; line-height: 20px; color: var(--link); }
-.inside-more { align-self: flex-start; }
 /* A folder the server does not read on request: its quiet line, and under it the one control that reads it anyway. */
 .inside-large { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.inside-inline { display: inline; vertical-align: baseline; text-decoration: underline; text-underline-offset: 3px; }
-.inside-more:hover { text-decoration: underline; text-underline-offset: 4px; }
 .inside-skeleton { display: flex; flex-direction: column; gap: 10px; }
 .inside-skeleton-lead { width: min(420px, 70%); height: 20px; }
 .inside-skeleton-row { height: 14px; }
 @container location (max-width: 599px) {
   .inside-source { display: none; }
-  .inside-body { padding: 12px; }
   .inside-command { padding-left: 12px; }
-  /* On a phone a line is its two figures, then its pattern or folder on the whole width under them. */
-  .inside-table, .inside-table tbody { display: block; }
-  .inside-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .inside-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; padding: 6px 0; border-top: 1px solid var(--row-divider); }
-  .inside-table td, .inside-table td:first-child { width: auto; max-width: none; padding: 0; border: 0; }
-  .inside-table td:last-child { flex: 0 0 100%; width: 100%; max-width: 100%; }
-  .inside-table td.inside-number:first-child { font-weight: 550; }
-  .inside-table td.inside-number:first-child::after { content: " files ·"; font-weight: 400; color: var(--secondary-text); }
-  .inside-table tr.inside-details { padding-top: 0; border-top: 0; }
-  .inside-table tr.inside-details td:first-child { display: none; }
-  .inside-detail { margin-left: 0; }
-}
-@media (pointer: coarse) {
-  .inside-pattern { min-height: 32px; align-items: center; }
-  .inside-more, .inside-inline { padding-block: 8px; }
 }
 .inline-link-icon { display: inline; margin-left: 2px; vertical-align: -1px; }
 
@@ -1514,9 +1462,8 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
 .scope-strip .filter-select { margin-left: 8px; }
 .scope-strip .filter-select-trigger { height: 20px; padding: 0 6px; font-size: 13px; }
 
-/* Inside lists a level under the summary card: the folders, then the files directly in the
+/* Inside lists a level: the folders, then the files directly in the
    folder. A folder's bar is its share of the size here; a group's line names it and counts it. */
-.inside-plain { margin-top: 2px; }
 .contents-table th.contents-share { width: 64px; }
 .contents-table td.contents-share { padding-inline: 8px; }
 .share-bar { display: block; width: 48px; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; }
@@ -1557,7 +1504,6 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
    Registered card, Modified yields first; a phone's row says the cost in its line of figures. */
 .contents-table[data-inside] th.contents-cost { width: 76px; }
 .contents-table[data-inside] :is(th, td):is(.contents-number, .contents-size, .contents-items, .contents-cost, .contents-modified) { padding-inline: 6px; }
-.inside-footnote { font-size: 12px; color: var(--dim); }
 .header-cost { cursor: help; }
 .lens-body { container: lens / inline-size; }
 /* Inside's list has only its controls above it, at the right; a level with no inventory keeps its line of words. */
@@ -1622,3 +1568,148 @@ a.related-row:hover { border-color: var(--control-border); background: var(--hov
   .overview-command { display: none; }
 }
 .overview-lead > .overview-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Patterns: a path's repeating names by the folder that holds them. Every line of the map, a
+ * folder's, a pattern's and what is left over, shares one grid, so its bars and figures compare
+ * down the page. A varying part is a tinted chip; text every file has is plain. */
+.patterns-lens { gap: 20px; }
+.pattern-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-width: 0; }
+.pattern-command { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 8px 2px 10px; border: 1px solid var(--divider); border-radius: 8px; background: var(--sunken); }
+.pattern-command code { display: flex; min-width: 0; overflow: hidden; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.pattern-command .inside-prompt { flex: none; white-space: pre; }
+.patterns-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.pattern-coverage { display: flex; flex-direction: column; gap: 8px; }
+.pattern-lead { font-size: 18px; line-height: 26px; letter-spacing: -0.01em; color: var(--secondary-text); }
+.pattern-lead strong { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.pattern-cover { display: block; height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; }
+.pattern-cover > span { display: block; height: 100%; min-width: 2px; background: var(--chart-lead); }
+.pattern-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.pattern-legend > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.pattern-legend > span::before { content: ""; align-self: center; width: 8px; height: 8px; border-radius: 2px; background: var(--chart-lead); }
+.pattern-legend > [data-tone="none"]::before { background: var(--chart-muted); }
+.pattern-legend a { font-family: var(--font-mono); font-size: 12px; }
+.pattern-legend b { font-weight: 500; color: var(--foreground); font-variant-numeric: tabular-nums; }
+
+.pattern-map { --pattern-figures: 120px 76px 72px; display: flex; flex-direction: column; min-width: 0; }
+.pattern-map[data-estimated] { --pattern-figures: 120px 56px; }
+.pattern-columns, .pattern-head, .pattern-row, .pattern-left, .pattern-bare li { display: grid; grid-template-columns: minmax(0, 1fr) var(--pattern-figures); column-gap: 12px; align-items: center; }
+.pattern-columns { padding: 0 8px 6px; font-size: 12px; line-height: 16px; color: var(--dim); }
+.pattern-columns > :nth-child(n + 3) { text-align: right; }
+.pattern-map[data-estimated] .pattern-columns > :last-child { white-space: nowrap; }
+.pattern-size, .pattern-files { font-size: 13px; line-height: 20px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pattern-files { color: var(--secondary-text); }
+.pattern-unit { display: none; }
+.pattern-bar { display: block; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; }
+.pattern-bar > span { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--chart-lead); }
+.pattern-bar[data-held] { position: relative; }
+.pattern-bar[data-held] > span { position: absolute; inset: 0 auto 0 0; }
+.pattern-bar[data-held] > span:first-child { background: var(--chart-muted); }
+
+.pattern-section { padding: 10px 0 12px; border-top: 1px solid var(--divider); }
+.pattern-head { min-height: 32px; padding: 0 8px; }
+.pattern-head h3 { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-mono); font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.pattern-head h3 svg { flex: none; width: 15px; height: 15px; color: var(--dim); }
+.pattern-head .pattern-size, .pattern-head .pattern-files { font-weight: 600; color: var(--foreground); }
+.pattern-here { font-family: var(--font-sans); }
+.pattern-folder { padding-left: 23px; }
+.pattern-folder ul { margin: 0; padding: 0; list-style: none; }
+.pattern-path { padding: 12px 8px 4px; font-family: var(--font-mono); font-size: 13px; line-height: 20px; color: var(--secondary-text); overflow-wrap: anywhere; }
+.pattern-section > .pattern-head + .pattern-folder > .pattern-path { padding-top: 2px; }
+.pattern-path + ul { padding-left: 10px; }
+.pattern-row { width: 100%; min-height: 34px; padding: 4px 8px 4px 4px; border-radius: 6px; text-align: left; }
+.pattern-row { grid-template-columns: 14px minmax(0, 1fr) var(--pattern-figures); }
+.pattern-row > svg { width: 14px; height: 14px; margin-right: -8px; color: var(--dim); transition: transform 150ms; }
+.pattern-row > .pattern-name { margin-left: -6px; }
+.pattern-line[data-open] > .pattern-row > svg { transform: rotate(90deg); }
+.pattern-row:hover, .pattern-line[data-open] > .pattern-row { background: var(--hover); }
+.pattern-name { min-width: 0; font-family: var(--font-mono); font-size: 13px; line-height: 22px; overflow-wrap: anywhere; }
+.pattern-part { padding: 1px 5px; border-radius: 5px; background: var(--accent-tint); color: var(--accent); white-space: nowrap; }
+.pattern-part + .pattern-part { margin-left: 2px; }
+.pattern-part[data-same] { background: none; box-shadow: inset 0 0 0 1px var(--divider); color: var(--dim); }
+/* Pointing at a line that repeats a part marks the part it repeats. */
+:is(.pattern-folder:has(> ul .pattern-row:is(:hover, :focus-visible) [data-same]) > .pattern-path, .pattern-map:has(.pattern-row:is(:hover, :focus-visible) [data-same]) > .pattern-within) [data-repeated], .pattern-row:is(:hover, :focus-visible) [data-same] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+.pattern-path .pattern-part { font-size: 12px; }
+.pattern-more { font-family: var(--font-sans); font-size: 0.88em; opacity: 0.8; }
+.pattern-suffixes { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 3px; vertical-align: bottom; }
+.pattern-suffixes > span { padding: 0 5px; border: 1px solid var(--field-border); border-radius: 5px; line-height: 20px; }
+
+.pattern-toggle { min-height: 28px; margin-left: 31px; font-size: 13px; line-height: 20px; color: var(--link); }
+.pattern-toggle:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pattern-left { min-height: 32px; margin-top: 2px; padding: 0 8px 0 31px; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+.pattern-left a { justify-self: start; }
+.pattern-left .pattern-bar > span { background: var(--chart-muted); }
+.pattern-bare h3 { padding: 0 8px 4px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--secondary-text); }
+.pattern-bare ul { margin: 0; padding: 0; list-style: none; }
+.pattern-bare li { min-height: 30px; padding: 0 8px; }
+.pattern-bare li a { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+.pattern-bare li svg { flex: none; width: 15px; height: 15px; color: var(--dim); }
+.pattern-bare .pattern-bar > span { background: var(--chart-muted); }
+.pattern-bare .pattern-toggle { margin-left: 31px; }
+:is(.pattern-head, .pattern-left, .pattern-bare, .pattern-examples) a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.pattern-detail { display: flex; flex-direction: column; gap: 14px; margin: 4px 8px 12px 14px; padding: 14px 16px; border-radius: 8px; background: var(--sunken); }
+.pattern-detail h4 { margin-bottom: 4px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--secondary-text); }
+.pattern-detail code, .pattern-examples a { font-family: var(--font-mono); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+.pattern-examples a > span { color: var(--dim); }
+.pattern-detail ul { margin: 0; padding: 0; list-style: none; }
+.pattern-values dl { display: grid; grid-template-columns: fit-content(30%) fit-content(40%) minmax(0, 1fr); gap: 4px 20px; margin: 0; }
+.pattern-values dl > div { display: contents; }
+.pattern-values dt { font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
+.pattern-values dd { min-width: 0; margin: 0; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+.pattern-kind { font-weight: 500; color: var(--foreground); }
+.pattern-kind::after { content: " ·"; }
+.pattern-values .pattern-common { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pattern-common code { color: var(--foreground); }
+.pattern-endings li { display: grid; grid-template-columns: minmax(80px, max-content) 80px 104px; gap: 12px; font-size: 12px; line-height: 20px; color: var(--secondary-text); font-variant-numeric: tabular-nums; }
+.pattern-endings li > span { text-align: right; }
+.pattern-aside { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.pattern-whole { font-size: 12px; line-height: 20px; }
+.pattern-whole > :not(summary) { margin-top: 6px; }
+.pattern-whole > code { display: block; }
+.pattern-whole > summary { width: fit-content; color: var(--link); cursor: pointer; }
+.pattern-key-trigger { min-height: 0; margin-left: 10px; font-size: 12px; line-height: 16px; color: var(--link); }
+.pattern-key-trigger:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pattern-key { width: auto; max-width: min(400px, calc(100vw - 24px)); padding: 14px 16px; }
+.pattern-key dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0; font-size: 13px; line-height: 20px; }
+.pattern-key dl > div { display: contents; }
+.pattern-key dt { font-family: var(--font-mono); font-size: 12px; }
+.pattern-key dd { margin: 0; }
+.pattern-within { padding-bottom: 16px; }
+.pattern-within h3 { font-size: 14px; font-weight: 500; line-height: 24px; }
+.pattern-within code { font-family: var(--font-mono); font-size: 13px; }
+.pattern-within p { font-size: 13px; line-height: 18px; color: var(--secondary-text); }
+.pattern-rest .pattern-left { margin-top: 0; padding-left: 8px; }
+
+/* On Inside: one line beside the list's choice of columns. */
+.patterns-line { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; line-height: 20px; color: var(--secondary-text); }
+.patterns-line > svg { flex: none; width: 14px; height: 14px; color: var(--dim); }
+.patterns-line strong { font-weight: 500; color: var(--link); }
+.patterns-line:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.patterns-line code { font-family: var(--font-mono); font-size: 12px; }
+.patterns-line-skeleton { display: inline-block; width: 260px; height: 14px; border-radius: 6px; background: var(--chip); }
+
+@container lens (max-width: 640px) {
+  /* Narrow, a name takes the whole width and its figures stand under it; a folder alone keeps its bar. */
+  .pattern-map { --pattern-figures: 56px auto; }
+  .pattern-columns > :nth-child(n + 2) { display: none; }
+  .pattern-head > .pattern-files, .pattern-left > .pattern-files, .pattern-bare li > .pattern-files { display: none; }
+  .pattern-folder, .pattern-path + ul { padding-left: 0; }
+  .pattern-head { row-gap: 4px; padding-block: 4px; }
+  .pattern-head h3 { grid-column: 1 / -1; }
+  .pattern-head > .pattern-bar { grid-column: 1 / 3; margin-left: 23px; }
+  .pattern-row { grid-template-columns: 14px auto minmax(0, 1fr); row-gap: 2px; padding-block: 8px; }
+  .pattern-row > svg { align-self: start; margin-top: 4px; }
+  .pattern-row > .pattern-name { grid-column: 2 / -1; }
+  .pattern-row > .pattern-bar { display: none; }
+  .pattern-row > .pattern-size { grid-column: 2; margin-left: -6px; font-size: 12px; }
+  .pattern-row > .pattern-files { text-align: left; font-size: 12px; }
+  .pattern-unit { display: inline; }
+  .pattern-toggle, .pattern-bare .pattern-toggle { margin-left: 8px; }
+  .pattern-left { padding-left: 8px; }
+  .pattern-detail { margin-inline: 0; padding: 12px; }
+  .pattern-values dl { display: flex; flex-direction: column; gap: 10px; }
+  .pattern-values dl > div { display: block; }
+  .patterns-line-rest { display: none; }
+}
+@media (max-width: 768px), (pointer: coarse) { .pattern-row, .pattern-toggle { min-height: 44px; } }

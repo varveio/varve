@@ -91,7 +91,7 @@ export function useStorageDisplay(storageID: string | undefined) {
   };
 }
 
-const VIEW_TABS = { paths: "Registered paths", files: "Inside", overview: "Overview" } as const;
+const VIEW_TABS = { paths: "Registered paths", files: "Inside", patterns: "Patterns", overview: "Overview" } as const;
 
 /**
  * viewSummary says what a view's address shows, a label and its value each: its tab, its tab's

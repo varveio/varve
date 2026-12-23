@@ -151,8 +151,8 @@ fs_dc8qobogarplf7vcvnv0:…/lab/runs/42
 
 ## 6. Search in the browser
 
-A storage's page has the tabs **Inside**, **Registered paths** and
-**Overview**. On **Registered paths**, type a query in the search bar,
+A storage's page has the tabs **Inside**, **Patterns**,
+**Registered paths** and **Overview**. On **Registered paths**, type a query in the search bar,
 or press `/` to reach it. Each condition shows as a pill; click the bar
 to edit the query as text, and press Escape to see the pills again.
 Click a tag column's heading to sort by it.

@@ -3,15 +3,15 @@ import { orItems, type QueryToken, tokenizeQuery, withTerm, withTerms } from "./
 import { parseSort, sortParam } from "./record/sort";
 
 /**
- * LocationView names a location page's lens: `files` is Inside, the summary and the folder's
- * direct contents; `paths` is Registered paths; `overview` is the Overview. An address spells them
- * `inside`, `paths` and `overview` (VIEW_SPELLING); `usage` is read as `overview`. A bare location URL opens the Overview at a storage's root and Inside below it, unless it asks
+ * LocationView names a location page's lens: `files` is Inside, the folder's
+ * direct contents; `patterns` is Patterns, the shapes its file names repeat; `paths` is Registered
+ * paths; `overview` is the Overview. An address spells them `inside`, `patterns`, `paths` and `overview` (VIEW_SPELLING); `usage` is read as `overview`. A bare location URL opens the Overview at a storage's root and Inside below it, unless it asks
  * something of Registered paths. The whole record at `/` has one list and no view.
  */
-export type LocationView = "paths" | "files" | "overview";
+export type LocationView = "paths" | "files" | "patterns" | "overview";
 
 /** VIEW_SPELLING is how an address spells each lens in `view`. */
-const VIEW_SPELLING: Record<LocationView, string> = { files: "inside", overview: "overview", paths: "paths" };
+const VIEW_SPELLING: Record<LocationView, string> = { files: "inside", overview: "overview", paths: "paths", patterns: "patterns" };
 
 /** MachineView is the one view a machine's page names: `filesystems`, the list of its Filesystems. */
 export type MachineView = "filesystems";
@@ -69,7 +69,7 @@ export class StoragePathURLParseError extends Error {}
 // `files`, `contents` and `registered` were Inside's earlier names, and `usage` is another name of the Overview;
 // links that use them open the lens that took their place.
 function parseLocationView(value: unknown): LocationView | undefined {
-  if (value === "paths") return value;
+  if (value === "paths" || value === "patterns") return value;
   if (value === "usage" || value === "overview") return "overview";
   if (value === "inside" || value === "files" || value === "contents" || value === "registered") return "files";
   return undefined;
@@ -163,6 +163,11 @@ export function withOverviewQuery(search: RecordSearch, text: string): RecordSea
  */
 export function filesState(search: RecordSearch): RecordSearch {
   return { inventory: search.inventory, sort: search.sort, view: "files" };
+}
+
+/** patternsState keeps what Patterns carries while walking: the view and the selected inventory. */
+export function patternsState(search: RecordSearch): RecordSearch {
+  return { inventory: search.inventory, view: "patterns" };
 }
 
 /** overviewState keeps what the Overview carries while walking: the view, its query, timeline unit and measure, the selected inventory, and the paths query, which waits for Registered paths. */

@@ -8,7 +8,8 @@ import { machineKeys } from "../api/v1/machines";
 import { archive, archiveRoot, fakeAPI, Failure, page, record } from "../test/v1";
 import { atlasUsage, measure, usageChild } from "../test/v1-usage";
 import { isBigOverview, pageQuery } from "../overview/analysis";
-import { pathPatternsQuery, ownSplit, WhatsInside } from "./WhatsInside";
+import { pathPatternsQuery, ownSplit, PatternsLens } from "./PatternsLens";
+import { PatternsLine } from "./PatternsLine";
 
 type Summary = components["schemas"]["PathPatterns"];
 
@@ -46,15 +47,15 @@ const folders = summary({
   largest_files: [{ path: "2026/big.bin", size_bytes: 900000000, allocated_bytes: null }],
 });
 
-/** registeredBelow is the registered layer under atlas/: its 2026/ folder, with a description. The list under the card reads it; the card does not. */
+/** registeredBelow is the registered layer under atlas/: its 2026/ folder, with a description. Inside reads it; the Patterns tab does not. */
 const registeredBelow = page([{ ...archiveRoot, path: "atlas/2026/", description: "Atlas results kept for the 2026 paper" }]);
 
-/** Card reads what the page reads for the card: the usage and, where the server looks for patterns, the summary. */
+/** Card is the tab with what the page reads for it: the usage and, where the server looks for patterns, the summary. */
 function Card({ inventoryID = atlasUsage.inventory_id, offered, path = "atlas/", selfRegistered, stored = false }: { inventoryID?: string; offered: boolean; path?: string; selfRegistered: boolean; stored?: boolean }) {
   const usage = useQuery(pageQuery(archive.id, path));
   // The page asks a registered path for its stored patterns at any size.
   const patterns = useQuery({ ...pathPatternsQuery(archive.id, path, inventoryID), enabled: offered && (stored || !isBigOverview(usage.data)) });
-  return <WhatsInside inventoryID={inventoryID} kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
+  return <PatternsLens inventoryID={inventoryID} kind="bucket" offered={offered} patterns={patterns} relativePath={path} resource={{ id: archive.id, slug: archive.slug }} selfRegistered={selfRegistered} usage={usage} />;
 }
 
 function renderInside(answers: Record<string, unknown>, { features = ["path-patterns"], path, readOnly = false, selfRegistered = false, stored = false }: { features?: string[]; path?: string; readOnly?: boolean; selfRegistered?: boolean; stored?: boolean } = {}) {
@@ -69,31 +70,25 @@ function renderInside(answers: Record<string, unknown>, { features = ["path-patt
   return { asked: (url: string) => api.fetcher.mock.calls.filter(([request]) => String(request).startsWith(url)).length };
 }
 
-it("shows the patterns as the command prints them, under the command, and opens a pattern on its values and examples", async () => {
+it("says how much the patterns match and where most of the rest is, then each pattern in its folder, and opens one on its examples and values", async () => {
   renderInside({ [patternsURL]: patternsAnswer });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(inside.getByRole("status", { name: "Reading what is inside" })).toBeTruthy();
-  expect((await inside.findByText(/1 pattern holds 300 files/)).closest("p")?.textContent).toBe("1 pattern holds 300 files (93%) · 7.7 GiB (>99%) · from 320 sampled names");
-  expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
-  expect(inside.getByRole("button", { name: /^Copy command: varve summary/ })).toBeTruthy();
-  expect(inside.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Files", "Size", "Pattern"]);
-  expect(inside.getAllByRole("row")[1].textContent).toBe("3007.7 GiB2026/run-{001..300}.safetensors");
-  expect(inside.getByText("{001..300}").className).toContain("inside-brace");
-  // Collapsed, the card ends at its patterns: what is outside them is behind the button.
-  expect(inside.queryByText(/^Outside the pattern/)).toBeNull();
-  fireEvent.click(inside.getByRole("button", { name: "Show more", expanded: false }));
-  // What is outside names the folder that holds the most of it, a link into that folder.
-  expect(inside.getByText(/^Outside the pattern/).textContent).toBe("Outside the pattern: 22 files · 4.0 MiB · largest share in drafts/ (3.5 MiB)");
-  expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toMatch(/^\/s\/archive\/atlas\/drafts\/?$/);
-  // The example is a file of the first pattern and is said to be, before what is outside every pattern.
-  const example = inside.getByText(/^The first pattern holds, for example,/);
-  expect(example.textContent).toBe("The first pattern holds, for example, 2026/run-001.safetensors");
-  expect(example.compareDocumentPosition(inside.getByText(/^Outside the pattern/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect((await inside.findByText(/^1 pattern matches/)).textContent).toBe("1 pattern matches >99% of the size and 93% of the files");
+  expect(inside.getByText("7.7 GiB · 300 files")).toBeTruthy();
+  expect(inside.getByText("4.0 MiB · 22 files")).toBeTruthy();
+  expect(inside.getByRole("link", { name: "drafts/" }).getAttribute("href")).toBe("/s/archive/atlas/drafts/?view=patterns");
+  expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/" })).toBeTruthy();
+  expect(inside.getByText(/patterns learned from 320 names/)).toBeTruthy();
 
-  fireEvent.click(inside.getByRole("button", { name: "2026/run-{001..300}.safetensors", expanded: false }));
-  expect(within(inside.getByRole("list", { name: "Example files" })).getByText("2026/run-001.safetensors")).toBeTruthy();
-  expect(inside.getByText(/more than 256 values, 001..300, none missing/)).toBeTruthy();
+  // Its folder is one the answer does not size, so it leads with what the pattern holds.
+  expect(inside.getByRole("heading", { name: "2026/" })).toBeTruthy();
+  const row = inside.getByRole("button", { name: /^run-/, expanded: false });
+  expect(row.textContent).toBe("run-001 – 300.safetensors7.7 GiB300 files");
+  fireEvent.click(row);
+  expect(within(inside.getByRole("list", { name: "Example files" })).getByRole("link").getAttribute("href")).toBe("/s/archive/atlas/2026/run-001.safetensors");
+  expect(inside.getByText(/more than 256 values, 001 – 300, none missing/)).toBeTruthy();
 });
 
 it("keeps the known bytes when a suffix has no sizes and says which files the sum leaves out", async () => {
@@ -103,9 +98,10 @@ it("keeps the known bytes when a suffix has no sizes and says which files the su
     { pattern: "sample-{1}.bam.bai", group: 1, matched: { ...measure(10, null), unsized_files: 10 }, fields: [counter], examples: [] },
   ];
   renderInside({ [patternsURL]: summary({ subtree, direct: subtree, covered: subtree, outside: measure(0, 0), rows }) });
-  const table = within(await screen.findByRole("table", { name: "Patterns" }));
-  expect(table.getByRole("cell", { name: "900 B" })).toBeTruthy();
-  expect(table.getByRole("row", { name: /\.bam\.bai 10 files · unknown/ })).toBeTruthy();
+  const row = await screen.findByRole("button", { name: /^sample-/ });
+  expect(row.textContent).toBe("sample-001 – 300.bam.bam.bai900 B20 files");
+  fireEvent.click(row);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toContain(".bam.baiunknown10 files");
   expect(screen.getByText("Sizes exclude 10 files with no recorded length.")).toBeTruthy();
 });
 
@@ -121,14 +117,13 @@ it("does not call a truncated listing with zero files empty", async () => {
   expect(screen.queryByText("No files here.")).toBeNull();
 });
 
-it("says that no pattern repeats and leaves the folders and the files directly here to the list below it, keeping the largest files", async () => {
+it("says that no pattern repeats and leads to Inside, keeping the largest files", async () => {
   const { asked } = renderInside({ [patternsURL]: folders });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText("No pattern repeats here.")).closest("p")?.textContent).toBe("No pattern repeats here. Its folders and files are listed below.");
-  // The list under the card shows the folders and the files directly here, a registered one's description among them.
-  expect(inside.queryByRole("table")).toBeNull();
-  expect(inside.queryByRole("link")).toBeNull();
+  expect(await inside.findByText("No pattern repeats here.")).toBeTruthy();
+  // Inside lists the folders and the files directly here, a registered one's description among them.
+  expect(inside.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/s/archive/atlas/?view=inside"]);
   expect(inside.queryByText(/directly in this folder/)).toBeNull();
   expect(inside.queryByText("Atlas results kept for the 2026 paper")).toBeNull();
   expect(asked(pathsURL)).toBe(0);
@@ -140,91 +135,64 @@ it("says that no pattern repeats and leaves the folders and the files directly h
 it("says how far the patterns found go where they do not sum the path up, and that every file is directly in it where none is in a folder", async () => {
   const row = { pattern: "2026/run-{1}.safetensors", group: 1, matched: measure(40, 1000000), fields: [counter], examples: ["2026/run-001.safetensors"] };
   renderInside({ [patternsURL]: { ...folders, candidate_count: 1, covered: measure(40, 1000000), rows: [row] } });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/^1 pattern repeats here/)).closest("p")?.textContent).toMatch(/^1 pattern repeats here, holding \S+ of the files and \S+ of the bytes: too little to sum this folder up\. Its folders and files are listed below\.$/);
+  expect((await inside.findByText(/^1 pattern repeats here/)).closest("p")?.textContent).toMatch(/^1 pattern repeats here, holding \S+ of the files and \S+ of the bytes: too little to sum this folder up\.$/);
   cleanup();
 
   // A pattern of a few large files holds nearly all the bytes and too few of the files: the reason says which.
   renderInside({ [patternsURL]: { ...folders, candidate_count: 1, covered: measure(40, 8_000_000_000), outside_unnamed_count: 1, rows: [{ ...row, matched: measure(40, 8_000_000_000) }] } });
-  const heavy = within(await screen.findByRole("region", { name: "What’s inside" }));
-  expect((await heavy.findByText(/^1 pattern repeats here/)).closest("p")?.textContent).toMatch(/^1 pattern repeats here, holding 12% of the files and 9\d% of the bytes: too few of the files to sum this folder up\. Its folders and files are listed below\. 1 of its files is an empty, invalid or folder-marker name\.$/);
+  const heavy = within(await screen.findByRole("region", { name: "Patterns" }));
+  expect((await heavy.findByText(/^1 pattern repeats here/)).closest("p")?.textContent).toMatch(/^1 pattern repeats here, holding 12% of the files and 9\d% of the bytes: too few of the files to sum this folder up\.$/);
+  expect(heavy.getByText(/1 of its files is an empty, invalid or folder-marker name\./)).toBeTruthy();
+  // The pattern is shown all the same: the tab was opened for it.
+  expect(heavy.getByRole("button", { name: /^run-/ })).toBeTruthy();
   cleanup();
 
   renderInside({ [patternsURL]: summary({ abstained: true, direct: atlasUsage.subtree }) });
-  const direct = within(await screen.findByRole("region", { name: "What’s inside" }));
-  expect((await direct.findByText("No pattern repeats here.")).closest("p")?.textContent).toBe("No pattern repeats here. Its files are listed below.");
+  const direct = within(await screen.findByRole("region", { name: "Patterns" }));
+  expect(await direct.findByText("No pattern repeats here.")).toBeTruthy();
   expect(direct.getByText(/directly in this folder/).textContent).toBe("All 322 files are directly in this folder, in no folder under it.");
 });
 
 it("says how much is in files directly in the folder where they hold more than half of it", async () => {
   // On a Bucket the files directly in the path are those in no folder listed: here all but one small folder.
   renderInside({ [patternsURL]: { ...folders, immediate_folders: [{ name: "drafts", subtree: measure(10, 3661768), pattern_confirmed: false }] } });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText("No pattern repeats here.")).closest("p")?.textContent).toBe("No pattern repeats here. 7.7 GiB of its 7.7 GiB is in files directly in this folder.");
+  expect(await inside.findByText(/^7\.7 GiB of its 7\.7 GiB is in files directly in this folder\./)).toBeTruthy();
 });
 
-it("keeps the three largest patterns when collapsed, in the order the command prints, and folds everything back with one control", async () => {
-  const row = (name: string, files: number, bytes: number, group: number) => ({ pattern: `${name}/f-{1}.${name}`, group, matched: measure(files, bytes), fields: [counter], examples: [`${name}/f-001.${name}`] });
-  // As the answer orders them, by files; the bytes are in the fourth.
-  const rows = [row("log", 100, 1_000_000, 1), row("idx", 80, 1_000_000, 2), row("tmp", 60, 1_000_000, 3), row("bam", 40, 8_000_000_000, 4), row("vcf", 30, 200_000_000, 5), row("txt", 1, 100, 6)];
-  renderInside({ [patternsURL]: { ...patternsAnswer, covered: measure(311, 8_203_000_100), outside: measure(11, 4_200_000), rows } });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
-  const shownPatterns = () => inside.getAllByRole("row").slice(1).map((line) => line.textContent!.replace(/^.*?(?=[a-z]+\/f-)/, ""));
-
-  const more = await inside.findByRole("button", { name: "Show 2 more patterns", expanded: false });
-  // The two that hold the bytes and the largest of the rest, where the command prints them.
-  expect(shownPatterns()).toEqual(["log/f-{001..300}.log", "bam/f-{001..300}.bam", "vcf/f-{001..300}.vcf"]);
-  expect(inside.getByText(/the 3 largest shown/)).toBeTruthy();
-
-  fireEvent.click(more);
-  expect(shownPatterns()).toEqual(["log/f-{001..300}.log", "idx/f-{001..300}.idx", "tmp/f-{001..300}.tmp", "bam/f-{001..300}.bam", "vcf/f-{001..300}.vcf"]);
-  expect(inside.queryByText(/the 3 largest shown/)).toBeNull();
-  fireEvent.click(inside.getByRole("button", { name: "show them", expanded: false }));
-  expect(shownPatterns()).toHaveLength(6);
-  // The one control is still there with the smaller patterns open, and folds them back too.
-  fireEvent.click(inside.getByRole("button", { name: "Show less", expanded: true }));
-  expect(shownPatterns()).toHaveLength(3);
-  expect(inside.queryByRole("button", { name: "hide them" })).toBeNull();
-  fireEvent.click(inside.getByRole("button", { name: "Show 2 more patterns" }));
-  expect(shownPatterns()).toHaveLength(5);
-  expect(inside.getByRole("button", { name: "show them", expanded: false })).toBeTruthy();
-});
-
-it("says that some patterns would read the same only as a footnote of the smaller patterns, once they are shown", async () => {
-  const small = { pattern: "notes/n-{1}.txt", group: 2, matched: measure(1, 100), fields: [counter], examples: ["notes/n-001.txt"] };
+it("folds the patterns under 1% of the path away in their folder, and says that some would read the same", async () => {
+  const small = { pattern: "2026/n-{1}.txt", group: 2, matched: measure(1, 100), fields: [counter], examples: ["2026/n-001.txt"] };
   renderInside({ [patternsURL]: { ...patternsAnswer, caps: ["ambiguous_title"], rows: [...patternsAnswer.rows, small] } });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
-  const sentence = "Some patterns would read the same. At most one of those patterns was considered for display.";
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  // As the command says it with --all alone: nothing of it stands on the card as it opens.
-  fireEvent.click(await inside.findByRole("button", { name: /^Show .*more/, expanded: false }));
-  const show = await inside.findByRole("button", { name: "show them", expanded: false });
-  expect(inside.queryByText(sentence)).toBeNull();
-  fireEvent.click(show);
-  expect(inside.getByText(sentence).className).toBe("inside-footnote");
-  fireEvent.click(inside.getByRole("button", { name: "hide them" }));
-  expect(inside.queryByText(sentence)).toBeNull();
+  fireEvent.click(await inside.findByRole("button", { name: "Show 1 smaller pattern", expanded: false }));
+  // One file matches, so the pattern is that file.
+  expect(inside.getByRole("button", { name: /^n-/ }).textContent).toBe("n-001.txt100 B1 file");
+  fireEvent.click(inside.getByRole("button", { name: "Hide 1 smaller pattern", expanded: true }));
+  expect(inside.queryByRole("button", { name: /^n-/ })).toBeNull();
+  expect(inside.getByText("Some patterns would read the same. At most one of those patterns was considered for display.")).toBeTruthy();
 });
 
-it("shows no patterns of a path with more files than a summary reads, and leaves its folders to the list, under varve du", async () => {
+it("shows no patterns of a path with more files than a summary reads, and leads to Inside, under varve du", async () => {
   const many = measure(5003071, 63000000000000);
   const answer = { ...atlasUsage, subtree: many, children: [usageChild("atlas/work/", "prefix", measure(5000000, 62000000000000)), usageChild("atlas/small/", "prefix", measure(3000, 1000))] };
   // The server refuses such a path before reading, where it stored no patterns.
   renderInside({ [usageURL]: answer, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. Its folders are listed below.");
+  expect((await inside.findByText(/more than the 1,000,000 entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   expect(inside.queryByRole("table")).toBeNull();
 });
 
-it("says so where reading the path took too long, and leaves the folders to the list", async () => {
+it("says so where reading the path took too long, and leads to Inside", async () => {
   renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 400000 }) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/^Reading this folder took longer/)).textContent).toBe("Reading this folder took longer than 30 seconds, so no patterns are shown. Its folders are listed below.");
+  expect((await inside.findByText(/^Reading this folder took longer/)).textContent).toBe("Reading this folder took longer than 30 seconds, so no patterns are shown. See what it holds on Inside");
   expect(inside.queryByRole("table")).toBeNull();
   // What the registered paths below hold is still said: the usage read answered.
   expect(inside.getByText(/^In registered paths below/)).toBeTruthy();
@@ -233,16 +201,16 @@ it("says so where reading the path took too long, and leaves the folders to the 
 it("says the inventory in use does not cover the path", async () => {
   const refusal = new Failure(409, "INVENTORY_NOT_USABLE", "outside", { reason: "outside_prefix", storage_id: archive.id, inventory_id: atlasUsage.inventory_id, scope_prefix: "other/" });
   renderInside({ [usageURL]: refusal });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect((await inside.findByText(/this path is outside it/)).textContent).toBe("The inventory in use covers archive:other/ only, and this path is outside it.");
 });
 
-it("says so where the server looks for no patterns, and leaves the folders to the list", async () => {
+it("says so where the server looks for no patterns, and leads to Inside", async () => {
   const { asked } = renderInside({ [patternsURL]: patternsAnswer }, { features: [] });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText(/^This server does not look for patterns\./)).textContent).toBe("This server does not look for patterns. Its folders are listed below.");
+  expect((await inside.findByText(/^This server does not look for patterns\./)).textContent).toBe("This server does not look for patterns. See what it holds on Inside");
   expect(inside.queryByRole("table")).toBeNull();
   expect(asked(patternsURL)).toBe(0);
 });
@@ -251,7 +219,7 @@ it("is always open: it has no toggle, and reads its answer as it is shown", asyn
   const { asked } = renderInside({ [patternsURL]: folders });
 
   expect(await screen.findByText("No pattern repeats here.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "What’s inside" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Patterns" })).toBeNull();
   expect([asked(usageURL), asked(patternsURL)]).toEqual([1, 1]);
 });
 
@@ -283,49 +251,49 @@ it("keeps unknown sizes distinct from zero on either side of a Bucket's register
 it("shows no ownership split under a summary, even of the same totals with other ownership", async () => {
   const moved = { ...atlasUsage, unregistered: measure(300, 8245800000) };
   renderInside({ [usageURL]: moved, [patternsURL]: patternsAnswer });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
-  expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
+  expect(await inside.findByText(/^1 pattern matches/)).toBeTruthy();
   expect(moved.subtree).toEqual(atlasUsage.subtree);
   expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
 
 it("shows a summary that answered though the usage read failed, and waits for one of the inventory the usage counts", async () => {
   renderInside({ [usageURL]: new Failure(500, "INTERNAL", "the usage read failed"), [patternsURL]: patternsAnswer });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
-  expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
+  expect(await inside.findByText(/^1 pattern matches/)).toBeTruthy();
   expect(inside.queryByText(/the usage read failed/)).toBeNull();
   cleanup();
 
   // A summary read through another inventory is not shown beside this one's figures.
   renderInside({ [patternsURL]: { ...patternsAnswer, inventory_id: "inv_00000000000000000000" } });
-  const other = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const other = within(await screen.findByRole("region", { name: "Patterns" }));
   await other.findByText("varve summary archive:atlas/");
-  expect(other.queryByText(/1 pattern holds/)).toBeNull();
+  expect(other.queryByText(/^1 pattern matches/)).toBeNull();
   expect(other.getByRole("status", { name: "Reading what is inside" })).toBeTruthy();
 });
 
 it("says a summary read too many entries in the limit's own figure, and offers Try again for a failure", async () => {
   renderInside({ [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many entries", { limit_entries: 1000000, entries_read: 1000000 }) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
   // The folder counts 322 files: the limit is on entries read, and the sentence claims nothing of the files.
-  expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. Its folders are listed below.");
+  expect((await inside.findByText(/entries a summary reads/)).closest("p")?.textContent).toBe("This folder holds more than the 1,000,000 entries a summary reads, so no patterns are looked for. Open a folder to see its patterns. See what it holds on Inside");
   expect(inside.getByText("varve du archive:atlas/")).toBeTruthy();
   cleanup();
 
   renderInside({ [patternsURL]: new Failure(500, "INTERNAL", "the summary failed") });
-  const failed = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const failed = within(await screen.findByRole("region", { name: "Patterns" }));
   expect(await failed.findByText("the summary failed")).toBeTruthy();
   expect(failed.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
-it("says nothing at a storage's root with more files than a summary reads: the command over the list is the whole card", async () => {
+it("says a storage's root holds more files than a summary reads, and leads to its folders", async () => {
   const many = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: many, [patternsURL]: new Failure(422, "PATH_PATTERNS_READ_LIMIT", "too many", { limit_entries: 1000000, entries_read: 0, file_count: 5003071 }) }, { path: "" });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText("varve du archive:")).toBeTruthy();
-  expect(inside.queryByText(/a summary reads/)).toBeNull();
-  expect(inside.queryByText(/listed below/)).toBeNull();
+  expect(inside.getByText(/^This storage holds more files than a summary reads\./)).toBeTruthy();
+  expect(inside.getByRole("link", { name: "See what it holds on Inside" }).getAttribute("href")).toBe("/s/archive?view=inside");
 });
 
 it("shows an estimate as one: shares of the files, no sizes, no verdict, and the command that counts", async () => {
@@ -333,28 +301,29 @@ it("shows an estimate as one: shares of the files, no sizes, no verdict, and the
   const estimate = summary({
     algorithm_version: "sample-estimate-1", abstained: null, covered: uncounted, outside: uncounted, descriptors: uncounted,
     estimate: { eligible_file_count: 320, largest_file_count: 32, uniform_sample_size: 224, covered_file_share: 0.9375 },
-    rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [], examples: ["2026/run-001.safetensors"] }],
+    rows: [{ pattern: "2026/run-{1}.safetensors", group: 1, matched: uncounted, estimated_file_share: 0.9375, fields: [{ ...counter, min: null, max: null, distinct_more_than: null, range_status: null, missing_count: null, top_values: [] }], examples: ["2026/run-001.safetensors"] }],
   });
   renderInside({ [patternsURL]: estimate });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
-  expect((await inside.findByText("1 pattern holds about 94%")).closest("p")?.textContent).toBe("1 pattern holds about 94% of the 322 files · estimated from 256 sampled names");
-  expect(inside.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Files", "Pattern"]);
-  expect(inside.getAllByRole("row")[1].textContent).toBe("~94%2026/run-{1}.safetensors");
-  expect(inside.getByText(/whether these patterns sum this folder up is not decided/).textContent).toContain(`varve inventory analyze ${archive.slug} --pattern-counts fresh`);
+  expect((await inside.findByText(/^1 pattern matches an estimated/)).textContent).toBe("1 pattern matches an estimated ~94% of the 322 files");
+  expect(inside.getByText("Based on 256 sampled names. How much of the size they match is not known.")).toBeTruthy();
+  expect(inside.getByRole("button", { name: /^run-/ }).textContent).toBe("run-number.safetensors~94% of the files");
+  expect(inside.getByRole("button", { name: `Copy command: varve inventory analyze ${archive.slug} --pattern-counts fresh`, hidden: true })).toBeTruthy();
   expect(inside.queryByText(/GiB/)).toBeNull();
   cleanup();
 
   // A read-only server counts nothing: it offers no count.
   renderInside({ [patternsURL]: estimate }, { readOnly: true });
-  const readOnly = within(await screen.findByRole("region", { name: "What’s inside" }));
-  expect((await readOnly.findByText(/whether these patterns sum this folder up is not decided/)).textContent).toBe("No file was counted and no share of the bytes is estimated, so whether these patterns sum this folder up is not decided.");
+  const readOnly = within(await screen.findByRole("region", { name: "Patterns" }));
+  expect(await readOnly.findByText(/^Based on 256 sampled names/)).toBeTruthy();
+  expect(readOnly.queryByText("Get exact counts")).toBeNull();
 });
 
 it("shows a counted summary the record stored for a path over a million files, under the summary command", async () => {
   const big = { ...atlasUsage, subtree: { ...atlasUsage.subtree, file_count: 1_500_000 } };
   renderInside({ [usageURL]: big, [patternsURL]: { ...patternsAnswer, subtree: big.subtree } }, { selfRegistered: true, stored: true });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect(await inside.findByText(/1 pattern repeats here/)).toBeTruthy();
   expect(inside.getByText("varve summary archive:atlas/")).toBeTruthy();
@@ -373,7 +342,7 @@ function readLarge(refused: Failure, answer: unknown) {
 
 it("says in one line that a large folder is not described on the spot, reads nothing more, and offers Read anyway and what keeps its patterns ready", async () => {
   const { asked } = renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   // A count of a truncated inventory registers no folder by its objects: registering it is the way then.
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again.`);
@@ -384,29 +353,29 @@ it("says in one line that a large folder is not described on the spot, reads not
   cleanup();
 
   renderInside({ [patternsURL]: largeFolder("not_analyzed", 2345678) }, { selfRegistered: true, stored: true });
-  const registered = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const registered = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await registered.findByText(/too many to describe on the spot/)).textContent).toBe(`This folder holds 2,345,678 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
   cleanup();
 
   // A read-only server counts nothing: it offers no count.
   renderInside({ [patternsURL]: largeFolder("not_registered", 2345678) }, { readOnly: true });
-  const readOnly = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const readOnly = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await readOnly.findByText(/too many to describe on the spot/)).textContent).toBe("This folder holds 2,345,678 objects, too many to describe on the spot.");
   cleanup();
 
   // Under a listing of one prefix no inventory analysis stores patterns: nothing keeps them ready.
   renderInside({ [patternsURL]: largeFolder("prefix_listing", 2345678) });
-  const prefix = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const prefix = within(await screen.findByRole("region", { name: "Patterns" }));
   expect((await prefix.findByText(/too many to describe on the spot/)).textContent).toBe("This folder holds 2,345,678 objects, too many to describe on the spot.");
 });
 
 it("reads a large folder once Read anyway is pressed, and shows its patterns under the command that prints them", async () => {
   const { asked } = renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect(inside.getByRole("status", { name: "Reading what is inside" }).textContent).toContain("for up to 30 seconds");
-  expect((await inside.findByText(/1 pattern holds 300 files/)).closest("p")?.textContent).toBe("1 pattern holds 300 files (93%) · 7.7 GiB (>99%) · from 320 sampled names");
+  expect((await inside.findByText(/^1 pattern matches/)).textContent).toBe("1 pattern matches >99% of the size and 93% of the files");
   expect(inside.getByRole("button", { name: "Copy command: varve summary archive:atlas/ --read-large" })).toBeTruthy();
   expect(inside.queryByText(/lower bound/)).toBeNull();
   expect(asked(patternsURL)).toBe(2);
@@ -416,11 +385,11 @@ it("says a read that stopped early is of the first objects by name, and shows wh
   const stopped = { ...patternsAnswer, coverage: "truncated" as const, read_stopped: { limit_seconds: 30, file_count: 2345678 } };
   const whole = { ...atlasUsage, subtree: measure(2345678, 10000000000), unregistered: measure(2345368, 1753662792) };
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped), [usageURL]: whole }, { stored: true });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 of 2,345,678 objects by name, so every count and size is a lower bound.");
-  expect(inside.getByText(/1 pattern holds 300 files/)).toBeTruthy();
+  expect(inside.getByText(/^1 pattern matches/)).toBeTruthy();
   expect(inside.queryByText(/The inventory is incomplete/)).toBeNull();
   expect(inside.queryByText(/^In registered paths below/)).toBeNull();
 });
@@ -428,17 +397,17 @@ it("says a read that stopped early is of the first objects by name, and shows wh
 it("says a read that ran out of its time found no pattern, with what it read", async () => {
   const timeLimit = new Failure(422, "PATH_PATTERNS_TIME_LIMIT", "took too long", { limit_seconds: 30, entries_read: 21000000 });
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), timeLimit) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
-  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any pattern was found. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again. Its folders are listed below.`);
+  expect((await inside.findByText(/^Gave up reading/)).textContent).toBe(`Gave up reading after 30 seconds, having read 21,000,000 objects, before any pattern was found. Running varve inventory analyze ${archive.slug} keeps its patterns ready. If they are still not stored, register it with varve register archive:atlas/ and analyze again.`);
   expect(inside.queryByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeNull();
 });
 
 it("says the same of a Bucket's root, under the summary command, with Read anyway", async () => {
   const root = { ...atlasUsage, path: "", subtree: measure(5003071, 63000000000000) };
   renderInside({ [usageURL]: root, [patternsURL]: largeFolder("not_analyzed", 5003071) }, { path: "" });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   expect((await inside.findByText(/too many to describe on the spot/)).textContent).toBe(`This Bucket holds 5,003,071 objects, too many to describe on the spot. Running varve inventory analyze ${archive.slug} keeps its patterns ready.`);
   expect(inside.getByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
@@ -448,17 +417,17 @@ it("says the same of a Bucket's root, under the summary command, with Read anywa
 it("dates a read asked for with Read anyway by its inventory, though the folder has no stored totals", async () => {
   const withoutStoredTotals = new Failure(422, "USAGE_READ_LIMIT", "no stored totals", { reason: "not_registered", file_count: 2345678, file_count_exact: true, limit_files: 1000000 });
   renderInside({ [usageURL]: withoutStoredTotals, [patternsURL]: readLarge(largeFolder("not_registered", 2345678), patternsAnswer) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
-  expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  expect(await inside.findByText(/^1 pattern matches/)).toBeTruthy();
   expect(inside.getByText(/^inventory of/)).toBeTruthy();
 });
 
 it("says a stopped read is of the first objects where their count is not known and no pattern sums them up", async () => {
   const stopped = { ...folders, coverage: "truncated" as const, read_stopped: { limit_seconds: 30, file_count: null } };
   renderInside({ [patternsURL]: readLarge(largeFolder("not_registered", 2345678), stopped) });
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
   expect((await inside.findByText(/^Stopped reading early/)).textContent).toBe("Stopped reading early to answer within 30 seconds: what follows is of the first 322 objects by name, so every count and size is a lower bound.");
@@ -486,12 +455,27 @@ it("asks Read anyway of one inventory: once another is in use, it is offered aga
   }
   const root = createRootRoute({ component: () => <QueryClientProvider client={client}><Switching /></QueryClientProvider> });
   render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
-  const inside = within(await screen.findByRole("region", { name: "What’s inside" }));
+  const inside = within(await screen.findByRole("region", { name: "Patterns" }));
 
   fireEvent.click(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" }));
-  expect(await inside.findByText(/1 pattern holds 300 files/)).toBeTruthy();
+  expect(await inside.findByText(/^1 pattern matches/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Another inventory" }));
   expect(await inside.findByRole("button", { name: "Read anyway (up to 30 seconds)" })).toBeTruthy();
   expect(asked.filter((value) => value === "true")).toHaveLength(1);
+});
+
+it.each([
+  { name: "how much the patterns match and where most of the rest is", answer: patternsAnswer, text: "1 pattern matches >99% of the size · 3.5 MiB unmatched in drafts/" },
+  { name: "the pattern itself where every file fits it", answer: summary({ covered: atlasUsage.subtree, outside: measure(0, 0), rows: [{ ...patternsAnswer.rows[0], matched: atlasUsage.subtree }] }), text: "Every file is named run-001 – 300.safetensors" },
+  { name: "nothing where no pattern sums the folder up", answer: folders, text: undefined },
+])("says on Inside, in one line that opens the tab, $name", async ({ answer, text }) => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const root = createRootRoute({ component: () => <main><PatternsLine href="/s/archive/atlas/?view=patterns" onDisk={false} pending={false} summary={answer} /></main> });
+  render(<RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) })} />);
+
+  await screen.findByRole("main");
+  const line = screen.queryByRole("link");
+  expect(line?.textContent).toBe(text);
+  if (line) expect(line.getAttribute("href")).toBe("/s/archive/atlas/?view=patterns");
 });
