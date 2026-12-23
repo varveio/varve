@@ -65,19 +65,21 @@ re-exports its names.
 [Service](../../internal/service) wires those components into the in-process backend,
 and composes the inventory lister with its runner. [listingread](../../internal/listingread) adapts
 live and saved listings for browsing, usage, grouping, imports and range updates; service
-builds its reads once (`listingread.New`) over the record's inventory in use. It reads the
-record only through storage's interfaces: [a test](../../internal/listingread/deps_test.go)
-fails if it depends on the SQLite adapter, the server or service, or a package below
-them. `Options.OpenLive` opens every live listing of a Bucket the reads make, and
-`Options.LocalOnly` refuses every inventory kept in an object store. The tests of both share
-the Swath listings under test and their fixtures in [swathtest](../../internal/swathtest).
+builds its reads once (`listingread.New`) over the record's inventory in use.
+
+listingread reads the record only through storage's interfaces:
+[a test](../../internal/listingread/deps_test.go) fails if it depends on the SQLite adapter,
+the server or service, or a package below them. `Options.OpenLive` opens every live listing
+of a Bucket the reads make, and `Options.LocalOnly` refuses every inventory kept in an object
+store. The tests of service and listingread share the Swath listings under test and their
+fixtures in [swathtest](../../internal/swathtest).
+
 [listingrun](../../internal/listingrun) runs each listing of the inventory lister in a Swath
 child under the home it is given (`listingrun.New`), started as the program `Options.Program`
 resolves for each attempt, in the environment `Options.Environment` returns and nothing else
 of the process's; service composes it with the record's resolved home, this executable as
 `os.Executable` finds it at each attempt, and its whole environment.
-`AllowedEnvironment` keeps only named variables and what an anonymous listing needs, for a
-host whose environment holds its own secrets. [Its test](../../internal/listingrun/deps_test.go) refuses the same
+[listingrun's test](../../internal/listingrun/deps_test.go) refuses the same
 dependencies.
 
 The server reads the record through `Store`, the type of `Backend.Store`, which it

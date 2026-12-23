@@ -31,7 +31,7 @@ func TestListingFilesOnAnotherDeviceThanTheirFolderAreRead(t *testing.T) {
 
 	t.Run("an import folder", func(t *testing.T) {
 		listing := filepath.Join(overlay, "listing")
-		if err := os.CopyFS(listing, os.DirFS(swathtest.GcsListing(t))); err != nil {
+		if err := os.CopyFS(listing, os.DirFS(swathtest.GCSListing(t))); err != nil {
 			t.Fatal(err)
 		}
 		parts, err := filepath.Glob(filepath.Join(listing, "data", "*.parquet"))

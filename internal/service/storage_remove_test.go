@@ -67,7 +67,7 @@ func TestReaddingTheRemovedHolderRegistersNoInventoriesFolder(t *testing.T) {
 		t.Fatalf("files left = %q, want %q", got, want)
 	}
 
-	body := `{"slug": "work", "kind": "filesystem", "settings": {"path": ` + swathtest.JsonFilesystemPath(record.work) + `}}`
+	body := `{"slug": "work", "kind": "filesystem", "settings": {"path": ` + swathtest.JSONFilesystemPath(record.work) + `}}`
 	if status, answer := record.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add work again: %d %v", status, answer)
 	}

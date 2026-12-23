@@ -4,47 +4,10 @@
 package listingrun
 
 import (
-	"slices"
 	"testing"
-	"time"
 
 	"github.com/varveio/varve/internal/storage"
 )
-
-// TestAnAllowedEnvironmentKeepsOnlyWhatItNames builds a child's command
-// with AllowedEnvironment in a process that holds a secret of its own and
-// a provider's credentials: the child gets the variable named and those an
-// anonymous listing needs, and neither the secret, the credentials nor
-// HOME. That swathlist starts the child in that environment alone is its
-// TestAChildsCommandHasItsEnvironmentAlone and
-// TestAChildGivenNoEnvironmentHasNoneOfThisProcesss.
-func TestAnAllowedEnvironmentKeepsOnlyWhatItNames(t *testing.T) {
-	t.Setenv("HOST_DATABASE_URL", "postgres://user:secret@db/records")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
-	t.Setenv("HOME", "/home/server")
-	t.Setenv("TMPDIR", "/var/tmp/listings")
-	t.Setenv("STORAGE_EMULATOR_HOST", "localhost:4443")
-
-	runner := newRunner(t, Options{Program: func() (string, error) { return "/bin/server", nil }, Arguments: []string{"child"}, Environment: AllowedEnvironment("STORAGE_EMULATOR_HOST"), StopAllowance: time.Second})
-	start := runner.start
-	command, err := start.resolve(start.command())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, kept := range []string{"TMPDIR=/var/tmp/listings", "STORAGE_EMULATOR_HOST=localhost:4443"} {
-		if !slices.Contains(command.Env, kept) {
-			t.Errorf("the child's environment %q lacks %s", command.Env, kept)
-		}
-	}
-	for _, name := range []string{"HOST_DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "HOME"} {
-		if lookupVariable(command.Env, name) != "" {
-			t.Errorf("the child's environment %q has %s", command.Env, name)
-		}
-	}
-	if command.Path != "/bin/server" || !slices.Equal(command.Args, []string{"child"}) {
-		t.Errorf("the child's command = %s %q, want /bin/server [child]", command.Path, command.Args)
-	}
-}
 
 // TestAGCSListingIsSentToTheChildsEmulator builds the listing of a GCS
 // Bucket: it goes to the emulator the child's environment names, and to

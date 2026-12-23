@@ -35,7 +35,7 @@ func TestInventoryUseSpace(t *testing.T) {
 				want = measurement
 			} else {
 				record.AddGCSBucket(t, slug)
-				directory = swathtest.GcsListing(t)
+				directory = swathtest.GCSListing(t)
 			}
 			swathtest.EditManifest(t, directory, func(manifest map[string]any) {
 				swathtest.Extension(manifest)["filesystem"] = measurement

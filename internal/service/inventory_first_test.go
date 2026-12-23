@@ -52,7 +52,7 @@ func TestEntriesDefaultInventory(t *testing.T) {
 			id := body["storage"].(map[string]any)["id"].(string)
 			var inventory string
 			if use {
-				status, result := wired.Importing(t, id, map[string]any{"location": swathtest.GcsListing(t), "use": true})
+				status, result := wired.Importing(t, id, map[string]any{"location": swathtest.GCSListing(t), "use": true})
 				if status != 201 {
 					t.Fatalf("import: %d %v", status, result)
 				}

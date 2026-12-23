@@ -282,10 +282,8 @@ func newListingRunner(root Home, bindings listingrun.Bindings, reads listingread
 }
 
 // thisExecutable is this executable's path, which varve starts again as
-// a listing child (cmd/varve, swathlist.RunChild), resolved for each
-// attempt (listingrun.Options.Program), so that an attempt finds the
-// binary where os.Executable says it is then, as each did before the
-// runner took its program. An error resolving it fails that attempt
+// a listing child (cmd/varve, swathlist.RunChild). It is resolved for each
+// attempt (listingrun.Options.Program), and an error fails that attempt
 // alone.
 func thisExecutable() (string, error) {
 	executable, err := os.Executable()
@@ -353,7 +351,7 @@ func closeWithin(ctx context.Context, closeRecord func() error) error {
 	}
 }
 
-// close closes the Bucket children and then the store.
+// close closes the reads and then the store.
 func (record composition) close() error {
 	return errors.Join(record.reads.Close(), record.store.Close())
 }

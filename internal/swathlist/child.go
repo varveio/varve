@@ -154,7 +154,8 @@ type Command struct {
 	// (SIGTTIN) instead of asking. Off, the child shares the parent's
 	// group and Stop and Kill signal the child alone. Other systems ignore
 	// it: on Windows the child's job ends what it started; elsewhere the
-	// child shares the parent's group, as when it is off.
+	// child shares the parent's group, as when it is off. Set it before
+	// the child is started.
 	OwnProcessGroup bool
 }
 

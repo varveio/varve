@@ -30,7 +30,7 @@ func TestGroupAttributesOnPartitionAndRecordAlone(t *testing.T) {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
-	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GcsListing(t))
+	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GCSListing(t))
 
 	for figures, basis := range map[string]string{"all": "partition", "record": "subtree"} {
 		status, body := record.Call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))
@@ -71,7 +71,7 @@ func TestSummaryIsTheOneValueOfAllPaths(t *testing.T) {
 			t.Fatalf("registerPath %s = %d %v", body, status, answer)
 		}
 	}
-	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GcsListing(t))
+	seedGroupInventory(t, record.backend, extid.StorageID{ID: typed}, swathtest.GCSListing(t))
 
 	for _, figures := range []string{"all", "record"} {
 		status, body := record.Call(t, "POST", "/api/v1/paths/query", fmt.Sprintf(`{"include":["groups","summary"],"group_by":["team"],"group_attributes":["run.hours","run.status"],"group_figures":%q,"filter":{"storage_ids":[%q]}}`, figures, bucket))

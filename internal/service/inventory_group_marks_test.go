@@ -27,7 +27,7 @@ func TestQueryGroupsFromATruncatedInventoryAreTruncated(t *testing.T) {
 		t.Fatalf("registerPath = %d %v", status, body)
 	}
 
-	excluded := swathtest.GcsListing(t)
+	excluded := swathtest.GCSListing(t)
 	swathtest.EditManifest(t, excluded, func(manifest map[string]any) {
 		swathtest.Extension(manifest)["coverage"].(map[string]any)["exclusions"] = []any{"*.tmp"}
 	})

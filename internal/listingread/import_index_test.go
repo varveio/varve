@@ -53,7 +53,7 @@ func TestImportIndexCeilingRemote(t *testing.T) {
 }
 
 func TestImportIndexBoundary(t *testing.T) {
-	location := swathtest.GcsListing(t)
+	location := swathtest.GCSListing(t)
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestImportIndexBoundary(t *testing.T) {
 func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 	record := newWiredRecord(t)
 	id := record.AddGCSBucket(t, "fixture-gcs")
-	location := swathtest.GcsListing(t)
+	location := swathtest.GCSListing(t)
 	record.limits.importIndex = fixtureGCSIndexBytes - 1
 
 	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": location, "use": false})
@@ -85,7 +85,7 @@ func TestImportIndexRefusalRecordsNothing(t *testing.T) {
 
 func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 	ctx := t.Context()
-	location := swathtest.GcsListing(t)
+	location := swathtest.GCSListing(t)
 	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-gcs"})
 	if err != nil {
 		t.Fatal(err)

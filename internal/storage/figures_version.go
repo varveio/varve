@@ -76,14 +76,12 @@ type VersionFigures struct {
 	RulesFormat    int
 }
 
-// WithheldGains is figures.Rest with the own objects of each path of the
-// range that has no own totals before the version and no path of the
-// range with them above it, whose objects the holder of the range held,
-// each of which it deletes from gains: those paths stay without figures,
-// and the holder keeps their objects, as before the version. The holder
-// then gives up only what it held of the range that a path of the range
-// with own totals holds now, and its newest time may be told where it
-// could not be had it given up those paths' objects too.
+// WithheldGains withholds own totals from the paths in Own that are not in
+// Old and have no ancestor in Old, and deletes them from gains. The holder
+// of the range held their objects before the version, and keeps them. It
+// returns Rest plus the Own of those paths, which replaces OldRest in the
+// holder's totals. The holder then gives up only what paths with own totals
+// now hold, so its newest time may be known where it otherwise would not.
 func (figures *VersionFigures) WithheldGains(gains map[string]usage.OwnFigures) usage.OwnFigures {
 	rest := figures.Rest
 	for path, own := range figures.Own {

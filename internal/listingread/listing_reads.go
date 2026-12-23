@@ -59,7 +59,7 @@ type Reads struct {
 }
 
 // New builds the listing source over handles and the live reads with
-// options, which share one Limits.
+// options, which share one settings value.
 func New(handles storage.InventoryRepository, options Options) Reads {
 	reads := Reads{listingSource: newListingSource(handles), liveReads: newLiveReads(options.RecordHome)}
 	limits := &settings{localOnly: options.LocalOnly}

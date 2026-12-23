@@ -87,7 +87,7 @@ func folderBytes(t *testing.T, folder string) map[string]string {
 func TestImportInventoryRecordsAListingWhereItIs(t *testing.T) {
 	record := newWiredRecord(t)
 	storageID := record.AddGCSBucket(t, "fixture-gcs")
-	listing := swathtest.GcsListing(t)
+	listing := swathtest.GCSListing(t)
 	before := folderBytes(t, listing)
 
 	status, imported := record.Importing(t, "fixture-gcs", map[string]any{"location": listing + "/./", "use": false})
@@ -156,7 +156,7 @@ func TestImportInventoryOfAFilesystemIsAListingOfItsRoot(t *testing.T) {
 
 	status, answer := record.Importing(t, work, map[string]any{"location": swathtest.LocalAt(t, swathtest.LocalEntries, root+"-other"), "use": false})
 	swathtest.WantError(t, "a listing of another root", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"})
-	status, answer = record.Importing(t, work, map[string]any{"location": swathtest.GcsListing(t), "use": false})
+	status, answer = record.Importing(t, work, map[string]any{"location": swathtest.GCSListing(t), "use": false})
 	swathtest.WantError(t, "a Bucket's listing", status, answer, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"})
 
 	status, imported := record.Importing(t, work, map[string]any{"location": swathtest.LocalAt(t, swathtest.LocalEntries, root), "use": false})
@@ -178,7 +178,7 @@ func TestImportInventoryOfAFilesystemIsAListingOfItsRoot(t *testing.T) {
 func TestImportInventoryOfAListingWithExclusionsIsTruncated(t *testing.T) {
 	record := newWiredRecord(t)
 	record.AddGCSBucket(t, "fixture-gcs")
-	excluded := swathtest.GcsListing(t)
+	excluded := swathtest.GCSListing(t)
 	swathtest.EditManifest(t, excluded, func(manifest map[string]any) {
 		swathtest.Extension(manifest)["coverage"].(map[string]any)["exclusions"] = []any{"*.tmp"}
 	})
@@ -204,14 +204,14 @@ func TestImportInventoryRefusesByTheContractsOrder(t *testing.T) {
 	linkedIn := filepath.Join(outside, "linked")
 	linkedOut := filepath.Join(outside, "linked-out")
 
-	noEnd := swathtest.GcsListing(t)
+	noEnd := swathtest.GCSListing(t)
 	swathtest.EditManifest(t, noEnd, func(manifest map[string]any) {
 		delete(swathtest.Extension(manifest)["coverage"].(map[string]any), "listing_finished_at")
 	})
-	partOutside := swathtest.GcsListing(t)
-	otherBucket := swathtest.GcsListing(t)
+	partOutside := swathtest.GCSListing(t)
+	otherBucket := swathtest.GCSListing(t)
 	swathtest.SetSourceBucket(t, otherBucket, "another-bucket")
-	scoped := swathtest.GcsListing(t)
+	scoped := swathtest.GCSListing(t)
 	swathtest.EditManifest(t, scoped, func(manifest map[string]any) {
 		swathtest.Extension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": ""}
 	})
@@ -229,7 +229,7 @@ func TestImportInventoryRefusesByTheContractsOrder(t *testing.T) {
 		{"an unknown storage before the location", "nothing", map[string]any{"location": "az://account/container/"}, http.StatusNotFound, "STORAGE_NOT_FOUND", map[string]any{"storage": "nothing"}},
 		{"no location", "fixture-gcs", map[string]any{"use": false}, http.StatusBadRequest, "INVALID_REQUEST", nil},
 		{"an unknown member", "fixture-gcs", map[string]any{"location": "/x", "ownership": "external"}, http.StatusBadRequest, "INVALID_REQUEST", nil},
-		{"a member in another case", "fixture-gcs", map[string]any{"location": swathtest.GcsListing(t), "USE": false}, http.StatusBadRequest, "INVALID_REQUEST", nil},
+		{"a member in another case", "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "USE": false}, http.StatusBadRequest, "INVALID_REQUEST", nil},
 		{"a digest of another form", "fixture-gcs", map[string]any{"location": "/x", "expected_manifest_digest": "9b2f"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "expected_manifest_digest"}},
 		{"an az:// URI with no container", "fixture-gcs", map[string]any{"location": "az://account/"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
 		{"an az:// URI of no form", "fixture-gcs", map[string]any{"location": "az://"}, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"}},
@@ -241,7 +241,7 @@ func TestImportInventoryRefusesByTheContractsOrder(t *testing.T) {
 		{"a folder with no listing", "fixture-gcs", map[string]any{"location": t.TempDir(), "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
 		{"a listing without its end", "fixture-gcs", map[string]any{"location": noEnd, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
 		{"a part linked from outside", "fixture-gcs", map[string]any{"location": partOutside, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "not_a_listing"}},
-		{"another digest", "fixture-gcs", map[string]any{"location": swathtest.GcsListing(t), "use": false, "expected_manifest_digest": wrongDigest}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "digest_mismatch"}},
+		{"another digest", "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "use": false, "expected_manifest_digest": wrongDigest}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "digest_mismatch"}},
 		{"another bucket", "fixture-gcs", map[string]any{"location": otherBucket, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
 		{"a Filesystem's listing", "fixture-gcs", map[string]any{"location": localListing, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "other_storage"}},
 		{"a listing of a prefix", "fixture-gcs", map[string]any{"location": scoped, "use": false}, http.StatusBadRequest, "INVALID_INVENTORY", map[string]any{"reason": "scoped"}},
@@ -251,7 +251,7 @@ func TestImportInventoryRefusesByTheContractsOrder(t *testing.T) {
 			case "a link into Varve's own folder":
 				testtemp.DirectoryLink(t, filepath.Join(varveInventories, storageID), linkedIn)
 			case "a link to a listing elsewhere":
-				testtemp.DirectoryLink(t, swathtest.GcsListing(t), linkedOut)
+				testtemp.DirectoryLink(t, swathtest.GCSListing(t), linkedOut)
 			case "a part linked from outside":
 				part := filepath.Join(partOutside, "data", "part-00000.parquet")
 				copied := filepath.Join(outside, "part.parquet")
@@ -315,7 +315,7 @@ func TestListInventoriesPagesNewestFirst(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 
-		status, imported := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GcsListing(t), "use": false})
+		status, imported := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "use": false})
 		if status != http.StatusCreated {
 			t.Fatalf("importInventory = %d %v", status, imported)
 		}
@@ -381,7 +381,7 @@ func TestInventoryReadsRefuseWhatNamesNone(t *testing.T) {
 func TestAnExternalInventoryIsNeitherCanceledNorResumed(t *testing.T) {
 	record := newWiredRecord(t)
 	record.AddGCSBucket(t, "fixture-gcs")
-	_, imported := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GcsListing(t), "use": false})
+	_, imported := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t), "use": false})
 	id := imported["inventory"].(map[string]any)["id"].(string)
 
 	status, answer := record.Call(t, http.MethodPost, "/api/v1/inventories/"+id+"/cancel", "")

@@ -26,7 +26,7 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 	record.AddGCSBucket(t, "fixture-gcs")
 	lowerRecordedIndexLimit(record.limits)
 
-	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GcsListing(t)})
+	status, answer := record.Importing(t, "fixture-gcs", map[string]any{"location": swathtest.GCSListing(t)})
 	if status != http.StatusCreated {
 		t.Fatalf("importInventory = %d %v", status, answer)
 	}
@@ -50,7 +50,7 @@ func TestImportWithUseMeetsTheIndexLimit(t *testing.T) {
 // Bucket scan it, which are refused with the reason index_too_large. A grouped
 // query of a Bucket reads its stored totals, and no listing.
 func TestReadsInUseMeetTheIndexLimit(t *testing.T) {
-	swathtest.ServeS3(t, swathtest.GcsListing(t))
+	swathtest.ServeS3(t, swathtest.GCSListing(t))
 	record := newWiredRecord(t)
 	bucket := record.AddGCSBucket(t, "fixture-gcs")
 	if status, answer := record.Call(t, http.MethodPost, "/api/v1/storage/"+bucket+"/paths", `{"path":"","tags":{"team":"keep"},"refresh":false}`); status != http.StatusCreated && status != http.StatusOK {

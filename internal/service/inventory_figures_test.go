@@ -31,7 +31,7 @@ func TestAnalyzeInventoryStoresEveryPath(t *testing.T) {
 			t.Fatalf("registerPath %s = %d %v", path, status, body)
 		}
 	}
-	location := swathtest.GcsListing(t)
+	location := swathtest.GCSListing(t)
 	if status, body := record.Importing(t, bucket, map[string]any{"location": location}); status != http.StatusCreated {
 		t.Fatalf("importInventory = %d %v", status, body)
 	}
