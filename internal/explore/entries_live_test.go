@@ -31,6 +31,10 @@ func (repository *snapshotRepository) GetFilesystemByID(context.Context, extid.P
 	return repository.snapshots[index], nil
 }
 
+func (*snapshotRepository) GetInventoryHandle(context.Context, extid.StorageID) (storage.InventoryHandleRecord, bool, error) {
+	return storage.InventoryHandleRecord{}, false, nil
+}
+
 // absentMarkerDisk finds no marker at any directory and records each one
 // it opened.
 type absentMarkerDisk struct {
@@ -185,6 +189,76 @@ func TestLiveListingRejectsAnUnmountedUnmarkedDisk(t *testing.T) {
 	var failure *apierr.Error
 	if !errors.As(err, &failure) || failure.Code() != apierr.CodeFilesystemNotReachable || len(children.listed) != 0 {
 		t.Fatalf("unmounted disk: err = %v, reads = %v; want reachability refusal before reading", err, children.listed)
+	}
+}
+
+// TestLiveReadsCheckLiveListingBeforeTheDisk makes each live read of a
+// Filesystem. With live listing off the answer is that, whether or not the
+// disk can be reached, and the disk is not opened.
+func TestLiveReadsCheckLiveListingBeforeTheDisk(t *testing.T) {
+	reads := []struct {
+		name string
+		read func(context.Context, *Service, extid.StorageID) error
+	}{
+		{name: "entries", read: func(ctx context.Context, service *Service, id extid.StorageID) error {
+			live := storage.EntrySourceLive
+			_, err := service.ListEntries(ctx, id, "", EntriesRequest{Source: &live, Limit: 10})
+			return err
+		}},
+		{name: "usage", read: func(ctx context.Context, service *Service, id extid.StorageID) error {
+			_, err := service.SummarizeLive(ctx, id, "", UsageQuery{}, 0, false)
+			return err
+		}},
+		{name: "patterns", read: func(ctx context.Context, service *Service, id extid.StorageID) error {
+			_, _, err := service.LivePathPatterns(ctx, id, "", 0, false)
+			return err
+		}},
+	}
+	id := filesystemStorageID(extid.Payload{1})
+	for _, test := range []struct {
+		name        string
+		liveListing bool
+		missing     bool // the directory is not there
+		unmounted   bool // the directory is there without its volume and marker
+		want        apierr.Code
+		reason      string
+		opens       int
+	}{
+		{name: "off, directory missing", missing: true, want: apierr.CodeInventoryRequired, reason: "live_listing_off"},
+		{name: "off, marker missing", unmounted: true, want: apierr.CodeInventoryRequired, reason: "live_listing_off"},
+		{name: "off, reachable", want: apierr.CodeInventoryRequired, reason: "live_listing_off"},
+		{name: "on, directory missing", liveListing: true, missing: true, want: apierr.CodeFilesystemNotReachable, reason: "marker_missing", opens: 1},
+		{name: "on, marker missing", liveListing: true, unmounted: true, want: apierr.CodeFilesystemNotReachable, reason: "not_a_mount", opens: 1},
+	} {
+		for _, read := range reads {
+			t.Run(test.name+"/"+read.name, func(t *testing.T) {
+				root := testtemp.NewDisk(t)
+				record := storage.FilesystemRecord{
+					ID:              id.Payload,
+					CurrentLocator:  root.Address.String(),
+					OnRecordMachine: true,
+					LiveListing:     test.liveListing,
+					MarkerExpected:  true,
+				}
+				absent := &absentMarkerDisk{}
+				mounted := &unmountingDisk{id: id.String(), unmounted: test.unmounted}
+				readers := Readers{Roots: mounted}
+				if test.missing {
+					readers.Roots = absent
+				}
+				service := newTestService(&snapshotRepository{snapshots: []storage.FilesystemRecord{record}}, readers, nil)
+
+				err := read.read(t.Context(), service, id)
+
+				var failure *apierr.Error
+				if !errors.As(err, &failure) || failure.Code() != test.want || failure.Details()["reason"] != test.reason {
+					t.Errorf("live read error = %v, want %s for reason %v", err, test.want, test.reason)
+				}
+				if opens := len(absent.opened) + len(mounted.opened); opens != test.opens {
+					t.Errorf("live read opened the disk %d times, want %d", opens, test.opens)
+				}
+			})
+		}
 	}
 }
 
