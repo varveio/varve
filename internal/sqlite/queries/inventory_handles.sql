@@ -68,6 +68,14 @@ SELECT
       AND inventories.id = s.inventory_id
     WHERE s.storage_pk = inventory_handles.storage_pk
   ) AS unread_entries_only,
+  (
+    SELECT inventories.coverage
+    FROM storage_resources AS s
+    JOIN inventories
+      ON inventories.storage_pk = s.storage_pk
+      AND inventories.id = s.inventory_id
+    WHERE s.storage_pk = inventory_handles.storage_pk
+  ) AS coverage,
   EXISTS (
     SELECT 1
     FROM storage_resources AS s

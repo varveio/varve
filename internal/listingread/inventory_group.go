@@ -47,10 +47,9 @@ func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageI
 	}
 	defer lease.release()
 
-	coverage, err := source.inventoryGroupCoverage(ctx, selection.Handle)
-	if err != nil {
-		return nil, err
-	}
+	// The lease may hold a later version than the query read (acquire):
+	// its handle has that version's coverage and end.
+	selection.Handle = lease.handle
 	opened := lease.listing
 	if !RemoteLocation(lease.handle.Location) {
 		opened, err = reopenSwathListing(ctx, lease.handle, binding, lease.entry.cache, source.limits.recordedReads())
@@ -59,7 +58,7 @@ func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageI
 		}
 		defer opened.Close()
 	}
-	return source.walkGroupInventory(ctx, id, selection, binding, opened, coverage != storage.InventoryCoverageFull)
+	return source.walkGroupInventory(ctx, id, selection, binding, opened, selection.Handle.Coverage != storage.InventoryCoverageFull)
 }
 
 func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.StorageID, selection storage.GroupInventory, binding inventorySource, opened *swathListing, leftOut bool) (map[string]*storage.GroupOwn, error) {
@@ -89,18 +88,6 @@ func (source *listingSource) walkGroupInventory(ctx context.Context, id extid.St
 			return own, err
 		}
 	}
-}
-
-// inventoryGroupCoverage reads the current coverage, or zero when unknown.
-func (source *listingSource) inventoryGroupCoverage(ctx context.Context, handle storage.InventoryHandleRecord) (storage.InventoryCoverage, error) {
-	if handle.InventoryID == nil {
-		return "", nil
-	}
-	record, err := source.inventories.handles.GetInventoryRecord(ctx, *handle.InventoryID)
-	if err != nil || record.Result == nil {
-		return "", err
-	}
-	return record.Result.Coverage, nil
 }
 
 // groupListing sums each matching registration's own entries of inventory.
