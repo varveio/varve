@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // partialFolder is a record whose Filesystem work holds data/sub, a
@@ -45,38 +47,12 @@ func newPartialFolderLocked(t *testing.T, lockedFirst bool) partialFolder {
 // own output folder there; "" keeps the home outside the tree.
 func newPartialFolderHome(t *testing.T, lockedFirst bool, home string) partialFolder {
 	t.Helper()
-	work := t.TempDir()
-	for name, size := range map[string]int{"data/top.txt": 3, "data/sub/h.txt": 5, "data/sub/open/f.bin": 700, "data/sub/locked/inner/g.bin": 9000} {
-		file := filepath.Join(work, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, make([]byte, size), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	homeAt := filepath.Join(t.TempDir(), "home")
-	if home != "" {
-		homeAt = filepath.Join(work, filepath.FromSlash(home))
-	}
-	record := openListerRecord(t, Home(homeAt), work)
-	for _, path := range []string{"data", "data/sub/open", "data/sub/locked/inner"} {
-		if status, body := record.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`","refresh":false}`); status != http.StatusCreated {
-			t.Fatalf("register %s: %d %v", path, status, body)
-		}
-	}
-	locked := filepath.Join(work, "data", "sub", "locked")
-	if lockedFirst {
-		denyCoverageRead(t, locked)
-	}
-	listed := listOnce(t, record)
-	if lockedFirst {
-		assertUnreadCoverage(t, listed["result"].(map[string]any), "truncated", 1)
-	} else {
-		assertUnreadCoverage(t, listed["result"].(map[string]any), "full", 0)
-		denyCoverageRead(t, locked)
-	}
-	return partialFolder{listerRecord: record, inventory: listed["id"].(string), locked: locked}
+	var record *listerRecord
+	_, listed := swathtest.ListPartialFolder(t, lockedFirst, home, func(homeAt, work string) swathtest.Lister {
+		record = openListerRecord(t, Home(homeAt), work)
+		return record.Lister
+	})
+	return partialFolder{listerRecord: record, inventory: listed.Inventory, locked: listed.Locked}
 }
 
 // refresh refreshes path, answering with the status and the body, raw and
@@ -91,15 +67,9 @@ func (folder partialFolder) refresh(t *testing.T, path, request string) (int, st
 	return status, string(raw), body
 }
 
-func (folder partialFolder) observation(t *testing.T, path string) map[string]any {
-	t.Helper()
-	observation, _ := getCoverage(t, folder.listerRecord, "/api/v1/storage/work/path?path="+path)["observation"].(map[string]any)
-	return observation
-}
-
 func (folder partialFolder) result(t *testing.T) map[string]any {
 	t.Helper()
-	return folder.listerRecord.inventory(t, folder.inventory)["result"].(map[string]any)
+	return folder.listerRecord.Inventory(t, folder.inventory)["result"].(map[string]any)
 }
 
 // TestUnregisteredFolderPublishesWhatItCouldRead refreshes a folder that is
@@ -112,13 +82,13 @@ func (folder partialFolder) result(t *testing.T) map[string]any {
 // second refresh leaves nothing out anywhere.
 func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 	folder := newPartialFolder(t)
-	inner := folder.observation(t, "data/sub/locked/inner")
+	inner := folder.Observation(t, "data/sub/locked/inner")
 
 	status, raw, answer := folder.refresh(t, "data/sub", `{}`)
 	if status != http.StatusOK {
 		t.Fatalf("refresh: %d %s", status, raw)
 	}
-	assertUnreadCoverage(t, answer, "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, answer, "truncated", 1)
 	exclusions := answer["exclusions"].(map[string]any)
 	if exclusions["permission_denied"] != float64(1) || exclusions["io_error"] != float64(0) || answer["registration"] != nil {
 		t.Fatalf("answer = %s, want one entry denied and no registration", raw)
@@ -134,19 +104,19 @@ func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 		t.Fatalf("kept = %v, want data/sub/locked/inner not_reached", kept)
 	}
 
-	if after := folder.observation(t, "data/sub/locked/inner"); after["observed_at"] != inner["observed_at"] {
+	if after := folder.Observation(t, "data/sub/locked/inner"); after["observed_at"] != inner["observed_at"] {
 		t.Fatalf("path inside the locked folder = %v, want %v kept", after, inner)
 	}
-	assertUnreadCoverage(t, folder.observation(t, "data/sub/open"), "full", 0)
-	assertUnreadCoverage(t, folder.observation(t, "data"), "truncated", 1)
-	assertUnreadCoverage(t, folder.result(t), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data/sub/open"), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.Observation(t, "data"), "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, folder.result(t), "truncated", 1)
 
 	// A path registered now is first measured from the inventory in use.
 	for path, want := range map[string]string{"data/sub/open/f.bin": "full", "data/sub/h.txt": "full", "data/sub/locked": "truncated"} {
 		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
-		if got := folder.observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
+		if got := folder.Observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
 			t.Fatalf("%s read from the inventory = %v, want %s", path, got, want)
 		}
 	}
@@ -158,9 +128,9 @@ func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 		t.Fatalf("second refresh: %d %s, want full", status, raw)
 	}
 	for _, path := range []string{"data", "data/sub/locked", "data/sub/open", "data/sub/locked/inner"} {
-		assertUnreadCoverage(t, folder.observation(t, path), "full", 0)
+		swathtest.AssertUnreadCoverage(t, folder.Observation(t, path), "full", 0)
 	}
-	assertUnreadCoverage(t, folder.result(t), "full", 0)
+	swathtest.AssertUnreadCoverage(t, folder.result(t), "full", 0)
 }
 
 // TestUnregisteredFolderWithRequireFullWritesNothing refreshes the same
@@ -169,7 +139,7 @@ func TestUnregisteredFolderPublishesWhatItCouldRead(t *testing.T) {
 func TestUnregisteredFolderWithRequireFullWritesNothing(t *testing.T) {
 	folder := newPartialFolder(t)
 	digest := folder.result(t)["manifest_digest"]
-	above := folder.observation(t, "data")
+	above := folder.Observation(t, "data")
 	files := folderEntries(t, folder.home.InventoriesDirectory())
 
 	status, raw, answer := folder.refresh(t, "data/sub", `{"require_full":true}`)
@@ -179,7 +149,7 @@ func TestUnregisteredFolderWithRequireFullWritesNothing(t *testing.T) {
 	if got := folder.result(t)["manifest_digest"]; got != digest {
 		t.Fatalf("manifest digest = %v, want %v unchanged", got, digest)
 	}
-	if got := folder.observation(t, "data"); got["observed_at"] != above["observed_at"] || got["coverage"] != "full" {
+	if got := folder.Observation(t, "data"); got["observed_at"] != above["observed_at"] || got["coverage"] != "full" {
 		t.Fatalf("data = %v, want %v unchanged", got, above)
 	}
 	// Swath may leave an empty staging folder behind a refused strict
@@ -232,7 +202,7 @@ func TestRereadFolderUnderAnUnreadOneIsFull(t *testing.T) {
 		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
-		if got := folder.observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
+		if got := folder.Observation(t, path); got["coverage"] != want || got["source"] != "inventory" {
 			t.Fatalf("%s read from the inventory = %v, want %s", path, got, want)
 		}
 	}
@@ -249,12 +219,12 @@ func TestFolderUnreadByTheListingAndARefreshIsCountedOnce(t *testing.T) {
 		t.Fatalf("refresh: %d %s", status, raw)
 	}
 
-	assertUnreadCoverage(t, folder.result(t), "truncated", 1)
-	usage := getCoverage(t, folder.listerRecord, "/api/v1/storage/work/usage?path=data")
+	swathtest.AssertUnreadCoverage(t, folder.result(t), "truncated", 1)
+	usage := folder.listerRecord.Get(t, "/api/v1/storage/work/usage?path=data")
 	if usage["unread_entries"] != float64(1) || usage["unread_entries_only"] != float64(1) {
 		t.Fatalf("usage = %v, want one unread entry, exactly", usage)
 	}
-	entries := getCoverage(t, folder.listerRecord, "/api/v1/storage/work/entries?path=data")
+	entries := folder.listerRecord.Get(t, "/api/v1/storage/work/entries?path=data")
 	warnings, _ := json.Marshal(entries["warnings"])
 	if !strings.Contains(string(warnings), `{"code":"unread_entries","count":1}`) {
 		t.Fatalf("entries warnings = %s, want one unread entry", warnings)
@@ -275,7 +245,7 @@ func TestUnregisteredFolderWithTooManyUnreadPlacesPublishesTheirCount(t *testing
 		if err := os.MkdirAll(locked, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		denyCoverageRead(t, locked)
+		swathtest.DenyCoverageRead(t, locked)
 	}
 
 	status, raw, answer := folder.refresh(t, "data/sub", `{}`)
@@ -290,7 +260,7 @@ func TestUnregisteredFolderWithTooManyUnreadPlacesPublishesTheirCount(t *testing
 		if status, body := folder.serve(http.MethodPost, "/api/v1/storage/work/paths", `{"path":"`+path+`"}`); status != http.StatusCreated {
 			t.Fatalf("register %s: %d %v", path, status, body)
 		}
-		if got := folder.observation(t, path); got["coverage"] != "truncated" || got["source"] != "inventory" || got["unread_entries_only"] != nil {
+		if got := folder.Observation(t, path); got["coverage"] != "truncated" || got["source"] != "inventory" || got["unread_entries_only"] != nil {
 			t.Fatalf("%s read from the inventory = %v, want truncated with no exact count", path, got)
 		}
 	}
@@ -317,14 +287,14 @@ func TestUnregisteredFolderKeepsAPathItCouldLookUpButNotList(t *testing.T) {
 	}
 	kept := map[string]any{}
 	for _, path := range []string{"data/sub/locked/inner", "data/sub/locked/inner/g.bin"} {
-		kept[path] = folder.observation(t, path)["observed_at"]
+		kept[path] = folder.Observation(t, path)["observed_at"]
 	}
 
 	status, raw, answer := folder.refresh(t, "data/sub", `{}`)
 	if status != http.StatusOK {
 		t.Fatalf("refresh: %d %s", status, raw)
 	}
-	assertUnreadCoverage(t, answer, "truncated", 1)
+	swathtest.AssertUnreadCoverage(t, answer, "truncated", 1)
 	unchanged := answer["unchanged"].([]any)
 	if answer["unchanged_count"] != float64(2) || len(unchanged) != 2 {
 		t.Fatalf("answer = %s, want both paths inside the locked folder kept", raw)
@@ -336,7 +306,7 @@ func TestUnregisteredFolderKeepsAPathItCouldLookUpButNotList(t *testing.T) {
 		}
 	}
 	for path, observedAt := range kept {
-		if after := folder.observation(t, path); after["observed_at"] != observedAt {
+		if after := folder.Observation(t, path); after["observed_at"] != observedAt {
 			t.Fatalf("%s = %v, want the observation of %v kept", path, after, observedAt)
 		}
 	}

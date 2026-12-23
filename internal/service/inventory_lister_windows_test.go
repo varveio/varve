@@ -46,15 +46,20 @@ func TestTheListingRefusesAReplacedWorkspaceOnWindows(t *testing.T) {
 	}
 	testtemp.DirectoryLink(t, elsewhere, link)
 
-	child, startErr := workspace.StartInventory(files, 1, swathlist.Listing{Source: home}, ownership, time.Second)
-	if child != nil {
+	executable, err := thisExecutable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := swathlist.Command{Path: executable, Args: []string{swathlist.ChildArgument}, Env: os.Environ()}
+	started, startErr := workspace.StartInventory(files, 1, swathlist.Listing{Source: home}, child, ownership, time.Second)
+	if started != nil {
 		// The fixture writes its report before emitting its one output line.
-		_, _ = child.End()
+		_, _ = started.End()
 	}
 	if entries, err := os.ReadDir(replacement); err != nil || len(entries) != 0 {
 		t.Errorf("the replacement workspace holds %v (%v), want it empty", entries, err)
 	}
-	if child != nil || startErr == nil || !strings.Contains(startErr.Error(), "prepare the listing child: the listing child's working directory does not match the held workspace") {
-		t.Fatalf("StartInventory returned child=%t, err=%v, want a working directory mismatch during preparation", child != nil, startErr)
+	if started != nil || startErr == nil || !strings.Contains(startErr.Error(), "prepare the listing child: the listing child's working directory does not match the held workspace") {
+		t.Fatalf("StartInventory returned child=%t, err=%v, want a working directory mismatch during preparation", started != nil, startErr)
 	}
 }

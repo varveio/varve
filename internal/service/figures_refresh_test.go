@@ -18,6 +18,8 @@ import (
 
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -188,15 +190,15 @@ func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			record := newBucketRecord(t, lakeObjects(), "a/", "a/b/")
+			record := newBucketRecord(t, swathtest.LakeObjects(), "a/", "a/b/")
 			record.count(t)
-			record.store.put("a/b/more", 53, "STANDARD")
+			record.store.Put("a/b/more", 53, "STANDARD")
 
 			refreshed := refreshInto(t, record.lister, record.id, "a/b/", refreshOptions{paths: test.paths(record)})
-			if refreshed.version == nil {
+			if refreshed.Version == nil {
 				t.Fatal("the read was written into no version")
 			}
-			if counted := refreshed.version.Counted != nil && refreshed.version.Figures != nil; counted != test.counts {
+			if counted := refreshed.Version.Counted != nil && refreshed.Version.Figures != nil; counted != test.counts {
 				t.Errorf("the version was counted: %t, want %t", counted, test.counts)
 			}
 		})
@@ -209,7 +211,7 @@ func TestRefreshCountsAVersionOnlyWithAnInventoryReader(t *testing.T) {
 // answer, so that no note says its files are left out, and as uncounted
 // where no path of the answer adds them.
 func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
-	record := newBucketRecord(t, map[string]storeObject{"a.dat": {size: 10}, "b/y.dat": {size: 20}})
+	record := newBucketRecord(t, map[string]testobjectstore.Object{"a.dat": {Size: 10}, "b/y.dat": {Size: 20}})
 	record.count(t)
 	// Past the limit the root is not read again, and b/ holds its newest
 	// object.
@@ -230,7 +232,7 @@ func TestGroupsCountAPathWithNoFiguresAboveIt(t *testing.T) {
 	} {
 		answer := record.queryAnswer(t, `{"include": ["groups"], "group_by": ["team"], "filter": {"storage_ids": ["`+record.id.String()+`"]`+test.scope+`}}`)
 		values := map[string]map[string]any{}
-		for _, value := range at(answer, "groups.team.values").([]any) {
+		for _, value := range swathtest.At(answer, "groups.team.values").([]any) {
 			row := value.(map[string]any)
 			values[fmt.Sprint(row["value"])] = row
 		}
@@ -260,11 +262,11 @@ func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
 		{"p/", "top.dat", true},
 		{"p/b/", "p/b/x.dat", false},
 	} {
-		objects := map[string]storeObject{"top.dat": {size: 10}, "p/z.dat": {size: 7}, "p/b/x.dat": {size: 20}, "p/b/c/y.dat": {size: 5}}
-		size := objects[test.newest].size
+		objects := map[string]testobjectstore.Object{"top.dat": {Size: 10}, "p/z.dat": {Size: 7}, "p/b/x.dat": {Size: 20}, "p/b/c/y.dat": {Size: 5}}
+		size := objects[test.newest].Size
 		delete(objects, test.newest)
 		record := newBucketRecord(t, objects, "old/", "d/")
-		record.store.put(test.newest, size, "STANDARD")
+		record.store.Put(test.newest, size, "STANDARD")
 		record.list(t)
 		record.count(t)
 		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/relink?path=old/", `{"to_path": "p/b/"}`); status != http.StatusOK {
@@ -274,7 +276,7 @@ func TestRefreshGivesFiguresToAPathWithNone(t *testing.T) {
 			t.Fatal("p/b/ has figures after its relink; want none")
 		}
 
-		record.store.put("p/b/c/y.dat", 30, "STANDARD")
+		record.store.Put("p/b/c/y.dat", 30, "STANDARD")
 		if status, answer := record.lister.serve(http.MethodPost, "/api/v1/storage/lake/path/refresh?path="+test.prefix, `{}`); status != http.StatusOK && status != http.StatusAccepted {
 			t.Fatalf("refresh %q = %d %v", test.prefix, status, answer)
 		}

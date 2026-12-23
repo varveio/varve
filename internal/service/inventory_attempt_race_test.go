@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // withListerOver makes record's handler serve through a lister composed by
@@ -20,7 +21,7 @@ import (
 func (record *listerRecord) withListerOver(t *testing.T, store storage.InventoryListStore) {
 	t.Helper()
 	backend := record.backend
-	backend.Lister = newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home, nil)
+	backend.Lister = newInventoryLister(store, backend.Service, backend.Refresher, record.home, record.home, listingRunner(record.home, store))
 	t.Cleanup(func() { _ = backend.Lister.Close(context.Background()) })
 	record.backend = backend
 	record.serve = wiredServer(t, backend)
@@ -93,8 +94,8 @@ func TestACreateThatFindsNoListingToJoinAsksAgain(t *testing.T) {
 	record := newListerRecord(t)
 	record.withListerOver(t, settledFirstStore{record.store})
 
-	status, answer := record.create(t, "")
-	wantError(t, "createInventory with nothing to join", status, answer, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
+	status, answer := record.Create(t, "")
+	swathtest.WantError(t, "createInventory with nothing to join", status, answer, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
 }
 
 // heldCheckStore is the record's store where the first resume's check 3
@@ -154,7 +155,7 @@ func TestTheLoserOfTwoResumesIsRefusedForWhatTheWinnerMadeIt(t *testing.T) {
 	t.Setenv(hangingListerVariable, "1")
 	record := newListerRecord(t)
 	id := record.recordOrphan(t)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 	store := &heldCheckStore{
@@ -257,7 +258,7 @@ func TestAResumeThatReadTheInventoryBeforeAnotherRanToItsEndIsRefusedForItsStatu
 	skipWithoutSIGTERM(t)
 	record := newListerRecord(t)
 	id := record.recordOrphan(t)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 	store := pausedReadStore{InventoryListStore: record.store, made: &atomic.Bool{}, read: make(chan struct{}), release: make(chan struct{})}
@@ -273,7 +274,7 @@ func TestAResumeThatReadTheInventoryBeforeAnotherRanToItsEndIsRefusedForItsStatu
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("the other resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
+	if ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("the other resume's listing reads %v", ended)
 	}
 	t.Setenv(hangingListerVariable, "1")

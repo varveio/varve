@@ -35,8 +35,9 @@ loser checks the winning inventory before joining it.
 
 ## Workspace and shutdown
 
-The managed workspace is `inventories/STORAGE-ID/INVENTORY-ID/` under the record's
-home. The manifest and parts live inside. The lock files and attempt-specific reports
+The managed workspace is `inventories/STORAGE-ID/INVENTORY-ID/` under the home the
+[runner](../../internal/listingrun/runner.go) is given (`listingrun.Options.Home`; for
+`varve`, the record's home). The manifest and parts live inside. The lock files and attempt-specific reports
 and logs are siblings of the run directory.
 
 Inspect the directory that was held, even if its old name now points elsewhere.
@@ -52,7 +53,7 @@ initiate shutdown.
 The owner watches that row. After the ten-second stop allowance the runner kills a
 child that still has not exited. A repeated cancel of an ended inventory returns its
 settled state. [Attempt control](../../internal/storage/inventory_attempt.go) ·
-[Bounded stop](../../internal/service/inventory_attempt.go)
+[Bounded stop](../../internal/listingrun/attempt.go)
 
 Two failure modes need distinct tests. One kills the carrier. The others send
 cancellation through another record handle or make the lister ignore it.

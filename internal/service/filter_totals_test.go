@@ -10,6 +10,9 @@ import (
 	"maps"
 	"net/http"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
+	"github.com/varveio/varve/internal/testobjectstore"
 )
 
 // productLake is a Bucket of one-byte objects with registered paths that
@@ -28,10 +31,10 @@ import (
 // and one object at the root.
 func productLake(t *testing.T) bucketRecord {
 	t.Helper()
-	objects := map[string]storeObject{"root.txt": {size: 1}}
+	objects := map[string]testobjectstore.Object{"root.txt": {Size: 1}}
 	add := func(folder string, count int) {
 		for index := range count {
-			objects[fmt.Sprintf("%sf%d", folder, index)] = storeObject{size: 1}
+			objects[fmt.Sprintf("%sf%d", folder, index)] = testobjectstore.Object{Size: 1}
 		}
 	}
 	add("prod/", 1)
@@ -78,17 +81,17 @@ func (record bucketRecord) filterTotals(t *testing.T, filter, key string) (float
 	if status != http.StatusOK {
 		t.Fatalf("queryPaths %s = %d %v", body, status, answer)
 	}
-	summary, counted := at(answer, "summary.file_count").(float64)
+	summary, counted := swathtest.At(answer, "summary.file_count").(float64)
 	if !counted {
 		summary = -1
-	} else if basis := at(answer, "summary.basis"); basis != "partition" {
+	} else if basis := swathtest.At(answer, "summary.basis"); basis != "partition" {
 		t.Fatalf("%s: summary basis %v, want partition", body, basis)
 	}
 	if key == "" {
 		return summary, nil
 	}
 	groups := map[string]float64{}
-	for _, value := range at(answer, "groups."+key+".values").([]any) {
+	for _, value := range swathtest.At(answer, "groups."+key+".values").([]any) {
 		fields := value.(map[string]any)
 		name := "null"
 		if fields["value"] != nil {
@@ -170,7 +173,7 @@ func (record bucketRecord) queryAnswer(t *testing.T, body string) map[string]any
 func groupValues(t *testing.T, answer map[string]any, key string) map[string]map[string]any {
 	t.Helper()
 	values := map[string]map[string]any{}
-	for _, value := range at(answer, "groups."+key+".values").([]any) {
+	for _, value := range swathtest.At(answer, "groups."+key+".values").([]any) {
 		fields := value.(map[string]any)
 		name := "null"
 		if fields["value"] != nil {
@@ -189,14 +192,14 @@ func TestFilterGroupsOfPathsInsideAMatch(t *testing.T) {
 	record := productLake(t)
 	answer := record.queryAnswer(t, `{"include": ["groups"], "group_by": ["owner"], "group_attributes": ["kind"], "filter": {"query": "@kind:product"}}`)
 	lee := groupValues(t, answer, "owner")["lee"]
-	if lee["file_count"] != float64(3) || lee["path_count"] != float64(0) || at(lee, "attributes.kind.count") != float64(0) {
+	if lee["file_count"] != float64(3) || lee["path_count"] != float64(0) || swathtest.At(lee, "attributes.kind.count") != float64(0) {
 		t.Errorf("lee: %v, want 3 files of no path and no kind", lee)
 	}
 
 	answer = record.queryAnswer(t, `{"include": ["groups", "summary"], "group_by": ["owner"], "group_unfiltered_keys": true, "filter": {"under_path": "prod/", "query": "@kind:product owner:dana"}}`)
 	values := groupValues(t, answer, "owner")
-	if at(answer, "summary.file_count") != float64(9) || values["dana"]["file_count"] != float64(9) || values["lee"]["file_count"] != float64(3) {
-		t.Errorf("unfiltered by owner: summary %v, groups %v; want 9, dana 9 and lee 3", at(answer, "summary.file_count"), values)
+	if swathtest.At(answer, "summary.file_count") != float64(9) || values["dana"]["file_count"] != float64(9) || values["lee"]["file_count"] != float64(3) {
+		t.Errorf("unfiltered by owner: summary %v, groups %v; want 9, dana 9 and lee 3", swathtest.At(answer, "summary.file_count"), values)
 	}
 }
 
@@ -211,7 +214,7 @@ func TestFilterInsideAMatchAddsNoZeroOfAnUnlistedPath(t *testing.T) {
 	}
 	record.build(t, `{"register_min_objects": 4}`)
 
-	summary := at(record.queryAnswer(t, `{"include": ["summary"], "filter": {"query": "@kind:product"}}`), "summary").(map[string]any)
+	summary := swathtest.At(record.queryAnswer(t, `{"include": ["summary"], "filter": {"query": "@kind:product"}}`), "summary").(map[string]any)
 	if summary["file_count"] != float64(16) || summary["unobserved_count"] != float64(1) || summary["size_unknown_count"] != float64(1) {
 		t.Errorf("summary %v; want 16 files and prod/ghost/ never refreshed", summary)
 	}

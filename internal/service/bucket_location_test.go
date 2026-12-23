@@ -13,23 +13,24 @@ import (
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
 func TestStorageUsageEstimatesAGCSBucketsStorageCost(t *testing.T) {
 	ctx := context.Background()
 	record := openV1Record(t)
-	created, err := record.addStorage(ctx, apiv1.CreateStorageRequest{Slug: new("research"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(true)})
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Slug: new("research"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(true)})
 	settings, settingsErr := created.Storage.Settings.AsGCSSettings()
 	if err != nil || settingsErr != nil || settings.Bucket != "fixture-gcs" || settings.Location != nil {
 		t.Fatalf("addStorage = (%+v, %v), settings = (%+v, %v), want no location", created, err, settings, settingsErr)
 	}
-	id := storageIDOf(t, created.Storage)
-	if err := record.importInUse(ctx, id.String(), copySwathTestDataset(t, swathFixture(t, gcsFixture))); err != nil {
+	id := swathtest.StorageIDOf(t, created.Storage)
+	if err := record.ImportInUse(ctx, id.String(), swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))); err != nil {
 		t.Fatal(err)
 	}
 
-	unpriced, err := record.usage(ctx, id.String(), apiv1.GetUsageParams{})
+	unpriced, err := record.Usage(ctx, id.String(), apiv1.GetUsageParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +39,10 @@ func TestStorageUsageEstimatesAGCSBucketsStorageCost(t *testing.T) {
 	}
 
 	location := apiv1.GCSPatch{Location: wire.Of("us-central1"), LocationType: wire.Of(string(apiv1.GCSLocationTypeRegion))}
-	if _, err := record.updateStorage(ctx, id.String(), apiv1.StoragePatch{Kind: new(apiv1.StorageKindBucket), Protocol: new(apiv1.StorageProtocolGcs), Settings: patchStorageSettings(location)}); err != nil {
+	if _, err := record.UpdateStorage(ctx, id.String(), apiv1.StoragePatch{Kind: new(apiv1.StorageKindBucket), Protocol: new(apiv1.StorageProtocolGcs), Settings: patchStorageSettings(location)}); err != nil {
 		t.Fatal(err)
 	}
-	result, err := record.usage(ctx, id.String(), apiv1.GetUsageParams{})
+	result, err := record.Usage(ctx, id.String(), apiv1.GetUsageParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,13 +85,13 @@ func TestAddingABucketReadsNoProvider(t *testing.T) {
 	record := openV1Record(t)
 
 	additions := []apiv1.CreateStorageRequest{
-		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-s3", Region: "us-east-1", EndpointURL: new(provider.URL)}), LiveListing: new(true)},
-		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-aws", Region: "us-east-1"}), LiveListing: new(true)},
-		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(true)},
-		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: newStorageSettings(apiv1.NewAzureBlobContainer{Container: "fixture-azure", StorageAccount: "fixturestore"})},
+		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-s3", Region: "us-east-1", EndpointURL: new(provider.URL)}), LiveListing: new(true)},
+		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-aws", Region: "us-east-1"}), LiveListing: new(true)},
+		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(true)},
+		{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: swathtest.NewStorageSettings(apiv1.NewAzureBlobContainer{Container: "fixture-azure", StorageAccount: "fixturestore"})},
 	}
 	for _, request := range additions {
-		if _, err := record.addStorage(t.Context(), request); err != nil {
+		if _, err := record.AddStorage(t.Context(), request); err != nil {
 			t.Fatalf("addStorage(%+v) error = %v", request, err)
 		}
 	}

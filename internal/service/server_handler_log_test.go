@@ -15,6 +15,7 @@ import (
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -52,7 +53,7 @@ func TestAServerLogsARecordFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = client.AddStorageWithResponse(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: newStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()})})
+	_, err = client.AddStorageWithResponse(t.Context(), apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()})})
 
 	var failure *apierr.Error
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")

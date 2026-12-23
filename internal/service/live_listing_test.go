@@ -13,22 +13,23 @@ import (
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
 	providerCalls := 0
-	harness.source.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
+	harness.setOpenLive(func(context.Context, storage.BucketRecord, bool) (swathsource.Lister, error) {
 		providerCalls++
 		return liveObjectLister(), nil
 	})
 
-	created, err := harness.record.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, LiveListing: new(false), Protocol: new(apiv1.StorageProtocolS3), Settings: newStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-bucket", Region: "us-east-1"})})
+	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, LiveListing: new(false), Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "fixture-bucket", Region: "us-east-1"})})
 	if err != nil || created.Storage.LiveListing {
 		t.Fatalf("create Bucket = (%+v, %v), want live listing off", created.Storage, err)
 	}
-	id := storageIDOf(t, created.Storage)
+	id := swathtest.StorageIDOf(t, created.Storage)
 
 	_, err = contentsPage(harness, id, "", 10, nil)
 	assertLiveListingOff(t, err)
@@ -38,7 +39,7 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 		t.Fatalf("a Bucket with live listing off was listed live %d times", providerCalls)
 	}
 
-	harness.importSwath(t, id, swathFixture(t, s3Fixture))
+	harness.importSwath(t, id, swathtest.Dataset(t, swathtest.S3Objects))
 	page, err := contentsPage(harness, id, "", 10, nil)
 	if err != nil || page.Source != storage.EntrySourceInventory {
 		t.Fatalf("inventory page = (%+v, %v)", page, err)
@@ -61,11 +62,11 @@ func TestBucketLiveListingOffReadsOnlyItsInventory(t *testing.T) {
 func TestFilesystemLiveListingIsOnUntilTurnedOff(t *testing.T) {
 	harness := newBrowseHarness(t)
 	ctx := context.Background()
-	created, err := harness.record.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: newStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()})})
+	created, err := harness.record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()})})
 	if err != nil || !created.Storage.LiveListing {
 		t.Fatalf("create Filesystem = (%+v, %v), want live listing on", created.Storage, err)
 	}
-	id := storageIDOf(t, created.Storage)
+	id := swathtest.StorageIDOf(t, created.Storage)
 
 	live := storage.EntrySourceLive
 	if _, err := harness.inventories.ListEntries(ctx, id, "", explore.EntriesRequest{Source: &live, Limit: 10}); err != nil {

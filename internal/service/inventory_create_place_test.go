@@ -63,7 +63,7 @@ func TestCreateInventoryListsThePlaceItChecked(t *testing.T) {
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		status, body := record.create(t, "")
+		status, body := record.Create(t, "")
 		answered <- answer{status, body}
 	}()
 	select {
@@ -93,7 +93,7 @@ func TestCreateInventoryListsThePlaceItChecked(t *testing.T) {
 
 	created := <-answered
 	if created.status == http.StatusCreated {
-		record.waitFor(t, created.body["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
+		record.WaitFor(t, created.body["inventory"].(map[string]any)["id"].(string), "completed", "failed", "interrupted", "canceled")
 	}
 	if _, err := os.Stat(arguments); err == nil && recordedListing(t, arguments).Source == placeA {
 		t.Fatalf("createInventory = %d %v listed A, the place it read before the move", created.status, created.body)

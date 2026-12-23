@@ -13,6 +13,7 @@ import (
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -23,15 +24,15 @@ func importedAt(t *testing.T, base string) (wiredRecord, string) {
 	t.Helper()
 	record := newWiredRecord(t)
 	root := t.TempDir()
-	if status, body := record.call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "kind": "filesystem", "settings": {"path": %q}}`, root)); status != http.StatusCreated {
+	if status, body := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug": "work", "kind": "filesystem", "settings": {"path": %q}}`, root)); status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, body)
 	}
 
 	location := filepath.Join(base, "real", "dataset")
-	if err := os.CopyFS(location, os.DirFS(oneFilesystemListing(t, root))); err != nil {
+	if err := os.CopyFS(location, os.DirFS(swathtest.OneFilesystemListing(t, root))); err != nil {
 		t.Fatal(err)
 	}
-	status, imported := record.importing(t, "work", map[string]any{"location": location, "use": false})
+	status, imported := record.Importing(t, "work", map[string]any{"location": location, "use": false})
 	if status != http.StatusCreated {
 		t.Fatalf("importInventory = %d %v", status, imported)
 	}
@@ -46,7 +47,7 @@ func TestImportedListingLaterReadFollowsNoLink(t *testing.T) {
 	t.Run("plain", func(t *testing.T) {
 		record, inventory := importedAt(t, t.TempDir())
 
-		status, answer := record.patchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`)
+		status, answer := record.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`)
 		if status != http.StatusOK || answer["inventory_id"] != inventory {
 			t.Fatalf("updateStorage = %d %v", status, answer)
 		}
@@ -63,9 +64,9 @@ func TestImportedListingLaterReadFollowsNoLink(t *testing.T) {
 		}
 		testtemp.Symlink(t, "moved", filepath.Join(base, "real"))
 
-		status, answer := record.patchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`)
-		wantError(t, "a later read through a link", status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", map[string]any{"reason": "unreadable"})
-		if status, got := record.call(t, http.MethodGet, "/api/v1/storage/work", ""); status != http.StatusOK || got["inventory_id"] != nil {
+		status, answer := record.PatchStorage(t, "work", `{"inventory_id": "`+inventory+`"}`)
+		swathtest.WantError(t, "a later read through a link", status, answer, http.StatusConflict, "INVENTORY_NOT_USABLE", map[string]any{"reason": "unreadable"})
+		if status, got := record.Call(t, http.MethodGet, "/api/v1/storage/work", ""); status != http.StatusOK || got["inventory_id"] != nil {
 			t.Fatalf("getStorage = %d %v, want none in use", status, got)
 		}
 		if observation := record.observation(t, ""); observation != nil {
@@ -102,18 +103,18 @@ func TestAHomeReachedThroughASymlinkReadsItsListingFollowingNoLinkBelow(t *testi
 		}
 	}()
 	selected := v1Over(t, backend, home)
-	id, _ := selected.inventoryFilesystemID(t)
+	id, _ := selected.InventoryFilesystemID(t)
 	inventory := requestListing(t, selected, id)
 
 	clear := func() {
 		t.Helper()
-		if _, err := selected.updateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
+		if _, err := selected.UpdateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
 			t.Fatalf("take out of use = %v", err)
 		}
 	}
 	putInUse := func() error {
 		clear()
-		_, err := selected.updateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(inventory)})
+		_, err := selected.UpdateStorage(ctx, id.String(), apiv1.StoragePatch{InventoryID: wire.Of(inventory)})
 		return err
 	}
 	if err := putInUse(); err != nil {
@@ -127,23 +128,9 @@ func TestAHomeReachedThroughASymlinkReadsItsListingFollowingNoLinkBelow(t *testi
 	if err := putInUse(); !errors.As(err, &refused) || refused.Code() != apierr.CodeInventoryNotUsable || refused.Details()["reason"] != "unreadable" {
 		t.Fatalf("put in use through a link = %v, want INVENTORY_NOT_USABLE unreadable", err)
 	}
-	read, err := selected.getStorage(ctx, id.String())
+	read, err := selected.GetStorage(ctx, id.String())
 	if err != nil || read.InventoryID != nil {
 		t.Fatalf("storage = (%v, %v), want none in use", read.InventoryID, err)
-	}
-}
-
-// A dataset whose location is gone, or holds no manifest, is still the
-// missing dataset its handle's errors name.
-func TestOpenDatasetMissing(t *testing.T) {
-	gone := filepath.Join(t.TempDir(), "gone")
-	empty := t.TempDir()
-	for name, location := range map[string]string{"gone": gone, "no manifest": empty} {
-		listing, err := openDataset(t.Context(), location, nil, nil, datasetReads{})
-		if !errors.Is(err, errDatasetMissing) {
-			_ = listing.Close()
-			t.Errorf("%s: openDataset = %v, want errDatasetMissing", name, err)
-		}
 	}
 }
 

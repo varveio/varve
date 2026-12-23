@@ -697,7 +697,7 @@ func TestDuckDBParity(t *testing.T) {
 	})
 
 	t.Run("filesystem", func(t *testing.T) {
-		input := openRealRun(t, filepath.Join("..", "service", "testdata", "local-entries"))
+		input := openRealRun(t, filepath.Join("..", "swathtest", "testdata", "local-entries"))
 		// A directory and its nested child, a file, and "di", which must not
 		// govern "dir/".
 		input.registrations = []Registration{

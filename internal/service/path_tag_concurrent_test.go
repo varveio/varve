@@ -39,7 +39,7 @@ func TestConcurrentTagWritesOfOnePathBothSurvive(t *testing.T) {
 	}
 	interleaved := record
 	interleaved.backend.Service = teststorage.New(record.store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, clock, nil)
-	interleaved.handler = NewAPIHandler(interleaved.backend)
+	interleaved.Handler = NewAPIHandler(interleaved.backend)
 
 	bodies := []string{`{"tags": {"owner": "dana"}}`, `{"tags": {"stage": "raw"}}`}
 	statuses := make([]int, len(bodies))
@@ -70,7 +70,7 @@ func TestConcurrentTagWritesOfOnePathBothSurvive(t *testing.T) {
 		}
 	}
 
-	status, answer := record.call(t, http.MethodGet, "/api/v1/storage/work/path?path=dir", "")
+	status, answer := record.Call(t, http.MethodGet, "/api/v1/storage/work/path?path=dir", "")
 	if status != http.StatusOK {
 		t.Fatalf("getPath = %d %v", status, answer)
 	}
@@ -87,7 +87,7 @@ func patchPath(record wiredRecord, path, body string) (int, map[string]any) {
 	request := httptest.NewRequest(http.MethodPatch, "/api/v1/storage/work/path?path="+url.QueryEscape(path), strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/merge-patch+json")
 	response := httptest.NewRecorder()
-	record.handler.ServeHTTP(response, request)
+	record.Handler.ServeHTTP(response, request)
 
 	var answer map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {

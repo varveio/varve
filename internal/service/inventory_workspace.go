@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/localfs"
 )
 
@@ -34,11 +35,11 @@ type rootCheck struct {
 // manifest records its source as JSON text, which cannot carry the path, so
 // the listing could never be shown to be of this Filesystem.
 func (check rootCheck) CheckFilesystemSource(ctx context.Context, locator string) error {
-	listed, err := filesystemInventorySource(locator)
+	root, err := listingread.FilesystemRoot(locator)
 	if err != nil {
 		return err
 	}
-	if !utf8.ValidString(listed.root) {
+	if !utf8.ValidString(root) {
 		return notUTF8Root()
 	}
 

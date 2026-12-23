@@ -15,8 +15,10 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
 
@@ -100,7 +102,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 
 	for _, directory := range []string{"empty", "one/deep/deeper", "two/left", "two/right"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o700); err != nil {
@@ -120,15 +122,15 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 	testtemp.Symlink(t, "a.txt", filepath.Join(root, "link"))
 	folders := []string{"", "empty", "one", "one/deep", "two", "two/left", "two/right"}
 	for _, path := range folders[1:] {
-		if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if listed := selected.listInventory(t, id.String()); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
+	if listed := selected.ListInventory(t, id.String()); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
 		t.Fatalf("inventory = %+v, want it completed and in use", listed)
 	}
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "empty", "one", "two")
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "empty", "one", "two")
 
 	refreshed := map[string]measure{}
 	for _, path := range folders {
@@ -196,8 +198,8 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 		// any a test host gives a small folder.
 		before, _ := usageMeasures(t, selected, id, "")
 		const rootBytes = 1 << 20
-		dataset := listingWithRootAllocation(t, root, new(int64(rootBytes)))
-		imported, err := selected.importInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
+		dataset := swathtest.ListingWithRootAllocation(t, root, new(int64(rootBytes)))
+		imported, err := selected.ImportInventory(ctx, id.String(), apiv1.ImportInventoryRequest{Location: dataset})
 		if err != nil || !imported.Inventory.InUse {
 			t.Fatalf("import with saved root allocation = %+v, %v", imported, err)
 		}
@@ -211,9 +213,9 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 		if err != nil || !attached {
 			t.Fatalf("inventory handle = %+v, attached %t, %v", handle, attached, err)
 		}
-		browser := newInventoryBrowser(store)
-		t.Cleanup(func() { _ = browser.Close() })
-		observer, err := newRefreshObserverResolver("test", browser, resolverOptions{}).ResolveInventory(ctx, id, binding, handle)
+		reads := listingread.New(store, listingread.Options{})
+		t.Cleanup(func() { _ = reads.Close() })
+		observer, err := reads.Resolver("test").(storage.InventoryRefreshObserverResolver).ResolveInventory(ctx, id, binding, handle)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +239,7 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 			t.Errorf("inventory root refresh = %+v, want %+v", refreshed, want)
 		}
 		if published := imported.Inventory.Result; published == nil || published.AllocatedBytes == nil || *published.AllocatedBytes != want.bytes {
-			t.Errorf("published inventory result = %s, want %d allocated bytes", asJSON(t, published), want.bytes)
+			t.Errorf("published inventory result = %s, want %d allocated bytes", swathtest.AsJSON(t, published), want.bytes)
 		}
 	})
 }
@@ -250,26 +252,26 @@ func TestFilesystemFiguresAreOneMeasure(t *testing.T) {
 func TestFilesystemUnreadCountIsTheRuns(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	directories := []string{"", "dir", "dir/nested"}
 
-	location := refreshableDatasetAt(t, localFixture, root)
-	editManifest(t, location, func(manifest map[string]any) {
-		coverage := swathExtension(manifest)["coverage"].(map[string]any)
+	location := swathtest.RefreshableDatasetAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, location, func(manifest map[string]any) {
+		coverage := swathtest.Extension(manifest)["coverage"].(map[string]any)
 		coverage["complete"], coverage["unreadable"] = false, 2
 		coverage["exclusions"] = []any{"dir/inventories/"}
 	})
-	if err := selected.importInUse(ctx, id.String(), location); err != nil {
+	if err := selected.ImportInUse(ctx, id.String(), location); err != nil {
 		t.Fatal(err)
 	}
 	// Registered after the import, so that their first figures come from
 	// the listing, not a live read of the empty tree.
 	for _, path := range directories[1:] {
-		if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "dir")
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "dir")
 
 	for _, path := range directories {
 		observation := observationOf(t, selected, id, path)

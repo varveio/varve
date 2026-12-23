@@ -18,6 +18,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestRefreshPathFromTheInventoryIsTheReadersTally makes an inventory of a
@@ -32,8 +33,8 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	opened := openV1Record(t)
-	created, root := opened.inventoryFilesystem(t)
-	id, home := storageIDOf(t, created), opened.home
+	created, root := opened.InventoryFilesystem(t)
+	id, home := swathtest.StorageIDOf(t, created), opened.home
 	top := filepath.Join(root, "top")
 	pair := filepath.Join(top, "pair")
 	if err := os.MkdirAll(pair, 0o700); err != nil {
@@ -50,11 +51,11 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	if err := os.Symlink("one.txt", filepath.Join(pair, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if listed := opened.listInventory(t, created.ID); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
+	if listed := opened.ListInventory(t, created.ID); listed.Status != apiv1.InventoryStatusCompleted || !listed.InUse {
 		t.Fatalf("inventory = %+v, want it completed and in use", listed)
 	}
 
-	v1 := opened.client
+	v1 := opened.Client
 	harness := refreshHarness{v1: v1, id: id, root: root, home: home}
 	harness.register(t, "top", "top/pair")
 	if _, err := v1.UpdateStorageWithBodyWithResponse(ctx, id.String(), nil, "application/merge-patch+json", strings.NewReader(`{"slug": "work"}`)); err != nil {
@@ -65,15 +66,15 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inventory, _ := at(decoded(t, described.Body), "inventory_id").(string)
+	inventory, _ := swathtest.At(swathtest.Decoded(t, described.Body), "inventory_id").(string)
 	if inventory == "" {
 		t.Fatalf("storage = %s, want an inventory in use", described.Body)
 	}
 	status, body := harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "`+inventory+`"}`)
-	if status != http.StatusOK || at(body, "source") != "inventory" || at(body, "inventory_id") != inventory || at(body, "updated_count") != 2.0 {
+	if status != http.StatusOK || swathtest.At(body, "source") != "inventory" || swathtest.At(body, "inventory_id") != inventory || swathtest.At(body, "updated_count") != 2.0 {
 		t.Fatalf("refresh from the inventory = %d %v", status, body)
 	}
-	observedAt := at(body, "observed_at")
+	observedAt := swathtest.At(body, "observed_at")
 
 	read := map[string]any{}
 	for _, level := range []string{"", "top"} {
@@ -82,32 +83,32 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		page := decoded(t, response.Body)
-		if at(page, "listing.observed_at") != observedAt || at(page, "listing.inventory_id") != inventory {
-			t.Fatalf("observed at %v, want the end of the listing the reader gives, %v", observedAt, at(page, "listing"))
+		page := swathtest.Decoded(t, response.Body)
+		if swathtest.At(page, "listing.observed_at") != observedAt || swathtest.At(page, "listing.inventory_id") != inventory {
+			t.Fatalf("observed at %v, want the end of the listing the reader gives, %v", observedAt, swathtest.At(page, "listing"))
 		}
 		for _, entry := range page["items"].([]any) {
-			read[at(entry, "path").(string)] = at(entry, "subtree")
+			read[swathtest.At(entry, "path").(string)] = swathtest.At(entry, "subtree")
 		}
 	}
 	for _, path := range []string{"top", "top/pair"} {
-		observation := at(harness.path(t, path), "observation")
-		if at(observation, "source") != "inventory" || at(observation, "inventory_id") != inventory || at(observation, "observed_at") != observedAt {
+		observation := swathtest.At(harness.path(t, path), "observation")
+		if swathtest.At(observation, "source") != "inventory" || swathtest.At(observation, "inventory_id") != inventory || swathtest.At(observation, "observed_at") != observedAt {
 			t.Fatalf("%s observation = %v, want it from %s", path, observation, inventory)
 		}
-		got, want := at(observation, "subtree"), read[path]
+		got, want := swathtest.At(observation, "subtree"), read[path]
 		for _, figure := range []string{"file_count", "size_bytes", "allocated_bytes", "last_modified_at"} {
-			if at(got, figure) == nil || at(got, figure) != at(want, figure) {
-				t.Errorf("%s %s = %v from the refresh, %v from the reader", path, figure, at(got, figure), at(want, figure))
+			if swathtest.At(got, figure) == nil || swathtest.At(got, figure) != swathtest.At(want, figure) {
+				t.Errorf("%s %s = %v from the refresh, %v from the reader", path, figure, swathtest.At(got, figure), swathtest.At(want, figure))
 			}
 		}
 	}
-	if pairFiles := at(harness.path(t, "top/pair"), "observation.subtree.file_count"); pairFiles != 2.0 {
+	if pairFiles := swathtest.At(harness.path(t, "top/pair"), "observation.subtree.file_count"); pairFiles != 2.0 {
 		t.Fatalf("top/pair holds %v files, want the hard-linked one once", pairFiles)
 	}
 
 	status, body = harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory", "expected_inventory_id": "inv_d6jc2s8fctc5g3p2m7g0"}`)
-	if status != http.StatusConflict || at(body, "error.code") != "INVENTORY_CONFLICT" || at(body, "error.details.inventory_id") != inventory {
+	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_CONFLICT" || swathtest.At(body, "error.details.inventory_id") != inventory {
 		t.Fatalf("expecting another inventory = %d %v", status, body)
 	}
 
@@ -133,9 +134,9 @@ func TestRefreshPathFromTheInventoryIsTheReadersTally(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reencodeManifest(t, handle.Location)
+	swathtest.ReencodeManifest(t, handle.Location)
 	status, body = harness.refresh(t, ctx, id.String(), "top", `{"source": "inventory"}`)
-	if status != http.StatusConflict || at(body, "error.code") != "INVENTORY_NOT_USABLE" || at(body, "error.details.reason") != "unreadable" {
+	if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_NOT_USABLE" || swathtest.At(body, "error.details.reason") != "unreadable" {
 		t.Fatalf("a replaced manifest = %d %v", status, body)
 	}
 }
@@ -167,10 +168,10 @@ func TestRefreshPathOfARootThatCannotBeOpened(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(harness.root, 0o700) })
 
 	status, body := harness.refresh(t, t.Context(), harness.id.String(), "data", `{}`)
-	if status != http.StatusConflict || at(body, "error.code") != "STORAGE_UNREACHABLE" || at(body, "error.details.reason") != "not_a_mount" {
+	if status != http.StatusConflict || swathtest.At(body, "error.code") != "STORAGE_UNREACHABLE" || swathtest.At(body, "error.details.reason") != "not_a_mount" {
 		t.Fatalf("a root that cannot be opened = %d %v", status, body)
 	}
-	if data := harness.path(t, "data"); at(data, "observation") != nil {
-		t.Fatalf("an unreachable read published %v", at(data, "observation"))
+	if data := harness.path(t, "data"); swathtest.At(data, "observation") != nil {
+		t.Fatalf("an unreachable read published %v", swathtest.At(data, "observation"))
 	}
 }

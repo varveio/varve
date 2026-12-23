@@ -16,6 +16,7 @@ import (
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testdocker"
 )
 
@@ -60,13 +61,13 @@ func TestBucketRefreshAgainstFakeGCSServer(t *testing.T) {
 	writeGCSObject(t, ctx, provider, bucketName, "outside.txt", []byte("out"))
 
 	record := openV1Record(t)
-	created, err := record.addStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: newStorageSettings(apiv1.NewGCSBucket{Bucket: bucketName}), LiveListing: new(true)})
+	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: bucketName}), LiveListing: new(true)})
 	if err != nil {
 		t.Fatalf("create configured Bucket: %v", err)
 	}
-	storageID := storageIDOf(t, created.Storage)
+	storageID := swathtest.StorageIDOf(t, created.Storage)
 	for _, path := range []string{"parent/", exactKey, "parent/missing +%2F.txt"} {
-		if _, err := record.register(ctx, created.Storage.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := record.Register(ctx, created.Storage.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatalf("register %q: %v", path, err)
 		}
 	}

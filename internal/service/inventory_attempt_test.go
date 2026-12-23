@@ -22,6 +22,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // deafListerVariable makes this test binary, started as an inventory's
@@ -123,12 +124,12 @@ func inventoryFromChange(t *testing.T, status int, answer map[string]any, change
 // ID once it runs.
 func (record *listerRecord) startListing(t *testing.T) string {
 	t.Helper()
-	status, answer := record.create(t, "{}")
+	status, answer := record.Create(t, "{}")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
 	id := answer["inventory"].(map[string]any)["id"].(string)
-	record.waitFor(t, id, "running")
+	record.WaitFor(t, id, "running")
 	return id
 }
 
@@ -149,7 +150,7 @@ func TestCancelAnswersCancelingAndTheListingEndsCanceled(t *testing.T) {
 	if canceling["status"] != "canceling" || canceling["cancel_requested_at"] == nil || canceling["finished_at"] != nil {
 		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	canceled := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
+	canceled := record.WaitFor(t, id, "canceled", "completed", "interrupted", "failed")
 	if canceled["status"] != "canceled" || canceled["result"] != nil || canceled["resumable"] != false || canceled["cancel_requested_at"] != canceling["cancel_requested_at"] {
 		t.Fatalf("after the cancel, the inventory reads %v", canceled)
 	}
@@ -160,7 +161,7 @@ func TestCancelAnswersCancelingAndTheListingEndsCanceled(t *testing.T) {
 		t.Fatalf("a second cancelInventory = %d %v", status, again)
 	}
 	status, refused := record.attempt(t, id, "resume")
-	wantError(t, "resumeInventory of a canceled inventory", status, refused, http.StatusConflict, "INVENTORY_NOT_RESUMABLE", map[string]any{"inventory_id": id, "status": "canceled", "reason": "status"})
+	swathtest.WantError(t, "resumeInventory of a canceled inventory", status, refused, http.StatusConflict, "INVENTORY_NOT_RESUMABLE", map[string]any{"inventory_id": id, "status": "canceled", "reason": "status"})
 }
 
 // TestACancelIsBoundedWhenTheListerIgnoresIt cancels a listing whose
@@ -184,7 +185,7 @@ func TestACancelIsBoundedWhenTheListerIgnoresIt(t *testing.T) {
 	if canceling["status"] != "canceling" {
 		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	ended := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
+	ended := record.WaitFor(t, id, "canceled", "completed", "interrupted", "failed")
 	if ended["status"] != "canceled" {
 		t.Fatalf("a deaf lister's canceled listing reads %v", ended)
 	}
@@ -210,7 +211,7 @@ func TestCompletionWinsOverACancel(t *testing.T) {
 	if canceling["status"] != "canceling" {
 		t.Fatalf("cancelInventory = %d %v", status, canceling)
 	}
-	ended := record.waitFor(t, id, "canceled", "completed", "interrupted", "failed")
+	ended := record.WaitFor(t, id, "canceled", "completed", "interrupted", "failed")
 	if ended["status"] != "completed" || ended["result"] == nil || ended["cancel_requested_at"] == nil {
 		t.Fatalf("a listing whose result was whole reads %v", ended)
 	}
@@ -231,7 +232,7 @@ func TestACancelThroughAnotherRecordStopsTheListing(t *testing.T) {
 	if canceling["status"] != "canceling" {
 		t.Fatalf("cancelInventory through the other record = %d %v", status, canceling)
 	}
-	if ended := other.waitFor(t, id, "canceled", "completed", "interrupted", "failed"); ended["status"] != "canceled" {
+	if ended := other.WaitFor(t, id, "canceled", "completed", "interrupted", "failed"); ended["status"] != "canceled" {
 		t.Fatalf("the listing canceled through the other record reads %v", ended)
 	}
 }
@@ -255,10 +256,10 @@ func TestABucketListingResumesUnderItsIDFromItsCheckpoint(t *testing.T) {
 	}
 	id := created["id"].(string)
 	waitClosed(t, provider.asked)
-	first := record.waitFor(t, id, "running")["attempt_started_at"].(string)
+	first := record.WaitFor(t, id, "running")["attempt_started_at"].(string)
 
 	_ = record.backend.Lister.Close(context.Background())
-	if stopped := record.inventory(t, id); stopped["status"] != "interrupted" || stopped["resumable"] != true {
+	if stopped := record.Inventory(t, id); stopped["status"] != "interrupted" || stopped["resumable"] != true {
 		t.Fatalf("the stopped listing reads %v", stopped)
 	}
 
@@ -274,7 +275,7 @@ func TestABucketListingResumesUnderItsIDFromItsCheckpoint(t *testing.T) {
 		t.Fatalf("a second resumeInventory = %d %v", status, refused)
 	}
 
-	completed := next.waitFor(t, id, "completed", "failed", "interrupted")
+	completed := next.WaitFor(t, id, "completed", "failed", "interrupted")
 	result, _ := completed["result"].(map[string]any)
 	if completed["status"] != "completed" || completed["attempt"] != 2.0 || result == nil || result["file_count"] != 1.0 || result["size_bytes"] != 5.0 {
 		t.Fatalf("the resumed listing reads %v", completed)
@@ -301,12 +302,12 @@ func earlierOrSame(t *testing.T, a, b string) bool {
 // going on.
 func TestReopeningAHeldListingSaysItIsHeld(t *testing.T) {
 	record := newListerRecord(t)
-	storageID := record.workID(t)
+	storageID := record.WorkID(t)
 	id, err := extid.NewPayload(time.Now(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lister := swathLister{home: record.home, bindings: record.store}
+	lister := listingRunner(record.home, record.store)
 	held, err := lister.Hold(storageID, id)
 	if err != nil {
 		t.Fatal(err)

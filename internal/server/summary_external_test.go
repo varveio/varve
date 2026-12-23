@@ -53,7 +53,7 @@ func TestInventoryPathPatterns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		location, err := filepath.Abs("../service/testdata/gcs-objects")
+		location, err := filepath.Abs("../swathtest/testdata/gcs-objects")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestPathPatternsRepeatedFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	location, err := filepath.Abs("../service/testdata/gcs-objects")
+	location, err := filepath.Abs("../swathtest/testdata/gcs-objects")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,8 +26,8 @@ import (
 // canceling. A row that lacks what its status requires, or that breaks a
 // rule of the contract the schema does not hold (checkInventoryRow), is
 // not shown at all: it is an INTERNAL failure, never a partial or invalid
-// inventory. home is the record's home, which holds the folder of a
-// managed inventory. Whether an interrupted managed inventory is resumable
+// inventory. home holds the folder of a managed inventory
+// (Backend.managedHome). Whether an interrupted managed inventory is resumable
 // is read from its folder only when probe is set: a read-only server, which
 // resumes none, looks at no folder of its machine and reports false.
 func inventoryWire(record storage.InventoryRecord, home string, probe bool) (apiv1.Inventory, error) {
@@ -303,9 +303,20 @@ func (slot inventoryErrorSlot) body(record storage.InventoryRecord, recorded sto
 	return &apiv1.ErrorBody{Code: slot.code, Message: message, Details: details}, nil
 }
 
+// managedHome is the home a managed inventory's location is shown under
+// (inventoryLocation): the record's home, or, for a record kept on no
+// machine's disk (NoHome), the home its listings are kept in, which the
+// server reads them again from (ListingHome).
+func (backend Backend) managedHome() string {
+	if backend.NoHome {
+		return backend.ListingHome
+	}
+	return backend.Home
+}
+
 // inventoryLocation is where an inventory's files are: for a managed one,
-// its folder in the record's home, which its IDs name whatever the row
-// holds; for an external one, the location it records.
+// its folder in home, which its IDs name whatever the row holds; for an
+// external one, the location it records.
 func inventoryLocation(record storage.InventoryRecord, home string) (string, error) {
 	switch {
 	case record.Ownership == storage.InventoryManaged && home != "":

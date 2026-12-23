@@ -9,47 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathlist"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
 )
-
-// TestOnlyAProviderRefusalFailsAResumableRun reads swath's reports of runs
-// it marks resumable: the provider's refusal fails the listing, as the
-// next attempt would meet it again, and any other fatal outcome, as an
-// output that could not be written, leaves it interrupted.
-func TestOnlyAProviderRefusalFailsAResumableRun(t *testing.T) {
-	for _, test := range []struct {
-		cause string
-		want  storage.ListingOutcome
-	}{
-		{cause: "access_denied", want: storage.ListingOutcome{Failed: true, Reason: "access_denied"}},
-		{cause: "auth", want: storage.ListingOutcome{Failed: true, Reason: "access_denied"}},
-		{cause: "region_redirect", want: storage.ListingOutcome{Failed: true, Reason: "region_redirect"}},
-		{cause: "not_found", want: storage.ListingOutcome{Failed: true, Reason: "not_found"}},
-		{cause: "", want: storage.ListingOutcome{Interrupted: true, Reason: "unknown"}},
-	} {
-		t.Run(test.cause, func(t *testing.T) {
-			home := t.TempDir()
-			workspace, err := swathlist.OpenWorkspace(home, inventoriesDirectoryName, "bk_test")
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = workspace.Close() })
-			files := workspace.Files("inv_test")
-
-			report := `{"outcome": {"class": "fatal", "cause": "` + test.cause + `", "resumable": true, "error": "write part: input/output error"}}`
-			if err := os.WriteFile(filepath.Join(home, inventoriesDirectoryName, "bk_test", "inv_test.1.report.json"), []byte(report), 0o600); err != nil {
-				t.Fatal(err)
-			}
-
-			got := workspaceEvidence{workspace: workspace, files: files}.Outcome(1)
-			if got == nil || *got != test.want {
-				t.Fatalf("Outcome = %+v, want %+v", got, test.want)
-			}
-		})
-	}
-}
 
 // TestAResumeWithNoCheckpointListsAnewOverWhatTheRunLeft resumes an
 // inventory whose process ended after swath had begun its output and
@@ -59,7 +21,7 @@ func TestOnlyAProviderRefusalFailsAResumableRun(t *testing.T) {
 func TestAResumeWithNoCheckpointListsAnewOverWhatTheRunLeft(t *testing.T) {
 	record := newListerRecord(t)
 	id := record.recordOrphan(t)
-	storageID := record.inventory(t, id)["storage_id"].(string)
+	storageID := record.Inventory(t, id)["storage_id"].(string)
 	storageFolder := filepath.Join(record.home.InventoriesDirectory(), storageID)
 	folder := filepath.Join(storageFolder, id)
 	for _, made := range []string{"data", ".swath/parts"} {
@@ -72,7 +34,7 @@ func TestAResumeWithNoCheckpointListsAnewOverWhatTheRunLeft(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" || interrupted["resumable"] != true {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" || interrupted["resumable"] != true {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 
@@ -81,7 +43,7 @@ func TestAResumeWithNoCheckpointListsAnewOverWhatTheRunLeft(t *testing.T) {
 	if resumed["id"] != id || resumed["attempt"] != 2.0 {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled")
+	ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled")
 	if ended["status"] != "completed" || ended["location"] != folder {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
@@ -141,7 +103,7 @@ func TestAReadOnlyRecordSettlesAListingNoProcessCarries(t *testing.T) {
 // inventory id of record, making their folders.
 func (record *listerRecord) writeRunFiles(t *testing.T, id string, names ...string) string {
 	t.Helper()
-	storageID := record.inventory(t, id)["storage_id"].(string)
+	storageID := record.Inventory(t, id)["storage_id"].(string)
 	folder := filepath.Join(record.home.InventoriesDirectory(), storageID, id)
 	for _, name := range names {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(folder, name)), 0o700); err != nil {
@@ -173,14 +135,14 @@ func TestARefusedResumeRemovesNothing(t *testing.T) {
 	id := record.recordOrphan(t)
 	left := []string{".swath/progress.json", "data/part-00000.parquet"}
 	folder := record.writeRunFiles(t, id, left...)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 	t.Setenv(hangingListerVariable, "1")
 	record.startListing(t)
 
 	status, answer := record.attempt(t, id, "resume")
-	wantError(t, "resumeInventory while the storage is listed", status, answer, http.StatusConflict, "INVENTORY_ACTIVE", nil)
+	swathtest.WantError(t, "resumeInventory while the storage is listed", status, answer, http.StatusConflict, "INVENTORY_ACTIVE", nil)
 	requireFiles(t, folder, left...)
 }
 
@@ -194,14 +156,14 @@ func TestAResumeKeepsAFileTheListerDidNotWrite(t *testing.T) {
 	id := record.recordOrphan(t)
 	left := []string{"notes.txt", "data/part-00000.parquet"}
 	folder := record.writeRunFiles(t, id, left...)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
+	if ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
 	requireFiles(t, folder, left...)
@@ -224,14 +186,14 @@ func TestAResumeKeepsASymbolicLinkAtAPartName(t *testing.T) {
 		t.Fatal(err)
 	}
 	testtemp.Symlink(t, target, link)
-	if interrupted := record.inventory(t, id); interrupted["status"] != "interrupted" {
+	if interrupted := record.Inventory(t, id); interrupted["status"] != "interrupted" {
 		t.Fatalf("the orphan reads %v", interrupted)
 	}
 
 	if status, resumed := record.attempt(t, id, "resume"); status != http.StatusOK {
 		t.Fatalf("resumeInventory = %d %v", status, resumed)
 	}
-	if ended := record.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
+	if ended := record.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "failed" {
 		t.Fatalf("the resumed listing reads %v", ended)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {

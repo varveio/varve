@@ -13,8 +13,10 @@ import (
 
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/teststorage"
 )
 
@@ -42,9 +44,9 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 			if err := os.Remove(filepath.Join(record.work, "data", "a.txt")); err != nil {
 				t.Fatal(err)
 			}
-			partial := writeInventoryVersion(t, h.Location, h.ManifestSHA256, record.work, "data/")
+			partial := swathtest.WriteInventoryVersion(t, h.Location, h.ManifestSHA256, record.work, "data/")
 			totals := storage.InventoryTotals{ObjectCount: new(int64(3)), TotalBytes: new(int64(5017))}
-			publishInventoryVersion(t, store.Store, record.id, *h.InventoryID, h.ManifestSHA256,
+			swathtest.PublishInventoryVersion(t, store.Store, record.id, *h.InventoryID, h.ManifestSHA256,
 				partial.ManifestSHA256, totals, storage.InventoryCoverageTruncated, "data", *h.ListingFinishedAt, partial.PublishedAt)
 			record.write(t, "data/new.txt", 100)
 
@@ -58,13 +60,13 @@ func TestPathPatternsRetriesPublication(t *testing.T) {
 				request.Begin = func(ctx context.Context) (context.Context, func(), error) {
 					publish()
 					// The browser can reopen the newer listing when the old one is gone.
-					if err := os.Remove(versionFile(t, h.Location, partial.ManifestSHA256)); err != nil {
+					if err := os.Remove(swathtest.VersionFile(t, h.Location, partial.ManifestSHA256)); err != nil {
 						t.Fatal(err)
 					}
 					return ctx, func() {}, nil
 				}
 			}
-			source := newListingReads(store.Store, "")
+			source := listingread.New(store.Store, listingread.Options{})
 			t.Cleanup(func() { _ = source.Close() })
 			service := teststorage.NewExplore(store, explore.Readers{Usages: source}, nil)
 			answer, err := service.PathPatterns(t.Context(), record.id, "data", request)

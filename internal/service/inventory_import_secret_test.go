@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestImportInventoryEchoesNoQueryOfTheLocation refuses, over HTTP, a
@@ -17,7 +19,7 @@ import (
 // part of the secret is in the answer, and nothing is recorded.
 func TestImportInventoryEchoesNoQueryOfTheLocation(t *testing.T) {
 	record := newWiredRecord(t)
-	record.addGCSBucket(t, "fixture-gcs")
+	record.AddGCSBucket(t, "fixture-gcs")
 
 	for _, location := range []string{
 		"az://account/container/listing?sig=sentinel",
@@ -32,7 +34,7 @@ func TestImportInventoryEchoesNoQueryOfTheLocation(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/storage/fixture-gcs/inventories/import", strings.NewReader(string(body)))
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
-		record.handler.ServeHTTP(response, request)
+		record.Handler.ServeHTTP(response, request)
 
 		if strings.Contains(response.Body.String(), "sentinel") {
 			t.Errorf("%s: the answer echoes the secret: %s", location, response.Body)
@@ -41,10 +43,10 @@ func TestImportInventoryEchoesNoQueryOfTheLocation(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
 			t.Fatalf("%s: %d %q: %v", location, response.Code, response.Body, err)
 		}
-		wantError(t, location, response.Code, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"})
+		swathtest.WantError(t, location, response.Code, answer, http.StatusBadRequest, "INVALID_REQUEST", map[string]any{"field": "location"})
 	}
 
-	if page := record.inventories(t, ""); page["total"] != float64(0) {
+	if page := record.Inventories(t, ""); page["total"] != float64(0) {
 		t.Fatalf("listInventories = %v", page)
 	}
 }

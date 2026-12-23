@@ -65,9 +65,9 @@ awarding ownership, so an empty folder keeps a measured zero. For a linked file 
 chooses the deepest registration containing a name, ties broken by listing key bytes,
 as a usage report does ([PreferOwner](../../internal/usage/links.go)), and past the
 cap of names it refuses with `multi_name_limit`.
-[Listing walk](../../internal/service/inventory_group.go) ·
+[Listing walk](../../internal/listingread/inventory_group.go) ·
 [TestQueryGroupsFilesystemFromItsInventory](../../internal/service/filesystem_group_test.go) ·
-[TestHardLinkOwnerMatchesUsage](../../internal/service/inventory_group_links_test.go)
+[TestHardLinkOwnerMatchesUsage](../../internal/listingread/inventory_group_links_test.go)
 
 ## A storage with no inventory in use
 

@@ -12,6 +12,7 @@ import (
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
@@ -48,16 +49,29 @@ func OpenReadOnlyServer(ctx context.Context, home Home, build server.BuildStamp,
 // live listing off (noLiveListing). It keeps less of each inventory it
 // opens (readOnlyReads).
 func composeReadOnly(store *sqlite.Store, home Home, version string, logger *slog.Logger) composition {
-	record := composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, nil, home, version, newCursorSecret(), logger)
-	record.bucketChildren.inventories.localOnly = true
-	record.reads().setOpenLive(refuseLive)
-	record.bucketChildren.inventories.reads = readOnlyReads
-	record.bucketChildren.usage = &readOnlyUsage
-	// A sort holds and sizes every entry of its level, each as a usage
-	// report holds a folder: it orders no more of them than a report
-	// holds folders.
-	record.bucketChildren.sortEntries = int64(readOnlyUsage.Folders)
-	return record
+	return composeReadOnlyWith(store, home, version, readOnlyOptions(logger))
+}
+
+// composeReadOnlyWith is composeReadOnly with the reads built with options
+// (readOnlyOptions).
+func composeReadOnlyWith(store *sqlite.Store, home Home, version string, options listingread.Options) composition {
+	return composeOver(store, noLiveListing{store}, storage.Machine{Hostname: storage.NoHostname}, nil, home, version, newCursorSecret(), options)
+}
+
+// readOnlyOptions are how a read-only server builds its reads, logging to
+// logger, which may be nil.
+func readOnlyOptions(logger *slog.Logger) listingread.Options {
+	return listingread.Options{
+		Logger:    logger,
+		OpenLive:  refuseLive,
+		LocalOnly: true,
+		Datasets:  readOnlyReads,
+		Usage:     &readOnlyUsage,
+		// A sort holds and sizes every entry of its level, each as a usage
+		// report holds a folder: it orders no more of them than a report
+		// holds folders.
+		SortEntries: int64(readOnlyUsage.Folders),
+	}
 }
 
 // readOnlyUsage bounds the usage reports a read-only server reads, and the
@@ -84,8 +98,8 @@ var readOnlyUsage = explore.UsageLimits{Rows: 5_000_000, Folders: 40_000}
 // dataset, which never refuse a read: past them a read loads again what it
 // needs. The key indexes keep the default, 1 GiB, past which an inventory
 // is refused. It opens no remote inventory (localOnly).
-var readOnlyReads = datasetReads{
-	limits: seekparquet.Limits{
+var readOnlyReads = listingread.DatasetReads{
+	Limits: seekparquet.Limits{
 		OffsetIndexMemory:    32 << 20,
 		PageIndexCacheMemory: 16 << 20,
 	},
@@ -162,7 +176,7 @@ func readOnlyServer(build server.BuildStamp, record composition) *Server {
 			Store:         record.store,
 			RecordVersion: record.store.DataVersion,
 			Home:          string(record.home),
-			ListingHome:   string(record.listingFiles.home),
+			ListingHome:   string(record.listingHome),
 		},
 		store:              record.store,
 		registerOwnFolders: func(context.Context) {},

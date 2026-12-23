@@ -1,0 +1,306 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package listingread
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/reader/listing"
+	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/apiv1"
+	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/server"
+	storesqlite "github.com/varveio/varve/internal/sqlite"
+	"github.com/varveio/varve/internal/swathsource"
+	"github.com/varveio/varve/internal/swathtest"
+)
+
+// countedReads is an inventory that counts its pages and the subtree
+// targets it sums, and can stall the sums of chosen keys until their
+// context ends.
+type countedReads struct {
+	swathsource.Inventory
+	mu      *sync.Mutex
+	pages   *int
+	summed  *[]string
+	stalled func(key string) bool
+}
+
+func (inventory countedReads) Page(ctx context.Context, request listing.PageRequest) (listing.Page, error) {
+	inventory.mu.Lock()
+	*inventory.pages++
+	inventory.mu.Unlock()
+	return inventory.Inventory.Page(ctx, request)
+}
+
+func (inventory countedReads) Summarize(ctx context.Context, targets []listing.Target, options listing.SummaryOptions) ([]listing.TargetSummary, listing.Evidence, error) {
+	for _, target := range targets {
+		if !target.Subtree {
+			continue
+		}
+		inventory.mu.Lock()
+		*inventory.summed = append(*inventory.summed, string(target.Key))
+		inventory.mu.Unlock()
+		if inventory.stalled != nil && inventory.stalled(string(target.Key)) {
+			<-ctx.Done()
+			return nil, listing.Evidence{}, ctx.Err()
+		}
+	}
+	return inventory.Inventory.Summarize(ctx, targets, options)
+}
+
+// countReads makes the harness's inventory a countedReads.
+func countReads(harness browseHarness, stalled func(string) bool) (pages *int, summed *[]string, reset func()) {
+	mu, pages, summed := new(sync.Mutex), new(int), new([]string)
+	harness.source.openInventory = func(dataset *reader.Dataset) (swathsource.Inventory, error) {
+		inventory, err := swathsource.OpenInventory(dataset)
+		return countedReads{Inventory: inventory, mu: mu, pages: pages, summed: summed, stalled: stalled}, err
+	}
+	return pages, summed, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		*pages, *summed = 0, nil
+	}
+}
+
+// TestBucketNamePageReadsItsPageAlone lists the first few entries of a
+// level of hundreds: one page of the inventory is read, and only the
+// prefixes on the page are summed; the level's names past it are counted
+// for its total, a page of names that sums nothing. Reading the whole
+// level, as every order but name does, reads every page of it and sums
+// every prefix.
+func TestBucketNamePageReadsItsPageAlone(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.bucket(t, "fixture-bucket")
+	harness.importSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
+	pages, summed, reset := countReads(harness, nil)
+
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 5})
+	if err != nil || len(page.Items) != 5 || page.NextCursor == nil || page.Total == nil || *page.Total <= 5 {
+		t.Fatalf("first page = %+v, %v", page, err)
+	}
+	// The first five names are "a", "a b/", "a-1", "a.txt" and "a/".
+	if *pages != 2 || !reflect.DeepEqual(*summed, []string{"a b/", "a/"}) {
+		t.Fatalf("the first page read %d pages and summed %q, want its page and one of names past it, and its two prefixes", *pages, *summed)
+	}
+
+	reset()
+	if _, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortKind, Limit: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*summed) < 120 {
+		t.Fatalf("a sort by kind summed %d prefixes, want the whole level's", len(*summed))
+	}
+}
+
+// TestBucketNamePageSizesWhatIsCheap gives a page's prefixes their totals
+// by the three rules: a registered prefix its stored totals, with no sum;
+// a prefix of at most the row limit the inventory's sum; any other none,
+// NotSized, which a usage report of it still sums. The figures given are
+// the inventory's own.
+func TestBucketNamePageSizesWhatIsCheap(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.offlineBucket(t, "fixture-bucket")
+	sizes := map[string]int64{"big/1": 1, "big/2": 2, "big/3": 3, "kept/1": 10, "kept/2": 20, "kept/3": 30, "kept/4": 40, "small/1": 100, "top": 7}
+	if err := harness.record.ImportInUse(t.Context(), id.String(), swathtest.KeyListing(t, sizes)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.record.Register(t.Context(), id.String(), apiv1.CreatePathRequest{Path: "kept/"}); err != nil {
+		t.Fatal(err)
+	}
+	registered, err := harness.record.Path(t.Context(), id.String(), "kept/")
+	if err != nil || registered.Observation == nil || registered.Observation.InventoryID == nil {
+		t.Fatalf("registered kept/ = %+v, %v, want an observation from the inventory", registered, err)
+	}
+	harness.source.sizeRows = 2
+	_, summed, _ := countReads(harness, nil)
+
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]explore.Entry{}
+	for _, entry := range page.Items {
+		entries[string(entry.Key)] = entry
+	}
+	if big := entries["big/"]; big.Subtree != nil || !big.NotSized {
+		t.Errorf("big/, 3 objects over a limit of 2 = %+v, want it not sized", big)
+	}
+	if kept := entries["kept/"]; kept.Subtree == nil || kept.Subtree.Files != 4 || kept.Subtree.SizeBytes == nil || *kept.Subtree.SizeBytes != 100 || kept.NotSized || kept.Registration == nil {
+		t.Errorf("registered kept/ = %+v, want its stored 4 objects of 100 bytes", kept)
+	}
+	if small := entries["small/"]; small.Subtree == nil || small.Subtree.Files != 1 || *small.Subtree.SizeBytes != 100 || small.NotSized {
+		t.Errorf("small/ = %+v, want 1 object of 100 bytes", small)
+	}
+	if !reflect.DeepEqual(*summed, []string{"small/"}) {
+		t.Errorf("summed %q, want small/ alone", *summed)
+	}
+
+	usage, err := harness.record.Usage(t.Context(), id.String(), apiv1.GetUsageParams{Path: new("big/")})
+	if err != nil || usage.Subtree.FileCount == nil || *usage.Subtree.FileCount != 3 || usage.Subtree.SizeBytes == nil || *usage.Subtree.SizeBytes != 6 {
+		t.Fatalf("usage of big/ = %+v, %v, want its 3 objects of 6 bytes", usage.Subtree, err)
+	}
+}
+
+// TestBucketNamePageSumsWithinItsTime sums a page's prefixes smallest
+// first, in batches, until the page's time ends: the batches summed before
+// keep their figures, and every prefix after is not sized, with no figure,
+// a key that is an object and a prefix as well; the page answers soon
+// after the time ends.
+func TestBucketNamePageSumsWithinItsTime(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.bucket(t, "fixture-bucket")
+	harness.importSwath(t, id, swathtest.KeyListing(t, map[string]int64{
+		"s3/1": 1, "s3/2": 1, "s3/3": 1,
+		"s1/1": 1,
+		"s4/":  0, "s4/1": 1, "s4/2": 1, "s4/3": 1,
+		"s2/1": 1, "s2/2": 1,
+	}))
+	harness.source.sizeTime, harness.source.sizeBatch = 200*time.Millisecond, 2
+	_, summed, _ := countReads(harness, func(key string) bool { return key == "s3/" })
+
+	started := time.Now()
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(started); elapsed > 5*time.Second {
+		t.Fatalf("the page took %s", elapsed)
+	}
+	if !reflect.DeepEqual(*summed, []string{"s1/", "s2/", "s3/"}) {
+		t.Fatalf("summed %q, want s1/, s2/ and s3/, one batch each, smallest first, and nothing after the time ended", *summed)
+	}
+	want := map[string]bool{"s1/": true, "s2/": true, "s3/": false, "s4/": false}
+	for _, entry := range page.Items {
+		sized, ok := want[string(entry.Key)]
+		if !ok {
+			t.Fatalf("unexpected entry %q", entry.Key)
+		}
+		if (entry.Subtree != nil) != sized || entry.NotSized == sized {
+			t.Errorf("%q = %+v, want sized %t", entry.Key, entry, sized)
+		}
+	}
+	if kind := page.Items[3].Kind; kind != explore.EntryKindObjectAndPrefix {
+		t.Errorf("s4/ is a %q, want an object and a prefix", kind)
+	}
+}
+
+// TestBucketSortOfALargeLevelIsRefused orders a level of few entries that
+// holds more objects than a page in name order sums under one prefix, and
+// refuses every order but name ascending of a level that holds more
+// objects than a request reads to size its entries, or that has more
+// entries than a sort orders, with SORT_READ_LIMIT and the reason; a
+// smaller level is ordered as before.
+func TestBucketSortOfALargeLevelIsRefused(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.bucket(t, "fixture-bucket")
+	harness.importSwath(t, id, swathtest.KeyListing(t, swathtest.WideLevel()))
+	harness.source.sizeRows = 3
+
+	page, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
+	if err != nil || len(page.Items) != 10 || string(page.Items[0].Key) != "p119/" || page.Items[0].Subtree == nil {
+		t.Fatalf("sort by size of the root, of more objects than a name page sums under a prefix = %+v, %v", page, err)
+	}
+
+	read := explore.UsageReadLimit
+	t.Cleanup(func() { explore.UsageReadLimit = read })
+	for _, limit := range []struct {
+		reason string
+		set    func(int64)
+	}{
+		{"files", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = limit, sortEntryLimit }},
+		{"entries", func(limit int64) { explore.UsageReadLimit, harness.source.sortEntries = read, limit }},
+	} {
+		limit.set(3)
+		for _, request := range []explore.EntriesRequest{
+			{Sort: explore.EntrySortSize, Limit: 10},
+			{Sort: explore.EntrySortModified, Limit: 10, Descending: true},
+			{Sort: explore.EntrySortName, Limit: 10, Descending: true},
+		} {
+			_, err := harness.inventories.ListEntries(t.Context(), id, "", request)
+			var refusal *apierr.Error
+			if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeSortReadLimit || refusal.HTTPStatus() != 422 ||
+				refusal.Details()["field"] != "sort" || refusal.Details()[map[string]string{"files": "limit_files", "entries": "limit_entries"}[limit.reason]] != int64(3) || refusal.Details()["reason"] != limit.reason {
+				t.Errorf("%s: sort %s (descending %t) of the root = %v, want SORT_READ_LIMIT", limit.reason, request.Sort, request.Descending, err)
+			}
+		}
+
+		page, err := harness.inventories.ListEntries(t.Context(), id, "p002/", explore.EntriesRequest{Sort: explore.EntrySortSize, Descending: true, Limit: 10})
+		if err != nil || len(page.Items) != 3 || string(page.Items[0].Name) != "o2" {
+			t.Fatalf("%s: sort by size of p002/, 3 objects = %+v, %v", limit.reason, page, err)
+		}
+		if _, err := harness.inventories.ListEntries(t.Context(), id, "", explore.EntriesRequest{Sort: explore.EntrySortName, Limit: 10}); err != nil {
+			t.Fatalf("%s: the root in name order = %v", limit.reason, err)
+		}
+	}
+}
+
+// TestBucketNamePageReportsACountingFailure sizes a page whose prefix has
+// an object at its own key, and whose count of rows fails at once, long
+// before the time to size ends: the page fails with the count's error,
+// and is not answered with the prefix unsized as if its time had ended.
+func TestBucketNamePageReportsACountingFailure(t *testing.T) {
+	source := &listingSource{sizeRows: sizeRowLimit, sizeTime: time.Minute, sizeBatch: sizeBatchRows}
+	failure := errors.New("the key pages of a part cannot be read")
+	rows := func(context.Context, [][]byte) ([]int64, error) { return nil, failure }
+	entries := []listing.Entry{{Key: []byte("s4/"), Kind: listing.KindPrefix}}
+	objects := map[string]*listing.Entry{"s4/": {Key: []byte("s4/")}}
+
+	_, _, unsized, err := source.boundedSummaries(t.Context(), t.Context(), nil, rows, explore.BucketChildrenRequest{BoundedSums: true}, entries, objects)
+	if !errors.Is(err, failure) {
+		t.Errorf("sizing = unsized %v, error %v, want the count's error", unsized, err)
+	}
+}
+
+// TestReadOnlyKeepsNoPageItsTimeCutShort asks a read-only server twice for
+// a page whose time to size its prefixes ends before one is summed: the
+// page is answered with that prefix not sized, and not kept, so the second
+// request reads it again and, the inventory now quick, sizes it.
+func TestReadOnlyKeepsNoPageItsTimeCutShort(t *testing.T) {
+	harness := newBrowseHarness(t)
+	id := harness.offlineBucket(t, "fixture-bucket")
+	if err := harness.record.ImportInUse(t.Context(), id.String(), swathtest.KeyListing(t, map[string]int64{"d/s1/1": 1, "d/s2/1": 1, "d/s2/2": 1})); err != nil {
+		t.Fatal(err)
+	}
+	harness.source.sizeTime = 100 * time.Millisecond
+	var stall atomic.Bool
+	stall.Store(true)
+	countReads(harness, func(string) bool { return stall.Load() })
+
+	// The read-only record a read-only server keeps answers over.
+	store, found, err := storesqlite.OpenReadOnly(t.Context(), harness.database)
+	if err != nil || !found {
+		t.Fatalf("open store = (%t, %v)", found, err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	handler := apiHandler(server.Backend{ReadOnly: true, Service: harness.record.backend.Service, Explore: harness.inventories, Store: store})
+	sized := func() bool {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/storage/"+id.String()+"/entries?path=d/", nil)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("entries = %d %s", response.Code, response.Body)
+		}
+		return !strings.Contains(response.Body.String(), `"code":"not_summed"`)
+	}
+
+	if sized() {
+		t.Fatal("a page whose time to size ended sized its prefixes")
+	}
+	stall.Store(false)
+	if !sized() {
+		t.Error("the page cut short was answered again from what was kept")
+	}
+}

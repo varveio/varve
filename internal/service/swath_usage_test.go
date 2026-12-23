@@ -6,15 +6,12 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/varveio/swath/reader"
-	"github.com/varveio/swath/reader/listing"
 	"github.com/varveio/varve/internal/apiclient"
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
@@ -22,6 +19,7 @@ import (
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/objprice"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/usage"
 	"github.com/varveio/varve/internal/wire"
 )
@@ -41,14 +39,14 @@ func usageRecord(t *testing.T) (*v1Record, extid.StorageID, string) {
 	database := home.DatabasePath()
 	selected := openV1RecordAt(t, home)
 
-	return selected, storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket")), database
+	return selected, swathtest.StorageIDOf(t, selected.SwathTestBucket(t, "fixture-bucket")), database
 }
 
 func attachedUsageClient(t *testing.T) (*v1Record, extid.StorageID) {
 	t.Helper()
 
 	selected, id, database := usageRecord(t)
-	if _, err := attachBucketHandle(context.Background(), database, id, swathFixture(t, s3Fixture)); err != nil {
+	if _, err := attachBucketHandle(context.Background(), database, id, swathtest.Dataset(t, swathtest.S3Objects)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,7 +80,7 @@ func TestSummarizeJoinsRegistrations(t *testing.T) {
 	selected, id := attachedUsageClient(t)
 
 	description := "Nested fixture"
-	if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: "a/c/", Description: wire.Of(description), Refresh: new(false)}); err != nil {
+	if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: "a/c/", Description: wire.Of(description), Refresh: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,11 +139,11 @@ func TestSummarizeOfAnUnknownBucketIsNotFound(t *testing.T) {
 func TestFilesystemUsageCountsFiles(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localFixture, root))
+	id, root := selected.InventoryFilesystemID(t)
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 	description := "Data"
 	for _, path := range []string{"dir", "z.txt"} {
-		if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Description: wire.Of(description), Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Description: wire.Of(description), Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -197,11 +195,11 @@ func TestFilesystemUsageCountsFiles(t *testing.T) {
 func TestFilesystemUsageRefusesNamesOnly(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localNamesFixture, root))
+	id, root := selected.InventoryFilesystemID(t)
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalNames, root))
 
 	_, err := selected.backend.Explore.Summarize(ctx, id, "", explore.UsageQuery{Depth: 1})
-	if !hasCode(err, apierr.CodeNotImplemented) {
+	if !swathtest.HasCode(err, apierr.CodeNotImplemented) {
 		t.Fatalf("usage report of a names-only listing = %v, want NOT_IMPLEMENTED", err)
 	}
 	if _, err := selected.backend.Explore.ListEntries(ctx, id, "", explore.EntriesRequest{Limit: 100}); err != nil {
@@ -216,11 +214,11 @@ func TestFilesystemInventoryWithUnreadEntries(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
 	home := selected.home
-	id, root := selected.inventoryFilesystemID(t)
-	dataset := localDatasetAt(t, localFixture, root)
-	editManifest(t, dataset, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["complete"] = false
-		swathExtension(manifest)["coverage"].(map[string]any)["unreadable"] = 1
+	id, root := selected.InventoryFilesystemID(t)
+	dataset := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["complete"] = false
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["unreadable"] = 1
 	})
 	seedGroupInventory(t, selected.backend, id, dataset)
 
@@ -260,18 +258,18 @@ func TestFilesystemInventoryWithUnreadEntries(t *testing.T) {
 func TestFilesystemInventorySpace(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
-	unmeasured := localDatasetAt(t, localFixture, root)
-	editManifest(t, unmeasured, func(manifest map[string]any) { delete(swathExtension(manifest), "filesystem") })
+	id, root := selected.InventoryFilesystemID(t)
+	unmeasured := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, unmeasured, func(manifest map[string]any) { delete(swathtest.Extension(manifest), "filesystem") })
 	seedGroupInventory(t, selected.backend, id, unmeasured)
 	read, attached, err := selected.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || read.Space != nil {
 		t.Fatalf("filesystem without a measurement = (%+v, %v), want an inventory with no space", read, err)
 	}
 
-	dataset := localDatasetAt(t, localFixture, root)
-	editManifest(t, dataset, func(manifest map[string]any) {
-		swathExtension(manifest)["filesystem"] = map[string]any{
+	dataset := swathtest.LocalAt(t, swathtest.LocalEntries, root)
+	swathtest.EditManifest(t, dataset, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["filesystem"] = map[string]any{
 			"total_bytes":     994610155520,
 			"free_bytes":      185973387264,
 			"available_bytes": 180000000000,
@@ -303,10 +301,10 @@ func TestBucketInventoryKeepsNoFilesystemSpace(t *testing.T) {
 	home := Home(t.TempDir())
 	database := home.DatabasePath()
 	selected := openV1RecordAt(t, home)
-	id := storageIDOf(t, selected.swathTestBucket(t, "fixture-bucket"))
-	directory := copySwathTestDataset(t, swathFixture(t, s3Fixture))
-	editManifest(t, directory, func(manifest map[string]any) {
-		swathExtension(manifest)["filesystem"] = map[string]any{"total_bytes": 1000, "free_bytes": 10, "available_bytes": 10, "measured_at": "2026-11-13T13:44:48Z"}
+	id := swathtest.StorageIDOf(t, selected.SwathTestBucket(t, "fixture-bucket"))
+	directory := swathtest.Copy(t, swathtest.Dataset(t, swathtest.S3Objects))
+	swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["filesystem"] = map[string]any{"total_bytes": 1000, "free_bytes": 10, "available_bytes": 10, "measured_at": "2026-11-13T13:44:48Z"}
 	})
 	if _, err := attachBucketHandle(ctx, database, id, directory); err != nil {
 		t.Fatal(err)
@@ -315,19 +313,6 @@ func TestBucketInventoryKeepsNoFilesystemSpace(t *testing.T) {
 	inventory, attached, err := selected.store.GetInventoryHandle(ctx, id)
 	if err != nil || !attached || inventory.Space != nil {
 		t.Fatalf("inventory = (%+v, %v, %v), want one with no filesystem space", inventory, attached, err)
-	}
-}
-
-// TestUsageRefusesSwathsInvalidRow maps swath's refusal of a negative
-// size to INVALID_REQUEST with the re-attach recovery, as an inventory the
-// usage report cannot count.
-func TestUsageRefusesSwathsInvalidRow(t *testing.T) {
-	negative := &reader.SemanticError{Kind: reader.KindRow, Column: "size", Err: errors.New("negative")}
-	err := usageFailure(context.Background(), fmt.Errorf("%w: %w", listing.ErrInvalidPage, negative))
-
-	var portable *apierr.Error
-	if !errors.As(err, &portable) || portable.Code() != apierr.CodeInvalidRequest || !strings.HasSuffix(err.Error(), "; re-attach a Swath dataset") {
-		t.Fatalf("usage report failure = %v, want INVALID_REQUEST with the re-attach recovery", err)
 	}
 }
 
@@ -416,9 +401,9 @@ func TestGetFilesystemUsageMeasures(t *testing.T) {
 	ctx := t.Context()
 	selected := openV1Record(t)
 	home := selected.home
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	for _, path := range []string{"dir", "dir/nested"} {
-		if _, err := selected.register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, id.String(), apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -432,7 +417,7 @@ func TestGetFilesystemUsageMeasures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localFixture, root))
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalEntries, root))
 	path := "dir"
 	params := &apiv1.GetUsageParams{Path: &path}
 	response, err := client.GetUsageWithResponse(ctx, id.String(), params)
@@ -494,9 +479,9 @@ func TestGetFilesystemUsageMeasures(t *testing.T) {
 		t.Fatalf("size bands count %d files of %d bytes, want %d files of %d bytes", files, length, *got.Subtree.FileCount, *got.Subtree.SizeBytes)
 	}
 
-	seedGroupInventory(t, selected.backend, id, localDatasetAt(t, localNamesFixture, root))
+	seedGroupInventory(t, selected.backend, id, swathtest.LocalAt(t, swathtest.LocalNames, root))
 	_, err = client.GetUsageWithResponse(ctx, id.String(), params)
-	if !hasCode(err, apierr.CodeNotImplemented) {
+	if !swathtest.HasCode(err, apierr.CodeNotImplemented) {
 		t.Fatalf("names-only usage report = %v", err)
 	}
 

@@ -35,11 +35,11 @@ func TestAMovedHomeReadsItsManagedListingInUse(t *testing.T) {
 	})
 
 	selected := v1Over(t, backend, first)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("aa"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	settled := selected.listInventory(t, id.String())
+	settled := selected.ListInventory(t, id.String())
 	if settled.Status != apiv1.InventoryStatusCompleted || !settled.InUse {
 		t.Fatalf("settled inventory = %+v", settled)
 	}
@@ -54,7 +54,7 @@ func TestAMovedHomeReadsItsManagedListingInUse(t *testing.T) {
 	}
 
 	reopened := openV1RecordAt(t, moved)
-	page, err := reopened.entries(ctx, id.String(), apiv1.ListEntriesParams{Source: new(apiv1.SourceInventory)})
+	page, err := reopened.Entries(ctx, id.String(), apiv1.ListEntriesParams{Source: new(apiv1.SourceInventory)})
 	if err != nil {
 		t.Fatalf("contents from the inventory in use after the home moved: %v", err)
 	}

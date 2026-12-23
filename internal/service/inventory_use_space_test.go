@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 func TestInventoryUseSpace(t *testing.T) {
@@ -25,26 +27,26 @@ func TestInventoryUseSpace(t *testing.T) {
 			var want any
 			if slug == "work" {
 				root := t.TempDir()
-				status, answer := record.call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug":"work","kind": "filesystem", "settings":{"path":%q}}`, root))
+				status, answer := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug":"work","kind": "filesystem", "settings":{"path":%q}}`, root))
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, answer)
 				}
-				directory = oneFilesystemListing(t, root)
+				directory = swathtest.OneFilesystemListing(t, root)
 				want = measurement
 			} else {
-				record.addGCSBucket(t, slug)
-				directory = gcsListing(t)
+				record.AddGCSBucket(t, slug)
+				directory = swathtest.GcsListing(t)
 			}
-			editManifest(t, directory, func(manifest map[string]any) {
-				swathExtension(manifest)["filesystem"] = measurement
+			swathtest.EditManifest(t, directory, func(manifest map[string]any) {
+				swathtest.Extension(manifest)["filesystem"] = measurement
 			})
 
-			status, answer := record.importing(t, slug, map[string]any{"location": directory, "use": false})
+			status, answer := record.Importing(t, slug, map[string]any{"location": directory, "use": false})
 			if status != http.StatusCreated {
 				t.Fatalf("importInventory = %d %v", status, answer)
 			}
 			id := answer["inventory"].(map[string]any)["id"].(string)
-			status, answer = record.patchStorage(t, slug, fmt.Sprintf(`{"inventory_id":%q}`, id))
+			status, answer = record.PatchStorage(t, slug, fmt.Sprintf(`{"inventory_id":%q}`, id))
 			if status != http.StatusOK {
 				t.Fatalf("updateStorage = %d %v", status, answer)
 			}
@@ -61,7 +63,7 @@ func TestInventoryUseSpace(t *testing.T) {
 			}
 			check("updateStorage", answer)
 
-			status, answer = record.call(t, http.MethodGet, "/api/v1/storage/"+slug, "")
+			status, answer = record.Call(t, http.MethodGet, "/api/v1/storage/"+slug, "")
 			if status != http.StatusOK {
 				t.Fatalf("getStorage = %d %v", status, answer)
 			}

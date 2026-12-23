@@ -6,25 +6,18 @@
 package service
 
 import (
-	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/observation"
-	"github.com/varveio/varve/internal/sqlite"
-	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // namedRecord is a record whose Filesystem work holds data/a.txt (6
@@ -43,10 +36,6 @@ type namedRecord struct {
 	whole    string
 	location string
 }
-
-// namedAllocated is the space on disk the seeded listing's result
-// records, which no read of the disk gives.
-const namedAllocated = 123456
 
 func newNamedRecord(t *testing.T, whole bool) namedRecord {
 	t.Helper()
@@ -84,7 +73,7 @@ func newNamedRecord(t *testing.T, whole bool) namedRecord {
 	if status, body := record.serve(http.MethodPatch, "/api/v1/storage/work", selection); status != http.StatusOK {
 		t.Fatalf("selection = %d %v", status, body)
 	}
-	record.listed = record.lister.inventory(t, record.scoped)
+	record.listed = record.lister.Inventory(t, record.scoped)
 	record.location = record.scope(t, "data")
 	return record
 }
@@ -97,7 +86,7 @@ func (record namedRecord) bucket(t *testing.T) string {
 	if status != http.StatusCreated {
 		t.Fatalf("add a Bucket = %d %v", status, added)
 	}
-	return at(added, "storage.id").(string)
+	return swathtest.At(added, "storage.id").(string)
 }
 
 func (record namedRecord) serve(method, target, body string) (int, map[string]any) {
@@ -108,12 +97,12 @@ func (record namedRecord) serve(method, target, body string) (int, map[string]an
 // answers its ID; it completes in use.
 func (record namedRecord) list(t *testing.T) string {
 	t.Helper()
-	status, answer := record.lister.create(t, "")
+	status, answer := record.lister.Create(t, "")
 	if status != http.StatusCreated {
 		t.Fatalf("createInventory = %d %v", status, answer)
 	}
-	id := at(answer, "inventory.id").(string)
-	if ended := record.lister.waitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
+	id := swathtest.At(answer, "inventory.id").(string)
+	if ended := record.lister.WaitFor(t, id, "completed", "failed", "interrupted", "canceled"); ended["status"] != "completed" {
 		t.Fatalf("listing = %v", ended)
 	}
 	return id
@@ -125,16 +114,16 @@ func (record namedRecord) list(t *testing.T) string {
 // which the manifest says. It answers the listing's folder.
 func (record namedRecord) scope(t *testing.T, prefix string) string {
 	t.Helper()
-	location := at(record.listed, "location").(string)
-	editManifest(t, location, func(manifest map[string]any) {
-		swathExtension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": prefix + "/"}
+	location := swathtest.At(record.listed, "location").(string)
+	swathtest.EditManifest(t, location, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["scope"] = map[string]any{"kind": "prefix", "prefix": prefix + "/"}
 	})
 	content, err := os.ReadFile(filepath.Join(location, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(content)
-	record.exec(t, `UPDATE inventories SET scope_prefix = ?, manifest_sha256 = ?, allocated_bytes = ?, coverage = 'full' WHERE id = ?`, prefix, hex.EncodeToString(sum[:]), namedAllocated, record.scoped)
+	record.exec(t, `UPDATE inventories SET scope_prefix = ?, manifest_sha256 = ?, allocated_bytes = ?, coverage = 'full' WHERE id = ?`, prefix, hex.EncodeToString(sum[:]), swathtest.NamedAllocated, record.scoped)
 	return location
 }
 
@@ -208,25 +197,25 @@ func TestRefreshFromAListingOfOnePrefix(t *testing.T) {
 	inventory := record.listed
 
 	status, body := record.refresh("data", record.scoped, "")
-	finished := at(inventory, "result.listing_finished_at")
-	if status != http.StatusOK || at(body, "source") != "inventory" || at(body, "inventory_id") != record.scoped || at(body, "updated_count") != 3.0 || at(body, "unchanged_count") != 0.0 || at(body, "observed_at") != finished {
+	finished := swathtest.At(inventory, "result.listing_finished_at")
+	if status != http.StatusOK || swathtest.At(body, "source") != "inventory" || swathtest.At(body, "inventory_id") != record.scoped || swathtest.At(body, "updated_count") != 3.0 || swathtest.At(body, "unchanged_count") != 0.0 || swathtest.At(body, "observed_at") != finished {
 		t.Fatalf("refresh data = %d %v", status, body)
 	}
-	data := at(body, "registration.observation")
-	if at(data, "kind") != "directory" || at(data, "coverage") != "full" || at(data, "inventory_id") != record.scoped || at(data, "subtree.file_count") != 2.0 || at(data, "subtree.size_bytes") != 5006.0 || at(data, "subtree.allocated_bytes") != float64(namedAllocated) {
-		t.Fatalf("data observation = %v, want the result %v", data, at(inventory, "result"))
+	data := swathtest.At(body, "registration.observation")
+	if swathtest.At(data, "kind") != "directory" || swathtest.At(data, "coverage") != "full" || swathtest.At(data, "inventory_id") != record.scoped || swathtest.At(data, "subtree.file_count") != 2.0 || swathtest.At(data, "subtree.size_bytes") != 5006.0 || swathtest.At(data, "subtree.allocated_bytes") != float64(swathtest.NamedAllocated) {
+		t.Fatalf("data observation = %v, want the result %v", data, swathtest.At(inventory, "result"))
 	}
-	if sub := at(record.path(t, "data/sub"), "observation"); at(sub, "subtree.file_count") != 1.0 || at(sub, "subtree.size_bytes") != 5000.0 || at(sub, "observed_at") != finished {
+	if sub := swathtest.At(record.path(t, "data/sub"), "observation"); swathtest.At(sub, "subtree.file_count") != 1.0 || swathtest.At(sub, "subtree.size_bytes") != 5000.0 || swathtest.At(sub, "observed_at") != finished {
 		t.Fatalf("data/sub observation = %v", sub)
 	}
-	if old := at(record.path(t, "data/old"), "observation"); at(old, "kind") != "absent" || at(old, "inventory_id") != record.scoped {
+	if old := swathtest.At(record.path(t, "data/old"), "observation"); swathtest.At(old, "kind") != "absent" || swathtest.At(old, "inventory_id") != record.scoped {
 		t.Fatalf("data/old observation = %v, want absent", old)
 	}
 
 	for _, path := range []string{"other", "data2"} {
 		before := record.snapshot(t, path)
 		status, body := record.refresh(path, record.scoped, "")
-		if status != http.StatusConflict || at(body, "error.code") != "INVENTORY_NOT_USABLE" || at(body, "error.details.reason") != "outside_prefix" || at(body, "error.details.scope_prefix") != "data" || at(body, "error.details.path") != path || at(body, "error.details.inventory_id") != record.scoped {
+		if status != http.StatusConflict || swathtest.At(body, "error.code") != "INVENTORY_NOT_USABLE" || swathtest.At(body, "error.details.reason") != "outside_prefix" || swathtest.At(body, "error.details.scope_prefix") != "data" || swathtest.At(body, "error.details.path") != path || swathtest.At(body, "error.details.inventory_id") != record.scoped {
 			t.Fatalf("refresh %s = %d %v, want outside_prefix", path, status, body)
 		}
 		if after := record.snapshot(t, path); after != before {
@@ -246,28 +235,28 @@ func TestRefreshFromAListingOfOnePrefix(t *testing.T) {
 // than being made absent by it.
 func TestRefreshFromAFilteredImportNamed(t *testing.T) {
 	record := newNamedRecord(t, false)
-	filtered := copySwathTestDataset(t, record.location)
-	editManifest(t, filtered, func(manifest map[string]any) {
-		extension := swathExtension(manifest)
+	filtered := swathtest.Copy(t, record.location)
+	swathtest.EditManifest(t, filtered, func(manifest map[string]any) {
+		extension := swathtest.Extension(manifest)
 		extension["scope"] = map[string]any{"kind": "whole", "prefix": ""}
 		coverage := extension["coverage"].(map[string]any)
 		coverage["filters"] = append(coverage["filters"].([]any), map[string]any{"filter": "min_size", "value": "1"})
 	})
 	status, imported := record.serve(http.MethodPost, "/api/v1/storage/work/inventories/import", `{"location": "`+filtered+`", "use": false}`)
-	if status != http.StatusCreated || at(imported, "inventory.result.coverage") != "truncated" {
+	if status != http.StatusCreated || swathtest.At(imported, "inventory.result.coverage") != "truncated" {
 		t.Fatalf("import the filtered listing = %d %v", status, imported)
 	}
-	inventory := at(imported, "inventory.id").(string)
+	inventory := swathtest.At(imported, "inventory.id").(string)
 	old := record.snapshot(t, "data/old")
 
 	status, body := record.refresh("data", inventory, "")
-	if status != http.StatusOK || at(body, "inventory_id") != inventory || at(body, "updated_count") != 2.0 {
+	if status != http.StatusOK || swathtest.At(body, "inventory_id") != inventory || swathtest.At(body, "updated_count") != 2.0 {
 		t.Fatalf("refresh data from the filtered import = %d %v", status, body)
 	}
-	if data := at(body, "registration.observation"); at(data, "kind") != "directory" || at(data, "coverage") != "truncated" || at(data, "inventory_id") != inventory {
+	if data := swathtest.At(body, "registration.observation"); swathtest.At(data, "kind") != "directory" || swathtest.At(data, "coverage") != "truncated" || swathtest.At(data, "inventory_id") != inventory {
 		t.Fatalf("data observation = %v, want a truncated directory", data)
 	}
-	if sub := at(record.path(t, "data/sub"), "observation"); at(sub, "coverage") != "truncated" || at(sub, "inventory_id") != inventory {
+	if sub := swathtest.At(record.path(t, "data/sub"), "observation"); swathtest.At(sub, "coverage") != "truncated" || swathtest.At(sub, "inventory_id") != inventory {
 		t.Fatalf("data/sub observation = %v, want it truncated", sub)
 	}
 	if after := record.snapshot(t, "data/old"); after != old {
@@ -305,13 +294,13 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 		{"other", record.scoped, `, "require_full": true`, http.StatusConflict, "INVENTORY_NOT_USABLE", ""},
 	} {
 		status, body := record.refresh(refusal.path, refusal.inventory, refusal.more)
-		if status != refusal.status || at(body, "error.code") != refusal.code || refusal.field != "" && at(body, "error.details.field") != refusal.field {
+		if status != refusal.status || swathtest.At(body, "error.code") != refusal.code || refusal.field != "" && swathtest.At(body, "error.details.field") != refusal.field {
 			t.Errorf("refresh %q %s%s = %d %v, want %s %s", refusal.path, refusal.inventory, refusal.more, status, body, refusal.code, refusal.field)
 		}
 	}
 
 	status, body := record.refreshOf("nowhere", "data", `{"inventory_id": "bad"}`)
-	if status != http.StatusBadRequest || at(body, "error.code") != "INVALID_REQUEST" || at(body, "error.details.field") != "inventory_id" {
+	if status != http.StatusBadRequest || swathtest.At(body, "error.code") != "INVALID_REQUEST" || swathtest.At(body, "error.details.field") != "inventory_id" {
 		t.Fatalf("a malformed inventory_id on a storage that does not exist = %d %v", status, body)
 	}
 
@@ -320,16 +309,16 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 		t.Fatalf("register a Bucket's path = %d %v", status, answer)
 	}
 	status, body = record.refreshOf(bucket, "atlas/", `{"inventory_id": "`+record.scoped+`", "source": "live"}`)
-	if status != http.StatusBadRequest || at(body, "error.details.field") != "inventory_id" {
+	if status != http.StatusBadRequest || swathtest.At(body, "error.details.field") != "inventory_id" {
 		t.Fatalf("a Bucket's path naming a listing = %d %v", status, body)
 	}
 
 	// A manifest replaced at the listing's place is not the listing
 	// recorded: unreadable, and nothing is published.
 	before := record.snapshot(t, "data")
-	reencodeManifest(t, record.location)
+	swathtest.ReencodeManifest(t, record.location)
 	status, body = record.refresh("data", record.scoped, "")
-	if status != http.StatusConflict || at(body, "error.details.reason") != "unreadable" {
+	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "unreadable" {
 		t.Fatalf("refresh from a replaced manifest = %d %v", status, body)
 	}
 	if after := record.snapshot(t, "data"); after != before {
@@ -339,183 +328,8 @@ func TestRefreshNamingAListingRefusesInTheContractsOrder(t *testing.T) {
 	// A listing whose row is not completed is refused as so.
 	record.exec(t, `UPDATE inventories SET status = 'failed', listing_error = '{"code":"LISTING_FAILED","details":{"reason":"unknown"}}' WHERE id = ?`, record.scoped)
 	status, body = record.refresh("data", record.scoped, "")
-	if status != http.StatusConflict || at(body, "error.details.reason") != "not_completed" {
+	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {
 		t.Fatalf("refresh from a failed listing = %d %v", status, body)
-	}
-}
-
-// heldResolver is the production resolver, whose observer of a listing
-// named holds its read until release is closed, having said so on held.
-type heldResolver struct {
-	storage.RefreshResolver
-	held    chan struct{}
-	release chan struct{}
-}
-
-func (resolver heldResolver) ResolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
-	observer, err := resolver.RefreshResolver.ResolveNamedListing(ctx, id, binding, handle)
-	if err != nil {
-		return nil, err
-	}
-	return heldObserver{MultiSource: observer, resolver: resolver}, nil
-}
-
-type heldObserver struct {
-	observation.MultiSource
-	resolver heldResolver
-}
-
-func (observer heldObserver) ObserveMany(ctx context.Context, target observation.Target, paths []string, limits observation.Limits) ([]observation.TargetResult, error) {
-	results, err := observer.MultiSource.ObserveMany(ctx, target, paths, limits)
-	select {
-	case observer.resolver.held <- struct{}{}:
-	default:
-	}
-	<-observer.resolver.release
-	return results, err
-}
-
-func (observer heldObserver) Close() error {
-	closer, ok := observer.MultiSource.(interface{ Close() error })
-	if !ok {
-		return nil
-	}
-	return closer.Close()
-}
-
-// TestANamedRefreshPublishesOnlyBehindItsFence holds a refresh from a
-// listing named after its read, changes the record, and lets it publish.
-// A listing deleted or replaced in the meantime publishes nothing; a newer
-// observation is kept; the inventory in use cleared in the meantime
-// changes nothing the refresh does, and stays cleared after it publishes.
-func TestANamedRefreshPublishesOnlyBehindItsFence(t *testing.T) {
-	for _, change := range []struct {
-		name  string
-		whole bool
-		apply func(t *testing.T, ctx context.Context, record namedRecord, store *sqlite.Store)
-		check func(t *testing.T, record namedRecord, result storage.PathRefreshResult, err error, before map[string]string)
-	}{
-		{
-			name: "deleted",
-			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.exec(t, `DELETE FROM inventories WHERE id = ?`, record.scoped)
-			},
-			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
-				if !errors.Is(err, storage.ErrInventoryNotFound) {
-					var refusal *apierr.Error
-					errors.As(err, &refusal)
-					t.Fatalf("refresh = %v %v, want the inventory not found", err, refusal.Details())
-				}
-				record.unchanged(t, before)
-			},
-		},
-		{
-			name: "replaced",
-			apply: func(t *testing.T, _ context.Context, record namedRecord, _ *sqlite.Store) {
-				record.exec(t, `UPDATE inventories SET manifest_sha256 = ? WHERE id = ?`, strings.Repeat("b", 64), record.scoped)
-			},
-			check: func(t *testing.T, record namedRecord, _ storage.PathRefreshResult, err error, before map[string]string) {
-				var refusal *apierr.Error
-				if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeInventoryNotUsable || refusal.Details()["reason"] != "unreadable" {
-					t.Fatalf("refresh = %v, want the listing unreadable", err)
-				}
-				record.unchanged(t, before)
-			},
-		},
-		{
-			name: "newer observation",
-			apply: func(t *testing.T, ctx context.Context, record namedRecord, store *sqlite.Store) {
-				later := time.Now().UTC().Add(time.Hour)
-				read := storage.PathRead{StorageID: record.id, Path: "data/sub", Source: storage.ObservationSourceLive, BeganAt: later, EndedAt: later, Captured: map[string]bool{"data/sub": true}, Found: map[string]storage.ObservationRecord{"data/sub": {Kind: observation.KindDirectory, Coverage: observation.CoverageFull, Stats: &storage.StatsRecord{SizeBytes: new(int64), AllocatedBytes: new(int64)}}}}
-				if _, err := store.PublishPathRefresh(ctx, record.id, read); err != nil {
-					t.Fatal(err)
-				}
-			},
-			check: func(t *testing.T, record namedRecord, result storage.PathRefreshResult, err error, _ map[string]string) {
-				if err != nil || result.UpdatedCount != 2 || len(result.Unchanged) != 1 || result.Unchanged[0] != (storage.UnchangedPath{Path: "data/sub", Reason: storage.UnchangedSuperseded}) {
-					t.Fatalf("refresh = %+v, %v; want data/sub superseded", result, err)
-				}
-				if source := at(record.path(t, "data/sub"), "observation.source"); source != "live" {
-					t.Fatalf("data/sub observed from %v, want the newer live read kept", source)
-				}
-			},
-		},
-		{
-			name:  "selection",
-			whole: true,
-			apply: func(t *testing.T, ctx context.Context, record namedRecord, _ *sqlite.Store) {
-				if status, body := record.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": null}`); status != http.StatusOK {
-					t.Fatalf("clear = %d %v", status, body)
-				}
-			},
-			check: func(t *testing.T, record namedRecord, result storage.PathRefreshResult, err error, _ map[string]string) {
-				if err != nil || result.UpdatedCount != 3 {
-					t.Fatalf("refresh = %+v, %v", result, err)
-				}
-				if observed := at(record.path(t, "data"), "observation.inventory_id"); observed != record.scoped {
-					t.Fatalf("data observed from %v, want %s", observed, record.scoped)
-				}
-				if selection := record.selection(t); selection != nil {
-					t.Fatalf("inventory in use = %v, want none, as the selection was cleared during the read", selection)
-				}
-			},
-		},
-	} {
-		t.Run(change.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-			defer cancel()
-			record := newNamedRecord(t, change.whole)
-			store, err := sqlite.Open(ctx, record.lister.home.DatabasePath())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = store.Close() })
-			composed := compose(store, Home(t.TempDir()), "test", newCursorSecret(), nil)
-			resolver := heldResolver{RefreshResolver: composed.resolver, held: make(chan struct{}, 1), release: make(chan struct{})}
-			refresher := storage.NewRefresher(store, resolver, composed.service, nil)
-
-			id, err := extid.ParseInventoryID(record.scoped)
-			if err != nil {
-				t.Fatal(err)
-			}
-			usable, err := store.UsableInventory(ctx, id.Payload)
-			if err != nil {
-				t.Fatal(err)
-			}
-			before := map[string]string{}
-			for _, path := range []string{"data", "data/sub", "data/old"} {
-				before[path] = record.snapshot(t, path)
-			}
-
-			type outcome struct {
-				result storage.PathRefreshResult
-				err    error
-			}
-			done := make(chan outcome, 1)
-			go func() {
-				result, err := refresher.RefreshNamed(ctx, record.id, "data", storage.NamedListing{Inventory: usable, Location: record.location}, false)
-				done <- outcome{result, err}
-			}()
-			select {
-			case <-resolver.held:
-			case got := <-done:
-				t.Fatalf("the refresh ended before its read was held: %+v", got)
-			}
-			change.apply(t, ctx, record, store)
-			close(resolver.release)
-			got := <-done
-			change.check(t, record, got.result, got.err, before)
-		})
-	}
-}
-
-// unchanged fails when a path differs from before.
-func (record namedRecord) unchanged(t *testing.T, before map[string]string) {
-	t.Helper()
-	for path, was := range before {
-		if now := record.snapshot(t, path); now != was {
-			t.Errorf("%s = %s, was %s", path, now, was)
-		}
 	}
 }
 
@@ -528,7 +342,7 @@ func TestANamedListingIsSettledBeforeItIsChecked(t *testing.T) {
 	record.exec(t, `UPDATE inventories SET status = 'running' WHERE id = ?`, record.scoped)
 
 	status, body := record.refresh("data", record.scoped, "")
-	if status != http.StatusConflict || at(body, "error.details.reason") != "not_completed" {
+	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {
 		t.Fatalf("refresh from a listing whose process is gone = %d %v", status, body)
 	}
 	if settled := record.status(t); settled != "interrupted" {
@@ -569,7 +383,7 @@ func TestAnInventoryPutInUseIsSettledBeforeItIsChecked(t *testing.T) {
 	record.exec(t, `UPDATE inventories SET status = 'running', scope_prefix = NULL WHERE id = ?`, record.scoped)
 
 	status, body := record.serve(http.MethodPatch, "/api/v1/storage/work", `{"inventory_id": "`+record.scoped+`"}`)
-	if status != http.StatusConflict || at(body, "error.details.reason") != "not_completed" {
+	if status != http.StatusConflict || swathtest.At(body, "error.details.reason") != "not_completed" {
 		t.Fatalf("put in use a listing whose process is gone = %d %v", status, body)
 	}
 	if settled := record.status(t); settled != "interrupted" {

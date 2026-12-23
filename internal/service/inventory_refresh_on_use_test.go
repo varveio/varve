@@ -14,6 +14,7 @@ import (
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/wire"
 )
 
@@ -25,26 +26,26 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 	ctx := context.Background()
 	selected := openV1Record(t)
 	bucket := selected.gcsTestBucket(t, true)
-	id := storageIDOf(t, bucket)
+	id := swathtest.StorageIDOf(t, bucket)
 	store, err := sqlite.Open(ctx, selected.home.DatabasePath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	for _, path := range []string{"kept/", "superseded/"} {
-		if _, err := selected.register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
+		if _, err := selected.Register(ctx, bucket.ID, apiv1.CreatePathRequest{Path: path, Refresh: new(false)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	earlier := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	later := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	setSwathPublishedAt(t, later, time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC))
-	if err := selected.importInUse(ctx, bucket.ID, earlier); err != nil {
+	earlier := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	later := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	swathtest.SetPublishedAt(t, later, time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC))
+	if err := selected.ImportInUse(ctx, bucket.ID, earlier); err != nil {
 		t.Fatal(err)
 	}
 	superseded := claimFirstObservation(t, store, id, "superseded/")
-	if err := selected.importInUse(ctx, bucket.ID, later); err != nil {
+	if err := selected.ImportInUse(ctx, bucket.ID, later); err != nil {
 		t.Fatal(err)
 	}
 	record := storage.ObservationRecord{
@@ -67,7 +68,7 @@ func TestFirstObservationOfAnAttachedInventoryGivesWayToALaterOne(t *testing.T) 
 
 	// Nor does one for a Bucket that has no inventory in use any more.
 	kept := claimFirstObservation(t, store, id, "kept/")
-	if _, err := selected.updateStorage(ctx, bucket.ID, apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
+	if _, err := selected.UpdateStorage(ctx, bucket.ID, apiv1.StoragePatch{InventoryID: wire.Null[string]()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.PublishRegistrationObservation(ctx, id, "kept/", kept, record, false); !errors.Is(err, storage.ErrInventoryHandleChanged) {
@@ -104,39 +105,39 @@ func TestAttachByIDRefreshesOnADetachedServer(t *testing.T) {
 	selected := openV1Record(t)
 	bucket := selected.gcsTestBucket(t, true)
 
-	earlier := copySwathTestDataset(t, swathFixture(t, gcsFixture))
-	later := copySwathTestDataset(t, swathFixture(t, gcsFixture))
+	earlier := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
+	later := swathtest.Copy(t, swathtest.Dataset(t, swathtest.GCSObjects))
 	laterFinished := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	setSwathPublishedAt(t, later, laterFinished.Add(time.Second))
-	editManifest(t, later, func(manifest map[string]any) {
-		swathExtension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = laterFinished.Format(time.RFC3339)
+	swathtest.SetPublishedAt(t, later, laterFinished.Add(time.Second))
+	swathtest.EditManifest(t, later, func(manifest map[string]any) {
+		swathtest.Extension(manifest)["coverage"].(map[string]any)["listing_finished_at"] = laterFinished.Format(time.RFC3339)
 	})
 
-	first, err := selected.importInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: earlier})
+	first, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: earlier})
 	if err != nil || first.Inventory.Result == nil {
 		t.Fatalf("earlier import = (%+v, %v)", first, err)
 	}
-	root, err := selected.path(ctx, bucket.ID, "")
+	root, err := selected.Path(ctx, bucket.ID, "")
 	earlierFinished := first.Inventory.Result.ListingFinishedAt.Time
 	if err != nil || root.Observation == nil || root.Observation.InventoryID == nil || *root.Observation.InventoryID != first.Inventory.ID || !root.Observation.ObservedAt.Equal(earlierFinished) || !earlierFinished.Before(laterFinished) {
 		t.Fatalf("root observation after the earlier import = (%+v, %v), want %s at %s before %s", root.Observation, err, first.Inventory.ID, earlierFinished, laterFinished)
 	}
 
-	second, err := selected.importInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: later})
+	second, err := selected.ImportInventory(ctx, bucket.ID, apiv1.ImportInventoryRequest{Location: later})
 	if err != nil || !second.Inventory.InUse || second.Inventory.Result == nil {
 		t.Fatalf("later import = (%+v, %v)", second, err)
 	}
-	root, err = selected.path(ctx, bucket.ID, "")
+	root, err = selected.Path(ctx, bucket.ID, "")
 	if err != nil || root.Observation == nil || root.Observation.InventoryID == nil || *root.Observation.InventoryID != second.Inventory.ID || !root.Observation.ObservedAt.Equal(laterFinished) {
 		t.Fatalf("root after the later import = (%+v, %v), want it read from %s", root, err, second.Inventory.ID)
 	}
 
-	attached, err := selected.updateStorage(ctx, bucket.ID, apiv1.StoragePatch{InventoryID: wire.Of(first.Inventory.ID)})
+	attached, err := selected.UpdateStorage(ctx, bucket.ID, apiv1.StoragePatch{InventoryID: wire.Of(first.Inventory.ID)})
 	if err != nil || attached.InventoryID == nil || *attached.InventoryID != first.Inventory.ID {
 		t.Fatalf("reattach earlier inventory = (%+v, %v), want %s", attached.InventoryID, err, first.Inventory.ID)
 	}
 	// Unlike the old client, v1 preserves an observation from a later listing.
-	root, err = selected.path(ctx, bucket.ID, "")
+	root, err = selected.Path(ctx, bucket.ID, "")
 	if err != nil || root.Observation == nil || root.Observation.InventoryID == nil || *root.Observation.InventoryID != second.Inventory.ID || !root.Observation.ObservedAt.Equal(laterFinished) {
 		t.Fatalf("root observation after reattachment = (%+v, %v), want %s at %s", root.Observation, err, second.Inventory.ID, laterFinished)
 	}

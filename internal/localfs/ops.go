@@ -6,6 +6,7 @@ package localfs
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	swathlocal "github.com/varveio/swath/source/local"
 )
@@ -53,6 +54,24 @@ func OpenDirectory(ctx context.Context, path string) (*os.File, error) {
 		return nil, err
 	}
 	return swathlocal.OpenDirectory(ctx, path)
+}
+
+// SearchableFolder reports whether the folder at relative below
+// directory, "" for directory itself, opens as a directory one component
+// at a time from the filesystem root, through descriptors, for search
+// only and following no symlink (OpenSearchDirectory): search permission
+// is enough.
+func SearchableFolder(ctx context.Context, directory, relative string) bool {
+	target := directory
+	if relative != "" {
+		target = filepath.Join(directory, filepath.FromSlash(relative))
+	}
+	opened, err := OpenSearchDirectory(ctx, target)
+	if err != nil {
+		return false
+	}
+	_ = opened.Close()
+	return true
 }
 
 // OpenSearchDirectory is OpenDirectory, except that it opens the last

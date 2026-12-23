@@ -32,26 +32,9 @@ func ownHome(home Home) (storage.OwnHome, bool) {
 		return storage.OwnHome{}, false
 	}
 	folder := func(ctx context.Context, relative string) bool {
-		return realFolder(ctx, directory, relative)
+		return localfs.SearchableFolder(ctx, directory, relative)
 	}
 	return storage.OwnHome{Directory: directory, Folder: folder}, true
-}
-
-// realFolder reports whether the folder at relative below directory, ""
-// for directory itself, opens as a directory one component at a time from
-// the filesystem root, through descriptors, for search only and following
-// no symlink: search permission is enough.
-func realFolder(ctx context.Context, directory, relative string) bool {
-	target := directory
-	if relative != "" {
-		target = filepath.Join(directory, filepath.FromSlash(relative))
-	}
-	opened, err := localfs.OpenSearchDirectory(ctx, target)
-	if err != nil {
-		return false
-	}
-	_ = opened.Close()
-	return true
 }
 
 // ownFolders writes the rows of Varve's own folders in the Filesystem of

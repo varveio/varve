@@ -12,6 +12,7 @@ import (
 
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/swathtest"
 )
 
 // TestFilesystemInventoryEmptyFolderIsNoNestedMount refreshes, from the
@@ -29,7 +30,7 @@ func TestFilesystemInventoryEmptyFolderIsNoNestedMount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			selected := openV1Record(t)
-			id, root := selected.inventoryFilesystemID(t)
+			id, root := selected.InventoryFilesystemID(t)
 			for file, content := range files {
 				if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o600); err != nil {
 					t.Fatal(err)
@@ -43,7 +44,7 @@ func TestFilesystemInventoryEmptyFolderIsNoNestedMount(t *testing.T) {
 			registerUnobserved(t, selected, id, []string{"empty"})
 			listInUse(t, selected, id)
 
-			request := from(storage.EntrySourceInventory)
+			request := swathtest.From(storage.EntrySourceInventory)
 			request.RequireFull = new(true)
 			refreshPaths(ctx, t, selected, id, request, "empty")
 
@@ -63,7 +64,7 @@ func TestFilesystemInventoryEmptyFolderIsNoNestedMount(t *testing.T) {
 func TestOtherMachineFilesystemInventoryRootDeviceUnknown(t *testing.T) {
 	ctx := context.Background()
 	selected := openV1Record(t)
-	id, root := selected.inventoryFilesystemID(t)
+	id, root := selected.InventoryFilesystemID(t)
 	for _, folder := range []string{"empty", "other"} {
 		if err := os.Mkdir(filepath.Join(root, folder), 0o700); err != nil {
 			t.Fatal(err)
@@ -79,6 +80,6 @@ func TestOtherMachineFilesystemInventoryRootDeviceUnknown(t *testing.T) {
 	defer db.Close()
 	moveToMachine(t, db, id.Payload, "laptop")
 
-	refreshPaths(ctx, t, selected, id, from(storage.EntrySourceInventory), "empty")
+	refreshPaths(ctx, t, selected, id, swathtest.From(storage.EntrySourceInventory), "empty")
 	assertObserved(t, "observation of empty", observationOf(t, selected, id, "empty"), observation.CoverageTruncated, exclusions{IOError: 1})
 }
