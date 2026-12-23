@@ -281,11 +281,11 @@ func readRegisteredSince(ctx context.Context, queries *sqlcgen.Queries, use stor
 		return storage.PathRead{}, &registeredSinceRead{paths: since}
 	}
 
-	found, err := use.ReadMore(ctx, since)
+	more, err := use.ReadMore(ctx, since)
 	if err != nil {
 		return storage.PathRead{}, err
 	}
-	return read.WithPaths(since, found), nil
+	return read.WithPaths(since, more), nil
 }
 
 // registeredSinceRead is UseInventory's refusal to read the listing
@@ -324,12 +324,12 @@ func retryUse(ctx context.Context, prepared *storage.InventoryUse, attempt func(
 			return err
 		}
 
-		found, readErr := use.ReadMore(ctx, since.paths)
+		more, readErr := use.ReadMore(ctx, since.paths)
 		if readErr != nil {
 			use.ReadMoreErr = readErr
 			continue
 		}
-		use.Read = use.Read.WithPaths(since.paths, found)
+		use.Read = use.Read.WithPaths(since.paths, more)
 		use.ReadMoreInTransaction = retries+1 == useRetries
 	}
 }
