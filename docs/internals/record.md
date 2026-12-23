@@ -217,12 +217,16 @@ folders of the profile above (`StoredFigures.child`,
 `usage.FromStoredChild`). Grouped totals read the own totals and class
 rows; a profile of another `profile_version` counts as absent. A usage
 report from stored totals reads them, the paths and the inventory in use
-in one snapshot; where the inventory or its version moved since the
-request began, it reads again, up to `summarizeAttempts`, three reads in
-all, and then answers `UNAVAILABLE`. A read of the listing takes each folder
-it holds from one budget (`Request.FolderLimit`), and each worker's tally
-of a folder takes one, so one folder read by several workers counts more
-than once.
+in one snapshot. Every usage report, a machine's too, gives the figures
+and the coverage of one version of each inventory. Where the inventory or
+its version moved between its reads, it reads again, up to
+`summarizeAttempts`, three reads in all, and then answers `UNAVAILABLE`.
+A version published after the listing is open changes nothing, with one
+exception. A report that counts no file looks up the path's own entry
+next, and reads again if the first version's manifest is gone by then. A
+read of the listing takes each folder it holds from one budget
+(`Request.FolderLimit`), and each worker's tally of a folder takes one,
+so one folder read by several workers counts more than once.
 [Summarize](../../internal/explore/usage_summary.go) ·
 [folderBudget](../../internal/usage/folders.go)
 [Usage from stored totals](../../internal/explore/stored_usage.go) ·

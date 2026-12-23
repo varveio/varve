@@ -66,12 +66,9 @@ func (record inventoryInUse) GetInventoryRecord(context.Context, extid.Payload) 
 	return storage.InventoryRecord{Result: &result}, nil
 }
 
-// TestUsageLeavingOutUnidentifiedEntriesIsALowerBound: a usage report whose
-// figures leave out entries the listing could not identify is truncated,
-// beside an inventory whose coverage is full, and its unread entries are no
-// longer the only reason, so no client presents its figures as exact or as
-// short by the unread entries alone.
-func TestUsageLeavingOutUnidentifiedEntriesIsALowerBound(t *testing.T) {
+// newFilesystemRecord is a record of one Filesystem, on the record's machine.
+func newFilesystemRecord(t *testing.T) (*storesqlite.Store, storage.Resource) {
+	t.Helper()
 	database := filepath.Join(t.TempDir(), "varve.db")
 	store := openTestStore(t.Context(), t, database)
 	everyTop := func(_ context.Context, dir string) (mounts.Location, error) {
@@ -89,7 +86,17 @@ func TestUsageLeavingOutUnidentifiedEntriesIsALowerBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := added.Resource.ID()
+	return store, added.Resource
+}
+
+// TestUsageLeavingOutUnidentifiedEntriesIsALowerBound: a usage report whose
+// figures leave out entries the listing could not identify is truncated,
+// beside an inventory whose coverage is full, and its unread entries are no
+// longer the only reason, so no client presents its figures as exact or as
+// short by the unread entries alone.
+func TestUsageLeavingOutUnidentifiedEntriesIsALowerBound(t *testing.T) {
+	store, filesystem := newFilesystemRecord(t)
+	id := filesystem.ID()
 
 	for _, unread := range []int64{0, 19} {
 		for _, uncounted := range []int64{0, 95} {

@@ -163,7 +163,7 @@ func (source *listingSource) ListFilesystemInventoryChildren(ctx context.Context
 		restoreFilesystemEntryKeys(result.Items, manifest, handle.ScopePrefix)
 		return false, err
 	}
-	truncated, err := source.readInventory(ctx, filesystemSource, request.ID, handle, request.MaxDuration, read)
+	truncated, err := source.readInventoryVersion(ctx, filesystemSource, request.ID, handle, request.MaxDuration, request.OneVersion, read)
 	switch {
 	case err != nil:
 		return storage.FilesystemContentsResult{}, err

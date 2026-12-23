@@ -146,6 +146,25 @@ func (s *Service) inventoryHandle(ctx context.Context, id extid.StorageID) (*sto
 	return &handle, nil
 }
 
+// inventoryVersion reads the resource's attached inventory handle and the
+// result its record has, both of one version. Each is nil where there is
+// none. They are two reads: a version published between them is
+// ErrInventoryMoved, and the caller reads again.
+func (s *Service) inventoryVersion(ctx context.Context, id extid.StorageID) (*storage.InventoryHandleRecord, *storage.InventoryResult, error) {
+	handle, err := s.inventoryHandle(ctx, id)
+	if err != nil || handle == nil || handle.InventoryID == nil {
+		return handle, nil, err
+	}
+	record, err := s.store.GetInventoryRecord(ctx, *handle.InventoryID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if record.Result != nil && record.Result.ManifestSHA256 != handle.ManifestSHA256 {
+		return nil, nil, ErrInventoryMoved
+	}
+	return handle, record.Result, nil
+}
+
 // handleSameVersion reports whether a snapshot read at inventory, nil for
 // none, and manifest is of the version handle, read before it, names: both
 // of no inventory, or of the same one, and at the same manifest.

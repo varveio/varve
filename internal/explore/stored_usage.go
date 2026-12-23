@@ -92,11 +92,6 @@ const (
 	UsageLimitPrefixListing = PatternsLimitPrefixListing
 )
 
-// errInventoryMoved says that the snapshot of stored totals is of another
-// inventory, or another version of it, than the handle a usage report
-// pinned: the report is read again (Service.Summarize).
-var errInventoryMoved = errors.New("explore: the inventory in use changed during a usage report")
-
 // storedFiguresOf reports whether the snapshot is of handle's inventory, or of no
 // inventory as handle is, at handle's manifest.
 func storedFiguresOf(figures storage.StoredFigures, handle storage.InventoryHandleRecord) bool {
@@ -238,7 +233,7 @@ type storedAnswer struct {
 // Above the limit, a path that is not registered is answered whole from
 // the entry the profile above it has for it (StoredFigures.child), where it
 // has one. It reads the figures, the count and the registered paths the
-// answer is counted by in one snapshot, and is errInventoryMoved where
+// answer is counted by in one snapshot, and is ErrInventoryMoved where
 // that snapshot is of another inventory or version than handle's, whose
 // listing a fallback would read. It returns nil, or what the figures
 // answer of it marked unlessRead, and no error, where the listing is to
@@ -256,7 +251,7 @@ func (s *Service) storedUsage(ctx context.Context, id extid.StorageID, bucket st
 		return nil, 0, storage.MapStorageNotFound(id, err)
 	}
 	if !storedFiguresOf(figures, handle) {
-		return nil, 0, errInventoryMoved
+		return nil, 0, ErrInventoryMoved
 	}
 	figures.Registrations, figures.Own = manualRegistrations(id, figures.Registrations, figures.Own)
 
@@ -358,7 +353,7 @@ func (s *Service) usageReadRows(ctx context.Context, id extid.StorageID, bucket 
 	files, err := s.usages.BucketFiles(ctx, bucket, id, handle, path)
 	switch {
 	case errors.Is(err, ErrInventoryMoved):
-		return 0, false, errInventoryMoved
+		return 0, false, ErrInventoryMoved
 	case err != nil:
 		// The read reports what keeps the inventory from being read.
 		return 0, false, ctx.Err()

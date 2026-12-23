@@ -243,7 +243,8 @@ func (summary MachineUsageSummary) AbsolutePath(key string) string {
 var ErrNoUsableInventory = errors.New("no mount has a usable inventory")
 
 // SummarizeMachine counts the selected machine's inventory tree at path,
-// with the panels and filters query asks for in the same read.
+// with the panels and filters query asks for in the same read. What it
+// gives of each inventory is of one version, as in Summarize.
 func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path string, query UsageQuery) (MachineUsageSummary, error) {
 	scope, valid := storagepath.MachineScopePath(path)
 	if !valid {
@@ -255,7 +256,9 @@ func (s *Service) SummarizeMachine(ctx context.Context, id extid.MachineID, path
 
 	operationCtx, cancel := context.WithTimeout(ctx, UsageTimeout)
 	defer cancel()
-	summary, err := s.summarizeMachine(operationCtx, id, scope, query)
+	summary, err := summarizeOneVersion(func() (MachineUsageSummary, error) {
+		return s.summarizeMachine(operationCtx, id, scope, query)
+	})
 	if ctx.Err() != nil {
 		return MachineUsageSummary{}, ctx.Err()
 	}
@@ -273,9 +276,10 @@ func (s *Service) summarizeMachine(ctx context.Context, id extid.MachineID, abso
 	}
 	path := tree.relativePath(absolute)
 	mounts := takingPart(tree.mounts, path)
+	recorded := make([]*storage.InventoryResult, len(mounts))
 	for i := range mounts {
 		mount := &mounts[i]
-		mount.Handle, err = s.inventoryHandle(ctx, mount.ID())
+		mount.Handle, recorded[i], err = s.inventoryVersion(ctx, mount.ID())
 		if err != nil {
 			return MachineUsageSummary{}, err
 		}
@@ -335,9 +339,7 @@ func (s *Service) summarizeMachine(ctx context.Context, id extid.MachineID, abso
 	result.Children = childrenToDepth(children, query.Depth)
 	summary.Summary = inventorySummary(path, reference.Handle, result, true)
 	summary.UnreadEntries = read.UnreadEntries
-	if err := s.machineUsageCoverage(ctx, &summary, mounts, read.Contributors); err != nil {
-		return MachineUsageSummary{}, err
-	}
+	summary.setMachineCoverage(mounts, recorded, read.Contributors)
 
 	if result.UncertainBoundary || result.UncountedEntries > 0 {
 		summary.Truncated, summary.UnreadEntriesOnly = true, nil
@@ -422,7 +424,10 @@ func (tree machineUsageTree) absolutePath(relative string) string {
 	return data
 }
 
-func (s *Service) machineUsageCoverage(ctx context.Context, summary *MachineUsageSummary, mounts []UsageMount, contributors []int) error {
+// setMachineCoverage gives summary the coverage of the inventories that
+// contributed to it. recorded is each mount's result in the record, at the
+// version its handle names.
+func (summary *MachineUsageSummary) setMachineCoverage(mounts []UsageMount, recorded []*storage.InventoryResult, contributors []int) {
 	summary.Truncated = summary.UnreadEntries > 0
 	seen := make(map[extid.Payload]bool)
 	var unreadOnly int64
@@ -442,24 +447,19 @@ func (s *Service) machineUsageCoverage(ctx context.Context, summary *MachineUsag
 			allShortfallsCounted = false
 		}
 
-		record, err := s.store.GetInventoryRecord(ctx, id)
-		if err != nil {
-			return err
-		}
-		if record.Result == nil || record.Result.Coverage != storage.InventoryCoverageFull {
+		result := recorded[i]
+		if result == nil || result.Coverage != storage.InventoryCoverageFull {
 			summary.Truncated = true
-			if record.Result == nil || record.Result.UnreadEntriesOnly == nil {
+			if result == nil || result.UnreadEntriesOnly == nil {
 				allShortfallsCounted = false
 			} else {
-				unreadOnly += *record.Result.UnreadEntriesOnly
+				unreadOnly += *result.UnreadEntriesOnly
 			}
 		}
 	}
 	if allShortfallsCounted && unreadOnly > 0 && unreadOnly == summary.UnreadEntries {
 		summary.UnreadEntriesOnly = &unreadOnly
 	}
-
-	return nil
 }
 
 func (s *Service) machineUsageTarget(ctx context.Context, path string, scoped storage.SummaryMeasure, mounts []UsageMount, reached []int) (*EntryKind, *EntryExact, error) {

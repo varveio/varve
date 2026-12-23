@@ -51,6 +51,18 @@ func (record *switchingInventory) GetInventoryHandle(ctx context.Context, id ext
 	return record.handle, true, nil
 }
 
+// GetInventoryRecord gives the inventory in use the manifest its handle has:
+// one transaction publishes a version to both.
+func (record *switchingInventory) GetInventoryRecord(ctx context.Context, id extid.Payload) (storage.InventoryRecord, error) {
+	inventory, err := record.Store.GetInventoryRecord(ctx, id)
+	record.mu.Lock()
+	defer record.mu.Unlock()
+	if err == nil && inventory.Result != nil && id == *record.handle.InventoryID {
+		inventory.Result.ManifestSHA256 = record.handle.ManifestSHA256
+	}
+	return inventory, err
+}
+
 func (record *switchingInventory) StoredFigures(ctx context.Context, id extid.StorageID, path string, every bool) (storage.StoredFigures, error) {
 	figures, err := record.Store.StoredFigures(ctx, id, path, every)
 	if err == nil && id == record.id {
