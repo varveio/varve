@@ -192,14 +192,19 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 			return 0, err
 		}
 	}
+	// The paths are compared whole before any totals, so that a record
+	// counted by other paths is told from one that disagrees on the same
+	// paths whatever order the map gives them in.
 	if len(under)+1 != len(prepared.Own) {
 		return usage.OwnUnknown, nil
 	}
-	for below, stored := range under {
-		counted, ok := prepared.Own[below]
-		if !ok || below == path {
+	for below := range under {
+		if _, ok := prepared.Own[below]; !ok || below == path {
 			return usage.OwnUnknown, nil
 		}
+	}
+	for below, stored := range under {
+		counted := prepared.Own[below]
 		if below == *holder {
 			counted = usage.AddOwn(counted, own)
 		}
@@ -495,7 +500,7 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		}
 		holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, figures.Rest)
 		if change == usage.OwnUnknown {
-			holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, withheldGains(figures, gains))
+			holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, figures.WithheldGains(gains))
 		}
 		if change != usage.OwnExact {
 			return false, nil
@@ -536,35 +541,6 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 		}
 	}
 	return true, keepFiguresComplete(ctx, queries, storagePK, update.ManifestSHA256)
-}
-
-// withheldGains is figures.Rest with the own objects of each path of the
-// range that has no own totals before the version and no path of the
-// range with them above it, whose objects the holder of the range held,
-// each of which it deletes from gains: those paths stay without figures,
-// and the holder keeps their objects, as before the version. The holder
-// then gives up only what it held of the range that a path of the range
-// with own totals holds now, and its newest time may be told where it
-// could not be had it given up those paths' objects too.
-func withheldGains(figures *storage.VersionFigures, gains map[string]usage.OwnFigures) usage.OwnFigures {
-	rest := figures.Rest
-	for path, own := range figures.Own {
-		if _, counted := figures.Old[path]; counted {
-			continue
-		}
-		held := true
-		ancestors := storage.AncestorsFor(extid.Bucket, path)
-		ancestors.Next() // the path itself
-		for ancestor, ok := ancestors.Next(); ok && held; ancestor, ok = ancestors.Next() {
-			_, counted := figures.Old[ancestor]
-			held = !counted
-		}
-		if held {
-			rest = usage.AddOwn(rest, own)
-			delete(gains, path)
-		}
-	}
-	return rest
 }
 
 // insertProfile encodes a path's profile with its patterns, nil for none,

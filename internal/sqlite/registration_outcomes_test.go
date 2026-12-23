@@ -1,0 +1,101 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package sqlite
+
+import (
+	"testing"
+
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/usage"
+)
+
+// Figures read for a path from the keys of the registered path above it
+// with own totals, a/, when another with own totals, a/b/, has come between
+// the two, are not written, whether given with the registration or after
+// it: the path is registered with no own totals, every other path keeps its
+// own, and the figures stay complete.
+func TestFiguresReadUnderAnotherHolderLeaveThePathUncounted(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		name := "with the registration"
+		if later {
+			name = "after it"
+		}
+		t.Run(name, func(t *testing.T) {
+			record := newFiguresRecord(t)
+			record.publish(t)
+			before := record.ownTotals(t)
+
+			one := record.publication(record.source(t)).Figures.Paths["a/"]
+			holder := "a/"
+			figures := storage.RegistrationFigures{
+				Path: "a/b/d/", Holder: &holder, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
+				Own:     map[string]usage.OwnFigures{"a/": one.Own, "a/b/c/": one.Own, "a/b/d/": one.Own},
+				Profile: one.Profile,
+			}
+			write := storage.RegistrationWrite{Path: figures.Path}
+			if !later {
+				write.Figures = &figures
+			}
+			results, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{write}, record.listed)
+			if err != nil || len(results) != 1 || !results[0].Created {
+				t.Fatalf("register a/b/d/ = (%+v, %v), want it created", results, err)
+			}
+			if later {
+				if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
+			wantLines(t, "own totals", record.ownTotals(t), before)
+			if source := record.source(t); !source.Complete || len(source.Uncounted) != 1 || !source.Uncounted["a/b/d/"] {
+				t.Errorf("source complete %t, uncounted %v; want complete with a/b/d/ alone uncounted", source.Complete, source.Uncounted)
+			}
+		})
+	}
+}
+
+// A batch of registrations, each in its own transaction, whose receipts
+// cannot be read once they are written fails as a whole, with no result,
+// and keeps every write: the paths are registered with their tags, with no
+// own totals under figures still complete. The same batch again finds them
+// registered and changes nothing.
+func TestABatchWhoseReceiptsCannotBeReadKeepsItsRegistrations(t *testing.T) {
+	record := newFiguresRecord(t)
+	record.publish(t)
+	// Registering y/ makes the row of z/, already written, unreadable.
+	execAll(t, record.store.db, "CREATE TRIGGER unreadable_receipt AFTER INSERT ON paths WHEN NEW.path = 'y/' BEGIN UPDATE paths SET registered_at = 'unreadable' WHERE path = 'z/'; END")
+
+	tagged := func(value string) storage.RegisterPathInput {
+		return storage.RegisterPathInput{Tags: map[string]string{"team": value}}
+	}
+	writes := []storage.RegistrationWrite{{Path: "z/", Input: tagged("ops")}, {Path: "y/", Input: tagged("lab")}}
+	results, err := record.store.ApplyRegistrations(t.Context(), record.id, writes, record.listed)
+	if err == nil || results != nil {
+		t.Fatalf("ApplyRegistrations = (%+v, %v), want an error and no result", results, err)
+	}
+
+	execAll(t, record.store.db, "DROP TRIGGER unreadable_receipt", "UPDATE paths SET registered_at = '"+formatTime(record.listed)+"' WHERE path = 'z/'")
+	for path, team := range map[string]string{"z/": "ops", "y/": "lab"} {
+		state, err := record.store.GetMetadataState(t.Context(), record.id.Owner(), path)
+		if err != nil || state.Registration == nil || !state.Registration.RegisteredAt.Equal(record.listed) {
+			t.Fatalf("%s = (%+v, %v), want it registered at %v", path, state.Registration, err, record.listed)
+		}
+		requireTag(t, state, "team", team, path)
+	}
+	wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
+	if source := record.source(t); len(source.Uncounted) != 2 || !source.Uncounted["y/"] || !source.Uncounted["z/"] {
+		t.Errorf("uncounted = %v, want y/ and z/", source.Uncounted)
+	}
+
+	again, err := record.store.ApplyRegistrations(t.Context(), record.id, writes, record.listed)
+	if err != nil || len(again) != 2 {
+		t.Fatalf("ApplyRegistrations again = (%+v, %v)", again, err)
+	}
+	for index, result := range again {
+		if result.Err != nil || result.Created || result.MetadataChanged {
+			t.Errorf("result %d of the same batch = %+v, want nothing changed", index, result)
+		}
+	}
+}

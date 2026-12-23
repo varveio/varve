@@ -216,3 +216,46 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 		})
 	}
 }
+
+// TestPublishRegistrationFiguresOfOtherPathsIsNone registers a/b/d/ with
+// no figures under a/b/, which owns 3 objects, and publishes figures read
+// for it from a/b/ that count a/b/ with other totals than the record and
+// a/b/e/, which is not registered, in place of a/b/c/: the paths counted
+// are not the record's, so nothing is written and the figures stay
+// complete, never cleared for the totals of a/b/, whichever of the two the
+// comparison meets first. Map order is random, so the publication is
+// repeated: a comparison that met a/b/ first even once would clear them.
+func TestPublishRegistrationFiguresOfOtherPathsIsNone(t *testing.T) {
+	own := func(objects int64, at time.Time) usage.OwnFigures {
+		class := usage.OwnClass{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "STANDARD", Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}}, Billable: 10 * objects}}
+		return usage.OwnFigures{Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}, Newest: &at, NewestFiles: objects, Classes: []usage.OwnClass{class}}
+	}
+	record := newFiguresRecord(t)
+	record.publish(t)
+	execAll(t, record.store.db,
+		"UPDATE paths SET own_file_count = 3, own_size_bytes = 30, own_newest_files = 2 WHERE path = 'a/b/'",
+		"UPDATE path_own_classes SET object_count = 3, size_bytes = 30, billable_bytes = 30 WHERE path = 'a/b/'")
+	if _, err := record.store.ApplyRegistrationsAtomically(t.Context(), record.id, []storage.RegistrationWrite{{Path: "a/b/d/"}}, record.listed); err != nil {
+		t.Fatal(err)
+	}
+
+	holder := "a/b/"
+	figures := storage.RegistrationFigures{
+		Path: "a/b/d/", Holder: &holder, InventoryID: record.inventory, ManifestSHA256: firstManifest, Coverage: storage.InventoryCoverageFull,
+		Own:     map[string]usage.OwnFigures{"a/b/d/": own(1, record.listed), "a/b/": own(5, record.listed), "a/b/e/": own(1, record.listed)},
+		Profile: usage.Profile{Total: usage.ProfileMeasure{ProfileCount: usage.ProfileCount{Files: 1, Bytes: 10}}},
+	}
+	for range 64 {
+		if err := record.store.PublishRegistrationFigures(t.Context(), record.id, figures); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ownPaths, _, _, complete := record.stored(t)
+	if !complete || slices.Contains(ownPaths, "a/b/d/") {
+		t.Errorf("complete %t, own %q; want complete and a/b/d/ not counted", complete, ownPaths)
+	}
+	if got := queryLines(t, record.store.db, "SELECT own_file_count || ' ' || own_size_bytes || ' ' || own_newest_files FROM paths WHERE path = 'a/b/'"); !slices.Equal(got, []string{"3 30 2"}) {
+		t.Errorf("own totals of a/b/ = %q, want %q", got, "3 30 2")
+	}
+}
