@@ -130,7 +130,8 @@ func TestConcurrentOpensUpgradeOnce(t *testing.T) {
 
 	for err := range errs {
 		if err != nil {
-			t.Error(err)
+			// The message alone does not say which file or call failed.
+			t.Errorf("%v (cause: %v)", err, errors.Unwrap(err))
 		}
 	}
 	if got := upgrades.Load(); got != 1 {

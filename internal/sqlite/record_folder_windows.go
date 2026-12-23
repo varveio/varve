@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -89,14 +90,27 @@ func openRecordFolder(directory string) (windows.Handle, error) {
 	return folder, nil
 }
 
+// deletedSuffixes name, after the record's path, the entries SQLite deletes
+// in normal use: the -shm and -wal files when the record's last connection
+// closes, and the -journal file when a rollback-journal transaction ends.
+var deletedSuffixes = []string{"-journal", "-wal", "-shm"}
+
 // refuseLinkedEntries fails when the record or an entry kept beside it, in
 // the open folder, is a reparse point, such as a symbolic link or a
 // junction, is a directory, or is a file with more than one hard link. An
-// absent entry passes.
+// absent entry passes, and so does one of deletedSuffixes whose deletion is
+// pending: an open takes no lock that would keep it from the moment another
+// connection deletes them. A pending deletion of the record itself or of
+// its migration lock is refused: varve deletes neither, and were it to
+// complete after this check, Open would create a new record in place of the
+// one deleted.
 func refuseLinkedEntries(folder windows.Handle, path string) error {
 	for _, suffix := range append([]string{""}, recordEntrySuffixes...) {
 		entry := path + suffix
 		info, found, err := inspectEntry(folder, filepath.Base(entry))
+		if errors.Is(err, windows.STATUS_DELETE_PENDING) && slices.Contains(deletedSuffixes, suffix) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("inspect database: %w", err)
 		}
@@ -119,7 +133,9 @@ func refuseLinkedEntries(folder windows.Handle, path string) error {
 
 // inspectEntry reads the attributes and link count of the entry called name
 // in the open folder without following a reparse point, and reports whether
-// it is there.
+// it is there. While the deletion of an entry is pending, Windows refuses
+// every open of it, and the error is both STATUS_DELETE_PENDING, for a
+// caller to recognize, and the ERROR_ACCESS_DENIED of any refused open.
 func inspectEntry(folder windows.Handle, name string) (windows.ByHandleFileInformation, bool, error) {
 	component, err := windows.NewNTUnicodeString(name)
 	if err != nil {
@@ -136,6 +152,12 @@ func inspectEntry(folder windows.Handle, name string) (windows.ByHandleFileInfor
 	err = windows.NtCreateFile(&entry, windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &attributes,
 		&windows.IO_STATUS_BLOCK{}, nil, 0, recordShare, windows.FILE_OPEN,
 		windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	// Checked before Errno, which turns STATUS_DELETE_PENDING into
+	// ERROR_ACCESS_DENIED alone.
+	if errors.Is(err, windows.STATUS_DELETE_PENDING) {
+		err = fmt.Errorf("%w: %w", windows.ERROR_ACCESS_DENIED, windows.STATUS_DELETE_PENDING)
+		return windows.ByHandleFileInformation{}, false, err
+	}
 	var status windows.NTStatus
 	if errors.As(err, &status) {
 		err = status.Errno()
@@ -154,6 +176,24 @@ func inspectEntry(folder windows.Handle, name string) (windows.ByHandleFileInfor
 	}
 
 	return info, true, nil
+}
+
+// sidecarDeleted reports whether err, from os.Stat of the sidecar at path,
+// is a refused access because the sidecar is being deleted, or was by the
+// time this looks. os.Stat keeps only ERROR_ACCESS_DENIED, so this asks for
+// the status itself. Any other refusal is not a deletion.
+func sidecarDeleted(path string, err error) bool {
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return false
+	}
+	folder, err := openRecordFolder(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = windows.CloseHandle(folder) }()
+
+	_, found, err := inspectEntry(folder, filepath.Base(path))
+	return errors.Is(err, windows.STATUS_DELETE_PENDING) || err == nil && !found
 }
 
 // handleInformation reads the attributes and link count of the open file

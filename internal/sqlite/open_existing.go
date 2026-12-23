@@ -103,9 +103,11 @@ func inspectSidecars(path string) (recordSidecars, error) {
 	}, nil
 }
 
+// statSidecar reports whether the sidecar at path is there, and its size.
+// One that is being deleted (sidecarDeleted) is not.
 func statSidecar(path string) (bool, int64, error) {
 	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || sidecarDeleted(path, err) {
 		return false, 0, nil
 	}
 	if err != nil {
