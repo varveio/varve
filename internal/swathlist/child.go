@@ -54,6 +54,22 @@ type InventoryChild struct {
 
 	stop    sync.Once
 	stopErr error
+
+	// group is whether the child has a process group of its own, which
+	// Stop and Kill then signal (Command.OwnProcessGroup).
+	group bool
+
+	// signals orders, for a child with a group of its own, the signals to
+	// its group with exited, set once the child has exited and before it
+	// is reaped (observeExit).
+	signals sync.Mutex
+	exited  bool
+
+	// ungrouped is a child with a group of its own whose exit could not
+	// be observed: from then on only the child is signaled (signalGroup).
+	// observeErr is why (ObservationErr).
+	ungrouped  bool
+	observeErr error
 }
 
 // startChild starts command as a listing child (RunChild) that reads
@@ -76,6 +92,7 @@ func startChild(listing Listing, child Command, log io.Writer, owner *Lock, fold
 	}
 
 	passOwnerLock(command, owner.file)
+	group := child.OwnProcessGroup && ownProcessGroup(command)
 	releaseFolder, err := anchorChild(command, folder)
 	if err != nil {
 		return nil, fmt.Errorf("anchor the listing child: %w", err)
@@ -102,7 +119,7 @@ func startChild(listing Listing, child Command, log io.Writer, owner *Lock, fold
 		return nil, errors.Join(fmt.Errorf("start the listing child: %w", err), lines.Close(), closeIfOpen(carrier))
 	}
 
-	return watchChild(command, carrier, owned, lines, listing.Resume), nil
+	return watchChild(command, carrier, owned, lines, listing.Resume, group), nil
 }
 
 func closeIfOpen(file *os.File) error {
@@ -121,6 +138,24 @@ type Command struct {
 	Path string
 	Args []string
 	Env  []string
+
+	// OwnProcessGroup starts the child, on Linux, in a process group of
+	// its own, which Stop and Kill then signal, and which is killed once
+	// the child has exited, however it exited: what the child started and
+	// that is still in its group, such as a credential command, is asked
+	// to stop with it and ends once it has exited. A process that left the
+	// group (setsid, setpgid) is not ended. When this process dies before
+	// the child, nothing signals the group: the child exits as
+	// FollowCarrier says, and what it started runs on until it ends by
+	// itself. The child is out of a terminal's foreground group: a
+	// terminal's interrupt reaches the parent alone, which stops its
+	// listings, and a command the child starts that reads the terminal,
+	// such as a credential helper asking for a password, is stopped
+	// (SIGTTIN) instead of asking. Off, the child shares the parent's
+	// group and Stop and Kill signal the child alone. Other systems ignore
+	// it: on Windows the child's job ends what it started; elsewhere the
+	// child shares the parent's group, as when it is off.
+	OwnProcessGroup bool
 }
 
 // childCommand returns the command that runs child as a listing child in
@@ -143,8 +178,8 @@ func childCommand(child Command, document []byte, log io.Writer) (*exec.Cmd, err
 // watchChild reads the lines of the started child, asked for a resume
 // (resume) or a fresh listing, and waits for it to exit; Done closes once
 // both are over.
-func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.File, resume bool) *InventoryChild {
-	child := &InventoryChild{command: command, carrier: carrier, owned: owned, done: make(chan struct{})}
+func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.File, resume, group bool) *InventoryChild {
+	child := &InventoryChild{command: command, carrier: carrier, owned: owned, done: make(chan struct{}), group: group}
 	read := make(chan struct{})
 	go func() {
 		child.end, child.endErr = readEnd(lines, resume)
@@ -155,6 +190,9 @@ func watchChild(command *exec.Cmd, carrier *os.File, owned io.Closer, lines *os.
 	}()
 
 	go func() {
+		if group {
+			child.observeErr = child.observeExit()
+		}
 		waitErr := command.Wait()
 		_ = lines.SetReadDeadline(time.Now().Add(linesAllowance))
 		<-read
@@ -208,6 +246,16 @@ func (child *InventoryChild) Done() <-chan struct{} {
 func (child *InventoryChild) End() (ListingEnd, error) {
 	<-child.done
 	return child.end, child.endErr
+}
+
+// ObservationErr is, once Done is closed, the failure to observe the exit
+// of a child with a process group of its own before it was reaped
+// (Command.OwnProcessGroup), after which only the child was signaled. It
+// says nothing of the child's listing, which End gives as it would
+// without it.
+func (child *InventoryChild) ObservationErr() error {
+	<-child.done
+	return child.observeErr
 }
 
 // IsChild reports whether args, this process's arguments without the
@@ -309,7 +357,7 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 	options := listing.options(log, progress)
 	var volumeID *swathlocal.VolumeID
 	if listing.FilesystemRoot {
-		root, err := localfs.OpenDirectory(ctx, listing.Source)
+		root, err := holdRoot(ctx, &options)
 		if err != nil {
 			result, err := listingRootFailure(ctx, err)
 			fmt.Fprintln(log, err)
@@ -320,12 +368,6 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 
 		// The volume ID is optional evidence from the same directory Swath reads.
 		volumeID, _ = readVolumeID(ctx, root)
-		options.Root = &swath.HeldRoot{Dir: root, URI: listing.Source}
-		options.Source = ""
-		if runtime.GOOS == "windows" {
-			// Windows needs the links tier for device and hard-link counts.
-			options.Metadata = "links"
-		}
 	}
 
 	result, err := swath.List(ctx, options)
@@ -337,6 +379,24 @@ func runListing(ctx context.Context, listing Listing, lines, log io.Writer, read
 	}
 	writer.write(childLine{End: end})
 	return result.ExitCode
+}
+
+// holdRoot opens the Filesystem root options name as its source, one
+// component at a time following no symbolic link, and has options list
+// the folder it opened, as Varve lists a disk: with the links tier on
+// Windows, which needs it for device and hard-link counts. The caller
+// closes the folder once the listing has ended.
+func holdRoot(ctx context.Context, options *swath.ListOptions) (*os.File, error) {
+	root, err := localfs.OpenDirectory(ctx, options.Source)
+	if err != nil {
+		return nil, err
+	}
+	options.Root = &swath.HeldRoot{Dir: root, URI: options.Source}
+	options.Source = ""
+	if runtime.GOOS == "windows" {
+		options.Metadata = "links"
+	}
+	return root, nil
 }
 
 // listingRootFailure classifies a failed open as Swath does for a listing

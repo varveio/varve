@@ -132,8 +132,6 @@ func windowsError(err error) error {
 	}
 }
 
-var errNotRegularFile = errors.New("not a regular file")
-
 func openFileAt(parent int, name string) (*os.File, error) {
 	handle, err := openRelative(parent, name, windows.FILE_GENERIC_READ, windows.FILE_OPEN, 0)
 	if err != nil {
@@ -178,7 +176,7 @@ func checkedRegularFile(handle windows.Handle, name string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nil, errNotRegularFile
+	return nil, ErrNotRegularFile
 }
 
 // syncDirectoryAt does nothing: Windows syncs no directory through a

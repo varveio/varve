@@ -5,6 +5,7 @@ package localfs
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,10 +13,19 @@ import (
 	"strings"
 )
 
+// ErrNotRegularFile reports that what an open reached is not a regular
+// file. A stat before the open cannot prove the type of what the open
+// reaches, so the opened descriptor decides.
+var ErrNotRegularFile = errors.New("not a regular file")
+
 // OpenMember opens the regular file name in dir, a directory OpenDirectory
 // or OpenMemberDirectory opened, without following a symbolic link or
 // junction. name is one component: a separator, "." or ".." is refused as
-// fs.ErrInvalid, and a link or anything but a regular file fails the open.
+// fs.ErrInvalid, and a link or anything but a regular file fails the open:
+// with ErrNotRegularFile when it could be opened to see what it is, as a
+// directory or a named pipe can and, on Windows, a link can; otherwise with
+// the system's error, on Unix ELOOP for a link, and for a socket ENXIO on
+// Linux and EOPNOTSUPP on macOS.
 func OpenMember(ctx context.Context, dir *os.File, name string) (*os.File, error) {
 	if err := checkMember(ctx, name); err != nil {
 		return nil, err

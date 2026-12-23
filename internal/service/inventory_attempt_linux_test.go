@@ -5,13 +5,15 @@ package service
 
 import (
 	"bufio"
+	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,7 +68,8 @@ func TestAListingWhoseProcessWasKilledWhileTheProviderHangsIsNotActive(t *testin
 
 // TestClosingIsBoundedWhenASettlementHangs closes, through the function
 // OpenBackend returns, a record whose stopped listing cannot be settled:
-// reading its result waits on a named pipe in place of its manifest. The
+// writing its outcome waits on another connection that holds the record's
+// write lock. The
 // close returns within its bound and names the listing, which nothing has
 // published: another record reads it running while this process still
 // holds it, and interrupted once it has let go.
@@ -78,10 +81,7 @@ func TestClosingIsBoundedWhenASettlementHangs(t *testing.T) {
 	record := newListerRecord(t)
 	id := record.startListing(t)
 	storageID := record.Inventory(t, id)["storage_id"].(string)
-	manifest := filepath.Join(record.home.InventoriesDirectory(), storageID, id, "manifest.json")
-	if err := syscall.Mkfifo(manifest, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	release := holdRecordWrites(t, record.home)
 
 	closed := make(chan error, 1)
 	go func() { closed <- record.closeRecord() }()
@@ -99,27 +99,40 @@ func TestClosingIsBoundedWhenASettlementHangs(t *testing.T) {
 	if held := other.Inventory(t, id); held["status"] != "running" {
 		t.Fatalf("while this process holds it, the listing reads %v", held)
 	}
-	unblockPipe(t, manifest)
+	release()
 	waitUnheld(t, filepath.Join(record.home.InventoriesDirectory(), storageID, id+".owner"))
 	if settled := other.Inventory(t, id); settled["status"] != "interrupted" {
 		t.Fatalf("once this process has let go, the listing reads %v", settled)
 	}
 }
 
-// unblockPipe lets the reader waiting on the named pipe at path read its
-// end, and removes the pipe, so no later read waits on it.
-func unblockPipe(t *testing.T, path string) {
+// holdRecordWrites takes the write lock of the record in home on a
+// connection of its own, so that every write waits on it, up to the
+// record's busy timeout. release gives it back; it is also given back when
+// the test ends.
+func holdRecordWrites(t *testing.T, home Home) (release func()) {
 	t.Helper()
-	writer, err := os.OpenFile(path, os.O_WRONLY, 0)
+	db, err := sql.Open("sqlite", "file:"+home.DatabasePath()+"?mode=rw")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(path); err != nil {
+	conn, err := db.Conn(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.Close(); err != nil {
+	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+			_ = conn.Close()
+			_ = db.Close()
+		})
+	}
+	t.Cleanup(release)
+	return release
 }
 
 // TestAListerWhoseCarrierWasKilledExitsWithinTheAllowance kills, with

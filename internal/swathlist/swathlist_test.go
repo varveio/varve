@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	swath "github.com/varveio/swath/command"
 
@@ -184,6 +185,52 @@ func TestAReasonCrossesFromChildToParent(t *testing.T) {
 	}
 	if end.Err.Error() != listErr.Error() || end.Result != result || end.Result.Status != swath.ListFailed {
 		t.Fatalf("End = %+v (%v), want %+v (%v)", end.Result, end.Err, result, listErr)
+	}
+}
+
+// TestAChildLineIsBounded writes, as a child does, the end of a listing
+// whose error message is longer than a child gives, in characters that
+// JSON escapes, and reads it as the parent does: the parent reads the end,
+// its message cut. It reads a line exactly as long as a parent reads, its
+// newline included. It then reads a child that writes a line longer than
+// a parent reads and nothing after it, by far or by one byte, and keeps
+// its end open: the parent stops reading once past the bound, with a line
+// that is not a listing message, without waiting for the line to end.
+func TestAChildLineIsBounded(t *testing.T) {
+	var lines bytes.Buffer
+	writer := &lineWriter{output: &lines}
+	failure := errors.New(strings.Repeat("\x01", 2*maxEndMessage))
+	writer.write(childLine{End: endLineOf(swath.ListResult{Status: swath.ListFailed, Class: "fatal"}, failure)})
+	end, err := readEnd(&lines, false)
+	if err != nil || end.Err == nil || len(end.Err.Error()) > maxEndMessage {
+		t.Fatalf("End = (%+v, %v), want a failure with a message of at most %d bytes", end.Result, err, maxEndMessage)
+	}
+
+	progress := `{"progress":{"RowsFetched":3}}`
+	lines.Reset()
+	lines.WriteString(progress + strings.Repeat(" ", maxLineBytes-len(progress)-1) + "\n")
+	writer.write(childLine{End: endLineOf(swath.ListResult{Status: swath.ListCompleted, Class: "ok", Complete: true}, nil)})
+	if end, err := readEnd(&lines, false); err != nil || end.Result.Status != swath.ListCompleted {
+		t.Fatalf("End after a line of %d bytes = (%+v, %v), want a completed listing", maxLineBytes, end.Result, err)
+	}
+
+	for _, length := range []int{2 * maxLineBytes, maxLineBytes + 1} {
+		endless, child := io.Pipe()
+		go func() { _, _ = child.Write(bytes.Repeat([]byte("x"), length)) }()
+		read := make(chan error, 1)
+		go func() {
+			_, err := readEnd(endless, false)
+			read <- err
+		}()
+		select {
+		case err := <-read:
+			if !errors.Is(err, ErrListingLost) || !errors.Is(err, errNotAMessage) {
+				t.Fatalf("readEnd of a line of %d bytes = %v, want a line that is not a listing message", length, err)
+			}
+		case <-time.After(waitLimit):
+			t.Fatalf("readEnd of a line of %d bytes did not return within %s", length, waitLimit)
+		}
+		_ = endless.Close()
 	}
 }
 

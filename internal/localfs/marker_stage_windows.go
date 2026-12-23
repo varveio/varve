@@ -100,7 +100,7 @@ func openMarkerForSync(parent int) (*os.File, error) {
 		return nil, err
 	}
 
-	return nil, errNotRegularFile
+	return nil, ErrNotRegularFile
 }
 
 func flushMarkerFile(file *os.File) error {

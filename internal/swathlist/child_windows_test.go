@@ -96,7 +96,7 @@ func TestWindowsListingChildKeepsInputFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := watchChild(command, nil, owned, lines, false)
+	child := watchChild(command, nil, owned, lines, false, false)
 	defer child.Kill()
 	waitWindowsCarrierTest(t, child)
 	end, err := child.End()

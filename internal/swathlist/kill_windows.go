@@ -9,7 +9,9 @@ import (
 )
 
 // Kill ends the child at once, for a child that Stop asked to stop and
-// that has not. A child that has already exited is not an error.
+// that has not; what the child started ends with its job once the child
+// has exited (startOwnedChild). A child that has already exited is not an
+// error.
 func (child *InventoryChild) Kill() error {
 	err := child.command.Process.Kill()
 	if errors.Is(err, os.ErrProcessDone) {
