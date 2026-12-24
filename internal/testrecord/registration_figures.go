@@ -15,17 +15,13 @@ import (
 // path registered under it takes: n objects of 10 bytes each, of the
 // class GLACIER, the newest modified at minute 3, before a/b/c/'s newest.
 func taken(n int64) usage.OwnFigures {
-	measure := usage.Measure{Objects: n, Bytes: 10 * n}
-	class := usage.OwnClass{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "GLACIER", Measure: measure}, Billable: measure.Bytes}}
-	return usage.OwnFigures{Measure: measure, Newest: new(at(3)), NewestFiles: 1, Classes: []usage.OwnClass{class}}
+	return ownOf(n, "GLACIER", 3)
 }
 
 // left is what a/b/c/, own(4), keeps when a path under it takes n of its
 // objects: the rest, and its newest time, which none of them has.
 func left(n int64) usage.OwnFigures {
-	kept := taken(4 - n)
-	kept.Newest = new(at(4))
-	return kept
+	return ownOf(4-n, "GLACIER", 4)
 }
 
 // registrationFigures are the figures of a/b/c/d/, registered under a/b/c/
@@ -59,7 +55,7 @@ func (f figuresRecord) registrationFigures(objects int64, n int) storage.Registr
 // figures are no longer complete, so that no stored profile is read as
 // current. Figures given to a path that has own totals already change
 // nothing.
-func testRegistrationFigures(t *testing.T, open Open) {
+func testRegistrationFigures(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
 		// later gives the figures by PublishRegistrationFigures after a
@@ -81,7 +77,7 @@ func testRegistrationFigures(t *testing.T, open Open) {
 		{name: "MoreThanHeldLater", later: true, objects: 5, n: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			f := newFiguresRecord(t, open)
+			f := newFiguresRecord(t, s)
 			f.publish()
 			figures := f.registrationFigures(test.objects, test.n)
 			write := storage.RegistrationWrite{Path: figures.Path, Figures: &figures}
@@ -144,8 +140,8 @@ func testRegistrationFigures(t *testing.T, open Open) {
 // has own totals (HolderFigures): its path, its own totals and the
 // objects the stored totals count at or under it, passing over a
 // registered path that has none; none before any is published.
-func testHolderFigures(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testHolderFigures(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	if _, _, _, found, err := f.store.HolderFigures(f.ctx(), f.lake, "a/b/c/d/"); found || err != nil {
 		t.Errorf("HolderFigures before a publication = (%t, %v), want none", found, err)
 	}
@@ -175,8 +171,8 @@ func testHolderFigures(t *testing.T, open Open) {
 // figures are complete and the level is the root or a registered path,
 // nil otherwise, with the version of the inventory in use it was counted
 // from. What Version holds with no profile is not stated.
-func testLevelFigures(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testLevelFigures(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	version := storage.InventoryVersion{InventoryID: f.listed.ID, ManifestSHA256: manifest(1)}
 	registration := func(path string) storage.PathRecord {
 		return storage.PathRecord{StorageID: f.lake.Owner(), Path: path, RegisteredAt: at(1), UpdatedAt: at(1), RegistrationMethod: storage.RegisteredManually}
@@ -223,8 +219,8 @@ func testLevelFigures(t *testing.T, open Open) {
 // unregistering a path removes its rules alone; another inventory put in
 // use leaves no summary of the one before and keeps the rules; and a count
 // published again replaces every rule set.
-func testStoredPatterns(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testStoredPatterns(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	source := f.source()
 	publication := f.publication(source, source.Paths)
 	summary, rules := []byte(`{"patterns":"a/"}`), []byte(`{"rules":"a/"}`)
@@ -233,30 +229,16 @@ func testStoredPatterns(t *testing.T, open Open) {
 	if _, err := f.store.PublishFigures(f.ctx(), publication); err != nil {
 		t.Fatalf("PublishFigures = %v", err)
 	}
-	patterns := func(path string) storage.StoredPatterns {
-		t.Helper()
-		got, err := f.store.StoredPatterns(f.ctx(), f.lake, path)
-		if err != nil {
-			t.Fatalf("StoredPatterns(%q) = %v", path, err)
-		}
-		return got
-	}
-	ruleSets := func() map[string]storage.PatternRules {
-		t.Helper()
-		got, err := f.store.PatternRules(f.ctx(), f.lake)
-		if err != nil {
-			t.Fatalf("PatternRules = %v", err)
-		}
-		return got
-	}
 	ofA := storage.StoredPatterns{InventoryID: &f.listed.ID, ManifestSHA256: manifest(1), Complete: true, Summary: summary}
 
-	wantSame(t, "StoredPatterns(a/)", patterns("a/"), ofA)
-	wantSame(t, "StoredPatterns(x/)", patterns("x/"), storage.StoredPatterns{InventoryID: &f.listed.ID, ManifestSHA256: manifest(1), Complete: true})
-	wantSame(t, "PatternRules", ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}, "x/": {Format: 2, Rules: rules}})
+	wantSame(t, "StoredPatterns(a/)", f.patterns("a/"), ofA)
+	wantSame(t, "StoredPatterns(x/)", f.patterns("x/"), storage.StoredPatterns{InventoryID: &f.listed.ID, ManifestSHA256: manifest(1), Complete: true})
+	wantSame(t, "PatternRules", f.ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}, "x/": {Format: 2, Rules: rules}})
 
 	source = f.source()
 	f.register(f.lake, "a/y/", storage.RegisterPathInput{}, at(3))
+	wantSame(t, "StoredPatterns(a/) after a registration", f.patterns("a/"), ofA)
+	held := f.everything()
 	refused := f.publication(source, source.Paths)
 	refused.Patterns = map[string][]byte{"a/b/": summary}
 	refused.Rules, refused.RulesFormat = map[string][]byte{"a/b/": rules}, 2
@@ -264,20 +246,21 @@ func testStoredPatterns(t *testing.T, open Open) {
 	if _, err := f.store.PublishFigures(f.ctx(), refused); !errors.As(err, &changed) {
 		t.Fatalf("PublishFigures of a count from before a registration = %v, want the registrations changed", err)
 	}
-	wantSame(t, "StoredPatterns(a/) after a refused count and a registration", patterns("a/"), ofA)
-	wantSame(t, "StoredPatterns(a/b/) after a refused count", patterns("a/b/").Summary, []byte(nil))
-	wantSame(t, "PatternRules after a refused count", ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}, "x/": {Format: 2, Rules: rules}})
+	wantSame(t, "StoredPatterns(a/) after a refused count and a registration", f.patterns("a/"), ofA)
+	wantSame(t, "StoredPatterns(a/b/) after a refused count", f.patterns("a/b/").Summary, []byte(nil))
+	wantSame(t, "PatternRules after a refused count", f.ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}, "x/": {Format: 2, Rules: rules}})
+	wantHeld(t, "after the refusal", f.everything(), held)
 
 	f.unregister(f.lake, "x/")
-	wantSame(t, "PatternRules after unregistering x/", ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}})
+	wantSame(t, "PatternRules after unregistering x/", f.ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}})
 
 	other, _ := f.external(f.lake, "gs://inventories/lake", 2, 6)
 	f.use(f.lake, other, 7)
-	wantSame(t, "StoredPatterns(a/) after another inventory was put in use", patterns("a/"), storage.StoredPatterns{InventoryID: &other.ID, ManifestSHA256: manifest(2)})
-	wantSame(t, "PatternRules after another inventory was put in use", ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}})
+	wantSame(t, "StoredPatterns(a/) after another inventory was put in use", f.patterns("a/"), storage.StoredPatterns{InventoryID: &other.ID, ManifestSHA256: manifest(2)})
+	wantSame(t, "PatternRules after another inventory was put in use", f.ruleSets(), map[string]storage.PatternRules{"a/": {Format: 2, Rules: rules}})
 
 	f.publish()
-	wantSame(t, "PatternRules after a count with none", ruleSets(), map[string]storage.PatternRules{})
+	wantSame(t, "PatternRules after a count with none", f.ruleSets(), map[string]storage.PatternRules{})
 }
 
 // automatically is a count of lake as source read it that registers
@@ -296,8 +279,8 @@ func (f figuresRecord) automatically(source storage.FiguresSource, register, unr
 // of an automatic registration (FiguresPublication.Remethod): a count made
 // before it that removes the registration is refused as a change of the
 // registrations, and the registration keeps its new method.
-func testAutomaticRegistrationMoved(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testAutomaticRegistrationMoved(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	if _, err := f.store.PublishFigures(f.ctx(), f.automatically(f.source(), []string{"y/"}, nil)); err != nil {
 		t.Fatalf("PublishFigures registering y/ = %v", err)
 	}
@@ -308,20 +291,23 @@ func testAutomaticRegistrationMoved(t *testing.T, open Open) {
 	if _, err := f.store.PublishFigures(f.ctx(), move); err != nil {
 		t.Fatalf("PublishFigures moving y/ = %v", err)
 	}
+	wantSame(t, "FiguresSource automatic", f.source().Automatic, map[string]storage.RegistrationMethod{"y/": storage.RegisteredAsParent})
+	held := f.everything()
 
 	var changed *storage.FiguresChangedError
 	if _, err := f.store.PublishFigures(f.ctx(), removal); !errors.As(err, &changed) || changed.Change != storage.FiguresRegistrationsChanged {
 		t.Errorf("PublishFigures removing y/ after it moved = %v, want the registrations changed", err)
 	}
 	wantSame(t, "FiguresSource automatic", f.source().Automatic, map[string]storage.RegistrationMethod{"y/": storage.RegisteredAsParent})
+	wantHeld(t, "after the refusal", f.everything(), held)
 }
 
 // testRegisterAnAutomaticRegistration registers a path a count registered
 // automatically (ApplyRegistrations): the write creates the registration,
 // manual, registered and updated at its time, with no observation; the
 // same write again changes nothing.
-func testRegisterAnAutomaticRegistration(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testRegisterAnAutomaticRegistration(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	if _, err := f.store.PublishFigures(f.ctx(), f.automatically(f.source(), []string{"y/"}, nil)); err != nil {
 		t.Fatalf("PublishFigures registering y/ = %v", err)
 	}
@@ -343,8 +329,8 @@ func testRegisterAnAutomaticRegistration(t *testing.T, open Open) {
 // testProfileChildNotUTF8 publishes a profile with a child whose name is
 // not valid UTF-8 (usage.ProfileChild.NameBytes): the stored profile reads
 // the name back from its bytes.
-func testProfileChildNotUTF8(t *testing.T, open Open) {
-	f := newFiguresRecord(t, open)
+func testProfileChildNotUTF8(t *testing.T, s *suite) {
+	f := newFiguresRecord(t, s)
 	source := f.source()
 	publication := f.publication(source, source.Paths)
 	const name = "\xffb/"

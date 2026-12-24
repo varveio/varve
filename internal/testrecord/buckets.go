@@ -10,22 +10,20 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testBuckets states the rules of the record's Buckets
+// bucketRules are the rules of the record's Buckets
 // (storage.BucketRepository and the server's Bucket reads).
-func testBuckets(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testBucketReadsOfNone},
-		{"ReadsAgree", testBucketReadsAgree},
-		{"AddAtARecordedIdentity", testBucketAddAtARecordedIdentity},
-		{"AddRefused", testBucketAddRefused},
-	})
+var bucketRules = []rule{
+	{"ReadsOfNone", testBucketReadsOfNone, core},
+	{"ReadsAgree", testBucketReadsAgree, core},
+	{"AddAtARecordedIdentity", testBucketAddAtARecordedIdentity, core},
+	{"AddRefused", testBucketAddRefused, core},
 }
 
 // testBucketReadsOfNone reads Buckets the record does not hold, by ID and
 // by slug, a Filesystem's slug included: each is storage.ErrBucketNotFound,
 // and the list is empty.
-func testBucketReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testBucketReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", new("disk"))
 
 	_, err := r.store.GetBucketByID(r.ctx(), extid.Payload{'b', 99})
@@ -42,7 +40,7 @@ func testBucketReadsOfNone(t *testing.T, open Open) {
 // each back by every read as it was written, its instants to the
 // microsecond, with the addition's description and tags on its root, which
 // is registered with it.
-func testBucketReadsAgree(t *testing.T, open Open) {
+func testBucketReadsAgree(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
 		bucket func(r *record) storage.BucketRecord
@@ -65,7 +63,7 @@ func testBucketReadsAgree(t *testing.T, open Open) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			want := test.bucket(r)
 			addition := bucketAddition(want)
 			addition.Description, addition.Tags = new("cold data"), map[string]string{"team": "ops"}
@@ -106,7 +104,7 @@ func testBucketReadsAgree(t *testing.T, open Open) {
 // and name of one the record holds: the repeat is shown it, and the add
 // answers it as it is and adds nothing, or returns the repeat's refusal. A
 // Bucket of the same name in another namespace is another Bucket.
-func testBucketAddAtARecordedIdentity(t *testing.T, open Open) {
+func testBucketAddAtARecordedIdentity(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name      string
 		change    func(*storage.BucketRecord)
@@ -120,11 +118,13 @@ func testBucketAddAtARecordedIdentity(t *testing.T, open Open) {
 		}, wantAdded: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			first := r.s3Bucket("lake", "lake", "http://a.test")
 			r.addBucket(first)
 			again := r.s3Bucket("lake", "lake", "http://a.test")
 			test.change(&again)
+
+			held := r.everything()
 
 			var shown []storage.Resource
 			addition := bucketAddition(again)
@@ -151,6 +151,7 @@ func testBucketAddAtARecordedIdentity(t *testing.T, open Open) {
 				if len(buckets) != 1 || !same(buckets[0], first) {
 					t.Errorf("ListBuckets after a refusal = %s, want the first alone", format(buckets))
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 			default:
 				if err != nil || created || added.Bucket == nil || !same(*added.Bucket, first) {
 					t.Errorf("AddBucket = (%s, %t, %v), want the first Bucket, not created", format(added), created, err)
@@ -168,7 +169,7 @@ func testBucketAddAtARecordedIdentity(t *testing.T, open Open) {
 // cannot belong to (storage.ErrCloudAccountMismatch: another cloud's, or
 // any for a Bucket at a custom endpoint) or a provider this binary does
 // not know, and finds nothing added.
-func testBucketAddRefused(t *testing.T, open Open) {
+func testBucketAddRefused(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
 		refuse func(r *record, addition *storage.BucketAddition) (owner extid.ID)
@@ -228,13 +229,14 @@ func testBucketAddRefused(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			addition := bucketAddition(r.gcsBucket("archive", "archive"))
 			owner := test.refuse(r, &addition)
 			before, err := r.store.ListBuckets(r.ctx())
 			if err != nil {
 				t.Fatalf("ListBuckets = %v", err)
 			}
+			held := r.everything()
 
 			_, _, err = r.store.AddBucket(r.ctx(), addition)
 			switch {
@@ -251,6 +253,7 @@ func testBucketAddRefused(t *testing.T, open Open) {
 			if err != nil || !same(after, before) {
 				t.Errorf("ListBuckets after a refusal = (%s, %v), want %s", format(after), err, format(before))
 			}
+			wantHeld(t, "after the refusal", r.everything(), held)
 		})
 	}
 }

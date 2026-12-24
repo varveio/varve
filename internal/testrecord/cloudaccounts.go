@@ -10,24 +10,22 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testCloudAccounts states the rules of the record's cloud accounts
+// cloudAccountRules are the rules of the record's cloud accounts
 // (storage.CloudAccountRepository and the server's cloud account reads).
-func testCloudAccounts(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testCloudAccountReadsOfNone},
-		{"Add", testCloudAccountAdd},
-		{"Identity", testCloudAccountIdentity},
-		{"Buckets", testCloudAccountBuckets},
-		{"Edit", testCloudAccountEdit},
-		{"Remove", testCloudAccountRemove},
-	})
+var cloudAccountRules = []rule{
+	{"ReadsOfNone", testCloudAccountReadsOfNone, core},
+	{"Add", testCloudAccountAdd, core},
+	{"Identity", testCloudAccountIdentity, core},
+	{"Buckets", testCloudAccountBuckets, core},
+	{"Edit", testCloudAccountEdit, core},
+	{"Remove", testCloudAccountRemove, core},
 }
 
 // testCloudAccountReadsOfNone reads, edits and removes cloud accounts the
 // record does not hold, by ID and by slug: each is
 // storage.ErrCloudAccountNotFound, and the list is empty.
-func testCloudAccountReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testCloudAccountReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	unknown := extid.Payload{'c', 99}
 	edit := func(current storage.CloudAccountRecord, _ []storage.CloudAccountRecord) (storage.CloudAccountRecord, error) {
 		return current, nil
@@ -53,8 +51,8 @@ func testCloudAccountReadsOfNone(t *testing.T, open Open) {
 // decide returned, a refusal of decide is returned as it is and stores
 // nothing, and an account created is read back as it was written by every
 // read, in slug order.
-func testCloudAccountAdd(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testCloudAccountAdd(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	var accounts []storage.CloudAccountRecord
 	// The slugs are of one case, so that their order is the same by bytes
 	// and by any collation.
@@ -77,6 +75,7 @@ func testCloudAccountAdd(t *testing.T, open Open) {
 	} {
 		var shown []storage.CloudAccountRecord
 		decided := r.cloudAccount(storage.CloudProviderGCP, "new")
+		held := r.everything()
 		answered, created, err := r.store.AddCloudAccount(r.ctx(), func(accounts []storage.CloudAccountRecord) (storage.CloudAccountRecord, bool, error) {
 			shown = accounts
 			return decided, test.create, test.err
@@ -84,6 +83,7 @@ func testCloudAccountAdd(t *testing.T, open Open) {
 		wantSame(t, test.name+" decide shown", shown, ordered)
 		if test.err != nil {
 			wantIs(t, test.name+" AddCloudAccount", err, test.err)
+			wantHeld(t, "after the refusal", r.everything(), held)
 		} else if err != nil || created || !same(answered, decided) {
 			t.Errorf("%s AddCloudAccount = (%s, %t, %v), want what decide returned, not created", test.name, format(answered), created, err)
 		}
@@ -113,7 +113,7 @@ func testCloudAccountAdd(t *testing.T, open Open) {
 // refused as storage.ErrCloudAccountConflict, with nothing stored. Accounts
 // with no provider account ID, or of another provider, do not collide. An
 // account of a provider this binary does not know is refused.
-func testCloudAccountIdentity(t *testing.T, open Open) {
+func testCloudAccountIdentity(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name     string
 		second   func(first storage.CloudAccountRecord, r *record) storage.CloudAccountRecord
@@ -158,13 +158,14 @@ func testCloudAccountIdentity(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			first := r.cloudAccount(storage.CloudProviderAWS, "prod")
 			if test.name != "NoProviderAccountID" {
 				first.ProviderAccountID = new("123456789012")
 			}
 			r.addCloudAccount(first)
 			second := test.second(first, r)
+			held := r.everything()
 
 			_, created, err := r.store.AddCloudAccount(r.ctx(), func([]storage.CloudAccountRecord) (storage.CloudAccountRecord, bool, error) {
 				return second, true, nil
@@ -184,6 +185,7 @@ func testCloudAccountIdentity(t *testing.T, open Open) {
 				if len(accounts) != 1 {
 					t.Errorf("ListCloudAccounts after a conflict = %s, want the first alone", format(accounts))
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				return
 			}
 			if err != nil || !created || len(accounts) != 2 {
@@ -202,8 +204,8 @@ func testCloudAccountIdentity(t *testing.T, open Open) {
 // are after a change of them. A change to an account the Bucket cannot
 // belong to (storage.ErrCloudAccountMismatch) or one the record does not
 // hold (storage.ErrCloudAccountNotFound) is refused and changes nothing.
-func testCloudAccountBuckets(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testCloudAccountBuckets(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	account := r.cloudAccount(storage.CloudProviderAWS, "prod")
 	account.AWSProfile = new("prod-read")
 	r.addCloudAccount(account)
@@ -288,6 +290,7 @@ func testCloudAccountBuckets(t *testing.T, open Open) {
 	if err != nil {
 		t.Fatalf("GetBucketByID = %v", err)
 	}
+	held := r.everything()
 	for _, test := range []struct {
 		name    string
 		account extid.Payload
@@ -307,6 +310,7 @@ func testCloudAccountBuckets(t *testing.T, open Open) {
 		if err != nil || !same(after, before) {
 			t.Errorf("GetBucketByID after the refusal of %s = (%s, %v), want %s", test.name, format(after), err, format(before))
 		}
+		wantHeld(t, "after the refusal of "+test.name, r.everything(), held)
 	}
 }
 
@@ -316,7 +320,7 @@ func testCloudAccountBuckets(t *testing.T, open Open) {
 // creation time, also when edit changed what it was shown in place, its
 // AWS profile alone among them, and a refusal of edit is returned as it is
 // and stores nothing. The account is read back so by ID and in the list.
-func testCloudAccountEdit(t *testing.T, open Open) {
+func testCloudAccountEdit(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
 		ref  func(storage.CloudAccountRecord) storage.CloudAccountRef
@@ -368,13 +372,15 @@ func testCloudAccountEdit(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			account := r.cloudAccount(storage.CloudProviderAWS, "prod")
 			account.Description, account.Tags, account.AWSProfile = new("billing"), map[string]string{"team": "ops"}, new("prod-read")
 			r.addCloudAccount(account)
 			// Added second, with a later ID, and first by slug.
 			other := r.cloudAccount(storage.CloudProviderGCP, "a")
 			r.addCloudAccount(other)
+
+			held := r.everything()
 
 			var want storage.CloudAccountRecord
 			answered, err := r.store.EditCloudAccount(r.ctx(), test.ref(account), at(1), func(current storage.CloudAccountRecord, accounts []storage.CloudAccountRecord) (storage.CloudAccountRecord, error) {
@@ -392,6 +398,7 @@ func testCloudAccountEdit(t *testing.T, open Open) {
 			}
 			if test.name == "Refused" {
 				wantIs(t, "EditCloudAccount", err, errRefused)
+				wantHeld(t, "after the refusal", r.everything(), held)
 			} else if err != nil {
 				t.Fatalf("EditCloudAccount = %v", err)
 			} else {
@@ -414,14 +421,14 @@ func testCloudAccountEdit(t *testing.T, open Open) {
 // testCloudAccountRemove removes a cloud account: check is shown it, with
 // its Bucket count, and its refusal is returned as it is and removes
 // nothing; otherwise the account is answered as it was and is gone.
-func testCloudAccountRemove(t *testing.T, open Open) {
+func testCloudAccountRemove(t *testing.T, s *suite) {
 	for _, refuse := range []bool{false, true} {
 		name := "Allowed"
 		if refuse {
 			name = "Refused"
 		}
 		t.Run(name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			account := r.cloudAccount(storage.CloudProviderGCP, "project")
 			r.addCloudAccount(account)
 			if refuse {
@@ -431,6 +438,7 @@ func testCloudAccountRemove(t *testing.T, open Open) {
 				r.addBucket(bucket)
 				account.BucketCount = 1
 			}
+			held := r.everything()
 
 			var shown storage.CloudAccountRecord
 			removed, err := r.store.RemoveCloudAccount(r.ctx(), storage.CloudAccountRef{Slug: "project"}, func(current storage.CloudAccountRecord) error {
@@ -447,6 +455,7 @@ func testCloudAccountRemove(t *testing.T, open Open) {
 				if readErr != nil || !same(read, account) {
 					t.Errorf("GetCloudAccountByID after a refusal = (%s, %v), want the account", format(read), readErr)
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				return
 			}
 			if err != nil {

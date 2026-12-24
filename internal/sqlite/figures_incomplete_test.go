@@ -72,15 +72,11 @@ func TestUnregisteringAPathCountedAtAnotherMinimumLeavesFiguresIncomplete(t *tes
 	}
 	wantStored(t, record, figurePaths, figurePaths, figurePaths, true)
 
-	state, err := record.store.UnregisterPath(t.Context(), storage.NamedStorage{ID: record.id}, "x/", false, func(storage.MetadataState) error { return nil })
-	if err != nil || state.Registration == nil || state.Registration.Path != "x/" {
-		t.Fatalf("UnregisterPath(x/) = (%+v, %v), want the state it had", state.Registration, err)
-	}
+	unregister(t, record, "x/")
 	kept := []string{"", "a/", "a/b/", "a/b/c/"}
 	wantLines(t, "registered paths", record.registered(t), kept)
 	wantStored(t, record, kept, kept, kept, false)
 	wantLines(t, "own totals", record.ownTotals(t), []string{" 1 10 1", "a/ 1 10 1", "a/b/ 1 10 1", "a/b/c/ 1 10 1"})
-	wantUnanswered(t, record)
 
 	record.publish(t)
 	wantStored(t, record, kept, kept, kept, true)

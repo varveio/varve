@@ -11,28 +11,23 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testMachines states the rules of the record's machines
+// machineRules are the rules of the record's machines
 // (storage.MachineRepository and the server's machine reads).
-func testMachines(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testMachineReadsOfNone},
-		{"OwnMachineCreated", testOwnMachineCreated},
-		{"ReadsAgree", testMachineReadsAgree},
-		{"Update", testMachineUpdate},
-	})
+var machineRules = []rule{
+	{"ReadsOfNone", testMachineReadsOfNone, core},
+	{"OwnMachineCreated", testOwnMachineCreated, core},
+	{"ReadsAgree", testMachineReadsAgree, core},
+	{"Update", testMachineUpdate, core},
 }
 
 // testMachineReadsOfNone reads machines from a record that has none: the
 // record's own machine is nil and no error (server.Store), and a machine
 // named by ID or slug is storage.ErrMachineNotFound.
-func testMachineReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testMachineReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	unknown := extid.Payload{'m', 99}
 
-	machine, err := r.store.GetRecordMachine(r.ctx())
-	if machine != nil || err != nil {
-		t.Errorf("GetRecordMachine = (%s, %v), want (nil, nil)", format(machine), err)
-	}
+	r.wantNoOwnMachine("of an empty record")
 	machines, err := r.store.ListMachines(r.ctx())
 	wantNone(t, "ListMachines", machines, err)
 	_, err = r.store.GetMachineByID(r.ctx(), unknown)
@@ -47,7 +42,7 @@ func testMachineReadsOfNone(t *testing.T, open Open) {
 // creates it when the record has none (storage.OwnMachine), and refuses,
 // writing nothing, an own machine with no name or with a name the write's
 // own slug takes (storage.MachineNameRequiredError).
-func testOwnMachineCreated(t *testing.T, open Open) {
+func testOwnMachineCreated(t *testing.T, s *suite) {
 	nameless := storage.OwnMachine{ID: ownMachine.ID}
 	for _, test := range []struct {
 		name  string
@@ -102,30 +97,30 @@ func testOwnMachineCreated(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
+			held := r.everything()
 			err := test.write(r)
 
-			machine, readErr := r.store.GetRecordMachine(r.ctx())
-			if readErr != nil {
-				t.Fatalf("GetRecordMachine = %v", readErr)
-			}
 			if test.refusal {
 				var required *storage.MachineNameRequiredError
 				if !errors.As(err, &required) || !same(required.Name, test.refused) {
 					t.Errorf("write = %v, want a name required naming %s", err, format(test.refused))
 				}
-				if machine != nil {
-					t.Errorf("GetRecordMachine after a refusal = %s, want nil", format(machine))
-				}
+				r.wantNoOwnMachine("after a refusal")
 				filesystems, err := r.store.ListFilesystems(r.ctx())
 				if len(filesystems) != 0 || err != nil {
 					t.Errorf("ListFilesystems after a refusal = (%s, %v), want none", format(filesystems), err)
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				return
 			}
 
 			if err != nil {
 				t.Fatalf("write = %v", err)
+			}
+			machine, err := r.store.GetRecordMachine(r.ctx())
+			if err != nil {
+				t.Fatalf("GetRecordMachine = %v", err)
 			}
 			if machine == nil || machine.ID != ownMachine.ID || machine.Name != ownMachine.Name || machine.FilesystemCount != test.wantDisk {
 				t.Errorf("GetRecordMachine = %s, want %v named %q with %d Filesystems", format(machine), ownMachine.ID, ownMachine.Name, test.wantDisk)
@@ -144,8 +139,8 @@ func testOwnMachineCreated(t *testing.T, open Open) {
 // That a machine's slug is its Name, which GetMachineBySlug finds it by,
 // and that MachineRecord.Slug is nil, is current behavior, not stated in
 // the contract.
-func testMachineReadsAgree(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testMachineReadsAgree(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
 	if _, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, storage.MachineUpdate{
 		SetDescription: true,
@@ -201,7 +196,7 @@ func testMachineReadsAgree(t *testing.T, open Open) {
 //
 // That a write that changes nothing keeps the update time is current
 // behavior, not stated in the contract.
-func testMachineUpdate(t *testing.T, open Open) {
+func testMachineUpdate(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name    string
 		updates []storage.MachineUpdate
@@ -272,7 +267,7 @@ func testMachineUpdate(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			disk := r.addFilesystem("file:///mnt/a", new("disk"))
 			before, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, storage.MachineUpdate{
 				SetDescription: true,
@@ -294,11 +289,16 @@ func testMachineUpdate(t *testing.T, open Open) {
 
 			want := test.want(before)
 			for index, update := range test.updates {
-				answered, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, update, at(2))
 				last := index == len(test.updates)-1
+				var held snapshot
+				if last && test.conflict != "" {
+					held = r.everything()
+				}
+				answered, err := r.store.UpdateMachine(r.ctx(), ownMachine.ID, update, at(2))
 				switch {
 				case last && test.conflict != "":
 					wantSlugConflict(t, "UpdateMachine", err, test.conflict, disk.ID)
+					wantHeld(t, "after the refusal", r.everything(), held)
 				case err != nil:
 					t.Fatalf("UpdateMachine %d = %v", index, err)
 				case last:

@@ -12,17 +12,15 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testResources states the rules that hold for Filesystems and Buckets
+// resourceRules are the rules that hold for Filesystems and Buckets
 // alike: their reads as storage.Resource, their update
 // (storage.BucketRepository.UpdateStorage), and an Azure container's
 // update with its storage account's other containers.
-func testResources(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testResourceReadsOfNone},
-		{"List", testResourceList},
-		{"Update", testStorageUpdate},
-		{"AzurePricing", testAzurePricing},
-	})
+var resourceRules = []rule{
+	{"ReadsOfNone", testResourceReadsOfNone, core},
+	{"List", testResourceList, core},
+	{"Update", testStorageUpdate, core},
+	{"AzurePricing", testAzurePricing, core},
 }
 
 // notFound reports whether err is one of the errors a read of a storage
@@ -35,8 +33,8 @@ func notFound(err error) bool {
 // hold: GetResource of an unknown ID is not found, and a slug that names
 // nothing, or names the machine, is storage.ErrStorageNotFound to an
 // update.
-func testResourceReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testResourceReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
 	keep := func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) { return current, nil }
 
@@ -58,8 +56,8 @@ func testResourceReadsOfNone(t *testing.T, open Open) {
 // added and as GetResource reads it, with its root's description and tags.
 //
 // The list's order is not stated, and the suite does not rely on one.
-func testResourceList(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testResourceList(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	type added struct {
 		id          extid.StorageID
 		slug        string
@@ -106,7 +104,7 @@ func testResourceList(t *testing.T, open Open) {
 // whose live listing alone changed and one that change changed in place,
 // a Bucket's setting included, is answered and read back with the change
 // and now as its update time.
-func testStorageUpdate(t *testing.T, open Open) {
+func testStorageUpdate(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
 		kind   extid.Type
@@ -151,7 +149,7 @@ func testStorageUpdate(t *testing.T, open Open) {
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			filesystem := r.filesystemAddition("file:///mnt/a", new("disk"))
 			filesystem.Description, filesystem.Tags = new("scratch"), map[string]string{"team": "ops"}
 			if _, err := r.store.AddFilesystem(r.ctx(), filesystem); err != nil {
@@ -175,6 +173,8 @@ func testStorageUpdate(t *testing.T, open Open) {
 			if err != nil {
 				t.Fatalf("GetResource = %v", err)
 			}
+
+			held := r.everything()
 
 			var want storage.Resource
 			answered, err := r.store.UpdateStorage(r.ctx(), ref, at(1), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
@@ -211,6 +211,9 @@ func testStorageUpdate(t *testing.T, open Open) {
 				t.Fatalf("GetResource = %v", err)
 			}
 			wantSame(t, "GetResource", read, want)
+			if !test.changed {
+				wantHeld(t, "after an update that writes nothing", r.everything(), held)
+			}
 		})
 	}
 }
