@@ -56,6 +56,70 @@ type RegistrationFigures struct {
 	RulesFormat    int
 }
 
+// AppliesTo reports whether figures were read for the version and coverage
+// that before, the stamp of complete figures, says they were counted for,
+// and hold Path's own totals. The writer registers Path with no figures
+// otherwise.
+func (figures RegistrationFigures) AppliesTo(before FiguresStamp) bool {
+	version := InventoryVersion{InventoryID: figures.InventoryID, ManifestSHA256: figures.ManifestSHA256}
+	_, counted := figures.Own[figures.Path]
+	return counted && before.CountedFor(version, figures.Coverage)
+}
+
+// CountedUnder is the prefix that the registered paths figures were counted
+// with begin with, where holder is the nearest registered path above Path
+// that has own totals: Path, or the holder where it was read. The prefix is
+// nil for a key, under which no path is. ok is false where the holder read
+// is another path.
+func (figures RegistrationFigures) CountedUnder(holder string) (prefix *string, ok bool) {
+	read := figures.Path
+	if figures.Holder != nil {
+		if *figures.Holder != holder {
+			return nil, false
+		}
+		read = holder
+	}
+	if read != "" && !strings.HasSuffix(read, "/") {
+		return nil, true
+	}
+	return &read, true
+}
+
+// HolderKeeps is what holder, whose own totals are held, keeps once Path
+// takes its own: with usage.OwnExact, the writer stores it with Path's.
+// under are the stored own totals of the registered paths CountedUnder
+// names. It is usage.OwnUnknown where they are other paths than those
+// figures were counted with, or what is left cannot be told, and
+// usage.OwnInconsistent where the record and figures disagree on the same
+// paths.
+func (figures RegistrationFigures) HolderKeeps(holder string, held usage.OwnFigures, under map[string]usage.OwnFigures) (usage.OwnFigures, usage.OwnChange) {
+	// The paths are compared whole before any totals, so that a record
+	// counted by other paths is told from one that disagrees on the same
+	// paths whatever order the map gives them in.
+	if len(under)+1 != len(figures.Own) {
+		return usage.OwnFigures{}, usage.OwnUnknown
+	}
+	for below := range under {
+		if _, ok := figures.Own[below]; !ok || below == figures.Path {
+			return usage.OwnFigures{}, usage.OwnUnknown
+		}
+	}
+	own := figures.Own[figures.Path]
+	for below, stored := range under {
+		counted := figures.Own[below]
+		if below == holder {
+			counted = usage.AddOwn(counted, own)
+		}
+		if !usage.SameOwn(stored, counted) {
+			return usage.OwnFigures{}, usage.OwnInconsistent
+		}
+	}
+	if figures.Holder != nil {
+		return figures.Own[holder], usage.OwnExact
+	}
+	return usage.SubtractOwn(held, own)
+}
+
 // UpdatableFiguresSource is the snapshot of a Bucket's figures that the
 // reads of its new registrations (Service.registrationFigures), and the
 // count of a new version of its inventory in use (Refresher), count

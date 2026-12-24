@@ -155,14 +155,11 @@ func (store *Store) PublishRegistrationFigures(ctx context.Context, id extid.Sto
 // OwnUnknown where it wrote nothing and path stays with no figures, and
 // OwnInconsistent where it wrote nothing for a record that disagrees.
 func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, before storage.FiguresStamp, prepared storage.RegistrationFigures) (usage.OwnChange, error) {
-	if !before.CountedFor(storage.InventoryVersion{InventoryID: prepared.InventoryID, ManifestSHA256: prepared.ManifestSHA256}, prepared.Coverage) {
+	if !prepared.AppliesTo(before) {
 		return usage.OwnUnknown, nil
 	}
 	path := prepared.Path
-	own, ok := prepared.Own[path]
-	if !ok {
-		return usage.OwnUnknown, nil
-	}
+	own := prepared.Own[path]
 	holder, held, err := nearestCounted(ctx, queries, storagePK, path)
 	if err != nil {
 		return 0, err
@@ -170,53 +167,23 @@ func publishRegistration(ctx context.Context, queries *sqlcgen.Queries, storageP
 	if holder == nil {
 		return usage.OwnInconsistent, nil
 	}
-	if prepared.Holder != nil && *prepared.Holder != *holder {
+	read, ok := prepared.CountedUnder(*holder)
+	if !ok {
 		return usage.OwnUnknown, nil
 	}
 
-	// The registered paths under what was read that have own totals are
-	// those the read counted by, and hold what it counted: the holder,
-	// where read, what it keeps and what path takes.
-	read := path
-	if prepared.Holder != nil {
-		read = *holder
-	}
 	under := map[string]usage.OwnFigures{}
-	if read == "" || read[len(read)-1] == '/' {
-		lower, upper := prefixRange(read)
+	if read != nil {
+		lower, upper := prefixRange(*read)
 		rows, err := queries.ListOwnFiguresUnder(ctx, sqlcgen.ListOwnFiguresUnderParams{StoragePk: storagePK, LowerPath: lower, UpperPath: upper})
 		if err != nil {
 			return 0, classify(err)
 		}
-		if under, err = ownFigures(ctx, queries, storagePK, read, rows); err != nil {
+		if under, err = ownFigures(ctx, queries, storagePK, *read, rows); err != nil {
 			return 0, err
 		}
 	}
-	// The paths are compared whole before any totals, so that a record
-	// counted by other paths is told from one that disagrees on the same
-	// paths whatever order the map gives them in.
-	if len(under)+1 != len(prepared.Own) {
-		return usage.OwnUnknown, nil
-	}
-	for below := range under {
-		if _, ok := prepared.Own[below]; !ok || below == path {
-			return usage.OwnUnknown, nil
-		}
-	}
-	for below, stored := range under {
-		counted := prepared.Own[below]
-		if below == *holder {
-			counted = usage.AddOwn(counted, own)
-		}
-		if !usage.SameOwn(stored, counted) {
-			return usage.OwnInconsistent, nil
-		}
-	}
-
-	left, change := prepared.Own[*holder], usage.OwnExact
-	if prepared.Holder == nil {
-		left, change = usage.SubtractOwn(held, own)
-	}
+	left, change := prepared.HolderKeeps(*holder, held, under)
 	if change != usage.OwnExact {
 		return change, nil
 	}
@@ -254,7 +221,7 @@ func unregisterFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK 
 }
 
 // foldOwn gives own, the own totals of path, unregistered, to the
-// nearest registered path above it that has own totals (usage.AddOwn),
+// nearest registered path above it that has own totals (usage.FoldOwn),
 // and reports whether it could: not where no path above has them, or a
 // class of the two was counted at another minimum.
 func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, path string, own usage.OwnFigures, before storage.FiguresStamp) (bool, error) {
@@ -262,13 +229,9 @@ func foldOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int64, pat
 	if err != nil || holder == nil {
 		return false, err
 	}
-	sum := usage.AddOwn(held, own)
-	labels := map[string]bool{}
-	for _, class := range sum.Classes {
-		if labels[class.Label] {
-			return false, nil
-		}
-		labels[class.Label] = true
+	sum, ok := usage.FoldOwn(held, own)
+	if !ok {
+		return false, nil
 	}
 	return true, replaceOwnFigures(ctx, queries, storagePK, *holder, sum, before.Coverage)
 }
@@ -473,36 +436,25 @@ func keepVersionFigures(ctx context.Context, queries *sqlcgen.Queries, storagePK
 	if err != nil {
 		return false, err
 	}
-	if len(rows) != len(figures.Own) || len(stored) != len(figures.Old) {
+	registered := make([]string, len(rows))
+	for index, row := range rows {
+		registered[index] = row.Path
+	}
+	if !figures.CountedAs(registered, stored) {
 		return false, nil
 	}
-	for _, row := range rows {
-		if _, read := figures.Own[row.Path]; !read {
-			return false, nil
-		}
-	}
-	for path, own := range stored {
-		old, counted := figures.Old[path]
-		if !counted || !usage.SameOwn(own, old) {
-			return false, nil
-		}
-	}
 
-	gains := maps.Clone(figures.Own)
+	gains := figures.Own
 	var holder *string
 	var holderOwn usage.OwnFigures
 	if _, counted := figures.Old[prefix]; !counted {
 		var held usage.OwnFigures
-		var change usage.OwnChange
 		holder, held, err = nearestCounted(ctx, queries, storagePK, prefix)
 		if err != nil || holder == nil {
 			return false, err
 		}
-		holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, figures.Rest)
-		if change == usage.OwnUnknown {
-			holderOwn, change = usage.ReplaceOwn(held, figures.OldRest, figures.WithheldGains(gains))
-		}
-		if change != usage.OwnExact {
+		var ok bool
+		if holderOwn, gains, ok = figures.HolderKeeps(held); !ok {
 			return false, nil
 		}
 	}

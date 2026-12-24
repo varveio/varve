@@ -4,12 +4,12 @@
 package sqlite
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"sync"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/varveio/varve/internal/storage"
 )
 
 // The format byte that leads a stored JSON value, in
@@ -30,7 +30,7 @@ const (
 	// on write and after decompression on read. A value above it is
 	// refused, so that a corrupt or hostile record cannot make a read
 	// allocate without bound.
-	storedJSONMaxBytes = 16 << 20
+	storedJSONMaxBytes = storage.StoredJSONMaxBytes
 )
 
 // jsonEncoder and jsonDecoder are made on first use and shared by every
@@ -59,11 +59,8 @@ var (
 // smaller. It refuses a value that is not
 // one JSON object, or larger than storedJSONMaxBytes.
 func encodeStoredJSON(column string, value []byte) ([]byte, error) {
-	if len(value) > storedJSONMaxBytes {
-		return nil, fmt.Errorf("sqlite: a %s of %d bytes is larger than the record stores", column, len(value))
-	}
-	if trimmed := bytes.TrimLeft(value, " \t\r\n"); len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(value) {
-		return nil, fmt.Errorf("sqlite: a %s to store is not a JSON object", column)
+	if err := storage.CheckStoredJSON(column, value); err != nil {
+		return nil, fmt.Errorf("sqlite: %v", err)
 	}
 
 	if len(value) >= storedJSONPlainBelow {

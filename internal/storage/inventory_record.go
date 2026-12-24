@@ -4,7 +4,9 @@
 package storage
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -198,6 +200,43 @@ type InventoryArtifactState string
 type InventoryError struct {
 	Code    string
 	Details map[string]any
+}
+
+// storedError is the JSON a record stores an InventoryError as.
+type storedError struct {
+	Code    string         `json:"code"`
+	Details map[string]any `json:"details"`
+}
+
+// StoredListingError is the JSON a record stores of a failed settlement's
+// ListingError, nil for a settlement of any other status. A failed one
+// without an error, or whose error has no code, is refused.
+func (settlement ListingSettlement) StoredListingError() ([]byte, error) {
+	if settlement.Status != InventoryFailed {
+		return nil, nil
+	}
+	failure := settlement.ListingError
+	if failure == nil || failure.Code == "" {
+		return nil, errors.New("a failed inventory settlement needs a listing error with a code")
+	}
+	return json.Marshal(storedError{Code: failure.Code, Details: failure.Details})
+}
+
+// ListingErrorOf is why the listing of an inventory of status failed, read
+// from stored, StoredListingError's JSON, nil for none. A failed inventory
+// must hold one.
+func ListingErrorOf(status InventoryStatus, stored []byte) (*InventoryError, error) {
+	if stored == nil {
+		if status == InventoryFailed {
+			return nil, errors.New("database contains a failed inventory without a listing error")
+		}
+		return nil, nil
+	}
+	var failure storedError
+	if err := json.Unmarshal(stored, &failure); err != nil || failure.Code == "" {
+		return nil, fmt.Errorf("database contains an invalid inventory listing error: %v", err)
+	}
+	return &InventoryError{Code: failure.Code, Details: failure.Details}, nil
 }
 
 // InventoryFilter selects the inventories of a list: of one storage, or

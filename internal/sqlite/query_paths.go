@@ -267,13 +267,7 @@ func loadGroupAttributes(ctx context.Context, tx *sql.Tx, resource selectedStora
 	return nil
 }
 
-type groupTagFilter struct {
-	effective effectiveTagFilter
-	direct    effectiveTagFilter
-	// unfiltered are the keys a member may fail alone and still count in
-	// that key's group.
-	unfiltered []string
-}
+type groupTagFilter struct{ storage.GroupTagFilter }
 
 // groupCandidateFilters keeps conditions on grouped keys available for
 // counting even when SQL would otherwise discard the candidate. Effective
@@ -281,7 +275,10 @@ type groupTagFilter struct {
 func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, groupTagFilter) {
 	candidate := request.Filter
 	candidate.TagsMissing = nil
-	group := groupTagFilter{effective: newEffectiveTagFilter(request.Tags).withMissing(request.Filter.TagsMissing), unfiltered: request.GroupUnfilteredKeys}
+	group := groupTagFilter{storage.GroupTagFilter{
+		Effective:  storage.TagConditions(request.Tags, request.Filter.TagsMissing),
+		Unfiltered: request.GroupUnfilteredKeys,
+	}}
 	if len(request.GroupUnfilteredKeys) == 0 {
 		return candidate, group
 	}
@@ -294,7 +291,7 @@ func groupCandidateFilters(request storage.PathQuery) (storage.PathFilter, group
 			delete(candidate.DirectTags, key)
 		}
 	}
-	group.direct = newEffectiveTagFilter(groupedDirect)
+	group.Direct = storage.TagConditions(groupedDirect, nil)
 
 	return candidate, group
 }
@@ -320,7 +317,7 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 		only := ""
 		var row storage.ConditionRow
 		if result.GroupOnly == nil {
-			if !filter.effective.matches(candidate.Path, tags) {
+			if !effectiveTagFilter(filter.Effective).matches(candidate.Path, tags) {
 				continue
 			}
 		} else {
@@ -379,32 +376,10 @@ func drainGroupMembers(rows groupCandidateRows, resource selectedStorage, filter
 // match admits a row to every group if its filters all match, or
 // to just the group whose key owns every unsatisfied condition.
 func (filter groupTagFilter) match(path string, tags *storageTags) (string, bool) {
-	var only string
-	allowMismatch := func(key string) bool {
-		if only != "" {
-			return only == key
-		}
-		if !slices.Contains(filter.unfiltered, key) {
-			return false
-		}
-		only = key
-		return true
-	}
-
-	for _, condition := range filter.effective {
-		if !condition.holds(path, tags) && !allowMismatch(condition.Key) {
-			return "", false
-		}
-	}
-	for _, condition := range filter.direct {
-		value, found := tags.direct[path][condition.Key]
-		_, accepted := condition.Accepted[value]
-		if (!found || !accepted) && !allowMismatch(condition.Key) {
-			return "", false
-		}
-	}
-
-	return only, true
+	return filter.Match("", tags.effective(path), func(key string) (string, bool) {
+		value, found := tags.direct[path][key]
+		return value, found
+	})
 }
 
 // admits reports whether a row that match admitted, to every group or
@@ -418,7 +393,7 @@ func (filter groupTagFilter) admits(condition storage.PathCondition, row storage
 	case condition.Matches(row):
 		return "", true
 	}
-	for _, key := range filter.unfiltered {
+	for _, key := range filter.Unfiltered {
 		if condition.MatchesWithout(row, key) {
 			return key, true
 		}
@@ -632,7 +607,7 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 			Truncated:      stamp.Coverage != storage.InventoryCoverageFull,
 			Observed:       handle.ListingFinishedAt,
 			Classes:        own.Classes,
-			Listed:         own.Objects > 0 || objectBelow(counted, owns, path),
+			Listed:         own.Objects > 0 || storage.OwnObjectBelow(counted, path, func(below string) int64 { return owns[below].Objects }),
 		}
 	}
 	return figures, inside, holders, nil
@@ -641,33 +616,10 @@ func storedGroupOwn(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 // nearestOwn is the nearest registered path above path of a Bucket that
 // has own totals in owns.
 func nearestOwn(owns map[string]usage.OwnFigures, path string) (string, bool) {
-	above := storage.AncestorsFor(extid.Bucket, path)
-	above.Next() // the path itself
-	for ancestor, ok := above.Next(); ok; ancestor, ok = above.Next() {
-		if _, counted := owns[ancestor]; counted {
-			return ancestor, true
-		}
-	}
-	return "", false
-}
-
-// objectBelow reports whether a registered path of a Bucket strictly
-// under path, a folder or the root, owns an object: paths are those of
-// owns in byte order, so those under path follow it.
-func objectBelow(paths []string, owns map[string]usage.OwnFigures, path string) bool {
-	if path != "" && !strings.HasSuffix(path, "/") {
-		return false
-	}
-	at, _ := slices.BinarySearch(paths, path)
-	for _, below := range paths[at:] {
-		if !strings.HasPrefix(below, path) {
-			return false
-		}
-		if below != path && owns[below].Objects > 0 {
-			return true
-		}
-	}
-	return false
+	return storage.NearestAbove(extid.Bucket, path, func(above string) bool {
+		_, counted := owns[above]
+		return counted
+	})
 }
 
 // addInside adds to result, for one storage, a member for each path

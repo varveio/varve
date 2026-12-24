@@ -151,12 +151,3 @@ func activeOfStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.Sto
 	}
 	return active, false, nil
 }
-
-// authMode is the auth_mode column of a listing made without credentials
-// when anonymous, and with them otherwise.
-func authMode(anonymous bool) string {
-	if anonymous {
-		return "anonymous"
-	}
-	return "signed"
-}

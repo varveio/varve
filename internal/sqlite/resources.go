@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"time"
 
@@ -183,7 +182,7 @@ func addRoots(ctx context.Context, queries *sqlcgen.Queries, resources map[extid
 }
 
 func resourceOf(resources map[extid.StorageID]*storage.Resource, kind string, payload []byte) (*storage.Resource, error) {
-	id, err := storageID(kind, payload)
+	id, err := storage.StorageIDOfKind(kind, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +266,7 @@ func setRoot(resource *storage.Resource, description any, updatedAt string) erro
 // nothing. A new slug rewrites varve.storage_slug on the folders that carry
 // the storage's varve.storage_id. It applies options as
 // storage.UpdateStorageOptions states, putting an inventory in use with
-// UseInventory, retried as retryUse says, and taking one out of use with
+// UseInventory, retried as storage.RetryUse says, and taking one out of use with
 // ClearInventory. It answers the storage read back in the same transaction.
 func (store *Store) UpdateStorage(ctx context.Context, ref storage.StorageRef, now time.Time, change storage.StorageChange, options storage.UpdateStorageOptions) (storage.Resource, error) {
 	var prepared *storage.InventoryUse
@@ -276,7 +275,7 @@ func (store *Store) UpdateStorage(ctx context.Context, ref storage.StorageRef, n
 	}
 
 	var updated storage.Resource
-	err := retryUse(ctx, prepared, func(use *storage.InventoryUse) error {
+	err := storage.RetryUse(ctx, prepared, func(use *storage.InventoryUse) error {
 		txOptions := options
 		if use != nil {
 			txOptions.Selection = &storage.InventorySelection{Use: use, Kept: options.Selection.Kept}
@@ -458,7 +457,7 @@ func resolveStorageRef(ctx context.Context, queries *sqlcgen.Queries, ref storag
 		return extid.StorageID{}, classify(err)
 	}
 
-	return storageID(row.ResourceKind, row.StorageID)
+	return storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
 }
 
 // readResource reads one Filesystem or Bucket with its root.
@@ -481,7 +480,7 @@ func readResource(ctx context.Context, queries *sqlcgen.Queries, id extid.Storag
 // description and tags. Which storage it is, and a Filesystem's machine,
 // never change here.
 func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, changed storage.Resource, stamp string) error {
-	if err := checkStorageIdentity(current, changed); err != nil {
+	if err := storage.CheckStorageIdentity(current, changed); err != nil {
 		return err
 	}
 
@@ -520,7 +519,7 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 			return classify(err)
 		}
 	}
-	if current.Filesystem != nil && !sameFilesystemPlace(*current.Filesystem, *changed.Filesystem) {
+	if current.Filesystem != nil && !storage.SameFilesystemPlace(*current.Filesystem, *changed.Filesystem) {
 		if err := setFilesystemPlace(ctx, queries, *current.Filesystem, *changed.Filesystem, stamp); err != nil {
 			return err
 		}
@@ -532,42 +531,6 @@ func writeStorageChange(ctx context.Context, queries *sqlcgen.Queries, current, 
 	}
 
 	return writeStorageRoot(ctx, queries, storagePK, current, changed, stamp)
-}
-
-// checkStorageIdentity refuses a change of what says which storage this is:
-// its ID and kind, a Bucket's provider, namespace, name and endpoint, and a
-// Filesystem's machine. A Filesystem that requires its marker keeps
-// requiring it.
-func checkStorageIdentity(current, changed storage.Resource) error {
-	if (changed.Filesystem == nil) != (current.Filesystem == nil) || changed.ID() != current.ID() {
-		return errors.New("update storage: a storage's ID and kind do not change")
-	}
-	if current.Bucket != nil {
-		left, right := *current.Bucket, *changed.Bucket
-		if left.Provider != right.Provider || left.Namespace != right.Namespace || left.Name != right.Name || !equalString(left.EndpointURL, right.EndpointURL) {
-			return errors.New("update storage: a bucket's identity and endpoint do not change")
-		}
-		return nil
-	}
-
-	left, right := *current.Filesystem, *changed.Filesystem
-	if left.Machine.ID != right.Machine.ID || left.OnRecordMachine != right.OnRecordMachine {
-		return errors.New("update storage: a filesystem's machine does not change")
-	}
-	if left.MarkerExpected && !right.MarkerExpected {
-		return errors.New("update storage: a filesystem that requires its marker keeps requiring it")
-	}
-
-	return nil
-}
-
-// sameFilesystemPlace reports whether two states of one Filesystem have the
-// same place, boot volume group and marker requirement.
-func sameFilesystemPlace(left, right storage.FilesystemRecord) bool {
-	return left.CurrentLocator == right.CurrentLocator &&
-		left.DeclaredLocator == right.DeclaredLocator &&
-		left.MarkerExpected == right.MarkerExpected &&
-		reflect.DeepEqual(left.BootVolumeGroup, right.BootVolumeGroup)
 }
 
 // setFilesystemPlace writes a Filesystem's place, boot volume group and

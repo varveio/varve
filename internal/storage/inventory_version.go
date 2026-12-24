@@ -111,6 +111,21 @@ type InventoryVersionUpdate struct {
 	Figures *VersionFigures
 }
 
+// Check refuses an update no store may write, before anything is read:
+// a read of another storage than id, no publication time, or no stated
+// coverage.
+func (update InventoryVersionUpdate) Check(id extid.StorageID) error {
+	switch {
+	case update.Read.StorageID != id:
+		return errors.New("inventory version: the read is of another storage")
+	case update.PublishedAt.IsZero():
+		return errors.New("inventory version: the manifest has no publication time")
+	case update.Coverage != InventoryCoverageFull && update.Coverage != InventoryCoverageTruncated:
+		return errors.New("inventory version: the inventory's coverage is not stated")
+	}
+	return nil
+}
+
 // Version is the version the update publishes.
 func (update InventoryVersionUpdate) Version() InventoryVersion {
 	return InventoryVersion{InventoryID: update.Expected.InventoryID, ManifestSHA256: update.ManifestSHA256}

@@ -351,3 +351,12 @@ var errStopping = apierr.New(apierr.CodeUnavailable, "the server is stopping and
 
 // errCarried refuses to carry a listing this process carries already.
 var errCarried = errors.New("this process carries the listing already")
+
+// InventoryAuthMode is the auth mode a record stores for a listing made
+// without credentials when anonymous, and with them otherwise.
+func InventoryAuthMode(anonymous bool) string {
+	if anonymous {
+		return "anonymous"
+	}
+	return "signed"
+}

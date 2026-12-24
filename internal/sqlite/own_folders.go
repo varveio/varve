@@ -75,7 +75,7 @@ func ownFolderPlace(ctx context.Context, queries *sqlcgen.Queries, home string) 
 		return storage.OwnFolderPlace{}, false, nil
 	}
 
-	id, err := storageID("filesystem", rows[index].StorageID)
+	id, err := storage.StorageIDOfKind("filesystem", rows[index].StorageID)
 	if err != nil {
 		return storage.OwnFolderPlace{}, false, err
 	}
@@ -118,7 +118,7 @@ func ownStorage(ctx context.Context, queries *sqlcgen.Queries, storagePK int64) 
 	if err != nil {
 		return storage.OwnStorage{}, classify(err)
 	}
-	id, err := storageID(row.ResourceKind, row.StorageID)
+	id, err := storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
 	if err != nil {
 		return storage.OwnStorage{}, err
 	}

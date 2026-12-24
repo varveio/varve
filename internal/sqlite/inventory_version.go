@@ -30,14 +30,8 @@ import (
 // publication time, on its handle. A refusal writes nothing. The result is the read's
 // settlement, a live read's; the paths above it are not counted.
 func (store *Store) PublishInventoryVersion(ctx context.Context, id extid.StorageID, update storage.InventoryVersionUpdate) (storage.PathRefreshResult, error) {
-	if update.Read.StorageID != id {
-		return storage.PathRefreshResult{}, errors.New("inventory version: the read is of another storage")
-	}
-	if update.PublishedAt.IsZero() {
-		return storage.PathRefreshResult{}, errors.New("inventory version: the manifest has no publication time")
-	}
-	if update.Coverage != storage.InventoryCoverageFull && update.Coverage != storage.InventoryCoverageTruncated {
-		return storage.PathRefreshResult{}, errors.New("inventory version: the inventory's coverage is not stated")
+	if err := update.Check(id); err != nil {
+		return storage.PathRefreshResult{}, err
 	}
 
 	tx, err := store.db.BeginTx(ctx, nil)

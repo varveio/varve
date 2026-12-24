@@ -237,21 +237,9 @@ func settleSaved(saved *storage.ObservationRecord, version storage.InventoryVers
 	}
 
 	settled := *saved
-	settled.Stats = &storage.StatsRecord{Count: count, Bytes: shownBytes(size, allocated), SizeBytes: size, AllocatedBytes: allocated, ModifiedAt: newest, LeftOut: leftOut}
+	settled.Stats = &storage.StatsRecord{Count: count, Bytes: storage.ShownBytes(size, allocated), SizeBytes: size, AllocatedBytes: allocated, ModifiedAt: newest, LeftOut: leftOut}
 	settled.SymlinkCount = symlinks
 	return settled, nil
-}
-
-// shownBytes is the one size a figure shows, as the record reads it back:
-// its space on disk when known, else its files' length, else 0.
-func shownBytes(size, allocated *int64) int64 {
-	switch {
-	case allocated != nil:
-		return *allocated
-	case size != nil:
-		return *size
-	}
-	return 0
 }
 
 // settleNewest is the newest file time of a directory whose saved figure

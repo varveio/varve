@@ -4,7 +4,6 @@
 package sqlite
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -170,7 +169,7 @@ func scanPathPageRecords(rows *sql.Rows) (_ []pagePathRecord, err error) {
 		); err != nil {
 			return nil, classify(err)
 		}
-		id, err := storageID(kind, payload)
+		id, err := storage.StorageIDOfKind(kind, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -235,7 +234,7 @@ func pageAncestorTagPairs(records []pagePathRecord) []pageTagPair {
 		pairs = append(pairs, pair)
 	}
 	sort.Slice(pairs, func(left, right int) bool {
-		comparison := compareOwnerID(pairs[left].StorageID, pairs[right].StorageID)
+		comparison := storage.CompareOwners(pairs[left].StorageID, pairs[right].StorageID)
 		if comparison == 0 {
 			return pairs[left].Path < pairs[right].Path
 		}
@@ -246,16 +245,7 @@ func pageAncestorTagPairs(records []pagePathRecord) []pageTagPair {
 }
 
 func compareStorageID(left, right extid.StorageID) int {
-	return compareOwnerID(left.Owner(), right.Owner())
-}
-
-func compareOwnerID(left, right extid.StorageOrMachineID) int {
-	comparison := strings.Compare(ownerKind(left), ownerKind(right))
-	if comparison == 0 {
-		comparison = bytes.Compare(left.Payload[:], right.Payload[:])
-	}
-
-	return comparison
+	return storage.CompareOwners(left.Owner(), right.Owner())
 }
 
 func pageTagPairChunks(pairs []pageTagPair) [][]pageTagPair {
@@ -322,7 +312,7 @@ ORDER BY
 		if err := rows.Scan(&kind, &payload, &tag.Path, &tag.Key, &tag.Value); err != nil {
 			return nil, classify(err)
 		}
-		tag.StorageID, err = storageID(kind, payload)
+		tag.StorageID, err = storage.StorageIDOfKind(kind, payload)
 		if err != nil {
 			return nil, err
 		}

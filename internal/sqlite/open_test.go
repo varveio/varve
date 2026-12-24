@@ -495,7 +495,7 @@ func TestEffectiveTagFilterDeduplicatesValues(t *testing.T) {
 	for index := 0; index <= tagKeyQueryChunkSize; index++ {
 		requested[fmt.Sprintf("key-%04d", index)] = []string{"accepted", "accepted"}
 	}
-	filter := newEffectiveTagFilter(requested)
+	filter := storage.TagConditions(requested, nil)
 	for _, key := range filter {
 		if len(key.Accepted) != 1 {
 			t.Fatalf("accepted values for %q = %#v", key.Key, key.Accepted)

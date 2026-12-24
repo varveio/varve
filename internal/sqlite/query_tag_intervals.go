@@ -55,6 +55,11 @@ func (tags *storageTags) value(path, key string) (string, bool) {
 	return effectiveTagValue(tags.resourceType, path, tags.direct, key)
 }
 
+// effective is value of path, by key.
+func (tags *storageTags) effective(path string) func(key string) (string, bool) {
+	return func(key string) (string, bool) { return tags.value(path, key) }
+}
+
 // tagged are the paths key is set on; false when more than limit of them
 // hold a value counted admits.
 func (tags *storageTags) tagged(key string, limit int, counted func(value string) bool) ([]string, bool) {
@@ -90,9 +95,9 @@ func (tags *storageTags) intervals(key string, paths []string) []tagInterval {
 	bounds := make([]string, 1, 1+4*len(paths))
 	for _, path := range paths {
 		bounds = append(bounds, path, path+"\x00")
-		if path != "" && (tags.resourceType == extid.Filesystem || strings.HasSuffix(path, "/")) {
-			folder := strings.TrimSuffix(path, "/")
-			bounds = append(bounds, folder+"/", folder+"0")
+		if under := storage.PrefixUnder(tags.resourceType, path); path != "" && under != nil {
+			lower, upper := prefixRange(*under)
+			bounds = append(bounds, lower, upper)
 		}
 	}
 	slices.Sort(bounds)
@@ -124,7 +129,7 @@ func (tags *storageTags) spans(filter effectiveTagFilter) ([]tagInterval, bool) 
 	tagged := make([][]string, len(filter))
 	for index, requested := range filter {
 		var few bool
-		if tagged[index], few = tags.tagged(requested.Key, maxTagSpans, func(value string) bool { return requested.Missing || requested.meets(value, true) }); !few {
+		if tagged[index], few = tags.tagged(requested.Key, maxTagSpans, func(value string) bool { return requested.Missing || requested.Meets(value, true) }); !few {
 			return nil, false
 		}
 	}
@@ -133,7 +138,7 @@ func (tags *storageTags) spans(filter effectiveTagFilter) ([]tagInterval, bool) 
 	for index, requested := range filter {
 		var meets []tagInterval
 		for _, interval := range tags.intervals(requested.Key, tagged[index]) {
-			if requested.meets(interval.Value, interval.Set) {
+			if requested.Meets(interval.Value, interval.Set) {
 				meets = appendSpan(meets, interval)
 			}
 		}
@@ -251,11 +256,11 @@ func runEnd(high string) any {
 // out. When a storage has more than maxTagSpans runs, the request is
 // kept, and each storage carries the tags read, for Go to match.
 func tagsInSQL(ctx context.Context, tx *sql.Tx, resources []selectedStorage, request storage.PathQuery, extraKeys ...string) ([]selectedStorage, storage.PathQuery, error) {
-	if len(request.Tags)+len(request.Filter.TagsMissing) == 0 || goCondition(request.Filter.Condition) != nil {
+	if len(request.Tags)+len(request.Filter.TagsMissing) == 0 || storage.UnselectedCondition(request.Filter.Condition) != nil {
 		return resources, request, nil
 	}
 
-	filter := newEffectiveTagFilter(request.Tags).withMissing(request.Filter.TagsMissing)
+	filter := storage.TagConditions(request.Tags, request.Filter.TagsMissing)
 	keys := loadedTagKeys(request, extraKeys...)
 	read := make([]selectedStorage, len(resources))
 	spanned := make([]selectedStorage, 0, len(resources))

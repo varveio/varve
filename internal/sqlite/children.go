@@ -72,7 +72,7 @@ func readPathBatch(ctx context.Context, queries *childsqlc.Queries, id extid.Sto
 		if !ok {
 			continue
 		}
-		value, err := parseAttributeValue(attribute.ValueJson)
+		value, err := storage.DecodeAttributeValue(attribute.ValueJson)
 		if err != nil {
 			return nil, err
 		}

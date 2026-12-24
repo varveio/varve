@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/varveio/pathshape"
@@ -627,4 +629,24 @@ func figuresConflict(id extid.StorageID, expected extid.Payload, changed *Figure
 		message = "a path was registered or unregistered while the figures were counted; nothing was stored"
 	}
 	return apierr.New(apierr.CodeInventoryConflict, message, details)
+}
+
+// OwnObjectBelow reports whether a registered path of a Bucket strictly
+// under path, a folder or the root, owns an object: paths are those with
+// own totals, in byte order, so that those under path follow it, and
+// objects is how many each owns.
+func OwnObjectBelow(paths []string, path string, objects func(path string) int64) bool {
+	if path != "" && !strings.HasSuffix(path, "/") {
+		return false
+	}
+	at, _ := slices.BinarySearch(paths, path)
+	for _, below := range paths[at:] {
+		if !strings.HasPrefix(below, path) {
+			return false
+		}
+		if below != path && objects(below) > 0 {
+			return true
+		}
+	}
+	return false
 }

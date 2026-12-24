@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -76,6 +77,41 @@ type VersionFigures struct {
 	RulesFormat    int
 }
 
+// CountedAs reports whether figures were counted with the registered paths
+// of the range as the record has them: registered are those paths, each
+// once, and stored the own totals of those that have them.
+func (figures *VersionFigures) CountedAs(registered []string, stored map[string]usage.OwnFigures) bool {
+	if len(registered) != len(figures.Own) || len(stored) != len(figures.Old) {
+		return false
+	}
+	for _, path := range registered {
+		if _, read := figures.Own[path]; !read {
+			return false
+		}
+	}
+	for path, own := range stored {
+		old, counted := figures.Old[path]
+		if !counted || !usage.SameOwn(own, old) {
+			return false
+		}
+	}
+	return true
+}
+
+// HolderKeeps is what the holder of the range, whose own totals are held,
+// has in the new version, and gains the own totals that the version gives
+// the paths of the range, a copy: all of figures.Own, or those left by
+// WithheldGains where the holder's newest time cannot be told otherwise.
+// ok is false where it cannot be told even so.
+func (figures *VersionFigures) HolderKeeps(held usage.OwnFigures) (own usage.OwnFigures, gains map[string]usage.OwnFigures, ok bool) {
+	gains = maps.Clone(figures.Own)
+	own, change := usage.ReplaceOwn(held, figures.OldRest, figures.Rest)
+	if change == usage.OwnUnknown {
+		own, change = usage.ReplaceOwn(held, figures.OldRest, figures.WithheldGains(gains))
+	}
+	return own, gains, change == usage.OwnExact
+}
+
 // WithheldGains withholds own totals from the paths in Own that are not in
 // Old and have no ancestor in Old, and deletes them from gains. The holder
 // of the range held their objects before the version, and keeps them. It
@@ -88,14 +124,11 @@ func (figures *VersionFigures) WithheldGains(gains map[string]usage.OwnFigures) 
 		if _, counted := figures.Old[path]; counted {
 			continue
 		}
-		held := true
-		ancestors := AncestorsFor(extid.Bucket, path)
-		ancestors.Next() // the path itself
-		for ancestor, ok := ancestors.Next(); ok && held; ancestor, ok = ancestors.Next() {
-			_, counted := figures.Old[ancestor]
-			held = !counted
-		}
-		if held {
+		_, counted := NearestAbove(extid.Bucket, path, func(above string) bool {
+			_, counted := figures.Old[above]
+			return counted
+		})
+		if !counted {
 			rest = usage.AddOwn(rest, own)
 			delete(gains, path)
 		}

@@ -4,6 +4,8 @@
 package storage
 
 import (
+	"errors"
+	"reflect"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -91,6 +93,42 @@ func (resource Resource) InventoryRetention() InventoryRetention {
 	}
 
 	return resource.Bucket.InventoryRetention
+}
+
+// CheckStorageIdentity refuses a change of what says which storage this is:
+// its ID and kind, a Bucket's provider, namespace, name and endpoint, and a
+// Filesystem's machine. A Filesystem that requires its marker keeps
+// requiring it.
+func CheckStorageIdentity(current, changed Resource) error {
+	if (changed.Filesystem == nil) != (current.Filesystem == nil) || changed.ID() != current.ID() {
+		return errors.New("update storage: a storage's ID and kind do not change")
+	}
+	if current.Bucket != nil {
+		left, right := *current.Bucket, *changed.Bucket
+		if left.Provider != right.Provider || left.Namespace != right.Namespace || left.Name != right.Name || !reflect.DeepEqual(left.EndpointURL, right.EndpointURL) {
+			return errors.New("update storage: a bucket's identity and endpoint do not change")
+		}
+		return nil
+	}
+
+	left, right := *current.Filesystem, *changed.Filesystem
+	if left.Machine.ID != right.Machine.ID || left.OnRecordMachine != right.OnRecordMachine {
+		return errors.New("update storage: a filesystem's machine does not change")
+	}
+	if left.MarkerExpected && !right.MarkerExpected {
+		return errors.New("update storage: a filesystem that requires its marker keeps requiring it")
+	}
+
+	return nil
+}
+
+// SameFilesystemPlace reports whether two states of one Filesystem have the
+// same place, boot volume group and marker requirement.
+func SameFilesystemPlace(left, right FilesystemRecord) bool {
+	return left.CurrentLocator == right.CurrentLocator &&
+		left.DeclaredLocator == right.DeclaredLocator &&
+		left.MarkerExpected == right.MarkerExpected &&
+		reflect.DeepEqual(left.BootVolumeGroup, right.BootVolumeGroup)
 }
 
 // InventoryRetention is which of its managed inventories a storage keeps

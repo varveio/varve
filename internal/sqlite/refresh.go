@@ -147,51 +147,27 @@ func refreshTarget(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 			return storage.RefreshBinding{}, err
 		}
 		provider := storage.BucketProvider(target.Provider)
-		if !provider.Known() {
-			return storage.RefreshBinding{}, storage.ProviderNotListable(id, provider)
-		}
-		settings, err := decodeBucketSettings(provider, target.Namespace, target.BucketName, target.Settings)
-		if err != nil {
+		record := storage.BucketRecord{Provider: provider, Namespace: target.Namespace, Name: target.BucketName}
+		decodeErr := storage.DecodeBucketSettings(&record, []byte(target.Settings))
+		// A provider not known is refused as that, whatever its settings
+		// hold.
+		if err := record.CheckListable(id, live); err != nil {
 			return storage.RefreshBinding{}, err
 		}
-		if settings.UnreadSettings && live {
-			return storage.RefreshBinding{}, storage.ProviderNotListable(id, provider)
-		}
-		// Only an S3 Bucket is read with its region, endpoint, path style
-		// and AWS profile: its own, else its cloud account's. A GCS
-		// Bucket's region is its location, which prices it; listing it
-		// needs none.
-		bucket := storage.BucketRefreshBinding{Provider: provider, Name: target.BucketName}
-		if protocol, _ := storage.ProtocolOf(provider); protocol.NamespaceInAddress {
-			bucket.StorageAccount = target.Namespace
+		if decodeErr != nil {
+			return storage.RefreshBinding{}, decodeErr
 		}
 		// The linked account's settings must read for S3 and GCS, though
 		// only S3 uses them; an Azure container's are not read.
-		var account cloudAccountSettings
 		if provider != storage.BucketProviderAzure && target.CloudAccountSettings.Valid {
-			account, _, err = decodeCloudAccountSettings(target.CloudAccountSettings.String)
+			account, _, err := storage.DecodeCloudAccountSettings([]byte(target.CloudAccountSettings.String))
 			if err != nil {
 				return storage.RefreshBinding{}, err
 			}
+			record.CloudAccountAWSProfile = account.AWSProfile
 		}
-		if provider == storage.BucketProviderS3 {
-			bucket.Region, bucket.EndpointURL, bucket.UsePathStyle = settings.Region, settings.EndpointURL, settings.UsePathStyle
-			settings.CloudAccountAWSProfile = account.AWSProfile
-			bucket.AWSProfile = settings.ReadProfile()
-		}
-		binding, err := storage.NewBucketRefreshBinding(bucket)
-		return readAs(binding, settings), err
+		return record.RefreshBinding()
 	default:
 		return storage.RefreshBinding{}, sql.ErrNoRows
 	}
-}
-
-// readAs is binding read as the Bucket's settings say: without
-// credentials for a Bucket recorded as anonymous.
-func readAs(binding storage.RefreshBinding, settings storage.BucketRecord) storage.RefreshBinding {
-	if settings.Anonymous {
-		return binding.Anonymously()
-	}
-
-	return binding
 }

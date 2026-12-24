@@ -6,21 +6,15 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
-
-// cloudAccountSettings is the JSON object a cloud account stores in its
-// settings column. An absent key is no value; no key is ever null.
-type cloudAccountSettings struct {
-	AWSProfile *string `json:"aws_profile,omitempty"`
-}
 
 // AddCloudAccount settles in one transaction which cloud account a request
 // to add one is about, and stores it when it is new. decide gets every
@@ -123,7 +117,7 @@ func (store *Store) EditCloudAccount(ctx context.Context, ref storage.CloudAccou
 	if changed.ID != current.ID || changed.Provider != current.Provider {
 		return storage.CloudAccountRecord{}, errors.New("edit cloud account: its ID and provider do not change")
 	}
-	if sameCloudAccountRecord(changed, current) {
+	if storage.SameCloudAccountValues(changed, current) {
 		return current, nil
 	}
 
@@ -276,30 +270,19 @@ func setCloudAccount(ctx context.Context, queries *sqlcgen.Queries, record stora
 // cloudAccountColumns encodes a cloud account's settings and tags columns;
 // nil tags are stored as none.
 func cloudAccountColumns(record storage.CloudAccountRecord) (settings, tags string, err error) {
-	settings, err = encodeSettings(cloudAccountSettings{AWSProfile: record.AWSProfile})
+	encodedSettings, err := storage.EncodeCloudAccountSettings(storage.CloudAccountSettings{AWSProfile: record.AWSProfile})
 	if err != nil {
 		return "", "", err
 	}
 	if record.Tags == nil {
 		record.Tags = map[string]string{}
 	}
-	tags, err = encodeSettings(record.Tags)
+	encodedTags, err := json.Marshal(record.Tags)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("encode cloud account tags: %w", err)
 	}
 
-	return settings, tags, nil
-}
-
-// sameCloudAccountRecord reports whether two cloud accounts hold the same
-// writable values.
-func sameCloudAccountRecord(left, right storage.CloudAccountRecord) bool {
-	return left.Slug == right.Slug &&
-		left.Name == right.Name &&
-		equalString(left.ProviderAccountID, right.ProviderAccountID) &&
-		equalString(left.AWSProfile, right.AWSProfile) &&
-		equalString(left.Description, right.Description) &&
-		maps.Equal(left.Tags, right.Tags)
+	return string(encodedSettings), string(encodedTags), nil
 }
 
 // linkedCloudAccount is the cloud account a Bucket's binding refers to: its
@@ -353,7 +336,7 @@ func joinedCloudAccount(rawID []byte, settings sql.NullString, bucket storage.Bu
 
 	// The account may have a setting that this binary does not know; the
 	// Bucket reads only its profile.
-	decoded, _, err := decodeCloudAccountSettings(settings.String)
+	decoded, _, err := storage.DecodeCloudAccountSettings([]byte(settings.String))
 	if err != nil {
 		return linkedCloudAccount{}, err
 	}
@@ -376,17 +359,17 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 	}
 	// Only this binary's providers have settings it can read; an account
 	// of another is read without them, which are never decoded.
-	var settings cloudAccountSettings
+	var settings storage.CloudAccountSettings
 	var unread bool
 	if provider.Known() {
 		var err error
-		settings, unread, err = decodeCloudAccountSettings(row.Settings)
+		settings, unread, err = storage.DecodeCloudAccountSettings([]byte(row.Settings))
 		if err != nil {
 			return storage.CloudAccountRecord{}, err
 		}
 	}
 	var tags map[string]string
-	if err := decodeObject(row.Tags, &tags); err != nil {
+	if err := storage.DecodeStoredObject([]byte(row.Tags), &tags); err != nil {
 		return storage.CloudAccountRecord{}, fmt.Errorf("database contains invalid cloud account tags: %w", err)
 	}
 	var description *string
@@ -418,18 +401,6 @@ func cloudAccountRecord(row sqlcgen.CloudAccount, bucketCount int64) (storage.Cl
 		CreatedAt:         createdAt,
 		UpdatedAt:         updatedAt,
 	}, nil
-}
-
-// decodeCloudAccountSettings reads a cloud account's stored settings. A
-// setting this binary does not know, which a newer binary wrote, is passed
-// over, and unread reports it.
-func decodeCloudAccountSettings(stored string) (settings cloudAccountSettings, unread bool, err error) {
-	unread, err = decodeSettings(stored, &settings)
-	if err != nil {
-		return cloudAccountSettings{}, false, fmt.Errorf("database contains invalid cloud account settings: %w", err)
-	}
-
-	return settings, unread, nil
 }
 
 func cloudAccountError(err error) error {

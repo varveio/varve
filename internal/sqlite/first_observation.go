@@ -9,7 +9,6 @@ import (
 	"errors"
 
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -86,11 +85,8 @@ func (store *Store) PublishPassedOverObservation(ctx context.Context, id extid.S
 // at the claimed generation in one transaction, and, with handle, only
 // while the claimed inventory handle is still the one attached.
 func (store *Store) publishRegistrationObservation(ctx context.Context, id extid.StorageID, path string, claim storage.FirstObservationClaim, record storage.ObservationRecord, replace, handle bool) (bool, error) {
-	if !observation.KindValidFor(id.Type, record.Kind) {
-		return false, errObservationKindInvalid
-	}
-	if record.Source != storage.ObservationSourceLive && record.Source != storage.ObservationSourceInventory {
-		return false, errors.New("observation source is invalid")
+	if err := storage.CheckRegistrationObservation(id.Type, record); err != nil {
+		return false, err
 	}
 
 	tx, err := store.db.BeginTx(ctx, nil)

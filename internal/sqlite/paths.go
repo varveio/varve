@@ -6,12 +6,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"io"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/extid"
 	reconcile "github.com/varveio/varve/internal/observation"
@@ -63,7 +59,7 @@ func (store *Store) GetRegisteredPath(ctx context.Context, id extid.StorageOrMac
 func (store *Store) RegistrationPath(ctx context.Context, id extid.StorageID, key storage.RegistrationKey) (string, storage.RegistrationMethod, error) {
 	row, err := sqlcgen.New(store.db).GetRegistrationPath(ctx, sqlcgen.GetRegistrationPathParams{
 		RegistrationPk: int64(key),
-		ResourceKind:   ownerKind(id.Owner()),
+		ResourceKind:   storage.OwnerKind(id.Type),
 		StorageID:      id.Payload[:],
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -516,48 +512,13 @@ func listAttributes(ctx context.Context, queries *sqlcgen.Queries, storagePK int
 	}
 	attributes := make(map[string]storage.AttributeValue, len(rows))
 	for _, row := range rows {
-		value, err := parseAttributeValue(row.ValueJson)
+		value, err := storage.DecodeAttributeValue(row.ValueJson)
 		if err != nil {
 			return nil, err
 		}
 		attributes[row.Key] = value
 	}
 	return attributes, nil
-}
-
-func parseAttributeValue(encoded string) (storage.AttributeValue, error) {
-	if !utf8.ValidString(encoded) {
-		return nil, errors.New("database contains invalid attribute string")
-	}
-
-	decoder := json.NewDecoder(strings.NewReader(encoded))
-	decoder.UseNumber()
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, errors.New("database contains invalid attribute JSON")
-	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, errors.New("database contains invalid attribute JSON")
-	}
-	switch value := value.(type) {
-	case string:
-		if strings.ContainsRune(value, '\x00') {
-			return nil, errors.New("database contains invalid attribute string")
-		}
-	case bool:
-		return value, nil
-	case json.Number:
-		canonical, err := storage.CanonicalAttributeValue(value)
-		if err != nil {
-			return nil, errors.New("database contains invalid attribute number")
-		}
-
-		return json.Number(canonical), nil
-	default:
-		return nil, errors.New("database contains non-scalar attribute JSON")
-	}
-	return value, nil
 }
 
 func pathRecordFromRow(id extid.StorageOrMachineID, path string, row sqlcgen.GetRegisteredPathRow) (storage.PathRecord, error) {
@@ -663,16 +624,16 @@ func readSizes(rawSize, rawAllocated any) (size, allocated *int64, display int64
 		if !ok {
 			return nil, nil, 0, errors.New("database contains invalid size")
 		}
-		size, display = &v, v
+		size = &v
 	}
 	if rawAllocated != nil {
 		v, ok := nullableInt64(rawAllocated)
 		if !ok {
 			return nil, nil, 0, errors.New("database contains invalid allocation")
 		}
-		allocated, display = &v, v
+		allocated = &v
 	}
-	return size, allocated, display, nil
+	return size, allocated, storage.ShownBytes(size, allocated), nil
 }
 
 func observationProvenance(observation *storage.ObservationRecord, rawSource, rawRun any) error {

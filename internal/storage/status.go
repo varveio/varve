@@ -3,7 +3,12 @@
 
 package storage
 
-import "github.com/varveio/varve/internal/extid"
+import (
+	"unicode/utf8"
+
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
+)
 
 // StatusPlace identifies a path inside one storage.
 type StatusPlace struct {
@@ -64,4 +69,26 @@ type StatusSnapshot struct {
 	// rest of the snapshot could. It is set only when
 	// StatusRequest.Examples asked for examples.
 	ExamplesError error
+}
+
+// MachineAddress is the machine address of path in filesystem, the
+// Filesystem machine has at index, or nil when no spelling of it is valid
+// UTF-8 and resolves back to it: an answer in JSON would replace the
+// invalid bytes and name another path.
+func MachineAddress(machine storagepath.Machine, index int, filesystem *FilesystemRecord, path string) *string {
+	if path == "" {
+		if root, ok := storagepath.LocatorMachinePath(filesystem.CurrentLocator); ok && utf8.ValidString(root) {
+			return new(filesystem.Machine.Name + ":" + root)
+		}
+	}
+	for _, spelling := range machine.Spellings(index, path) {
+		if !utf8.ValidString(spelling) {
+			continue
+		}
+		if placed, relative, ok := machine.Resolve(spelling); ok && placed == index && relative == path {
+			return new(filesystem.Machine.Name + ":" + spelling)
+		}
+	}
+
+	return nil
 }

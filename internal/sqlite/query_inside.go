@@ -7,7 +7,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -24,7 +23,7 @@ type insideRule struct {
 	resource  selectedStorage
 	tags      *storageTags
 	filter    groupTagFilter
-	direct    effectiveTagFilter
+	direct    []storage.TagCondition
 	condition storage.PathCondition
 	keys      []string
 	// attributes are the attribute keys whose figures the groups give.
@@ -52,8 +51,8 @@ func newInsideRule(resource selectedStorage, tags *storageTags, filter groupTagF
 		resource:   resource,
 		tags:       tags,
 		filter:     filter,
-		direct:     newEffectiveTagFilter(request.Filter.DirectTags),
-		condition:  goCondition(request.Filter.Condition),
+		direct:     storage.TagConditions(request.Filter.DirectTags, nil),
+		condition:  storage.UnselectedCondition(request.Filter.Condition),
 		keys:       request.GroupKeys,
 		attributes: request.GroupAttributes,
 		members:    map[string]insideMember{},
@@ -86,13 +85,12 @@ func (rule *insideRule) readAutomatic(ctx context.Context, queries *sqlcgen.Quer
 		registered[path] = true
 	}
 	for path := range rule.automatic {
-		above := storage.AncestorsFor(extid.Bucket, path)
-		above.Next() // the path itself
-		for ancestor, ok := above.Next(); ok; ancestor, ok = above.Next() {
-			if _, automatic := rule.automatic[ancestor]; registered[ancestor] && !automatic {
-				rule.automatic[path] = rule.inPlace(ancestor)
-				break
-			}
+		ancestor, manual := storage.NearestAbove(extid.Bucket, path, func(above string) bool {
+			_, automatic := rule.automatic[above]
+			return registered[above] && !automatic
+		})
+		if manual {
+			rule.automatic[path] = rule.inPlace(ancestor)
 		}
 	}
 	return nil
@@ -140,26 +138,12 @@ func (rule *insideRule) inside(path, ancestor string) (string, bool) {
 		return "", false
 	}
 
-	only := member.only
-	mismatch := func(key string) bool {
-		if only != "" {
-			return only == key
-		}
-		if !slices.Contains(rule.filter.unfiltered, key) {
-			return false
-		}
-		only = key
-		return true
-	}
-	for _, condition := range rule.filter.effective {
-		if !condition.holds(path, rule.tags) && !mismatch(condition.Key) {
-			return "", false
-		}
-	}
-	for _, condition := range rule.direct {
-		if !condition.meets(rule.set(path, ancestor, condition.Key)) && !mismatch(condition.Key) {
-			return "", false
-		}
+	filter := storage.GroupTagFilter{Effective: rule.filter.Effective, Direct: rule.direct, Unfiltered: rule.filter.Unfiltered}
+	only, ok := filter.Match(member.only, rule.tags.effective(path), func(key string) (string, bool) {
+		return rule.set(path, ancestor, key)
+	})
+	if !ok {
+		return "", false
 	}
 	if rule.condition == nil {
 		return only, true
@@ -209,34 +193,14 @@ func (rule *insideRule) inScope(path string) bool {
 	if len(rule.resource.Scope) == 0 {
 		return true
 	}
-	for _, subtree := range rule.resource.Scope {
-		if storage.AtOrUnder(id, subtree.Path, path) && !slices.ContainsFunc(subtree.Excluding, func(excluded string) bool { return storage.AtOrUnder(id, excluded, path) }) {
-			return true
-		}
-	}
-	return false
+	return storage.SubtreesHold(id, rule.resource.Scope, path)
 }
 
-// inPlace reports whether path is in the query's scope (inScope) and at
-// or under the filter's ancestor, or under it alone when the filter is
-// strictly under it, as appendFilterAncestor keeps a row.
+// inPlace reports whether path is in the query's scope (inScope) and in the
+// filter's place (storage.PathFilter.InPlace), as appendFilterAncestor
+// keeps a row.
 func (rule *insideRule) inPlace(path string) bool {
-	if !rule.inScope(path) {
-		return false
-	}
-	ancestor := rule.request.Ancestor
-	if ancestor == nil {
-		return true
-	}
-	if !storage.AtOrUnder(rule.resource.ID, *ancestor, path) {
-		return false
-	}
-	if !rule.request.StrictlyUnder {
-		return true
-	}
-	// A Bucket ancestor named without its trailing / names that prefix too.
-	prefix := rule.resource.ID.Type == extid.Bucket && *ancestor != "" && !strings.HasSuffix(*ancestor, "/")
-	return path != *ancestor && (!prefix || path != *ancestor+"/")
+	return rule.inScope(path) && rule.request.InPlace(rule.resource.ID, path)
 }
 
 // values are path's effective values of the group keys.
@@ -265,16 +229,12 @@ func insidePaths(kind extid.Type, registered []string, sets map[string][]string,
 			if matched[path] {
 				continue
 			}
-			above := storage.AncestorsFor(kind, path)
-			above.Next() // the path itself
-			for ancestor, ok := above.Next(); ok; ancestor, ok = above.Next() {
-				if !matched[ancestor] {
-					continue
-				}
-				if only, ok := rule.inside(path, ancestor); ok && (only == "" || only == key) {
-					inside[path] = append(inside[path], key)
-				}
-				break
+			ancestor, ok := storage.NearestAbove(kind, path, func(above string) bool { return matched[above] })
+			if !ok {
+				continue
+			}
+			if only, ok := rule.inside(path, ancestor); ok && (only == "" || only == key) {
+				inside[path] = append(inside[path], key)
 			}
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
 
@@ -24,20 +25,7 @@ import (
 // PathCondition SQL does not check whole. Every read of matching rows
 // takes this path when it holds.
 func matchesInGo(request storage.PathQuery) bool {
-	return len(request.Tags) > 0 || len(request.Filter.TagsMissing) > 0 || goCondition(request.Filter.Condition) != nil
-}
-
-// goCondition is the condition Go checks on the rows SQL selects: none
-// when SQL checks all of it, as its attribute conjuncts.
-func goCondition(condition storage.PathCondition) storage.PathCondition {
-	if condition == nil {
-		return nil
-	}
-	if _, whole := condition.AttributeConjuncts(); whole {
-		return nil
-	}
-
-	return condition
+	return len(request.Tags) > 0 || len(request.Filter.TagsMissing) > 0 || storage.UnselectedCondition(request.Filter.Condition) != nil
 }
 
 // loadedTagKeys is each tag key a read of the request's matching rows
@@ -309,16 +297,7 @@ func (columns *factColumns) pathFacts() (*storage.PathFacts, error) {
 		return nil, fmt.Errorf("parse registered time: %w", err)
 	}
 
-	switch {
-	case !columns.kind.Valid:
-		facts.Refresh = storage.ObservedNever
-	case columns.kind.String == "absent":
-		facts.Refresh = storage.ObservedAbsent
-	case columns.coverage.String == "truncated":
-		facts.Refresh = storage.ObservedTruncated
-	default:
-		facts.Refresh = storage.ObservedFull
-	}
+	facts.Refresh = storage.ObservedStateOf(observation.Kind(columns.kind.String), observation.Coverage(columns.coverage.String))
 
 	return facts, nil
 }
