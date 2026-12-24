@@ -1,0 +1,420 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package dropoff_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/varveio/varve/internal/dropoff"
+	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/storage"
+	"github.com/varveio/varve/internal/testtemp"
+)
+
+func taken(context.Context, storage.InventoryOrigin) error { return nil }
+
+func openTo(drops *dropoff.DropOffs, of extid.StorageID, handle string) (storage.DropOff, error) {
+	return drops.Open(context.Background(), storage.DropOffOpening{Storage: of, Handle: handle, Check: taken})
+}
+
+// mustOpen holds a drop-off of lake for its commit until the test ends.
+func mustOpen(t *testing.T, drops *dropoff.DropOffs, handle string) storage.DropOff {
+	t.Helper()
+	held, err := openTo(drops, lake, handle)
+	if err != nil {
+		t.Fatalf("Open = %v", err)
+	}
+	return held
+}
+
+func wantContent(t *testing.T, held storage.DropOff, name, want string) {
+	t.Helper()
+	file, err := held.OpenFile(name)
+	if err != nil {
+		t.Fatalf("OpenFile %s = %v", name, err)
+	}
+	content, err := io.ReadAll(file)
+	if err := errors.Join(err, file.Close()); err != nil || string(content) != want {
+		t.Fatalf("%s = %q, %v, want %q", name, content, err, want)
+	}
+}
+
+func TestOpenGivesWhatWasPut(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	uploaded, written := reserve(t, drops, lake, dropoff.Upload), reserve(t, drops, lake, dropoff.ServerFolder)
+	mustPut(t, drops, uploaded.Handle, "data/a", "1")
+	if err := os.WriteFile(filepath.Join(written.PutAt, "a"), []byte("2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		handle, name, content string
+		most                  int64
+	}{{uploaded.Handle, "data/a", "1", 100}, {written.Handle, "a", "2", 1000}} {
+		held := mustOpen(t, home.serve(t), test.handle)
+		if held.Origin() != storage.OriginClient || held.MaxBytes() != test.most {
+			t.Errorf("origin %s, at most %d bytes, want client and %d", held.Origin(), held.MaxBytes(), test.most)
+		}
+		wantContent(t, held, test.name, test.content)
+		if _, err := held.OpenFile("none"); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("OpenFile of no file = %v", err)
+		}
+		held.Close()
+	}
+}
+
+// TestOpenRefusals is in the order of Open's checks: each opening
+// would fail a later one too.
+func TestOpenRefusals(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	if _, err := openTo(drops, lake, "none"); err == nil {
+		t.Fatal("a handle is taken where none was issued")
+	}
+	open, expired := reserve(t, drops, lake, dropoff.Upload), reserve(t, drops, lake, dropoff.Upload)
+	other := reserve(t, drops, disk, dropoff.Upload)
+	held := mustOpen(t, drops, open.Handle)
+	defer held.Close()
+	unread := func(context.Context, storage.InventoryOrigin) error {
+		t.Error("the storage is asked before the handle is checked")
+		return nil
+	}
+	refuses := func(_ context.Context, origin storage.InventoryOrigin) error {
+		if origin != storage.OriginClient {
+			t.Errorf("origin = %s, want client", origin)
+		}
+		return errStorageGone
+	}
+	for _, test := range []struct {
+		name, handle string
+		check        func(context.Context, storage.InventoryOrigin) error
+		want         refusal
+	}{
+		{"no such handle", "none", unread, badHandle},
+		{"another storage's", other.Handle, unread, badHandle},
+		{"what the storage takes", open.Handle, refuses, storageGone},
+		{"held already", open.Handle, taken, busy},
+	} {
+		_, err := drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: test.handle, Check: test.check})
+		t.Run(test.name, func(t *testing.T) { wantRefusal(t, err, test.want) })
+	}
+	home.clock.pass(24 * time.Hour)
+	_, err := drops.Open(t.Context(), storage.DropOffOpening{Storage: lake, Handle: expired.Handle, Check: unread})
+	wantRefusal(t, err, badHandle)
+}
+
+// TestAnUploadDuringACommit is refused before its body is read, and so is a
+// commit during an upload. Each is taken once the other has ended.
+func TestAnUploadDuringACommit(t *testing.T) {
+	home := newHome(t)
+	drops, other := home.serve(t), home.serve(t)
+	made := reserve(t, drops, lake, dropoff.Upload)
+	held := mustOpen(t, other, made.Handle)
+	_, err := drops.Put(t.Context(), dropoff.File{Storage: lake, Handle: made.Handle, Name: "a", Body: unread{t}, Check: there})
+	wantRefusal(t, err, busy)
+	held.Close()
+
+	under := startUpload(t, drops, made.Handle, "a", "11", there)
+	_, err = openTo(other, lake, made.Handle)
+	wantRefusal(t, err, busy)
+	if err := under.finish(); err != nil {
+		t.Fatal(err)
+	}
+	held = mustOpen(t, other, made.Handle)
+	wantContent(t, held, "a", "11")
+	held.Close()
+}
+
+// TestTwoCommitsOfOneHandle leaves the second a drop-off that is whole when
+// the first ends without a listing recorded, and none when it recorded one.
+func TestTwoCommitsOfOneHandle(t *testing.T) {
+	home := newHome(t)
+	drops, other := home.serve(t), home.serve(t)
+	made := reserve(t, drops, lake, dropoff.Upload)
+	mustPut(t, drops, made.Handle, "a", "1")
+	first := mustOpen(t, drops, made.Handle)
+	_, err := openTo(other, lake, made.Handle)
+	wantRefusal(t, err, busy)
+	first.Close()
+	dropoff.WaitCleanups(drops)
+
+	second := mustOpen(t, other, made.Handle)
+	wantContent(t, second, "a", "1")
+	if err := second.End(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = openTo(drops, lake, made.Handle)
+	wantRefusal(t, err, badHandle)
+	_, err = put(t, drops, made.Handle, "b", "2")
+	wantRefusal(t, err, badHandle)
+	home.wantFiles(t, map[string]string{"a": "1"})
+	second.Close()
+	dropoff.WaitCleanups(other)
+	home.wantFiles(t, map[string]string{})
+}
+
+// TestTwoCommitsRunAtOnce counts those of two processes together.
+func TestTwoCommitsRunAtOnce(t *testing.T) {
+	home := newHome(t)
+	one, other := home.serve(t), home.serve(t)
+	var handles []string
+	for range 3 {
+		handles = append(handles, reserve(t, one, lake, dropoff.Upload).Handle)
+	}
+	first, second := mustOpen(t, one, handles[0]), mustOpen(t, other, handles[1])
+	_, err := openTo(one, lake, handles[2])
+	wantRefusal(t, err, busy)
+	mustPut(t, one, handles[2], "a", "1")
+	first.Close()
+	third := mustOpen(t, other, handles[2])
+	third.Close()
+	second.Close()
+}
+
+// TestAHandleExpiresDuringACommit has another process clean up meanwhile.
+func TestAHandleExpiresDuringACommit(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	made := reserve(t, drops, lake, dropoff.Upload)
+	mustPut(t, drops, made.Handle, "a", "1")
+	held := mustOpen(t, drops, made.Handle)
+	home.clock.pass(24 * time.Hour)
+	if err := home.serve(t).Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, held, "a", "1")
+	if err := held.Reserve(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := held.End(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	held.Close()
+	dropoff.WaitCleanups(drops)
+	if left := home.places(t, lake); len(left) != 0 {
+		t.Fatalf("the drop-off is still there: %q", left)
+	}
+}
+
+func TestAStorageIsRemovedDuringACommit(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	made := reserve(t, drops, lake, dropoff.ServerFolder)
+	if err := os.WriteFile(filepath.Join(made.PutAt, "a"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held := mustOpen(t, drops, made.Handle)
+	if err := home.serve(t).RemoveStorage(t.Context(), lake); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, held, "a", "1")
+	_, err := openTo(drops, lake, made.Handle)
+	wantRefusal(t, err, badHandle)
+	held.Close()
+	dropoff.WaitCleanups(drops)
+	if left := home.places(t, lake); len(left) != 0 {
+		t.Fatalf("the drop-off is still there: %q", left)
+	}
+}
+
+// TestACleanupGoesByTheRecordToo finds what a process leaves that stopped
+// after it recorded a listing and before it ended the drop-off.
+func TestACleanupGoesByTheRecordToo(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	recorded, open := reserve(t, drops, lake, dropoff.Upload), reserve(t, drops, lake, dropoff.Upload)
+	mustPut(t, drops, recorded.Handle, "a", "1")
+	mustPut(t, drops, open.Handle, "b", "2")
+	held := mustOpen(t, drops, recorded.Handle)
+	sum := sha256.Sum256([]byte(recorded.Handle))
+	home.recorded[hex.EncodeToString(sum[:])] = true
+	if err := home.serve(t).Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	wantContent(t, held, "a", "1")
+	held.Close()
+	dropoff.WaitCleanups(drops)
+	home.wantFiles(t, map[string]string{"b": "2"})
+}
+
+// TestBytesOfCopiesAreReserved counts what a commit copies beside the files
+// uploaded and those of another commit. All are given back at the end, and
+// those of a process that stopped by the next cleanup.
+func TestBytesOfCopiesAreReserved(t *testing.T) {
+	home := newHome(t)
+	home.limits.HeldBytes = 100
+	drops, other := home.serve(t), home.serve(t)
+	uploaded, written := reserve(t, drops, lake, dropoff.Upload), reserve(t, drops, lake, dropoff.ServerFolder)
+	mustPut(t, drops, uploaded.Handle, "a", strings.Repeat("x", 20))
+	first, second := mustOpen(t, drops, uploaded.Handle), mustOpen(t, other, written.Handle)
+	for _, test := range []struct {
+		held storage.DropOff
+		size int64
+		fits bool
+	}{
+		{first, 81, false}, {first, 80, true}, {first, 50, true},
+		{second, 31, false}, {second, 30, true}, {first, 51, false},
+	} {
+		err := test.held.Reserve(t.Context(), test.size)
+		if test.fits && err != nil {
+			t.Fatalf("Reserve %d = %v", test.size, err)
+		}
+		if !test.fits {
+			wantRefusal(t, err, busy)
+		}
+	}
+	third := reserve(t, drops, lake, dropoff.Upload)
+	_, err := put(t, drops, third.Handle, "b", "1")
+	wantRefusal(t, err, busy)
+	second.Close()
+	mustPut(t, drops, third.Handle, "b", strings.Repeat("y", 30))
+	first.Close()
+	dropoff.WaitCleanups(drops)
+	dropoff.WaitCleanups(other)
+
+	left := filepath.Join(home.folder, "committing-1.bytes")
+	if err := os.WriteFile(left, []byte("100"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = put(t, drops, third.Handle, "c", "1")
+	wantRefusal(t, err, busy)
+	if err := drops.Clean(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mustPut(t, drops, third.Handle, "c", "1")
+}
+
+// TestARecordedHandleNamesNoDropOff finds a listing recorded whose drop-off
+// was not ended. No upload and no commit takes the handle, and it stays so
+// once the record has lost the inventory.
+func TestARecordedHandleNamesNoDropOff(t *testing.T) {
+	for _, asked := range []string{"an upload", "a commit"} {
+		t.Run(asked, func(t *testing.T) {
+			home := newHome(t)
+			drops := home.serve(t)
+			made := reserve(t, drops, lake, dropoff.Upload)
+			mustPut(t, drops, made.Handle, "a", "1")
+			sum := sha256.Sum256([]byte(made.Handle))
+			key := hex.EncodeToString(sum[:])
+			home.recorded[key] = true
+			ask := map[string]func() error{
+				"an upload": func() error { _, err := put(t, drops, made.Handle, "b", "2"); return err },
+				"a commit":  func() error { _, err := openTo(drops, lake, made.Handle); return err },
+			}
+			wantRefusal(t, ask[asked](), badHandle)
+			home.recorded[key] = false
+			for _, again := range ask {
+				wantRefusal(t, again(), badHandle)
+			}
+		})
+	}
+}
+
+// TestADropOffMarkedAsRecording has one process record a drop-off's listing,
+// which another process knows by the mark alone. While the commit holds the
+// drop-off, it is busy. Once the commit was cut off, the drop-off is over.
+func TestADropOffMarkedAsRecording(t *testing.T) {
+	for _, asked := range []string{"an upload", "a commit", "a cleanup"} {
+		t.Run(asked, func(t *testing.T) {
+			home := newHome(t)
+			drops, other := home.serve(t), home.serve(t)
+			made := reserve(t, drops, lake, dropoff.Upload)
+			mustPut(t, drops, made.Handle, "a", "1")
+			upload := func() error { _, err := put(t, other, made.Handle, "b", "2"); return err }
+			commit := func() error { _, err := openTo(other, lake, made.Handle); return err }
+			held := mustOpen(t, drops, made.Handle)
+			if err := held.Recording(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			wantRefusal(t, upload(), busy)
+			wantRefusal(t, commit(), busy)
+			if err := other.Clean(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			home.wantFiles(t, map[string]string{"a": "1"})
+
+			// The process that ends runs no cleanup of its own.
+			drops.Close()
+			held.Close()
+			switch asked {
+			case "an upload":
+				wantRefusal(t, upload(), badHandle)
+			case "a commit":
+				wantRefusal(t, commit(), badHandle)
+			}
+			if err := other.Clean(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			home.wantFiles(t, map[string]string{})
+			wantRefusal(t, upload(), badHandle)
+			wantRefusal(t, commit(), badHandle)
+		})
+	}
+}
+
+// TestADropOffThatWasNotRecorded takes the mark back: the drop-off is as it
+// was, for a cleanup and for the next commit, which can mark it again.
+func TestADropOffThatWasNotRecorded(t *testing.T) {
+	home := newHome(t)
+	drops, other := home.serve(t), home.serve(t)
+	made := reserve(t, drops, lake, dropoff.Upload)
+	mustPut(t, drops, made.Handle, "a", "1")
+	for range 2 {
+		held := mustOpen(t, drops, made.Handle)
+		if err := errors.Join(held.Recording(t.Context()), held.NotRecorded(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		held.Close()
+		if err := other.Clean(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := mustOpen(t, other, made.Handle)
+	defer held.Close()
+	wantContent(t, held, "a", "1")
+}
+
+func TestOpenFileFollowsNoLink(t *testing.T) {
+	home := newHome(t)
+	drops := home.serve(t)
+	made := reserve(t, drops, lake, dropoff.ServerFolder)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "a"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"a": filepath.Join(outside, "a"), "data": outside} {
+		testtemp.Symlink(t, target, filepath.Join(made.PutAt, name))
+	}
+	held := mustOpen(t, drops, made.Handle)
+	defer held.Close()
+	wantLink := func(name string) {
+		t.Helper()
+		if _, err := held.OpenFile(name); !errors.Is(err, localfs.ErrNotRegularFile) {
+			t.Errorf("OpenFile %s = %v, want ErrNotRegularFile", name, err)
+		}
+	}
+	wantLink("a")
+	wantLink("data/a")
+
+	// The client owns the folder it puts files in, and can replace it.
+	if err := os.Rename(made.PutAt, filepath.Join(outside, "away")); err != nil {
+		testtemp.SkipOpenFolderRename(t, err)
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, made.PutAt); err != nil {
+		t.Fatal(err)
+	}
+	wantLink("a")
+}
