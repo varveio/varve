@@ -128,3 +128,14 @@ Append `, ` and the second file in the same form where the width leaves room.
 
 When TARGET holds more than one file, print `Next: ` and the command that summarizes the first printed folder whose `pattern_confirmed` is true.
 If TARGET holds more than one file and no printed folder has a confirmed pattern, use the first printed folder when it holds more than one file.
+
+## Show outside examples and descriptor files
+
+With `--outside` on a counted `table` report, print every entry of `outside_examples` (up to 8 files) and `descriptor_files` (up to 8 names) after the report — after `Next:`, when present — at full width and in the answer's order, using the [hostile names rule](../output-names.md#hostile-names).
+
+When `outside_examples` is not empty, print `  Outside examples:` followed by `    PATH (SIZE)` for each file, using `[path omitted]` for a null path and `unknown` for a null size.
+
+When `descriptor_files` is not empty, print `  README, LICENSE and similar files, in the patterns or outside them:` followed by `    NAME · N files · SIZE · nearest PATH` for each descriptor, using `1 file` for one, `unknown` for a null size, and `[path omitted]` for a null `nearest`.
+When the report is a lower bound, mark the count and any known size as lines ([Print figures for a truncated listing](summary-inventory.md#print-figures-for-a-truncated-listing)).
+
+Omit a section when its list is empty. An `estimate` prints neither section.

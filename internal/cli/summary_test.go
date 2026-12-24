@@ -1041,3 +1041,344 @@ func TestSummaryLargePathSteps(t *testing.T) {
 		}
 	}
 }
+
+// TestSummaryOutside verifies that --outside appends every retained
+// outside_examples entry and every descriptor_files entry at full width,
+// respects inventory vs live lower bounds, unread_entries_only, Filesystem
+// on-disk sizes, --folders (after Next:), --all, empty lists, and estimates.
+func TestSummaryOutside(t *testing.T) {
+	measure := func(count, size int64) apiv1.Measure {
+		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
+	}
+	row := apiv1.PathPatternRow{
+		Pattern:  "runs/run-{1}.bin",
+		Fields:   []apiv1.PathPatternField{{Placeholder: 1, Type: "counter", Min: new("01"), Max: new("20")}},
+		Matched:  measure(20, 20000),
+		Examples: []string{"runs/run-01.bin"},
+	}
+	outsideExamples := []apiv1.PathPatternFile{
+		{Path: new("README.md"), SizeBytes: new(int64(1208))},
+		{Path: new("LICENSE"), SizeBytes: new(int64(512))},
+		{Path: new("manifest.json"), SizeBytes: new(int64(24000))},
+		{Path: new("notes/changelog.txt"), SizeBytes: new(int64(4096))},
+		{Path: new("very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz"), SizeBytes: new(int64(10 * 1024 * 1024))},
+		{Path: new("outlier-2.bin"), SizeBytes: nil},
+		{Path: nil, SizeBytes: new(int64(2048))},
+		{Path: new("outlier-4.dat"), SizeBytes: new(int64(300))},
+	}
+	descriptorFiles := []apiv1.PathPatternDescriptor{
+		{Name: "COPYING", Nearest: nil, Matched: apiv1.Measure{FileCount: new(int64(1)), SizeBytes: nil}},
+		{Name: "LICENSE", Nearest: new("LICENSE"), Matched: measure(1, 512)},
+		{Name: "README.md", Nearest: new("README.md"), Matched: measure(3, 3600)},
+		{Name: "manifest.json", Nearest: new("nested/manifest.json"), Matched: measure(2, 48000)},
+	}
+	report := apiv1.PathPatterns{
+		StorageID:        "bk_d6jc2u0fctc5g3p2m7hg",
+		Coverage:         apiv1.CoverageFull,
+		Subtree:          measure(28, 10550000),
+		Direct:           measure(8, 10530000),
+		Covered:          row.Matched,
+		Outside:          measure(8, 10530000),
+		OutsideExamples:  outsideExamples,
+		Descriptors:      measure(7, 52112),
+		DescriptorFiles:  descriptorFiles,
+		ImmediateFolders: []apiv1.PathPatternFolder{{Name: "runs", Subtree: row.Matched, PatternConfirmed: new(true)}},
+		LargestFiles:     []apiv1.PathPatternFile{{Path: new("outlier-1.tar.gz"), SizeBytes: new(int64(10 * 1024 * 1024))}},
+		SampledFileCount: 28,
+		Rows:             []apiv1.PathPatternRow{row},
+	}
+
+	type opts struct {
+		outside bool
+		all     bool
+		folders bool
+		live    bool
+		width   int
+	}
+	render := func(r apiv1.PathPatterns, o opts) (string, string) {
+		var stdout, stderr bytes.Buffer
+		cmd := &cobra.Command{}
+		cmd.Flags().Bool("outside", o.outside, "")
+		cmd.Flags().Bool("all", o.all, "")
+		cmd.Flags().Bool("folders", o.folders, "")
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&stderr)
+		a := &app{}
+		a.screen.width = o.width
+		if err := a.writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &r, Body: []byte(`{}`)}, o.live); err != nil {
+			t.Fatal(err)
+		}
+		return stdout.String(), stderr.String()
+	}
+
+	const wantOutsideBlock = "  Outside examples:\n" +
+		"    README.md (1.2 KiB)\n" +
+		"    LICENSE (512 B)\n" +
+		"    manifest.json (23.4 KiB)\n" +
+		"    notes/changelog.txt (4.0 KiB)\n" +
+		"    very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB)\n" +
+		"    outlier-2.bin (unknown)\n" +
+		"    [path omitted] (2.0 KiB)\n" +
+		"    outlier-4.dat (300 B)\n" +
+		"  README, LICENSE and similar files, in the patterns or outside them:\n" +
+		"    COPYING · 1 file · unknown · nearest [path omitted]\n" +
+		"    LICENSE · 1 file · 512 B · nearest LICENSE\n" +
+		"    README.md · 3 files · 3.5 KiB · nearest README.md\n" +
+		"    manifest.json · 2 files · 46.9 KiB · nearest nested/manifest.json\n"
+
+	// The patterns hold under 1% of the bytes, so the default is the
+	// folders view.
+	const wantReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+archive:  28 files · 10.1 MiB
+  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+      FILES        SIZE  FOLDER
+         20    19.5 KiB  runs/  · has a pattern
+  8 files directly in this folder · 10.0 MiB
+  Largest files: outlier-1.tar.gz (10.0 MiB)
+  Next: varve summary archive:runs/
+`
+
+	const wantAllReport = `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+archive:  28 files · 10.1 MiB
+  1 pattern holds 20 files (71%) · 19.5 KiB (<1%) · from 28 sampled names
+  Ranges show the smallest and largest values seen. A name with letters in place of a numeric range, such as chrX among chr1 to chr22, is in another row or outside the rows.
+      FILES        SIZE  PATTERN
+         20    19.5 KiB  runs/run-{01..20 · endpoints}.bin
+                         e.g. runs/run-01.bin
+  Outside the pattern: 8 files · 10.0 MiB
+  Outside, e.g. README.md (1.2 KiB), LICENSE (512 B), very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB)
+  One file is 99% of the bytes: outlier-1.tar.gz (10.0 MiB)
+  README, LICENSE and similar files, in the patterns or outside them · 7 files · 50.9 KiB
+`
+
+	invTrunc := report
+	invTrunc.Coverage = apiv1.CoverageTruncated
+
+	unreadOnly := invTrunc
+	unreadOnly.UnreadEntriesOnly = new(int64(3))
+
+	fsReport := apiv1.PathPatterns{
+		StorageID:        "fs_d6jc2s8fctc5g3p2m7g0",
+		Coverage:         apiv1.CoverageFull,
+		Subtree:          apiv1.Measure{FileCount: new(int64(2)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(8192))},
+		Direct:           apiv1.Measure{FileCount: new(int64(2)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(8192))},
+		Covered:          apiv1.Measure{FileCount: new(int64(0)), SizeBytes: new(int64(0)), AllocatedBytes: new(int64(0))},
+		Outside:          apiv1.Measure{FileCount: new(int64(2)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(8192))},
+		OutsideExamples:  []apiv1.PathPatternFile{{Path: new("README.md"), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(4096))}},
+		Descriptors:      apiv1.Measure{FileCount: new(int64(1)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(4096))},
+		DescriptorFiles:  []apiv1.PathPatternDescriptor{{Name: "README.md", Nearest: new("README.md"), Matched: apiv1.Measure{FileCount: new(int64(1)), SizeBytes: new(int64(100)), AllocatedBytes: new(int64(4096))}}},
+		SampledFileCount: 2,
+	}
+
+	empty := report
+	empty.OutsideExamples = nil
+	empty.DescriptorFiles = nil
+
+	share := 0.75
+	estimate := apiv1.PathPatterns{
+		StorageID:       "bk_d6jc2u0fctc5g3p2m7hg",
+		Subtree:         measure(5000, 500000),
+		Estimate:        &apiv1.PathPatternEstimate{EligibleFileCount: 5000, LargestFileCount: 32, UniformSampleSize: 4064, CoveredFileShare: share},
+		Rows:            []apiv1.PathPatternRow{{Pattern: "{1}.log", Group: 1, EstimatedFileShare: &share}},
+		OutsideExamples: outsideExamples[:1],
+		DescriptorFiles: descriptorFiles[:1],
+	}
+
+	const notComplete = "warning: the listing is not complete\n"
+	for _, tc := range []struct {
+		name   string
+		report apiv1.PathPatterns
+		opts   opts
+		stdout string
+		stderr string
+	}{
+		{"without --outside", report, opts{}, wantReport, ""},
+		{"after Next:", report, opts{outside: true}, wantReport + wantOutsideBlock, ""},
+		// The longest outside path is wider than the terminal; the lines of
+		// the report before it all fit.
+		{"full width in a terminal of 80", report, opts{outside: true, width: 80}, wantReport + wantOutsideBlock, ""},
+		// Descriptor counts and known sizes are lower bounds; an unknown
+		// size and the size of one outside example are not.
+		{"truncated inventory", invTrunc, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+archive:  at least 28 files · at least 10.1 MiB
+  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+      FILES        SIZE  FOLDER
+        ≥20   ≥19.5 KiB  runs/  · has a pattern
+  at least 8 files directly in this folder · at least 10.0 MiB
+  Largest files: outlier-1.tar.gz (10.0 MiB)
+  Next: varve summary archive:runs/
+  Outside examples:
+    README.md (1.2 KiB)
+    LICENSE (512 B)
+    manifest.json (23.4 KiB)
+    notes/changelog.txt (4.0 KiB)
+    very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB)
+    outlier-2.bin (unknown)
+    [path omitted] (2.0 KiB)
+    outlier-4.dat (300 B)
+  README, LICENSE and similar files, in the patterns or outside them:
+    COPYING · at least 1 file · unknown · nearest [path omitted]
+    LICENSE · at least 1 file · at least 512 B · nearest LICENSE
+    README.md · at least 3 files · at least 3.5 KiB · nearest README.md
+    manifest.json · at least 2 files · at least 46.9 KiB · nearest nested/manifest.json
+`, notComplete},
+		{"truncated live listing", invTrunc, opts{outside: true, live: true}, `Listed live at 00:00 UTC
+archive:  ≥28 files · ≥10.1 MiB
+  No pattern sums this up: 1 found · 71% of the files · <1% of the bytes
+      FILES        SIZE  FOLDER
+        ≥20   ≥19.5 KiB  runs/  · has a pattern
+  ≥8 files directly in this folder · ≥10.0 MiB
+  Largest files: outlier-1.tar.gz (10.0 MiB)
+  Next: varve summary --live archive:runs/
+  Outside examples:
+    README.md (1.2 KiB)
+    LICENSE (512 B)
+    manifest.json (23.4 KiB)
+    notes/changelog.txt (4.0 KiB)
+    very/deeply/nested/archive/directory/with/long/segment/names/outlier-1.tar.gz (10.0 MiB)
+    outlier-2.bin (unknown)
+    [path omitted] (2.0 KiB)
+    outlier-4.dat (300 B)
+  README, LICENSE and similar files, in the patterns or outside them:
+    COPYING · ≥1 file · unknown · nearest [path omitted]
+    LICENSE · ≥1 file · ≥512 B · nearest LICENSE
+    README.md · ≥3 files · ≥3.5 KiB · nearest README.md
+    manifest.json · ≥2 files · ≥46.9 KiB · nearest nested/manifest.json
+`, notComplete},
+		{"unread entries only", unreadOnly, opts{outside: true}, wantReport + wantOutsideBlock, "note: 3 entries could not be read\n"},
+		{"--folders", report, opts{outside: true, folders: true}, wantReport + wantOutsideBlock, ""},
+		{"--all", report, opts{outside: true, all: true}, wantAllReport + wantOutsideBlock, ""},
+		{"Filesystem space on disk", fsReport, opts{outside: true}, `Inventory as of 0001-01-01 00:00 UTC · 0s ago
+archive:  2 files · 8.0 KiB on disk
+  No pattern repeats here.
+  All 2 files are directly in this folder, in no folder under it.
+  Outside examples:
+    README.md (4.0 KiB)
+  README, LICENSE and similar files, in the patterns or outside them:
+    README.md · 1 file · 4.0 KiB · nearest README.md
+`, ""},
+		{"empty lists", empty, opts{outside: true}, wantReport, ""},
+		{"estimate", estimate, opts{outside: true}, "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
+			"archive:: 5,000 files, 488.3 KiB. Patterns estimated from a sample of 4,096 names; no file of a pattern was counted.\n\n" +
+			"  FILES  PATTERN\n    ~75%  {1}.log\n\n" +
+			"Together about 75% of the files. No share of the bytes is estimated, so whether these patterns describe archive: is not decided.\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr := render(tc.report, tc.opts)
+			if stdout != tc.stdout {
+				t.Errorf("stdout:\n%s\nwant:\n%s", stdout, tc.stdout)
+			}
+			if stderr != tc.stderr {
+				t.Errorf("stderr = %q, want %q", stderr, tc.stderr)
+			}
+		})
+	}
+}
+
+// TestSummaryOutsideHostileEscaping escapes control characters, ANSI
+// sequences, bidi controls and component-end spaces in outside_examples
+// and descriptor_files.
+func TestSummaryOutsideHostileEscaping(t *testing.T) {
+	measure := func(count, size int64) apiv1.Measure {
+		return apiv1.Measure{FileCount: new(count), SizeBytes: &size}
+	}
+	report := apiv1.PathPatterns{
+		StorageID:        "bk_d6jc2u0fctc5g3p2m7hg",
+		Coverage:         apiv1.CoverageFull,
+		Subtree:          measure(2, 200),
+		Direct:           measure(2, 200),
+		Covered:          measure(0, 0),
+		Outside:          measure(2, 200),
+		OutsideExamples:  []apiv1.PathPatternFile{{Path: new("bad\x1b[31m/line\nbreak/end "), SizeBytes: new(int64(100))}},
+		Descriptors:      measure(1, 100),
+		DescriptorFiles:  []apiv1.PathPatternDescriptor{{Name: "README\u202emd ", Nearest: new(" dir/README\u202emd "), Matched: measure(1, 100)}},
+		SampledFileCount: 2,
+	}
+
+	var stdout bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("outside", true, "")
+	cmd.SetOut(&stdout)
+	if err := (&app{}).writeSummary(cmd, time.Time{}, "archive:", "archive:", "", &apiv1.GetPathPatternsResponse{JSON200: &report, Body: []byte(`{}`)}, false); err != nil {
+		t.Fatal(err)
+	}
+	got := stdout.String()
+	for _, forbidden := range []string{"\x1b", "\u202e", "line\nbreak"} {
+		if strings.Contains(got, forbidden) {
+			t.Errorf("raw hostile sequence %q leaked into output:\n%q", forbidden, got)
+		}
+	}
+	want := "Inventory as of 0001-01-01 00:00 UTC · 0s ago\n" +
+		"archive:  2 files · 200 B\n" +
+		"  No pattern repeats here.\n" +
+		"  All 2 files are directly in this folder, in no folder under it.\n" +
+		"  Outside examples:\n" +
+		`    bad\u{1B}[31m/line\u{A}break/end\u{20} (100 B)` + "\n" +
+		"  README, LICENSE and similar files, in the patterns or outside them:\n" +
+		`    README\u{202E}md\u{20} · 1 file · 100 B · nearest \u{20}dir/README\u{202E}md\u{20}` + "\n"
+	if got != want {
+		t.Errorf("hostile escaping stdout:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestSummaryOutsideCommand exercises --outside through the full CLI flag
+// parser and HTTP client: table prints the extra sections while sending the
+// same request query as without --outside, and TSV and JSON are unchanged.
+func TestSummaryOutsideCommand(t *testing.T) {
+	const wantQuery = "path="
+	const body = `{"storage_id":"bk_d6jc2u0fctc5g3p2m7hg","path":"","coverage":"full","subtree":{"file_count":3,"size_bytes":1300},"direct":{"file_count":3,"size_bytes":1300},"covered":{"file_count":2,"size_bytes":1000},"outside":{"file_count":1,"size_bytes":300},"outside_examples":[{"path":"README.md","size_bytes":300,"allocated_bytes":null}],"descriptors":{"file_count":1,"size_bytes":300},"descriptor_files":[{"name":"README.md","nearest":"README.md","matched":{"file_count":1,"size_bytes":300}}],"sampled_file_count":3,"rows":[{"pattern":"part-{1}.bin","fields":[{"placeholder":1,"type":"counter","min":"1","max":"2"}],"group":1,"matched":{"file_count":2,"size_bytes":1000,"unsized_files":0,"allocated_bytes":null},"examples":["part-1.bin"]}]}`
+	server, stand := serveRoutes(t, map[string][]standInAnswer{
+		"GET /api/v1/storage/archive":                               {ok(standInInventoried)},
+		"GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns": {ok(body)},
+		"POST /api/v1/paths/query":                                  {ok(`{"items":[],"next_cursor":null,"total":0}`)},
+	})
+
+	const wantReport = `Inventory as of 0001-01-01 00:00 UTC · @AGE@
+archive:  3 files · 1.3 KiB
+  1 pattern holds 2 files (67%) · 1000 B (77%) · from 3 sampled names
+      FILES        SIZE  PATTERN
+          2      1000 B  part-{1..2 · endpoints}.bin
+                         e.g. part-1.bin
+  Outside the pattern: 1 file · 300 B
+`
+	const wantAdded = "  Outside examples:\n" +
+		"    README.md (300 B)\n" +
+		"  README, LICENSE and similar files, in the patterns or outside them:\n" +
+		"    README.md · 1 file · 300 B · nearest README.md\n"
+
+	// -o json is the answer whole, indented by two spaces.
+	var wantJSON bytes.Buffer
+	if err := json.Indent(&wantJSON, []byte(body), "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON.WriteByte('\n')
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"table", nil, wantReport},
+		{"table --outside", []string{"--outside"}, wantReport + wantAdded},
+		{"tsv --outside", []string{"-o", "tsv", "--outside"}, "pattern\tfile_count\tsize_bytes\texample\tunsized_files\tallocated_bytes\n" +
+			"part-{1}.bin\t2\t1000\tpart-1.bin\t0\t\\N\n"},
+		{"json --outside", []string{"-o", "json", "--outside"}, wantJSON.String()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(stand.sent)
+			run := runAgainst(t, server, append([]string{"summary", "archive:"}, tc.args...)...)
+			run.check(t, commandRun{stdout: withInventoryAge(tc.want, run.stdout)})
+
+			// The flag sends nothing: every run asks for the same answer.
+			var queries []string
+			for _, req := range stand.sent[before:] {
+				if req.route == "GET /api/v1/storage/bk_d6jc2u0fctc5g3p2m7hg/path-patterns" {
+					queries = append(queries, req.query)
+				}
+			}
+			if !slices.Equal(queries, []string{wantQuery}) {
+				t.Errorf("queries = %q, want %q", queries, wantQuery)
+			}
+		})
+	}
+}

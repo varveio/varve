@@ -850,6 +850,8 @@ commands:
         help: Show patterns even if they cover few files or bytes
       - name: folders
         help: Show the immediate folders instead of patterns
+      - name: outside
+        help: Show up to 8 files outside the patterns, and README, LICENSE and similar files by name
     excludes:
       - [anonymous, refresh]
       - [patterns, folders]

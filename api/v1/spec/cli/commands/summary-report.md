@@ -4,7 +4,7 @@ The command reports path patterns using the [CLI source selection rules](../the-
 
 ## Choose the output
 
-The flags `--fields`, `--all`, `--patterns` and `--folders` change what `table` prints and nothing else.
+The flags `--fields`, `--all`, `--patterns`, `--folders` and `--outside` change what `table` prints and nothing else.
 They send nothing. The answer is the same with them and without.
 `--patterns` and `--folders` cannot be used together.
 
@@ -41,7 +41,8 @@ The exact figures are what `-o json` and `-o tsv` print.
 When standard output is a terminal of known width, each character counts as one column.
 Fit the report to that width except with `--all`. Elsewhere, and in the full report, cut no line. See [fitting a terminal](../output-terminal.md#fitting-a-terminal).
 The report aims at 24 lines whatever the height of the terminal. The rules below select what it shows, so one command prints the same report in every window.
-The requested `--fields` and `--all` output adds lines past that target.
+The requested `--fields`, `--all` and `--outside` output adds lines past that target.
+`--outside` prints its paths at full width without cutting lines.
 
 ## Group and select the rows
 
@@ -55,7 +56,7 @@ The groups selected are those that hold at least 1% of `subtree.file_count` or, 
 
 ## Choose patterns or folders
 
-An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [summary-formats](summary-formats.md#print-an-estimate), whatever `--patterns`, `--folders` and `--all` say; what follows chooses for every other answer.
+An answer with an `estimate`, whose `abstained` is null, prints the estimate report of [summary-formats](summary-formats.md#print-an-estimate), whatever `--patterns`, `--folders`, `--all` and `--outside` say; what follows chooses for every other answer.
 
 The default shows patterns when all of the following hold.
 
