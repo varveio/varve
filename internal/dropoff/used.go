@@ -11,16 +11,15 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 )
 
-// used is how many files an Upload drop-off has, and their bytes. It is
-// kept in a file, so that no request counts the files again.
+// used is how many files an Upload drop-off has, and their bytes, kept in a
+// file.
 type used struct {
 	Files int   `json:"files"`
 	Bytes int64 `json:"bytes"`
 }
 
-// readUsed is what place has. When no file says so, the files are counted,
-// and the count is kept while place is open. It is called under the
-// folder's lock.
+// readUsed is what place has. When no file says so, the files are counted, and
+// the count is kept while place is open.
 func readUsed(place *localfs.Folder) (used, error) {
 	content, err := read(place, usedName)
 	var has used
@@ -40,8 +39,8 @@ func readUsed(place *localfs.Folder) (used, error) {
 	return has, writeUsed(place, has)
 }
 
-// writeUsed keeps has as what place has. A failure keeps nothing, and the
-// files are then counted.
+// writeUsed keeps has as what place has. A failure keeps nothing, and the files
+// are then counted.
 func writeUsed(place *localfs.Folder, has used) error {
 	content, err := json.Marshal(has)
 	if err != nil {
@@ -56,8 +55,8 @@ func writeUsed(place *localfs.Folder, has used) error {
 	return nil
 }
 
-// count counts the files of place. A file removed meanwhile is not counted. No
-// link is followed (localfs.Folder.FS): one counts as a file of its own size.
+// count counts the files of place, without one removed meanwhile. A link counts
+// as a file of its own size.
 func count(place *localfs.Folder) (used, error) {
 	files, err := place.Folder(filesName)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, localfs.ErrNotFolder) {
@@ -84,10 +83,9 @@ func count(place *localfs.Folder) (used, error) {
 	return has, err
 }
 
-// held is how many bytes the folder holds of files received and kept: those
-// of its Upload drop-offs until they are removed, over or not. What a client
-// wrote into a folder itself does not count. It is called under the folder's
-// lock.
+// held is how many bytes the folder holds of files received: those of its
+// Upload drop-offs until they are removed, over or not. What a client wrote
+// into a folder itself does not count.
 func held(top *localfs.Folder) (int64, error) {
 	var total int64
 	err := eachPlace(top, func(_ string, place *localfs.Folder) error {

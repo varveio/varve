@@ -33,15 +33,10 @@ const (
 	filesName     = "files"
 )
 
-// lockRetry is how long a request that found the folder's lock held waits
-// before it tries again.
 const lockRetry = 5 * time.Millisecond
 
-// maxRecordBytes is more than any file the package writes about a drop-off.
 const maxRecordBytes = 64 << 10
 
-// isPlaceName reports whether a folder of a storage's is a drop-off: its
-// name is nameOf some handle.
 var isPlaceName = regexp.MustCompile(`\A[0-9a-f]{32}\z`).MatchString
 
 // newHandle is an unguessable handle: 128 random bits.
@@ -51,8 +46,6 @@ func newHandle() string {
 	return hex.EncodeToString(random[:])
 }
 
-// nameOf is the name, in its storage's folder, of the drop-off that handle
-// names.
 func nameOf(handle string) string {
 	digest := sha256.Sum256([]byte(handle))
 	return hex.EncodeToString(digest[:16])
@@ -73,8 +66,8 @@ func (state state) expired(now time.Time) bool {
 	return !now.Before(state.ExpiresAt)
 }
 
-// open opens the folder. One that is missing is made, for its owner, when
-// create, and is an error matching fs.ErrNotExist otherwise.
+// open opens the folder. A missing one is made, for its owner, when create, and
+// is an error matching fs.ErrNotExist otherwise.
 func (drops *DropOffs) open(create bool) (*localfs.Folder, error) {
 	name := filepath.Base(drops.options.Folder)
 	home, err := localfs.OpenFolder(filepath.Dir(drops.options.Folder))
@@ -94,7 +87,6 @@ func (drops *DropOffs) open(create bool) (*localfs.Folder, error) {
 	return home.Folder(name)
 }
 
-// openLock opens the lock file name in folder, made when missing.
 func openLock(folder *localfs.Folder, name string) (*os.File, error) {
 	file, err := folder.CreateFile(name)
 	if errors.Is(err, fs.ErrExist) {
@@ -106,14 +98,17 @@ func openLock(folder *localfs.Folder, name string) (*os.File, error) {
 	return file, nil
 }
 
-// release gives back the lock of file and closes it.
 func release(file *os.File) error {
 	return errors.Join(localfs.Unlock(file), file.Close())
 }
 
-// lock takes the folder's lock, which every process takes for as long as
-// it decides something about the folder: no body is waited for under it.
-// One not free within limits.lockWait is UNAVAILABLE.
+// lock takes the folder's lock, held for a decision about the folder and never
+// while a body is waited for. One not free within limits.lockWait is
+// UNAVAILABLE.
+//
+// These are called under it: findOpen, isOver, eachPlace, endState, checkRoom,
+// readUsed, held, holds, arriving, copying, copies, tryTurn, takeTurn,
+// takeCommitTurn and turn.recover.
 func (drops *DropOffs) lock(ctx context.Context, top *localfs.Folder) (unlock func(), err error) {
 	file, err := openLock(top, lockName)
 	if err != nil {
@@ -142,7 +137,6 @@ func (drops *DropOffs) lock(ctx context.Context, top *localfs.Folder) (unlock fu
 	}
 }
 
-// openPlace opens the drop-off name, STORAGE-ID/NAME, below top.
 func openPlace(top *localfs.Folder, name string) (*localfs.Folder, error) {
 	storage, err := top.Folder(path.Dir(name))
 	if err != nil {
@@ -152,9 +146,8 @@ func openPlace(top *localfs.Folder, name string) (*localfs.Folder, error) {
 	return storage.Folder(path.Base(name))
 }
 
-// makePlace makes the drop-off name of storage. Its state is written last,
-// so one that could not be made whole is none. The folder that a client
-// writes in is closed to every other account, and so is all in it.
+// makePlace makes the drop-off name of storage. Its state is written last, so
+// one that could not be made whole is none.
 func makePlace(top *localfs.Folder, storage, name string, made state) (err error) {
 	content, err := json.Marshal(made)
 	if err != nil {
@@ -191,7 +184,9 @@ func makePlace(top *localfs.Folder, storage, name string, made state) (err error
 	return errors.Join(place.Sync(), parent.Sync(), top.Sync())
 }
 
-// newPlace makes the folder of a drop-off of kind, and holds it.
+// newPlace makes the folder of a drop-off of kind, and holds it. The folder
+// that a client writes in is closed to every other account, and so is all in
+// it.
 func newPlace(parent *localfs.Folder, name string, kind Kind) (*localfs.Folder, error) {
 	if kind == ServerFolder {
 		return parent.MakePrivateFolder(name)
@@ -202,7 +197,6 @@ func newPlace(parent *localfs.Folder, name string, kind Kind) (*localfs.Folder, 
 	return parent.Folder(name)
 }
 
-// create makes the file name with content and syncs it.
 func create(folder *localfs.Folder, name string, content []byte) error {
 	file, err := folder.CreateFile(name)
 	if err != nil {
@@ -215,7 +209,6 @@ func create(folder *localfs.Folder, name string, content []byte) error {
 	return errors.Join(err, file.Close())
 }
 
-// read is what the file name says, a file that create made.
 func read(folder *localfs.Folder, name string) ([]byte, error) {
 	file, err := folder.OpenFile(name)
 	if err != nil {
@@ -225,7 +218,6 @@ func read(folder *localfs.Folder, name string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(file, maxRecordBytes))
 }
 
-// removeIfThere removes name, whose absence is no error.
 func removeIfThere(folder *localfs.Folder, name string) error {
 	if err := folder.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -233,8 +225,8 @@ func removeIfThere(folder *localfs.Folder, name string) error {
 	return nil
 }
 
-// readState is the state of a drop-off kept in name, and whether it is
-// there and can be read as one.
+// readState is the state of a drop-off kept in name, and whether one can be
+// read there.
 func readState(place *localfs.Folder, name string) (state, bool, error) {
 	content, err := read(place, name)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -268,9 +260,8 @@ func find(top *localfs.Folder, storage extid.StorageID, handle string, now time.
 	return place, found, nil
 }
 
-// findOpen is find of a drop-off that is not over (isOver). One that is over
-// is ended, and fails as one that is not there. It is called under the
-// folder's lock.
+// findOpen is find of a drop-off that is not over (isOver). One that is over is
+// ended, and fails with errHandle.
 func (drops *DropOffs) findOpen(ctx context.Context, top *localfs.Folder, storage extid.StorageID, handle string) (*localfs.Folder, state, error) {
 	place, found, err := find(top, storage, handle, drops.options.Now())
 	if err != nil {
@@ -288,8 +279,8 @@ func (drops *DropOffs) findOpen(ctx context.Context, top *localfs.Folder, storag
 }
 
 // isOver reports whether place, of storage and open by its state, is over all
-// the same. A commit that stopped left its mark (commit.Recording), or the
-// record has no more use for it (Options.Over). It is called under the folder's lock.
+// the same. A commit that stopped left its mark (commit.Recording), or
+// Options.Over says so.
 func (drops *DropOffs) isOver(ctx context.Context, place *localfs.Folder, storage extid.StorageID, commitKey string) (bool, error) {
 	_, err := place.Look(recordingName)
 	if err == nil {
@@ -303,7 +294,6 @@ func (drops *DropOffs) isOver(ctx context.Context, place *localfs.Folder, storag
 	return drops.options.Over(ctx, storage, commitKey)
 }
 
-// openState is the state of place while it is open, and errHandle after.
 func openState(place *localfs.Folder, now time.Time) (state, error) {
 	found, there, err := readState(place, stateName)
 	if err == nil && (!there || found.expired(now)) {
@@ -312,11 +302,9 @@ func openState(place *localfs.Folder, now time.Time) (state, error) {
 	return found, err
 }
 
-// errKept is what a visit of eachPlace returns that keeps the place.
+// errKept is returned by a visit of eachPlace that keeps the place.
 var errKept = errors.New("the place is kept")
 
-// storages are the names of the folders that hold the drop-offs of a
-// storage: its ID.
 func storages(top *localfs.Folder) ([]string, error) {
 	entries, err := top.Entries()
 	if err != nil {
@@ -331,9 +319,8 @@ func storages(top *localfs.Folder) ([]string, error) {
 	return names, nil
 }
 
-// eachPlace calls visit for each drop-off below top, over or not, while it
-// is open. A visit that keeps place returns errKept, and place is then its to
-// close. It is called under the folder's lock.
+// eachPlace calls visit for each drop-off below top, over or not, while it is
+// open. A visit that keeps place returns errKept, and closes it.
 func eachPlace(top *localfs.Folder, visit func(name string, place *localfs.Folder) error) error {
 	names, err := storages(top)
 	if err != nil {

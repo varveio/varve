@@ -19,8 +19,7 @@ const (
 )
 
 // hasAccessList reports whether the open file has an access control list with
-// an entry in it, whatever the entry says, by fgetattrlist(2) and
-// ATTR_CMN_EXTENDED_SECURITY. A volume that keeps no access control lists
+// an entry in it, whatever the entry says. A volume that keeps no such lists
 // answers as a file without one does.
 func hasAccessList(file *os.File) (bool, error) {
 	attributes := unix.Attrlist{Bitmapcount: attrBitMapCount, Commonattr: unix.ATTR_CMN_EXTENDED_SECURITY}

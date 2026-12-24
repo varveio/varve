@@ -118,7 +118,7 @@ func directoryLink(t *testing.T, target, link string) {
 			t.Fatal(removeErr)
 		}
 		if errors.Is(err, windows.ERROR_NOT_SUPPORTED) || errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
-			t.Skip("directory link fixture: junctions unavailable on test volume")
+			SkipUnlessNative(t, "directory link fixture: junctions unavailable on test volume")
 		}
 		t.Fatal(err)
 	}

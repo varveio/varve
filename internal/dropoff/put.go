@@ -31,7 +31,6 @@ const (
 	maxComponentBytes = 255
 )
 
-// errFileExists refuses a name for the file the drop-off has already.
 var errFileExists = refused("name", "file_exists", "the drop-off has a file of that name with other bytes, or one whose name clashes with it")
 
 // File is one file a client sends to an Upload drop-off.
@@ -41,8 +40,8 @@ type File struct {
 	Name    string // Its path in the drop-off, components joined by "/".
 	Body    io.Reader
 
-	// Check refuses a storage that is not there. It is called again once
-	// Body has arrived.
+	// Check refuses a storage that is not there. It is called again once Body
+	// has arrived.
 	Check func(context.Context) error
 }
 
@@ -57,8 +56,9 @@ type Stored struct {
 // more file of that name. It counts the bytes as they arrive. A file it
 // returns is on the disk, and stays when the process stops. Nothing is
 // promised of its name after a loss of power (localfs.Folder.Sync).
-// A refusal is an *apierr.Error and keeps nothing of the file; a failure
-// to read Body is returned as Body gave it, and the end of ctx as its cause.
+//
+// A refusal is an *apierr.Error and keeps nothing of the file. A failure to
+// read Body is returned as Body gave it, and the end of ctx as its cause.
 func (drops *DropOffs) Put(ctx context.Context, file File) (Stored, error) {
 	if err := CheckName(file.Name); err != nil {
 		return Stored{}, err
@@ -91,8 +91,8 @@ func (drops *DropOffs) Put(ctx context.Context, file File) (Stored, error) {
 	return stored, nil
 }
 
-// CheckName refuses a name that no drop-off takes. The rule is the same
-// on every system.
+// CheckName refuses a name that no drop-off takes, by the same rule on every
+// system.
 func CheckName(name string) error {
 	invalid := func(problem string) error {
 		return apierr.New(apierr.CodeInvalidRequest, `"name" `+problem, map[string]any{"field": "name"})
@@ -120,8 +120,8 @@ func CheckName(name string) error {
 	return nil
 }
 
-// reception is one file being received. It holds a turn, and its drop-off
-// open and shared, so that no cleanup and no commit takes that from it.
+// reception is one file being received. It holds a turn, and its drop-off open
+// and shared, so that no cleanup and no commit takes that from it.
 type reception struct {
 	drops *DropOffs
 	file  File
@@ -135,13 +135,12 @@ type reception struct {
 	// shared is the drop-off's lock.
 	shared *os.File
 
-	// earlier is the file of this name that the drop-off has already, and
-	// others the bytes of its other files, when there is one.
+	// earlier is the file of this name that the drop-off has already. others is
+	// then the bytes of its other files.
 	earlier fs.FileInfo
 	others  int64
 }
 
-// receive makes the checks that come before the body.
 func (drops *DropOffs) receive(ctx context.Context, file File) (*reception, error) {
 	top, err := drops.open(false)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -197,8 +196,8 @@ func (receiving *reception) begin(ctx context.Context) error {
 	return err
 }
 
-// checkRoom refuses a name that clashes or is one too many, sets earlier,
-// and returns what the drop-off has. It is called under the folder's lock.
+// checkRoom refuses a name that clashes or is one too many, sets earlier, and
+// returns what the drop-off has.
 func (receiving *reception) checkRoom() (used, error) {
 	var err error
 	if receiving.earlier, err = named(receiving.files, receiving.file.Name); err != nil {
@@ -212,8 +211,8 @@ func (receiving *reception) checkRoom() (used, error) {
 }
 
 // inParent calls use with the folder in files that holds the file name, and
-// name's last component. A missing folder on the way is made when make, and
-// removed again when use fails. When use succeeds, the names on the way last.
+// name's last component. With make, a missing folder on the way is made, and
+// removed again when use fails. The names on the way are then synced.
 func inParent(files *localfs.Folder, name string, make bool, use func(parent *localfs.Folder, last string) error) error {
 	first, rest, deeper := strings.Cut(name, "/")
 	if !deeper {
@@ -244,9 +243,9 @@ func inParent(files *localfs.Folder, name string, make bool, use func(parent *lo
 	return err
 }
 
-// named is the file name in files, or nil when there is none. It refuses a
-// name that clashes with a file there: one of them would be a folder of the
-// other. A link, or anything but a file, clashes too.
+// named is the file name in files, or nil when there is none. It refuses a name
+// that clashes with one there: a link, a folder, or a file where name needs a
+// folder.
 func named(files *localfs.Folder, name string) (found fs.FileInfo, err error) {
 	err = inParent(files, name, false, func(parent *localfs.Folder, last string) error {
 		found, err = parent.Look(last)
@@ -281,9 +280,8 @@ func (receiving *reception) read(ctx context.Context) (Stored, error) {
 	if err != nil {
 		return Stored{}, notStored(err)
 	}
-	// Whatever ends the body, a panic of its reader too, the file is closed
-	// before the reception removes it. Once it is closed below, this does
-	// nothing.
+	// A panic of the body's reader closes the file too, before the reception
+	// removes it.
 	defer part.Close()
 	stored, err := receiving.copyBody(ctx, func(size int64, next []byte) error {
 		if err := receiving.reserve(ctx, part, size); err != nil {
@@ -303,8 +301,8 @@ func (receiving *reception) read(ctx context.Context) (Stored, error) {
 	return stored, nil
 }
 
-// copyBody reads the body in steps, and gives each to keep with the size of
-// the body up to its end.
+// copyBody reads the body in steps, and gives each to keep with the size of the
+// body up to its end.
 func (receiving *reception) copyBody(ctx context.Context, keep func(size int64, next []byte) error) (Stored, error) {
 	var size int64
 	digest := sha256.New()
@@ -336,9 +334,9 @@ func (receiving *reception) copyBody(ctx context.Context, keep func(size int64, 
 	}
 }
 
-// reserve makes part, the file being received, size bytes long before they
-// are written, so that every other request counts them. It refuses what the
-// drop-off, or the folder, has no room for. Removing part gives them back.
+// reserve makes part size bytes long before they are written, so that every
+// other request counts them. It refuses what the drop-off, or the folder, has
+// no room for. Removing part gives them back.
 func (receiving *reception) reserve(ctx context.Context, part *os.File, size int64) error {
 	drops, top := receiving.drops, receiving.top
 	unlock, err := drops.lock(ctx, top)
@@ -379,9 +377,9 @@ func (receiving *reception) tooLarge() error {
 		map[string]any{"limit_bytes": most}).WithHTTPStatus(http.StatusRequestEntityTooLarge)
 }
 
-// keep makes the file received one of the drop-off's, or answers for the
-// one that is there. Other files can have come since the body began, so the
-// name is checked again.
+// keep makes the file received one of the drop-off's, or answers for the one
+// there. Other files can have come since the body began, so the name is checked
+// again.
 func (receiving *reception) keep(ctx context.Context, stored Stored) error {
 	drops, file := receiving.drops, receiving.file
 	repeat := receiving.earlier != nil
@@ -414,12 +412,11 @@ func (receiving *reception) keep(ctx context.Context, stored Stored) error {
 	}
 	if repeat {
 		// The first answer can have been lost before the names were synced.
-		return notStoredOrNil(inParent(receiving.files, file.Name, true, func(*localfs.Folder, string) error { return nil }))
+		return notStored(inParent(receiving.files, file.Name, true, func(*localfs.Folder, string) error { return nil }))
 	}
 	return receiving.publish(used{Files: has.Files + 1, Bytes: has.Bytes + stored.SizeBytes})
 }
 
-// checkSame refuses a body that is not the earlier file's.
 func (receiving *reception) checkSame(stored Stored) error {
 	return inParent(receiving.files, receiving.file.Name, false, func(parent *localfs.Folder, last string) error {
 		file, err := parent.OpenFile(last)
@@ -439,10 +436,10 @@ func (receiving *reception) checkSame(stored Stored) error {
 	})
 }
 
-// publish gives the synced part its name in the drop-off, which then has
-// what has says. The rename replaces nothing. The count is written first: a
-// process that stops between the two leaves its turn's target, by which the
-// next holder of the turn has the files counted again (turn.recover).
+// publish gives the synced part its name in the drop-off, which then has what
+// has says. It replaces nothing. The count is written first. A process that
+// stops between the two leaves its turn's target, by which turn.recover has the
+// files counted again.
 func (receiving *reception) publish(has used) error {
 	if err := writeUsed(receiving.place, has); err != nil {
 		return err
@@ -462,15 +459,6 @@ func (receiving *reception) publish(has used) error {
 	return nil
 }
 
-func notStoredOrNil(err error) error {
-	if err == nil {
-		return nil
-	}
-	return notStored(err)
-}
-
-// end gives back all that the reception holds, and removes what has
-// arrived of a file that was not kept.
 func (receiving *reception) end() {
 	if receiving.shared != nil {
 		_ = release(receiving.shared)

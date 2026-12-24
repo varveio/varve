@@ -112,7 +112,7 @@ func Symlink(t *testing.T, target, link string) {
 	t.Helper()
 	if err := os.Symlink(target, link); err != nil {
 		if symlinkPrivilegeMissing(err) {
-			t.Skip("symbolic link fixture: creation privilege unavailable")
+			SkipUnlessNative(t, "symbolic link fixture: creation privilege unavailable")
 		}
 		t.Fatal(err)
 	}

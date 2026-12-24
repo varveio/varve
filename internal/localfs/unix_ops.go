@@ -87,7 +87,6 @@ func openMemberDirectoryAt(parent int, name string) (*os.File, error) {
 	return openSearchAt(parent, name)
 }
 
-// namesNoFile reports whether err refuses a name that no file can have.
 func namesNoFile(err error) bool { return errors.Is(err, unix.ENAMETOOLONG) }
 
 func createFileAt(parentFD int, name string, permissions uint32) (*os.File, error) {
@@ -99,13 +98,9 @@ func createFileAt(parentFD int, name string, permissions uint32) (*os.File, erro
 	return adoptRegularFile(fd)
 }
 
-// errNoRenameNew is a filesystem without a rename that replaces nothing.
 var errNoRenameNew = errors.New("the filesystem has no rename that replaces nothing")
 
-// publishAt gives the file from in the directory fromFD the name to in the
-// directory toFD without replacing a file already there, failing with
-// EEXIST when one is: by renameNew, or, on a filesystem without one, by a
-// hard link.
+// publishAt is renameNew, or, on a filesystem without one, publishByLink.
 func publishAt(fromFD int, from string, toFD int, to string) error {
 	err := renameNew(fromFD, from, toFD, to)
 	if errors.Is(err, errNoRenameNew) {

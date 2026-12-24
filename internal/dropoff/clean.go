@@ -14,10 +14,9 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 )
 
-// Clean removes the drop-offs that have expired or are over, by their state
-// or though it says they are open (isOver), and what a process that stopped was
-// receiving. It leaves alone one that an upload or
-// a commit holds, however long, and reports each it could not remove.
+// Clean removes the drop-offs that have expired or are over, and what a process
+// that stopped was receiving. It leaves alone one that an upload or a commit
+// holds, however long, and reports each it could not remove.
 func (drops *DropOffs) Clean(ctx context.Context) error {
 	now := drops.options.Now()
 	return drops.remove(ctx, false, func(name string, place *localfs.Folder) (bool, error) {
@@ -33,17 +32,17 @@ func (drops *DropOffs) Clean(ctx context.Context) error {
 	})
 }
 
-// RemoveStorage removes the drop-offs of storage, which the record no
-// longer has. The handle of one that an upload or a commit holds is no
-// longer valid, and its files go once that has ended.
+// RemoveStorage removes the drop-offs of storage, which the record does not
+// have any more. One that an upload or a commit holds is only ended, and a
+// later cleanup removes its files.
 func (drops *DropOffs) RemoveStorage(ctx context.Context, storage extid.StorageID) error {
 	return drops.remove(ctx, true, func(name string, _ *localfs.Folder) (bool, error) {
 		return path.Dir(name) == storage.String(), nil
 	})
 }
 
-// cleanBehind runs Clean without making its caller wait. One asked for
-// while another runs follows it, since that one may have looked too early.
+// cleanBehind runs Clean without making its caller wait. One asked for while
+// another runs follows it, since that one may have looked too early.
 func (drops *DropOffs) cleanBehind() {
 	drops.mu.Lock()
 	defer drops.mu.Unlock()
@@ -64,8 +63,6 @@ func (drops *DropOffs) cleanBehind() {
 	})
 }
 
-// nextCleanup reports whether a cleanup is wanted since the last one began,
-// and takes it on. When none is, none runs any more.
 func (drops *DropOffs) nextCleanup() bool {
 	drops.mu.Lock()
 	defer drops.mu.Unlock()
@@ -74,13 +71,12 @@ func (drops *DropOffs) nextCleanup() bool {
 	return drops.cleaning
 }
 
-// removedAtOnce is how many drop-offs a cleanup holds open together.
 const removedAtOnce = 16
 
-// removal removes drop-offs. Each is held open from the look at its state
-// and its lock to the end of its removal, and is emptied through that. Another
-// folder that took its name meanwhile keeps what is in it. It is left too when
-// it is empty, unless it came between the last check and the removal
+// removal removes drop-offs. Each is held open from the look at its state and
+// its lock to the end of its removal, and is emptied through that. Another
+// folder that took its name meanwhile keeps what is in it. An empty one put
+// there between the last check and the removal is removed
 // (localfs.Folder.RemoveFolder). Only this account can do that in the folder,
 // unless its owner opened it to others.
 type removal struct {
@@ -102,10 +98,9 @@ type ended struct {
 	place *localfs.Folder
 }
 
-// remove removes each drop-off that is chosen. It is ended first, under the
-// folder's lock, after which no request finds it, and its files go after
-// that, so that no request waits for them. Their bytes count until they are
-// gone.
+// remove removes each drop-off that is chosen. It is ended under the folder's
+// lock, after which no request finds it. Its files go after that, without the
+// lock, and their bytes count until they are gone.
 func (drops *DropOffs) remove(ctx context.Context, endHeld bool, chosen func(name string, place *localfs.Folder) (bool, error)) error {
 	top, err := drops.open(false)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -138,9 +133,9 @@ func (drops *DropOffs) remove(ctx context.Context, endHeld bool, chosen func(nam
 	}
 }
 
-// end ends the drop-offs chosen, and returns the next removedAtOnce of them
-// whose files are to be removed. The caller closes each. It also clears the
-// turns that no process holds.
+// end ends the drop-offs chosen, and returns up to removedAtOnce of them whose
+// files are to be removed. The caller closes each. It also clears the turns
+// that no process holds.
 func (removing *removal) end(ctx context.Context) ([]ended, error) {
 	unlock, err := removing.drops.lock(ctx, removing.top)
 	if err != nil {
@@ -176,8 +171,6 @@ func (removing *removal) end(ctx context.Context) ([]ended, error) {
 	return over, errors.Join(append(errs, err)...)
 }
 
-// endPlace ends place when it is chosen, and reports whether its files are
-// to be removed.
 func (removing *removal) endPlace(name string, place *localfs.Folder) (bool, error) {
 	is, err := removing.chosen(name, place)
 	if err != nil || !is {
@@ -190,10 +183,10 @@ func (removing *removal) endPlace(name string, place *localfs.Folder) (bool, err
 	return free, endState(place)
 }
 
-// endState ends place, unless it has ended: no handle names it any more. It
-// is called under the folder's lock. The rename is seen by every process at
-// once, and is not synced: after a loss of power the drop-off can be open
-// again, until it expires or isOver says that it is over.
+// endState ends place, unless it has ended: no handle names it any more. Every
+// process sees the rename at once, and it is not synced. After a loss of power
+// the drop-off can be open again, until it expires or isOver says that it is
+// over.
 func endState(place *localfs.Folder) error {
 	if err := place.Rename(stateName, endedName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -201,8 +194,8 @@ func endState(place *localfs.Folder) error {
 	return nil
 }
 
-// isFree reports whether no upload and no commit holds place. One without a
-// lock file, or with something else there, is free: nothing can hold it.
+// isFree reports whether no upload and no commit holds place. One whose lock is
+// missing, or no regular file, is free: nothing can hold it.
 func isFree(place *localfs.Folder) (bool, error) {
 	file, err := place.OpenFile(lockName)
 	if err != nil {
@@ -216,8 +209,8 @@ func isFree(place *localfs.Folder) (bool, error) {
 	return free, errors.Join(err, file.Close())
 }
 
-// removePlace removes the drop-off held as one, which is over. Another
-// removal of it can run beside this one, and then takes some of its names.
+// removePlace removes the drop-off held as one, which is over. Another removal
+// of it can run beside this one, and take some of its names.
 func (removing *removal) removePlace(one ended) error {
 	storage, err := removing.top.Folder(path.Dir(one.name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -244,8 +237,8 @@ func (removing *removal) removePlace(one ended) error {
 	}
 }
 
-// emptyPlace removes what is in place. What says how many bytes it has goes
-// after its files, and its ended state last.
+// emptyPlace removes what is in place. Its count of bytes goes after its files,
+// and its ended state last.
 func emptyPlace(place *localfs.Folder) error {
 	if err := place.RemoveAll(filesName); err != nil {
 		return err
@@ -265,7 +258,6 @@ func emptyPlace(place *localfs.Folder) error {
 	return removeIfThere(place, endedName)
 }
 
-// removeEmpty removes the storages' folders that hold nothing.
 func (drops *DropOffs) removeEmpty(ctx context.Context, top *localfs.Folder) error {
 	unlock, err := drops.lock(ctx, top)
 	if err != nil {

@@ -164,7 +164,7 @@ func chmod(t *testing.T, path string, mode fs.FileMode) {
 	t.Helper()
 	if err := os.Chmod(path, mode); err != nil {
 		if mode&fs.ModeSetgid != 0 {
-			t.Skipf("a folder is not made setgid here: %v", err)
+			testtemp.SkipUnlessNative(t, "a folder is not made setgid here: %v", err)
 		}
 		t.Fatal(err)
 	}
@@ -173,7 +173,10 @@ func chmod(t *testing.T, path string, mode fs.FileMode) {
 		t.Fatal(err)
 	}
 	if mode&fs.ModeSetgid != 0 && info.Mode()&fs.ModeSetgid == 0 {
-		t.Skipf("the disk keeps no setgid bit: the mode is %v", info.Mode())
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows keeps no setgid bit")
+		}
+		testtemp.SkipUnlessNative(t, "the disk keeps no setgid bit: the mode is %v", info.Mode())
 	}
 }
 

@@ -5,6 +5,6 @@ package localfs
 
 import "os"
 
-// hasAccessList reports none: the mode of a folder on Linux, whose group bits
-// are the mask of a POSIX access list, bounds what a list gives.
+// hasAccessList reports none. The group bits of a folder's mode on Linux are
+// the mask of a POSIX access list, and bound what the list gives.
 func hasAccessList(*os.File) (bool, error) { return false, nil }

@@ -8,8 +8,8 @@ import (
 	"errors"
 )
 
-// The layout of struct kauth_filesec, of macOS's <sys/kauth.h>: a magic number
-// of 4 bytes, the owner and the group of 16 each, then the access control
+// The layout of struct kauth_filesec, of macOS's <sys/kauth.h>. A magic number
+// of 4 bytes, then the owner and the group of 16 each. Then the access control
 // list, whose number of entries and flags are 4 each.
 const (
 	fileSecMagic   = 0x012cc16d // KAUTH_FILESEC_MAGIC
@@ -20,12 +20,10 @@ const (
 
 var errAccessListAnswer = errors.New("the system's answer about the access control list cannot be read")
 
-// listsAccess reads what macOS answers to a request for
-// ATTR_CMN_EXTENDED_SECURITY alone, and reports whether the access control
-// list has an entry. The answer is its length, an attrreference_t whose offset
-// counts from the reference itself, then, unless the reference is empty, a
-// struct kauth_filesec. It is here, and not with the request, so that its test
-// runs on every system.
+// listsAccess reports whether the access control list has an entry in answer,
+// what macOS gives for ATTR_CMN_EXTENDED_SECURITY alone. That is its length, an
+// attrreference_t whose offset counts from itself, and a struct kauth_filesec
+// unless the reference is empty. It is built on every system for its test.
 func listsAccess(answer []byte) (bool, error) {
 	if len(answer) < 12 {
 		return false, errAccessListAnswer

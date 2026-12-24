@@ -18,23 +18,20 @@ import (
 	"github.com/varveio/swath/reader/listing"
 )
 
-// ErrNotFolder is a name that is a symbolic link, or anything but a folder,
-// or another folder than the one held.
+// ErrNotFolder is a name that is a link, anything but a folder, or another
+// folder than the one held.
 var ErrNotFolder = errors.New("not a folder, or a link to one")
 
-// betweenSteps runs between a check of a name and what is done by that name,
-// and before Folder opens one. A test sets it to put something else there.
+// betweenSteps runs between a check of a name and the act on it, and before
+// Folder opens one. A test sets it to swap the entry.
 var betweenSteps = func() {}
 
-// Folder is an open folder of Varve's own. Every name given to it is one
-// component, and none is followed when it is a link: the system looks each up
-// in the folder that is open, in the call that uses it. What is done through
-// it is done in the folder that was opened, whatever becomes of its path.
+// Folder is an open folder of Varve's own. A name given to it is one component,
+// looked up in the open folder whatever becomes of its path. A name that is a
+// link is never followed.
 type Folder struct {
-	// One of the two has the folder open. root is there where a caller had or
-	// needs an os.Root. A folder opened by a name in another has no root:
-	// os.Root follows links that stay inside it, and makes no root of an open
-	// folder.
+	// One of the two has the folder open. A folder opened by a name in another
+	// has no root: os.Root follows links that stay inside it.
 	root *os.Root
 	dir  *os.File
 }
@@ -50,10 +47,8 @@ func OpenFolder(path string) (*Folder, error) {
 }
 
 // OpenUnlinkedFolder opens the folder at the absolute path. A link anywhere in
-// path, or a component that is no folder, fails with ErrNotFolder. Each
-// component is opened in the folder before it by a call that follows no link,
-// and the last is the folder returned. On Windows, a mounted volume on the way
-// is no link (OpenDirectory).
+// path, or a component that is no folder, fails with ErrNotFolder. On Windows a
+// mounted volume on the way is no link (OpenDirectory).
 func OpenUnlinkedFolder(ctx context.Context, path string) (*Folder, error) {
 	dir, err := OpenDirectory(ctx, path)
 	if errors.Is(err, listing.ErrLink) || errors.Is(err, listing.ErrNotDirectory) {
@@ -76,7 +71,6 @@ func (folder *Folder) Close() error {
 	return folder.dir.Close()
 }
 
-// reopen opens the folder again, by the open folder and not by a name.
 func (folder *Folder) reopen() (opened *os.File, err error) {
 	if folder.root != nil {
 		return folder.root.Open(".")
@@ -93,8 +87,8 @@ func (folder *Folder) reopen() (opened *os.File, err error) {
 	return opened, nil
 }
 
-// Folder opens the folder name, in one call that follows no link, or fails
-// with ErrNotFolder.
+// Folder opens the folder name. A link, or anything but a folder, fails with
+// ErrNotFolder.
 func (folder *Folder) Folder(name string) (*Folder, error) {
 	betweenSteps()
 	var dir *os.File
@@ -111,9 +105,8 @@ func (folder *Folder) Folder(name string) (*Folder, error) {
 	return &Folder{dir: dir}, nil
 }
 
-// FS reads the folder and what is under it, and follows no link: a folder on
-// the way to a name is opened as Folder opens one, and a link is told as
-// itself. Its Open opens a file as OpenPath does, and no folder: fs.ReadDir
+// FS reads the folder and what is under it, and follows no link: a link is told
+// as itself. Its Open opens a file as OpenPath does, and no folder. fs.ReadDir
 // lists one.
 func (folder *Folder) FS() fs.FS { return folderFS{folder} }
 
@@ -152,8 +145,8 @@ func (system folderFS) Stat(name string) (info fs.FileInfo, err error) {
 	return info, err
 }
 
-// under calls use with the folder at name, its components joined by "/" and
-// "." for folder itself, each opened as Folder opens one.
+// under calls use with the folder at name, whose components are joined by "/".
+// "." is folder itself.
 func (folder *Folder) under(name string, use func(*Folder) error) error {
 	if name == "." {
 		return use(folder)
@@ -170,8 +163,8 @@ func (folder *Folder) under(name string, use func(*Folder) error) error {
 	return next.under(rest, use)
 }
 
-// Look is what name is, itself and not what a link there leads to. os.SameFile
-// does not take it.
+// Look is what name is, and not what a link there leads to. os.SameFile does
+// not take it.
 func (folder *Folder) Look(name string) (info fs.FileInfo, err error) {
 	err = folder.at("look at", name, func(handle int) error {
 		info, err = lookAt(handle, name)
@@ -183,8 +176,7 @@ func (folder *Folder) Look(name string) (info fs.FileInfo, err error) {
 	return info, nil
 }
 
-// Entries are the names in the folder, in their order, each told as Look tells
-// it.
+// Entries are the names in the folder, sorted, each told as Look tells it.
 func (folder *Folder) Entries() ([]fs.DirEntry, error) {
 	var entries []fs.DirEntry
 	opened, err := folder.reopen()
@@ -199,22 +191,26 @@ func (folder *Folder) Entries() ([]fs.DirEntry, error) {
 	return entries, folder.absent("", err)
 }
 
-// MakeFolder makes the folder name for its owner. Windows gives it the
-// access of the folder it is in. A name that is there, whatever it is, is an
-// error matching fs.ErrExist.
+// MakeFolder makes the folder name for its owner. On Windows it has the access
+// of the folder it is in. A name that is there is an error matching
+// fs.ErrExist.
 func (folder *Folder) MakeFolder(name string) error {
 	return folder.at("make", name, func(handle int) error { return nameTaken(makeFolderAt(handle, name)) })
 }
 
-// MakePrivateFolder makes the folder name, which only this process's
-// account can open, whatever the access of the folder it is in, and so what
-// is made in it. The folder it returns is the one whose access it checked.
-// It fails where the disk cannot keep that, on macOS where the folder has an
-// access control list, as one it inherits, and for a name that is there as
-// MakeFolder does. The check does not see a macOS volume mounted with ownership
-// ignored, as an external disk can be, where the system reports any caller as
-// the owner, nor a network or FUSE volume whose server enforces access lists
-// that macOS does not report. The caller closes the folder.
+// MakePrivateFolder makes the folder name, which only this process's account
+// can open, and so what is made in it. The folder returned is the one whose
+// access was checked, and the caller closes it. A name that is there is an
+// error matching fs.ErrExist.
+//
+// It fails where the disk cannot keep that access. On macOS it fails for a
+// folder with an access control list, as one it inherits. The check does not
+// see:
+//
+//   - a macOS volume mounted with ownership ignored, as an external disk can be.
+//     The system reports any caller as the owner there.
+//   - a network or FUSE volume whose server enforces access lists that macOS does
+//     not report.
 func (folder *Folder) MakePrivateFolder(name string) (*Folder, error) {
 	if err := folder.withHandle(name, func(handle int) error { return nameTaken(makePrivateAt(handle, name)) }); err != nil {
 		return nil, err
@@ -229,8 +225,8 @@ func (folder *Folder) MakePrivateFolder(name string) (*Folder, error) {
 	return made, nil
 }
 
-// settlePrivate takes from the folder, just made, what it inherited beside
-// its access, and refuses it unless this process's account alone can open it.
+// settlePrivate clears what the folder, just made, inherited. It then refuses
+// the folder unless this process's account alone can open it.
 func (folder *Folder) settlePrivate() error {
 	opened, err := folder.reopen()
 	if err != nil {
@@ -243,7 +239,7 @@ func (folder *Folder) settlePrivate() error {
 }
 
 // OpenFile opens the regular file name to read it. Anything else there is
-// refused as OpenMember refuses it, without waiting for it.
+// refused as OpenMember refuses it.
 func (folder *Folder) OpenFile(name string) (file *os.File, err error) {
 	err = folder.withHandle(name, func(handle int) error {
 		file, err = openMemberFileAt(handle, name)
@@ -252,11 +248,10 @@ func (folder *Folder) OpenFile(name string) (file *os.File, err error) {
 	return file, folder.absent(name, err)
 }
 
-// OpenPath opens the regular file at name to read it, its components joined
-// by "/", each folder on the way opened as Folder opens one. A link anywhere,
-// or anything but a file at the end, is an error matching ErrNotRegularFile.
-// A name that nothing has, or that a file is on the way to, or that no file
-// of this system can have, is one matching fs.ErrNotExist.
+// OpenPath opens the regular file at name to read it, its components joined by
+// "/". A link anywhere, or anything but a file at the end, is an error matching
+// ErrNotRegularFile. One matching fs.ErrNotExist is a name that nothing has,
+// that a file is on the way to, or that no file of this system can have.
 func (folder *Folder) OpenPath(name string) (*os.File, error) {
 	first, rest, deeper := strings.Cut(name, "/")
 	if checkMember(context.Background(), first) != nil {
@@ -277,8 +272,6 @@ func (folder *Folder) OpenPath(name string) (*os.File, error) {
 	return next.OpenPath(rest)
 }
 
-// refusedPath is what err, the failure to open name on the way of OpenPath,
-// says of the path.
 func (folder *Folder) refusedPath(name string, err error) error {
 	if namesNoFile(err) {
 		return &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
@@ -298,8 +291,8 @@ func (folder *Folder) refusedPath(name string, err error) error {
 	return err
 }
 
-// CreateFile makes the file name, for its owner, and opens it to write. A
-// name that is there, whatever it is, is an error matching fs.ErrExist.
+// CreateFile makes the file name, for its owner, and opens it to write. A name
+// that is there is an error matching fs.ErrExist.
 func (folder *Folder) CreateFile(name string) (file *os.File, err error) {
 	err = folder.at("create", name, func(handle int) error {
 		file, err = createMemberAt(handle, name)
@@ -309,8 +302,7 @@ func (folder *Folder) CreateFile(name string) (file *os.File, err error) {
 }
 
 // CreatePath is CreateFile of the file at name, its components joined by "/".
-// Each folder on the way is made when missing, for its owner, and opened as
-// Folder opens one, so that no link is followed.
+// It makes each missing folder on the way, and follows no link.
 func (folder *Folder) CreatePath(name string) (*os.File, error) {
 	first, rest, deeper := strings.Cut(name, "/")
 	if !deeper {
@@ -327,8 +319,8 @@ func (folder *Folder) CreatePath(name string) (*os.File, error) {
 	return next.CreatePath(rest)
 }
 
-// Rename gives the file name the name to in the same folder, where it
-// replaces a file.
+// Rename gives the file name the name to in the same folder, where it replaces
+// a file.
 func (folder *Folder) Rename(name, to string) error {
 	if err := checkMember(context.Background(), to); err != nil {
 		return err
@@ -336,22 +328,21 @@ func (folder *Folder) Rename(name, to string) error {
 	return folder.at("rename", name, func(handle int) error { return replaceAt(handle, name, to) })
 }
 
-// RenameFolder gives the folder name, which has to be held, a folder opened
-// from it, the name to in the same folder. A name to that is there is an error
-// matching fs.ErrExist, and is not replaced.
+// RenameFolder gives the folder name the name to in the same folder. held is
+// that folder, opened from it. A name to that is there is an error matching
+// fs.ErrExist, and is not replaced.
 //
-// Where the disk has no rename that replaces nothing, as some have none on Linux
-// and macOS, that takes two calls: an empty folder is made at to, and the folder
-// is renamed onto it. An empty folder that a process of an account that may write
-// in the folder puts at to between the two is replaced, as RemoveFolder can
-// remove one. A file or link put there is replaced only when that process has
-// put one in the place of name too. Nothing else is replaced.
+// Some disks on Linux and macOS have no rename that replaces nothing. An empty
+// folder is then made at to, and the folder is renamed onto it. A process of an
+// account that may write in the folder can act between those two calls. An
+// empty folder that it puts at to is replaced. A file or link there is replaced
+// only when it has put one at name too. Nothing else is replaced.
 //
-// It fails with ErrNotFolder when name is not held, and checks that before the
-// rename and after it. Between a check and the rename, a process of an account
-// that may write in the folder can still put another in its place, which is
-// then renamed. That one is given its name back, unless the name was taken
-// again: it then keeps the name to, and the error matches fs.ErrExist too.
+// It fails with ErrNotFolder when name is not held, checked before the rename
+// and after it. Between a check and the rename, such a process can still put
+// another in its place, which is then renamed. That one is given its name back.
+// When the name was taken again it keeps the name to, and the error matches
+// fs.ErrExist too.
 func (folder *Folder) RenameFolder(name string, held *Folder, to string) error {
 	if err := folder.checkHeld(name, held); err != nil {
 		return err
@@ -367,8 +358,8 @@ func (folder *Folder) RenameFolder(name string, held *Folder, to string) error {
 	return nil
 }
 
-// renameNew gives the folder name the name to, and fails when that is there. What
-// it can replace all the same is what RenameFolder says.
+// renameNew gives the folder name the name to, and fails when that is there.
+// RenameFolder says what it can replace all the same.
 func (folder *Folder) renameNew(name, to string) error {
 	if err := checkMember(context.Background(), to); err != nil {
 		return err
@@ -376,15 +367,13 @@ func (folder *Folder) renameNew(name, to string) error {
 	return folder.at("rename", name, func(handle int) error { return nameTaken(renameFolderAt(handle, name, to)) })
 }
 
-// at is withHandle, whose failure says what was done to name. When another
-// removal of name is what refused it, that is an error matching
-// fs.ErrNotExist.
+// at is withHandle, whose failure says what was done to name. A refusal that
+// comes of another removal of name matches fs.ErrNotExist.
 func (folder *Folder) at(op, name string, use func(handle int) error) error {
 	return folder.absent(name, folder.try(op, name, use))
 }
 
-// try is at, but leaves an error that can come of another removal as it is,
-// for settled.
+// try is at, but leaves such a refusal as it is, for settled.
 func (folder *Folder) try(op, name string, use func(handle int) error) error {
 	if err := checkMember(context.Background(), name); err != nil {
 		return err
@@ -397,7 +386,6 @@ func (folder *Folder) try(op, name string, use func(handle int) error) error {
 	})
 }
 
-// checkHeld fails with ErrNotFolder unless name is held.
 func (folder *Folder) checkHeld(name string, held *Folder) error {
 	var named, opened fileMetadata
 	err := folder.at("look at", name, func(handle int) (err error) {
@@ -420,27 +408,24 @@ func (folder *Folder) checkHeld(name string, held *Folder) error {
 	return nil
 }
 
-// sameFolder reports whether named, what a name is, is the folder opened, one
-// that is held open.
 func sameFolder(named, opened fileMetadata) bool {
 	return named.Mode == modeDirectory && named.Device == opened.Device && named.Inode == opened.Inode
 }
 
-// Publish gives the file name the name to in the folder other, where it
-// replaces nothing. A name that is there is an error matching fs.ErrExist.
-// Where the disk has no such rename, the file keeps its first name too.
+// Publish gives the file name the name to in the folder other. A name that is
+// there is an error matching fs.ErrExist, and is not replaced. Where the disk
+// has no such rename, the file keeps its first name too.
 func (folder *Folder) Publish(name string, other *Folder, to string) error {
 	return folder.withHandle(name, func(from int) error {
 		return other.withHandle(to, func(target int) error { return publishAt(from, name, target, to) })
 	})
 }
 
-// RemoveFolder removes the empty folder name, which has to be held, a folder
-// opened from it. When name is another, or it cannot be told, it fails with
-// ErrNotFolder. Between that check and the removal, a process of an account
-// that may write in the folder can still put another in its place. What is
-// removed is an empty folder even then, and never a file, a link or a folder
-// with anything in it.
+// RemoveFolder removes the empty folder name. held is that folder, opened from
+// it. When name is another, or it cannot be told, it fails with ErrNotFolder.
+// Between that check and the removal, a process of an account that may write in
+// the folder can still put another in its place. Only an empty folder is
+// removed even then, never a file, a link or a folder with anything in it.
 func (folder *Folder) RemoveFolder(name string, held *Folder) error {
 	err := folder.settled(func() error {
 		if err := folder.checkHeld(name, held); err != nil {
@@ -456,7 +441,7 @@ func (folder *Folder) RemoveFolder(name string, held *Folder) error {
 }
 
 // RemoveEmptyFolder removes the empty folder that has the name, whichever it
-// is. One with anything in it stays. So does anything but a folder, which is an
+// is. One with anything in it stays. Anything but a folder stays too, and is an
 // error matching ErrNotFolder.
 func (folder *Folder) RemoveEmptyFolder(name string) error {
 	return folder.settled(func() error { return folder.removeEmpty(name) })
@@ -472,15 +457,13 @@ func (folder *Folder) removeEmpty(name string) error {
 	})
 }
 
-// pause waits before a refused removal is tried again. A test sets it to act
-// at that moment.
+// pause waits before a refused removal is tried again. A test sets it.
 var pause = time.Sleep
 
-// settled is what remove, a removal in the folder, comes to once every other
-// removal that meets it has ended. On Windows a name that another removes is
-// neither there nor free for a moment, and is then refused (beingRemoved). A
-// refusal that lasts for about a second is the answer. In a folder that is
-// itself removed every name is gone, and there is nothing to wait for.
+// settled is what remove comes to once every other removal that meets it has
+// ended. On Windows a name that another removes is refused for a moment
+// (beingRemoved). A refusal that lasts for about a second is the answer. In a
+// folder that is itself removed every name is gone.
 func (folder *Folder) settled(remove func() error) error {
 	for wait := time.Millisecond; ; wait *= 2 {
 		err := remove()
@@ -494,8 +477,8 @@ func (folder *Folder) settled(remove func() error) error {
 	}
 }
 
-// absent is err, the failure to reach name, or, when another removal of name
-// is what refused it, an error matching fs.ErrNotExist. "" is the folder.
+// absent is err, or an error matching fs.ErrNotExist when another removal of
+// name is what refused it. "" is the folder.
 func (folder *Folder) absent(name string, err error) error {
 	if beingRemoved(err) && folder.leaving(name) {
 		return &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
@@ -503,9 +486,8 @@ func (folder *Folder) absent(name string, err error) error {
 	return err
 }
 
-// leaving reports whether name, or the folder itself, has been removed or is
-// about to be gone. The folder was opened to be read, so when it cannot be
-// read any more, it is.
+// leaving reports whether name, or the folder itself, is removed or about to
+// be. A folder that cannot be opened again is: it was opened to be read.
 func (folder *Folder) leaving(name string) bool {
 	opened, err := folder.reopen()
 	if err != nil {
@@ -524,12 +506,11 @@ func (folder *Folder) removeFile(name string) error {
 	return folder.try("remove", name, func(handle int) error { return removeFileAt(handle, name) })
 }
 
-// RemoveAll removes name and, when it is a folder, what is in it. It
-// follows no link, and a name that is not there is no error.
+// RemoveAll removes name and, when it is a folder, what is in it. It follows no
+// link, and a name that is not there is no error.
 //
-// It holds a descriptor for each folder on the way down, so how deep a tree it
-// removes is bounded by the descriptors that the process may hold. A deeper one
-// is an error, and what is below that depth stays.
+// It holds a descriptor for each folder on the way down. A tree deeper than the
+// process has descriptors is an error, and what is below that depth stays.
 func (folder *Folder) RemoveAll(name string) error {
 	err := folder.settled(func() error { return folder.removeAll(name) })
 	if errors.Is(err, fs.ErrNotExist) {
@@ -561,10 +542,9 @@ func (folder *Folder) removeAll(name string) error {
 // removeBatch is how many names of a folder RemoveAll reads at once.
 const removeBatch = 128
 
-// empty removes what is in the folder, one that Folder opened, as far as it can.
-// A system may leave names out of a listing while others are removed, so the
-// folder is listed again until nothing in it is removed any more. What the last
-// listing met is the error.
+// empty removes what is in the folder, as far as it can. A system may leave
+// names out of a listing while others are removed, so it lists until nothing
+// more goes. The error is what the last listing met.
 func (folder *Folder) empty() error {
 	for {
 		removed, err := folder.emptyOnce()
@@ -574,9 +554,8 @@ func (folder *Folder) empty() error {
 	}
 }
 
-// emptyOnce lists the folder once, a batch of names at a time, and removes each.
-// It reports whether it removed any. It lists by the descriptor that is held, and
-// opens no second one for as long as it takes.
+// emptyOnce lists the folder once and removes each name. It reports whether it
+// removed any. It lists by the descriptor held, and opens no second one.
 func (folder *Folder) emptyOnce() (removed bool, err error) {
 	if _, err := folder.dir.Seek(0, io.SeekStart); err != nil {
 		return false, err
@@ -600,15 +579,15 @@ func (folder *Folder) emptyOnce() (removed bool, err error) {
 	}
 }
 
-// Sync asks the system to write the names in the folder to the disk. Whether
-// they are there after a loss of power is up to the system and the disk.
-// Windows syncs no folder, so there it does nothing.
+// Sync asks the system to write the names in the folder to the disk. Nothing is
+// promised after a loss of power: that is up to the system and the disk. On
+// Windows it does nothing.
 func (folder *Folder) Sync() error {
 	return folder.withHandle("", syncDirectoryAt)
 }
 
-// withHandle calls use with a handle of the folder, once name is one
-// component; "" is no name.
+// withHandle calls use with a handle of the folder, once name is one component.
+// "" is no name.
 func (folder *Folder) withHandle(name string, use func(handle int) error) error {
 	if name != "" {
 		if err := checkMember(context.Background(), name); err != nil {

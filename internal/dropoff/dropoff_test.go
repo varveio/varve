@@ -224,14 +224,17 @@ func TestReserveServerFolder(t *testing.T) {
 		home := newHome(t)
 		in := filepath.Dir(home.folder)
 		if err := os.Chmod(in, 0o777|fs.ModeSetgid); err != nil {
-			t.Skipf("a folder is not made setgid here: %v", err)
+			testtemp.SkipUnlessNative(t, "a folder is not made setgid here: %v", err)
 		}
 		info, err := os.Stat(in)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if info.Mode()&fs.ModeSetgid == 0 {
-			t.Skipf("the disk keeps no setgid bit, as on Windows: the mode is %v", info.Mode())
+			if runtime.GOOS == "windows" {
+				t.Skip("Windows keeps no setgid bit")
+			}
+			testtemp.SkipUnlessNative(t, "the disk keeps no setgid bit: the mode is %v", info.Mode())
 		}
 		reserveServerFolder(t, home)
 		// The drop-offs' folder is there now, and has the bit on Linux.

@@ -15,11 +15,10 @@ import (
 
 var _ storage.DropOffs = (*DropOffs)(nil)
 
-// errCommitting refuses a commit while as many run as may.
 var errCommitting = unavailable("the server is committing other listings; send the commit again later")
 
-// commit is a drop-off held for its commit. It holds one of the
-// limits.committing turns, and the drop-off's lock for itself.
+// commit is a drop-off held for its commit. It holds a committing turn, and the
+// drop-off's lock for itself.
 type commit struct {
 	drops *DropOffs
 	top   *localfs.Folder

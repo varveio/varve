@@ -15,21 +15,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// nameTaken is err, the failure to make a new name: a Unix system says that
-// a name is there in one way, whatever is there.
+// nameTaken is err: a Unix system says that a name is there in one way,
+// whatever is there.
 func nameTaken(err error) error { return err }
 
-// beingRemoved reports whether err can come of another removal under way. A
-// Unix system removes a name at once, whoever holds it open.
+// beingRemoved is false: a Unix system removes a name at once, whoever holds it
+// open.
 func beingRemoved(error) bool { return false }
 
 func leavingAt(int, string) bool { return false }
 
-// reopenAt opens the open folder again to read it. Its "." is no link.
 func reopenAt(folder int) (*os.File, error) { return openFolderAt(folder, ".") }
 
-// openFolderAt opens the folder name in parent to read it, in one call that
-// follows no link and waits for no named pipe.
 func openFolderAt(parent int, name string) (opened *os.File, err error) {
 	err = uninterrupted(func() error {
 		opened, err = openDirectoryAt(parent, name)
@@ -38,7 +35,6 @@ func openFolderAt(parent int, name string) (opened *os.File, err error) {
 	return opened, err
 }
 
-// lookAt is what name in parent is, itself.
 func lookAt(parent int, name string) (fs.FileInfo, error) {
 	info := memberInfo{name: name}
 	err := uninterrupted(func() error { return unix.Fstatat(parent, name, &info.stat, unix.AT_SYMLINK_NOFOLLOW) })
@@ -48,8 +44,8 @@ func lookAt(parent int, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-// memberInfo is what a stat says of name. The os package makes an fs.FileInfo
-// of a path, and of none in an open folder but an os.Root's.
+// memberInfo is what a stat says of name. The os package makes no fs.FileInfo
+// for a name in an open folder.
 type memberInfo struct {
 	name string
 	stat unix.Stat_t
@@ -93,8 +89,6 @@ func (info memberInfo) Mode() fs.FileMode {
 	return mode
 }
 
-// entriesOf are the names in the open folder. One that is removed meanwhile
-// is left out.
 func entriesOf(folder *os.File) ([]fs.DirEntry, error) {
 	names, err := folder.Readdirnames(-1)
 	entries := make([]fs.DirEntry, 0, len(names))
@@ -111,15 +105,13 @@ func entriesOf(folder *os.File) ([]fs.DirEntry, error) {
 	return entries, err
 }
 
-// makeFolderAt makes the folder name in parent with the mode 0700.
 func makeFolderAt(parent int, name string) error {
 	return uninterrupted(func() error { return unix.Mkdirat(parent, name, 0o700) })
 }
 
-// makePrivateAt is makeFolderAt: that mode lets no other account in.
+// makePrivateAt is makeFolderAt, whose mode lets no other account in.
 func makePrivateAt(parent int, name string) error { return makeFolderAt(parent, name) }
 
-// createMemberAt makes the file name in parent, and opens it.
 func createMemberAt(parent int, name string) (*os.File, error) {
 	var file int
 	err := uninterrupted(func() (err error) {
@@ -132,15 +124,13 @@ func createMemberAt(parent int, name string) (*os.File, error) {
 	return os.NewFile(uintptr(file), name), nil
 }
 
-// replaceAt gives name in parent the name to there, which replaces a file.
 func replaceAt(parent int, name, to string) error {
 	return uninterrupted(func() error { return unix.Renameat(parent, name, parent, to) })
 }
 
-// renameFolderAt gives the folder name in parent the name to there, failing
-// with EEXIST when to is there: by renameNew, which replaces nothing, or, on a
-// filesystem without one, by renameOntoNew, which can replace what is put there
-// meanwhile.
+// renameFolderAt gives the folder name in parent the name to there, and fails
+// with EEXIST when to is there. RenameFolder says what renameOntoNew can
+// replace.
 func renameFolderAt(parent int, name, to string) error {
 	err := uninterrupted(func() error { return renameNew(parent, name, parent, to) })
 	if errors.Is(err, errNoRenameNew) {
@@ -153,20 +143,15 @@ func renameFolderAt(parent int, name, to string) error {
 // anything is there, and renames the folder name onto it. A Unix rename onto a
 // folder replaces only an empty one, and only by a folder.
 //
-// It is two calls, and what it can replace is what a process of an account that
-// may write in parent puts at to between them: an empty folder, as removeMade
-// can remove one. A file or link there is replaced only when that process has
-// put one at name too. Nothing else is replaced.
-//
-// The error says which of the two failed. When the rename did, the folder made
-// is removed, and one that took its name is not.
+// When the rename fails, the folder made is removed, and one that took its name
+// is not.
 func renameOntoNew(parent int, name, to string) error {
 	if err := makeFolderAt(parent, to); err != nil {
 		return fmt.Errorf("make the folder to rename onto: %w", err)
 	}
-	// Held open, so that no other folder has its device and inode meanwhile.
-	// A folder swapped in between the mkdir and this open is taken for the
-	// one made. Only a removal needs it, so the rename is tried without it too.
+	// Held open, so that no other folder has its device and inode meanwhile. A
+	// folder swapped in between the mkdir and this open is taken for the one
+	// made. Only a removal needs it, so the rename is tried without it too.
 	made, openErr := openFolderAt(parent, to)
 	if openErr == nil {
 		defer made.Close()
@@ -185,8 +170,8 @@ func renameOntoNew(parent int, name, to string) error {
 
 // removeMade removes the empty folder name in parent if it is made, an open
 // folder. Another that has the name stays, and is an error matching
-// fs.ErrExist. None there is no error. Between that check and the removal,
-// another empty folder can still take the name, as in RemoveFolder.
+// fs.ErrExist. None there is no error. A swap after the check is what
+// RemoveFolder says.
 func removeMade(parent int, name string, made *os.File) error {
 	opened, err := statFile(int(made.Fd()))
 	if err != nil {
@@ -208,19 +193,18 @@ func removeMade(parent int, name string, made *os.File) error {
 	return nil
 }
 
-// removeFileAt removes the file or link name in parent. A system that does
-// not remove a folder so says EISDIR or EPERM.
+// removeFileAt removes the file or link name in parent. A folder there is
+// EISDIR or EPERM.
 func removeFileAt(parent int, name string) error {
 	return uninterrupted(func() error { return unix.Unlinkat(parent, name, 0) })
 }
 
-// removeFolderAt removes the empty folder name in parent, and fails with
-// ENOTDIR when a file or link is there.
+// removeFolderAt removes the empty folder name in parent. A file or link there
+// is ENOTDIR.
 func removeFolderAt(parent int, name string) error {
 	return uninterrupted(func() error { return unix.Unlinkat(parent, name, unix.AT_REMOVEDIR) })
 }
 
-// uninterrupted is what call comes to once no signal interrupts it.
 func uninterrupted(call func() error) error {
 	for {
 		if err := call(); !errors.Is(err, unix.EINTR) {
@@ -229,10 +213,9 @@ func uninterrupted(call func() error) error {
 	}
 }
 
-// clearInherited gives the open folder, just made with the mode 0700, that
-// mode alone. On Linux it has the setgid bit too when the folder it is in has.
-// Any other mode, or another account's folder, is not what makePrivateAt
-// made, and stays as it is for checkPrivateFile to refuse.
+// clearInherited takes from a folder just made the setgid bit that Linux copies
+// from the folder it is in. Any other mode, or another account's folder, stays
+// for checkPrivateFile to refuse.
 func clearInherited(folder *os.File) error {
 	handle := int(folder.Fd())
 	var is unix.Stat_t
@@ -245,12 +228,11 @@ func clearInherited(folder *os.File) error {
 	return unix.Fchmod(handle, 0o700)
 }
 
-// errAccessList refuses a private folder that has an access control list.
 var errAccessList = errors.New("the folder has an access control list, which can let another account in")
 
-// checkPrivateFile refuses an open folder that is not this process's, or
-// whose mode lets another account in, or that has an access control list
-// (hasAccessList), or whose list cannot be read.
+// checkPrivateFile refuses an open folder of another account, or whose mode
+// lets one in. It also refuses one that has an access control list, or whose
+// list cannot be read.
 func checkPrivateFile(folder *os.File) error {
 	var is unix.Stat_t
 	if err := unix.Fstat(int(folder.Fd()), &is); err != nil {
@@ -269,9 +251,9 @@ func checkPrivateFile(folder *os.File) error {
 	return nil
 }
 
-// TryLock takes the lock of file, an open lock file, exclusive or shared,
-// and reports whether it could. Another open file, in this process or
-// another, can hold one that excludes it. Closing file gives it back.
+// TryLock takes the lock of file, exclusive or shared, and reports whether it
+// could. Another open file, in this process or another, can hold one that
+// excludes it. Closing file gives it back.
 func TryLock(file *os.File, exclusive bool) (bool, error) {
 	how := unix.LOCK_SH
 	if exclusive {

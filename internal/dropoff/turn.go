@@ -15,11 +15,10 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 )
 
-// errReceiving refuses a file while as many are received as may be.
 var errReceiving = unavailable("the server is receiving other files; send this one again in a moment")
 
-// turn is one of the limits.receiving turns to receive a file, or of the
-// limits.committing to commit a listing, held by its lock file. A process that ends gives its turns back.
+// turn is a turn to receive a file or to commit a listing, held by its lock
+// file. A process that ends gives its turns back.
 type turn struct {
 	top  *localfs.Folder
 	name string
@@ -33,7 +32,6 @@ func partOf(turn string) string   { return turn + ".part" }
 func targetOf(turn string) string { return turn + ".target" }
 func bytesOf(turn string) string  { return turn + ".bytes" }
 
-// turnNames are the names of all turns.
 func (drops *DropOffs) turnNames() []string {
 	var names []string
 	for number := range drops.limits.receiving {
@@ -45,15 +43,13 @@ func (drops *DropOffs) turnNames() []string {
 	return names
 }
 
-// clear removes what the turn's holder received and did not keep, or gives
-// back the bytes its copy takes.
 func (turn turn) clear() error {
 	return errors.Join(removeIfThere(turn.top, partOf(turn.name)), removeIfThere(turn.top, targetOf(turn.name)), removeIfThere(turn.top, bytesOf(turn.name)))
 }
 
 // recover clears the turn after a holder that stopped. That one can have
 // stopped between keeping its file and counting it, so the files of its
-// drop-off are counted again. It is called under the folder's lock.
+// drop-off are counted again.
 func (turn turn) recover() error {
 	target, err := readTarget(turn.top, turn.name)
 	if err != nil {
@@ -71,12 +67,10 @@ func (turn turn) recover() error {
 	return turn.clear()
 }
 
-// release clears the turn and gives it back.
 func (turn turn) release() error {
 	return errors.Join(turn.clear(), release(turn.held))
 }
 
-// readTarget is what the turn's holder receives, or "".
 func readTarget(top *localfs.Folder, turn string) (string, error) {
 	target, err := read(top, targetOf(turn))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -85,7 +79,6 @@ func readTarget(top *localfs.Folder, turn string) (string, error) {
 	return string(target), err
 }
 
-// cutPlace cuts the target of a turn after the name of its drop-off.
 func cutPlace(target string) (place, file string, found bool) {
 	parts := strings.SplitN(target, "/", 3)
 	if len(parts) < 3 {
@@ -94,8 +87,7 @@ func cutPlace(target string) (place, file string, found bool) {
 	return parts[0] + "/" + parts[1], parts[2], true
 }
 
-// tryTurn takes the turn name when it is free, and clears it. It is
-// called under the folder's lock.
+// tryTurn takes the turn name when it is free, and clears it (recover).
 func tryTurn(top *localfs.Folder, name string) (turn, bool, error) {
 	file, err := openLock(top, name+".lock")
 	if err != nil {
@@ -113,9 +105,8 @@ func tryTurn(top *localfs.Folder, name string) (turn, bool, error) {
 }
 
 // takeTurn takes a free turn for target, the file it receives as
-// STORAGE-ID/NAME/FILE, or "" for a file of no drop-off. It refuses the target of
-// another turn, and any when none is free. It is called under the folder's
-// lock.
+// STORAGE-ID/NAME/FILE, or "" for a file of no drop-off. It refuses the target
+// of another turn, and any when none is free.
 func (drops *DropOffs) takeTurn(top *localfs.Folder, target string) (taken turn, err error) {
 	var mine *turn
 	defer func() {
@@ -146,8 +137,8 @@ func (drops *DropOffs) takeTurn(top *localfs.Folder, target string) (taken turn,
 		return turn{}, errReceiving
 	}
 	if target != "" {
-		// It has to be there when this process stops, for recover, and is
-		// synced before what is kept.
+		// recover needs it when this process stops, so it is synced before what
+		// is kept.
 		if err := errors.Join(create(top, targetOf(mine.name), []byte(target)), top.Sync()); err != nil {
 			return turn{}, notStored(err)
 		}
@@ -155,8 +146,6 @@ func (drops *DropOffs) takeTurn(top *localfs.Folder, target string) (taken turn,
 	return *mine, nil
 }
 
-// takeCommitTurn takes a free turn for a commit, or refuses it. It is called
-// under the folder's lock.
 func (drops *DropOffs) takeCommitTurn(top *localfs.Folder) (turn, error) {
 	for number := range drops.limits.committing {
 		taken, free, err := tryTurn(top, commitTurnName(number+1))
@@ -167,8 +156,7 @@ func (drops *DropOffs) takeCommitTurn(top *localfs.Folder) (turn, error) {
 	return turn{}, errCommitting
 }
 
-// copies says that the copy of the commit that holds the turn takes size
-// bytes. It is called under the folder's lock.
+// copies says that the copy of the turn's commit takes size bytes.
 func (turn turn) copies(size int64) error {
 	if err := removeIfThere(turn.top, bytesOf(turn.name)); err != nil {
 		return err
@@ -179,8 +167,6 @@ func (turn turn) copies(size int64) error {
 	return nil
 }
 
-// copying is how many bytes the copies of other commits than mine take. It is
-// called under the folder's lock.
 func (drops *DropOffs) copying(top *localfs.Folder, mine string) (int64, error) {
 	var total int64
 	for number := range drops.limits.committing {
@@ -205,8 +191,7 @@ func (drops *DropOffs) copying(top *localfs.Folder, mine string) (int64, error) 
 }
 
 // holds is how many bytes the server holds for all drop-offs but those of the
-// turn mine: files kept, files that arrive and copies. It is called under the
-// folder's lock.
+// turn mine: files kept, files that arrive and copies.
 func (drops *DropOffs) holds(top *localfs.Folder, mine string) (int64, error) {
 	kept, err := held(top)
 	if err != nil {
@@ -220,9 +205,8 @@ func (drops *DropOffs) holds(top *localfs.Folder, mine string) (int64, error) {
 	return kept + arriving + copying, err
 }
 
-// arriving is how many bytes are reserved for the files that other turns
-// than mine receive, and how many of those for the drop-off place. It is
-// called under the folder's lock.
+// arriving is how many bytes are reserved for the files that other turns than
+// mine receive, and how many of those for the drop-off place.
 func (drops *DropOffs) arriving(top *localfs.Folder, mine, place string) (all, ofPlace int64, err error) {
 	for number := range drops.limits.receiving {
 		name := turnName(number + 1)
@@ -248,21 +232,19 @@ func (drops *DropOffs) arriving(top *localfs.Folder, mine, place string) (all, o
 	return all, ofPlace, nil
 }
 
-// TakeTurn takes one of the turns in which files are received, for a
-// file that is no drop-off's but counts among them. The caller calls
-// release once the file is received. With none free it is UNAVAILABLE.
+// TakeTurn takes one of the turns in which files are received, for a file that
+// is no drop-off's. The caller calls release once the file is received. With
+// none free it is UNAVAILABLE.
 func (drops *DropOffs) TakeTurn(ctx context.Context) (release func(), err error) {
 	return drops.holdTurn(ctx, func(top *localfs.Folder) (turn, error) { return drops.takeTurn(top, "") })
 }
 
-// CommitTurn takes one of the turns in which commits run, for a commit that
-// opens no drop-off, as storage.DropOffs says.
+// CommitTurn takes one of the turns in which commits run, as storage.DropOffs
+// says.
 func (drops *DropOffs) CommitTurn(ctx context.Context) (release func(), err error) {
 	return drops.holdTurn(ctx, drops.takeCommitTurn)
 }
 
-// holdTurn holds the turn that take takes under the folder's lock, until
-// release.
 func (drops *DropOffs) holdTurn(ctx context.Context, take func(top *localfs.Folder) (turn, error)) (release func(), err error) {
 	top, err := drops.open(true)
 	if err != nil {
