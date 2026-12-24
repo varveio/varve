@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -62,10 +61,7 @@ func (folder *ImportFolder) Directory() *os.File {
 }
 
 // Open opens the regular file at the slash-separated name in the folder
-// (openMember); through root, from the directory root opens. There, an open
-// refused because the name is not a regular file's is fs.ErrNotExist
-// (refusedAsNotRegular), since no later read would open it either. Any
-// other failure is returned as it is, for a later read to try again.
+// (openMember); through root, from the directory root opens.
 func (folder *ImportFolder) Open(ctx context.Context, name string) (seekparquet.SourceFile, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -79,37 +75,15 @@ func (folder *ImportFolder) Open(ctx context.Context, name string) (seekparquet.
 		return nil, err
 	}
 	defer func() { _ = directory.Close() }()
-	file, err := openMember(ctx, directory, name)
-	if err != nil {
-		if folder.refusedAsNotRegular(name, err) {
-			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-		}
-		return nil, err
-	}
-	return file, nil
-}
-
-// refusedAsNotRegular reports whether err, from openMember of name through
-// root, says that name is not a regular file's. ErrNotRegularFile and, for
-// a link, ELOOP say so by themselves. A socket's ENXIO or EOPNOTSUPP can
-// also be a device that failed, so it counts only when a look at the name
-// finds something that is not a regular file. That look decides nothing
-// for any other error: what is at the name now does not explain it.
-func (folder *ImportFolder) refusedAsNotRegular(name string, err error) bool {
-	if errors.Is(err, localfs.ErrNotRegularFile) || errors.Is(err, syscall.ELOOP) {
-		return true
-	}
-	if !errors.Is(err, syscall.ENXIO) && !errors.Is(err, syscall.EOPNOTSUPP) {
-		return false
-	}
-	info, err := folder.root.Lstat(filepath.FromSlash(name))
-	return err == nil && !info.Mode().IsRegular()
+	return openMember(ctx, directory, name)
 }
 
 // openMember opens the regular file at the slash-separated name in
 // directory, one component at a time, following no symbolic link and
-// waiting on no named pipe (localfs.OpenMember), and refuses a file at the
-// end that is not a regular one.
+// waiting on no named pipe (localfs.OpenMember). An open refused because
+// the name is not a regular file's is fs.ErrNotExist (refusedAsNotRegular),
+// since no later read would open it either. Any other failure is returned
+// as it is, for a later read to try again.
 func openMember(ctx context.Context, directory *os.File, name string) (seekparquet.SourceFile, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
@@ -137,6 +111,9 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 
 	file, err := localfs.OpenMember(ctx, parent, name)
 	if err != nil {
+		if refusedAsNotRegular(parent, name, err) {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		}
 		return nil, err
 	}
 	info, err := file.Stat()
@@ -149,6 +126,23 @@ func openMember(ctx context.Context, directory *os.File, name string) (seekparqu
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	return folderFile{File: file, size: info.Size()}, nil
+}
+
+// refusedAsNotRegular reports whether err, from localfs.OpenMember of name
+// in directory, says that name is not a regular file's. ErrNotRegularFile
+// and, for a link, ELOOP say so by themselves. A socket's ENXIO or
+// EOPNOTSUPP can also be a device that failed, so it counts only when a
+// look at the name finds something that is not a regular file. That look
+// decides nothing for any other error: what is at the name now does not
+// explain it.
+func refusedAsNotRegular(directory *os.File, name string, err error) bool {
+	if errors.Is(err, localfs.ErrNotRegularFile) || errors.Is(err, syscall.ELOOP) {
+		return true
+	}
+	if !errors.Is(err, syscall.ENXIO) && !errors.Is(err, syscall.EOPNOTSUPP) {
+		return false
+	}
+	return localfs.MemberIsNotRegular(directory, name)
 }
 
 // Close closes the folder; the dataset over it is closed first.
