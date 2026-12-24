@@ -89,6 +89,7 @@ child under the home it is given (`listingrun.New`), started as the program `Opt
 resolves for each attempt, in the environment `Options.Environment` returns and nothing else
 of the process's; service composes it with the record's resolved home, this executable as
 `os.Executable` finds it at each attempt, and its whole environment.
+Service leaves `Options.OwnProcessGroup` off, so a child shares Varve's process group.
 [listingrun's test](../../internal/listingrun/deps_test.go) refuses the same
 dependencies.
 

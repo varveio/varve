@@ -48,6 +48,8 @@ type childStart struct {
 	arguments     []string
 	environment   func() []string
 	stopAllowance time.Duration
+
+	ownProcessGroup bool
 }
 
 // command is the child's command for one attempt, in the environment
@@ -57,7 +59,7 @@ func (start childStart) command() swathlist.Command {
 	if start.environment != nil {
 		environment = start.environment()
 	}
-	return swathlist.Command{Args: start.arguments, Env: environment}
+	return swathlist.Command{Args: start.arguments, Env: environment, OwnProcessGroup: start.ownProcessGroup}
 }
 
 // resolve is command with the path program resolves now, for the attempt
@@ -129,6 +131,27 @@ type Options struct {
 	// follows its parent, and on Windows a child is asked to stop through
 	// what it follows.
 	StopAllowance time.Duration
+
+	// OwnProcessGroup starts each child, on Linux, in a process group of its
+	// own (swathlist.Command.OwnProcessGroup). What the child started and
+	// is still in that group, such as a credential command, is then asked to
+	// stop with it, and is killed once the child has exited. When this
+	// process dies first, nothing ends what the child started. Nor does
+	// anything when this process cannot observe the child's exit before it
+	// is reaped, which is not expected on Linux: then the group is neither
+	// signaled nor killed, only the child is signaled, and the listing's
+	// Run (storage.ListingProcess.Run) returns the failure, joined to
+	// anything else it returns, while the attempt's outcome stays as the
+	// child said it.
+	//
+	// The child is then outside the terminal's foreground group. A command
+	// it starts that prompts on the terminal, such as a credential helper
+	// asking for a password, is stopped (SIGTTIN) instead of asking. So it
+	// suits only a program that embeds the runner and has no terminal.
+	//
+	// Varve leaves it off: a child shares Varve's process group, and only
+	// the child is signaled. Other systems ignore it.
+	OwnProcessGroup bool
 }
 
 // New is the runner of options, or an error naming what options lack: a
@@ -142,10 +165,11 @@ func New(options Options) (Runner, error) {
 		bindings: options.Bindings,
 		reads:    options.Reads,
 		start: childStart{
-			program:       options.Program,
-			arguments:     slices.Clone(options.Arguments),
-			environment:   options.Environment,
-			stopAllowance: options.StopAllowance,
+			program:         options.Program,
+			arguments:       slices.Clone(options.Arguments),
+			environment:     options.Environment,
+			stopAllowance:   options.StopAllowance,
+			ownProcessGroup: options.OwnProcessGroup,
 		},
 	}, nil
 }
@@ -445,7 +469,10 @@ type endedAttempt struct {
 // S3 directory bucket (directoryBucket): the attempt ends not_listable
 // before the provider is asked anything. Nor is one started for a Bucket
 // whose host, as the child's environment would reach it, does not resolve
-// (unresolvedHost): the attempt ends host_not_found.
+// (unresolvedHost): the attempt ends host_not_found. With
+// Options.OwnProcessGroup, a failure to observe the child's exit
+// (swathlist.InventoryChild.ObservationErr) is joined to what Run returns
+// and changes nothing of the attempt's outcome (Outcome).
 func (listing *listingProcess) Run(ctx context.Context, target storage.ListingTarget, attempt int64) error {
 	if bucket := target.Bucket; bucket != nil && storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
 		listing.ended = &endedAttempt{attempt: attempt, notListable: true}
@@ -481,11 +508,12 @@ func (listing *listingProcess) Run(ctx context.Context, target storage.ListingTa
 	}
 
 	end, err := child.End()
+	observeErr := child.ObservationErr()
 	if err != nil {
-		return errors.Join(stopErr, err)
+		return errors.Join(stopErr, err, observeErr)
 	}
 	listing.ended = &endedAttempt{attempt: attempt, end: end}
-	return stopErr
+	return errors.Join(stopErr, observeErr)
 }
 
 // Outcome is how this process's child said attempt's listing ended
