@@ -93,5 +93,6 @@ An inventory that was listing when its server stopped stays shown as listing unt
 A read-only server opens only a record this release has already created or upgraded.
 It neither finishes a record no open has finished nor upgrades one an earlier release wrote, so open such a home once without `--read-only` first.
 A home on a read-only mount needs `db/varve.db-wal` and `db/varve.db-shm` beside the record already: SQLite cannot create them there, and cannot open the record without them.
+Mount the whole home, not the database file alone, and not from a network share: see [A record in a folder Varve cannot write](known-limits.md#a-record-in-a-folder-varve-cannot-write).
 The rules are in [`Server`, *A read-only server*](../../api/v1/spec/api/schemas/Server.md#a-read-only-server).
 To publish such a record at a public address, see [Serve the browser behind a proxy](serve-behind-a-proxy.md).

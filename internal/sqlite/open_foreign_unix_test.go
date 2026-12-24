@@ -17,13 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// sqliteSharedFirst and sqliteSharedSize are the byte range of the database
-// file that SQLite's unix VFS read-locks for a connection's SHARED lock.
-const (
-	sqliteSharedFirst = 0x40000000 + 2
-	sqliteSharedSize  = 510
-)
-
 // TestOpenReadKeepsLocksOfOpenRecord holds a read transaction on a record
 // and checks, from another process, that a second OpenRead of the record
 // leaves the transaction's SHARED lock on the database file in place.

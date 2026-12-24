@@ -6,6 +6,7 @@
 package sqlite
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,4 +51,14 @@ func keyOfRecord(path string) (recordKey, error) {
 	}
 
 	return recordKey{name: absolute}, nil
+}
+
+// folderWriteRefusal cannot tell here whether dir refuses a write.
+func folderWriteRefusal(dir string) (refusal error, known bool) {
+	return nil, false
+}
+
+// lockRecordShared refuses: this platform has no lock SQLite shares.
+func lockRecordShared(record *os.File) error {
+	return errors.ErrUnsupported
 }

@@ -14,6 +14,16 @@ A program that replaces a database while Varve opens it can change which
 file Varve uses. Stop commands and servers using the home before replacing it.
 [Restore the record](restore.md).
 
+## A record in a folder Varve cannot write
+
+If `db/varve.db` is mounted without its folder, Varve can miss changes
+still in `db/varve.db-wal`. On Linux, Varve refuses the file if it cannot
+write the folder. In a writable folder, as with a container's single-file
+mount, Varve can show old figures without an error.
+
+A network share's locks can miss another machine's write and show mixed
+figures. Mount the record's folder, not the file, from a local disk.
+
 ## A SQLite file beside a refused database
 
 Varve can report `it is not a record this binary can open` if another
@@ -33,7 +43,7 @@ or a live refresh of a registered folder, `--max-duration` stops a wait for
 the mount to open, not a stall partway through. On live `du` and `summary`,
 it limits the listing once the walk starts.
 
-For browsing, you can also use a saved listing.
+To browse, use a saved listing.
 
 ## A mount changes while a listing starts
 
@@ -55,8 +65,8 @@ Or [publish read-only](serve-behind-a-proxy.md).
 
 ## A stored measurement can be incomplete
 
-Check `Coverage` before using a stored measurement. If you need a full
-read, use `--require-full` and check the exit status.
+Check `Coverage` before using a stored measurement. For a full read,
+use `--require-full` and check the exit status.
 [Troubleshoot an incomplete refresh](troubleshooting.md#the-scheduled-refresh-could-not-read-the-path-in-full).
 
 ## macOS keeps some folders private
@@ -152,7 +162,7 @@ scope before treating that amount as the cost of the path.
 
 If you have a native AWS S3 Inventory report, make a new listing with
 Swath. To save a listing of one folder, list it with Swath and import it.
-Keep the listing outside Varve's own inventory folder.
+Keep the listing outside Varve's inventory folder.
 [Import a listing](import-a-listing.md).
 
 ## Two services have the same S3 bucket name
@@ -165,13 +175,13 @@ Check its source against the address from `varve storage show SLUG`.
 ## Windows arm64 lacks a native CI run
 
 CI runs native Go checks on Linux, macOS and Windows amd64. For a
-Windows build that has native checks, use the amd64 archive on an amd64 PC.
+Windows build with native checks, use the amd64 archive on an amd64 PC.
 [Install Varve](install.md).
 
 ## Browser setup on a Mac can preselect an SD card
 
-Check the disks selected in the browser's setup. If you want to leave
-out a card in a built-in reader, untick its volume before adding disks.
+To leave out a card in a built-in reader, untick its volume in the
+browser's setup before adding disks.
 
 ## Windows drive listings can miss files
 
@@ -233,9 +243,9 @@ figures in inventory reports, list the Bucket again.
 
 ## An older release refuses a storage setting
 
-If Varve says it does not know the Bucket's provider or a setting, run
-`varve version` to check which release you are using. To list the Bucket
-or edit its settings, use the release that added it. [Install Varve](install.md).
+If Varve does not know the Bucket's provider or a setting, check your
+release with `varve version`. To list the Bucket or edit its settings, use
+the release that added it. [Install Varve](install.md).
 
 ## Provider prices can differ from estimates
 

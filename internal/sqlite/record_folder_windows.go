@@ -221,3 +221,37 @@ func keyOfRecord(path string) (recordKey, error) {
 
 	return recordKey{name: absolute}, nil
 }
+
+// folderWriteRefusal returns the system's error when dir denies this process
+// adding a file, by opening dir for that access alone, which creates and
+// changes nothing. SQLite's own error does not carry the system's. Any other
+// answer is not known to mean that a file can be created.
+func folderWriteRefusal(dir string) (refusal error, known bool) {
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return nil, false
+	}
+	// On a folder, FILE_WRITE_DATA is the right to add a file.
+	folder, err := windows.CreateFile(name, windows.FILE_WRITE_DATA, recordShare, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return fmt.Errorf("write record folder %s: %w", dir, err), true
+	}
+	if err == nil {
+		_ = windows.CloseHandle(folder)
+	}
+
+	return nil, false
+}
+
+// lockRecordShared takes SQLite's SHARED lock on the open record without
+// waiting, until record is closed.
+func lockRecordShared(record *os.File) error {
+	err := windows.LockFileEx(windows.Handle(record.Fd()), windows.LOCKFILE_FAIL_IMMEDIATELY, 0,
+		sqliteSharedSize, 0, &windows.Overlapped{Offset: sqliteSharedFirst})
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return errRecordLocked
+	}
+
+	return err
+}

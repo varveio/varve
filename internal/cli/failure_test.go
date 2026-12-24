@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/service"
 	"github.com/varveio/varve/internal/sqlite"
@@ -81,6 +83,80 @@ func TestRecordThatCannotBeOpened(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			exit := Run(t.Context(), New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{}), []string{"register", folder})
 			commandRun{stdout.String(), stderr.String(), exit}.check(t, commandRun{stderr: strings.ReplaceAll(tc.want, "%s", folder), exit: exitFailure})
+		})
+	}
+}
+
+// TestUnwritableRecordFolder opens a record in a folder that permissions
+// or a read-only mount keep from being written, and checks that the message
+// names the folder and ends with the step api/v1/spec/cli/errors.md gives
+// (The unwritable record step). It opens a record to hold the wiring: the
+// step depends on the store's error keeping the system's.
+func TestUnwritableRecordFolder(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		folder func(parent string) string
+		open   func(ctx context.Context, path string) (*sqlite.Store, error)
+	}{
+		{
+			// An empty file is a record at schema version 0, the oldest.
+			name:   "a record that needs its schema upgraded",
+			args:   []string{"status"},
+			folder: func(parent string) string { return parent },
+			open: func(ctx context.Context, path string) (*sqlite.Store, error) {
+				store, _, err := sqlite.OpenRead(ctx, path)
+				return store, err
+			},
+		},
+		{
+			// No test mounts a filesystem here: this is the store's
+			// refusal of a folder on a read-only mount.
+			name:   "a folder on a read-only mount",
+			args:   []string{"status"},
+			folder: func(parent string) string { return parent },
+			open: func(_ context.Context, path string) (*sqlite.Store, error) {
+				if runtime.GOOS == "windows" {
+					t.Skip("EROFS is an error of Unix")
+				}
+				folder := filepath.Dir(path)
+				cause := &fs.PathError{Op: "write", Path: folder, Err: syscall.EROFS}
+				return nil, apierr.Wrap(apierr.CodeUnavailable, "check that the record folder "+folder+" is accessible and writable", nil, apierr.RecordFailure(cause))
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := t.TempDir()
+			folder := tc.folder(parent)
+			path := filepath.Join(folder, "varve.db")
+			if folder == parent {
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(parent, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+			connect := func(ctx context.Context, _ func(string)) (*apiv1.ClientWithResponses, func() error, error) {
+				store, err := tc.open(ctx, path)
+				if err == nil {
+					_ = store.Close()
+					t.Skip("process can write under mode 0555")
+				}
+				return nil, nil, err
+			}
+
+			t.Setenv("VARVE_ENDPOINT", "")
+			var stdout, stderr bytes.Buffer
+			root := New(connect, connect, &stdout, &stderr, BuildInfo{}, Runners{})
+			exit := Run(t.Context(), root, tc.args)
+			message := stderr.String()
+			if exit != 1 || stdout.Len() != 0 || !strings.Contains(message, folder) ||
+				!strings.HasSuffix(message, "\n  to use another record folder: set VARVE_HOME to a writable directory\n") ||
+				strings.Contains(message, "fault in varve") {
+				t.Fatalf("exit %d, stdout %q, stderr %q", exit, stdout.String(), message)
+			}
 		})
 	}
 }

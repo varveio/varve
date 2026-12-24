@@ -15,6 +15,14 @@ the same changes when they use the same home. If you share the record
 through `varve serve`, clients connected to that server see those changes
 too. See [The server](server.md).
 
+Commands that only read can use a home whose folders you cannot write, such
+as a read-only mount. There, `varve serve --read-only` needs
+`db/varve.db-wal` and `db/varve.db-shm` beside the record already.
+
+Mount the whole home, and not from a network share. On Linux, Varve
+refuses a database file mounted alone into a folder it cannot write.
+See [A record in a folder Varve cannot write](../guide/known-limits.md#a-record-in-a-folder-varve-cannot-write).
+
 ## Example
 
 To try a guide's example, open a new local shell in a new, empty folder.
