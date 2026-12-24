@@ -40,3 +40,21 @@ func TestIndexLimitRefusesUse(t *testing.T) {
 		}
 	}
 }
+
+// TestAnInternalFailureIsNoRefusalOfTheListing keeps an internal failure of
+// the server as it is, wherever the listing is read: it says nothing of the
+// listing, so nothing records it as the inventory's use_error.
+func TestAnInternalFailureIsNoRefusalOfTheListing(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	inventory := extid.Payload{2}
+	internal := fmt.Errorf("reading: %w", apierr.New(apierr.CodeInternal, "the read was not admitted", nil))
+	for name, err := range map[string]error{
+		"use":         unreadable(t.Context(), id, inventory, internal),
+		"read in use": InventoryUnreadable(id, inventory, internal),
+		"named":       namedUnreadable(t.Context(), id, inventory, internal),
+	} {
+		if _, refused := UseRefusal(err); err != internal || refused {
+			t.Errorf("%s = %v, refused %t; want the failure itself", name, err, refused)
+		}
+	}
+}

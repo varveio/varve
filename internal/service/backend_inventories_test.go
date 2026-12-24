@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/varveio/varve/internal/listingread"
+	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/responsecheck"
 	"github.com/varveio/varve/internal/server"
 	"github.com/varveio/varve/internal/sqlite"
@@ -46,6 +48,27 @@ func newWiredRecord(t *testing.T) wiredRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return wireRecord(t, home, backend, closeRecord)
+}
+
+// newWiredRecordReading is newWiredRecord whose listing reads are built
+// with options.
+func newWiredRecordReading(t *testing.T, options listingread.Options) wiredRecord {
+	t.Helper()
+	home := Home(filepath.Join(t.TempDir(), "home"))
+	store, err := sqlite.Open(t.Context(), home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), options)
+	backend := record.backend()
+	return wireRecord(t, home, backend, closeAfterListings(backend, record.close))
+}
+
+// wireRecord serves backend, over the record of home, which closeRecord
+// closes when the test ends.
+func wireRecord(t *testing.T, home Home, backend server.Backend, closeRecord func() error) wiredRecord {
+	t.Helper()
 	t.Cleanup(func() {
 		if err := closeRecord(); err != nil {
 			t.Error(err)

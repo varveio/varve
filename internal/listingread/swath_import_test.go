@@ -258,7 +258,7 @@ func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 				}
 			})
 
-			opened, release, err := openImportListing(t.Context(), dataset, 0)
+			opened, release, err := openImportListing(t.Context(), dataset, seekparquet.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,7 +315,7 @@ func TestManagedListingLeftNothingOutOnlyByAnEmptyExclusionList(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Run("rows and version", func(t *testing.T) {
-			opened, release, err := openImportListing(t.Context(), dataset, 0)
+			opened, release, err := openImportListing(t.Context(), dataset, seekparquet.Limits{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -404,7 +404,7 @@ func TestManagedListingChecksVolumeIDWithoutDevice(t *testing.T) {
 		coverage["filters"] = []any{map[string]any{"filter": "one_file_system", "value": nil}}
 		coverage["exclusions"] = []any{}
 	})
-	opened, release, err := openImportListing(t.Context(), dataset, 0)
+	opened, release, err := openImportListing(t.Context(), dataset, seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestExternalInventoryReadsFirstManifestWithMalformedCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opened, release, err := openImportListing(t.Context(), directory, 0)
+	opened, release, err := openImportListing(t.Context(), directory, seekparquet.Limits{})
 	if err != nil {
 		t.Fatalf("import manifest.json beside malformed CURRENT: %v", err)
 	}

@@ -5,6 +5,7 @@ package listingrun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -107,12 +108,19 @@ func inventorySamplePhase(state string) storage.InventoryProgressPhase {
 
 // InventoryStoredBytes measures a managed inventory's initial and retained
 // version manifests and the distinct listing files they name; the initial
-// one is manifest.json, never the version swath's CURRENT names. An
-// unreadable manifest or listing file leaves the size unknown.
+// one is manifest.json, never the version swath's CURRENT names. Each is
+// read with the reads' limits (listingread.Reads.DatasetLimits), in one
+// read the reads admit (listingread.Reads.Admit). An unreadable manifest
+// or listing file, or a read not admitted, leaves the size unknown.
 func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.StorageID, id extid.Payload, digest string) *int64 {
 	if runner.home == "" {
 		return nil
 	}
+	release, err := runner.reads.Admit(ctx)
+	if err != nil {
+		return nil
+	}
+	defer release()
 	location := filepath.Join(runner.home, inventoriesFolder, storageID.String(), extid.NewInventoryID(id).String())
 	folder, err := listingread.OpenImportFolder(ctx, location)
 	if err != nil {
@@ -124,6 +132,7 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 	if err != nil {
 		return nil
 	}
+	limits := runner.reads.DatasetLimits()
 	initialDigest := strings.ToLower(digest)
 	lineage := dataset.Metadata().InitialManifestSHA256
 	var sizes []int64
@@ -139,7 +148,7 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 	collect(dataset)
 
 	if lineage != nil {
-		initial, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName})
+		initial, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName, Limits: limits})
 		if err != nil {
 			return nil
 		}
@@ -160,7 +169,7 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 			continue
 		}
 		path := inventoryVersionManifestDir + "/" + version + ".json"
-		dataset, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: path})
+		dataset, err := reader.Open(ctx, folder, seekparquet.OpenOptions{ManifestPath: path, Limits: limits})
 		if err != nil {
 			var semantic *reader.SemanticError
 			var limit *seekparquet.LimitError
@@ -169,7 +178,7 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 				(limit.Limit == seekparquet.LimitManifestNesting || limit.Limit == seekparquet.LimitParts)
 			parseFailure := code == seekparquet.CodeInvalidManifest || code == seekparquet.CodeUnsupportedVersion ||
 				errors.As(err, &semantic) || parseLimit
-			if parseFailure && unrelatedManifest(ctx, folder, path, initialDigest) {
+			if parseFailure && unrelatedManifest(ctx, folder, path, initialDigest, limits.ManifestBytes) {
 				continue
 			}
 			return nil
@@ -198,17 +207,18 @@ func (runner Runner) InventoryStoredBytes(ctx context.Context, storageID extid.S
 }
 
 // unrelatedManifest checks only the lineage of a readable JSON object
-// that failed full manifest parsing. An unknown lineage leaves the
-// measurement unresolved when the candidate cannot be decoded.
-func unrelatedManifest(ctx context.Context, folder *listingread.ImportFolder, path, initialDigest string) bool {
+// that failed full manifest parsing, of at most manifestBytes, zero for
+// the reader's default. An unknown lineage leaves the measurement
+// unresolved when the candidate cannot be decoded.
+func unrelatedManifest(ctx context.Context, folder *listingread.ImportFolder, path, initialDigest string, manifestBytes int64) bool {
 	file, err := folder.Open(ctx, path)
 	if err != nil {
 		return false
 	}
 	defer file.Close()
 
-	// Match SeekParquet's default manifest size limit.
-	const manifestLimit = 64 << 20
+	// SeekParquet's default manifest size limit.
+	manifestLimit := cmp.Or(manifestBytes, 64<<20)
 	size := file.Size()
 	if size < 0 || size > manifestLimit {
 		return false

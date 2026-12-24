@@ -98,6 +98,13 @@ func (source *listingSource) LargeBucketPatterns(ctx context.Context, bucket sto
 // counts the version handle names alone: where that version is gone, it
 // refuses with explore.ErrInventoryMoved.
 func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error) {
+	return admitted(ctx, source.limits, func() (*int64, error) {
+		return source.bucketFiles(ctx, bucket, id, handle, path)
+	})
+}
+
+// bucketFiles is BucketFiles, admitted.
+func (source *listingSource) bucketFiles(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string) (*int64, error) {
 	lease, err := source.inventories.acquire(ctx, recordInventorySource(bucket), id, handle)
 	if err != nil {
 		return nil, usageCause(inventoryListingRefusal(id, handle, err))
@@ -122,8 +129,19 @@ func (source *listingSource) BucketFiles(ctx context.Context, bucket storage.Buc
 
 // bucketPatterns reads the patterns of path from the listing handle names,
 // refusing with PATH_PATTERNS_READ_LIMIT past limit entries. With early,
-// its first pass may stop (patternScan): stopped says so.
-func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathshape.Summary, stopped bool, err error) {
+// its first pass may stop (patternScan): stopped says so. It is one read
+// admitted (Options.Admit).
+func (source *listingSource) bucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (pathshape.Summary, bool, error) {
+	release, err := source.limits.admit(ctx)
+	if err != nil {
+		return pathshape.Summary{}, false, err
+	}
+	defer release()
+	return source.scanBucketPatterns(ctx, bucket, id, handle, path, limit, early)
+}
+
+// scanBucketPatterns is bucketPatterns, admitted.
+func (source *listingSource) scanBucketPatterns(ctx context.Context, bucket storage.BucketRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, limit int64, early bool) (summary pathshape.Summary, stopped bool, err error) {
 	listing, err := source.openUsageListing(ctx, recordInventorySource(bucket), id, handle, false)
 	if err != nil {
 		return pathshape.Summary{}, false, usageCause(err)

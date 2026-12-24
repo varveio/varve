@@ -493,13 +493,16 @@ func datasetPrefixRows(dataset *reader.Dataset) prefixRows {
 
 // CheckInventoryListing rechecks the manifest before serving cached inventory
 // rows, and refuses an inventory the browser does not read
-// (inventoryBrowser.refusal).
+// (inventoryBrowser.refusal). It is one read admitted (Options.Admit).
 func (source *listingSource) CheckInventoryListing(ctx context.Context, id extid.StorageID, handle storage.InventoryHandleRecord) error {
-	if err := source.inventories.recheck(ctx, id, handle); err != nil {
-		outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
-		return inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
-	}
-	return nil
+	_, err := admitted(ctx, source.limits, func() (struct{}, error) {
+		if err := source.inventories.recheck(ctx, id, handle); err != nil {
+			outcome := listingOutcome(ctx, ctx, 0, err, outcomeOpenFailed)
+			return struct{}{}, inventoryChildrenError(ctx, outcome, inventoryListingRefusal(id, handle, err))
+		}
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // readInventory runs read on the attached inventory of id, held open by a
@@ -519,8 +522,16 @@ func (source *listingSource) readInventory(ctx context.Context, inventory invent
 // inventory has moved to a later version (inventoryBrowser.acquire), it
 // refuses with INVALID_CURSOR, which wraps explore.ErrInventoryMoved, and
 // reads nothing, so that what the caller matched against handle's version
-// is never joined to another's rows.
+// is never joined to another's rows. It is the one read of a listing of a
+// browsing call, admitted (Options.Admit).
 func (source *listingSource) readInventoryVersion(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, budget time.Duration, exact bool, read inventoryRead) (bool, error) {
+	return admitted(ctx, source.limits, func() (bool, error) {
+		return source.readAdmittedVersion(ctx, inventory, id, handle, budget, exact, read)
+	})
+}
+
+// readAdmittedVersion is readInventoryVersion, admitted.
+func (source *listingSource) readAdmittedVersion(ctx context.Context, inventory inventorySource, id extid.StorageID, handle storage.InventoryHandleRecord, budget time.Duration, exact bool, read inventoryRead) (bool, error) {
 	start := time.Now()
 	operationCtx, cancel := childrenContext(ctx, budget)
 	defer cancel()
@@ -606,10 +617,10 @@ func listingOutcome(operationCtx, ctx context.Context, budget time.Duration, err
 }
 
 // inventoryChildrenError maps a failed inventory page: the caller's
-// cancellation, a portable error, a refused inventory with its recovery, a
-// feature the reader does not read, a page token issued for another level,
-// a path the inventory has as another kind, or proves absent, else
-// unavailable.
+// cancellation, a portable error, a refused inventory with its recovery,
+// as one past a limit of the reader (readerLimit) is, a feature the reader
+// does not read, a page token issued for another level, a path the
+// inventory has as another kind, or proves absent, else unavailable.
 func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
@@ -619,7 +630,7 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 	switch {
 	case errors.As(err, &portable):
 		return portable
-	case outcome == outcomeInvalidInventory:
+	case outcome == outcomeInvalidInventory, readerLimit(err):
 		return refusedInventoryHandle(err)
 	case outcome == outcomeUnsupported:
 		return unsupportedInventoryHandle(unsupported)
@@ -635,7 +646,8 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 
 // inventoryListingRefusal reports a recorded listing that is missing, has
 // an unreadable or different manifest, or has unreadable Parquet data, or
-// whose key indexes need more memory than a read keeps (indexLimit).
+// one past another of the reader's limits (readerLimit), or whose key
+// indexes need more memory than a read keeps (indexLimit).
 func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
 	if handle.InventoryID == nil {
 		return err
@@ -646,7 +658,7 @@ func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleR
 	code := seekparquet.RefusalCodeOf(err)
 	unreadableParquet := code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
 	switch {
-	case unreadableParquet, errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
+	case unreadableParquet, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
 	default:
 		return err
 	}

@@ -6,20 +6,26 @@ package listingread
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/varve/internal/apierr"
+	"github.com/varveio/varve/internal/explore"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathsource"
 	"github.com/varveio/varve/internal/swathtest"
 	"github.com/varveio/varve/internal/testtemp"
+	"github.com/varveio/varve/internal/usage"
 )
 
 // TestOneOpenerReachesEveryLiveRead builds the reads with an opener of a
@@ -126,4 +132,259 @@ func locatorOf(t *testing.T) string {
 	t.Helper()
 	locator := testtemp.NewDisk(t).Address
 	return locator.String()
+}
+
+// TestDatasetLimitsReachEveryRead reads a local listing of a Bucket,
+// through reads built with no limits and then with a manifest limit of one
+// byte (Options.Datasets), on paths that opened a listing with the
+// reader's defaults whatever those said: the Resolver's inventory
+// metadata, an import (Importer) and a settlement (ReadFolderListing).
+// Each reads the listing without limits, and each refuses it with them.
+func TestDatasetLimitsReachEveryRead(t *testing.T) {
+	ctx := t.Context()
+	directory := swathtest.Dataset(t, swathtest.S3Objects)
+	handle := fixtureHandle(t, directory)
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, home := openInventoryTestRecord(t)
+	store, err := sqlite.Open(ctx, home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	for _, limits := range []seekparquet.Limits{{}, {ManifestBytes: 1}} {
+		reads := New(store, Options{RecordHome: string(home), Datasets: DatasetReads{Limits: limits}})
+		t.Cleanup(func() { _ = reads.Close() })
+		publication := reads.Resolver("test").(storage.ListingPublication)
+		for name, read := range map[string]func() error{
+			"publication time": func() error { _, err := publication.ListingPublishedAt(ctx, handle); return err },
+			"space":            func() error { _, err := publication.ListingSpace(ctx, handle); return err },
+			"import":           func() error { _, err := reads.Importer().ReadListing(ctx, directory, bucket); return err },
+			"settlement": func() error {
+				open := func() (*os.Root, error) { return os.OpenRoot(directory) }
+				_, err := reads.ReadFolderListing(ctx, bucket, open, nil, nil)
+				return err
+			},
+		} {
+			if err := read(); (err != nil) != (limits != seekparquet.Limits{}) {
+				t.Errorf("%s with limits %+v = %v", name, limits, err)
+			}
+		}
+	}
+}
+
+// errGone is the cause of the end of a caller's context that a test's
+// admission (Options.Admit) ends, as a client that leaves while its read
+// waits.
+var errGone = errors.New("the client went away")
+
+// TestAdmitReachesEveryRead builds the reads with an admission
+// (Options.Admit) and asks each read of a saved listing, once, of a local
+// listing of a Bucket or of a Filesystem's listing in use: browsing, usage
+// reports and patterns, figures and groups, the Resolver's reads, an
+// import and a settlement. An admission that waits until its caller has
+// left fails each read, asked once, with the context's cause; one that
+// fails while the caller waits fails it as an internal failure of the
+// server. One that admits is asked once for each read, which succeeds, and
+// released once it is over; a read that returns a source holds its one
+// admission until the source is closed, and closing it again releases
+// nothing more.
+func TestAdmitReachesEveryRead(t *testing.T) {
+	ctx := t.Context()
+	directory := swathtest.Dataset(t, swathtest.S3Objects)
+	handle := fixtureHandle(t, directory)
+	bucket, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1"), UsePathStyle: boolPointer(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bucketRecord := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: stringPointer("us-east-1")}
+	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{2}}}
+
+	record := newListerRecord(t)
+	record.CompletedListing(t)
+	workID := record.WorkID(t)
+	work, err := record.store.GetFilesystemByID(ctx, workID.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, attached, err := record.store.GetInventoryHandle(ctx, workID)
+	if err != nil || !attached {
+		t.Fatalf("the listing of work in use = %t, %v", attached, err)
+	}
+	filesystem, err := record.store.InventoryAttachmentBinding(ctx, workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// refused names what the hook keeps to itself, which no answer carries.
+	refused := errors.New("queue-7 at 10.0.0.1 is busy")
+	for _, mode := range []string{"leaves", "fails", "admits"} {
+		var asked, released atomic.Int32
+		admit := &struct{ leave context.CancelCauseFunc }{}
+		hook := func(ctx context.Context) (func(), error) {
+			asked.Add(1)
+			switch mode {
+			case "leaves":
+				admit.leave(errGone)
+				return nil, context.Cause(ctx)
+			case "fails":
+				return nil, refused
+			}
+			return func() { released.Add(1) }, nil
+		}
+		reads := New(record.store, Options{RecordHome: string(record.home), Admit: hook})
+		t.Cleanup(func() { _ = reads.Close() })
+		resolver := reads.Resolver("test")
+		publication := resolver.(storage.ListingPublication)
+		source := func(source observation.MultiSource, err error) (io.Closer, error) {
+			closer, _ := source.(io.Closer)
+			return closer, err
+		}
+		done := func(err error) (io.Closer, error) { return nil, err }
+		for name, read := range map[string]struct {
+			// holds says the read returns a source that holds its
+			// admission until it is closed.
+			holds bool
+			read  func(ctx context.Context) (io.Closer, error)
+		}{
+			"contents of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ListBucketChildren(ctx, bucketRecord, explore.BucketChildrenRequest{ID: bucketID, Limit: 10, Handle: &handle})
+				return done(err)
+			}},
+			"a key of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.InventoryBucketObject(ctx, bucketID, bucketRecord, "a", handle)
+				return done(err)
+			}},
+			"a folder of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.InventoryBucketFolder(ctx, bucketID, bucketRecord, "a", handle, true)
+				return done(err)
+			}},
+			"a level to sort": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				return done(reads.CheckLevelSortable(ctx, bucketRecord, bucketID, handle, ""))
+			}},
+			"an inventory checked again": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				return done(reads.CheckInventoryListing(ctx, bucketID, handle))
+			}},
+			"the files under a path": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.BucketFiles(ctx, bucketRecord, bucketID, handle, "")
+				return done(err)
+			}},
+			"patterns of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.BucketPatterns(ctx, bucketRecord, bucketID, handle, "", 0)
+				return done(err)
+			}},
+			"every pattern of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, _, err := reads.LargeBucketPatterns(ctx, bucketRecord, bucketID, handle, "")
+				return done(err)
+			}},
+			"usage of a Bucket": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, _, err := reads.BucketUsage(ctx, bucketRecord, explore.StorageUsageRequest{ID: bucketID, Handle: &handle})
+				return done(err)
+			}},
+			"contents of a Filesystem": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ListFilesystemInventoryChildren(ctx, work, listed, storage.FilesystemContentsRequest{ID: workID, Limit: 10})
+				return done(err)
+			}},
+			"totals of a Filesystem's folders": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.TotalFilesystemInventoryDirectories(ctx, workID, work, listed, "", nil)
+				return done(err)
+			}},
+			"patterns of a Filesystem": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, _, _, err := reads.FilesystemPatterns(ctx, work, workID, listed, "", 0)
+				return done(err)
+			}},
+			"usage of a Filesystem": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, _, err := reads.FilesystemUsage(ctx, work, explore.StorageUsageRequest{ID: workID, Handle: &listed})
+				return done(err)
+			}},
+			"usage of a machine": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				mounts := []explore.UsageMount{{Filesystem: work, Handle: &listed, Path: "/"}}
+				_, err := reads.MachineUsage(ctx, mounts, usage.Request{}, func(path string) string { return path })
+				return done(err)
+			}},
+			"figures": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ReadFigures(ctx, bucketID, storage.FiguresSource{Binding: bucket, Handle: handle}, usage.FiguresRequest{})
+				return done(err)
+			}},
+			"groups": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.ReadGroupOwn(ctx, workID, storage.GroupInventory{Binding: filesystem, Handle: listed})
+				return done(err)
+			}},
+			"publication time": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := publication.ListingPublishedAt(ctx, handle)
+				return done(err)
+			}},
+			"space": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := publication.ListingSpace(ctx, handle)
+				return done(err)
+			}},
+			"inventory of a Bucket": {holds: true, read: func(ctx context.Context) (io.Closer, error) {
+				return source(resolver.(storage.InventoryRefreshObserverResolver).ResolveInventory(ctx, bucketID, bucket, handle))
+			}},
+			"inventory of a Filesystem": {holds: true, read: func(ctx context.Context) (io.Closer, error) {
+				return source(resolver.(storage.InventoryRefreshObserverResolver).ResolveInventory(ctx, workID, filesystem, listed))
+			}},
+			"named listing": {holds: true, read: func(ctx context.Context) (io.Closer, error) {
+				return source(resolver.(storage.NamedListingResolver).ResolveNamedListing(ctx, workID, filesystem, listed))
+			}},
+			"import": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				_, err := reads.Importer().ReadListing(ctx, directory, bucket)
+				return done(err)
+			}},
+			"settlement": {holds: false, read: func(ctx context.Context) (io.Closer, error) {
+				open := func() (*os.Root, error) { return os.OpenRoot(directory) }
+				_, err := reads.ReadFolderListing(ctx, bucket, open, nil, nil)
+				return done(err)
+			}},
+		} {
+			readCtx, leave := context.WithCancelCause(ctx)
+			askedBefore, releasedBefore := asked.Load(), released.Load()
+			admit.leave = leave
+			closer, err := read.read(readCtx)
+			leave(nil)
+			if got := asked.Load() - askedBefore; got != 1 {
+				t.Errorf("%s asked for %d admissions, want one", name, got)
+			}
+			var reported *apierr.Error
+			switch mode {
+			case "leaves":
+				if !errors.Is(err, errGone) {
+					t.Errorf("%s once its caller left = %v, want the cause it left with", name, err)
+				}
+				continue
+			case "fails":
+				if !errors.As(err, &reported) || reported.Code() != apierr.CodeInternal || errors.Is(err, refused) || strings.Contains(err.Error(), refused.Error()) {
+					t.Errorf("%s with an admission that fails = %v, want INTERNAL, not the hook's error", name, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s = %v", name, err)
+				continue
+			}
+			if read.holds != (closer != nil) {
+				t.Errorf("%s returned closer %v, want one %t", name, closer, read.holds)
+				continue
+			}
+			outstanding := int32(0)
+			if read.holds {
+				outstanding = 1
+			}
+			if got := released.Load() - releasedBefore; got != 1-outstanding {
+				t.Errorf("%s released %d admissions as it returned, want %d", name, got, 1-outstanding)
+			}
+			if !read.holds {
+				continue
+			}
+			for range 2 {
+				_ = closer.Close()
+				if got := released.Load() - releasedBefore; got != 1 {
+					t.Errorf("%s released %d admissions once closed, want one", name, got)
+				}
+			}
+		}
+	}
 }

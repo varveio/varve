@@ -29,8 +29,10 @@ import (
 // checks every part. A failure for the index limit is marked so
 // (markIndexLimit).
 func (source *listingSource) ReadGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {
-	own, err := source.readGroupOwn(ctx, id, selection)
-	return own, markIndexLimit(err)
+	return admitted(ctx, source.limits, func() (map[string]*storage.GroupOwn, error) {
+		own, err := source.readGroupOwn(ctx, id, selection)
+		return own, markIndexLimit(err)
+	})
 }
 
 func (source *listingSource) readGroupOwn(ctx context.Context, id extid.StorageID, selection storage.GroupInventory) (map[string]*storage.GroupOwn, error) {

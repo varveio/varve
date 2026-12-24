@@ -38,10 +38,7 @@ type inventoryBrowser struct {
 	// nil is silent.
 	logger *slog.Logger
 
-	// reads, set before the browser serves, say how it reads the
-	// inventories it opens; zero is recordedReads.
-	reads DatasetReads
-	// limits give the reads of a browser whose reads are unset
+	// limits give the reads of the inventories the browser opens
 	// (settings.recordedReads), and whether it refuses an inventory kept
 	// in an object store (refusal); nil is the default.
 	limits *settings
@@ -153,8 +150,8 @@ func newInventoryBrowser(handles storage.InventoryRepository) *inventoryBrowser 
 
 // private is a browser of its own over browser's handles, which shares no
 // open inventory with it, for a read that must not share a listing's
-// client, and reads as browser does: with its limits, and logging where
-// it logs.
+// client, and reads as browser does: with its limits, refusing what it
+// refuses, and logging where it logs.
 func (browser *inventoryBrowser) private() *inventoryBrowser {
 	private := newInventoryBrowser(browser.handles)
 	if private != nil {
@@ -206,19 +203,16 @@ func (browser *inventoryBrowser) acquire(ctx context.Context, source inventorySo
 }
 
 // reopen opens the inventory handle names again, as reopenSwathListing
-// does, read as the browser's reads say.
+// does, read as the browser's limits say.
 func (browser *inventoryBrowser) reopen(ctx context.Context, handle storage.InventoryHandleRecord, source inventorySource, cache *objfile.ByteCache) (*swathListing, error) {
-	reads := browser.reads
-	if reads.Limits == (seekparquet.Limits{}) {
-		reads = browser.limits.recordedReads()
-	}
+	reads := browser.limits.recordedReads()
 	reads.localOnly = browser.localOnly()
 	return reopenSwathListing(ctx, handle, source, cache, reads)
 }
 
 // recordedReads are the browser's limits' reads of a recorded dataset
-// opened again (settings.recordedReads), whatever reads the browser
-// sets; a nil browser reads with the defaults.
+// opened again (settings.recordedReads); a nil browser reads with the
+// defaults.
 func (browser *inventoryBrowser) recordedReads() DatasetReads {
 	if browser == nil {
 		return DatasetReads{}

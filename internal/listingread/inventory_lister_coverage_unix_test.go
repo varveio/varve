@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
@@ -62,7 +63,7 @@ func TestInventoryVersionRecountWithOnlyEmptyDirectories(t *testing.T) {
 	}
 	record := openListerRecord(t, Home(filepath.Join(t.TempDir(), "home")), root)
 	listed := record.ListOnce(t)
-	opened, release, err := openImportListing(t.Context(), listed["location"].(string), 0)
+	opened, release, err := openImportListing(t.Context(), listed["location"].(string), seekparquet.Limits{})
 	if err != nil {
 		t.Fatal(err)
 	}

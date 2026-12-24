@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/varveio/swath/objfile"
@@ -45,7 +46,7 @@ type inventoryObserver struct {
 // its manifest says, refusing a manifest other than the one handle names
 // (storage.ListingPublication).
 func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handle storage.InventoryHandleRecord) (time.Time, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
+	metadata, err := resolver.pinnedListingMetadata(ctx, handle)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -58,7 +59,7 @@ func (resolver *inventoryResolver) ListingPublishedAt(ctx context.Context, handl
 // ListingSpace returns the pinned Filesystem listing's recorded volume space,
 // or nil for a Bucket listing or one without a complete measurement.
 func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle storage.InventoryHandleRecord) (*usage.FilesystemSpace, error) {
-	metadata, err := pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
+	metadata, err := resolver.pinnedListingMetadata(ctx, handle)
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +67,14 @@ func (resolver *inventoryResolver) ListingSpace(ctx context.Context, handle stor
 		return nil, nil
 	}
 	return filesystemSpace(metadata), nil
+}
+
+// pinnedListingMetadata is pinnedListingMetadata of handle, admitted and
+// with the resolver's reads.
+func (resolver *inventoryResolver) pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord) (reader.Metadata, error) {
+	return admitted(ctx, resolver.limits, func() (reader.Metadata, error) {
+		return pinnedListingMetadata(ctx, handle, resolver.limits.recordedReads())
+	})
 }
 
 func pinnedListingMetadata(ctx context.Context, handle storage.InventoryHandleRecord, reads DatasetReads) (reader.Metadata, error) {
@@ -109,6 +118,13 @@ func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding stora
 		return resolver.ListingVolumeMatches(ctx, binding, handle.VolumeID)
 	}
 
+	return admitted(ctx, resolver.limits, func() (bool, error) {
+		return resolver.listingOnDevice(ctx, handle, *device)
+	})
+}
+
+// listingOnDevice is ListingOnDevice of a listing that is read, admitted.
+func (resolver *liveResolver) listingOnDevice(ctx context.Context, handle storage.InventoryHandleRecord, device uint64) (bool, error) {
 	opened, err := openRecordedDataset(ctx, handle, nil, resolver.limits.recordedReads())
 	if err != nil {
 		return false, err
@@ -121,7 +137,7 @@ func (resolver *liveResolver) ListingOnDevice(ctx context.Context, binding stora
 	}
 	defer func() { _ = inventory.Close() }()
 
-	fits, err := listingOnDevice(ctx, inventory, *device, scopeKey(opened.dataset.Metadata()))
+	fits, err := listingOnDevice(ctx, inventory, device, scopeKey(opened.dataset.Metadata()))
 	return fits, markIndexLimit(err)
 }
 
@@ -209,6 +225,14 @@ func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id exti
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Bucket && id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid inventory resolver")
 	}
+	return admittedSource(ctx, resolver.limits, func(release func()) (observation.MultiSource, error) {
+		return resolver.resolveInventory(ctx, id, binding, handle, release)
+	})
+}
+
+// resolveInventory is ResolveInventory, admitted: the source it returns
+// calls admitted once it is closed.
+func (resolver *inventoryResolver) resolveInventory(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, admitted func()) (observation.MultiSource, error) {
 	if resolver.inventories == nil {
 		return nil, apierr.New(apierr.CodeCapabilityUnavailable, "inventory refresh is unavailable", nil)
 	}
@@ -271,9 +295,26 @@ func (resolver *inventoryResolver) ResolveInventory(ctx context.Context, id exti
 			listed.RootAllocatedBytes = manifestRootAllocatedBytes(metadata)
 		}
 
-		return &filesystemInventoryObserver{inventory: listed, version: resolver.version, release: lease.release, scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
+		return &filesystemInventoryObserver{inventory: listed, version: resolver.version, release: releasing(lease.release, admitted), scopePrefix: handle.ScopePrefix, manifestPrefix: manifestPrefix}, nil
 	}
-	return &inventoryObserver{unreadEntriesOnly: handle.UnreadEntriesOnly, inventory: inventory, publishedAt: handle.PublishedAt, version: resolver.version, readError: inventoryRefreshError, release: lease.release}, nil
+	return &inventoryObserver{unreadEntriesOnly: handle.UnreadEntriesOnly, inventory: inventory, publishedAt: handle.PublishedAt, version: resolver.version, readError: inventoryRefreshError, release: releasing(lease.release, admitted)}, nil
+}
+
+// releasing calls each release in turn, the first time it is called
+// alone, so that a source closed twice gives back what it holds once. A
+// release that panics does not stop the ones after it.
+func releasing(releases ...func()) func() {
+	return sync.OnceFunc(func() { releaseInTurn(releases) })
+}
+
+// releaseInTurn calls each of releases in turn, each after the one before
+// it returns or panics.
+func releaseInTurn(releases []func()) {
+	if len(releases) == 0 {
+		return
+	}
+	defer releaseInTurn(releases[1:])
+	releases[0]()
 }
 
 // rootDeviceOpener opens the Filesystem's root at root for
@@ -430,16 +471,16 @@ func relativeInventoryPath(folder, path string) string {
 	return strings.TrimPrefix(path, folder+"/")
 }
 
-// Close closes the lister and releases the run's lease; it is idempotent.
+// Close closes the lister and releases the run's lease, even when closing
+// panics; it is idempotent.
 func (observer *filesystemInventoryObserver) Close() error {
 	if observer == nil || observer.inventory.Lister == nil {
 		return nil
 	}
-	err := observer.inventory.Lister.Close()
 	if observer.release != nil {
-		observer.release()
+		defer observer.release()
 	}
-	return err
+	return observer.inventory.Lister.Close()
 }
 
 // ObserveMany returns one result per captured path, in order, from one
@@ -499,16 +540,16 @@ func (observer *inventoryObserver) summarize(ctx context.Context, paths []string
 	return summaries, err
 }
 
-// Close closes the lister and releases the run's lease; it is idempotent.
+// Close closes the lister and releases the run's lease, even when closing
+// panics; it is idempotent.
 func (observer *inventoryObserver) Close() error {
 	if observer == nil || observer.inventory == nil {
 		return nil
 	}
-	err := observer.inventory.Close()
 	if observer.release != nil {
-		observer.release()
+		defer observer.release()
 	}
-	return err
+	return observer.inventory.Close()
 }
 
 // inventoryResult maps one path's summary to the result the live Bucket

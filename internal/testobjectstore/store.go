@@ -37,6 +37,7 @@ type Store struct {
 	mu      sync.Mutex
 	objects map[string]storeObject
 	clock   time.Time
+	lists   int
 	// sorted is the keys of objects in byte order, nil until a listing
 	// needs them after a change.
 	sorted []string
@@ -111,6 +112,13 @@ func (store *Store) Remove(keys ...string) {
 	store.sorted = nil
 }
 
+// Lists is how many listing requests the endpoint was sent.
+func (store *Store) Lists() int {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	return store.lists
+}
+
 func (store *Store) serve(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if key, ok := strings.CutPrefix(r.URL.Path, "/"+store.bucket+"/"); ok && r.Method == http.MethodHead {
@@ -125,6 +133,7 @@ func (store *Store) serve(w http.ResponseWriter, r *http.Request) {
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	store.lists++
 	if store.refuseFrom != "" && store.startsAfter(query) >= store.refuseFrom {
 		store.refuseFrom = ""
 		w.WriteHeader(http.StatusForbidden)

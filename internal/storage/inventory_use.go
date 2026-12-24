@@ -334,17 +334,30 @@ func (service *Refresher) readInventoryPaths(ctx context.Context, id extid.Stora
 }
 
 // unreadable is the context's error when it is done, a storage that is
-// gone as it is, and otherwise the refusal of a listing that cannot be
-// read: index_too_large when its key indexes need more memory than a read
-// keeps (ErrIndexLimit), else unreadable.
+// gone, and an internal failure of the server (INTERNAL, such as a read of
+// the listing that could not be admitted) as they are, which say nothing of
+// the listing and are recorded as no refusal of it; and otherwise the
+// refusal of a listing that cannot be read: index_too_large when its key
+// indexes need more memory than a read keeps (ErrIndexLimit), else
+// unreadable.
 func unreadable(ctx context.Context, id extid.StorageID, inventory extid.Payload, err error) error {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	if errors.Is(err, ErrStorageNotFound) {
+	if errors.Is(err, ErrStorageNotFound) || internalFailure(err) {
 		return err
 	}
 	return InventoryNotUsable(id, inventory, readRefusal(err), nil)
+}
+
+// internalFailure reports whether err is an internal failure of the server
+// (an *apierr.Error with code INTERNAL, such as a read of a listing that
+// could not be admitted), which says nothing of the listing being read: a
+// caller returns it as it is, and never records or reports it as a refusal
+// of the listing.
+func internalFailure(err error) bool {
+	var reported *apierr.Error
+	return errors.As(err, &reported) && reported.Code() == apierr.CodeInternal
 }
 
 // readRefusal is the reason of INVENTORY_NOT_USABLE for a listing that

@@ -29,11 +29,15 @@ import (
 // root device information comes from the listing itself. A failure for
 // the index limit is marked so (markIndexLimit).
 func (resolver *inventoryResolver) ResolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
-	observer, err := resolver.resolveNamedListing(ctx, id, binding, handle)
-	return observer, markIndexLimit(err)
+	return admittedSource(ctx, resolver.limits, func(release func()) (observation.MultiSource, error) {
+		observer, err := resolver.resolveNamedListing(ctx, id, binding, handle, release)
+		return observer, markIndexLimit(err)
+	})
 }
 
-func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord) (observation.MultiSource, error) {
+// resolveNamedListing is ResolveNamedListing, admitted: the source it
+// returns calls admitted once it is closed.
+func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id extid.StorageID, binding storage.RefreshBinding, handle storage.InventoryHandleRecord, admitted func()) (observation.MultiSource, error) {
 	if ctx == nil || resolver == nil || resolver.version == "" || id.Type != extid.Filesystem {
 		return nil, errors.New("refresh observer: invalid named listing resolver")
 	}
@@ -72,7 +76,7 @@ func (resolver *inventoryResolver) resolveNamedListing(ctx context.Context, id e
 		UnreadEntriesOnly: handle.UnreadEntriesOnly,
 		ListedAt:          handle.PublishedAt,
 	}, metadata, scopedGaps(inventory, len(scopeKey(metadata)) > 0), handle.UnreadEntriesOnly != nil)
-	release := func() { _ = listing.Close() }
+	release := releasing(func() { _ = listing.Close() }, admitted)
 	manifestPrefix := handle.ScopePrefix
 	if handle.ScopePrefix != "" {
 		manifestPrefix = source.filesystemScope(metadata).manifestPrefix()

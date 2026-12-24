@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/du"
 	"github.com/varveio/swath/reader/listing"
@@ -44,6 +45,26 @@ type settings struct {
 	// recordedIndex is the key indexes a read of a recorded dataset,
 	// opened again, keeps; zero is the reader's default (recordedReads).
 	recordedIndex int64
+	// datasets are the reader's limits of the listings a read opens
+	// (Options.Datasets, datasetLimits).
+	datasets seekparquet.Limits
+	// admission admits the reads of a saved listing that ask
+	// (Options.Admit, admit); nil admits every read at once.
+	admission func(context.Context) (func(), error)
+}
+
+// datasetLimits are the reader's limits of a listing that limits' reads
+// open (Options.Datasets), with IndexMemory at most allowance, a read's
+// own bound on the key indexes it keeps; a zero allowance adds none.
+func (limits *settings) datasetLimits(allowance int64) seekparquet.Limits {
+	var set seekparquet.Limits
+	if limits != nil {
+		set = limits.datasets
+	}
+	if allowance != 0 && (set.IndexMemory == 0 || allowance < set.IndexMemory) {
+		set.IndexMemory = allowance
+	}
+	return set
 }
 
 // linkedFileLimit is limits' bound on the hard-linked files a read holds
