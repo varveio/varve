@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"slices"
 	"strings"
 
@@ -237,7 +236,7 @@ func (s *session) report(ctx context.Context, err error) error {
 	var made *madeFailure
 	var failure *apierr.Error
 	var timedOut bool
-	homePermission := s.client == nil && s.endpoint == "" && errors.Is(err, fs.ErrPermission)
+	homePermission := s.client == nil && s.endpoint == "" && accessRefused(err)
 	switch {
 	case errors.As(err, &made):
 		failure = made.err

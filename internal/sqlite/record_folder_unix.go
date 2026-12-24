@@ -141,3 +141,32 @@ func folderRecordKey(folder unix.Stat_t, path string) recordKey {
 		name:   filepath.Base(path),
 	}
 }
+
+// folderWriteRefusal returns why dir refuses the effective user a write, or
+// nil, without creating or modifying any file. known reports whether the
+// platform can tell.
+func folderWriteRefusal(dir string) (refusal error, known bool) {
+	err := unix.Faccessat(unix.AT_FDCWD, dir, unix.W_OK, unix.AT_EACCESS)
+	if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EROFS) {
+		return fmt.Errorf("write record folder %s: %w", dir, err), true
+	}
+
+	return nil, true
+}
+
+// lockRecordShared takes SQLite's SHARED lock on the open record without
+// waiting, until this process closes any descriptor of it.
+func lockRecordShared(record *os.File) error {
+	lock := unix.Flock_t{
+		Type:   unix.F_RDLCK,
+		Whence: 0,
+		Start:  sqliteSharedFirst,
+		Len:    sqliteSharedSize,
+	}
+	err := unix.FcntlFlock(record.Fd(), unix.F_SETLK, &lock)
+	if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
+		return errRecordLocked
+	}
+
+	return err
+}

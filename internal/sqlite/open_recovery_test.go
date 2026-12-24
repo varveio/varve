@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -694,14 +695,12 @@ func denyCreatingFiles(t *testing.T, folder string) {
 		if err := os.Chmod(folder, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
 	} else {
-		const everyone = "*S-1-1-0"
 		if output, err := exec.Command("icacls", folder, "/deny", everyone+":(WD)").CombinedOutput(); err != nil {
 			t.Fatalf("icacls: %v: %s", err, output)
 		}
-		t.Cleanup(func() { _ = exec.Command("icacls", folder, "/remove:d", everyone).Run() })
 	}
+	t.Cleanup(func() { _ = allowCreatingFiles(folder) })
 
 	probe, err := os.OpenFile(filepath.Join(folder, "write-probe"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
@@ -711,6 +710,21 @@ func denyCreatingFiles(t *testing.T, folder string) {
 		t.Fatalf("creating a file in the denied folder = %v, want permission denied", err)
 	}
 }
+
+// allowCreatingFiles undoes denyCreatingFiles by the means it used: on
+// Windows a change of mode leaves the denying entry in place.
+func allowCreatingFiles(folder string) error {
+	if runtime.GOOS != "windows" {
+		return os.Chmod(folder, 0o700)
+	}
+	if output, err := exec.Command("icacls", folder, "/remove:d", everyone).CombinedOutput(); err != nil {
+		return fmt.Errorf("icacls: %w: %s", err, output)
+	}
+	return nil
+}
+
+// everyone is the well-known SID of every account, as icacls takes it.
+const everyone = "*S-1-1-0"
 
 // TestOpenReadOnlyReadsAtOnce holds one read transaction of a read-only
 // store open and begins another: a slow read holds no other read.
