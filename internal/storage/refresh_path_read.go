@@ -225,8 +225,7 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 // *apierr.Error with code INTERNAL, such as a read of the listing that could
 // not be admitted) says nothing of the listing, and is returned as it is.
 func InventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {
-	var reported *apierr.Error
-	if errors.As(err, &reported) && reported.Code() == apierr.CodeInternal {
+	if internalFailure(err) {
 		return err
 	}
 	if !errors.Is(err, ErrIndexLimit) {

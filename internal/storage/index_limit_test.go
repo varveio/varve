@@ -51,6 +51,7 @@ func TestAnInternalFailureIsNoRefusalOfTheListing(t *testing.T) {
 	for name, err := range map[string]error{
 		"use":         unreadable(t.Context(), id, inventory, internal),
 		"read in use": InventoryUnreadable(id, inventory, internal),
+		"named":       namedUnreadable(t.Context(), id, inventory, internal),
 	} {
 		if _, refused := UseRefusal(err); err != internal || refused {
 			t.Errorf("%s = %v, refused %t; want the failure itself", name, err, refused)
