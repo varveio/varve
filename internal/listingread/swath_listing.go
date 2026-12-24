@@ -44,10 +44,10 @@ type swathListing struct {
 	published time.Time
 	manifest  string
 
-	// partsIndexMemory is the key indexes an import's checks of a remote
-	// listing's parts may keep together (checkRemoteParts); zero is
-	// importIndexCeiling.
-	partsIndexMemory int64
+	// partsLimits are the reader's limits of an import's checks of a
+	// remote listing's parts, whose IndexMemory they keep together
+	// (checkRemoteParts); a zero IndexMemory is importIndexCeiling.
+	partsLimits seekparquet.Limits
 
 	// parsed guards metadata, the dataset's metadata as Metadata first
 	// read it.
@@ -202,8 +202,7 @@ func writtenVersion(handle storage.InventoryHandleRecord, metadata reader.Metada
 	return handle.Managed && !RemoteLocation(handle.Location) && metadata.InitialManifestSHA256 != nil
 }
 
-// DatasetReads say how a recorded dataset opened again is read: with the
-// reader's limits.
+// DatasetReads say how a listing is read: with the reader's limits.
 type DatasetReads struct {
 	// Limits are the reader's limits; a zero field is its default.
 	Limits seekparquet.Limits
@@ -214,12 +213,12 @@ type DatasetReads struct {
 }
 
 // recordedReads are limits' DatasetReads of a recorded dataset opened
-// again: the reader's defaults, but for a lower recordedIndex.
+// again: their datasetLimits, with IndexMemory at most recordedIndex.
 func (limits *settings) recordedReads() DatasetReads {
 	if limits == nil {
 		return DatasetReads{}
 	}
-	return DatasetReads{Limits: seekparquet.Limits{IndexMemory: limits.recordedIndex}, localOnly: limits.localOnly}
+	return DatasetReads{Limits: limits.datasetLimits(limits.recordedIndex), localOnly: limits.localOnly}
 }
 
 // openDataset opens the dataset at location, reading only its manifest: a

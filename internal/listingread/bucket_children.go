@@ -5,12 +5,14 @@ package listingread
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -80,6 +82,23 @@ func newListingSource(handles storage.InventoryRepository) *listingSource {
 	_, source.cursorErr = rand.Read(source.cursorKey[:])
 
 	return source
+}
+
+// cursorKeyLabel is the label under which the key of the children cursors
+// is derived from a cursor secret (Options.CursorSecret).
+const cursorKeyLabel = "varve listing cursor: children"
+
+// derivedCursorKey is the key of the children cursors derived from secret;
+// it panics on a secret shorter than storage.MinCursorSecret.
+func derivedCursorKey(secret []byte) [32]byte {
+	if len(secret) < storage.MinCursorSecret {
+		panic(fmt.Sprintf("listingread: the cursor secret has %d bytes, fewer than %d", len(secret), storage.MinCursorSecret))
+	}
+	key, err := hkdf.Key(sha256.New, secret, nil, cursorKeyLabel, 32)
+	if err != nil {
+		panic(err) // only for a key longer than HKDF-SHA256 can derive
+	}
+	return [32]byte(key)
 }
 
 // Close closes the inventories the source keeps open.

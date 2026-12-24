@@ -21,10 +21,20 @@ import (
 )
 
 // FilesystemPatterns reads file names, space on disk and lengths from the
-// pinned inventory.
+// pinned inventory, in one read admitted (Options.Admit).
 // The coverage facts report the unread count and whether anything else was omitted.
 // recorded is as BucketPatterns has it.
 func (source *listingSource) FilesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
+	release, err := source.limits.admit(ctx)
+	if err != nil {
+		return pathshape.Summary{}, 0, false, err
+	}
+	defer release()
+	return source.filesystemPatterns(ctx, filesystem, id, handle, path, recorded)
+}
+
+// filesystemPatterns is FilesystemPatterns, admitted.
+func (source *listingSource) filesystemPatterns(ctx context.Context, filesystem storage.FilesystemRecord, id extid.StorageID, handle storage.InventoryHandleRecord, path string, recorded int64) (pathshape.Summary, int64, bool, error) {
 	inventory, err := filesystemInventorySource(filesystem.CurrentLocator)
 	if err != nil {
 		return pathshape.Summary{}, 0, false, usageCause(err)

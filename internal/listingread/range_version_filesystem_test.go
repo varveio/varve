@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -753,4 +754,52 @@ func (record versionedRecord) metadata(t *testing.T) reader.Metadata {
 	t.Helper()
 	handle := record.handle(t)
 	return swathtest.OpenSnapshot(t, handle.Location, handle.ManifestSHA256).Metadata()
+}
+
+// TestAFolderRefreshWhoseCallerLeavesPublishesNothing refreshes a
+// registered folder of a Filesystem against its managed inventory while
+// its caller leaves: at the capture's admission (Options.Admit), before
+// anything of the listing is read, and as the walk starts. Either fails
+// with the cause the caller left with: no version is offered, and neither
+// is a declined version, read live instead, or a path not found.
+func TestAFolderRefreshWhoseCallerLeavesPublishesNothing(t *testing.T) {
+	record := newVersionedRecord(t)
+	for _, test := range []struct {
+		name     string
+		admitted bool
+	}{
+		{"at its admission", false},
+		{"at the walk", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, leave := context.WithCancelCause(t.Context())
+			defer leave(nil)
+			var asked atomic.Int32
+			limits := *record.lister.limits
+			limits.admission = func(ctx context.Context) (func(), error) {
+				asked.Add(1)
+				if test.admitted {
+					return func() {}, nil
+				}
+				leave(errGone)
+				return nil, context.Cause(ctx)
+			}
+			browser := newInventoryBrowser(record.lister.store)
+			t.Cleanup(func() { _ = browser.Close() })
+			resolved := resolverOptions{limits: &limits, beforeWalk: func() { leave(errGone) }}
+			store := &offeringStore{Store: record.lister.store}
+			refresher := storage.NewRefresher(store, newRefreshObserverResolver("test", browser, resolved), record.lister.backend.Service, nil)
+
+			_, err := refresher.RefreshPath(ctx, record.id, "data", storage.PathRefreshRequest{})
+			if !errorsIsGone(err) {
+				t.Fatalf("refresh = %v, want the cause its caller left with", err)
+			}
+			if asked.Load() != 1 || len(store.offered) != 0 {
+				t.Fatalf("admissions asked %d, versions offered %d; want one asked, none offered", asked.Load(), len(store.offered))
+			}
+			if !test.admitted && browser.openCount() != 0 {
+				t.Fatalf("%d listings opened before the capture was admitted, want none", browser.openCount())
+			}
+		})
+	}
 }

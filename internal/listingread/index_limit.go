@@ -23,6 +23,15 @@ func indexLimit(err error) bool {
 	return errors.As(err, &limit) && limit.Limit == seekparquet.LimitIndexMemory
 }
 
+// readerLimit reports whether err is the reader's refusal to read past one
+// of its limits other than the index limit (indexLimit): a listing larger,
+// in some part, than a read of this server takes, which reading it again
+// meets again.
+func readerLimit(err error) bool {
+	var limit *seekparquet.LimitError
+	return errors.As(err, &limit) && limit.Limit != seekparquet.LimitIndexMemory
+}
+
 // markIndexLimit is err, a failure to open or read a recorded listing,
 // marked with storage.ErrIndexLimit when it is the index limit
 // (indexLimit), so that storage refuses the inventory with the reason
@@ -49,8 +58,25 @@ func indexLimitRefusal(id extid.StorageID, handle storage.InventoryHandleRecord,
 	}, storage.ErrIndexLimit)
 }
 
+// readerLimitRefusal is indexLimitRefusal of err, and INVENTORY_NOT_USABLE
+// with the reason unreadable for the inventory handle records when err is
+// past another of the reader's limits (readerLimit), which reading it
+// again meets again; any other error, and any error of a handle that
+// records no inventory, is returned as it is.
+func readerLimitRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
+	if handle.InventoryID == nil || !readerLimit(err) {
+		return indexLimitRefusal(id, handle, err)
+	}
+	return apierr.New(apierr.CodeInventoryNotUsable, "the listing of the inventory in use cannot be read", map[string]any{
+		"storage_id":   id.String(),
+		"inventory_id": extid.NewInventoryID(*handle.InventoryID).String(),
+		"reason":       storage.UseRefusedUnreadable,
+	})
+}
+
 // indexLimitedScan is the objects of the inventory handle records, whose
-// scans refuse the index limit as indexLimitRefusal does.
+// scans refuse a limit of the reader as readerLimitRefusal does, while the
+// inventory a scan of several reads is still known.
 type indexLimitedScan struct {
 	usage.Scanner
 	id     extid.StorageID
@@ -59,5 +85,5 @@ type indexLimitedScan struct {
 
 // ScanBatches scans as the objects do.
 func (scan indexLimitedScan) ScanBatches(ctx context.Context, prefix []byte, workers int, fn func(usage.Batch) error) error {
-	return indexLimitRefusal(scan.id, scan.handle, scan.Scanner.ScanBatches(ctx, prefix, workers, fn))
+	return readerLimitRefusal(scan.id, scan.handle, scan.Scanner.ScanBatches(ctx, prefix, workers, fn))
 }

@@ -34,12 +34,13 @@ const importFooterWindow = 64 << 10
 // (seekparquet.Dataset.Verify, CHECK-3), which would keep the key page
 // index of every row group of every part under one Limits.IndexMemory:
 // each part's keys are checked in a dataset of its own, closed when its
-// check ends, which keeps at most indexMemory divided among partChecks of
-// them, so that the checks under way keep at most indexMemory together.
+// check ends, read with limits, but for limits.IndexMemory, which is
+// divided among partChecks of them, so that the checks under way keep at
+// most that together.
 // Opening each part through objects pins it. Once a part fails, no other
 // is started, and the parts under way end; the error is the first in
 // manifest order, as Verify reports one.
-func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swathremote.ObjectSource, indexMemory int64) error {
+func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swathremote.ObjectSource, limits seekparquet.Limits) error {
 	metadata := dataset.Metadata()
 	// reader.Open refused a schema id it has no spec of.
 	spec, _ := reader.Schema(metadata.SchemaID)
@@ -47,7 +48,8 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 		return &reader.SemanticError{Kind: reader.KindSchema, Column: key.Column, Err: fmt.Errorf("the manifest's key; %s's is %s, unique %t", spec.ID, spec.Key.Name, spec.UniqueKeys)}
 	}
 
-	check := partCheck{shared: dataset.SeekParquet(), objects: objects, spec: spec, indexMemory: max(indexMemory/partChecks, 1)}
+	limits.IndexMemory = max(limits.IndexMemory/partChecks, 1)
+	check := partCheck{shared: dataset.SeekParquet(), objects: objects, spec: spec, limits: limits}
 	check.manifest = check.shared.Metadata()
 	errs := make([]error, len(check.manifest.Parts))
 	var (
@@ -80,14 +82,14 @@ func checkRemoteParts(ctx context.Context, dataset *reader.Dataset, objects *swa
 }
 
 // partCheck is what checkRemoteParts checks each part with: the listing's
-// dataset, its manifest and objects, its schema, and the key indexes each
-// part's own dataset may keep.
+// dataset, its manifest and objects, its schema, and the reader's limits of
+// each part's own dataset.
 type partCheck struct {
-	shared      *seekparquet.Dataset
-	manifest    seekparquet.Metadata
-	objects     *swathremote.ObjectSource
-	spec        reader.SchemaSpec
-	indexMemory int64
+	shared   *seekparquet.Dataset
+	manifest seekparquet.Metadata
+	objects  *swathremote.ObjectSource
+	spec     reader.SchemaSpec
+	limits   seekparquet.Limits
 }
 
 // part checks part i of the listing. In the listing's dataset, it checks
@@ -118,7 +120,7 @@ func (check partCheck) part(ctx context.Context, i int) error {
 	}
 	dataset, err := seekparquet.OpenDataset(ctx, onePart{ObjectSource: check.objects, manifest: raw}, seekparquet.OpenOptions{
 		ManifestPath: seekparquet.ManifestName,
-		Limits:       seekparquet.Limits{IndexMemory: check.indexMemory},
+		Limits:       check.limits,
 		Read:         seekparquet.ReadPolicy{MetadataPrefetchBytes: importFooterWindow},
 	})
 	if err != nil {

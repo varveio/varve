@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 	"github.com/varveio/swath/reader/du"
 	"github.com/varveio/swath/reader/listing"
@@ -58,14 +59,16 @@ func (listings importListings) ReadListing(ctx context.Context, location string,
 	if listings.limits != nil && listings.limits.localOnly && RemoteLocation(location) {
 		return storage.ImportedListing{}, remoteRefusal(nil)
 	}
-	allowance := listings.limits.importIndexLimit()
-	opened, release, err := openImportListing(ctx, location, allowance)
-	if err != nil {
-		return storage.ImportedListing{}, notAListing(ctx)
-	}
-	defer release()
-	opened.partsIndexMemory = allowance
-	return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil, listings.limits.linkedFileLimit())
+	return admitted(ctx, listings.limits, func() (storage.ImportedListing, error) {
+		limits := listings.limits.datasetLimits(listings.limits.importIndexLimit())
+		opened, release, err := openImportListing(ctx, location, limits)
+		if err != nil {
+			return storage.ImportedListing{}, notAListing(ctx)
+		}
+		defer release()
+		opened.partsLimits = limits
+		return readOpenedListing(ctx, opened, source, "", binding.OnThisMachine(), nil, listings.limits.linkedFileLimit())
+	})
 }
 
 // readFolderListing reads the listing in the folder that open opens, of
@@ -79,12 +82,19 @@ func readFolderListing(ctx context.Context, binding storage.RefreshBinding, open
 	if err != nil {
 		return storage.ImportedListing{}, err
 	}
+	return admitted(ctx, limits, func() (storage.ImportedListing, error) {
+		return readOpenedFolder(ctx, source, open, beginImport, volumeID, limits)
+	})
+}
+
+// readOpenedFolder is readFolderListing of source, admitted.
+func readOpenedFolder(ctx context.Context, source inventorySource, open func() (*os.Root, error), beginImport func(), volumeID *storage.VolumeID, limits *settings) (storage.ImportedListing, error) {
 	root, err := open()
 	if err != nil {
 		return storage.ImportedListing{}, unopenedListing(ctx, err)
 	}
 
-	listing, release, err := openFolderListing(ctx, newImportFolder(root))
+	listing, release, err := openFolderListingWith(ctx, newImportFolder(root), seekparquet.OpenOptions{Limits: limits.datasetLimits(0)})
 	if err != nil {
 		return storage.ImportedListing{}, unopenedListing(ctx, err)
 	}
@@ -231,11 +241,13 @@ func unreadPart(ctx context.Context, err error, madeHere bool) error {
 
 // checkParts checks every part of the listing before an import reads it:
 // a remote listing's by checkRemoteParts, whose checks keep the import's
-// index allowance together (partsIndexMemory), and which pins each part,
+// index allowance together (partsLimits), and which pins each part,
 // and a local listing's in full (reader.Dataset.CheckSchema).
 func (listing *swathListing) checkParts(ctx context.Context) error {
 	if listing.objects != nil {
-		return checkRemoteParts(ctx, listing.dataset, listing.objects, cmp.Or(listing.partsIndexMemory, importIndexCeiling))
+		limits := listing.partsLimits
+		limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
+		return checkRemoteParts(ctx, listing.dataset, listing.objects, limits)
 	}
 	return listing.dataset.CheckSchema(ctx)
 }

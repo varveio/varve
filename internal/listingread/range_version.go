@@ -115,6 +115,11 @@ type versionObserver struct {
 // armed against, held open, and the version its walk is written into.
 type versionCapture struct {
 	limits *settings
+	// admission gives back the capture's turn (Options.Admit), held from
+	// before the listing is read until the capture is released, so that
+	// the figures of its version are measured in it
+	// (versionCapture.figures).
+	admission func()
 	// beforeWalk runs as the read starts its walk
 	// (resolverOptions.beforeWalk); nil for none, and nil outside tests.
 	beforeWalk func()
@@ -155,19 +160,25 @@ type versionCapture struct {
 // feed a refresh (versionRanges.refusal), a path whose read walks no
 // range, and one that cannot be opened as recorded. A recorded version
 // that is gone while the record names a later one is
-// storage.ErrInventoryVersionChanged.
+// storage.ErrInventoryVersionChanged. The capture takes the inventory's
+// versions lock first and is then admitted (Options.Admit), before
+// anything of the listing is read, so that it never holds an admission
+// while it waits for the lock.
 func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (bool, error) {
 	observer.disarm()
 	observer.declined = nil
 
 	capture, err := observer.openCapture(ctx, id, path, inventory, mode)
+	var unadmitted admissionFailure
 	switch {
 	case ctx.Err() != nil:
 		if capture != nil {
+			defer observer.versionRanges.disarm()
 			capture.release()
-			observer.versionRanges.disarm()
 		}
 		return false, ctx.Err()
+	case errors.As(err, &unadmitted):
+		return false, unadmitted.err
 	case errors.Is(err, storage.ErrInventoryVersionChanged):
 		return false, err
 	case errors.Is(err, swathlist.ErrVersionLock):
@@ -184,8 +195,30 @@ func (observer *versionObserver) CaptureRange(ctx context.Context, id extid.Stor
 // openCapture holds the inventory's versions against its removal, leases
 // the version of inventory its handle records, and arms the capture of
 // path against it. An inventory whose files are being removed, or are
-// gone, takes no version.
-func (observer *versionObserver) openCapture(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (*versionCapture, error) {
+// gone, takes no version. It is admitted (Options.Admit) once it holds
+// the versions, and the capture holds that admission; a failure to be
+// admitted is an admissionFailure. Until the capture is armed, a failure
+// or a panic gives back its lease, its admission and the versions.
+func (observer *versionObserver) openCapture(ctx context.Context, id extid.StorageID, path string, inventory storage.InventoryInUse, mode storage.CaptureMode) (_ *versionCapture, err error) {
+	var versions *swathlist.Lock
+	var release func()
+	var capture *versionCapture
+	armed := false
+	defer func() {
+		switch {
+		case armed:
+		case capture != nil:
+			defer observer.versionRanges.disarm()
+			capture.release()
+		default:
+			if versions != nil {
+				defer func() { err = errors.Join(err, versions.Close()) }()
+			}
+			if release != nil {
+				release()
+			}
+		}
+	}()
 	if observer.inventories == nil || inventory.Handle == nil || !inventory.Handle.Managed || RemoteLocation(inventory.Handle.Location) {
 		return nil, errNotVersioned
 	}
@@ -195,20 +228,22 @@ func (observer *versionObserver) openCapture(ctx context.Context, id extid.Stora
 		return nil, err
 	}
 
-	versions, err := swathlist.LockVersions(handle.Location)
+	versions, err = swathlist.LockVersions(handle.Location)
 	if err != nil {
 		return nil, err
+	}
+	if release, err = observer.limits.admit(ctx); err != nil {
+		return nil, admissionFailure{err: err}
 	}
 	lease, err := observer.inventories.acquire(ctx, source, id, handle)
 	if err != nil {
-		return nil, errors.Join(err, versions.Close())
-	}
-	capture := &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions, limits: observer.limits, beforeWalk: observer.beforeWalk}
-	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
-		capture.release()
-		observer.versionRanges.disarm()
 		return nil, err
 	}
+	capture = &versionCapture{id: id, path: path, inventory: inventory, handle: handle, source: source, lease: lease, versions: versions, limits: observer.limits, admission: release, beforeWalk: observer.beforeWalk}
+	if err := capture.open(ctx, observer.versionRanges, mode); err != nil {
+		return nil, err
+	}
+	armed = true
 	return capture, nil
 }
 
@@ -357,14 +392,27 @@ func (observer *versionObserver) CountVersion(request storage.VersionCountReques
 	observer.count = &request
 }
 
-// release closes the capture's reader, gives back its lease, and lets go
-// of the inventory's versions: swath writes nothing more there for it.
+// release closes the capture's reader, gives back its lease and its
+// admission, and lets go of the inventory's versions: swath writes nothing
+// more there for it. Each runs, in that order, even when one before it
+// panics.
 func (capture *versionCapture) release() {
+	defer capture.unlockVersions()
+	defer capture.admission()
+	defer capture.lease.release()
 	if capture.listed != nil {
 		_ = capture.listed.Close()
 	}
-	capture.lease.release()
-	capture.unlockVersions()
+}
+
+// admissionFailure is a capture's failure to be admitted (Options.Admit),
+// err, which is the capture's answer, never a decline.
+type admissionFailure struct {
+	err error
+}
+
+func (failure admissionFailure) Error() string {
+	return failure.err.Error()
 }
 
 // unlockVersions lets go of the inventory's owner lock, once.
@@ -375,22 +423,24 @@ func (capture *versionCapture) unlockVersions() {
 	}
 }
 
-// disarm drops a capture that was armed and never prepared.
+// disarm drops a capture that was armed and never prepared, and the live
+// observer's, even when the capture's release panics.
 func (observer *versionObserver) disarm() {
-	if observer.armed != nil {
-		observer.armed.release()
+	defer observer.versionRanges.disarm()
+	if armed := observer.armed; armed != nil {
 		observer.armed = nil
+		armed.release()
 	}
-	observer.versionRanges.disarm()
 }
 
 // Close releases what an armed capture holds, and closes the live
-// observer when it holds something to close.
-func (observer *versionObserver) Close() error {
-	observer.disarm()
+// observer when it holds something to close, even when the release
+// panics.
+func (observer *versionObserver) Close() (err error) {
 	if closer, ok := observer.versionRanges.(interface{ Close() error }); ok {
-		return closer.Close()
+		defer func() { err = closer.Close() }()
 	}
+	observer.disarm()
 	return nil
 }
 

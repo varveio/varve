@@ -4,6 +4,7 @@
 package listingread
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -170,26 +171,25 @@ func (file folderFile) Size() int64 {
 
 // openImportListing opens the listing at location for an import: a
 // folder on this machine (ImportFolder), or a key prefix in an object
-// store (openRemoteDataset), with the import index allowance. A remote
-// part is first read at its end only as far as its footer
-// (importFooterWindow). release closes it.
-func openImportListing(ctx context.Context, location string, indexAllowance int64) (*swathListing, func(), error) {
-	return openImportListingWith(ctx, location, indexAllowance, openFolderListingWith, openRemoteDataset)
+// store (openRemoteDataset), with limits, whose zero IndexMemory is the
+// import index allowance (importIndexCeiling). A remote part is first read
+// at its end only as far as its footer (importFooterWindow). release
+// closes it.
+func openImportListing(ctx context.Context, location string, limits seekparquet.Limits) (*swathListing, func(), error) {
+	return openImportListingWith(ctx, location, limits, openFolderListingWith, openRemoteDataset)
 }
 
 func openImportListingWith(
 	ctx context.Context,
 	location string,
-	indexAllowance int64,
+	limits seekparquet.Limits,
 	openFolder func(context.Context, *ImportFolder, seekparquet.OpenOptions) (*swathListing, func(), error),
 	openRemote func(context.Context, string, []byte, *objfile.ByteCache, seekparquet.OpenOptions) (*swathListing, error),
 ) (*swathListing, func(), error) {
-	if indexAllowance == 0 {
-		indexAllowance = importIndexCeiling
-	}
+	limits.IndexMemory = cmp.Or(limits.IndexMemory, importIndexCeiling)
 	options := seekparquet.OpenOptions{
 		ManifestPath: seekparquet.ManifestName,
-		Limits:       seekparquet.Limits{IndexMemory: indexAllowance},
+		Limits:       limits,
 	}
 	if RemoteLocation(location) {
 		options.Read.MetadataPrefetchBytes = importFooterWindow
@@ -205,12 +205,6 @@ func openImportListingWith(
 		return nil, nil, err
 	}
 	return openFolder(ctx, folder, options)
-}
-
-// openFolderListing opens the listing in folder with the reader's default
-// options, as openFolderListingWith does.
-func openFolderListing(ctx context.Context, folder *ImportFolder) (*swathListing, func(), error) {
-	return openFolderListingWith(ctx, folder, seekparquet.OpenOptions{})
 }
 
 // openFolderListingWith opens the listing in folder with options, which

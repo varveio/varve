@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 
+	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/reader"
 
 	"github.com/varveio/varve/internal/explore"
@@ -38,8 +39,17 @@ type Options struct {
 	// imports (Importer). It does not refuse a Bucket's live lister
 	// (OpenLive).
 	LocalOnly bool
-	// Datasets say how an inventory opened for browsing is read; zero is
-	// the reads' settings (recordedReads).
+	// Datasets say how every listing the reads open is read: an inventory
+	// browsed, counted into figures or groups, refreshed from or updated
+	// over a range, an import, a settlement, and a runner's measure of its
+	// inventories (Reads.DatasetLimits). A zero field of its Limits is the
+	// reader's default; an import keeps no more key indexes than
+	// importIndexCeiling, a lower IndexMemory than that applying. Swath's
+	// range writer opens the version it writes over again itself
+	// (refresh.Prepare), with the reader's defaults, and reads replaced
+	// rows through it, so these limits do not bound a live refresh that
+	// updates a managed inventory over a range, until Swath's
+	// refresh.Request takes limits.
 	Datasets DatasetReads
 	// Usage bounds the reads of usage reports and of the sums of a level
 	// sorted by size; nil is explore.UsageReadLimit and
@@ -48,6 +58,26 @@ type Options struct {
 	// SortEntries is the most entries of a level that a sort by anything
 	// but name orders; 0 is sortEntryLimit.
 	SortEntries int64
+	// CursorSecret, at least storage.MinCursorSecret random bytes, is what
+	// the key that signs the reads' children cursors is derived from, and
+	// it is used for nothing else here: reads built with one secret take
+	// each other's cursors, so a program that builds its reads again, or
+	// more than one of them, keeps a client's cursors valid while the
+	// inventory is unchanged. It may be the secret given to storage.New and
+	// to explore.New, whose keys are derived under other labels. Nil draws a
+	// key at random for each New, and a cursor then outlives none; New
+	// panics on a shorter secret.
+	CursorSecret []byte
+	// Admit, when not nil, is called for each read of a saved listing, with
+	// the read's context and before the read opens anything. It blocks until
+	// the read may start, and returns the release, called once when the read
+	// is over. When ctx ends first, it returns the cause (context.Cause). An
+	// error while ctx is live is an internal failure: the read fails with a
+	// fixed message, and only Admit can report its own error. It must not make
+	// a read wait for another of the same request that is still admitted. Nil
+	// admits every read at once. Which reads ask, and what they hold:
+	// docs/internals/packages.md#reads-that-wait-for-admission.
+	Admit func(ctx context.Context) (release func(), err error)
 }
 
 // Reads is what services read storages through (storage.Readers.Figures,
@@ -62,7 +92,10 @@ type Reads struct {
 // options, which share one settings value.
 func New(handles storage.InventoryRepository, options Options) Reads {
 	reads := Reads{listingSource: newListingSource(handles), liveReads: newLiveReads(options.RecordHome)}
-	limits := &settings{localOnly: options.LocalOnly}
+	if options.CursorSecret != nil {
+		reads.listingSource.cursorKey, reads.listingSource.cursorErr = derivedCursorKey(options.CursorSecret), nil
+	}
+	limits := &settings{localOnly: options.LocalOnly, datasets: options.Datasets.Limits, admission: options.Admit}
 	reads.listingSource.limits, reads.liveReads.limits = limits, limits
 	if options.OpenLive != nil {
 		reads.listingSource.openLive, reads.liveReads.openLive = options.OpenLive, options.OpenLive
@@ -74,7 +107,6 @@ func New(handles storage.InventoryRepository, options Options) Reads {
 	if browser := reads.listingSource.inventories; browser != nil {
 		browser.limits = limits
 		browser.logger = options.Logger
-		browser.reads = options.Datasets
 	}
 	return reads
 }
@@ -109,6 +141,19 @@ func (reads Reads) Importer() storage.ListingReader {
 // unopenedListing's error (readFolderListing).
 func (reads Reads) ReadFolderListing(ctx context.Context, binding storage.RefreshBinding, open func() (*os.Root, error), beginImport func(), volumeID *storage.VolumeID) (storage.ImportedListing, error) {
 	return readFolderListing(ctx, binding, open, beginImport, volumeID, reads.settings())
+}
+
+// DatasetLimits are the reader's limits of a listing the reads open again
+// (Options.Datasets), for a listing their caller opens itself.
+func (reads Reads) DatasetLimits() seekparquet.Limits {
+	return reads.settings().recordedReads().Limits
+}
+
+// Admit admits a read of a saved listing that the reads' caller makes
+// itself, as the reads admit their own (Options.Admit): the read runs
+// under ctx, and the func returned gives its turn back.
+func (reads Reads) Admit(ctx context.Context) (func(), error) {
+	return reads.settings().admit(ctx)
 }
 
 // OpenFolderVersion opens the managed inventory in folder at the version

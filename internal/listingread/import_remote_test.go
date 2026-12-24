@@ -346,7 +346,7 @@ func TestImportRemoteFilesystemFolderMeetsTheIndexLimit(t *testing.T) {
 
 	// The listing's own dataset keeps one byte of key indexes; its part
 	// checks, the import's default.
-	opened, release, err := openImportListing(ctx, "s3://datasets/run/", 1)
+	opened, release, err := openImportListing(ctx, "s3://datasets/run/", seekparquet.Limits{IndexMemory: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestRemotePartChecksReportTheFirstPart(t *testing.T) {
 	remote.Replace("data/part-00001.parquet", data[:len(data)-1], `"shorter"`)
 
 	for range 10 {
-		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", 0)
+		opened, release, err := openImportListing(t.Context(), "s3://datasets/run/", seekparquet.Limits{})
 		if err != nil {
 			t.Fatal(err)
 		}

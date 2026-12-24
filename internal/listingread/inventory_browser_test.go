@@ -8,13 +8,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	seekparquet "github.com/varveio/seekparquet/go"
 	"github.com/varveio/swath/objfile"
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/sqlite"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathtest"
 )
@@ -405,6 +408,48 @@ func TestAPrivateBrowserReadsWithItsBrowsersLimits(t *testing.T) {
 	}
 	if private == browser || len(private.open) != 0 {
 		t.Errorf("a private browser shares its browser's open inventories")
+	}
+}
+
+// TestAPrivateBrowserReadsAsItsBrowserDoes builds the reads LocalOnly and
+// with a manifest limit of one byte, and asks the private browser of
+// their browser, which an anonymous first measurement of a remote
+// inventory reads through, for an inventory kept in an object store and a
+// local one: the first is refused READ_ONLY before the store is asked
+// anything, and the second past the limit, as the browser itself refuses
+// them.
+func TestAPrivateBrowserReadsAsItsBrowserDoes(t *testing.T) {
+	ctx := t.Context()
+	directory := swathtest.Dataset(t, swathtest.S3Objects)
+	remote := swathtest.ServeS3(t, directory)
+	_, home := openInventoryTestRecord(t)
+	store, err := sqlite.Open(ctx, home.DatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	reads := New(store, Options{RecordHome: string(home), LocalOnly: true, Datasets: DatasetReads{Limits: seekparquet.Limits{ManifestBytes: 1}}})
+	t.Cleanup(func() { _ = reads.Close() })
+
+	private := reads.listingSource.inventories.private()
+	t.Cleanup(func() { _ = private.Close() })
+	source := bucketInventorySource(storage.BucketProviderS3, "", "fixture-bucket")
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+
+	remoteHandle := storage.InventoryHandleRecord{Location: "s3://datasets/run/", Snapshot: []byte("pins"), ManifestSHA256: strings.Repeat("0", 64)}
+	_, err = private.acquire(ctx, source, id, remoteHandle)
+	var refusal *apierr.Error
+	if !errors.As(err, &refusal) || refusal.Code() != apierr.CodeReadOnly {
+		t.Errorf("a remote inventory = %v, want READ_ONLY", err)
+	}
+	if got := remote.ConnectionCount(); got != 0 {
+		t.Errorf("%d connections reached the object store, want none", got)
+	}
+
+	lease, err := private.acquire(ctx, source, id, fixtureHandle(t, directory))
+	if err == nil {
+		lease.release()
+		t.Error("a local inventory past the manifest limit was read")
 	}
 }
 

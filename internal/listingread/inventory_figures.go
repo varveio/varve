@@ -31,8 +31,16 @@ func (source *listingSource) ReadPathFigures(ctx context.Context, id extid.Stora
 	return source.readFigures(ctx, id, figures, path, request)
 }
 
-// readFigures counts the keys at or under path of the listing.
+// readFigures counts the keys at or under path of the listing, admitted
+// (Options.Admit).
 func (source *listingSource) readFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {
+	return admitted(ctx, source.limits, func() (usage.Figures, error) {
+		return source.countFigures(ctx, id, figures, path, request)
+	})
+}
+
+// countFigures is readFigures, admitted.
+func (source *listingSource) countFigures(ctx context.Context, id extid.StorageID, figures storage.FiguresSource, path string, request usage.FiguresRequest) (usage.Figures, error) {
 	binding, err := bindingInventorySource(figures.Binding)
 	if err != nil {
 		return usage.Figures{}, err

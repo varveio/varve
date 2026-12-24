@@ -41,7 +41,19 @@ func (source *listingSource) FilesystemUsage(ctx context.Context, filesystem sto
 	return source.inventoryUsage(ctx, inventory, request)
 }
 
+// inventoryUsage is the usage report of inventory, in one read admitted
+// (Options.Admit).
 func (source *listingSource) inventoryUsage(ctx context.Context, inventory inventorySource, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
+	release, err := source.limits.admit(ctx)
+	if err != nil {
+		return usage.Result{}, usage.Run{}, err
+	}
+	defer release()
+	return source.countInventoryUsage(ctx, inventory, request)
+}
+
+// countInventoryUsage is inventoryUsage, admitted.
+func (source *listingSource) countInventoryUsage(ctx context.Context, inventory inventorySource, request explore.StorageUsageRequest) (usage.Result, usage.Run, error) {
 	handle, attached, err := source.givenHandle(ctx, request.ID, request.Handle)
 	if err != nil {
 		return usage.Result{}, usage.Run{}, err
@@ -126,7 +138,7 @@ func (source *listingSource) openUsageListing(ctx context.Context, inventory inv
 	objects, err := usageObjects(ctx, lister, metadata, lengths)
 	if err != nil {
 		listing.close()
-		return usageListing{}, indexLimitRefusal(id, handle, err)
+		return usageListing{}, readerLimitRefusal(id, handle, err)
 	}
 	objects = indexLimitedScan{Scanner: objects, id: id, handle: handle}
 	scope := scopeKey(metadata)
@@ -386,8 +398,8 @@ func usageCause(cause error) error {
 }
 
 // refusedUsage reports an inventory the usage report could not count: one the
-// reader or swath's listing refuses, or that holds an object no count can
-// take.
+// reader or swath's listing refuses, one past a limit of the reader
+// (readerLimit), or one that holds an object no count can take.
 func refusedUsage(err error) bool {
-	return invalidInventory(err) || errors.Is(err, usage.ErrInvalidObject)
+	return invalidInventory(err) || readerLimit(err) || errors.Is(err, usage.ErrInvalidObject)
 }

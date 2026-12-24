@@ -309,7 +309,9 @@ func (evidence workspaceEvidence) endOutcome(end swathlist.ListingEnd) *storage.
 
 // ReachedEnd reads whether the manifest in the inventory's folder says
 // swath stopped at the end of its scope. A manifest that is missing or
-// unreadable says nothing of it.
+// unreadable says nothing of it. The read is outside
+// listingread.Options.Admit and its reader limits: the workspace reads at
+// most its own 64 MiB of the manifest (swathlist.Workspace.ReadManifest).
 func (evidence workspaceEvidence) ReachedEnd() bool {
 	manifest, err := evidence.workspace.ReadManifest(evidence.files, swathlist.ListedSource{})
 	return err == nil && manifest != nil && manifest.ReachedEnd

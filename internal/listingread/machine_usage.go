@@ -13,9 +13,17 @@ import (
 	"github.com/varveio/varve/internal/usage"
 )
 
-// MachineUsage combines selected inventory leases. The machine path is
-// used only to scope their recorded keys.
+// MachineUsage combines selected inventory leases, in one read admitted
+// (Options.Admit). The machine path is used only to scope their recorded
+// keys.
 func (source *listingSource) MachineUsage(ctx context.Context, mounts []explore.UsageMount, request usage.Request, panelPath func(string) string) (explore.MachineUsageRead, error) {
+	return admitted(ctx, source.limits, func() (explore.MachineUsageRead, error) {
+		return source.machineUsage(ctx, mounts, request, panelPath)
+	})
+}
+
+// machineUsage is MachineUsage, admitted.
+func (source *listingSource) machineUsage(ctx context.Context, mounts []explore.UsageMount, request usage.Request, panelPath func(string) string) (explore.MachineUsageRead, error) {
 	listings := make([]usageListing, len(mounts))
 	defer func() {
 		for _, listing := range listings {

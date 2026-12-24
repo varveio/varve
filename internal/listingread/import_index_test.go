@@ -25,7 +25,7 @@ func TestImportIndexCeilingLocal(t *testing.T) {
 		return nil, func() { _ = folder.Close() }, nil
 	}
 
-	_, release, err := openImportListingWith(t.Context(), t.TempDir(), 0, openFolder, nil)
+	_, release, err := openImportListingWith(t.Context(), t.TempDir(), seekparquet.Limits{}, openFolder, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestImportIndexCeilingRemote(t *testing.T) {
 		return nil, nil
 	}
 
-	_, release, err := openImportListingWith(t.Context(), "gs://fixture-gcs/listing", 0, nil, openRemote)
+	_, release, err := openImportListingWith(t.Context(), "gs://fixture-gcs/listing", seekparquet.Limits{}, nil, openRemote)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestImportIndexAllowanceIsPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rooted, release, err := openFolderListing(ctx, folder)
+	rooted, release, err := openFolderListingWith(ctx, folder, seekparquet.OpenOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

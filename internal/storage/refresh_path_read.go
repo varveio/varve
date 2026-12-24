@@ -221,8 +221,14 @@ func inventoryReadRefusal(id extid.StorageID, inventory extid.Payload, cause err
 // reason is UseRefusedIndexLimit and the refusal wraps ErrIndexLimit.
 // Otherwise, a nil err included, the reason is UseRefusedUnreadable and
 // err is dropped: the refusal wraps nothing, so neither err's identity
-// nor its message reaches the caller.
+// nor its message reaches the caller. An internal failure of the server (an
+// *apierr.Error with code INTERNAL, such as a read of the listing that could
+// not be admitted) says nothing of the listing, and is returned as it is.
 func InventoryUnreadable(id extid.StorageID, inventory extid.Payload, err error) error {
+	var reported *apierr.Error
+	if errors.As(err, &reported) && reported.Code() == apierr.CodeInternal {
+		return err
+	}
 	if !errors.Is(err, ErrIndexLimit) {
 		return inventoryNotUsable(id, inventory)
 	}
