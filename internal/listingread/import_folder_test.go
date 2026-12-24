@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -168,5 +169,33 @@ func requireNoListingOnceReplaced(t *testing.T, replace func(t *testing.T, manif
 		}
 	case <-time.After(limit):
 		t.Fatalf("the read did not return within %s", limit)
+	}
+}
+
+// TestAFolderOpenedByPathRefusesOnlyWhatIsNotARegularFile opens a file of
+// a folder opened by its path (OpenImportFolder), as a recorded listing's
+// is, where a missing manifest and an unreadable one are answered apart
+// (openFolderVersion): a directory at the name is missing, and an error of
+// the system beside it stays that error.
+func TestAFolderOpenedByPathRefusesOnlyWhatIsNotARegularFile(t *testing.T) {
+	location, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(location, seekparquet.ManifestName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := OpenImportFolder(t.Context(), location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer folder.Close()
+
+	if _, err := folder.Open(t.Context(), seekparquet.ManifestName); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("open of a directory = %v, want %v", err, fs.ErrNotExist)
+	}
+	failing := &failingOpen{Context: t.Context(), failure: syscall.EMFILE}
+	if _, err := folder.Open(failing, seekparquet.ManifestName); !errors.Is(err, syscall.EMFILE) || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("open that failed beside a directory = %v, want %v", err, syscall.EMFILE)
 	}
 }

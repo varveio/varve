@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -98,7 +99,9 @@ func TestASettledListingDropsTheOlderManagedListings(t *testing.T) {
 }
 
 // TestColdAdmissionMissingPartHidesStorageError checks the public refusal
-// when the inventory is still in use but one part is missing.
+// when the inventory is still in use but one part is missing: a listing
+// that cannot be read (Storage.inventory_id), with a fixed message that
+// carries nothing of the storage's error.
 func TestColdAdmissionMissingPartHidesStorageError(t *testing.T) {
 	record := newListerRecord(t)
 	id, folder := record.CompletedListing(t)
@@ -116,12 +119,16 @@ func TestColdAdmissionMissingPartHidesStorageError(t *testing.T) {
 	}
 
 	status, answer := record.serve(http.MethodGet, "/api/v1/storage/work/entries?path=data", "")
-	if status != http.StatusBadRequest || errorCode(answer) != "INVALID_REQUEST" {
-		t.Fatalf("list entries = %d %v, want 400 INVALID_REQUEST", status, answer)
+	if status != http.StatusConflict || errorCode(answer) != "INVENTORY_NOT_USABLE" {
+		t.Fatalf("list entries = %d %v, want 409 INVENTORY_NOT_USABLE", status, answer)
 	}
 	failure := answer["error"].(map[string]any)
+	want := map[string]any{"storage_id": record.WorkID(t).String(), "inventory_id": id, "reason": "unreadable"}
+	if !reflect.DeepEqual(failure["details"], want) {
+		t.Fatalf("details = %v, want %v", failure["details"], want)
+	}
 	message, ok := failure["message"].(string)
-	if !ok || message != "attached Swath inventory is refused; re-attach a Swath dataset" {
+	if !ok || message != "the listing of the inventory in use cannot be read" {
 		t.Fatalf("public message = %q, want the fixed inventory refusal", message)
 	}
 }

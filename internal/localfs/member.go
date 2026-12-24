@@ -48,6 +48,21 @@ func OpenMemberDirectory(ctx context.Context, dir *os.File, name string) (*os.Fi
 	return openMemberDirectoryAt(int(dir.Fd()), name)
 }
 
+// MemberIsNotRegular reports whether name in dir is there and is not a
+// regular file. On Unix a symbolic link is looked at and not followed, so
+// it is not regular; on Windows the look follows a link, and one to a
+// regular file is false. It only says why an open of it failed: a name
+// that cannot be looked at is false.
+func MemberIsNotRegular(dir *os.File, name string) bool {
+	if checkMember(context.Background(), name) != nil {
+		return false
+	}
+	defer runtime.KeepAlive(dir)
+
+	info, err := statFileAt(int(dir.Fd()), name)
+	return err == nil && info.Mode != modeRegular
+}
+
 // checkMember refuses a name that is not one local component before it
 // reaches a descriptor-relative open, which would otherwise walk it.
 func checkMember(ctx context.Context, name string) error {

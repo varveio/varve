@@ -645,9 +645,11 @@ func inventoryChildrenError(ctx context.Context, outcome listingOutcomeClass, er
 }
 
 // inventoryListingRefusal reports a recorded listing that is missing, has
-// an unreadable or different manifest, or has unreadable Parquet data, or
-// one past another of the reader's limits (readerLimit), or whose key
-// indexes need more memory than a read keeps (indexLimit).
+// an unreadable or different manifest, lacks a file of entries its
+// manifest names (one that is not a regular file included: ImportFolder),
+// or has unreadable Parquet data, or one past another of the reader's
+// limits (readerLimit), or whose key indexes need more memory than a read
+// keeps (indexLimit).
 func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleRecord, err error) error {
 	if handle.InventoryID == nil {
 		return err
@@ -656,9 +658,9 @@ func inventoryListingRefusal(id extid.StorageID, handle storage.InventoryHandleR
 		return indexLimitRefusal(id, handle, err)
 	}
 	code := seekparquet.RefusalCodeOf(err)
-	unreadableParquet := code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
+	unreadableEntries := code == seekparquet.CodeMissingPart || code == seekparquet.CodeInvalidPageIndex || code == seekparquet.CodeInvalidParquet
 	switch {
-	case unreadableParquet, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
+	case unreadableEntries, readerLimit(err), errors.Is(err, errDatasetMissing), errors.Is(err, errManifestMismatch), errors.Is(err, errManifestPermission):
 	default:
 		return err
 	}
