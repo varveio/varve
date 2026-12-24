@@ -118,21 +118,11 @@ func (v versionRecord) inUse() storage.InventoryInUse {
 	return inUse
 }
 
-// inventory reads the record of the inventory id.
-func (v versionRecord) inventory(id extid.Payload) storage.InventoryRecord {
-	v.t.Helper()
-	inventory, err := v.store.GetInventoryRecord(v.ctx(), id)
-	if err != nil {
-		v.t.Fatalf("GetInventoryRecord = %v", err)
-	}
-	return inventory
-}
-
 // wantInventory fails the test unless version's inventory reads its
 // manifest, coverage and files objects of 10 bytes each, in use or not.
 func (v versionRecord) wantInventory(version storage.InventoryVersion, inUse bool, coverage storage.InventoryCoverage, files int64) {
 	v.t.Helper()
-	inventory := v.inventory(version.InventoryID)
+	inventory := v.readInventory(version.InventoryID)
 	if result := inventory.Result; result == nil || inventory.InUse != inUse || result.ManifestSHA256 != version.ManifestSHA256 || result.Coverage != coverage ||
 		!same(result.FileCount, new(files)) || !same(result.SizeBytes, new(10*files)) {
 		v.t.Errorf("GetInventoryRecord = %s, want it in use %t at manifest digest %s, %s, of %d objects of 10 bytes", format(inventory), inUse, version.ManifestSHA256, coverage, files)
@@ -181,7 +171,7 @@ func (v versionRecord) wantRefused(update storage.InventoryVersionUpdate) {
 	_, err := v.store.PublishInventoryVersion(v.ctx(), v.lake, update)
 	if err == nil || errors.Is(err, storage.ErrInventoryVersionChanged) {
 		v.t.Errorf("PublishInventoryVersion = %v, want a refusal other than a changed version; the inventory reads manifest digest %s",
-			err, storage.ManifestDigest(v.inventory(v.first.InventoryID).Result.ManifestSHA256))
+			err, storage.ManifestDigest(v.readInventory(v.first.InventoryID).Result.ManifestSHA256))
 	}
 	v.wantUsed(v.first, 3)
 	wantHeld(v.t, "after the refusal", v.everything(), held)

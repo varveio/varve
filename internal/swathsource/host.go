@@ -58,7 +58,14 @@ func CheckHost(ctx context.Context, bucket storage.BucketRecord) error {
 // STORAGE_EMULATOR_HOST names and the proxies its HTTPS_PROXY, HTTP_PROXY
 // and NO_PROXY name (in either case, as Go's HTTP transport reads them)
 // decide where the request goes, not this process's, so that the check
-// and the listing cannot disagree.
+// and a fresh listing cannot disagree. A resumed listing is not covered:
+// swath resumes it at the endpoint its run recorded, which the check does
+// not read, so an emulator or a region that changed since names another
+// host than the one resumed (listingrun's Run). The proxies are read from
+// getenv at each call, not cached for the process as
+// http.ProxyFromEnvironment caches this process's, so proxy variables
+// changed while a process runs change the check as they change the
+// children it starts.
 func CheckListingHost(ctx context.Context, bucket storage.BucketRecord, getenv func(name string) string) error {
 	either := func(upper, lower string) string {
 		if value := getenv(upper); value != "" {

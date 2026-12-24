@@ -154,8 +154,12 @@ func testFilesystemAddAtARecordedPlace(t *testing.T, s *suite) {
 			if got.MarkerExpected != ownMarker || got.Slug == nil || *got.Slug != "disk" {
 				t.Errorf("repeated AddFilesystem = %s, want slug disk and marker expected %t", format(got), ownMarker)
 			}
-			if !ownMarker && !got.UpdatedAt.Equal(base) {
-				t.Errorf("repeated AddFilesystem update time = %v, want %v", got.UpdatedAt, base)
+			updated := base
+			if ownMarker {
+				updated = at(1)
+			}
+			if !got.UpdatedAt.Equal(updated) {
+				t.Errorf("repeated AddFilesystem update time = %v, want %v", got.UpdatedAt, updated)
 			}
 			read, err := r.store.GetFilesystemByID(r.ctx(), first.Record.ID)
 			if err != nil {

@@ -39,8 +39,10 @@ func testInventoryReadsOfNone(t *testing.T, s *suite) {
 	wantIs(t, "GetInventoryRecord", err, storage.ErrInventoryNotFound)
 	_, err = r.store.UsableInventory(r.ctx(), unknown)
 	wantIs(t, "UsableInventory", err, storage.ErrInventoryNotFound)
+	held := r.everything()
 	_, _, err = r.store.DeleteInventory(r.ctx(), unknown, "")
 	wantIs(t, "DeleteInventory", err, storage.ErrInventoryNotFound)
+	wantHeld(t, "after the refusal", r.everything(), held)
 	unknownStorage := storageID(extid.Bucket, extid.Payload{'b', 99})
 	_, _, err = r.store.ListInventoryRecords(r.ctx(), storage.InventoryFilter{Storage: &unknownStorage}, nil, 10)
 	wantIs(t, "ListInventoryRecords of an unknown storage", err, storage.ErrStorageNotFound)
@@ -72,17 +74,19 @@ func testPendingInventory(t *testing.T, s *suite) {
 	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	// A completed external inventory of the same storage is no active one.
-	r.external(lake, "gs://inventories/lake", 1, 0)
+	outside, _ := r.external(lake, "gs://inventories/lake", 1, 0)
 	first := r.pending(lake, 1)
 	if first.Status != storage.InventoryPending || first.Ownership != storage.InventoryManaged || !same(first.Attempt, new(int64(1))) ||
 		first.StorageID != lake || !first.CreatedAt.Equal(at(1)) || first.AttemptStartedAt != nil || first.FinishedAt != nil {
 		t.Errorf("InsertPendingInventory = %s, want pending at attempt 1, created at %v, neither started nor finished", format(first), at(1))
 	}
 
+	held := r.everything()
 	again, created, err := r.store.InsertPendingInventory(r.ctx(), storage.PendingInventory{ID: r.payload('i'), StorageID: lake, RequestedAt: at(2)})
 	if err != nil || created || again.ID != first.ID {
 		t.Errorf("second InsertPendingInventory = (%s, %t, %v), want the first, not created", format(again), created, err)
 	}
+	wantHeld(t, "after the second request", r.everything(), held)
 
 	read, err := r.store.GetInventoryRecord(r.ctx(), first.ID)
 	if err != nil {
@@ -108,12 +112,16 @@ func testPendingInventory(t *testing.T, s *suite) {
 	if _, err := r.store.GetInventoryRecord(r.ctx(), first.ID); err != nil {
 		t.Errorf("GetInventoryRecord after a refused delete = %v", err)
 	}
+	wantHeld(t, "after the refusal of the active one", r.everything(), held)
 
 	settled, completed, err := r.settle(storage.ListingSettlement{ID: first.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(3), Result: listingResult(2, 3)})
 	if err != nil || !settled || completed.Status != storage.InventoryCompleted {
 		t.Fatalf("SettleListing of the pending inventory = (%t, %v), reads %s; want completed", settled, err, format(completed))
 	}
 	r.use(lake, completed, 4)
+	// The suite's stores have no home, which a snapshot of a managed one in
+	// use needs.
+	inUse := r.readInventory(first.ID)
 	_, listings, err = r.store.DeleteInventory(r.ctx(), first.ID, "")
 	wantCode(t, "DeleteInventory of the managed inventory in use", err, apierr.CodeInventoryInUse)
 	if listings != nil {
@@ -122,6 +130,8 @@ func testPendingInventory(t *testing.T, s *suite) {
 	if _, err := r.store.GetInventoryRecord(r.ctx(), first.ID); err != nil {
 		t.Errorf("GetInventoryRecord after the refused delete of the inventory in use = %v", err)
 	}
+	wantSame(t, "the inventory in use after the refusal", r.readInventory(first.ID), inUse)
+	r.wantInventories("after the refusal of the one in use", lake, outside.ID, first.ID)
 }
 
 // testInventoryAttempt moves managed inventories through their first
@@ -167,12 +177,16 @@ func testInventoryAttempt(t *testing.T, s *suite) {
 		{"MarkStartingWhileRunning", func() (bool, error) { return r.store.MarkInventoryStarting(r.ctx(), inventory.ID, 1) }, false,
 			func(record storage.InventoryRecord) bool { return record.Status == storage.InventoryRunning }},
 	} {
+		held := r.everything()
 		got, err := step.do()
 		if err != nil || got != step.want {
 			t.Errorf("%s = (%t, %v), want %t", step.name, got, err, step.want)
 		}
 		if record := read(inventory.ID); !step.check(record) {
 			t.Errorf("after %s the inventory reads %s", step.name, format(record))
+		}
+		if !step.want {
+			wantHeld(t, "after "+step.name, r.everything(), held)
 		}
 	}
 
@@ -189,9 +203,11 @@ func testInventoryAttempt(t *testing.T, s *suite) {
 			t.Errorf("RequestListingCancel of a %s inventory = (%s, %t, %v), want canceling, asked at %v", cancel.name, format(canceling), asked, err, at(4))
 		}
 		wantSame(t, "GetInventoryRecord after the cancel", read(cancel.id), canceling)
+		held := r.everything()
 		if _, asked, err := r.store.RequestListingCancel(r.ctx(), cancel.id, at(5)); asked || err != nil {
 			t.Errorf("second RequestListingCancel of a %s inventory = (%t, %v), want not asked", cancel.name, asked, err)
 		}
+		wantHeld(t, "after the second cancel", r.everything(), held)
 	}
 }
 
@@ -212,10 +228,12 @@ func testExternalInventory(t *testing.T, s *suite) {
 		!same(first.Location, new("gs://inventories/lake")) || first.Result == nil || first.Result.ManifestSHA256 != manifest(1) {
 		t.Errorf("InsertExternalInventory = %s, want a completed external inventory", format(first))
 	}
+	held := r.everything()
 	again, created := r.external(lake, "gs://inventories/lake", 1, 2)
 	if created || again.ID != first.ID {
 		t.Errorf("the same listing imported again = (%s, %t), want the first, not created", format(again), created)
 	}
+	wantHeld(t, "after the same listing again", r.everything(), held)
 	other, created := r.external(lake, "gs://inventories/lake", 2, 3)
 	if !created || other.ID == first.ID {
 		t.Errorf("another manifest = (%s, %t), want another inventory", format(other), created)
@@ -242,6 +260,7 @@ func testExternalInventory(t *testing.T, s *suite) {
 	wantSame(t, "GetInventoryRecord", read, first)
 
 	r.use(lake, first, 4)
+	held = r.everything()
 	_, listings, err := r.store.DeleteInventory(r.ctx(), first.ID, "")
 	wantCode(t, "DeleteInventory of the inventory in use", err, apierr.CodeInventoryInUse)
 	if listings != nil {
@@ -250,6 +269,7 @@ func testExternalInventory(t *testing.T, s *suite) {
 	if _, err := r.store.GetInventoryRecord(r.ctx(), first.ID); err != nil {
 		t.Errorf("GetInventoryRecord after a refused delete = %v", err)
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 
 	deleted, listings, err := r.store.DeleteInventory(r.ctx(), other.ID, "")
 	if err != nil || deleted.ID != other.ID || deleted.Ownership != storage.InventoryExternal || len(listings) != 0 {
@@ -351,6 +371,7 @@ func testListingSettlement(t *testing.T, s *suite) {
 	pool := r.addBucket(r.gcsBucket("pool", "pool"))
 
 	failed := r.running(lake, 1)
+	held := r.everything()
 	for _, listingError := range []*storage.InventoryError{nil, {Details: map[string]any{"reason": "network"}}} {
 		settled, read, err := r.settle(storage.ListingSettlement{ID: failed.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryFailed, FinishedAt: at(2), ListingError: listingError})
 		if err == nil || settled || read.Status != storage.InventoryRunning || read.ListingError != nil {
@@ -361,16 +382,19 @@ func testListingSettlement(t *testing.T, s *suite) {
 		listed[0].ID != failed.ID || listed[0].Status != storage.InventoryRunning {
 		t.Errorf("ListInventoryRecords after the refused settlements = (%s, %v), want the running inventory alone", format(listed), err)
 	}
+	wantHeld(t, "after the refused settlements", r.everything(), held)
 	listingError := &storage.InventoryError{Code: "LISTING_FAILED", Details: map[string]any{"reason": "access_denied"}}
 	settled, read, err := r.settle(storage.ListingSettlement{ID: failed.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryFailed, FinishedAt: at(2), Result: listingResult(1, 2), ListingError: listingError})
 	if err != nil || !settled || read.Status != storage.InventoryFailed || read.Result != nil || !same(read.ListingError, listingError) ||
 		!same(read.AttemptStartedAt, new(at(1))) || !same(read.FinishedAt, new(at(2))) {
 		t.Errorf("SettleListing failed = (%t, %v), reads %s; want failed at %v with its listing error and no result", settled, err, format(read), at(2))
 	}
+	held = r.everything()
 	settled, read, err = r.settle(storage.ListingSettlement{ID: failed.ID, StorageID: lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(3), Result: listingResult(1, 3)})
 	if err != nil || settled || read.Status != storage.InventoryFailed {
 		t.Errorf("a second SettleListing = (%t, %v), reads %s; want nothing settled", settled, err, format(read))
 	}
+	wantHeld(t, "after the second settlement", r.everything(), held)
 
 	volume := storage.VolumeID{Kind: "apfs_volume_uuid", Value: "22222222-2222-4222-8222-222222222222"}
 	completed := r.running(lake, 4)
@@ -408,10 +432,12 @@ func testListingSettlement(t *testing.T, s *suite) {
 		t.Fatalf("RequestListingCancel = (%t, %v)", asked, err)
 	}
 	missed := storage.ListingSettlement{ID: canceled.ID, StorageID: pool, Attempt: 1, Status: storage.InventoryFailed, FinishedAt: at(10), ListingError: &storage.InventoryError{Code: "LISTING_FAILED"}}
+	held = r.everything()
 	settled, read, err = r.settle(missed)
 	if err != nil || settled || read.Status != storage.InventoryCanceling {
 		t.Errorf("a SettleListing that missed the cancel = (%t, %v), reads %s; want nothing written, canceling", settled, err, format(read))
 	}
+	wantHeld(t, "after the settlement that missed the cancel", r.everything(), held)
 	seen := missed
 	seen.CancelSeen, seen.Status, seen.ListingError = true, storage.InventoryCanceled, nil
 	settled, read, err = r.settle(seen)
