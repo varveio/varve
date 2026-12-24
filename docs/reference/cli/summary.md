@@ -53,6 +53,7 @@ varve summary TARGET
 | `--folders` | Show the immediate folders instead of patterns. |
 | `--live` | Answer from storage now and save nothing. |
 | `--max-duration DURATION` | Stop a live listing after this long, at least 1s. |
+| `--outside` | Show up to 8 files outside the patterns, and README, LICENSE and similar files by name. |
 | `--patterns` | Show patterns even if they cover few files or bytes. |
 | `--read-large` | Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds. |
 | `--refresh` | Refresh TARGET in the managed inventory in use, then read it. |

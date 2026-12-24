@@ -120,11 +120,12 @@ See [Lower bounds](../output-human.md#lower-bounds).
 | Size in round brackets of a folder named on the line of what is outside | As a cell. |
 | Header, pattern totals, smaller patterns or folders, totals on the line of what is outside, and files directly in the folder | As lines. |
 | With `--all`, the line of each folder of `uncovered_branches` and the line of README and similar files | As lines. |
+| With `--outside`, the line of each name in `descriptor_files` | As lines. |
 
 For example, the header reads `archive:  at least 129 files · at least 402.9 MiB`.
 The shares are those of the bounds, printed as any share is.
 The count of names sampled prints as it is.
-So does the size of one file among the largest files.
+So does the size of one file among the largest files or outside examples.
 No line says that one file holds more than half of the bytes.
 The warning `the listing is not complete` is printed, as `du` prints it.
 

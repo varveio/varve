@@ -34,6 +34,7 @@ func (a *app) newSummary() *cobra.Command {
 	command.Flags().Bool("all", false, "Show every pattern, and cut no line to fit the terminal")
 	command.Flags().Bool("patterns", false, "Show the patterns even where they sum up little")
 	command.Flags().Bool("folders", false, "Show the folders in place of the patterns")
+	command.Flags().Bool("outside", false, "Show up to 8 files outside the patterns, and README, LICENSE and similar files by name")
 	command.Flags().Bool("read-large", false, "Read a Bucket path of more than 1,000,000 objects from its inventory, within 30 seconds")
 	operationCommand(command)
 	live.add(command)
@@ -278,7 +279,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	flags := command.Flags()
 	fields, _ := flags.GetBool("fields")
 	all, _ := flags.GetBool("all")
-	lowerBound := inventoryResultIsLowerBound(&apiv1.InventoryResult{
+	truncated := inventoryResultIsLowerBound(&apiv1.InventoryResult{
 		Coverage: r.Coverage, UnreadEntriesOnly: r.UnreadEntriesOnly,
 	})
 	width := a.screen.width
@@ -286,7 +287,7 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		width = 0
 	}
 	options := pathshape.TableOptions{
-		Fields: fields, Truncated: lowerBound, Incomplete: r.Coverage == apiv1.CoverageTruncated,
+		Fields: fields, Truncated: truncated, Incomplete: r.Coverage == apiv1.CoverageTruncated,
 		Width: width, All: all, Color: a.color(),
 	}
 	if forced, _ := flags.GetBool("patterns"); forced {
@@ -322,8 +323,19 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 		if err := writeEstimate(command.OutOrStdout(), options.Source, label, options.Truncated, count, r); err != nil {
 			return err
 		}
-	} else if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, filesystem), label, lineTime(r.ObservedAt), options); err != nil {
-		return err
+	} else {
+		if err := pathshape.WriteTable(command.OutOrStdout(), tableSummary(r, filesystem), label, lineTime(r.ObservedAt), options); err != nil {
+			return err
+		}
+		if outside, _ := flags.GetBool("outside"); outside {
+			mark := lowerBound
+			if live {
+				mark = cellBound
+			}
+			if err := writeSummaryOutside(command.OutOrStdout(), r, filesystem, truncated, mark); err != nil {
+				return err
+			}
+		}
 	}
 	a.screen.rowsPrinted()
 	switch {
@@ -334,6 +346,64 @@ func (a *app) writeSummary(command *cobra.Command, now time.Time, label, target,
 	}
 
 	return nil
+}
+
+// writeSummaryOutside prints every retained outside-pattern example and
+// descriptor file in r at full width with hostile path characters escaped.
+// Empty sections are omitted. mark formats lower-bound counts and sizes
+// (lowerBound for inventory lines, cellBound for live lines).
+func writeSummaryOutside(w io.Writer, r *apiv1.PathPatterns, onDisk, truncated bool, mark func(string, bool) string) error {
+	if len(r.OutsideExamples) > 0 {
+		if _, err := fmt.Fprintln(w, "  Outside examples:"); err != nil {
+			return err
+		}
+		for _, f := range r.OutsideExamples {
+			path := "[path omitted]"
+			if f.Path != nil {
+				path = printablePath(*f.Path)
+			}
+			size := f.SizeBytes
+			if onDisk {
+				size = f.AllocatedBytes
+			}
+			if _, err := fmt.Fprintf(w, "    %s (%s)\n", path, summarySize(size, false, mark)); err != nil {
+				return err
+			}
+		}
+	}
+
+	if len(r.DescriptorFiles) > 0 {
+		if _, err := fmt.Fprintln(w, "  README, LICENSE and similar files, in the patterns or outside them:"); err != nil {
+			return err
+		}
+		for _, d := range r.DescriptorFiles {
+			size := d.Matched.SizeBytes
+			if onDisk {
+				size = d.Matched.AllocatedBytes
+			}
+			nearest := "[path omitted]"
+			if d.Nearest != nil {
+				nearest = printablePath(*d.Nearest)
+			}
+			if _, err := fmt.Fprintf(w, "    %s · %s · %s · nearest %s\n",
+				printablePath(d.Name),
+				mark(plural(*d.Matched.FileCount, "file"), truncated),
+				summarySize(size, truncated, mark),
+				nearest); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// summarySize formats a summary byte figure, or "unknown" when absent.
+func summarySize(size *int64, truncated bool, mark func(string, bool) string) string {
+	if size == nil {
+		return "unknown"
+	}
+	return mark(formatBytes(*size), truncated)
 }
 
 // readStoppedWarning says that a read asked for with --read-large stopped
