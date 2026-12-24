@@ -11,29 +11,27 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testInventories states the rules of the record's inventories: a managed
+// inventoryRules are the rules of the record's inventories: a managed
 // inventory's first steps, an external one's import, their reads and
 // pages, and the deletions refused (storage.InventoryListStore,
 // storage.InventoryImportStore, storage.InventoryDeletionStore and the
 // server's inventory reads).
-func testInventories(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testInventoryReadsOfNone},
-		{"Pending", testPendingInventory},
-		{"Attempt", testInventoryAttempt},
-		{"External", testExternalInventory},
-		{"Pages", testInventoryPages},
-		{"ListingSettlement", testListingSettlement},
-		{"InterruptedListing", testInterruptedListing},
-	})
+var inventoryRules = []rule{
+	{"ReadsOfNone", testInventoryReadsOfNone, core},
+	{"Pending", testPendingInventory, core},
+	{"Attempt", testInventoryAttempt, core},
+	{"External", testExternalInventory, core},
+	{"Pages", testInventoryPages, core},
+	{"ListingSettlement", testListingSettlement, core},
+	{"InterruptedListing", testInterruptedListing, core},
 }
 
 // testInventoryReadsOfNone reads inventories the record does not hold:
 // storage.ErrInventoryNotFound by ID, none active or attached, and
 // storage.ErrStorageNotFound for the inventories of a storage it does not
 // hold.
-func testInventoryReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testInventoryReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	unknown := extid.Payload{'i', 99}
 
@@ -70,8 +68,8 @@ func testInventoryReadsOfNone(t *testing.T, open Open) {
 // and the refusal returns no listing files to remove. Settled while still
 // pending (SettleListing), it completes; put in use, it cannot be deleted
 // either (INVENTORY_IN_USE), and that refusal returns no listing files.
-func testPendingInventory(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testPendingInventory(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	// A completed external inventory of the same storage is no active one.
 	r.external(lake, "gs://inventories/lake", 1, 0)
@@ -130,8 +128,8 @@ func testPendingInventory(t *testing.T, open Open) {
 // steps: one is marked starting, which it then reads, and started only at
 // its own attempt and only while pending, and a cancel is asked of it
 // only while it is pending or running.
-func testInventoryAttempt(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testInventoryAttempt(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	pool := r.addBucket(r.gcsBucket("pool", "pool"))
 	inventory := r.pending(lake, 1)
@@ -205,8 +203,8 @@ func testInventoryAttempt(t *testing.T, open Open) {
 // (INVENTORY_IN_USE), and the refusal returns no listing files. One of a
 // key prefix keeps the prefix. One not in use is deleted, with no listing
 // files to remove.
-func testExternalInventory(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testExternalInventory(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 
 	first, created := r.external(lake, "gs://inventories/lake", 1, 1)
@@ -284,8 +282,8 @@ func testExternalInventory(t *testing.T, open Open) {
 //
 // Two inventories created at one time come in descending ID order, as
 // listInventories in the HTTP contract states.
-func testInventoryPages(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testInventoryPages(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	pool := r.addBucket(r.gcsBucket("pool", "pool"))
 	var ids []extid.Payload
@@ -347,8 +345,8 @@ func listingResult(n, minutes int) *storage.InventoryResult {
 // another storage's use, is completed, not in use, with the refusal as its
 // use error; and one asked to cancel after its settlement was decided is
 // not written until a settlement that saw the cancel.
-func testListingSettlement(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testListingSettlement(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	pool := r.addBucket(r.gcsBucket("pool", "pool"))
 
@@ -427,8 +425,8 @@ func testListingSettlement(t *testing.T, open Open) {
 // until the listing resumes, the third attempt still counts from the
 // first attempt's beginning (ListingAttemptState), and an attempt that
 // begins anew counts from nothing earlier.
-func testInterruptedListing(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testInterruptedListing(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	inventory := r.pending(lake, 0)
 

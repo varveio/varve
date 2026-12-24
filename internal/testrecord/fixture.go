@@ -43,9 +43,9 @@ type record struct {
 }
 
 // newRecord opens a new, empty store for t.
-func newRecord(t *testing.T, open Open) *record {
+func newRecord(t *testing.T, s *suite) *record {
 	t.Helper()
-	return &record{t: t, store: open(t)}
+	return &record{t: t, store: s.open(t)}
 }
 
 // ctx is the context of the record's calls.
@@ -85,6 +85,15 @@ func (r *record) filesystemAddition(locator string, slug *string) storage.Filesy
 		Now:     base,
 		Judge:   func(*storage.Resource, storage.FilesystemByID) (bool, error) { return false, nil },
 		Recheck: func(context.Context) error { return nil },
+	}
+}
+
+// wantNoOwnMachine fails the test unless the record has no machine of its
+// own: GetRecordMachine is nil and no error (server.Store).
+func (r *record) wantNoOwnMachine(when string) {
+	r.t.Helper()
+	if machine, err := r.store.GetRecordMachine(r.ctx()); machine != nil || err != nil {
+		r.t.Errorf("GetRecordMachine %s = (%s, %v), want (nil, nil)", when, format(machine), err)
 	}
 }
 
@@ -206,16 +215,23 @@ func (r *record) settle(settlement storage.ListingSettlement) (bool, storage.Inv
 	return settled, record, err
 }
 
-// external records an external inventory of id at location with manifest
-// n, imported at minutes.
+// external records an external inventory of the whole of id at location
+// with manifest n, imported at minutes.
 func (r *record) external(id extid.StorageID, location string, n, minutes int) (storage.InventoryRecord, bool) {
 	r.t.Helper()
+	return r.externalUnder(id, "", location, n, minutes)
+}
+
+// externalUnder is external of a listing of prefix, "" for the whole.
+func (r *record) externalUnder(id extid.StorageID, prefix, location string, n, minutes int) (storage.InventoryRecord, bool) {
+	r.t.Helper()
 	inventory, created, err := r.store.InsertExternalInventory(r.ctx(), storage.ExternalInventory{
-		ID:         r.payload('i'),
-		StorageID:  id,
-		Location:   location,
-		ImportedAt: at(minutes),
-		Snapshot:   []byte("{}"),
+		ID:          r.payload('i'),
+		StorageID:   id,
+		Location:    location,
+		ImportedAt:  at(minutes),
+		ScopePrefix: prefix,
+		Snapshot:    []byte("{}"),
 		Result: storage.InventoryResult{
 			Coverage:          storage.InventoryCoverageFull,
 			FileCount:         new(int64(3)),
@@ -483,21 +499,40 @@ func (r *record) observation(id extid.StorageID, path string) *storage.Observati
 	return record.Observation
 }
 
-// use puts inventory, a completed inventory of the Bucket id, in use at
-// minutes (PutInventoryInUse), its listing having found id's root a key
-// prefix and been asked of nothing else. A managed inventory, which has no
-// location, is read from the listing's own files at "listing".
+// use puts inventory, a completed inventory of id, in use at minutes, as
+// useOf prepares it (PutInventoryInUse).
 func (r *record) use(id extid.StorageID, inventory storage.InventoryRecord, minutes int) {
 	r.t.Helper()
+	result, err := r.store.PutInventoryInUse(r.ctx(), useOf(id, inventory, minutes), at(minutes))
+	if err != nil || !result.Changed || result.Refusal != nil {
+		r.t.Fatalf("PutInventoryInUse = (%s, %v), want it put in use", format(result), err)
+	}
+}
+
+// useOf prepares putting inventory, a completed inventory of id, in use at
+// minutes. Its listing found the top of what it lists, id's root or a
+// prefix, as a Bucket's key prefix or a Filesystem's directory, and was
+// asked of nothing else. A managed inventory, which has no location, is
+// read from the listing's own files at "listing".
+func useOf(id extid.StorageID, inventory storage.InventoryRecord, minutes int) storage.InventoryUse {
 	run := inventory.Result.ManifestSHA256
 	location := "listing"
 	if inventory.Location != nil {
 		location = *inventory.Location
 	}
-	result, err := r.store.PutInventoryInUse(r.ctx(), storage.InventoryUse{
+	top := ""
+	if inventory.ScopePrefix != nil {
+		top = *inventory.ScopePrefix
+	}
+	kind := observation.KindPrefix
+	if id.Type == extid.Filesystem {
+		kind = observation.KindDirectory
+	}
+	return storage.InventoryUse{
 		StorageID:   id,
 		InventoryID: inventory.ID,
 		Handle: storage.InventoryHandleRecord{
+			ScopePrefix:    top,
 			Location:       location,
 			ManifestSHA256: run,
 			PublishedAt:    at(minutes),
@@ -505,18 +540,16 @@ func (r *record) use(id extid.StorageID, inventory storage.InventoryRecord, minu
 		},
 		Read: storage.PathRead{
 			StorageID:      id,
+			Path:           top,
 			Source:         storage.ObservationSourceInventory,
 			InventoryID:    &inventory.ID,
 			Run:            run,
 			BeganAt:        at(minutes),
 			EndedAt:        at(minutes),
-			Captured:       map[string]bool{"": true},
-			Found:          map[string]storage.ObservationRecord{"": subtree(observation.KindPrefix, minutes, 1, 10, nil, 0)},
+			Captured:       map[string]bool{top: true},
+			Found:          map[string]storage.ObservationRecord{top: subtree(kind, minutes, 1, 10, nil, 0)},
 			KeepUncaptured: true,
 		},
-	}, at(minutes))
-	if err != nil || !result.Changed || result.Refusal != nil {
-		r.t.Fatalf("PutInventoryInUse = (%s, %v), want it put in use", format(result), err)
 	}
 }
 

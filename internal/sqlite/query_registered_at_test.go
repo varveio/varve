@@ -69,36 +69,6 @@ func TestQueryRegisteredAtCursorPaginatesTiedTimestamps(t *testing.T) {
 	}
 }
 
-func TestQueryRegisteredAtPredicateHonorsBounds(t *testing.T) {
-	store := testStore(t)
-	base := time.Date(2026, 8, 26, 10, 0, 0, 0, time.UTC)
-	id := createRegisteredAtFilesystem(t, store, 31, "bounds", base.Add(-time.Hour))
-	for path, registeredAt := range map[string]time.Time{
-		"fractional":     base.Add(500 * time.Millisecond),
-		"short-fraction": base.Add(100 * time.Millisecond),
-	} {
-		registerTestPath(t, store, id, path, storage.RegisterPathInput{}, registeredAt)
-	}
-
-	preciseBound := base.Add(123456789 * time.Nanosecond)
-	for _, test := range []struct {
-		name   string
-		window storage.TimeRange
-		want   []string
-	}{
-		{name: "gte whole second", window: storage.TimeRange{GTE: &base, Given: true}, want: []string{"fractional", "short-fraction"}},
-		{name: "lt whole second", window: storage.TimeRange{LT: &base, Given: true}, want: []string{""}},
-		{name: "more bound precision", window: storage.TimeRange{GTE: &preciseBound, Given: true}, want: []string{"fractional"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got := queryRows(t, store, storage.PathQuery{Filter: storage.PathFilter{RegisteredAt: test.window}})
-			if !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("bounded registration query = %q, want %q", got, test.want)
-			}
-		})
-	}
-}
-
 func TestQueryRegisteredAtOrdersTimesThenIdentity(t *testing.T) {
 	store := testStore(t)
 	oldest := time.Date(2026, 8, 26, 9, 0, 0, 0, time.UTC)

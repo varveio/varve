@@ -5,28 +5,30 @@ package testrecord
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testQueries states the rules of queries of registered paths: their
+// queryRules are the rules of queries of registered paths: their
 // orders, pages and cursors, their filters and conditions, and their
 // groups (storage.QueryRepository and the server's ListPaths).
-func testQueries(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"Pages", testQueryPages},
-		{"Filters", testQueryFilters},
-		{"ConditionRows", testConditionRows},
-		{"Groups", testQueryGroups},
-		{"ListPaths", testListPaths},
-		{"PageTags", testQueryPageTags},
-		{"Path", testQueryPath},
-	})
+var queryRules = []rule{
+	{"Pages", testQueryPages, core},
+	{"Filters", testQueryFilters, core},
+	{"ConditionRows", testConditionRows, core},
+	{"Groups", testQueryGroups, core},
+	{"GroupsInventoryInUse", testGroupsInventoryInUse, core},
+	{"ListPaths", testListPaths, core},
+	{"PageTags", testQueryPageTags, core},
+	{"Path", testQueryPath, skippable},
 }
 
 // queryRow is one registered path of queryRecord as the query tests write
@@ -107,9 +109,9 @@ type queryRecord struct {
 	storages   []string
 }
 
-func newQueryRecord(t *testing.T, open Open) queryRecord {
+func newQueryRecord(t *testing.T, s *suite) queryRecord {
 	t.Helper()
-	r := newRecord(t, open)
+	r := newRecord(t, s)
 	q := queryRecord{record: r}
 	q.disk = r.addFilesystem("file:///mnt/a", new("disk"))
 	q.lake = r.addBucket(r.gcsBucket("lake", "lake"))
@@ -159,6 +161,26 @@ func (q queryRecord) query(request storage.PathQuery) storage.PathQueryResult {
 		request.Limit = 100
 	}
 	result, err := q.store.QueryPaths(q.ctx(), request)
+	if err != nil {
+		q.t.Fatalf("QueryPaths = %v", err)
+	}
+	return result
+}
+
+// withoutMembers runs request, a grouped query of which the store answers
+// no members, for its page and total: of a store that refuses it,
+// NOT_IMPLEMENTED, those of the same query with no groups.
+func (q queryRecord) withoutMembers(request storage.PathQuery) storage.PathQueryResult {
+	q.t.Helper()
+	if request.Limit == 0 {
+		request.Limit = 100
+	}
+	result, err := q.store.QueryPaths(q.ctx(), request)
+	var refused *apierr.Error
+	if errors.As(err, &refused) && refused.Code() == apierr.CodeNotImplemented {
+		request.GroupKeys, request.GroupAttributes, request.GroupUnfilteredKeys, request.Summary = nil, nil, nil, false
+		return q.query(request)
+	}
 	if err != nil {
 		q.t.Fatalf("QueryPaths = %v", err)
 	}
@@ -246,6 +268,19 @@ func (condition rowCondition) AttributeConjuncts() ([]storage.AttributeTerm, boo
 	return nil, false
 }
 
+// attributeCondition is a rowCondition that terms, tests on attributes, are
+// the whole of, so that a store checks none of it row by row
+// (storage.UnselectedCondition).
+type attributeCondition struct {
+	rowCondition
+	terms []storage.AttributeTerm
+}
+
+// AttributeConjuncts are the whole condition.
+func (condition attributeCondition) AttributeConjuncts() ([]storage.AttributeTerm, bool) {
+	return condition.terms, true
+}
+
 // refreshed keeps the rows that have an observation, by their facts.
 var refreshed = rowCondition{facts: true, keep: wasRefreshed}
 
@@ -266,8 +301,8 @@ func wasRefreshed(row storage.ConditionRow) bool {
 // by value before its text, a boolean as the text true or false; rows
 // with no value last either way, and rows equal in the order by storage
 // and then path, ascending either way.
-func testQueryPages(t *testing.T, open Open) {
-	q := newQueryRecord(t, open)
+func testQueryPages(t *testing.T, s *suite) {
+	q := newQueryRecord(t, s)
 	every := q.tie("lake ", "lake a/", "lake a/x", "disk ", "disk B", "disk a", "disk a/b", "disk b", "disk c")
 	backward := slices.Clone(every)
 	slices.Reverse(backward)
@@ -359,16 +394,19 @@ func testQueryPages(t *testing.T, open Open) {
 // testQueryFilters reads the rows each filter keeps; the pages test owns
 // their order. A bound on a figure or time keeps the rows that have it at
 // or above GTE and below LT, and none that lack it, as storage.PathFilter
-// states; each bound has a row at it. Terms are literal and fold ASCII
-// case (PathFilter in the HTTP contract). A PathCondition keeps the rows
-// the other members select that it matches.
-func testQueryFilters(t *testing.T, open Open) {
-	q := newQueryRecord(t, open)
+// states; each bound has a row at it. A bound on a time is the instant it
+// names to the nanosecond (TimestampInput in the HTTP contract). Terms are
+// literal and fold ASCII case (PathFilter in the HTTP contract). A
+// PathCondition keeps the rows the other members select that it matches.
+func testQueryFilters(t *testing.T, s *suite) {
+	q := newQueryRecord(t, s)
 	disk := []extid.StorageID{q.disk}
 	bytes := func(gte, lt int64) storage.ByteRange { return storage.ByteRange{GTE: &gte, LT: &lt, Given: true} }
 	times := func(gte, lt int) storage.TimeRange {
 		return storage.TimeRange{GTE: new(at(gte)), LT: new(at(lt)), Given: true}
 	}
+	seconds := storage.TimeRange{GTE: new(at(1).Truncate(time.Second)), LT: new(at(3).Truncate(time.Second)), Given: true}
+	past := storage.TimeRange{GTE: new(at(1).Add(time.Nanosecond)), LT: new(at(3).Add(time.Nanosecond)), Given: true}
 	for _, test := range []struct {
 		name  string
 		query storage.PathQuery
@@ -384,6 +422,8 @@ func testQueryFilters(t *testing.T, open Open) {
 		{"EffectiveTags", storage.PathQuery{Tags: map[string][]string{"team": {"ops", "data"}}}, []string{"lake a/", "lake a/x", "disk a", "disk a/b"}},
 		{"TagsMissing", storage.PathQuery{Filter: storage.PathFilter{TagsMissing: []string{"team"}}}, []string{"lake ", "disk ", "disk B", "disk b", "disk c"}},
 		{"RegisteredAt", storage.PathQuery{Filter: storage.PathFilter{RegisteredAt: times(1, 3)}}, []string{"lake a/", "lake a/x", "disk B", "disk a/b", "disk b"}},
+		{"RegisteredAtWholeSeconds", storage.PathQuery{Filter: storage.PathFilter{RegisteredAt: seconds}}, []string{"lake a/", "lake a/x", "disk B", "disk a/b", "disk b"}},
+		{"RegisteredAtPastAnInstant", storage.PathQuery{Filter: storage.PathFilter{RegisteredAt: past}}, []string{"lake a/", "disk B", "disk a", "disk b"}},
 		{"TermInPath", storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"A/"}}}, []string{"lake a/", "lake a/x", "disk a/b"}},
 		{"TermInDescription", storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"NIGHTLY"}}}, []string{"disk a/b"}},
 		{"TermInTagValue", storage.PathQuery{Filter: storage.PathFilter{Terms: []string{"data"}}}, []string{"lake a/"}},
@@ -431,8 +471,8 @@ func testQueryFilters(t *testing.T, open Open) {
 // the direct tag keys set on it, its values of the attribute keys, a
 // number as a float64, and the facts of its registration and observation,
 // a figure or time it has none of nil.
-func testConditionRows(t *testing.T, open Open) {
-	q := newQueryRecord(t, open)
+func testConditionRows(t *testing.T, s *suite) {
+	q := newQueryRecord(t, s)
 	manual := storage.RegisteredManually
 	want := map[extid.StorageID]map[string]storage.ConditionRow{
 		q.lake: {
@@ -503,13 +543,23 @@ func (q queryRecord) member(row queryRow, keys, attributes []string) storage.Gro
 // alone, as members of its group only (GroupOnly). A grouped query's page
 // holds the rows it matches, as one that is not grouped does, and no
 // storage of a member has an inventory in use.
-func testQueryGroups(t *testing.T, open Open) {
-	q := newQueryRecord(t, open)
+//
+// Of a store with NoGroupsUnderCondition a query with a condition that is
+// checked row by row is asserted without its members, by its page and total.
+func testQueryGroups(t *testing.T, s *suite) {
+	q := newQueryRecord(t, s)
 	team := []string{"team"}
 	every := []string{"lake ", "lake a/", "lake a/x", "disk ", "disk B", "disk a", "disk a/b", "disk b", "disk c"}
 	opsRefreshed := rowCondition{tags: team, facts: true, alone: "team", without: wasRefreshed, keep: func(row storage.ConditionRow) bool {
 		return row.Tags["team"] == "ops" && wasRefreshed(row)
 	}}
+	aboveOne := attributeCondition{
+		rowCondition: rowCondition{attributes: []string{"n"}, keep: func(row storage.ConditionRow) bool {
+			n, number := row.Attributes["n"].(float64)
+			return number && n > 1
+		}},
+		terms: []storage.AttributeTerm{{Key: "n", Operator: ">", Bound: 1.0}},
+	}
 	for _, test := range []struct {
 		name  string
 		query storage.PathQuery
@@ -531,31 +581,39 @@ func testQueryGroups(t *testing.T, open Open) {
 		{"UnfilteredCondition", storage.PathQuery{GroupKeys: team, GroupUnfilteredKeys: team,
 			Filter: storage.PathFilter{StorageIDs: []extid.StorageID{q.disk}, Condition: opsRefreshed}},
 			[]string{"disk a", "disk a/b"}, nil, []string{"disk B", "disk b", "disk c"}},
+		{"SelectedCondition", storage.PathQuery{GroupKeys: team, Filter: storage.PathFilter{StorageIDs: []extid.StorageID{q.disk}, Condition: aboveOne}},
+			[]string{"disk a", "disk b"}, nil, nil},
 	} {
+		noMembers := storage.UnselectedCondition(test.query.Filter.Condition) != nil && s.skipPart(t, test.name, NoGroupsUnderCondition)
 		if test.page == nil && !test.query.SkipItems {
 			test.page = test.want
 		}
-		result := q.query(test.query)
-		var want []storage.GroupMember
-		for _, row := range queryRows {
-			if name := row.storage + " " + row.path; slices.Contains(test.want, name) || slices.Contains(test.only, name) {
-				want = append(want, q.member(row, test.query.GroupKeys, test.query.GroupAttributes))
-			}
-		}
-		name := func(member storage.GroupMember) string {
-			return q.name(storage.PathRecord{StorageID: member.StorageID.Owner(), Path: member.Path})
-		}
-		wantSameSet(t, test.name+" members", result.GroupMembers, want, name)
-		var only []string
-		for index, member := range result.GroupMembers {
-			if group, ok := result.GroupOnly[index]; ok {
-				if group != "team" {
-					t.Errorf("%s: %s is a member of %q alone, want team", test.name, name(member), group)
+		var result storage.PathQueryResult
+		if noMembers {
+			result = q.withoutMembers(test.query)
+		} else {
+			result = q.query(test.query)
+			var want []storage.GroupMember
+			for _, row := range queryRows {
+				if name := row.storage + " " + row.path; slices.Contains(test.want, name) || slices.Contains(test.only, name) {
+					want = append(want, q.member(row, test.query.GroupKeys, test.query.GroupAttributes))
 				}
-				only = append(only, name(member))
 			}
+			name := func(member storage.GroupMember) string {
+				return q.name(storage.PathRecord{StorageID: member.StorageID.Owner(), Path: member.Path})
+			}
+			wantSameSet(t, test.name+" members", result.GroupMembers, want, name)
+			var only []string
+			for index, member := range result.GroupMembers {
+				if group, ok := result.GroupOnly[index]; ok {
+					if group != "team" {
+						t.Errorf("%s: %s is a member of %q alone, want team", test.name, name(member), group)
+					}
+					only = append(only, name(member))
+				}
+			}
+			wantSameSet(t, test.name+" members of team alone", only, test.only, func(name string) string { return name })
 		}
-		wantSameSet(t, test.name+" members of team alone", only, test.only, func(name string) string { return name })
 		wantSameSet(t, test.name+" page", q.names(result.Records), test.page, func(name string) string { return name })
 		if !test.query.SkipItems && result.Total != int64(len(test.want)) || len(result.InventoryInUse) != 0 {
 			t.Errorf("%s: total %d with inventories in use %s, want %d and none", test.name, result.Total, format(result.InventoryInUse), len(test.want))
@@ -571,8 +629,8 @@ func testQueryGroups(t *testing.T, open Open) {
 // of the last path's registration whenever more follow. Nearest keeps
 // only the paths under the ancestor with no other registered path between
 // them and it.
-func testListPaths(t *testing.T, open Open) {
-	q := newQueryRecord(t, open)
+func testListPaths(t *testing.T, s *suite) {
+	q := newQueryRecord(t, s)
 	for _, test := range []struct {
 		name string
 		list storage.PathList
@@ -626,8 +684,8 @@ func testListPaths(t *testing.T, open Open) {
 // testQueryPageTags reads a page of a storage's paths with the tags that
 // apply to them (PathQuery.IncludeTags): a tag on an ancestor that every
 // path of the page shares is given once.
-func testQueryPageTags(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testQueryPageTags(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	r.register(id, "", storage.RegisterPathInput{Tags: tags("team", "core")}, at(1))
 	for _, path := range []string{"a", "a/b", "a/c"} {
@@ -645,8 +703,9 @@ func testQueryPageTags(t *testing.T, open Open) {
 // (PathFilter.Path): the path and what is under it by whole components,
 // not a sibling whose name begins with the path's, and a path with nothing
 // under it alone.
-func testQueryPath(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testQueryPath(t *testing.T, s *suite) {
+	s.needs(t, NoQueryByPath)
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	for _, path := range []string{"runs/42", "runs/42/x", "runs/42-old", "runs/420"} {
 		r.register(id, path, storage.RegisterPathInput{}, at(1))

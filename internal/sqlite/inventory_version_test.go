@@ -160,50 +160,24 @@ func TestPublishInventoryVersionSettlesEveryFigureAtTheNewVersion(t *testing.T) 
 	ctx := t.Context()
 	record := newVersionRecord(t)
 
-	result, err := record.store.PublishInventoryVersion(ctx, record.id, record.update(firstManifest, secondManifest, 3))
-	if err != nil {
+	if _, err := record.store.PublishInventoryVersion(ctx, record.id, record.update(firstManifest, secondManifest, 3)); err != nil {
 		t.Fatal(err)
-	}
-	if result.UpdatedCount != 2 || result.UnchangedCount != 0 || result.Source != storage.EntrySourceLive {
-		t.Fatalf("result = %+v, want a/b and a/b/c read live", result)
-	}
-
-	// The read, a/b and the path under it, stays live and records the
-	// version it was written into; the paths above it are summed from the
-	// new version's rows and read from it. Every one belongs to it.
-	written := storage.InventoryVersion{InventoryID: record.inventory, ManifestSHA256: secondManifest}
-	want := map[string]int64{"": 13, "a": 4, "a/b": 3, "a/b/c": 3}
-	for path, count := range want {
-		row, err := record.store.GetRegisteredPath(ctx, record.id.Owner(), path)
-		if err != nil || row.Observation == nil || row.Observation.Stats == nil {
-			t.Fatalf("%q = (%+v, %v)", path, row, err)
-		}
-		observation := row.Observation
-		source := observation.Source == storage.ObservationSourceLive && observation.InventoryID == nil && observation.Run == ""
-		if path == "" || path == "a" {
-			source = observation.Source == storage.ObservationSourceInventory && observation.InventoryID != nil && *observation.InventoryID == record.inventory && observation.Run == secondManifest
-		}
-		version, ok := observation.FromVersion()
-		if !source || !ok || version != written || !observation.ObservedAt.Equal(record.walked) || observation.Stats.Count != count {
-			t.Errorf("%q = %+v (%d files), want written into %x at the second manifest, observed %v, %d files", path, observation, observation.Stats.Count, record.inventory, record.walked, count)
-		}
 	}
 
 	var manifest, handleManifest, handlePublished string
-	var objects, bytes, allocated, dataset any
-	err = record.store.db.QueryRowContext(ctx, `
+	var objects, bytes, dataset any
+	err := record.store.db.QueryRowContext(ctx, `
 SELECT
   i.manifest_sha256,
   i.object_count,
   i.total_bytes,
-  i.allocated_bytes,
   i.dataset_bytes,
   h.manifest_sha256,
   h.published_at
 FROM inventories AS i
 JOIN inventory_handles AS h
   ON h.storage_pk = i.storage_pk
-WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &allocated, &dataset, &handleManifest, &handlePublished)
+WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &dataset, &handleManifest, &handlePublished)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,8 +187,8 @@ WHERE i.id = ?`, record.inventory[:]).Scan(&manifest, &objects, &bytes, &allocat
 	if manifest != secondManifest || handleManifest != secondManifest {
 		t.Errorf("manifest = %s on the inventory and %s on its handle, want %s", manifest, handleManifest, secondManifest)
 	}
-	if objects != int64(13) || bytes != int64(130) || allocated != nil || dataset != int64(4096) {
-		t.Errorf("totals = %v files, %v bytes, %v allocated, %v dataset; want 13, 130, null, 4096", objects, bytes, allocated, dataset)
+	if objects != int64(13) || bytes != int64(130) || dataset != int64(4096) {
+		t.Errorf("totals = %v files, %v bytes, %v dataset; want 13, 130, 4096", objects, bytes, dataset)
 	}
 }
 
@@ -287,6 +261,10 @@ func TestPathsNameAnInventoryFigureVersionOnce(t *testing.T) {
 	}
 }
 
+// TestPublishInventoryVersionRefusesWithoutWriting compares every column of
+// the rows a version may change, before and after each refusal. The
+// conformance suite reads the record through Store, which does not give every
+// column: inventories.dataset_bytes is one it leaves out.
 func TestPublishInventoryVersionRefusesWithoutWriting(t *testing.T) {
 	for _, test := range []struct {
 		name    string

@@ -18,7 +18,9 @@ import (
 // keeps: the path's figures, with a/b/ giving up those objects; or none
 // for the path, where what a/b/ keeps cannot be told, or the paths under
 // it are not those the read counted; or figures no longer complete, where
-// the read and the record disagree on the same objects.
+// the read and the record disagree on the same objects. The row exact takes
+// one of the two objects modified last, where the conformance suite's
+// registrations take older ones.
 func TestRegistrationPublishesItsFiguresOrNone(t *testing.T) {
 	standard := func(objects, minimum int64) []usage.OwnClass {
 		return []usage.OwnClass{{ClassGroup: usage.ClassGroup{Group: usage.Group{Label: "STANDARD", Measure: usage.Measure{Objects: objects, Bytes: 10 * objects}}, Billable: 10 * objects}, Minimum: minimum}}
@@ -159,7 +161,6 @@ func TestPublishRegistrationFiguresOrNone(t *testing.T) {
 		complete bool
 		holder   string
 	}{
-		{name: "published", objects: 1, counted: true, complete: true, holder: "2 20 1"},
 		{
 			name: "figures not complete",
 			before: func(t *testing.T, record figuresRecord, _ func()) {

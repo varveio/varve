@@ -12,27 +12,25 @@ import (
 	"github.com/varveio/varve/internal/storagepath"
 )
 
-// testFilesystems states the rules of the record's Filesystems
+// filesystemRules are the rules of the record's Filesystems
 // (storage.FilesystemRepository and the server's Filesystem reads).
-func testFilesystems(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testFilesystemReadsOfNone},
-		{"ReadsAgree", testFilesystemReadsAgree},
-		{"AddAtARecordedPlace", testFilesystemAddAtARecordedPlace},
-		{"AddRefused", testFilesystemAddRefused},
-		{"Folder", testFilesystemFolder},
-		{"Order", testFilesystemOrder},
-		{"BootVolumeGroup", testFilesystemBootVolumeGroup},
-		{"AddAfterAMove", testFilesystemAddAfterAMove},
-	})
+var filesystemRules = []rule{
+	{"ReadsOfNone", testFilesystemReadsOfNone, core},
+	{"ReadsAgree", testFilesystemReadsAgree, core},
+	{"AddAtARecordedPlace", testFilesystemAddAtARecordedPlace, core},
+	{"AddRefused", testFilesystemAddRefused, core},
+	{"Folder", testFilesystemFolder, core},
+	{"Order", testFilesystemOrder, core},
+	{"BootVolumeGroup", testFilesystemBootVolumeGroup, core},
+	{"AddAfterAMove", testFilesystemAddAfterAMove, core},
 }
 
 // testFilesystemReadsOfNone reads Filesystems the record does not hold: by
 // ID, slug or locator each is storage.ErrFilesystemNotFound, the slug's
 // alone so (server.Store), a Bucket's slug included, and the lists are
 // empty.
-func testFilesystemReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testFilesystemReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	r.addBucket(r.gcsBucket("lake", "lake"))
 
 	_, err := r.store.GetFilesystemByID(r.ctx(), extid.Payload{'f', 99})
@@ -53,8 +51,8 @@ func testFilesystemReadsOfNone(t *testing.T, open Open) {
 // read: as it was written, its volume's ID among it, on the record's own
 // machine, its instants to the microsecond, with the addition's description
 // and tags on its root; a listing of it is bound to its current locator.
-func testFilesystemReadsAgree(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testFilesystemReadsAgree(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	addition := r.filesystemAddition("file:///mnt/a", new("disk"))
 	addition.Record.DeclaredLocator = "file:///Volumes/a"
 	addition.Record.LiveListing = false
@@ -114,16 +112,17 @@ func testFilesystemReadsAgree(t *testing.T, open Open) {
 // nothing, and a marker the judge reports as its own makes it expect its
 // marker. The first add's judge is shown none.
 //
-// That a repeat which expects no marker of its own keeps the Filesystem's
-// update time is current behavior, not stated in the contract.
-func testFilesystemAddAtARecordedPlace(t *testing.T, open Open) {
+// Requiring the marker found is the one thing a repeat changes in a storage,
+// moving its update time (addStorage in the HTTP contract). A repeat whose
+// judge reports no marker of its own keeps the update time.
+func testFilesystemAddAtARecordedPlace(t *testing.T, s *suite) {
 	for _, ownMarker := range []bool{false, true} {
 		name := "NoOwnMarker"
 		if ownMarker {
 			name = "OwnMarker"
 		}
 		t.Run(name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			first := r.filesystemAddition("file:///mnt/a", new("disk"))
 			var shown []*storage.Resource
 			first.Judge = func(recorded *storage.Resource, _ storage.FilesystemByID) (bool, error) {
@@ -175,7 +174,7 @@ func testFilesystemAddAtARecordedPlace(t *testing.T, open Open) {
 // mount or a slug another storage holds (*storage.SlugConflictError), and
 // finds nothing written: no Filesystem, and no machine when the record had
 // none.
-func testFilesystemAddRefused(t *testing.T, open Open) {
+func testFilesystemAddRefused(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name string
 		// bucket, when set, is a Bucket's slug added first.
@@ -214,7 +213,7 @@ func testFilesystemAddRefused(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			var bucket extid.StorageID
 			if test.bucket != "" {
 				bucket = r.addBucket(r.gcsBucket(test.bucket, test.bucket))
@@ -222,18 +221,17 @@ func testFilesystemAddRefused(t *testing.T, open Open) {
 			addition := r.filesystemAddition("file:///mnt/a", nil)
 			addition.Folder = "work"
 			test.refuse(&addition)
+			held := r.everything()
 
 			_, err := r.store.AddFilesystem(r.ctx(), addition)
 			test.check(t, err, bucket)
 
-			machine, err := r.store.GetRecordMachine(r.ctx())
-			if machine != nil || err != nil {
-				t.Errorf("GetRecordMachine after a refusal = (%s, %v), want nil", format(machine), err)
-			}
+			r.wantNoOwnMachine("after a refusal")
 			filesystems, err := r.store.ListFilesystems(r.ctx())
 			if len(filesystems) != 0 || err != nil {
 				t.Errorf("ListFilesystems after a refusal = (%s, %v), want none", format(filesystems), err)
 			}
+			wantHeld(t, "after the refusal", r.everything(), held)
 		})
 	}
 }
@@ -243,8 +241,8 @@ func testFilesystemAddRefused(t *testing.T, open Open) {
 // registration, by its key, and registers nothing. The top of the
 // Filesystem, "", has no folder state. FilesystemAdded.Folder is the
 // caller's to fill, and the suite does not read it.
-func testFilesystemFolder(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testFilesystemFolder(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	addition := r.filesystemAddition("file:///mnt/a", nil)
 	addition.Folder = "work/data"
 	first, err := r.store.AddFilesystem(r.ctx(), addition)
@@ -288,8 +286,8 @@ func testFilesystemFolder(t *testing.T, open Open) {
 // a machine's refresh lists its Filesystems in the order ListFilesystems
 // gives (storage.InventoryLister.RefreshMachine). The order of
 // ListFilesystemLocators is not a rule.
-func testFilesystemOrder(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testFilesystemOrder(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	for _, place := range []struct {
 		locator string
 		slug    *string
@@ -329,8 +327,8 @@ func testFilesystemOrder(t *testing.T, open Open) {
 // place with the same group writes nothing; one with no group, whose judge
 // reports the marker its own, clears the group, expects the marker and
 // takes now as the update time.
-func testFilesystemBootVolumeGroup(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testFilesystemBootVolumeGroup(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	group := &storage.BootVolumeGroup{Firmlinks: []storagepath.Firmlink{
 		{MachinePath: "/Users", FilesystemPath: "Users"},
 		{MachinePath: "/usr/local", FilesystemPath: "usr/local"},
@@ -355,8 +353,10 @@ func testFilesystemBootVolumeGroup(t *testing.T, open Open) {
 		seen = others
 		return errRefused
 	}
+	held := r.everything()
 	_, err = r.store.AddFilesystem(r.ctx(), other)
 	wantIs(t, "AddFilesystem refused by its placement check", err, errRefused)
+	wantHeld(t, "after the refusal", r.everything(), held)
 	wantSame(t, "placement check shown", seen, []storage.FilesystemPlace{{ID: first.Payload, Locator: "file:///System/Volumes/Data", BootVolumeGroup: group}})
 	_, err = r.store.GetFilesystemByID(r.ctx(), other.Record.ID)
 	wantIs(t, "GetFilesystemByID of the refused Filesystem", err, storage.ErrFilesystemNotFound)
@@ -394,9 +394,10 @@ func testFilesystemBootVolumeGroup(t *testing.T, open Open) {
 // (storage.StorageRepository.UpdateStorage) and adds one at the place it
 // left: the judge is shown nothing recorded there, a new Filesystem is
 // added, and the moved one is as the move left it: at its new place since
-// the move, and otherwise as it was added.
-func testFilesystemAddAfterAMove(t *testing.T, open Open) {
-	r := newRecord(t, open)
+// the move, and otherwise as it was added. A later update that says the
+// moved one requires its marker is written too (storage.StorageChange).
+func testFilesystemAddAfterAMove(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	moved := r.addFilesystem("file:///mnt/a", new("disk"))
 	want, err := r.store.GetFilesystemByID(r.ctx(), moved.Payload)
 	if err != nil {
@@ -429,4 +430,17 @@ func testFilesystemAddAfterAMove(t *testing.T, open Open) {
 		t.Fatalf("GetFilesystemByID = %v", err)
 	}
 	wantSame(t, "the moved Filesystem", after, want)
+
+	want.MarkerExpected, want.UpdatedAt = true, at(3)
+	if _, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &moved}, at(3), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
+		current.Filesystem.MarkerExpected = true
+		return current, nil
+	}, storage.UpdateStorageOptions{}); err != nil {
+		t.Fatalf("UpdateStorage of the marker = %v", err)
+	}
+	after, err = r.store.GetFilesystemByID(r.ctx(), moved.Payload)
+	if err != nil {
+		t.Fatalf("GetFilesystemByID = %v", err)
+	}
+	wantSame(t, "the moved Filesystem that requires its marker", after, want)
 }

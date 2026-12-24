@@ -13,33 +13,32 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testPaths states the rules of registered paths: their registration,
+// pathRules are the rules of registered paths: their registration,
 // registration keys, batches, unregistration, relinks and the reads of
 // where a path stands among the registered paths (storage.PathRepository
 // and the server's path reads).
-func testPaths(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"ReadsOfNone", testPathReadsOfNone},
-		{"Register", testRegister},
-		{"RegistrationKeys", testRegistrationKeys},
-		{"WritesThatRegister", testWritesThatRegister},
-		{"Batch", testRegistrationBatch},
-		{"AtomicBatch", testAtomicRegistrationBatch},
-		{"Unregister", testUnregister},
-		{"Relink", testRelink},
-		{"NearestAncestor", testNearestAncestor},
-		{"ListRegistrations", testListRegistrations},
-	})
+var pathRules = []rule{
+	{"ReadsOfNone", testPathReadsOfNone, core},
+	{"Register", testRegister, core},
+	{"RegistrationKeys", testRegistrationKeys, core},
+	{"WritesThatRegister", testWritesThatRegister, core},
+	{"Batch", testRegistrationBatch, core},
+	{"AtomicBatch", testAtomicRegistrationBatch, core},
+	{"Unregister", testUnregister, core},
+	{"Relink", testRelink, core},
+	{"NearestAncestor", testNearestAncestor, core},
+	{"ListRegistrations", testListRegistrations, core},
 }
 
 // testPathReadsOfNone reads and writes paths that are not registered, and
 // storages the record does not hold.
-func testPathReadsOfNone(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testPathReadsOfNone(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", new("disk"))
 	r.register(id, "kept", storage.RegisterPathInput{}, at(1))
 	unknown := storageID(extid.Filesystem, extid.Payload{'f', 99})
 	allow := func(storage.MetadataState) error { return nil }
+	held := r.everything()
 
 	_, err := r.store.GetRegisteredPath(r.ctx(), id.Owner(), "absent")
 	wantIs(t, "GetRegisteredPath", err, storage.ErrPathRecordNotFound)
@@ -74,6 +73,7 @@ func testPathReadsOfNone(t *testing.T, open Open) {
 	if got := r.registered(id, "kept"); len(got) != 1 {
 		t.Errorf("after the refusals, kept is registered %v", got)
 	}
+	wantHeld(t, "after the refusals", r.everything(), held)
 }
 
 // testRegister registers paths of a Filesystem and a Bucket: a new path is
@@ -82,8 +82,8 @@ func testPathReadsOfNone(t *testing.T, open Open) {
 // attribute no store can keep is refused and registers nothing, and a
 // storage's root is registered when the storage is added, at its creation
 // time.
-func testRegister(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testRegister(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	ids := []extid.StorageID{
 		r.addFilesystem("file:///mnt/a", new("disk")),
 		r.addBucket(r.gcsBucket("lake", "lake")),
@@ -103,12 +103,14 @@ func testRegister(t *testing.T, open Open) {
 			}
 		}
 		refused := path + "refused"
+		held := r.everything()
 		if results, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: refused, Input: storage.RegisterPathInput{Tags: tags("team", "ops"), Attributes: invalidAttribute}}}, at(1)); err == nil || len(results) != 0 {
 			t.Errorf("%v ApplyRegistrationsAtomically with an attribute no store can keep = (%s, %v), want refused", id, format(results), err)
 		}
 		if got := r.registered(id, refused); len(got) != 0 {
 			t.Errorf("%v after the refusal, registered %q", id, got)
 		}
+		wantHeld(t, "after the refusal", r.everything(), held)
 		got, err := r.store.GetRegisteredPath(r.ctx(), id.Owner(), path)
 		if err != nil {
 			t.Fatalf("GetRegisteredPath = %v", err)
@@ -131,8 +133,8 @@ func testRegister(t *testing.T, open Open) {
 // unregistered and registered again, even at the same registration time.
 // RegistrationPath finds a registration by its key, and nothing by a key
 // whose registration is gone.
-func testRegistrationKeys(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testRegistrationKeys(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addBucket(r.gcsBucket("lake", "lake"))
 
 	first := r.register(id, "runs/", storage.RegisterPathInput{}, at(1)).RegistrationKey
@@ -166,7 +168,7 @@ func testRegistrationKeys(t *testing.T, open Open) {
 // and a removal of one, or a write only to a registered path, registers
 // nothing. Each write that registers reports that it created the
 // registration and changed its metadata.
-func testWritesThatRegister(t *testing.T, open Open) {
+func testWritesThatRegister(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name      string
 		write     func(r *record, id extid.StorageID) error
@@ -223,7 +225,7 @@ func testWritesThatRegister(t *testing.T, open Open) {
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", nil)
 			if err := test.write(r, id); err != nil {
 				t.Fatalf("write = %v", err)
@@ -247,8 +249,8 @@ func testWritesThatRegister(t *testing.T, open Open) {
 // State and the later writes are made, and a result's State is the path as
 // read after the whole batch, so that it holds a tag a later write set
 // above it.
-func testRegistrationBatch(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testRegistrationBatch(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	r.register(id, "kept", storage.RegisterPathInput{}, at(1))
 
@@ -298,9 +300,10 @@ func testRegistrationBatch(t *testing.T, open Open) {
 // with no results; otherwise each result's State is its path as the
 // transaction read it after the writes, also for a write that wrote
 // nothing.
-func testAtomicRegistrationBatch(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testAtomicRegistrationBatch(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
+	held := r.everything()
 
 	results, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{
 		{Path: "runs/one"},
@@ -314,6 +317,7 @@ func testAtomicRegistrationBatch(t *testing.T, open Open) {
 	if got := r.registered(id, "runs/one", "runs/two", "broken"); len(got) != 0 {
 		t.Errorf("registered after a failed batch = %q, want none", got)
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 
 	results, err = r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{
 		{Path: "runs/one"},
@@ -339,7 +343,7 @@ func testAtomicRegistrationBatch(t *testing.T, open Open) {
 // storage.ErrPathHasMetadata and its state unless force is set, answer is
 // shown the state before the delete and its refusal deletes nothing, and
 // the paths under the one unregistered stay registered.
-func testUnregister(t *testing.T, open Open) {
+func testUnregister(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
 		input  storage.RegisterPathInput
@@ -355,11 +359,12 @@ func testUnregister(t *testing.T, open Open) {
 		{name: "AnswerRefuses", refuse: true, want: errRefused},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", new("disk"))
 			r.register(id, "runs", test.input, at(1))
 			r.register(id, "runs/one", storage.RegisterPathInput{}, at(1))
 			before := r.state(id, "runs")
+			held := r.everything()
 
 			var answered *storage.MetadataState
 			state, err := r.store.UnregisterPath(r.ctx(), storage.NamedStorage{ID: id, Slug: "disk"}, "runs", test.force, func(state storage.MetadataState) error {
@@ -378,6 +383,7 @@ func testUnregister(t *testing.T, open Open) {
 				if got := r.registered(id, "runs", "runs/one"); len(got) != 2 {
 					t.Errorf("registered after a refusal = %q, want both", got)
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				return
 			}
 			if err != nil {
@@ -403,7 +409,7 @@ func testUnregister(t *testing.T, open Open) {
 // registered anew at its target, at now, with its description, tags and
 // attributes and a new key but no observation, and is unregistered where
 // it was.
-func testRelink(t *testing.T, open Open) {
+func testRelink(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name   string
 		target bool
@@ -414,7 +420,7 @@ func testRelink(t *testing.T, open Open) {
 		{name: "TargetRegistered", target: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", new("disk"))
 			old := r.register(id, "old", storage.RegisterPathInput{
 				Tags:        tags("team", "ops"),
@@ -427,6 +433,7 @@ func testRelink(t *testing.T, open Open) {
 				r.register(id, "new/one", storage.RegisterPathInput{}, at(1))
 			}
 			named := storage.NamedStorage{ID: id}
+			held := r.everything()
 
 			sources, err := r.store.RelinkSources(r.ctx(), named, "old")
 			wantSources := []storage.RelinkSource{{Path: "old"}, {Path: "old/one"}}
@@ -459,6 +466,7 @@ func testRelink(t *testing.T, open Open) {
 				if got := r.registered(id, "old", "old/one", "new"); !same(got, []string{"old", "old/one"}) {
 					t.Errorf("registered after a refusal = %q, want the sources alone", got)
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				return
 			}
 
@@ -493,7 +501,7 @@ func testRelink(t *testing.T, open Open) {
 // testNearestAncestor reads the nearest registered path above a path
 // (NearestRegisteredAncestor): by whole components in a Filesystem, and by
 // the prefixes that end in "/" in a Bucket, the root when no other is.
-func testNearestAncestor(t *testing.T, open Open) {
+func testNearestAncestor(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		kind       extid.Type
 		registered []string
@@ -510,7 +518,7 @@ func testNearestAncestor(t *testing.T, open Open) {
 		{extid.Bucket, []string{"a/"}, "a/b/", "a/"},
 	} {
 		t.Run(string(test.kind)+"/"+test.path, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", nil)
 			if test.kind == extid.Bucket {
 				id = r.addBucket(r.gcsBucket("lake", "lake"))
@@ -530,8 +538,8 @@ func testNearestAncestor(t *testing.T, open Open) {
 // testListRegistrations reads the registrations of a set of paths
 // (ListRegistrationsForPaths): each registered one with what was written
 // on it, and nothing for one that is not. Their order is not stated.
-func testListRegistrations(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testListRegistrations(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	r.register(id, "b", storage.RegisterPathInput{Description: new("second")}, at(1))
 	r.register(id, "A", storage.RegisterPathInput{Attributes: map[string]storage.AttributeValue{"size": 3, "owner": "ana"}}, at(2))

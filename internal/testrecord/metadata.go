@@ -14,21 +14,20 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testMetadata states the rules of what is written on registered paths:
+// metadataRules are the rules of what is written on registered paths:
 // direct tags, descriptions and attributes, their reads, and the pages of
 // tag keys and values (storage.PathRepository and the server's tag reads).
-func testMetadata(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"Writes", testMetadataWrites},
-		{"RegisterInput", testRegisterInput},
-		{"RemovalsKeepTheRegistration", testRemovalsKeepTheRegistration},
-		{"InheritedTags", testInheritedTags},
-		{"TagsForPaths", testTagsForPaths},
-		{"TagPages", testTagPages},
-		{"UsageRegistrations", testUsageRegistrations},
-		{"Machine", testMachineMetadata},
-		{"AttributeLimit", testAttributeLimit},
-	})
+var metadataRules = []rule{
+	{"Writes", testMetadataWrites, core},
+	{"RegisterInput", testRegisterInput, core},
+	{"RemovalsKeepTheRegistration", testRemovalsKeepTheRegistration, core},
+	{"InheritedTags", testInheritedTags, core},
+	{"TagsForPaths", testTagsForPaths, core},
+	{"TagPages", testTagPages, core},
+	{"UsageRegistrations", testUsageRegistrations, core},
+	{"Machine", testMachineMetadata, skippable},
+	{"AttributeLimit", testAttributeLimit, core},
+	{"AttributeNUL", testAttributeNUL, core},
 }
 
 // testMetadataWrites writes and removes each kind of metadata on a
@@ -38,7 +37,7 @@ func testMetadata(t *testing.T, open Open) {
 //
 // That the path's update time moves to now with a change and stays
 // without one is current behavior, not stated in the contract.
-func testMetadataWrites(t *testing.T, open Open) {
+func testMetadataWrites(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name  string
 		input storage.RegisterPathInput
@@ -113,7 +112,7 @@ func testMetadataWrites(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", nil)
 			key := r.register(id, "runs", storage.RegisterPathInput{
 				Description: new("nightly"),
@@ -155,7 +154,7 @@ func testMetadataWrites(t *testing.T, open Open) {
 // apply before values so a key removed and set ends set, and ClearTags and
 // ClearAttributes leave every key in Varve's namespace. The tags read back
 // are the path's, in no stated order.
-func testRegisterInput(t *testing.T, open Open) {
+func testRegisterInput(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		name  string
 		input storage.RegisterPathInput
@@ -195,7 +194,7 @@ func testRegisterInput(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", nil)
 			r.register(id, "runs", storage.RegisterPathInput{
 				Description: new("nightly"),
@@ -219,8 +218,8 @@ func testRegisterInput(t *testing.T, open Open) {
 // testRemovalsKeepTheRegistration removes the last tag, the description
 // and the last attribute of registered paths, the root among them: each
 // stays registered, also one whose tag was all that was written on it.
-func testRemovalsKeepTheRegistration(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testRemovalsKeepTheRegistration(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	every := storage.RegisterPathInput{
 		Description: new("nightly"),
@@ -252,7 +251,7 @@ func testRemovalsKeepTheRegistration(t *testing.T, open Open) {
 // testInheritedTags reads a path's metadata state (GetMetadataState): the
 // direct tags of the path and of every path above it, registered or not,
 // in no stated order, and nothing of a path beside it.
-func testInheritedTags(t *testing.T, open Open) {
+func testInheritedTags(t *testing.T, s *suite) {
 	for _, test := range []struct {
 		kind extid.Type
 		set  map[string]map[string]string
@@ -273,7 +272,7 @@ func testInheritedTags(t *testing.T, open Open) {
 		},
 	} {
 		t.Run(string(test.kind), func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			id := r.addFilesystem("file:///mnt/a", nil)
 			if test.kind == extid.Bucket {
 				id = r.addBucket(r.gcsBucket("lake", "lake"))
@@ -290,8 +289,8 @@ func testInheritedTags(t *testing.T, open Open) {
 // (ListTagsForPaths): of exactly the paths named, taken literally, the
 // root among them and "a" apart from "a/", each once however often it is
 // named, in no stated order.
-func testTagsForPaths(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testTagsForPaths(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addBucket(r.gcsBucket("lake", "lake"))
 	for path, set := range map[string]map[string]string{
 		"":      tags("v", "0"),
@@ -327,20 +326,47 @@ func testTagsForPaths(t *testing.T, open Open) {
 // (ListTagKeyPage, ListTagValuePage): in byte order, after the cursor,
 // pages of at most the limit's number, as wantPage has them, the total of
 // every page, a key's paths counted apart from its distinct values, and
-// the tags of Varve's own paths left out when asked.
-func testTagPages(t *testing.T, open Open) {
-	r := newRecord(t, open)
+// the tags of Varve's own paths left out when asked. Those are read twice:
+// before the record has such a path (NothingOwn), which no lack skips, and
+// with one.
+func testTagPages(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	for path, set := range map[string]map[string]string{
-		"a":              tags("team", "ops", "site", "lab"),
-		"b":              tags("team", "data", "Zone", "1"),
-		"c":              tags("team", "Ops"),
-		"d":              tags("team", "ops"),
-		"home/inventory": tags(storage.OwnContentsTag, "inventories", "team", "varve"),
-		"home/x/y":       tags("own", "1"),
+		"a":        tags("team", "ops", "site", "lab"),
+		"b":        tags("team", "data", "Zone", "1"),
+		"c":        tags("team", "Ops"),
+		"d":        tags("team", "ops"),
+		"home/x/y": tags("own", "1"),
 	} {
 		r.register(id, path, storage.RegisterPathInput{Tags: set}, at(1))
 	}
+
+	// No row carries storage.OwnContentsTag yet, so no path is Varve's own.
+	t.Run("ListTagKeyPage/NothingOwn", func(t *testing.T) {
+		wantNothingLeftOut(t, "ListTagKeyPage", []storage.TagKeyCount{
+			{Key: "Zone", PathCount: 1, ValueCount: 1},
+			{Key: "own", PathCount: 1, ValueCount: 1},
+			{Key: "site", PathCount: 1, ValueCount: 1},
+			{Key: "team", PathCount: 4, ValueCount: 3},
+		}, func(query storage.TagListQuery) (tagPage[storage.TagKeyCount], error) {
+			page, err := r.store.ListTagKeyPage(t.Context(), query)
+			return tagPage[storage.TagKeyCount](page), err
+		}, func(item storage.TagKeyCount) string { return item.Key })
+	})
+	t.Run("ListTagValuePage/NothingOwn", func(t *testing.T) {
+		wantNothingLeftOut(t, "ListTagValuePage", []storage.TagValueCount{
+			{Value: "Ops", PathCount: 1},
+			{Value: "data", PathCount: 1},
+			{Value: "ops", PathCount: 2},
+		}, func(query storage.TagListQuery) (tagPage[storage.TagValueCount], error) {
+			page, err := r.store.ListTagValuePage(t.Context(), "team", query)
+			return tagPage[storage.TagValueCount](page), err
+		}, func(item storage.TagValueCount) string { return item.Value })
+	})
+
+	// Its folder, home, is now Varve's own, and so is every path under it.
+	r.register(id, "home/inventory", storage.RegisterPathInput{Tags: tags(storage.OwnContentsTag, "inventories", "team", "varve")}, at(1))
 
 	for _, test := range []struct {
 		name  string
@@ -360,6 +386,9 @@ func testTagPages(t *testing.T, open Open) {
 			{Key: "team", PathCount: 4, ValueCount: 3},
 		}},
 	} {
+		if test.query.LeaveOutOwn && s.skipPart(t, "ListTagKeyPage/"+test.name, NoTagPagesWithoutOwn) {
+			continue
+		}
 		query := test.query
 		got := readPages(t, len(test.want), func(int) ([]storage.TagKeyCount, bool) {
 			page, err := r.store.ListTagKeyPage(r.ctx(), query)
@@ -383,6 +412,9 @@ func testTagPages(t *testing.T, open Open) {
 		{"Every", storage.TagListQuery{Limit: 1}, []storage.TagValueCount{{Value: "Ops", PathCount: 1}, {Value: "data", PathCount: 1}, {Value: "ops", PathCount: 2}, {Value: "varve", PathCount: 1}}},
 		{"LeaveOutOwn", storage.TagListQuery{Limit: 2, LeaveOutOwn: true}, []storage.TagValueCount{{Value: "Ops", PathCount: 1}, {Value: "data", PathCount: 1}, {Value: "ops", PathCount: 2}}},
 	} {
+		if test.query.LeaveOutOwn && s.skipPart(t, "ListTagValuePage/"+test.name, NoTagPagesWithoutOwn) {
+			continue
+		}
 		query := test.query
 		got := readPages(t, len(test.want), func(int) ([]storage.TagValueCount, bool) {
 			page, err := r.store.ListTagValuePage(r.ctx(), "team", query)
@@ -403,14 +435,51 @@ func testTagPages(t *testing.T, open Open) {
 	}
 }
 
+// tagPage is a storage.TagKeyPage or a storage.TagValuePage.
+type tagPage[T any] struct {
+	Items   []T
+	Total   int64
+	HasMore bool
+}
+
+// wantNothingLeftOut pages through a tag list of a record without a path of
+// Varve's own, not asked to leave out the tags of such paths and then asked
+// to, each from its own last item, and fails t unless the pages of each
+// together are want. The two may end their pages at different items, as
+// wantPage has them. No interface states that both list the same: it is the
+// plain consequence of storage.TagListQuery, whose LeaveOutOwn leaves out
+// Varve's own paths and nothing else.
+func wantNothingLeftOut[T any](t *testing.T, what string, want []T, read func(storage.TagListQuery) (tagPage[T], error), cursor func(T) string) {
+	t.Helper()
+	for _, leaveOutOwn := range []bool{false, true} {
+		what := what
+		if leaveOutOwn {
+			what += " with LeaveOutOwn and nothing of Varve's own"
+		}
+		query := storage.TagListQuery{Limit: 2, LeaveOutOwn: leaveOutOwn}
+		got := readPages(t, len(want), func(int) ([]T, bool) {
+			page, err := read(query)
+			if err != nil {
+				t.Fatalf("%s = %v", what, err)
+			}
+			wantPage(t, what, len(want), query.Limit, len(page.Items), page.Total, page.HasMore)
+			if page.HasMore {
+				query.After = new(cursor(page.Items[len(page.Items)-1]))
+			}
+			return page.Items, page.HasMore
+		})
+		wantSame(t, what, got, want)
+	}
+}
+
 // testUsageRegistrations reads the registered paths whose bytes begin with
 // a prefix, every one for "", with their descriptions, "" for none, and
 // every direct tag (ListUsageRegistrations), in no stated order: not a path
 // whose bytes sort right after the prefix ("runs0/" after "runs/"), nor
 // the path the prefix names without its "/" ("runs"), and none for a
 // prefix no path begins with.
-func testUsageRegistrations(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testUsageRegistrations(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addBucket(r.gcsBucket("lake", "lake"))
 	r.register(id, "runs", storage.RegisterPathInput{}, at(1))
 	r.register(id, "runs/", storage.RegisterPathInput{Description: new("nightly"), Tags: tags("team", "ops", "cost", "low")}, at(1))
@@ -455,9 +524,13 @@ func testUsageRegistrations(t *testing.T, open Open) {
 
 // testMachineMetadata reads a machine's description and tags through the
 // path reads at its root, "", whose attributes are an empty object, not
-// null.
-func testMachineMetadata(t *testing.T, open Open) {
-	r := newRecord(t, open)
+// null: GetMetadataState, GetRegisteredPath and ListTagsForPaths, and the
+// root is the nearest registered path above any other
+// (NearestRegisteredAncestor), since a machine has no other. Each read is
+// checked whatever the others answer.
+func testMachineMetadata(t *testing.T, s *suite) {
+	s.needs(t, NoMachinePathReads)
+	r := newRecord(t, s)
 	r.addFilesystem("file:///mnt/a", nil)
 	machine := extid.NewMachineID(ownMachine.ID).Owner()
 
@@ -471,6 +544,15 @@ func testMachineMetadata(t *testing.T, open Open) {
 	if state, err := r.store.GetMetadataState(r.ctx(), machine, ""); err != nil || state.Registration == nil || !same(state.Registration.Description, new("rack 4")) || state.Registration.Attributes == nil || !same(state.Tags, []storage.TagRecord{{Key: "team", Value: "ops"}}) {
 		t.Errorf("GetMetadataState of the machine's root = (%s, %v), want its registration with rack 4, team=ops and no attributes", format(state), err)
 	}
+	if root, err := r.store.GetRegisteredPath(r.ctx(), machine, ""); err != nil || root.StorageID != machine || root.Path != "" || !same(root.Description, new("rack 4")) || root.Attributes == nil || len(root.Attributes) != 0 {
+		t.Errorf("GetRegisteredPath of the machine's root = (%s, %v), want it registered with rack 4 and no attributes", format(root), err)
+	}
+	if nearest, err := r.store.NearestRegisteredAncestor(r.ctx(), machine, "mnt/a"); err != nil || nearest != "" {
+		t.Errorf("NearestRegisteredAncestor on the machine = (%q, %v), want its root", nearest, err)
+	}
+	if set, err := r.store.ListTagsForPaths(r.ctx(), machine, []string{"", "mnt"}); err != nil || !same(set, []storage.TagRecord{{Key: "team", Value: "ops"}}) {
+		t.Errorf("ListTagsForPaths of the machine's root = (%s, %v), want team=ops", format(set), err)
+	}
 }
 
 // testAttributeLimit writes a path's attributes in two writes of about 36
@@ -478,8 +560,8 @@ func testMachineMetadata(t *testing.T, open Open) {
 // second in its own write (INVALID_REQUEST), as two writes that each passed
 // the service's check at once would reach it, and the path keeps the first
 // write's attributes alone.
-func testAttributeLimit(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testAttributeLimit(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	value := strings.Repeat("x", 4000)
 	write := func(prefix string) map[string]storage.AttributeValue {
@@ -493,7 +575,13 @@ func testAttributeLimit(t *testing.T, open Open) {
 	if _, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: "run", Input: storage.RegisterPathInput{Attributes: write("first")}}}, at(1)); err != nil {
 		t.Fatalf("ApplyRegistrationsAtomically within the limit = %v", err)
 	}
-	_, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: "run", Input: storage.RegisterPathInput{Attributes: write("second")}}}, at(2))
+	run, err := r.store.GetRegisteredPath(r.ctx(), id.Owner(), "run")
+	if err != nil {
+		t.Fatalf("GetRegisteredPath(run) = %v", err)
+	}
+	wantSame(t, "attributes of run", run.Attributes, write("first"))
+	held := r.everything()
+	_, err = r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: "run", Input: storage.RegisterPathInput{Attributes: write("second")}}}, at(2))
 	wantCode(t, "ApplyRegistrationsAtomically past 64 KiB", err, apierr.CodeInvalidRequest)
 
 	state := r.state(id, "run")
@@ -501,4 +589,23 @@ func testAttributeLimit(t *testing.T, open Open) {
 		t.Fatalf("GetMetadataState(run) = %s, want it registered", format(state))
 	}
 	wantSame(t, "attributes of run", state.Registration.Attributes, write("first"))
+	wantHeld(t, "after the refusal", r.everything(), held)
+}
+
+// testAttributeNUL registers a path with an attribute whose string holds
+// U+0000, which no attribute may (AttributeValue in the HTTP contract). The
+// store refuses the write and registers nothing.
+func testAttributeNUL(t *testing.T, s *suite) {
+	r := newRecord(t, s)
+	id := r.addFilesystem("file:///mnt/a", nil)
+	input := storage.RegisterPathInput{Tags: tags("team", "ops"), Attributes: map[string]storage.AttributeValue{"owner": "a\x00b"}}
+	held := r.everything()
+	results, err := r.store.ApplyRegistrationsAtomically(r.ctx(), id, []storage.RegistrationWrite{{Path: "run", Input: input}}, at(1))
+	if err == nil || len(results) != 0 {
+		t.Errorf("ApplyRegistrationsAtomically = (%s, %v), want refused", format(results), err)
+	}
+	if got := r.registered(id, "run"); len(got) != 0 {
+		t.Errorf("after the refusal, registered %q", got)
+	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 }

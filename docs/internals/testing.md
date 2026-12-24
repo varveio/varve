@@ -27,7 +27,23 @@ contract permits and overwrites each once emit returns.
 The rules a store of the record keeps are tested once, in
 [internal/testrecord](../../internal/testrecord), through the interfaces the
 domain and the server read the record by; the SQLite store runs that suite
-from its own tests, as any other store would.
+from its own tests, as any other store would. A store that keeps part of the
+contract names what it lacks from the suite's list
+([Lack](../../internal/testrecord/lack.go)): the suite skips the rules that
+need it and reports them, and a store fails for what it lacks and does not
+name.
+The suite's [core](../../internal/testrecord/core.go), every rule but the
+two a lack skips whole, runs whatever a store declares. An unfiltered run
+of the rules that apply on the platform fails when a lack would skip one of
+them, or when one does not run. That guarantee does not reach a filtered run:
+a rule that `-run` or `-skip` leaves out is excused, and skipping a nested
+case changes neither the count of rules run nor the names skipped, so counts
+and skip lists cannot certify that a filtered run is complete. A store's
+conformance CI must run the suite unfiltered, nested cases included.
+A store that declares anything also compares the names of the skipped rules
+that `Run` returns, the whole sorted list and not its length, with a literal
+list checked in beside its test, in that unfiltered run. A change of that
+list is reviewed with its reason.
 The public CI also runs Go checks on macOS and Windows and acceptance tests on macOS.
 See [Windows arm64 lacks a native CI run](../guide/known-limits.md#windows-arm64-lacks-a-native-ci-run).
 

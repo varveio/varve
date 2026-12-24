@@ -14,23 +14,21 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-// testObservations states the rules of a registered path's observation:
+// observationRules are the rules of a registered path's observation:
 // claiming and publishing one by its registration, settling a refresh
 // against the registered paths it serves, and the fences of both
 // (storage.RefreshRepository).
-func testObservations(t *testing.T, open Open) {
-	runRules(t, open, []rule{
-		{"Claim", testObservationClaim},
-		{"RoundTrip", testObservationRoundTrip},
-		{"PublishFences", testObservationPublishFences},
-		{"HandleFence", testObservationHandleFence},
-		{"PassedOver", testObservationPassedOver},
-		{"RegisteredPathsUnder", testRegisteredPathsUnder},
-		{"PathRefresh", testPathRefresh},
-		{"PathRefreshRefused", testPathRefreshRefused},
-		{"KindRefused", testObservationKindRefused},
-		{"TimeOutOfRange", testObservationTimeOutOfRange},
-	})
+var observationRules = []rule{
+	{"Claim", testObservationClaim, core},
+	{"RoundTrip", testObservationRoundTrip, core},
+	{"PublishFences", testObservationPublishFences, core},
+	{"HandleFence", testObservationHandleFence, core},
+	{"PassedOver", testObservationPassedOver, core},
+	{"RegisteredPathsUnder", testRegisteredPathsUnder, core},
+	{"PathRefresh", testPathRefresh, core},
+	{"PathRefreshRefused", testPathRefreshRefused, core},
+	{"KindRefused", testObservationKindRefused, core},
+	{"TimeOutOfRange", testObservationTimeOutOfRange, core},
 }
 
 // testObservationClaim claims registrations
@@ -42,8 +40,8 @@ func testObservations(t *testing.T, open Open) {
 // path not registered is storage.ErrPathRecordNotFound. A claim answers
 // the key of the registration it found, and no inventory attached where
 // none is.
-func testObservationClaim(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationClaim(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	fresh := r.register(id, "fresh", storage.RegisterPathInput{}, at(1)).RegistrationKey
 	seen := r.register(id, "seen", storage.RegisterPathInput{}, at(1)).RegistrationKey
@@ -96,8 +94,8 @@ func testObservationClaim(t *testing.T, open Open) {
 // GetRegisteredPath, and once through QueryPaths and once through
 // ListPaths. The path's update time stays where it was: a refresh does
 // not move it (Path.updated_at in the HTTP contract).
-func testObservationRoundTrip(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationRoundTrip(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	disk := r.addFilesystem("file:///mnt/a", nil)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	inventory, _ := r.external(lake, "gs://inventories/lake", 1, 0)
@@ -181,8 +179,8 @@ func testObservationRoundTrip(t *testing.T, open Open) {
 // That a refresh (PublishPathRefresh) moves the generation is current
 // behavior, not stated in the contract; a caller relies on it, so that a
 // registration's read claimed before a refresh never overwrites it.
-func testObservationPublishFences(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationPublishFences(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	r.register(id, "runs", storage.RegisterPathInput{}, at(1))
 	claim := func(path string, replace bool) storage.FirstObservationClaim {
@@ -231,16 +229,19 @@ func testObservationPublishFences(t *testing.T, open Open) {
 	r.register(id, "gone", storage.RegisterPathInput{}, at(1))
 	gone := claim("gone", false)
 	r.unregister(id, "gone")
+	held := r.everything()
 	published, err := r.store.PublishRegistrationObservation(r.ctx(), id, "gone", gone, first, false)
 	wantIs(t, "PublishRegistrationObservation of an unregistered path", err, storage.ErrRegistrationGone)
 	if published {
 		t.Errorf("PublishRegistrationObservation of an unregistered path reports that it wrote")
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 
 	r.register(id, "again", storage.RegisterPathInput{}, at(1))
 	replaced := claim("again", false)
 	r.unregister(id, "again")
 	r.register(id, "again", storage.RegisterPathInput{}, at(1))
+	held = r.everything()
 	published, err = r.store.PublishRegistrationObservation(r.ctx(), id, "again", replaced, first, false)
 	wantIs(t, "PublishRegistrationObservation of a replaced registration", err, storage.ErrRegistrationGone)
 	if published {
@@ -249,6 +250,7 @@ func testObservationPublishFences(t *testing.T, open Open) {
 	if seen := r.observation(id, "again"); seen != nil {
 		t.Errorf("the replacement's observation = %s, want none", format(seen))
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 }
 
 // testObservationHandleFence claims a Bucket's path before and after
@@ -257,8 +259,8 @@ func testObservationPublishFences(t *testing.T, open Open) {
 // publication against a claim made with none attached, or with another
 // inventory attached, is storage.ErrInventoryHandleChanged and writes
 // nothing; one against the inventory attached now writes.
-func testObservationHandleFence(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationHandleFence(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	r.register(lake, "runs/", storage.RegisterPathInput{}, at(1))
 	claim := func() storage.FirstObservationClaim {
@@ -274,8 +276,10 @@ func testObservationHandleFence(t *testing.T, open Open) {
 	none := claim()
 	first, _ := r.external(lake, "gs://inventories/lake", 1, 0)
 	r.use(lake, first, 2)
+	held := r.everything()
 	_, err := r.store.PublishRegistrationObservation(r.ctx(), lake, "runs/", none, seen, false)
 	wantIs(t, "a publication claimed with no inventory attached", err, storage.ErrInventoryHandleChanged)
+	wantHeld(t, "after the refusal", r.everything(), held)
 
 	attached := claim()
 	if !attached.Attached || !same(attached.Handle.InventoryID, &first.ID) || attached.Handle.ManifestSHA256 != manifest(1) {
@@ -283,11 +287,13 @@ func testObservationHandleFence(t *testing.T, open Open) {
 	}
 	second, _ := r.external(lake, "gs://inventories/lake", 2, 3)
 	r.use(lake, second, 4)
+	held = r.everything()
 	_, err = r.store.PublishRegistrationObservation(r.ctx(), lake, "runs/", attached, seen, false)
 	wantIs(t, "a publication claimed with another inventory attached", err, storage.ErrInventoryHandleChanged)
 	if got := r.observation(lake, "runs/"); got != nil {
 		t.Errorf("observation after the refusals = %s, want none", format(got))
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 
 	current := claim()
 	handle, found, err := r.store.GetInventoryHandle(r.ctx(), lake)
@@ -312,8 +318,8 @@ func testObservationHandleFence(t *testing.T, open Open) {
 // writes nothing, a replacing one needs the claim's generation, which a
 // replacement moves, and a registration unregistered since its claim is
 // storage.ErrRegistrationGone and writes nothing.
-func testObservationPassedOver(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationPassedOver(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	r.register(lake, "runs/", storage.RegisterPathInput{}, at(1))
 	r.register(lake, "gone/", storage.RegisterPathInput{}, at(1))
@@ -346,11 +352,13 @@ func testObservationPassedOver(t *testing.T, open Open) {
 	wantSame(t, "observation after the replacements", r.observation(lake, "runs/"), &second)
 
 	r.unregister(lake, "gone/")
+	held := r.everything()
 	published, err := r.store.PublishPassedOverObservation(r.ctx(), lake, "gone/", gone, first, false)
 	wantIs(t, "PublishPassedOverObservation of an unregistered path", err, storage.ErrRegistrationGone)
 	if published {
 		t.Errorf("PublishPassedOverObservation of an unregistered path reports that it wrote")
 	}
+	wantHeld(t, "after the refusal", r.everything(), held)
 }
 
 // testRegisteredPathsUnder reads the registered paths a refresh of a path
@@ -359,8 +367,8 @@ func testObservationPassedOver(t *testing.T, open Open) {
 // that begins with a path ending in "/" and a path not ending in it alone,
 // in byte order, each with when its observation ended and its coverage,
 // none for none, and when it was registered.
-func testRegisteredPathsUnder(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testRegisteredPathsUnder(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	disk := r.addFilesystem("file:///mnt/a", nil)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	truncated := subtree(observation.KindPrefix, 6, 1, 10, nil, 1)
@@ -433,8 +441,8 @@ func testRegisteredPathsUnder(t *testing.T, open Open) {
 // names those it kept in byte order, and the second says when the
 // folder's full observation, which it replaced with a truncated one,
 // ended.
-func testPathRefresh(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testPathRefresh(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	later, earlier := observed(observation.KindSymlink, 30), observed(observation.KindOther, 8)
 	for _, write := range []struct {
@@ -531,8 +539,8 @@ func testPathRefresh(t *testing.T, open Open) {
 // is refused so when the storage has none in use is current behavior, not
 // stated in the contract; a caller relies on it, reading the version in
 // use again.
-func testPathRefreshRefused(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testPathRefreshRefused(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	for _, path := range []string{"runs/", "runs/a/", "gone/x/"} {
 		r.register(lake, path, storage.RegisterPathInput{}, at(1))
@@ -562,10 +570,12 @@ func testPathRefreshRefused(t *testing.T, open Open) {
 			}
 		}
 	}
+	held := r.everything()
 
 	_, err := r.store.PublishPathRefresh(r.ctx(), lake, read("gone/", nil))
 	wantIs(t, "PublishPathRefresh of a path not registered", err, storage.ErrPathRecordNotFound)
 	unobserved("not registered")
+	wantHeld(t, "after a read of a path not registered", r.everything(), held)
 
 	full := read("runs/", nil)
 	full.RequireFull, full.LeftOut = true, true
@@ -573,14 +583,18 @@ func testPathRefreshRefused(t *testing.T, open Open) {
 	_, err = r.store.PublishPathRefresh(r.ctx(), lake, full)
 	wantCode(t, "PublishPathRefresh of a read require_full refuses", err, apierr.CodeIncompleteCoverage)
 	unobserved("require_full")
+	wantHeld(t, "after a read require_full refuses", r.everything(), held)
 
 	version := storage.InventoryVersion{InventoryID: inventory.ID, ManifestSHA256: manifest(1)}
 	_, err = r.store.PublishPathRefresh(r.ctx(), lake, read("runs/", &version))
 	wantIs(t, "PublishPathRefresh from an inventory with none in use", err, storage.ErrInventoryVersionChanged)
+	wantHeld(t, "after a read from an inventory with none in use", r.everything(), held)
 	r.use(lake, inventory, 2)
+	held = r.everything()
 	_, err = r.store.PublishPathRefresh(r.ctx(), lake, read("runs/", &storage.InventoryVersion{InventoryID: inventory.ID, ManifestSHA256: manifest(2)}))
 	wantIs(t, "PublishPathRefresh from another manifest of the inventory in use", err, storage.ErrInventoryVersionChanged)
 	unobserved("another version")
+	wantHeld(t, "after a read from another manifest", r.everything(), held)
 
 	result, err := r.store.PublishPathRefresh(r.ctx(), lake, read("runs/", &version))
 	if err != nil || result.UpdatedCount != 2 || !same(result.InventoryID, &inventory.ID) {
@@ -602,8 +616,8 @@ func testPathRefreshRefused(t *testing.T, open Open) {
 // nothing, each path it serves keeping what it had, and so is a
 // registration's observation (PublishRegistrationObservation). The record
 // still answers every read of the storage.
-func testObservationKindRefused(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationKindRefused(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	disk := r.addFilesystem("file:///mnt/a", nil)
 	lake := r.addBucket(r.gcsBucket("lake", "lake"))
 	earlier := map[extid.StorageID]storage.ObservationRecord{
@@ -636,6 +650,7 @@ func testObservationKindRefused(t *testing.T, open Open) {
 			r.register(test.id, path, storage.RegisterPathInput{}, at(1))
 		}
 		r.observe(test.id, kept, earlier[test.id])
+		held := r.everything()
 
 		_, err := r.store.PublishPathRefresh(r.ctx(), test.id, storage.PathRead{
 			StorageID: test.id,
@@ -658,6 +673,7 @@ func testObservationKindRefused(t *testing.T, open Open) {
 			t.Errorf("PublishRegistrationObservation of %s with a %s at %q = (%t, %v), want refused", test.id.Type, test.bad.Kind, bad, published, err)
 		}
 
+		wantHeld(t, "after the refusals", r.everything(), held)
 		page, err := r.store.ListPaths(r.ctx(), storage.PathList{Storage: test.id, Limit: 100})
 		if err != nil {
 			t.Fatalf("ListPaths(%s) after the refusals = %v", test.id.Type, err)
@@ -683,8 +699,8 @@ func testObservationKindRefused(t *testing.T, open Open) {
 //
 // That such a time is kept as unknown, not refused, is current behavior,
 // not stated in the contract.
-func testObservationTimeOutOfRange(t *testing.T, open Open) {
-	r := newRecord(t, open)
+func testObservationTimeOutOfRange(t *testing.T, s *suite) {
+	r := newRecord(t, s)
 	id := r.addFilesystem("file:///mnt/a", nil)
 	seen := subtree(observation.KindDirectory, 1, 2, 8, nil, 0)
 	seen.Stats.ModifiedAt = new(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))

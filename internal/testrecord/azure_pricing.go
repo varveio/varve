@@ -19,14 +19,14 @@ import (
 // its account, none of another account, in no stated order, and each is
 // stored as it answers. A refusal of the second container shown, after
 // the first was answered, writes nothing at all.
-func testAzurePricing(t *testing.T, open Open) {
+func testAzurePricing(t *testing.T, s *suite) {
 	for _, refuse := range []bool{false, true} {
 		name := "Copied"
 		if refuse {
 			name = "SecondRefused"
 		}
 		t.Run(name, func(t *testing.T) {
-			r := newRecord(t, open)
+			r := newRecord(t, s)
 			container := func(account, name string) extid.StorageID {
 				bucket := r.gcsBucket(name, name)
 				bucket.Provider, bucket.Namespace = storage.BucketProviderAzure, account
@@ -44,6 +44,8 @@ func testAzurePricing(t *testing.T, open Open) {
 				}
 				before[id] = resource
 			}
+
+			held := r.everything()
 
 			var shown []string
 			_, err := r.store.UpdateStorage(r.ctx(), storage.StorageRef{ID: &videos}, at(1), func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
@@ -66,6 +68,7 @@ func testAzurePricing(t *testing.T, open Open) {
 				if !errors.Is(err, errRefused) {
 					t.Fatalf("UpdateStorage = %v, want the refusal", err)
 				}
+				wantHeld(t, "after the refusal", r.everything(), held)
 				for id, resource := range before {
 					after, err := r.store.GetResource(r.ctx(), id)
 					if err != nil {
