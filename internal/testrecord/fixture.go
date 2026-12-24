@@ -246,6 +246,31 @@ func (r *record) externalUnder(id extid.StorageID, prefix, location string, n, m
 	return inventory, created
 }
 
+// readInventory reads the inventory id.
+func (r *record) readInventory(id extid.Payload) storage.InventoryRecord {
+	r.t.Helper()
+	inventory, err := r.store.GetInventoryRecord(r.ctx(), id)
+	if err != nil {
+		r.t.Fatalf("GetInventoryRecord = %v", err)
+	}
+	return inventory
+}
+
+// wantInventories fails the test unless the inventories of id are those
+// of want, in any order.
+func (r *record) wantInventories(when string, id extid.StorageID, want ...extid.Payload) {
+	r.t.Helper()
+	listed, total, err := r.store.ListInventoryRecords(r.ctx(), storage.InventoryFilter{Storage: &id}, nil, len(want)+10)
+	if err != nil || total != int64(len(want)) {
+		r.t.Errorf("ListInventoryRecords %s = (%d, %v), want %d", when, total, err, len(want))
+	}
+	var got []extid.Payload
+	for _, inventory := range listed {
+		got = append(got, inventory.ID)
+	}
+	wantSameSet(r.t, "the inventories "+when, got, want, func(id extid.Payload) string { return string(id[:]) })
+}
+
 // errRefused is the refusal a test's judge or check returns, which the
 // store must return as it is.
 var errRefused = errors.New("refused by the test")

@@ -8,18 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
-	"github.com/varveio/varve/internal/swathsource"
 )
 
 // TestInspectCanceledBindingRead inspects a Bucket's inventory whose
@@ -100,10 +98,12 @@ func TestARunnerListsInItsChildWithTheEnvironmentItIsGiven(t *testing.T) {
 	}
 }
 
-// TestARunnerResolvesItsProgramForEachAttempt runs two attempts of one
-// listing with a program whose first resolution fails: the first attempt
-// is not started, with the resolver's error, and the second resolves the
-// program again and lists, so one failure disables nothing.
+// TestARunnerResolvesItsProgramForEachAttempt runs three attempts of one
+// listing with a program whose first resolution fails and whose third
+// fails otherwise: the first attempt is not started, with the resolver's
+// error, the second resolves the program again and lists, so one failure
+// disables nothing, and the third resolves it again and is not started,
+// with the third error, so one success is not kept either.
 func TestARunnerResolvesItsProgramForEachAttempt(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -111,11 +111,15 @@ func TestARunnerResolvesItsProgramForEachAttempt(t *testing.T) {
 	}
 	home, root := t.TempDir(), t.TempDir()
 	missing := &fs.PathError{Op: "readlink", Path: "/proc/self/exe", Err: fs.ErrNotExist}
+	replaced := &fs.PathError{Op: "readlink", Path: "/proc/self/exe", Err: fs.ErrPermission}
 	resolved := 0
 	program := func() (string, error) {
 		resolved++
-		if resolved == 1 {
+		switch resolved {
+		case 1:
 			return "", fmt.Errorf("locate this executable: %w", missing)
+		case 3:
+			return "", fmt.Errorf("locate this executable: %w", replaced)
 		}
 		return executable, nil
 	}
@@ -136,40 +140,51 @@ func TestARunnerResolvesItsProgramForEachAttempt(t *testing.T) {
 	if outcome := process.Outcome(2); outcome == nil || *outcome != (storage.ListingOutcome{}) {
 		t.Fatalf("the second attempt's outcome = %+v, want completed", outcome)
 	}
-	if resolved != 2 {
+	err = process.Run(t.Context(), storage.ListingTarget{Root: root}, 3)
+	if !errors.Is(err, storage.ErrListerNotStarted) || !errors.Is(err, replaced) {
+		t.Fatalf("the third attempt = %v, want it not started for %v", err, replaced)
+	}
+	if resolved != 3 {
 		t.Fatalf("the program was resolved %d times, want once for each attempt", resolved)
 	}
 }
 
 // TestARunnerChecksTheHostTheChildWouldReach runs an attempt for a Bucket
-// on a machine whose resolver knows no host under .invalid, with a
-// program that stops the attempt where its child would start: the host
-// is checked where the child's environment sends the listing, the GCS
-// emulator and the proxy it names, whatever this process's environment
-// names.
+// on a machine whose resolver knows no host under .invalid
+// (swathtest.FixtureHosts, which TestMain installs), with a program that
+// stops the attempt where its child would start: the host is checked
+// where the child's environment sends the listing, the GCS emulator and
+// the proxy it names, by Go's rules for the proxy variables (the
+// uppercase name over the lowercase one, NO_PROXY), whatever this
+// process's environment names.
 func TestARunnerChecksTheHostTheChildWouldReach(t *testing.T) {
-	t.Cleanup(swathsource.UseHostLookup(func(_ context.Context, host string) ([]string, error) {
-		if strings.HasSuffix(host, ".invalid") {
-			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
-		}
-		return []string{"192.0.2.1"}, nil
-	}))
 	gcs := &storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research"}
 	region, endpoint, pathStyle := "us-east-1", "https://objects.invalid", true
 	s3 := &storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}
 	for _, test := range []struct {
-		name       string
-		parent     string
-		child      []string
-		bucket     *storage.BucketRefreshBinding
-		unresolved string
+		name        string
+		parent      string
+		parentProxy string
+		child       []string
+		bucket      *storage.BucketRefreshBinding
+		unresolved  string
+		twoCases    bool // it sets one name in two cases
 	}{
 		{name: "the child's emulator, which does not resolve", child: []string{"STORAGE_EMULATOR_HOST=child.invalid:4443"}, bucket: gcs, unresolved: "child.invalid"},
 		{name: "Google's service, when only this process names an emulator", parent: "parent.invalid:4443", bucket: gcs},
 		{name: "a host the child reaches through its proxy", child: []string{"HTTPS_PROXY=http://192.0.2.2:3128"}, bucket: s3},
+		{name: "a host only this process reaches through a proxy", parentProxy: "http://192.0.2.2:3128", bucket: s3, unresolved: "objects.invalid"},
+		{name: "a host the child's NO_PROXY sends past its proxy", child: []string{"HTTPS_PROXY=http://192.0.2.2:3128", "NO_PROXY=objects.invalid"}, bucket: s3, unresolved: "objects.invalid"},
+		{name: "the child's uppercase NO_PROXY over its lowercase one", child: []string{"https_proxy=http://192.0.2.2:3128", "NO_PROXY=other.invalid", "no_proxy=objects.invalid"}, bucket: s3, twoCases: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.twoCases && runtime.GOOS == "windows" {
+				t.Skip("Windows gives one variable to both cases of a name")
+			}
 			t.Setenv("STORAGE_EMULATOR_HOST", test.parent)
+			for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
+				t.Setenv(name, test.parentProxy)
+			}
 			stop := errors.New("the child would start here")
 			program := func() (string, error) { return "", stop }
 			environment := func() []string { return test.child }

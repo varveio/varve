@@ -786,10 +786,13 @@ var memberFlags = map[string]string{
 	"expected_manifest_digest": "expected-digest",
 	"settings.path":            "path",
 	"inventory_id":             "inventory",
+	"max_duration_seconds":     "max-duration",
+	"max_entry_count":          "max-entries",
 	"pattern_counts":           "pattern-counts",
 	"provider_account_id":      "account-id",
 	"register_limit":           "register-limit",
 	"register_min_objects":     "register-min-objects",
+	"require_full":             "require-full",
 	"slug":                     "slug",
 }
 

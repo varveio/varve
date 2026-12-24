@@ -155,17 +155,24 @@ func TestStoredLeavesOutWhatItDoesNotHold(t *testing.T) {
 		t.Errorf("missing = %b, want %b", missing, want)
 	}
 
-	refusals := map[Unanswered]func(*Request){
-		UnansweredFilter:  func(request *Request) { request.Filter = Filter{Types: []string{"csv"}} },
-		UnansweredTree:    func(request *Request) { request.ChildDepth = 2 },
-		UnansweredFigures: func(request *Request) { request.ClassMinimums = map[string]int64{"NEARLINE": 1} },
-	}
-	for reason, change := range refusals {
+	for _, refusal := range []struct {
+		name   string
+		reason Unanswered
+		change func(*Request)
+	}{
+		{"a filter", UnansweredFilter, func(request *Request) { request.Filter = Filter{Types: []string{"csv"}} }},
+		{"two levels", UnansweredTree, func(request *Request) { request.ChildDepth = 2 }},
+		{"other class minimums", UnansweredFigures, func(request *Request) { request.ClassMinimums = map[string]int64{"NEARLINE": 1} }},
+		// No own totals are read, so the profile's classes alone refuse it.
+		{"other class minimums, no path registered", UnansweredFigures, func(request *Request) {
+			request.ClassMinimums, request.Registrations = map[string]int64{"NEARLINE": 1}, nil
+		}},
+	} {
 		request := base
-		change(&request)
+		refusal.change(&request)
 		var unanswered *UnansweredError
-		if _, _, err := FromStored(request, stored); !errors.As(err, &unanswered) || unanswered.Reason != reason {
-			t.Errorf("%s: err = %v", reason, err)
+		if _, _, err := FromStored(request, stored); !errors.As(err, &unanswered) || unanswered.Reason != refusal.reason {
+			t.Errorf("%s: err = %v, want it refused for %s", refusal.name, err, refusal.reason)
 		}
 	}
 	largest := base

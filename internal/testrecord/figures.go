@@ -350,7 +350,9 @@ func testPublishFiguresRefused(t *testing.T, s *suite) {
 // nearest registered path above it that has some, added together, passing
 // over one that has none, as getUsage and analyzeInventory in the HTTP
 // contract state; and putting another inventory in use leaves the figures
-// incomplete with no own totals.
+// incomplete with no own totals. A listing that is put in use by its own
+// settlement (ListingSettlement.Use) does the same, in place of the one in
+// use before.
 func testFiguresAcrossRegistrations(t *testing.T, s *suite) {
 	f := newFiguresRecord(t, s)
 	f.publish()
@@ -382,6 +384,27 @@ func testFiguresAcrossRegistrations(t *testing.T, s *suite) {
 	if stored := f.stored("", false); stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &other.ID) {
 		t.Errorf("StoredFigures after another inventory was put in use = %s, want it incomplete with no own totals", format(stored))
 	}
+
+	t.Run("SettledWithItsUse", func(t *testing.T) {
+		f := newFiguresRecord(t, s)
+		f.publish()
+		listing := f.running(f.lake, 3)
+		listing.Result = listingResult(2, 4)
+		use := useOf(f.lake, listing, 4)
+		settled, read, err := f.settle(storage.ListingSettlement{ID: listing.ID, StorageID: f.lake, Attempt: 1, Status: storage.InventoryCompleted, FinishedAt: at(4), Result: listing.Result, Use: &use})
+		if err != nil || !settled || !read.InUse {
+			t.Fatalf("SettleListing = (%t, %v), reads %s; want it completed and in use", settled, err, format(read))
+		}
+		if previous := f.readInventory(f.listed.ID); previous.InUse {
+			t.Errorf("the inventory in use before reads %s, want it not in use", format(previous))
+		}
+		// The suite's stores have no home, which FiguresSource of a managed
+		// inventory in use needs. StoredFigures does not.
+		stored := f.stored("", false)
+		if stored.Complete || len(stored.Own) != 0 || !same(stored.InventoryID, &listing.ID) || stored.ManifestSHA256 != manifest(2) {
+			t.Errorf("StoredFigures after the settlement = %s, want it incomplete with no own totals, of the listing settled", format(stored))
+		}
+	})
 }
 
 // testAutomaticRegistrations registers and unregisters folders by a

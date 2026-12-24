@@ -231,14 +231,34 @@ func childAttributes(handles []windows.Handle, job childJob) (*windows.ProcThrea
 }
 
 // environmentBlock is environment as CreateProcess takes it: sorted by
-// name, each entry ended by a NUL, and the block by another.
+// name, each entry ended by a NUL, and the block by another. Of entries
+// whose names differ only in case it keeps the last, as os/exec does for
+// well-formed names, so a block never holds two well-formed entries of a
+// name. As os/exec does, it drops an empty entry and keeps every malformed
+// one, with no "=" after its first character, outside that rule: each sorts
+// by its whole text, after a well-formed entry of that name.
 func environmentBlock(environment []string) ([]uint16, error) {
-	sorted := slices.Clone(environment)
-	slices.SortStableFunc(sorted, func(a, b string) int {
-		nameA, _, _ := strings.Cut(a, "=")
-		nameB, _, _ := strings.Cut(b, "=")
-		return cmp.Compare(strings.ToUpper(nameA), strings.ToUpper(nameB))
-	})
+	var named, malformed []string
+	for _, variable := range environment {
+		switch {
+		case strings.Contains(variable[min(1, len(variable)):], "="):
+			named = append(named, variable)
+		case variable != "":
+			malformed = append(malformed, variable)
+		}
+	}
+	byName := func(a, b string) int {
+		return cmp.Compare(variableName(a), variableName(b))
+	}
+	slices.SortStableFunc(named, byName)
+	last := named[:0]
+	for i, variable := range named {
+		if i+1 == len(named) || variableName(named[i+1]) != variableName(variable) {
+			last = append(last, variable)
+		}
+	}
+	sorted := append(last, malformed...)
+	slices.SortStableFunc(sorted, byName)
 	var block []uint16
 	for _, variable := range sorted {
 		encoded, err := windows.UTF16FromString(variable)
@@ -251,6 +271,17 @@ func environmentBlock(environment []string) ([]uint16, error) {
 		block = append(block, 0)
 	}
 	return append(block, 0), nil
+}
+
+// variableName is the name of an environment entry in upper case. A name
+// may begin with "=", as the per-drive directories Windows keeps do. A
+// malformed entry, with no later "=", is all name.
+func variableName(variable string) string {
+	end := strings.Index(variable[min(1, len(variable)):], "=")
+	if end < 0 {
+		return strings.ToUpper(variable)
+	}
+	return strings.ToUpper(variable[:end+min(1, len(variable))])
 }
 
 // awaitPreparation reads what the child reports about its preparation: a

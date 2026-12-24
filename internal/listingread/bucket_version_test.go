@@ -191,8 +191,8 @@ func TestBucketPrefixRefreshDeclinesAReadThatLeftSomethingOut(t *testing.T) {
 	if prepared != nil || !errors.Is(observer.declined, errReadNotWhole) {
 		t.Fatalf("drive = (%v, declined %v), want it declined for %v", prepared, observer.declined, errReadNotWhole)
 	}
-	if written, _ := swathtest.Added(files, swathtest.FolderFiles(t, before.Location)); len(written) == 0 {
-		t.Fatal("swath wrote no version of the walk, want one written and then declined")
+	if written, manifests := swathtest.Added(files, swathtest.FolderFiles(t, before.Location)); manifests != 1 {
+		t.Fatalf("swath added %v, %d of them manifests, want the manifest of one version written and then declined", written, manifests)
 	}
 	if after := record.handle(t); after.ManifestSHA256 != before.ManifestSHA256 {
 		t.Fatalf("the inventory moved to %s, want it left at %s", after.ManifestSHA256, before.ManifestSHA256)

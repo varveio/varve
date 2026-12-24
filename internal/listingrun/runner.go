@@ -122,7 +122,9 @@ type Options struct {
 	// swath's diagnostics and Varve's token out of it and adds what makes
 	// swath take an S3 endpoint only from the listing (swathlist.Command).
 	// Its STORAGE_EMULATOR_HOST, when set, also names the GCS emulator a
-	// listing of GCS is sent to.
+	// listing of GCS is sent to. It is also read, before the child, to
+	// check a Bucket's host (swathsource.CheckListingHost), so it can be
+	// called for an attempt that then starts no child.
 	Environment func() []string
 
 	// StopAllowance is how long a lister asked to stop (SIGTERM) has to
@@ -469,10 +471,16 @@ type endedAttempt struct {
 // S3 directory bucket (directoryBucket): the attempt ends not_listable
 // before the provider is asked anything. Nor is one started for a Bucket
 // whose host, as the child's environment would reach it, does not resolve
-// (unresolvedHost): the attempt ends host_not_found. With
-// Options.OwnProcessGroup, a failure to observe the child's exit
-// (swathlist.InventoryChild.ObservationErr) is joined to what Run returns
-// and changes nothing of the attempt's outcome (Outcome).
+// (unresolvedHost): the attempt ends host_not_found. That host is the
+// Bucket's as the record and the child's environment name it now, for a
+// resume as for a fresh listing, though a resume lists at the endpoint
+// its run recorded, which can differ: a GCS emulator named otherwise
+// since, or a region corrected since. A resume whose current host does
+// not resolve then ends host_not_found without being resumed, and one
+// whose current host resolves goes on, swath classing what the recorded
+// endpoint meets. With Options.OwnProcessGroup, a failure to observe the
+// child's exit (swathlist.InventoryChild.ObservationErr) is joined to what
+// Run returns and changes nothing of the attempt's outcome (Outcome).
 func (listing *listingProcess) Run(ctx context.Context, target storage.ListingTarget, attempt int64) error {
 	if bucket := target.Bucket; bucket != nil && storage.IsDirectoryBucket(bucket.Provider, bucket.Name) {
 		listing.ended = &endedAttempt{attempt: attempt, notListable: true}
