@@ -94,10 +94,11 @@ func TestRecordThatCannotBeOpened(t *testing.T) {
 // step depends on the store's error keeping the system's.
 func TestUnwritableRecordFolder(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		args   []string
-		folder func(parent string) string
-		open   func(ctx context.Context, path string) (*sqlite.Store, error)
+		name     string
+		args     []string
+		unixOnly bool
+		folder   func(parent string) string
+		open     func(ctx context.Context, path string) (*sqlite.Store, error)
 	}{
 		{
 			// An empty file is a record at schema version 0, the oldest.
@@ -111,14 +112,13 @@ func TestUnwritableRecordFolder(t *testing.T) {
 		},
 		{
 			// No test mounts a filesystem here: this is the store's
-			// refusal of a folder on a read-only mount.
-			name:   "a folder on a read-only mount",
-			args:   []string{"status"},
-			folder: func(parent string) string { return parent },
+			// refusal of a folder on a read-only mount. EROFS is an
+			// error of Unix.
+			name:     "a folder on a read-only mount",
+			args:     []string{"status"},
+			unixOnly: true,
+			folder:   func(parent string) string { return parent },
 			open: func(_ context.Context, path string) (*sqlite.Store, error) {
-				if runtime.GOOS == "windows" {
-					t.Skip("EROFS is an error of Unix")
-				}
 				folder := filepath.Dir(path)
 				cause := &fs.PathError{Op: "write", Path: folder, Err: syscall.EROFS}
 				return nil, apierr.Wrap(apierr.CodeUnavailable, "check that the record folder "+folder+" is accessible and writable", nil, apierr.RecordFailure(cause))
@@ -126,6 +126,10 @@ func TestUnwritableRecordFolder(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.unixOnly && runtime.GOOS == "windows" {
+				t.Skip("EROFS is an error of Unix")
+			}
+
 			parent := t.TempDir()
 			folder := tc.folder(parent)
 			path := filepath.Join(folder, "varve.db")
