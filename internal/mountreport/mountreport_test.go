@@ -1,10 +1,11 @@
 // Copyright 2026 Varve Systems Ltd
 // SPDX-License-Identifier: Apache-2.0
 
-package server
+package mountreport
 
 import (
 	"maps"
+	"math"
 	"testing"
 
 	"github.com/varveio/varve/internal/apiv1"
@@ -32,7 +33,7 @@ func TestMountPointIdentity(t *testing.T) {
 			const id = "fs_test"
 			places := map[string]apiv1.StorageID{storagepath.MountKey(tc.stored, tc.windows): id}
 			entries := []mounts.Entry{{Mount: mounts.Mount{Point: tc.reported}}}
-			matched := recordedMounts(entries, places, tc.windows)
+			matched := recorded(entries, places, tc.windows)
 			if tc.want && !maps.Equal(matched, map[string]apiv1.StorageID{tc.reported: id}) {
 				t.Fatalf("matched = %v, want %q mapped to %s", matched, tc.reported, id)
 			}
@@ -40,5 +41,36 @@ func TestMountPointIdentity(t *testing.T) {
 				t.Fatalf("matched = %v, want no entry at %q", matched, tc.reported)
 			}
 		})
+	}
+}
+
+func TestMountSpaceAboveInt64IsUnknown(t *testing.T) {
+	entry := mounts.Entry{
+		Mount:      mounts.Mount{Point: "/", Source: "/dev/sda1", Type: "ext4"},
+		Kind:       mounts.KindLocal,
+		Suggestion: mounts.Ticked,
+		Capacity:   &mounts.Capacity{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: 300},
+	}
+	mount, err := fromEntry(entry, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (apiv1.Space{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: 300}); mount.Space == nil || *mount.Space != want {
+		t.Fatalf("space = %+v, want %+v", mount.Space, want)
+	}
+
+	for _, capacity := range []mounts.Capacity{
+		{TotalBytes: math.MaxInt64 + 1, FreeBytes: 400, AvailableBytes: 300},
+		{TotalBytes: math.MaxUint64, FreeBytes: math.MaxUint64, AvailableBytes: math.MaxUint64},
+		{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: math.MaxInt64 + 1},
+	} {
+		entry.Capacity = &capacity
+		mount, err := fromEntry(entry, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mount.Space != nil {
+			t.Errorf("capacity %+v: space = %+v, want unknown", capacity, *mount.Space)
+		}
 	}
 }

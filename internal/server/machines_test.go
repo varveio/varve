@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -754,35 +753,4 @@ func TestMachineOperationsNeedTheirBackend(t *testing.T) {
 	client := localClient(t, Backend{})
 	_, err = client.ListMachinesWithResponse(t.Context(), nil)
 	wantFailure(t, err, apierr.CodeNotImplemented, http.StatusNotImplemented)
-}
-
-func TestMountSpaceAboveInt64IsUnknown(t *testing.T) {
-	entry := mounts.Entry{
-		Mount:      mounts.Mount{Point: "/", Source: "/dev/sda1", Type: "ext4"},
-		Kind:       mounts.KindLocal,
-		Suggestion: mounts.Ticked,
-		Capacity:   &mounts.Capacity{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: 300},
-	}
-	mount, err := mountFromEntry(entry, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := (apiv1.Space{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: 300}); mount.Space == nil || *mount.Space != want {
-		t.Fatalf("space = %+v, want %+v", mount.Space, want)
-	}
-
-	for _, capacity := range []mounts.Capacity{
-		{TotalBytes: math.MaxInt64 + 1, FreeBytes: 400, AvailableBytes: 300},
-		{TotalBytes: math.MaxUint64, FreeBytes: math.MaxUint64, AvailableBytes: math.MaxUint64},
-		{TotalBytes: 1000, FreeBytes: 400, AvailableBytes: math.MaxInt64 + 1},
-	} {
-		entry.Capacity = &capacity
-		mount, err := mountFromEntry(entry, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if mount.Space != nil {
-			t.Errorf("capacity %+v: space = %+v, want unknown", capacity, *mount.Space)
-		}
-	}
 }
