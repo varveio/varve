@@ -710,7 +710,7 @@ func TestFilesystemSettlementWithNestedMounts(t *testing.T) {
 				}
 				record := storage.ObservationOf(results[0].Result)
 				// Compare the byte count as read back from the record.
-				record.Stats.Bytes = shownBytes(record.Stats.SizeBytes, record.Stats.AllocatedBytes)
+				record.Stats.Bytes = storage.ShownBytes(record.Stats.SizeBytes, record.Stats.AllocatedBytes)
 				return record
 			}
 			saved := recount(before)
@@ -755,7 +755,7 @@ func TestFilesystemSettlementWithNestedMounts(t *testing.T) {
 
 			got, want := ancestors[0].Record, recount(after)
 			got.Source, got.InventoryID, got.Run = "", nil, ""
-			got.Stats.Bytes = shownBytes(got.Stats.SizeBytes, got.Stats.AllocatedBytes)
+			got.Stats.Bytes = storage.ShownBytes(got.Stats.SizeBytes, got.Stats.AllocatedBytes)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("ancestor stats = %+v, want %+v; mounts = %d, want %d; coverage = %s, want %s", got.Stats, want.Stats, got.NestedMountCount, want.NestedMountCount, got.Coverage, want.Coverage)
 			}

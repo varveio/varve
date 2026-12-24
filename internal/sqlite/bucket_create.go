@@ -94,7 +94,7 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 	if conflict, ok := slugConflict(ctx, queries, record.Slug); ok {
 		return conflict
 	}
-	settings, err := encodeBucketSettings(record)
+	settings, err := storage.EncodeBucketSettings(record)
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func insertBucket(ctx context.Context, queries *sqlcgen.Queries, addition storag
 		Namespace:      record.Namespace,
 		BucketName:     record.Name,
 		CloudAccountPk: account.pk,
-		Settings:       settings,
+		Settings:       string(settings),
 	}); err != nil {
 		return classify(err)
 	}

@@ -53,7 +53,7 @@ func (store *Store) UnregisterPath(ctx context.Context, named storage.NamedStora
 	if state.Registration == nil {
 		return storage.MetadataState{}, storage.ErrPathRecordNotFound
 	}
-	if !force && hasMetadata(state, path) {
+	if !force && state.HasMetadata(path) {
 		return state, storage.ErrPathHasMetadata
 	}
 	if err := answer(state); err != nil {
@@ -102,7 +102,7 @@ func namedStoragePK(ctx context.Context, queries *sqlcgen.Queries, named storage
 	}
 
 	storagePK, err := queries.GetStoragePKWithSlug(ctx, sqlcgen.GetStoragePKWithSlugParams{
-		ResourceKind: ownerKind(named.ID.Owner()),
+		ResourceKind: storage.OwnerKind(named.ID.Type),
 		StorageID:    named.ID.Payload[:],
 		Slug:         named.Slug,
 	})
@@ -110,19 +110,4 @@ func namedStoragePK(ctx context.Context, queries *sqlcgen.Queries, named storage
 		return 0, storage.ErrStorageNotFound
 	}
 	return storagePK, classify(err)
-}
-
-// hasMetadata reports whether a registered path holds a description, a
-// direct tag or an attribute.
-func hasMetadata(state storage.MetadataState, path string) bool {
-	if state.Registration.Description != nil || len(state.Registration.Attributes) > 0 {
-		return true
-	}
-	for _, tag := range state.Tags {
-		if tag.Path == path {
-			return true
-		}
-	}
-
-	return false
 }

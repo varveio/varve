@@ -244,6 +244,20 @@ func AddOwn(own, other OwnFigures) OwnFigures {
 	return sum
 }
 
+// FoldOwn is AddOwn for figures stored with one row for each class: false
+// where a class of the two was counted at another minimum.
+func FoldOwn(held, own OwnFigures) (OwnFigures, bool) {
+	sum := AddOwn(held, own)
+	labels := map[string]bool{}
+	for _, class := range sum.Classes {
+		if labels[class.Label] {
+			return OwnFigures{}, false
+		}
+		labels[class.Label] = true
+	}
+	return sum, true
+}
+
 // ClassesAtMinimums reports whether every class of classes was counted at
 // the minimum that minimums, a rate card's class minimums, has for it now;
 // a class the card does not name has a minimum of 0. Billable bytes
@@ -298,13 +312,9 @@ func ReplaceOwn(own, part, with OwnFigures) (OwnFigures, OwnChange) {
 	if change != OwnExact {
 		return OwnFigures{}, change
 	}
-	sum := AddOwn(left, with)
-	labels := map[string]bool{}
-	for _, class := range sum.Classes {
-		if labels[class.Label] {
-			return OwnFigures{}, OwnUnknown
-		}
-		labels[class.Label] = true
+	sum, ok := FoldOwn(left, with)
+	if !ok {
+		return OwnFigures{}, OwnUnknown
 	}
 	switch {
 	case known:

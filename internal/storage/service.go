@@ -322,18 +322,6 @@ func MapOtherMachine(err error) error {
 	})
 }
 
-// ownerKindName is the word for the kind of a slug's owner in a message.
-func ownerKindName(owner extid.ID) string {
-	switch owner.Type {
-	case extid.Bucket:
-		return "bucket"
-	case extid.Machine:
-		return "machine"
-	default:
-		return "filesystem"
-	}
-}
-
 var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9._-]{0,220}[a-z0-9])?$`)
 	nonName     = regexp.MustCompile(`[^a-z0-9._-]+`)

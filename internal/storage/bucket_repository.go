@@ -29,5 +29,7 @@ type BucketRepository interface {
 	// same transaction. A slug another resource has is a
 	// *SlugConflictError. It applies options in the same transaction, as
 	// UpdateStorageOptions states; a zero options value writes only change.
+	// A result of change that CheckStorageIdentity refuses is refused, and
+	// nothing is written.
 	UpdateStorage(ctx context.Context, ref StorageRef, now time.Time, change StorageChange, options UpdateStorageOptions) (Resource, error)
 }

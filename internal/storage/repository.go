@@ -239,6 +239,21 @@ type MetadataState struct {
 	Tags            []TagRecord
 }
 
+// HasMetadata reports whether path, the registered path state was read of,
+// holds a description, a direct tag or an attribute.
+func (state MetadataState) HasMetadata(path string) bool {
+	if state.Registration.Description != nil || len(state.Registration.Attributes) > 0 {
+		return true
+	}
+	for _, tag := range state.Tags {
+		if tag.Path == path {
+			return true
+		}
+	}
+
+	return false
+}
+
 // RegistrationKey identifies one registration of a path: the row that a
 // write registering an unregistered path creates, until the path is
 // unregistered. A store gives each registration a nonzero key that no
@@ -366,6 +381,19 @@ type ExactRecord struct {
 	SizeBytes      *int64
 	AllocatedBytes *int64
 	ModifiedAt     *time.Time
+}
+
+// ShownBytes is the measure of a size and an allocation that the current API
+// shows (ExactRecord.Bytes, StatsRecord.Bytes): the allocation where there is
+// one, else the size, and 0 for neither.
+func ShownBytes(size, allocated *int64) int64 {
+	switch {
+	case allocated != nil:
+		return *allocated
+	case size != nil:
+		return *size
+	}
+	return 0
 }
 
 // StatsRecord is the retained inclusive aggregate for a navigable path.
@@ -506,6 +534,9 @@ type RefreshRepository interface {
 	// totals as update decides, and sets the new manifest, coverage and
 	// totals on the inventory and its handle. The result is the read's
 	// settlement, a live read's.
+	//
+	// It first refuses, writing nothing, an update that
+	// InventoryVersionUpdate.Check refuses.
 	PublishInventoryVersion(ctx context.Context, id extid.StorageID, update InventoryVersionUpdate) (PathRefreshResult, error)
 }
 

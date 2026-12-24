@@ -5,6 +5,8 @@ package storage
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -17,6 +19,44 @@ import (
 func CanonicalAttributeValue(value AttributeValue) (string, error) {
 	_, encoded, err := canonicalAttributeValue(value)
 	return encoded, err
+}
+
+// DecodeAttributeValue is the attribute value a record stores as the JSON
+// text encoded: one scalar, a number as json.Number in its canonical form
+// however the store writes it.
+func DecodeAttributeValue(encoded string) (AttributeValue, error) {
+	if !utf8.ValidString(encoded) {
+		return nil, errors.New("database contains invalid attribute string")
+	}
+
+	decoder := json.NewDecoder(strings.NewReader(encoded))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, errors.New("database contains invalid attribute JSON")
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return nil, errors.New("database contains invalid attribute JSON")
+	}
+	switch value := value.(type) {
+	case string:
+		if strings.ContainsRune(value, '\x00') {
+			return nil, errors.New("database contains invalid attribute string")
+		}
+	case bool:
+		return value, nil
+	case json.Number:
+		canonical, err := CanonicalAttributeValue(value)
+		if err != nil {
+			return nil, errors.New("database contains invalid attribute number")
+		}
+
+		return json.Number(canonical), nil
+	default:
+		return nil, errors.New("database contains non-scalar attribute JSON")
+	}
+	return value, nil
 }
 
 // CanonicalizeAttributes returns a copy whose numeric values use the portable

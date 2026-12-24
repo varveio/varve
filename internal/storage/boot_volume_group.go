@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -307,4 +308,48 @@ func errPlacementConflict(message string, other FilesystemPlace) error {
 		"existing_id":      filesystemStorageID(other.ID).String(),
 		"existing_locator": other.Locator,
 	})
+}
+
+// storedBootVolumeGroup is a boot volume group as a record stores it, the
+// API's shape.
+type storedBootVolumeGroup struct {
+	Root      string           `json:"root"`
+	Firmlinks []storedFirmlink `json:"firmlinks"`
+}
+
+type storedFirmlink struct {
+	MachinePath    string `json:"machine_path"`
+	FilesystemPath string `json:"filesystem_path"`
+}
+
+// EncodeBootVolumeGroup is group as the JSON object a record stores.
+func EncodeBootVolumeGroup(group BootVolumeGroup) ([]byte, error) {
+	stored := storedBootVolumeGroup{Root: "/", Firmlinks: make([]storedFirmlink, len(group.Firmlinks))}
+	for index, firmlink := range group.Firmlinks {
+		stored.Firmlinks[index] = storedFirmlink{MachinePath: firmlink.MachinePath, FilesystemPath: firmlink.FilesystemPath}
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil {
+		return nil, fmt.Errorf("encode boot volume group: %w", err)
+	}
+
+	return encoded, nil
+}
+
+// DecodeBootVolumeGroup reads a stored group, refusing one without the
+// group's shape (ValidBootVolumeGroup).
+func DecodeBootVolumeGroup(stored []byte) (*BootVolumeGroup, error) {
+	var decoded storedBootVolumeGroup
+	if err := json.Unmarshal(stored, &decoded); err != nil || decoded.Root != "/" || decoded.Firmlinks == nil {
+		return nil, errors.New("database contains an invalid boot volume group")
+	}
+	group := &BootVolumeGroup{Firmlinks: make([]storagepath.Firmlink, len(decoded.Firmlinks))}
+	for index, firmlink := range decoded.Firmlinks {
+		group.Firmlinks[index] = storagepath.Firmlink{MachinePath: firmlink.MachinePath, FilesystemPath: firmlink.FilesystemPath}
+	}
+	if !ValidBootVolumeGroup(*group) {
+		return nil, errors.New("database contains an invalid boot volume group")
+	}
+
+	return group, nil
 }

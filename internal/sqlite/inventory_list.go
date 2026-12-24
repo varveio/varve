@@ -6,7 +6,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -79,7 +78,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 		Status:        string(storage.InventoryPending),
 		Attempt:       sql.NullInt64{Int64: 1, Valid: true},
 		RequestedAt:   sql.NullString{String: formatTime(row.RequestedAt), Valid: true},
-		AuthMode:      sql.NullString{String: authMode(row.Anonymous), Valid: true},
+		AuthMode:      sql.NullString{String: storage.InventoryAuthMode(row.Anonymous), Valid: true},
 		LaunchOptions: "[]",
 		Resupply:      "[]",
 	})
@@ -95,7 +94,7 @@ func (store *Store) InsertPendingInventory(ctx context.Context, row storage.Pend
 	}
 
 	// A row just inserted is in no storage's use.
-	record, err := inventoryRecordOf(inserted, ownerKind(row.StorageID.Owner()), row.StorageID.Payload[:], nil)
+	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], nil)
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}
@@ -160,13 +159,13 @@ func (store *Store) StartInventoryAttempt(ctx context.Context, id extid.Payload,
 // lister wrote for each inventory retention deleted, to remove. An
 // inventory that is no longer active at its attempt, or whose cancel
 // request is not as settlement.CancelSeen says, is left as it is, with
-// nothing written, and false. A use is tried again as retryUse says:
+// nothing written, and false. A use is tried again as storage.RetryUse says:
 // the folders it registers are registered since the use's read, and read
 // from the listing before the next try.
 func (store *Store) SettleListing(ctx context.Context, settlement storage.ListingSettlement, home string, plan storage.ListingFolderPlan) (bool, storage.SettledFolders, error) {
 	var settled bool
 	var folders storage.SettledFolders
-	err := retryUse(ctx, settlement.Use, func(use *storage.InventoryUse) error {
+	err := storage.RetryUse(ctx, settlement.Use, func(use *storage.InventoryUse) error {
 		settlement.Use = use
 		var err error
 		settled, folders, err = store.settleListing(ctx, settlement, home, plan)
@@ -287,8 +286,9 @@ func listedStorage(ctx context.Context, queries *sqlcgen.Queries, id extid.Stora
 // error only when failed. It refuses a failed settlement without a listing
 // error and its code, which the record's readers would refuse.
 func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleListingParams, error) {
-	if settlement.Status == storage.InventoryFailed && (settlement.ListingError == nil || settlement.ListingError.Code == "") {
-		return sqlcgen.SettleListingParams{}, errors.New("a failed inventory settlement needs a listing error with a code")
+	listingError, err := settlement.StoredListingError()
+	if err != nil {
+		return sqlcgen.SettleListingParams{}, err
 	}
 
 	params := sqlcgen.SettleListingParams{
@@ -316,12 +316,8 @@ func settleListingParams(settlement storage.ListingSettlement) (sqlcgen.SettleLi
 			params.ObservedFrom = sql.NullString{String: formatTime(*result.ListingStartedAt), Valid: true}
 		}
 	}
-	if failure := settlement.ListingError; settlement.Status == storage.InventoryFailed {
-		encoded, err := json.Marshal(storedError{Code: failure.Code, Details: failure.Details})
-		if err != nil {
-			return sqlcgen.SettleListingParams{}, err
-		}
-		params.ListingError = sql.NullString{String: string(encoded), Valid: true}
+	if listingError != nil {
+		params.ListingError = sql.NullString{String: string(listingError), Valid: true}
 	}
 	return params, nil
 }

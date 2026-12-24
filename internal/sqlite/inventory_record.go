@@ -81,7 +81,7 @@ func (store *Store) ListInventoryRecords(ctx context.Context, filter storage.Inv
 // the ID of the inventory that storage has in use. It keeps every column
 // as stored; which members a reader is shown is the status's to say.
 func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse []byte) (storage.InventoryRecord, error) {
-	storageID, err := storageID(kind, storagePayload)
+	storageID, err := storage.StorageIDOfKind(kind, storagePayload)
 	if err != nil {
 		return storage.InventoryRecord{}, err
 	}
@@ -114,7 +114,11 @@ func inventoryRecordOf(row sqlcgen.Inventory, kind string, storagePayload, inUse
 	if record.Result, err = resultOf(row); err != nil {
 		return storage.InventoryRecord{}, err
 	}
-	if record.ListingError, err = listingErrorOf(row); err != nil {
+	var listingError []byte
+	if row.ListingError.Valid {
+		listingError = []byte(row.ListingError.String)
+	}
+	if record.ListingError, err = storage.ListingErrorOf(record.Status, listingError); err != nil {
 		return storage.InventoryRecord{}, err
 	}
 	if record.UseError, err = useErrorOf(row); err != nil {
@@ -190,29 +194,6 @@ func resultOf(row sqlcgen.Inventory) (*storage.InventoryResult, error) {
 		VolumeID:          volumeIDFromColumns(row.VolumeIDKind, row.VolumeIDValue),
 		ArtifactState:     storage.InventoryArtifactState(row.ArtifactState.String),
 	}, nil
-}
-
-// storedError is the JSON of listing_error: an error's code and details.
-type storedError struct {
-	Code    string         `json:"code"`
-	Details map[string]any `json:"details"`
-}
-
-// listingErrorOf is why the listing failed: listing_error, which holds an
-// error's code and details. A failed inventory must hold one.
-func listingErrorOf(row sqlcgen.Inventory) (*storage.InventoryError, error) {
-	if !row.ListingError.Valid {
-		if storage.InventoryStatus(row.Status) == storage.InventoryFailed {
-			return nil, errors.New("database contains a failed inventory without a listing error")
-		}
-		return nil, nil
-	}
-
-	var stored storedError
-	if err := json.Unmarshal([]byte(row.ListingError.String), &stored); err != nil || stored.Code == "" {
-		return nil, fmt.Errorf("database contains an invalid inventory listing error: %v", err)
-	}
-	return &storage.InventoryError{Code: stored.Code, Details: stored.Details}, nil
 }
 
 // useErrorOf is why the inventory was not put in use: use_error holds the

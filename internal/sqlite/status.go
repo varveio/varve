@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
@@ -48,7 +47,7 @@ func (store *Store) ReadStatus(ctx context.Context, request storage.StatusReques
 		NewerObservationStorageCount: counts.NewerObservationStorageCount,
 	}
 	if counts.NewerObservationStorageCount > 0 {
-		id, err := storageID(counts.ExampleStorageKind, counts.ExampleStorageID)
+		id, err := storage.StorageIDOfKind(counts.ExampleStorageKind, counts.ExampleStorageID)
 		if err != nil {
 			return storage.StatusSnapshot{}, err
 		}
@@ -158,32 +157,11 @@ func readStatusAddresses(ctx context.Context, queries *sqlcgen.Queries, result *
 		if !bytes.Equal(row.StorageID, fs.ID[:]) {
 			continue
 		}
-		result.PlaceAddress = statusMachineAddress(machine, index, fs, result.Place.Path)
+		result.PlaceAddress = storage.MachineAddress(machine, index, fs, result.Place.Path)
 		if result.Nearest != nil {
-			result.NearestAddress = statusMachineAddress(machine, index, fs, result.Nearest.Path)
+			result.NearestAddress = storage.MachineAddress(machine, index, fs, result.Nearest.Path)
 		}
 		break
-	}
-
-	return nil
-}
-
-// statusMachineAddress is the machine address of path in fs, or nil when
-// no spelling of it is valid UTF-8 and resolves back to it: an answer in
-// JSON would replace the invalid bytes and name another path.
-func statusMachineAddress(machine storagepath.Machine, index int, fs *storage.FilesystemRecord, path string) *string {
-	if path == "" {
-		if root, ok := storagepath.LocatorMachinePath(fs.CurrentLocator); ok && utf8.ValidString(root) {
-			return new(fs.Machine.Name + ":" + root)
-		}
-	}
-	for _, spelling := range machine.Spellings(index, path) {
-		if !utf8.ValidString(spelling) {
-			continue
-		}
-		if placed, relative, ok := machine.Resolve(spelling); ok && placed == index && relative == path {
-			return new(fs.Machine.Name + ":" + spelling)
-		}
 	}
 
 	return nil
@@ -202,7 +180,7 @@ func statusMachinePlace(ctx context.Context, queries *sqlcgen.Queries, scope sto
 	if !ok {
 		return nil, nil
 	}
-	id, err := storageID("filesystem", rows[index].StorageID)
+	id, err := storage.StorageIDOfKind("filesystem", rows[index].StorageID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,39 +210,15 @@ func statusMachineFilesystems(ctx context.Context, queries *sqlcgen.Queries, id 
 	return storagepath.NewMachine(filesystems), rows, nil
 }
 
-const statusCandidateLimit = 6
-
+// readStatusExamples reads the examples storage.StatusExamples chooses into
+// result, with the tags of them and of the paths above them.
 func readStatusExamples(ctx context.Context, tx *sql.Tx, request storage.StatusRequest, result *storage.StatusSnapshot) error {
-	filter := *request.Examples
-	var pairs []pathPair
-	explicitScope := len(filter.StorageIDs) > 0 || filter.Machine != nil
-	if nearest := result.Nearest; nearest != nil && !explicitScope {
-		local := filter
-		local.StorageIDs = []extid.StorageID{nearest.StorageID}
-		local.Path = &nearest.Path
-		var err error
-		pairs, err = selectStatusExamples(ctx, tx, local, request.ExampleTags, nil, statusCandidateLimit)
-		if err != nil {
-			return err
-		}
-		result.LocalExampleCount = len(pairs)
-		if len(pairs) < statusCandidateLimit && len(pairs) > 0 && len(request.ExampleTags) > 0 {
-			shared, err := selectStatusExamples(ctx, tx, filter, request.ExampleTags, nearest, 2)
-			if err != nil {
-				return err
-			}
-			pairs = append(pairs, shared[:min(len(shared), 1)]...)
-			result.MoreExamples = len(shared) > 1
-		}
+	pairs, err := storage.StatusExamples(request, result, func(read storage.StatusExampleRead) ([]pathPair, error) {
+		return selectStatusExamples(ctx, tx, read, request.ExampleTags)
+	})
+	if err != nil {
+		return err
 	}
-	if result.LocalExampleCount == 0 {
-		var err error
-		pairs, err = selectStatusExamples(ctx, tx, filter, request.ExampleTags, nil, statusCandidateLimit)
-		if err != nil {
-			return err
-		}
-	}
-
 	if len(pairs) == 0 {
 		return nil
 	}
@@ -288,26 +242,23 @@ func readStatusExamples(ctx context.Context, tx *sql.Tx, request storage.StatusR
 	return nil
 }
 
-func selectStatusExamples(ctx context.Context, tx *sql.Tx, filter storage.PathFilter, tags map[string][]string, outside *storage.StatusPlace, limit int) ([]pathPair, error) {
-	resources, err := selectedStorages(ctx, tx, filter)
+func selectStatusExamples(ctx context.Context, tx *sql.Tx, read storage.StatusExampleRead, tags map[string][]string) ([]pathPair, error) {
+	resources, err := selectedStorages(ctx, tx, read.Filter)
 	if err != nil {
 		return nil, err
 	}
 
 	var pairs []pathPair
-	for _, described := range []bool{true, false} {
-		if !described && len(tags) == 0 {
-			break
-		}
+	for _, described := range read.Described {
 		for _, resource := range resources {
-			paths, err := statusCandidatePaths(ctx, tx, resource, filter, tags, outside, described, limit-len(pairs))
+			paths, err := statusCandidatePaths(ctx, tx, resource, read.Filter, tags, read.Outside, described, read.Limit-len(pairs))
 			if err != nil {
 				return nil, err
 			}
 			for _, path := range paths {
 				pairs = append(pairs, pathPair{StoragePK: resource.StoragePK, Path: path})
 			}
-			if len(pairs) == limit {
+			if len(pairs) == read.Limit {
 				return pairs, nil
 			}
 		}

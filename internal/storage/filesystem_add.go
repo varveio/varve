@@ -325,7 +325,7 @@ func addFilesystemError(err error, candidate, reason string) error {
 	var machine *MachineNameRequiredError
 	switch {
 	case errors.As(err, &conflict):
-		owner := ownerKindName(conflict.Owner)
+		owner := OwnerKind(conflict.Owner.Type)
 		return apierr.New(apierr.CodeSlugInUse, fmt.Sprintf("the slug %q is the %s %s", conflict.Slug, owner, conflict.Owner), map[string]any{
 			"slug":     conflict.Slug,
 			"resource": owner,

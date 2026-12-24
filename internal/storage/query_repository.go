@@ -5,9 +5,11 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/pathcond"
 )
 
@@ -82,8 +84,41 @@ type PathFilter struct {
 	Descending bool
 }
 
+// InPlace reports whether path, of the storage id, is at or under filter's
+// Ancestor, or under it alone when the filter is StrictlyUnder; every path
+// is when it has none.
+func (filter PathFilter) InPlace(id extid.StorageID, path string) bool {
+	ancestor := filter.Ancestor
+	if ancestor == nil {
+		return true
+	}
+	if !AtOrUnder(id, *ancestor, path) {
+		return false
+	}
+	if !filter.StrictlyUnder {
+		return true
+	}
+	// A Bucket ancestor named without its trailing / names that prefix too.
+	prefix := id.Type == extid.Bucket && *ancestor != "" && !strings.HasSuffix(*ancestor, "/")
+	return path != *ancestor && (!prefix || path != *ancestor+"/")
+}
+
 // PathCondition is pathcond.PathCondition.
 type PathCondition = pathcond.PathCondition
+
+// UnselectedCondition is the condition a repository checks on the rows its
+// statements select: none when they check all of it, as its attribute
+// conjuncts.
+func UnselectedCondition(condition PathCondition) PathCondition {
+	if condition == nil {
+		return nil
+	}
+	if _, whole := condition.AttributeConjuncts(); whole {
+		return nil
+	}
+
+	return condition
+}
 
 // AttributeTerm is pathcond.AttributeTerm.
 type AttributeTerm = pathcond.AttributeTerm
@@ -112,6 +147,20 @@ const (
 	ObservedTruncated = pathcond.ObservedTruncated
 	ObservedFull      = pathcond.ObservedFull
 )
+
+// ObservedStateOf is the refresh state of a path row whose retained
+// observation has kind and coverage, kind "" for none.
+func ObservedStateOf(kind observation.Kind, coverage observation.Coverage) ObservedState {
+	switch {
+	case kind == "":
+		return ObservedNever
+	case kind == observation.KindAbsent:
+		return ObservedAbsent
+	case coverage == observation.CoverageTruncated:
+		return ObservedTruncated
+	}
+	return ObservedFull
+}
 
 // TimeRange is pathcond.TimeRange.
 type TimeRange = pathcond.TimeRange

@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -40,11 +39,11 @@ func usableInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Pay
 }
 
 // PutInventoryInUse puts use's inventory in use automatically, in one
-// transaction (UseInventoryAutomatically), tried again as retryUse says:
+// transaction (UseInventoryAutomatically), tried again as storage.RetryUse says:
 // an import with use does.
 func (store *Store) PutInventoryInUse(ctx context.Context, use storage.InventoryUse, now time.Time) (storage.InventoryUseResult, error) {
 	var result storage.InventoryUseResult
-	err := retryUse(ctx, &use, func(use *storage.InventoryUse) error {
+	err := storage.RetryUse(ctx, &use, func(use *storage.InventoryUse) error {
 		var err error
 		result, err = store.putInventoryInUse(ctx, *use, now)
 		return err
@@ -135,8 +134,9 @@ func UseInventoryAutomatically(ctx context.Context, queries *sqlcgen.Queries, us
 // manifest the inventory no longer has is storage.ErrSelectionChanged, for
 // the caller to prepare again. Otherwise it settles use's
 // read against the root and every path registered now; a path registered
-// since the read was prepared is refused with registeredSinceRead, for
-// the caller to read outside the transaction (retryUse), unless
+// since the read was prepared is refused with
+// storage.RegisteredSinceReadError, for the caller to read outside the
+// transaction (storage.RetryUse), unless
 // use.ReadMoreInTransaction has it read from the listing here. It writes
 // every observation the settlement gives; makes the inventory the
 // storage's, with its handle; and moves varve.in_use to its folder. Every
@@ -249,89 +249,18 @@ func ClearInventory(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 }
 
 // readRegisteredSince is use's read with every path registered since it
-// captured its paths read too, from the same listing, so that none is
-// passed over: registeredSinceRead naming them, for the caller to read,
-// unless use.ReadMoreInTransaction has them read here. Without ReadMore
-// such a path is kept as it is.
+// captured its paths settled as storage.InventoryUse.ReadRegistered says, or
+// the failure of an earlier try's read of them.
 func readRegisteredSince(ctx context.Context, queries *sqlcgen.Queries, use storage.InventoryUse) (storage.PathRead, error) {
 	if use.ReadMoreErr != nil {
 		return storage.PathRead{}, use.ReadMoreErr
 	}
 
-	read := use.Read
-	rows, err := registeredPathsUnder(ctx, queries, use.StorageID, read.Path)
+	rows, err := registeredPathsUnder(ctx, queries, use.StorageID, use.Read.Path)
 	if err != nil {
 		return storage.PathRead{}, err
 	}
-
-	var since []string
-	for _, row := range rows {
-		if !read.Captured[row.Path] {
-			since = append(since, row.Path)
-		}
-	}
-	if len(since) == 0 {
-		return read, nil
-	}
-	if use.ReadMore == nil {
-		read.KeepUncaptured = true
-		return read, nil
-	}
-	if !use.ReadMoreInTransaction {
-		return storage.PathRead{}, &registeredSinceRead{paths: since}
-	}
-
-	more, err := use.ReadMore(ctx, since)
-	if err != nil {
-		return storage.PathRead{}, err
-	}
-	return read.WithPaths(since, more), nil
-}
-
-// registeredSinceRead is UseInventory's refusal to read the listing
-// inside its transaction: paths were registered since use's read
-// captured its own.
-type registeredSinceRead struct {
-	paths []string
-}
-
-func (err *registeredSinceRead) Error() string {
-	return fmt.Sprintf("%d paths were registered since the inventory's read was prepared", len(err.paths))
-}
-
-// useRetries is how many times retryUse reads, outside the transaction,
-// the paths registered since an inventory's read, and tries again.
-const useRetries = 3
-
-// retryUse runs attempt, one write transaction that puts a copy of
-// prepared in use, or none with prepared nil. While attempt rolls back
-// with registeredSinceRead, it reads those paths from the listing outside
-// any transaction, adds them to the copy's read and tries again, at most
-// useRetries times; after that the last try reads them inside its
-// transaction (ReadMoreInTransaction). A read that fails is replayed in
-// the next try (ReadMoreErr), so that the transaction refuses or records
-// it as it would its own.
-func retryUse(ctx context.Context, prepared *storage.InventoryUse, attempt func(use *storage.InventoryUse) error) error {
-	if prepared == nil {
-		return attempt(nil)
-	}
-
-	use := *prepared
-	for retries := 0; ; retries++ {
-		err := attempt(&use)
-		var since *registeredSinceRead
-		if !errors.As(err, &since) {
-			return err
-		}
-
-		more, readErr := use.ReadMore(ctx, since.paths)
-		if readErr != nil {
-			use.ReadMoreErr = readErr
-			continue
-		}
-		use.Read = use.Read.WithPaths(since.paths, more)
-		use.ReadMoreInTransaction = retries+1 == useRetries
-	}
+	return use.ReadRegistered(ctx, rows)
 }
 
 // storageSelection is the inventory the storage has in use, nil for none.

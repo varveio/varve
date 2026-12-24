@@ -55,7 +55,7 @@ func (store *Store) InsertExternalInventory(ctx context.Context, row storage.Ext
 	}
 
 	// A row just inserted is in no storage's use.
-	record, err := inventoryRecordOf(inserted, ownerKind(row.StorageID.Owner()), row.StorageID.Payload[:], nil)
+	record, err := inventoryRecordOf(inserted, storage.OwnerKind(row.StorageID.Type), row.StorageID.Payload[:], nil)
 	if err != nil {
 		return storage.InventoryRecord{}, false, err
 	}

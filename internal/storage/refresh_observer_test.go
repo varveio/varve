@@ -4,8 +4,10 @@
 package storage_test
 
 import (
+	"reflect"
 	"testing"
 
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/testtemp"
 )
@@ -82,5 +84,60 @@ func TestBucketRefreshBindingCarriesOnlyAnS3Profile(t *testing.T) {
 	}
 	if _, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research", AWSProfile: stringPointer("prod-read")}); err == nil {
 		t.Fatal("GCS binding with an AWS profile is valid")
+	}
+}
+
+func TestBucketRecordRefreshBinding(t *testing.T) {
+	region, endpoint, style := stringPointer("us-east-1"), stringPointer("http://localhost:4566"), boolPointer(true)
+	tests := []struct {
+		name   string
+		record storage.BucketRecord
+		want   storage.BucketRefreshBinding
+	}{
+		{
+			"S3 with its account's profile",
+			storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "lake", Region: region, EndpointURL: endpoint, UsePathStyle: style, CloudAccountAWSProfile: stringPointer("account")},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "lake", Region: region, EndpointURL: endpoint, UsePathStyle: style, AWSProfile: stringPointer("account")},
+		},
+		{
+			"anonymous S3",
+			storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "lake", Region: region, UsePathStyle: style, Anonymous: true},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "lake", Region: region, UsePathStyle: style, Anonymous: true},
+		},
+		{
+			"GCS, whose region prices it",
+			storage.BucketRecord{Provider: storage.BucketProviderGCS, Name: "lake", Region: region, CloudAccountAWSProfile: stringPointer("account")},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "lake"},
+		},
+		{
+			"Azure in its storage account",
+			storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: "lakeaccount", Name: "lake", Region: region},
+			storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, Name: "lake", StorageAccount: "lakeaccount"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			binding, err := test.record.RefreshBinding()
+			if got, _ := binding.Bucket(); err != nil || !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("RefreshBinding() = %+v, %v; want %+v", got, err, test.want)
+			}
+		})
+	}
+}
+
+// A setting this binary does not know refuses a live read alone, and a
+// provider it does not know every read.
+func TestBucketRecordCheckListable(t *testing.T) {
+	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
+	unread := storage.BucketRecord{Provider: storage.BucketProviderS3, UnreadSettings: true}
+	unknown := storage.BucketRecord{Provider: "r2"}
+	for _, test := range []struct {
+		record  storage.BucketRecord
+		live    bool
+		refused bool
+	}{{unread, true, true}, {unread, false, false}, {unknown, true, true}, {unknown, false, true}} {
+		if err := test.record.CheckListable(id, test.live); storage.IsProviderNotListable(err) != test.refused || (err != nil) != test.refused {
+			t.Errorf("CheckListable of %+v, live %t = %v, want refused %t", test.record, test.live, err, test.refused)
+		}
 	}
 }

@@ -5,6 +5,7 @@ package storage
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/varveio/varve/internal/extid"
@@ -72,4 +73,15 @@ type CloudAccountRecord struct {
 	UnreadSettings bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+// SameCloudAccountValues reports whether two cloud accounts hold the same
+// writable values.
+func SameCloudAccountValues(left, right CloudAccountRecord) bool {
+	return left.Slug == right.Slug &&
+		left.Name == right.Name &&
+		equalText(left.ProviderAccountID, right.ProviderAccountID) &&
+		equalText(left.AWSProfile, right.AWSProfile) &&
+		equalText(left.Description, right.Description) &&
+		maps.Equal(left.Tags, right.Tags)
 }

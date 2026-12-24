@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
@@ -63,47 +62,11 @@ func appendEffectiveTagCondition(statement *strings.Builder, arguments *[]any, r
 	*arguments = append(*arguments, jsonArgument(tags))
 }
 
-// effectiveTagKey is one condition on a key's effective value: one of
-// Accepted, or no value at all when Missing.
-type effectiveTagKey struct {
-	Key      string
-	Accepted map[string]struct{}
-	Missing  bool
-}
-
-type effectiveTagFilter []effectiveTagKey
-
-func newEffectiveTagFilter(requested map[string][]string) effectiveTagFilter {
-	keys := make([]string, 0, len(requested))
-	for key := range requested {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-
-	result := make(effectiveTagFilter, 0, len(keys))
-	for _, key := range keys {
-		accepted := make(map[string]struct{}, len(requested[key]))
-		for _, value := range requested[key] {
-			accepted[value] = struct{}{}
-		}
-		result = append(result, effectiveTagKey{Key: key, Accepted: accepted})
-	}
-
-	return result
-}
-
-// withMissing adds to filter that a path has no effective value of each of
-// keys. SQL can only find that by reading every tag of the key for each row,
-// so it is matched here, with the effective values, over the candidates.
-func (filter effectiveTagFilter) withMissing(keys []string) effectiveTagFilter {
-	result := make(effectiveTagFilter, len(filter), len(filter)+len(keys))
-	copy(result, filter)
-	for _, key := range keys {
-		result = append(result, effectiveTagKey{Key: key, Missing: true})
-	}
-
-	return result
-}
+// effectiveTagFilter are the conditions on a path's effective tags. SQL can
+// only find that a path has no value of a key by reading every tag of the
+// key for each row, so a missing key is matched here, with the effective
+// values, over the candidates.
+type effectiveTagFilter []storage.TagCondition
 
 type directTagIndex map[string]map[string]string
 
@@ -118,29 +81,12 @@ func (index directTagIndex) add(path, key, value string) {
 
 func (filter effectiveTagFilter) matches(path string, tags *storageTags) bool {
 	for _, requested := range filter {
-		if !requested.holds(path, tags) {
+		if !requested.Meets(tags.value(path, requested.Key)) {
 			return false
 		}
 	}
 
 	return true
-}
-
-// holds reports whether path's effective value of the key meets the
-// condition.
-func (requested effectiveTagKey) holds(path string, tags *storageTags) bool {
-	return requested.meets(tags.value(path, requested.Key))
-}
-
-// meets reports whether an effective value, or none unless found, meets
-// the condition.
-func (requested effectiveTagKey) meets(value string, found bool) bool {
-	if requested.Missing {
-		return !found
-	}
-	_, accepted := requested.Accepted[value]
-
-	return found && accepted
 }
 
 // selectFilteredPaths pages the rows the query matches, its effective and
@@ -193,10 +139,10 @@ func newMatchScan(request storage.PathQuery, extraKeys ...string) matchScan {
 	candidates.TagsMissing = nil
 
 	return matchScan{
-		filter:     newEffectiveTagFilter(request.Tags).withMissing(request.Filter.TagsMissing),
+		filter:     storage.TagConditions(request.Tags, request.Filter.TagsMissing),
 		load:       loadedTagKeys(request, extraKeys...),
 		candidates: candidates,
-		columns:    candidateColumns{condition: goCondition(request.Filter.Condition)},
+		columns:    candidateColumns{condition: storage.UnselectedCondition(request.Filter.Condition)},
 	}
 }
 
@@ -276,10 +222,8 @@ func loadScopedFilterTags(ctx context.Context, tx *sql.Tx, resource selectedStor
 	}
 
 	lower, upper := scope, scope
-	if resource.ID.Type == extid.Filesystem {
-		lower, upper = scope+"/", scope+"0"
-	} else if strings.HasSuffix(scope, "/") {
-		upper = scope[:len(scope)-1] + "0"
+	if under := storage.PrefixUnder(resource.ID.Type, scope); under != nil {
+		lower, upper = prefixRange(*under)
 	}
 
 	result := directTagIndex{}

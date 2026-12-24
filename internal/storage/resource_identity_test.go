@@ -1,0 +1,47 @@
+// Copyright 2026 Varve Systems Ltd
+// SPDX-License-Identifier: Apache-2.0
+
+package storage
+
+import (
+	"testing"
+
+	"github.com/varveio/varve/internal/extid"
+)
+
+func TestCheckStorageIdentity(t *testing.T) {
+	filesystem := func(change func(*FilesystemRecord)) Resource {
+		record := FilesystemRecord{ID: extid.Payload{1}, CurrentLocator: "/a", MarkerExpected: true}
+		change(&record)
+		return Resource{Filesystem: &record}
+	}
+	bucket := func(change func(*BucketRecord)) Resource {
+		record := BucketRecord{ID: extid.Payload{1}, Slug: "a", Name: "a", EndpointURL: new("https://a")}
+		change(&record)
+		return Resource{Bucket: &record}
+	}
+	folder, objects := filesystem(func(*FilesystemRecord) {}), bucket(func(*BucketRecord) {})
+	for _, test := range []struct {
+		name             string
+		current, changed Resource
+		ok               bool
+	}{
+		{"a filesystem moved", folder, filesystem(func(r *FilesystemRecord) { r.CurrentLocator = "/b" }), true},
+		{"another ID", folder, filesystem(func(r *FilesystemRecord) { r.ID = extid.Payload{2} }), false},
+		{"another kind", folder, objects, false},
+		{"another machine", folder, filesystem(func(r *FilesystemRecord) { r.Machine.ID = extid.Payload{3} }), false},
+		{"the marker no longer required", folder, filesystem(func(r *FilesystemRecord) { r.MarkerExpected = false }), false},
+		{"a first slug", folder, filesystem(func(r *FilesystemRecord) { r.Slug = new("a") }), true},
+		{"an equal endpoint", objects, bucket(func(*BucketRecord) {}), true},
+		{"another endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = new("https://b") }), false},
+		{"no endpoint", objects, bucket(func(r *BucketRecord) { r.EndpointURL = nil }), false},
+		{"another name", objects, bucket(func(r *BucketRecord) { r.Name = "b" }), false},
+	} {
+		if err := CheckStorageIdentity(test.current, test.changed); (err == nil) != test.ok {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+	if SameFilesystemPlace(*folder.Filesystem, *filesystem(func(r *FilesystemRecord) { r.CurrentLocator = "/b" }).Filesystem) {
+		t.Error("two places are the same")
+	}
+}

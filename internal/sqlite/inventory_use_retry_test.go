@@ -122,7 +122,7 @@ func TestSettlingTheHoldersListingReadsItsFolderOutsideTheTransaction(t *testing
 }
 
 // Paths registered while each retry reads the listing are read in the
-// next, at most useRetries times; the last try then reads them inside its
+// next, at most three times; the last try then reads them inside its
 // transaction, holding the record's writer, and a reader of the record
 // sees none of what that transaction writes while it is open.
 func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
@@ -142,7 +142,7 @@ func TestUseInventoryReadsInsideItsTransactionWhenRetriesRunOut(t *testing.T) {
 	use.ReadMore = func(ctx context.Context, paths []string) (storage.PathRead, error) {
 		asked = append(asked, paths...)
 		held = append(held, writerHeld(t, record.path))
-		if !held[len(held)-1] && len(held) <= useRetries {
+		if !held[len(held)-1] && len(held) <= 3 {
 			// Another registration arrives while the listing is read.
 			if _, err := record.store.ApplyRegistrationsAtomically(ctx, record.bucket, []storage.RegistrationWrite{{Path: fmt.Sprintf("late-%d", len(held))}}, ended); err != nil {
 				return storage.PathRead{}, err

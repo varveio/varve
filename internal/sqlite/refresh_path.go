@@ -10,7 +10,6 @@ import (
 	"fmt"
 
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/observation"
 	"github.com/varveio/varve/internal/sqlite/sqlcgen"
 	"github.com/varveio/varve/internal/storage"
 )
@@ -188,27 +187,19 @@ func settlePathRead(ctx context.Context, queries *sqlcgen.Queries, id extid.Stor
 	if err != nil {
 		return storage.SettledRead{}, err
 	}
-	if requireAnchor && (len(rows) == 0 || rows[0].Path != read.Path) {
-		return storage.SettledRead{}, storage.ErrPathRecordNotFound
+	if requireAnchor {
+		return read.SettleRegistered(rows)
 	}
 	return read.Settle(rows)
 }
 
-// errObservationKindInvalid refuses an observation of a kind the storage
-// cannot hold (observation.KindValidFor), such as an object in a
-// Filesystem: every read that decodes the row would fail, so a listing or
-// a query that includes its path would too.
-var errObservationKindInvalid = errors.New("observation kind is invalid for storage resource")
-
 // writePathPublications writes each of publications to a path of the
 // storage storagePK names, of type resource, through queries. A
 // publication of a kind the storage cannot hold refuses them all with
-// errObservationKindInvalid before any is written.
+// storage.ErrObservationKindInvalid before any is written.
 func writePathPublications(ctx context.Context, queries *sqlcgen.Queries, resource extid.Type, storagePK int64, publications []storage.PathPublication) error {
-	for _, publication := range publications {
-		if !observation.KindValidFor(resource, publication.Record.Kind) {
-			return errObservationKindInvalid
-		}
+	if err := storage.CheckPublications(resource, publications); err != nil {
+		return err
 	}
 
 	for _, publication := range publications {

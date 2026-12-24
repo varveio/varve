@@ -282,7 +282,7 @@ func requestedStorages(ctx context.Context, tx *sql.Tx, ids []extid.StorageID) (
 	result := []selectedStorage{}
 	for _, row := range rows {
 		resource := selectedStorage{StoragePK: row.StoragePk}
-		resource.ID, err = storageID(row.ResourceKind, row.StorageID)
+		resource.ID, err = storage.StorageIDOfKind(row.ResourceKind, row.StorageID)
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +326,7 @@ func machineScopeStorages(ctx context.Context, tx *sql.Tx, scope storage.Machine
 
 	result := []selectedStorage{}
 	for index, subtrees := range storagepath.NewMachine(filesystems).Scope(scope.Path) {
-		id, err := storageID("filesystem", rows[index].StorageID)
+		id, err := storage.StorageIDOfKind("filesystem", rows[index].StorageID)
 		if err != nil {
 			return nil, err
 		}

@@ -62,7 +62,7 @@ func getStoragePK(ctx context.Context, queries *sqlcgen.Queries, id extid.Storag
 
 // getOwnerPK resolves a path's storage key. Machine metadata is read from machines.
 func getOwnerPK(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageOrMachineID) (int64, error) {
-	storagePK, err := queries.GetStoragePK(ctx, sqlcgen.GetStoragePKParams{ResourceKind: ownerKind(id), StorageID: id.Payload[:]})
+	storagePK, err := queries.GetStoragePK(ctx, sqlcgen.GetStoragePKParams{ResourceKind: storage.OwnerKind(id.Type), StorageID: id.Payload[:]})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, storage.ErrStorageNotFound
 	}
@@ -136,26 +136,11 @@ func ownerID(kind string, payload []byte) (extid.StorageOrMachineID, error) {
 		copy(value[:], payload)
 		return extid.NewMachineID(value).Owner(), nil
 	}
-	id, err := storageID(kind, payload)
+	id, err := storage.StorageIDOfKind(kind, payload)
 	if err != nil {
 		return extid.StorageOrMachineID{}, err
 	}
 	return id.Owner(), nil
-}
-
-func storageID(kind string, payload []byte) (extid.StorageID, error) {
-	if len(payload) != len(extid.Payload{}) {
-		return extid.StorageID{}, errors.New("database contains invalid storage ID")
-	}
-	typeCode := extid.Filesystem
-	if kind == "bucket" {
-		typeCode = extid.Bucket
-	} else if kind != "filesystem" {
-		return extid.StorageID{}, errors.New("database contains invalid storage kind")
-	}
-	var value extid.Payload
-	copy(value[:], payload)
-	return extid.StorageID{ID: extid.ID{Type: typeCode, Payload: value}}, nil
 }
 
 // resourceKind is the resource_kind of a storage ID; any other kind matches
@@ -168,18 +153,6 @@ func resourceKind(id extid.StorageID) string {
 		return "bucket"
 	default:
 		return ""
-	}
-}
-
-// ownerKind is the resource_kind of a registered path's owner.
-func ownerKind(id extid.StorageOrMachineID) string {
-	switch id.Type {
-	case extid.Bucket:
-		return "bucket"
-	case extid.Machine:
-		return "machine"
-	default:
-		return "filesystem"
 	}
 }
 

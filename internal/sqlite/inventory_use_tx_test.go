@@ -183,8 +183,8 @@ func TestUseInventoryReadsAPathRegisteredAfterItsReadWasPrepared(t *testing.T) {
 		}
 		return storage.PathRead{Found: map[string]storage.ObservationRecord{"late": foundObject()}}, nil
 	}
-	var since *registeredSinceRead
-	if _, err := record.commit(t, use); !errors.As(err, &since) || !slices.Equal(since.paths, []string{"late"}) || asked != nil {
+	var since *storage.RegisteredSinceReadError
+	if _, err := record.commit(t, use); !errors.As(err, &since) || !slices.Equal(since.Paths, []string{"late"}) || asked != nil {
 		t.Fatalf("use in one transaction = %v, read %v, want late named and nothing read", err, asked)
 	}
 

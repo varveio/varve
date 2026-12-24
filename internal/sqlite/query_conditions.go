@@ -138,10 +138,10 @@ func appendResourceConditions(statement *strings.Builder, arguments *[]any, reso
 		if resource.ID.Type == extid.Filesystem {
 			statement.WriteString(" AND " + filesystemSubtreeCondition)
 			*arguments = append(*arguments, *path, *path, *path)
-		} else if strings.HasSuffix(*path, "/") {
-			upper := (*path)[:len(*path)-1] + "0"
+		} else if under := storage.PrefixUnder(resource.ID.Type, *path); under != nil {
+			lower, upper := prefixRange(*under)
 			statement.WriteString(" AND path COLLATE BINARY >= ? AND path COLLATE BINARY < ?")
-			*arguments = append(*arguments, *path, upper)
+			*arguments = append(*arguments, lower, upper)
 		} else {
 			statement.WriteString(" AND path COLLATE BINARY = ?")
 			*arguments = append(*arguments, *path)

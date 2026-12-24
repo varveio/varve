@@ -83,6 +83,34 @@ func NewFilesystemRefreshBinding(locator string) (RefreshBinding, error) {
 	return RefreshBinding{kind: RefreshBindingFilesystem, filesystemLocator: locator}, nil
 }
 
+// CheckListable refuses with ProviderNotListable a Bucket of a provider this
+// binary does not know and, for a live read, which asks the provider, one
+// that has a setting it does not know, which may change how the Bucket is
+// to be read. A read of its inventory asks the provider nothing.
+func (record BucketRecord) CheckListable(id extid.StorageID, live bool) error {
+	if !record.Provider.Known() || record.UnreadSettings && live {
+		return ProviderNotListable(id, record.Provider)
+	}
+	return nil
+}
+
+// RefreshBinding is the binding a refresh of the Bucket reads it by, once
+// CheckListable has passed. Only an S3 Bucket is read with its region,
+// endpoint, path style and AWS profile (ReadProfile); a GCS Bucket's region
+// is its location, which prices it. One recorded anonymous is read without
+// credentials.
+func (record BucketRecord) RefreshBinding() (RefreshBinding, error) {
+	bucket := BucketRefreshBinding{Provider: record.Provider, Name: record.Name, Anonymous: record.Anonymous}
+	if protocol, _ := ProtocolOf(record.Provider); protocol.NamespaceInAddress {
+		bucket.StorageAccount = record.Namespace
+	}
+	if record.Provider == BucketProviderS3 {
+		bucket.Region, bucket.EndpointURL, bucket.UsePathStyle = record.Region, record.EndpointURL, record.UsePathStyle
+		bucket.AWSProfile = record.ReadProfile()
+	}
+	return NewBucketRefreshBinding(bucket)
+}
+
 // NewBucketRefreshBinding validates and constructs a Bucket binding: a
 // provider this binary knows, a name, the namespace of a protocol whose
 // namespace is part of the address (BucketProtocol.NamespaceInAddress), an

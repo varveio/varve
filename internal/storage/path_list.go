@@ -5,10 +5,12 @@ package storage
 
 import (
 	"cmp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/varveio/varve/internal/extid"
+	"github.com/varveio/varve/internal/storagepath"
 )
 
 // PathSort identifies the ordering field of a registered-path listing.
@@ -131,6 +133,15 @@ func AtOrUnder(id extid.StorageID, ancestor, path string) bool {
 	}
 
 	return strings.HasPrefix(path, ancestor+"/")
+}
+
+// SubtreesHold reports whether path, of storage id, is in one of subtrees,
+// the parts of it that a machine scope covers.
+func SubtreesHold(id extid.StorageID, subtrees []storagepath.Subtree, path string) bool {
+	return slices.ContainsFunc(subtrees, func(subtree storagepath.Subtree) bool {
+		return AtOrUnder(id, subtree.Path, path) &&
+			!slices.ContainsFunc(subtree.Excluding, func(excluded string) bool { return AtOrUnder(id, excluded, path) })
+	})
 }
 
 // Selected applies nearest to the scoped paths in ascending byte order.

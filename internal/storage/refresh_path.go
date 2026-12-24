@@ -177,6 +177,37 @@ type PathPublication struct {
 	Record ObservationRecord
 }
 
+// ErrObservationKindInvalid refuses an observation of a kind the storage
+// cannot hold (observation.KindValidFor), such as an object in a
+// Filesystem: every read that decodes the row would fail, so a listing or
+// a query that includes its path would too.
+var ErrObservationKindInvalid = errors.New("observation kind is invalid for storage resource")
+
+// CheckPublications refuses, with ErrObservationKindInvalid, publications
+// to a storage of type resource of which one is of a kind it cannot hold: a
+// store checks them all before it writes any.
+func CheckPublications(resource extid.Type, publications []PathPublication) error {
+	for _, publication := range publications {
+		if !observation.KindValidFor(resource, publication.Record.Kind) {
+			return ErrObservationKindInvalid
+		}
+	}
+	return nil
+}
+
+// CheckRegistrationObservation refuses an observation of one registration
+// of a kind a storage of type resource cannot hold, or from no known
+// source.
+func CheckRegistrationObservation(resource extid.Type, record ObservationRecord) error {
+	if !observation.KindValidFor(resource, record.Kind) {
+		return ErrObservationKindInvalid
+	}
+	if record.Source != ObservationSourceLive && record.Source != ObservationSourceInventory {
+		return errors.New("observation source is invalid")
+	}
+	return nil
+}
+
 // SettledRead is a read settled against the rows: what it writes and the
 // answer it gives.
 type SettledRead struct {
@@ -278,6 +309,15 @@ func (read PathRead) Settle(rows []RegisteredPathState) (SettledRead, error) {
 		return SettledRead{}, apierr.New(codeIncompleteCoverage, message, details)
 	}
 	return settled, nil
+}
+
+// SettleRegistered is Settle for a read whose path must be registered: rows
+// without it are ErrPathRecordNotFound.
+func (read PathRead) SettleRegistered(rows []RegisteredPathState) (SettledRead, error) {
+	if len(rows) == 0 || rows[0].Path != read.Path {
+		return SettledRead{}, ErrPathRecordNotFound
+	}
+	return read.Settle(rows)
 }
 
 // settleOne is one path's observation, or the reason it keeps what it has.
