@@ -9,7 +9,7 @@ import (
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/mounts"
+	"github.com/varveio/varve/internal/mountreport"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
@@ -78,8 +78,8 @@ func (ops *operations) UpdateMachine(ctx context.Context, request apiv1.UpdateMa
 }
 
 // ListMachineMounts reports the mount table of the server's machine, each
-// mount listedMount keeps. It reads the table and the record and writes
-// nothing; with "-" on a record that has no machine it reports with
+// mount the mountreport package lists. It reads the table and the record
+// and writes nothing; with "-" on a record that has no machine it reports with
 // machine_id null and creates none.
 func (ops *operations) ListMachineMounts(ctx context.Context, request apiv1.ListMachineMountsRequestObject) (apiv1.ListMachineMountsResponseObject, error) {
 	if !ops.servesStorage() || ops.backend.Mounts == nil {
@@ -101,40 +101,18 @@ func (ops *operations) ListMachineMounts(ctx context.Context, request apiv1.List
 	if err != nil {
 		return nil, err
 	}
-	recorded := recordedMounts(entries, places, storagepath.NativeWindows)
-
 	all := request.Params.All != nil && *request.Params.All
-	report := apiv1.ListMachineMounts200JSONResponse{Mounts: []apiv1.Mount{}}
+	listed, err := mountreport.Mounts(entries, places, storagepath.NativeWindows, all)
+	if err != nil {
+		return nil, err
+	}
+	report := apiv1.ListMachineMounts200JSONResponse{Mounts: listed}
 	if own != nil {
 		id := machineID(*own)
 		report.MachineID = &id
 	}
-	for _, entry := range entries {
-		if !listedMount(entry, recorded, all) {
-			continue
-		}
-		mount, err := mountFromEntry(entry, recorded)
-		if err != nil {
-			return nil, err
-		}
-		report.Mounts = append(report.Mounts, mount)
-	}
 
 	return report, nil
-}
-
-// listedMount reports whether the report lists entry: always when a
-// Filesystem of the machine is recorded at it, never when it is a System
-// mount, and a hidden one only when all is set.
-func listedMount(entry mounts.Entry, recorded map[string]apiv1.StorageID, all bool) bool {
-	if _, ok := recorded[entry.Point]; ok {
-		return true
-	}
-	if entry.System {
-		return false
-	}
-
-	return all || entry.Suggestion != mounts.Hidden
 }
 
 // CheckMachineFilesystemMarkers reports which Filesystems of the server's

@@ -129,7 +129,8 @@ server logs it. A read-only server keeps its answers only when the backend suppl
 `RecordVersion`. `varve serve --read-only` supplies SQLite's data version.
 
 OS operations on a local disk belong in [localfs](../../internal/localfs). Mount tables
-and APFS firmlinks live in [mounts](../../internal/mounts). Windows handle operations
+and APFS firmlinks live in [mounts](../../internal/mounts); how a machine's mount table is
+reported lives in [mountreport](../../internal/mountreport). Windows handle operations
 and file URI parsing have their own packages. [winhandle](../../internal/winhandle) ·
 [fileuri](../../internal/fileuri)
 

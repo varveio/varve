@@ -5,12 +5,10 @@ package server
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/extid"
-	"github.com/varveio/varve/internal/mounts"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
 )
@@ -84,69 +82,6 @@ func machinePage(sorted []storage.MachineRecord, after string, limit int) apiv1.
 	}
 
 	return page
-}
-
-// mountRecommendations are the mount table's suggestions by the
-// contract's names.
-var mountRecommendations = map[mounts.Suggestion]apiv1.MountRecommendation{
-	mounts.Ticked:   apiv1.MountRecommendationAdd,
-	mounts.Unticked: apiv1.MountRecommendationSkip,
-	mounts.Hidden:   apiv1.MountRecommendationHide,
-}
-
-// mountFromEntry maps one entry of the mount table; recorded holds the
-// Filesystems of the server's machine by their place.
-func mountFromEntry(entry mounts.Entry, recorded map[string]apiv1.StorageID) (apiv1.Mount, error) {
-	recommendation, known := mountRecommendations[entry.Suggestion]
-	kind := apiv1.MountKind(entry.Kind)
-	if !known || !kind.Valid() {
-		return apiv1.Mount{}, apierr.New(apierr.CodeInternal, fmt.Sprintf("the mount table gives %s a kind or suggestion the contract has no name for", entry.Point), nil)
-	}
-
-	mount := apiv1.Mount{
-		Path:              entry.Point,
-		Device:            entry.Source,
-		FilesystemType:    entry.Type,
-		Kind:              kind,
-		Recommendation:    recommendation,
-		ContainerRoot:     entry.ContainerRoot,
-		OmittedMountCount: int64(entry.MountsLeftOut),
-		Label:             optionalText(entry.Name),
-		DockerVolume:      optionalText(entry.DockerVolume),
-		CoveredBy:         optionalText(entry.CountedIn),
-		ParentPath:        optionalText(entry.Under),
-	}
-	if entry.LeftOut != "" {
-		reason := apiv1.MountOmittedReason(entry.LeftOut)
-		mount.OmittedReason = &reason
-	}
-	if entry.MarkerSuggestion != "" {
-		recommended := entry.MarkerSuggestion == mounts.Ticked
-		mount.MarkerRecommended = &recommended
-	}
-	// A figure int64 cannot hold would reach the wire negative, so its
-	// space is unknown, as when the disk reports no size.
-	if space := entry.Capacity; space != nil && space.TotalBytes > 0 &&
-		max(space.TotalBytes, space.FreeBytes, space.AvailableBytes) <= math.MaxInt64 {
-		mount.Space = &apiv1.Space{
-			TotalBytes:     int64(space.TotalBytes),
-			FreeBytes:      int64(space.FreeBytes),
-			AvailableBytes: int64(space.AvailableBytes),
-		}
-	}
-	if id, ok := recorded[entry.Point]; ok {
-		mount.StorageID = &id
-	}
-
-	return mount, nil
-}
-
-func optionalText(value string) *string {
-	if value == "" {
-		return nil
-	}
-
-	return &value
 }
 
 // filesystemMarkerCheck maps the domain's marker report of the machine id.
