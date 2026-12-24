@@ -72,11 +72,17 @@ listingread reads the record only through storage's interfaces:
 the server or service, or a package below them. `Options.OpenLive` opens every live listing
 of a Bucket the reads make, and `Options.LocalOnly` refuses every inventory kept in an object
 store. Reads built with one `Options.CursorSecret` take each other's cursors; without it each
-`New` signs with a random key. `Options.Datasets` gives the reader's limits of every listing
+`New` signs with a random key. `Options.Datasets` gives the reader's limits of the listings
 the reads open, and a runner measures its inventories with them (`Reads.DatasetLimits`).
-`Options.Admit` makes each read of a saved listing wait for
+`Options.Admit` makes the reads of a saved listing that they make wait for
 [admission](#reads-that-wait-for-admission). The tests of service and listingread share the
 Swath listings under test and their fixtures in [swathtest](../../internal/swathtest).
+
+Four reads of a saved listing are outside `Options.Datasets`, and the three made outside
+listingread are not admitted. Swath's range writer (`refresh.Prepare`), admitted with its
+capture, its move of `CURRENT` (`refresh.SetCurrent`) and its removal of an inventory's
+versions (`refresh.PruneIn`, `refresh.ClearCurrentIn`) take no limits. A runner's `ReachedEnd`
+reads only the manifest's JSON, at most 64 MiB, and takes no context.
 
 [listingrun](../../internal/listingrun) runs each listing of the inventory lister in a Swath
 child under the home it is given (`listingrun.New`), started as the program `Options.Program`
@@ -140,12 +146,12 @@ and file URI parsing have their own packages. [winhandle](../../internal/winhand
 
 ## Reads that wait for admission
 
-The hook `Options.Admit` of `listingread.New` decides when each read of a saved listing starts.
+The hook `Options.Admit` of `listingread.New` decides when the reads of a saved listing listed below start.
 The reads call it before they open anything, with the read's context. They call the release it
 returned once when the read is over, however often its source is closed. A nil hook admits every
 read at once.
 
-Each call that reads a saved listing asks once:
+Each of these calls asks once:
 
 - browsing: a page of contents, a key looked up, a level checked or totaled, or an inventory
   checked again;
@@ -157,8 +163,17 @@ Each call that reads a saved listing asks once:
 - a runner's measure of the bytes its inventories store (`Reads.Admit`).
 
 Live listings are not admitted: a Bucket's children, a key looked up or a level scanned live, and
-a Filesystem's live patterns with the temporary listing they replay. Neither is the manifest a
-runner reads again once a settlement's folder read is over (its `ReachedEnd`).
+a Filesystem's live patterns with the temporary listing they replay.
+
+Four reads of a saved listing are outside `Options.Datasets`, and three of them are not admitted:
+
+- Swath's range writer (`refresh.Prepare`) reads the version it builds on with the reader's
+  default limits, since it takes none. It runs inside its capture's admission.
+- Swath's move of `CURRENT` after a range version is published (`refresh.SetCurrent`, in service)
+  and its removal of an inventory's versions (`refresh.PruneIn`, `refresh.ClearCurrentIn`, in
+  swathlist) take no limits either. They run outside listingread's reads, and are not admitted.
+- A runner's `ReachedEnd` reads only the manifest's JSON, at most 64 MiB, and takes no context to
+  be admitted with.
 
 The hook keeps these rules:
 

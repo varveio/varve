@@ -19,6 +19,15 @@ import (
 // Options are what a composition sets on the listing reads it
 // builds (New), once, before they serve; the zero value is a
 // server's that reads its own record.
+//
+// Four reads of a saved listing are outside Datasets: Swath's range
+// writer (refresh.Prepare), its move of CURRENT (refresh.SetCurrent, in
+// service) and its removal of an inventory's versions (refresh.PruneIn and
+// refresh.ClearCurrentIn, in swathlist) read with the reader's default
+// limits, since they take none. Of these only the range writer, which
+// these reads run, is admitted, inside its capture's admission (Admit). A
+// runner's ReachedEnd reads only the manifest's JSON, at most 64 MiB, and
+// is not admitted, having no context.
 type Options struct {
 	// RecordHome is the record's home. A live read of a Filesystem's path
 	// patterns writes a temporary listing under os.TempDir, and refuses to
@@ -39,17 +48,13 @@ type Options struct {
 	// imports (Importer). It does not refuse a Bucket's live lister
 	// (OpenLive).
 	LocalOnly bool
-	// Datasets say how every listing the reads open is read: an inventory
+	// Datasets say how the listings the reads open are read: an inventory
 	// browsed, counted into figures or groups, refreshed from or updated
 	// over a range, an import, a settlement, and a runner's measure of its
 	// inventories (Reads.DatasetLimits). A zero field of its Limits is the
 	// reader's default; an import keeps no more key indexes than
-	// importIndexCeiling, a lower IndexMemory than that applying. Swath's
-	// range writer opens the version it writes over again itself
-	// (refresh.Prepare), with the reader's defaults, and reads replaced
-	// rows through it, so these limits do not bound a live refresh that
-	// updates a managed inventory over a range, until Swath's
-	// refresh.Request takes limits.
+	// importIndexCeiling, a lower IndexMemory than that applying. The reads
+	// of a saved listing outside it are listed above.
 	Datasets DatasetReads
 	// Usage bounds the reads of usage reports and of the sums of a level
 	// sorted by size; nil is explore.UsageReadLimit and
@@ -68,8 +73,9 @@ type Options struct {
 	// key at random for each New, and a cursor then outlives none; New
 	// panics on a shorter secret.
 	CursorSecret []byte
-	// Admit, when not nil, is called for each read of a saved listing, with
-	// the read's context and before the read opens anything. It blocks until
+	// Admit, when not nil, is called for the reads of a saved listing that
+	// these reads make, with the read's context and before the read opens
+	// anything; the reads outside it are listed above. It blocks until
 	// the read may start, and returns the release, called once when the read
 	// is over. When ctx ends first, it returns the cause (context.Cause). An
 	// error while ctx is live is an internal failure: the read fails with a

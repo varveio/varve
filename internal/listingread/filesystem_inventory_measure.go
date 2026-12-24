@@ -45,11 +45,11 @@ type settings struct {
 	// recordedIndex is the key indexes a read of a recorded dataset,
 	// opened again, keeps; zero is the reader's default (recordedReads).
 	recordedIndex int64
-	// datasets are the reader's limits of every listing a read opens
+	// datasets are the reader's limits of the listings a read opens
 	// (Options.Datasets, datasetLimits).
 	datasets seekparquet.Limits
-	// admission admits each read of a saved listing (Options.Admit,
-	// admit); nil admits every read at once.
+	// admission admits the reads of a saved listing that ask
+	// (Options.Admit, admit); nil admits every read at once.
 	admission func(context.Context) (func(), error)
 }
 
