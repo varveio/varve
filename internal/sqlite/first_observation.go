@@ -147,19 +147,27 @@ func requireClaimedRegistration(ctx context.Context, queries *sqlcgen.Queries, s
 // attached inventory of resource id, as read in listingHome, is still the
 // one claim selected against, or still none.
 func requireClaimedHandle(ctx context.Context, queries *sqlcgen.Queries, id extid.StorageID, storagePK int64, claim storage.FirstObservationClaim, listingHome string) error {
-	if claim.Attached {
-		_, err := attachedDataset(ctx, queries, id, storagePK, claim.Handle, listingHome)
-		return err
-	}
-
-	_, err := queries.GetInventoryHandle(ctx, storagePK)
+	row, err := queries.GetInventoryHandle(ctx, storagePK)
 	if errors.Is(err, sql.ErrNoRows) {
+		if !claim.MatchesHandle(nil) {
+			return storage.ErrInventoryHandleChanged
+		}
 		return nil
 	}
 	if err != nil {
 		return classify(err)
 	}
-	return storage.ErrInventoryHandleChanged
+	if !claim.Attached {
+		return storage.ErrInventoryHandleChanged
+	}
+	current, err := inventoryHandleRecord(ctx, queries, row, id, listingHome)
+	if err != nil {
+		return err
+	}
+	if !claim.MatchesHandle(&current) {
+		return storage.ErrInventoryHandleChanged
+	}
+	return nil
 }
 
 // firstObservationParams is record's columns for one path.

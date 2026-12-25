@@ -132,6 +132,37 @@ func CheckUsable(id extid.StorageID, inventory InventoryRecord) error {
 	return nil
 }
 
+// CheckPreparedManifest refuses use with ErrSelectionChanged when inventory's
+// recorded manifest is not the one use was prepared against (a new version was
+// published after the read was prepared). Callers check CheckUsable and
+// whether inventory is already in use first: an inventory already in use
+// changes nothing.
+func (use InventoryUse) CheckPreparedManifest(inventory InventoryRecord) error {
+	if inventory.Result == nil || inventory.Result.ManifestSHA256 != use.Handle.ManifestSHA256 {
+		return ErrSelectionChanged
+	}
+	return nil
+}
+
+// InventoryUseScope is what decides whether putting an inventory in use passes
+// over to keep the listing already in use (KeepWholeInUse): whether the use is
+// automatic, whether the candidate inventory is scoped to a prefix, and
+// whether the storage already has an inventory in use and whether that
+// inventory is scoped to a prefix.
+type InventoryUseScope struct {
+	Automatic       bool
+	CandidateScoped bool
+	HasInUse        bool
+	InUseScoped     bool
+}
+
+// KeepWholeInUse reports whether scope passes over to keep the storage's
+// current inventory in use: an automatic use of a listing of one prefix never
+// replaces a listing of the whole storage.
+func KeepWholeInUse(scope InventoryUseScope) bool {
+	return scope.Automatic && scope.CandidateScoped && scope.HasInUse && !scope.InUseScoped
+}
+
 // InventoryNotUsable is INVENTORY_NOT_USABLE for putting inventory in use
 // for the storage id, with reason and any further details.
 func InventoryNotUsable(id extid.StorageID, inventory extid.Payload, reason string, more map[string]any) error {

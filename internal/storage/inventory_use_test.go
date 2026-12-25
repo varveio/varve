@@ -110,3 +110,43 @@ func TestUseNotFinishedNeedsItsReason(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepWholeInUse(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		scope storage.InventoryUseScope
+		want  bool
+	}{
+		{"automatic prefix over whole", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: true, InUseScoped: false}, true},
+		{"manual prefix over whole", storage.InventoryUseScope{Automatic: false, CandidateScoped: true, HasInUse: true, InUseScoped: false}, false},
+		{"automatic whole over whole", storage.InventoryUseScope{Automatic: true, CandidateScoped: false, HasInUse: true, InUseScoped: false}, false},
+		{"automatic prefix with none in use", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: false, InUseScoped: false}, false},
+		{"automatic prefix over prefix", storage.InventoryUseScope{Automatic: true, CandidateScoped: true, HasInUse: true, InUseScoped: true}, false},
+	} {
+		if got := storage.KeepWholeInUse(test.scope); got != test.want {
+			t.Errorf("%s: KeepWholeInUse(%+v) = %t, want %t", test.name, test.scope, got, test.want)
+		}
+	}
+}
+
+func TestCheckPreparedManifest(t *testing.T) {
+	first := strings.Repeat("a", 64)
+	second := strings.Repeat("b", 64)
+	for _, test := range []struct {
+		name      string
+		prepared  string
+		inventory storage.InventoryRecord
+		wantErr   error
+	}{
+		{"same manifest", first, storage.InventoryRecord{Result: &storage.InventoryResult{ManifestSHA256: first}}, nil},
+		{"newer manifest", first, storage.InventoryRecord{Result: &storage.InventoryResult{ManifestSHA256: second}}, storage.ErrSelectionChanged},
+		{"prepared empty against recorded", "", storage.InventoryRecord{Result: &storage.InventoryResult{ManifestSHA256: first}}, storage.ErrSelectionChanged},
+		{"recorded empty against prepared", first, storage.InventoryRecord{Result: &storage.InventoryResult{ManifestSHA256: ""}}, storage.ErrSelectionChanged},
+		{"nil result", first, storage.InventoryRecord{}, storage.ErrSelectionChanged},
+	} {
+		use := storage.InventoryUse{Handle: storage.InventoryHandleRecord{ManifestSHA256: test.prepared}}
+		if err := use.CheckPreparedManifest(test.inventory); !errors.Is(err, test.wantErr) {
+			t.Errorf("%s: CheckPreparedManifest = %v, want %v", test.name, err, test.wantErr)
+		}
+	}
+}
