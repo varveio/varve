@@ -57,17 +57,17 @@ func OpenServer(ctx context.Context, home Home, version string, logger *slog.Log
 		return nil, err
 	}
 
-	record := compose(store, home, version, newCursorSecret(), logger)
+	record := composeRecord(store, home, version, newCursorSecret(), logger)
 	backend := record.backend()
 	backend.Lister.LoggingTo(slog.Default())
 	backend.DropOffs.LoggingTo(slog.Default())
 	return &Server{
 		backend:            backend,
 		store:              store,
-		registerOwnFolders: newOwnFolders(home, record.service, logger).RegisterAll,
+		registerOwnFolders: newOwnFolders(home, record.Service, logger).RegisterAll,
 		cleanLeft: func(ctx context.Context) error {
-			return errors.Join(record.dropOffs.Clean(ctx),
-				swathlist.SweepAllAbandonedStaging(ctx, string(record.listingHome), inventoriesDirectoryName, time.Now()))
+			return errors.Join(record.DropOffs.Clean(ctx),
+				swathlist.SweepAllAbandonedStaging(ctx, record.ListingHome, inventoriesDirectoryName, time.Now()))
 		},
 		closeRecord: record.close,
 	}, nil

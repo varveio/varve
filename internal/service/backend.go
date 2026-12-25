@@ -13,8 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/varveio/varve/internal/compose"
 	"github.com/varveio/varve/internal/dropoff"
-	"github.com/varveio/varve/internal/explore"
+	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/listingread"
 	"github.com/varveio/varve/internal/listingrun"
 	"github.com/varveio/varve/internal/localfs"
@@ -24,6 +25,8 @@ import (
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/swathlist"
 )
+
+var _ compose.Store = (*sqlite.Store)(nil)
 
 // OpenStampedServer opens a long-running server reporting build, the
 // executable's settled build (server.BuildStamp).
@@ -43,7 +46,7 @@ func OpenStampedServer(ctx context.Context, home Home, build server.BuildStamp, 
 func OpenBackend(ctx context.Context, home Home, version string) (server.Backend, func() error, error) {
 	record, backend, closeRecord, err := openComposition(ctx, home, version, newCursorSecret())
 	if err == nil {
-		record.service.SetPlacement(ownClient)
+		record.Service.SetPlacement(ownClient)
 	}
 	return backend, closeRecord, err
 }
@@ -56,7 +59,7 @@ func openComposition(ctx context.Context, home Home, version string, cursorSecre
 		return composition{}, server.Backend{}, nil, err
 	}
 
-	record := compose(store, home, version, cursorSecret, nil)
+	record := composeRecord(store, home, version, cursorSecret, nil)
 	backend := record.backend()
 	return record, backend, closeAfterListings(backend, record.close), nil
 }
@@ -74,12 +77,15 @@ func OpenReadBackend(ctx context.Context, home Home, version string) (server.Bac
 		return server.Backend{}, nil, err
 	}
 	if exists {
-		record := compose(store, home, version, newCursorSecret(), nil)
-		record.service.SetPlacement(ownClient)
+		record := composeRecord(store, home, version, newCursorSecret(), nil)
+		record.Service.SetPlacement(ownClient)
 		settling := newSettlingStore(store, home.DatabasePath())
 		backend := record.backend()
-		refresher := storage.NewRefresher(settling, record.resolver, record.service, nil)
-		backend.Lister = newInventoryLister(settling, record.service, refresher, home, record.listingHome, record.runner)
+		if backend.Lister != nil {
+			_ = backend.Lister.Close(context.Background())
+		}
+		refresher := storage.NewRefresher(settling, record.Resolver, record.Service, nil)
+		backend.Lister = newInventoryLister(settling, record.Service, refresher, home, Home(record.ListingHome), record.Runner)
 		closeRecord := func() error {
 			return errors.Join(settling.closeWritable(), record.close())
 		}
@@ -130,22 +136,15 @@ func (emptyRecordFolderError) TemporaryFolder() bool {
 	return true
 }
 
-// composition is the domain over one opened store of one home, as every
-// server and in-process client of this package has it.
+// composition is the domain over one opened SQLite store of one home, as
+// every server and in-process client of this package has it.
 type composition struct {
-	store       *sqlite.Store
-	home        Home
-	listingHome Home
-	runner      listingrun.Runner
-	reads       listingread.Reads
-	service     *storage.Service
-	explore     *explore.Service
-	resolver    storage.RefreshResolver
-	refresher   *storage.Refresher
-	dropOffs    *dropoff.DropOffs
+	*compose.Composition
+	store *sqlite.Store
+	home  Home
 }
 
-// compose builds the domain over store, the record of home: this
+// composeRecord builds the domain over store, the record of home: this
 // machine's name, mounts, markers and boot disk, the provider's lookup of
 // a new Bucket's location, cursorSecret for both services, the Bucket
 // children and the removal of what the lister wrote, and the refresher
@@ -156,7 +155,7 @@ type composition struct {
 // home resolved here (listingRoot). Exploration lists a Filesystem's
 // folders live through the local children source of version.
 // Inventory browsing logs to logger, which may be nil.
-func compose(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
+func composeRecord(store *sqlite.Store, home Home, version string, cursorSecret []byte, logger *slog.Logger) composition {
 	return composeOver(store, store, thisMachine(), localfs.NewSource(version), home, version, cursorSecret, listingread.Options{Logger: logger})
 }
 
@@ -177,68 +176,57 @@ func newCursorSecret() []byte {
 	return secret
 }
 
-// composeOver is compose with the service and the refresher reading
-// their storage through repository, which reads store, and machine,
+// composeOver is composeRecord with the service, explorer, and refresher
+// reading their storage through repository, which reads store, and machine,
 // exploration listing a Filesystem's folders live through children, nil
 // for none, and the listing reads built with options, whose record home is
 // home's. The storage and explore services are both given cursorSecret, so
 // that the server takes the cursors of each. Drop-offs are kept under the
 // home the lister writes to (listingRoot).
-func composeOver(store *sqlite.Store, repository serviceRecord, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options) composition {
+func composeOver(store *sqlite.Store, repository compose.Record, machine storage.Machine, children storage.FilesystemChildrenSource, home Home, version string, cursorSecret []byte, options listingread.Options) composition {
 	root := listingRoot(home)
 	store.SetListingHome(string(root))
-	options.RecordHome = string(home)
-	var service *storage.Service // Set below, before anything is read.
-	options.CheckRemote = func(ctx context.Context, location string) error { return service.CheckListingRead(ctx, location) }
-	reads := listingread.New(store, options)
-	runner := newListingRunner(root, store, reads)
-	var err error
-	service, err = storage.New(repository, machine, storage.Readers{
-		Figures:      reads,
-		ListingFiles: runner.Files(),
-		Locations:    storage.ProviderLocations,
-	}, cursorSecret, nil, nil)
-	if err != nil {
-		panic(err) // a composition of this package states all New requires
-	}
-	explorer, err := explore.New(repository, explore.Readers{
-		Children:  children,
-		Roots:     machine.Markers,
-		Buckets:   reads,
-		Usages:    reads,
-		Placement: service.Placement,
-	}, cursorSecret, nil)
-	if err != nil {
-		panic(err) // a composition of this package states all New requires
-	}
+	own, valid := ownHome(home)
 
-	resolver := reads.Resolver(version)
-	refresher := storage.NewRefresher(currentKeeping{repository}, resolver, service, nil)
+	built, err := compose.Build(compose.Config{
+		Store:            store,
+		ServiceStore:     repository,
+		ExploreStore:     repository,
+		RefreshStore:     repository,
+		WrapRefreshStore: func(r storage.RefreshRepository) storage.RefreshRepository { return currentKeeping{r} },
+		Machine:          machine,
+		Locations:        storage.ProviderLocations,
+		Children:         children,
+		RecordHome:       string(home),
+		ListingHome:      string(root),
+		InventoriesDir:   inventoriesDirectoryName,
+		Version:          version,
+		CursorSecret:     cursorSecret,
+		ListingReads:     options,
+		Runner: &listingrun.Options{
+			Program:       thisExecutable,
+			Arguments:     []string{swathlist.ChildArgument},
+			Environment:   os.Environ,
+			StopAllowance: listingStopAllowance,
+		},
+		OwnHome:       own,
+		OwnHomeValid:  valid,
+		ListingSource: rootCheck{roots: localfs.NewSource("")},
+		DropOffOffers: dropOffOffers,
+		Mounts:        mounts.Read,
+		FilesystemAdded: func(svc *storage.Service) func(context.Context, extid.StorageID) {
+			return newOwnFolders(home, svc, nil).FilesystemAdded
+		},
+	})
+	if err != nil {
+		panic(err) // a composition of this package states all Build requires
+	}
 
 	return composition{
+		Composition: built,
 		store:       store,
 		home:        home,
-		listingHome: root,
-		runner:      runner,
-		reads:       reads,
-		service:     service,
-		explore:     explorer,
-		resolver:    resolver,
-		refresher:   refresher,
-		dropOffs: dropoff.New(dropoff.Options{
-			Folder: filepath.Join(string(root), dropoff.FolderName),
-			Offers: dropOffOffers,
-			Now:    time.Now,
-			Over:   dropoff.OverByRecord(store),
-		}),
 	}
-}
-
-// serviceRecord is the record as a composition's service and refresher
-// read it.
-type serviceRecord interface {
-	storage.Repository
-	storage.RefreshRepository
 }
 
 // backend is the v1 server's backend over the composition. Its refresher
@@ -248,27 +236,7 @@ type serviceRecord interface {
 // One remover removes what Varve wrote for an inventory deleted or a
 // storage removed.
 func (record composition) backend() server.Backend {
-	home := record.home
-	root := record.listingHome
-	lister := newInventoryLister(record.store, record.service, record.refresher, home, root, record.runner)
-	importer := storage.NewInventoryImporter(record.store, record.reads.Importer(), record.refresher, nil, nil)
-
-	return server.Backend{
-		Service:     record.service,
-		Explore:     record.explore,
-		Store:       record.store,
-		Observer:    record.refresher,
-		Refresher:   record.refresher,
-		Home:        string(home),
-		ListingHome: string(root),
-		Mounts:      mounts.Read,
-
-		FilesystemAdded:  newOwnFolders(home, record.service, nil).FilesystemAdded,
-		Receiver:         storage.NewInventoryReceiver(importer, record.store, record.reads.Inbox(string(root), inventoriesDirectoryName), record.runner.Files(), string(root), string(home)),
-		DropOffs:         record.dropOffs,
-		Lister:           lister,
-		InventoryDeleter: storage.NewInventoryDeleter(record.store, lister, record.runner.Files(), string(home)),
-	}
+	return record.Backend()
 }
 
 // newInventoryLister composes the lister of the record of home. runner
@@ -379,6 +347,5 @@ func closeWithin(ctx context.Context, closeRecord func() error) error {
 
 // close ends the drop-offs' cleanup and closes the reads and then the store.
 func (record composition) close() error {
-	record.dropOffs.Close()
-	return errors.Join(record.reads.Close(), record.store.Close())
+	return errors.Join(record.Composition.Close(), record.store.Close())
 }

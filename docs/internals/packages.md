@@ -62,8 +62,16 @@ answers it: the row condition, the bounds and sort fields, and the key grammar. 
 imports neither storage nor SQLite, so pathquery depends on no repository. Storage
 re-exports its names.
 
-[Service](../../internal/service) wires those components into the in-process backend,
-and composes the inventory lister with its runner. [listingread](../../internal/listingread) adapts
+[Compose](../../internal/compose) wires the storage service, explore service, listing
+reads, listing runner, refresher, observer, lister, importer, receiver, drop-offs, and
+deleter over store interfaces (`compose.Store` and `compose.Record`). It also holds the
+shared live-listing decorator (`LiveListingOff`), live-refusal helpers (`RefuseLive`,
+`RefuseLiveResolver`), and bounded usage limits (`BoundedUsageLimits`, `ReadOnlyDatasets`).
+[A test](../../internal/compose/deps_test.go) fails if compose depends on the SQLite
+adapter, a SQLite driver, or service.
+
+[Service](../../internal/service) opens the local SQLite record and calls compose to
+assemble the in-process backend, the local server, and the read-only server. [listingread](../../internal/listingread) adapts
 live and saved listings for browsing, usage, grouping, imports, received listings
 (`Reads.ReadReceived`) and range updates (`OpenLiveBucket`); service builds its reads once (`listingread.New`) over the record's inventory in use.
 `Reads.Inbox` gives the inbox of a receiver, which copies a client's listing below the lister's
