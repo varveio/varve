@@ -70,20 +70,21 @@ var errNotOwnFolder = errors.New("not a folder")
 // too.
 var errOtherDevice = fmt.Errorf("%w: on another device", errNotOwnFolder)
 
-// folderDevice is the device of the folder inspected as info, and whether
-// it is known (fileDevice). A test replaces it to place a folder on another
-// device, which it cannot mount.
-var folderDevice = fileDevice
+// cleanupOps holds the filesystem and version-pruning dependencies of cleanup
+// operations. The zero value uses the platform's own device lookup,
+// refresh.PruneIn, and no lock-wait observer.
+type cleanupOps struct {
+	deviceOf   func(fs.FileInfo) (uint64, bool)
+	prune      func(context.Context, *os.Root, []string) error
+	onLockWait func(how int)
+}
 
-// pruneRunVersions prunes versions through the held run on supported platforms.
-var pruneRunVersions func(context.Context, *os.Root, *os.Root, InventoryFiles) (*Lock, error)
-
-// lockInventoryOwner takes an inventory's owner lock on supported platforms.
-var lockInventoryOwner func(storageFolder *os.Root, files InventoryFiles) (*Lock, error)
-
-// beforeLayoutCleanup runs after version pruning. A test holds it to replace
-// the run directory at the handoff.
-var beforeLayoutCleanup = func() {}
+func (ops cleanupOps) device(info fs.FileInfo) (uint64, bool) {
+	if ops.deviceOf != nil {
+		return ops.deviceOf(info)
+	}
+	return fileDevice(info)
+}
 
 // RemoveInventoryFiles removes what Varve's lister wrote for the inventory
 // files names, whose row a committed transaction deleted, and nothing
@@ -113,7 +114,11 @@ var beforeLayoutCleanup = func() {}
 // swath writes a folder. An entry already gone is no error, so the same
 // call can be repeated after a crash.
 func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts int64) error {
-	folder, err := openPathNoFollow(files.dir, 2)
+	return (cleanupOps{}).removeInventoryFiles(ctx, files, attempts)
+}
+
+func (ops cleanupOps) removeInventoryFiles(ctx context.Context, files InventoryFiles, attempts int64) error {
+	folder, err := ops.openPathNoFollow(files.dir, 2)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
 		return nil
 	}
@@ -122,7 +127,7 @@ func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts in
 	}
 	defer folder.Close()
 
-	run, err := openOwnFolder(folder, files.id)
+	run, err := ops.openOwnFolder(folder, files.id)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errNotOwnFolder) {
 		return err
 	}
@@ -131,18 +136,15 @@ func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts in
 	var errs []error
 	if run != nil {
 		defer run.Close()
-		if pruneRunVersions != nil {
-			versions, err = pruneRunVersions(ctx, folder, run, files)
-			if err != nil {
-				return err
-			}
+		versions, err = pruneVersions(ctx, folder, run, files, ops)
+		if err != nil {
+			return err
 		}
 
-		beforeLayoutCleanup()
-		errs = append(errs, removeLayoutContents(run, runLayout), removeEmptyRun(folder, files.id, run))
+		errs = append(errs, ops.removeLayoutContents(run, runLayout), removeEmptyRun(folder, files.id, run))
 	}
 	for _, name := range besideFiles(files, attempts) {
-		errs = append(errs, removeFile(folder, name))
+		errs = append(errs, ops.removeFile(folder, name))
 	}
 	if versions != nil {
 		errs = append(errs, versions.Close())
@@ -156,7 +158,11 @@ func RemoveInventoryFiles(ctx context.Context, files InventoryFiles, attempts in
 // link is removed as a link. A folder on another device than the one that holds
 // it is left.
 func RemoveCopiedInventory(files InventoryFiles) error {
-	folder, err := openPathNoFollow(files.dir, 2)
+	return (cleanupOps{}).removeCopiedInventory(files)
+}
+
+func (ops cleanupOps) removeCopiedInventory(files InventoryFiles) error {
+	folder, err := ops.openPathNoFollow(files.dir, 2)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
 		return nil
 	}
@@ -165,13 +171,11 @@ func RemoveCopiedInventory(files InventoryFiles) error {
 	}
 	defer folder.Close()
 
-	var owner *Lock
-	if lockInventoryOwner != nil {
-		if owner, err = lockInventoryOwner(folder, files); err != nil {
-			return err
-		}
+	owner, err := lockOwner(folder, files, ops.onLockWait)
+	if err != nil {
+		return err
 	}
-	err = errors.Join(removeTree(folder, files.id), removeFile(folder, files.ownerName()))
+	err = errors.Join(ops.removeTree(folder, files.id), ops.removeFile(folder, files.ownerName()))
 	if owner != nil {
 		err = errors.Join(err, owner.Close())
 	}
@@ -181,13 +185,13 @@ func RemoveCopiedInventory(files InventoryFiles) error {
 // removeTree removes name from parent and, when it is a folder (openOwnFolder),
 // all that is in it. A folder on another device stays, and so do those that
 // hold it.
-func removeTree(parent *os.Root, name string) error {
-	folder, err := openOwnFolder(parent, name)
+func (ops cleanupOps) removeTree(parent *os.Root, name string) error {
+	folder, err := ops.openOwnFolder(parent, name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errOtherDevice):
 		return nil
 	case errors.Is(err, errNotOwnFolder):
-		return removeFile(parent, name)
+		return ops.removeFile(parent, name)
 	case err != nil:
 		return err
 	}
@@ -195,12 +199,12 @@ func removeTree(parent *os.Root, name string) error {
 	errs := []error{err}
 	for _, entry := range entries {
 		if entry.IsDir() {
-			errs = append(errs, removeTree(folder, entry.Name()))
+			errs = append(errs, ops.removeTree(folder, entry.Name()))
 		} else {
-			errs = append(errs, removeFile(folder, entry.Name()))
+			errs = append(errs, ops.removeFile(folder, entry.Name()))
 		}
 	}
-	return errors.Join(append(errs, folder.Close(), removeIfEmpty(parent, name))...)
+	return errors.Join(append(errs, folder.Close(), ops.removeIfEmpty(parent, name))...)
 }
 
 // RemoveStorageFolder removes the folder storageID names in Varve's
@@ -213,11 +217,15 @@ func removeTree(parent *os.Root, name string) error {
 // folder on another device than the folder that holds it. A folder already
 // gone is no error.
 func RemoveStorageFolder(inventoriesDirectory, storageID string) error {
+	return (cleanupOps{}).removeStorageFolder(inventoriesDirectory, storageID)
+}
+
+func (ops cleanupOps) removeStorageFolder(inventoriesDirectory, storageID string) error {
 	if !filepath.IsLocal(storageID) || filepath.Base(storageID) != storageID {
 		return fmt.Errorf("storage folder %q is not one name", storageID)
 	}
 
-	inventories, err := openPathNoFollow(inventoriesDirectory, 1)
+	inventories, err := ops.openPathNoFollow(inventoriesDirectory, 1)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOtherDevice) {
 		return nil
 	}
@@ -225,7 +233,7 @@ func RemoveStorageFolder(inventoriesDirectory, storageID string) error {
 		return err
 	}
 
-	return errors.Join(removeIfEmpty(inventories, storageID), inventories.Close())
+	return errors.Join(ops.removeIfEmpty(inventories, storageID), inventories.Close())
 }
 
 // besideFiles are the lister's files beside the run folder, relative to
@@ -249,8 +257,8 @@ func besideFiles(files InventoryFiles, attempts int64) []string {
 // shape names, folder by folder, and then the folder itself when that
 // leaves it empty. A name that holds no folder of parent's own
 // (openOwnFolder) removes nothing.
-func removeLayoutFolder(parent *os.Root, name string, shape layout) error {
-	folder, err := openOwnFolder(parent, name)
+func (ops cleanupOps) removeLayoutFolder(parent *os.Root, name string, shape layout) error {
+	folder, err := ops.openOwnFolder(parent, name)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
 		return nil
 	}
@@ -258,18 +266,18 @@ func removeLayoutFolder(parent *os.Root, name string, shape layout) error {
 		return err
 	}
 
-	return errors.Join(removeLayoutContents(folder, shape), folder.Close(), removeIfEmpty(parent, name))
+	return errors.Join(ops.removeLayoutContents(folder, shape), folder.Close(), ops.removeIfEmpty(parent, name))
 }
 
 // removeLayoutContents removes entries named by shape through the held folder.
-func removeLayoutContents(folder *os.Root, shape layout) error {
+func (ops cleanupOps) removeLayoutContents(folder *os.Root, shape layout) error {
 	entries, err := fs.ReadDir(folder.FS(), ".")
 	errs := []error{err}
 	for _, entry := range entries {
 		if inner, ok := shape.folders[entry.Name()]; ok && entry.IsDir() {
-			errs = append(errs, removeLayoutFolder(folder, entry.Name(), inner))
+			errs = append(errs, ops.removeLayoutFolder(folder, entry.Name(), inner))
 		} else if shape.file != nil && shape.file(entry.Name()) {
-			errs = append(errs, removeFile(folder, entry.Name()))
+			errs = append(errs, ops.removeFile(folder, entry.Name()))
 		}
 	}
 	return errors.Join(errs...)
@@ -333,18 +341,18 @@ func temporaryFile(name, file string) bool {
 // one folder at a time without following a link, unless it is a folder,
 // which is not a file the lister wrote. Each folder on the way that the
 // removal leaves empty is removed too.
-func removeFile(root *os.Root, name string) error {
+func (ops cleanupOps) removeFile(root *os.Root, name string) error {
 	parent, rest, nested := strings.Cut(name, string(filepath.Separator))
 	if nested {
-		folder, err := openOwnFolder(root, parent)
+		folder, err := ops.openOwnFolder(root, parent)
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		err = removeFile(folder, rest)
-		return errors.Join(err, folder.Close(), removeIfEmpty(root, parent))
+		err = ops.removeFile(folder, rest)
+		return errors.Join(err, folder.Close(), ops.removeIfEmpty(root, parent))
 	}
 
 	info, err := root.Lstat(name)
@@ -365,8 +373,8 @@ func removeFile(root *os.Root, name string) error {
 
 // removeIfEmpty removes the folder name in root when it holds nothing and
 // is root's own (openOwnFolder).
-func removeIfEmpty(root *os.Root, name string) error {
-	folder, err := openOwnFolder(root, name)
+func (ops cleanupOps) removeIfEmpty(root *os.Root, name string) error {
+	folder, err := ops.openOwnFolder(root, name)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotOwnFolder) {
 		return nil
 	}
@@ -409,13 +417,13 @@ func openFolder(parent *os.Root, name string) (*os.Root, error) {
 // openOwnFolder opens the folder name in parent as openFolder does, and
 // refuses with errOtherDevice a folder on another device than parent
 // (onOwnDevice).
-func openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
+func (ops cleanupOps) openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
 	folder, err := openFolder(parent, name)
 	if err != nil {
 		return nil, err
 	}
 
-	own, err := onOwnDevice(parent.FS(), folder.FS())
+	own, err := ops.onOwnDevice(parent.FS(), folder.FS())
 	if err == nil && !own {
 		err = errOtherDevice
 	}
@@ -429,7 +437,7 @@ func openOwnFolder(parent *os.Root, name string) (*os.Root, error) {
 // folder that holds it. One that is not is a mount point inside a managed
 // folder, where the lister wrote nothing. Where a device is not known, on
 // Windows, every folder counts as on its parent's.
-func onOwnDevice(parent, folder fs.FS) (bool, error) {
+func (ops cleanupOps) onOwnDevice(parent, folder fs.FS) (bool, error) {
 	outer, err := fs.Stat(parent, ".")
 	if err != nil {
 		return false, err
@@ -439,8 +447,8 @@ func onOwnDevice(parent, folder fs.FS) (bool, error) {
 		return false, err
 	}
 
-	outerDevice, outerKnown := folderDevice(outer)
-	innerDevice, innerKnown := folderDevice(inner)
+	outerDevice, outerKnown := ops.device(outer)
+	innerDevice, innerKnown := ops.device(inner)
 	return !outerKnown || !innerKnown || outerDevice == innerDevice, nil
 }
 
@@ -449,7 +457,7 @@ func onOwnDevice(parent, folder fs.FS) (bool, error) {
 // another entry where a folder belongs is errNotOwnFolder. Its last managed
 // components are Varve's folders below the home, each opened as
 // openOwnFolder opens it: one on another device is errOtherDevice.
-func openPathNoFollow(path string, managed int) (*os.Root, error) {
+func (ops cleanupOps) openPathNoFollow(path string, managed int) (*os.Root, error) {
 	if !filepath.IsAbs(path) {
 		return nil, fmt.Errorf("inventory folder %q is not an absolute path", path)
 	}
@@ -464,7 +472,7 @@ func openPathNoFollow(path string, managed int) (*os.Root, error) {
 	for i, name := range names {
 		open := openFolder
 		if i >= len(names)-managed {
-			open = openOwnFolder
+			open = ops.openOwnFolder
 		}
 		next, err := open(folder, name)
 		folder.Close() // read only: its close reports nothing to act on

@@ -289,9 +289,7 @@ func (keyBatch) Identity(int) usage.Identity     { return usage.Identity{} }
 // deep chains of folders, many more paths than the samples were sized
 // for; the patterns do not depend on the ranges.
 func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
-	previous := patternBudget
-	patternBudget = 40_000
-	t.Cleanup(func() { patternBudget = previous })
+	const budget = 40_000
 
 	// Five branches of chains of 20 folders, 4,096 files in the deepest
 	// and 1,000 in each other but the first.
@@ -309,7 +307,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 	slices.SortFunc(objects, func(left, right patternObject) int { return strings.Compare(left.key, right.key) })
 	const minimum = 4096
 	// The read begins with samples sized for the root alone.
-	limit := patternLimit(len(patternScopes(nil)))
+	limit := patternLimitFor(len(patternScopes(nil)), budget)
 
 	held := func(samplers []*pathshape.Sampler) int {
 		names := 0
@@ -319,7 +317,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 		return names
 	}
 	build := func(workers int) patternOutcome {
-		read := newPatternRead(limit, true, nil, int64(len(objects)))
+		read := newPatternReadWithBudget(limit, budget, true, nil, int64(len(objects)))
 		request := usage.FiguresRequest{FolderMinimum: minimum, Workers: workers}
 		read.request(&request)
 		figures, err := usage.AnalyzeInventory(t.Context(), keyListing(objects), request)
@@ -338,7 +336,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 				kept = append(kept, sample.sampler)
 			}
 		}
-		if names := held(kept); names > patternBudget+32*len(kept) {
+		if names := held(kept); names > budget+32*len(kept) {
 			t.Errorf("%d workers: the read ends holding %d names in %d samples", workers, names, len(kept))
 		}
 
@@ -347,7 +345,7 @@ func TestPatternSamplesStayWithinTheBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if names := held(slices.Collect(maps.Values(read.owners))); names > patternBudget+32*len(read.owners) {
+		if names := held(slices.Collect(maps.Values(read.owners))); names > budget+32*len(read.owners) {
 			t.Errorf("%d workers: the folded samples hold %d names in %d", workers, names, len(read.owners))
 		}
 		return outcome

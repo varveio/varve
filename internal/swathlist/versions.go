@@ -15,17 +15,6 @@ import (
 	"github.com/varveio/swath/refresh"
 )
 
-// beforeLockWait runs before an owner lock is waited for, with the
-// native lock operation: the flock how on Unix, the LockFileEx flags on
-// Windows. A test sets it to know that a removal or a refresh is about to
-// wait.
-var beforeLockWait = func(how int) {}
-
-// prune is refresh.PruneIn. Tests replace it to inject a failure or pause pruning.
-var prune = refresh.PruneIn
-
-func init() { pruneRunVersions, lockInventoryOwner = pruneVersions, lockOwner }
-
 // pruneVersions removes, from the run folder of the inventory files names
 // in its storage's folder, swath's snapshot pointer (CURRENT), which only
 // a refresh of the inventory wrote and which no record names now, valid or
@@ -38,7 +27,7 @@ func init() { pruneRunVersions, lockInventoryOwner = pruneVersions, lockOwner }
 // for the caller to close once it has removed the lock file. A run folder
 // that holds no manifest file has no version: a refresh builds each
 // version on that listing. A failure returns no lock.
-func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files InventoryFiles) (*Lock, error) {
+func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files InventoryFiles, ops cleanupOps) (*Lock, error) {
 	info, err := run.Lstat(manifestName)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
 		return nil, nil
@@ -47,13 +36,17 @@ func pruneVersions(ctx context.Context, storageFolder, run *os.Root, files Inven
 		return nil, err
 	}
 
-	lock, err := lockOwner(storageFolder, files)
+	lock, err := lockOwner(storageFolder, files, ops.onLockWait)
 	if err != nil {
 		return nil, err
 	}
+	pruneFn := ops.prune
+	if pruneFn == nil {
+		pruneFn = refresh.PruneIn
+	}
 	err = clearCurrent(ctx, files.Folder(), run)
 	if err == nil {
-		err = prune(ctx, run, nil)
+		err = pruneFn(ctx, run, nil)
 	}
 	if err != nil {
 		err = fmt.Errorf("remove the inventory's versions: %w", err)

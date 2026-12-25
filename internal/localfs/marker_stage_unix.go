@@ -43,7 +43,7 @@ var errStagedMarkerReplaced = errors.New("the staged marker was replaced before 
 // stageMarker writes content to a new marker file in a new private
 // directory with an unpredictable name in top, both created exclusively,
 // and syncs the file. Whatever it cannot complete it removes.
-func stageMarker(top int, content string) (*stagedMarker, error) {
+func stageMarker(top int, content string, ops markerOps) (*stagedMarker, error) {
 	name, err := temporaryMarkerName()
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func stageMarker(top int, content string) (*stagedMarker, error) {
 
 	_, err = io.WriteString(file, content)
 	if err == nil {
-		err = syncFile(file)
+		err = ops.flushFile(file)
 	}
 	if err != nil {
 		staged.remove()
@@ -143,14 +143,14 @@ func openMarkerForSync(parent int) (*os.File, error) {
 	return openFileAt(parent, MarkerName)
 }
 
-func flushPublishedMarker(_ *os.File, parent int) error {
-	return syncDirectory(parent)
+func flushPublishedMarker(_ *os.File, parent int, ops markerOps) error {
+	return ops.flushDirectory(parent)
 }
 
-func syncExistingMarker(file *os.File, parent int) error {
-	if err := syncFile(file); err != nil {
+func syncExistingMarker(file *os.File, parent int, ops markerOps) error {
+	if err := ops.flushFile(file); err != nil {
 		return err
 	}
 
-	return syncPublishedMarker(file, parent)
+	return ops.flushPublished(file, parent)
 }

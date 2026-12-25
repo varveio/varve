@@ -104,18 +104,18 @@ func TestInventoryVersionRecountOfADiskElsewhereOpensNoRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	savedProbe := rootVolumeProbe
-	t.Cleanup(func() { rootVolumeProbe = savedProbe })
 	opens := 0
-	rootVolumeProbe.device = func(opened *os.File) (uint64, bool) {
-		opens++
-		return savedProbe.device(opened)
+	probe := rootVolumeReader{
+		device: func(opened *os.File) (uint64, bool) {
+			opens++
+			return openedDirectoryDevice(opened)
+		},
 	}
 	volume := storage.VolumeID{}
 	capture := &versionCapture{source: source, handle: storage.InventoryHandleRecord{VolumeID: &volume}, elsewhere: true}
 	measure := versionMeasure{capture: capture, next: opened.dataset, metadata: opened.dataset.Metadata()}
 	var figures versionFigures
-	if err := measure.walkTotals(t.Context(), &figures); err != nil {
+	if err := measure.walkTotalsWith(t.Context(), &figures, probe); err != nil {
 		t.Fatal(err)
 	}
 	if opens != 0 {

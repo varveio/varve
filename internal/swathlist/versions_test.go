@@ -94,21 +94,12 @@ func (inventory listedInventory) prepareVersion(t *testing.T) (refresh.Result, e
 	})
 }
 
-// setPrune replaces refresh.PruneIn for the test.
-func setPrune(t *testing.T, replacement func(context.Context, *os.Root, []string) error) {
-	t.Helper()
-	prune = replacement
-	t.Cleanup(func() { prune = refresh.PruneIn })
-}
-
-// onLockWait sends each lock operation an owner lock is about to wait for
-// (sharedLockWait, exclusiveLockWait) to the channel it answers.
-func onLockWait(t *testing.T) <-chan int {
-	t.Helper()
+// lockWaitObserver returns an onLockWait callback and the channel receiving
+// each lock operation an owner lock is about to wait for (sharedLockWait,
+// exclusiveLockWait).
+func lockWaitObserver() (func(int), <-chan int) {
 	waits := make(chan int, 4)
-	beforeLockWait = func(how int) { waits <- how }
-	t.Cleanup(func() { beforeLockWait = func(int) {} })
-	return waits
+	return func(how int) { waits <- how }, waits
 }
 
 // await is the next value of ch, or a failure naming what never came: a
@@ -188,9 +179,9 @@ func TestRemoveInventoryFilesKeepsEverythingWhenVersionsStay(t *testing.T) {
 	}
 	before := testTree(t, inventory.inventories)
 	failed := errors.New("the disk refused")
-	setPrune(t, func(context.Context, *os.Root, []string) error { return failed })
+	ops := cleanupOps{prune: func(context.Context, *os.Root, []string) error { return failed }}
 
-	if err := RemoveInventoryFiles(t.Context(), inventory.files, 1); !errors.Is(err, failed) {
+	if err := ops.removeInventoryFiles(t.Context(), inventory.files, 1); !errors.Is(err, failed) {
 		t.Fatalf("removal = %v, want the versions' failure", err)
 	}
 	if after := testTree(t, inventory.inventories); !slices.Equal(after, before) {
@@ -204,8 +195,8 @@ func TestRemoveInventoryFilesKeepsEverythingWhenVersionsStay(t *testing.T) {
 // then removes that version with the rest.
 func TestRemoveInventoryFilesWaitsForAVersionBeingWritten(t *testing.T) {
 	inventory := newListedInventory(t)
-	waits := onLockWait(t)
-	held, err := LockVersions(t.Context(), inventory.files.Folder())
+	onWait, waits := lockWaitObserver()
+	held, err := lockVersions(t.Context(), inventory.files.Folder(), onWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,15 +205,18 @@ func TestRemoveInventoryFilesWaitsForAVersionBeingWritten(t *testing.T) {
 	}
 	var writing atomic.Bool
 	writing.Store(true)
-	setPrune(t, func(ctx context.Context, dir *os.Root, keep []string) error {
-		if writing.Load() {
-			t.Error("the versions were pruned while a refresh was writing one")
-		}
-		return refresh.PruneIn(ctx, dir, keep)
-	})
+	ops := cleanupOps{
+		onLockWait: onWait,
+		prune: func(ctx context.Context, dir *os.Root, keep []string) error {
+			if writing.Load() {
+				t.Error("the versions were pruned while a refresh was writing one")
+			}
+			return refresh.PruneIn(ctx, dir, keep)
+		},
+	}
 
 	removed := make(chan error, 1)
-	go func() { removed <- RemoveInventoryFiles(context.Background(), inventory.files, 1) }()
+	go func() { removed <- ops.removeInventoryFiles(context.Background(), inventory.files, 1) }()
 	if how := await(t, waits, "the removal's wait"); how != exclusiveLockWait {
 		t.Fatalf("the removal waited for lock %d, want exclusive", how)
 	}
@@ -256,8 +250,8 @@ func TestRemoveInventoryFilesRefusesAReplacedRun(t *testing.T) {
 	}
 	before := testTree(t, other.files.Folder())
 
-	waits := onLockWait(t)
-	held, err := LockVersions(t.Context(), inventory.files.Folder())
+	onWait, waits := lockWaitObserver()
+	held, err := lockVersions(t.Context(), inventory.files.Folder(), onWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +265,9 @@ func TestRemoveInventoryFilesRefusesAReplacedRun(t *testing.T) {
 	}
 
 	removed := make(chan error, 1)
-	go func() { removed <- RemoveInventoryFiles(t.Context(), inventory.files, 1) }()
+	go func() {
+		removed <- (cleanupOps{onLockWait: onWait}).removeInventoryFiles(t.Context(), inventory.files, 1)
+	}()
 	if how := await(t, waits, "the removal's wait"); how != exclusiveLockWait {
 		t.Fatalf("the removal waited for lock %d, want exclusive", how)
 	}
@@ -352,7 +348,7 @@ func TestPruneVersionsUsesHeldRunAfterSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lock, err := pruneVersions(t.Context(), storage, run, inventory.files)
+	lock, err := pruneVersions(t.Context(), storage, run, inventory.files, cleanupOps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,19 +382,22 @@ func TestRemoveInventoryFilesKeepsReplacementAfterPruning(t *testing.T) {
 	before := testTree(t, replacement.files.Folder())
 
 	handoff, proceed := make(chan struct{}), make(chan struct{})
-	beforeLayoutCleanup = func() {
-		close(handoff)
-		<-proceed
+	ops := cleanupOps{
+		prune: func(ctx context.Context, dir *os.Root, keep []string) error {
+			err := refresh.PruneIn(ctx, dir, keep)
+			close(handoff)
+			<-proceed
+			return err
+		},
 	}
 	removed, finished := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(finished)
-		removed <- RemoveInventoryFiles(t.Context(), inventory.files, 1)
+		removed <- ops.removeInventoryFiles(t.Context(), inventory.files, 1)
 	}()
 	defer func() {
 		close(proceed)
 		<-finished
-		beforeLayoutCleanup = func() {}
 	}()
 
 	await(t, handoff, "the layout cleanup handoff")
@@ -431,21 +430,24 @@ func TestRemoveInventoryFilesKeepsReplacementAfterPruning(t *testing.T) {
 // the refresh is refused, and writes no version.
 func TestLockVersionsAfterARemovalIsRefused(t *testing.T) {
 	inventory := newListedInventory(t)
-	waits := onLockWait(t)
+	onWait, waits := lockWaitObserver()
 	pruning, proceed := make(chan struct{}, 1), make(chan struct{})
-	setPrune(t, func(ctx context.Context, dir *os.Root, keep []string) error {
-		pruning <- struct{}{}
-		<-proceed
-		return refresh.PruneIn(ctx, dir, keep)
-	})
+	ops := cleanupOps{
+		onLockWait: onWait,
+		prune: func(ctx context.Context, dir *os.Root, keep []string) error {
+			pruning <- struct{}{}
+			<-proceed
+			return refresh.PruneIn(ctx, dir, keep)
+		},
+	}
 
 	removed := make(chan error, 1)
-	go func() { removed <- RemoveInventoryFiles(context.Background(), inventory.files, 1) }()
+	go func() { removed <- ops.removeInventoryFiles(context.Background(), inventory.files, 1) }()
 	await(t, waits, "the removal's lock")
 	await(t, pruning, "the removal's prune")
 	locked := make(chan error, 1)
 	go func() {
-		lock, err := LockVersions(t.Context(), inventory.files.Folder())
+		lock, err := lockVersions(t.Context(), inventory.files.Folder(), onWait)
 		if err == nil {
 			err = errors.Join(errors.New("locked"), lock.Close())
 		}

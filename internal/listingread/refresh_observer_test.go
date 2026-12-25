@@ -114,33 +114,3 @@ func boolPointer(value bool) *bool {
 }
 
 func stringPointer(value string) *string { return &value }
-
-// TestTheReadsResolverRunsNothingBeforeTheWalk builds the resolver every
-// composition builds (Reads.Resolver), with and without options, and
-// binds a Filesystem with it: neither the resolver nor the observer it
-// binds has a step to run before a walk, which only a test sets.
-func TestTheReadsResolverRunsNothingBeforeTheWalk(t *testing.T) {
-	for name, options := range map[string]Options{"no options": {}, "local only": {LocalOnly: true}} {
-		reads := New(nil, options)
-		t.Cleanup(func() { _ = reads.Close() })
-		resolver := reads.Resolver("test").(*refreshObserverResolver)
-		if resolver.liveResolver.beforeWalk != nil {
-			t.Errorf("%s: the resolver has a step before the walk", name)
-		}
-
-		binding, err := storage.NewFilesystemRefreshBinding(storage.FormatFilesystemLocator(t.TempDir()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		source, err := resolver.Resolve(t.Context(), extid.StorageID{ID: extid.ID{Type: extid.Filesystem}}, binding)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if observer, ok := source.(*versionObserver); !ok || observer.beforeWalk != nil {
-			t.Errorf("%s: the observer bound = %T with a step before the walk %t, want a version observer with none", name, source, ok && observer.beforeWalk != nil)
-		}
-		if closer, ok := source.(interface{ Close() error }); ok {
-			_ = closer.Close()
-		}
-	}
-}

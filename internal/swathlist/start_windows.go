@@ -26,10 +26,6 @@ const childPreparationVariable = "VARVE_INVENTORY_CHILD_PREPARATION"
 // golang.org/x/sys/windows does not name: the jobs a process is created in.
 const procThreadAttributeJobList = 0x0002000d
 
-// afterChildCreated runs once the listing child is created, before it is
-// recorded; a test sets it to hold the carrier there.
-var afterChildCreated = func(pid uint32) {}
-
 // windowsChild owns the job and receives the result of feeding the child's
 // listing document to stdin.
 type windowsChild struct {
@@ -50,6 +46,10 @@ func (child windowsChild) waitForInput() error {
 // watchChild closes once the child has exited. A failure, the child's
 // preparation failure included, leaves no child running.
 func startOwnedChild(command *exec.Cmd, owner *os.File) (io.Closer, error) {
+	return startOwnedChildWith(command, owner, ownChild)
+}
+
+func startOwnedChildWith(command *exec.Cmd, owner *os.File, record func(windows.ProcessInformation, *os.File) error) (io.Closer, error) {
 	read, write, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -73,8 +73,7 @@ func startOwnedChild(command *exec.Cmd, owner *os.File) (io.Closer, error) {
 		return nil, errors.Join(err, job.Close())
 	}
 
-	afterChildCreated(created.ProcessId)
-	err = ownChild(created, owner)
+	err = record(created, owner)
 	_ = windows.CloseHandle(created.Thread)
 	_ = windows.CloseHandle(created.Process)
 	if err == nil {

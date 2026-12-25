@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 
+	swathlocal "github.com/varveio/swath/source/local"
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/observation"
@@ -34,10 +35,7 @@ type liveResolver struct {
 	inventories *inventoryBrowser
 	// limits bound what a live read written into the inventory in use
 	// holds; nil is the default.
-	limits *settings
-	// beforeWalk, when set, runs as such a read starts its walk
-	// (resolverOptions.beforeWalk); a test's alone.
-	beforeWalk  func()
+	limits      *settings
 	volumeProbe interface {
 		ReadVolumeID(context.Context, *os.File) (*storage.VolumeID, error)
 	}
@@ -71,26 +69,26 @@ func newRefreshObserverResolver(version string, inventories *inventoryBrowser, o
 			filesystems: localfs.NewSource(version),
 			inventories: inventories,
 			limits:      options.limits,
-			beforeWalk:  options.beforeWalk,
+			volumeProbe: nativeVolumeProbe{},
 			openLive:    options.openLive,
 		},
 		inventoryResolver: &inventoryResolver{version: version, inventories: inventories, limits: options.limits},
 	}
 }
 
+// nativeVolumeProbe reads a volume ID using a fresh swathlocal.VolumeProbe
+// per call.
+type nativeVolumeProbe struct{}
+
+func (nativeVolumeProbe) ReadVolumeID(ctx context.Context, root *os.File) (*storage.VolumeID, error) {
+	var probe swathlocal.VolumeProbe
+	return probe.ReadVolumeID(ctx, root)
+}
+
 // resolverOptions are what a composition sets on the resolver it builds.
 type resolverOptions struct {
 	// limits bound what the resolver's reads hold; nil is the default.
 	limits *settings
-
-	// beforeWalk, when set, runs as a read of a Filesystem's folder that
-	// is written into the inventory in use starts its walk, once every
-	// lookup of the read has ended. Only a test sets it, to change the
-	// tree at that moment: no collaborator of the resolver runs between
-	// those lookups and the walk. Production never does: Reads.Resolver,
-	// the resolver of every composition, leaves it nil
-	// (TestTheReadsResolverRunsNothingBeforeTheWalk).
-	beforeWalk func()
 
 	// openLive opens a Bucket's live lister (Options.OpenLive); nil opens
 	// it through swathsource.
@@ -130,7 +128,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 			return nil, err
 		}
 		ranges := &filesystemRanges{BoundSource: bound, binding: binding, version: resolver.version}
-		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, limits: resolver.limits, beforeWalk: resolver.beforeWalk, binding: binding}, nil
+		return &versionObserver{versionRanges: ranges, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
 	case storage.RefreshBindingBucket:
 		if id.Type != extid.Bucket {
 			return nil, errors.New("refresh observer: storage ID does not match bucket binding")
@@ -143,7 +141,7 @@ func (resolver *liveResolver) Resolve(ctx context.Context, id extid.StorageID, b
 		if err != nil {
 			return nil, err
 		}
-		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, limits: resolver.limits, beforeWalk: resolver.beforeWalk, binding: binding}, nil
+		return &versionObserver{versionRanges: &bucketRanges{bucketObserver: observer}, inventories: resolver.inventories, limits: resolver.limits, binding: binding}, nil
 	default:
 		return nil, errors.New("refresh observer: unsupported binding")
 	}
