@@ -158,9 +158,8 @@ func TestARunnerResolvesItsProgramForEachAttempt(t *testing.T) {
 // uppercase name over the lowercase one, NO_PROXY), whatever this
 // process's environment names.
 func TestARunnerChecksTheHostTheChildWouldReach(t *testing.T) {
-	gcs := &storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research"}
-	region, endpoint, pathStyle := "us-east-1", "https://objects.invalid", true
-	s3 := &storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}
+	gcs := &storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "research"}
+	s3 := &storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "us-east-1", "endpoint_url": "https://objects.invalid", "path_style": "true"}}
 	for _, test := range []struct {
 		name        string
 		parent      string

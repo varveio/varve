@@ -1018,8 +1018,8 @@ it("names a folder whose name is not valid UTF-8 for showing, with its figures a
 });
 
 /** devroot is a Filesystem at devbox's `/`, with data starting at /data and work at /mnt/work. */
-const devroot = { ...work, id: "fs_d6jc2s8fctc5g3p2m7k0", slug: "devroot", uri: "file:///", settings: { ...work.settings, path: "/" } };
-const data = { ...work, id: "fs_d6jc2s8fctc5g3p2m7l0", slug: "bulk", uri: "file:///data", settings: { ...work.settings, path: "/data" } };
+const devroot = { ...work, id: "fs_d6jc2s8fctc5g3p2m7k0", slug: "devroot", uri: "file:///", filesystem: { ...work.filesystem, path: "/" } };
+const data = { ...work, id: "fs_d6jc2s8fctc5g3p2m7l0", slug: "bulk", uri: "file:///data", filesystem: { ...work.filesystem, path: "/data" } };
 const filesystems = machineFilesystems([devroot, data, work], devbox);
 const devrootResource = { filesystems, id: devroot.id, mountedAt: { machine: "devbox", path: "/" }, slug: "devroot" } satisfies StorageResource;
 

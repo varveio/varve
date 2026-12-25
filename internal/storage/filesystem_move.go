@@ -37,7 +37,7 @@ func (s *Service) move(ctx context.Context, current, changed Resource, target st
 		return Resource{}, filesystemOnOtherMachine(moving)
 	}
 
-	mounted, err := s.mountedFolder(ctx, target, "settings.path")
+	mounted, err := s.mountedFolder(ctx, target, "filesystem.path")
 	if err != nil {
 		return Resource{}, err
 	}
@@ -92,6 +92,6 @@ func placeTaken(other FilesystemRecord) error {
 	return apierr.New(apierr.CodeStorageConflict, fmt.Sprintf("the Filesystem %s is recorded at %s; move or remove it first", filesystemName(other), recordedPath(other)), map[string]any{
 		"storage_id": filesystemStorageID(other.ID).String(),
 		"slug":       optionalSlug(other.Slug),
-		"field":      "settings.path",
+		"field":      "filesystem.path",
 	})
 }

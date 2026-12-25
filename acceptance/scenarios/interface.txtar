@@ -63,6 +63,7 @@ Paths:
 
 Things you set up:
   storage          Manage Filesystems and Buckets in the record
+  protocol         See what kinds of Bucket Varve can add
   machine          View and manage machines in the record
   cloud-account    Manage cloud accounts in the record
   inventory        Create, import and manage inventories

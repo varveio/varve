@@ -409,10 +409,14 @@ var (
 	nonName     = regexp.MustCompile(`[^a-z0-9._-]+`)
 )
 
-// ReservedSlug reports whether a v1 slug is a reserved scheme or drive letter.
+// ReservedSlug reports whether a v1 slug is a reserved scheme, any protocol's
+// included, or a drive letter.
 func ReservedSlug(slug string) bool {
+	if _, scheme := ProtocolOfScheme(slug); scheme {
+		return true
+	}
 	switch slug {
-	case "file", "s3", "gs", "az", "varve", "http", "https", "ftp", "sftp", "ssh", "nfs", "smb", "hdfs", "abfs", "abfss":
+	case "file", "varve", "http", "https", "ftp", "sftp", "ssh", "nfs", "smb", "hdfs", "abfs", "abfss":
 		return true
 	}
 	return len(slug) == 1 && slug[0] >= 'a' && slug[0] <= 'z'

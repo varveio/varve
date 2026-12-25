@@ -14,12 +14,14 @@ StorageWork:
     inventory_use: null
     created_at: '2026-11-18T10:02:11.482019000Z'
     updated_at: '2026-11-18T10:05:40.006120000Z'
-    settings:
+    protocol: null
+    filesystem:
       machine_id: mch_d6jc2rofctc5g3p2m7f0
       path: /mnt/work
       marker_required: false
       boot_volume_group: null
-    protocol: null
+    options: null
+    pricing_settings: null
     cloud_account_id: null
     anonymous: false
     reader: null
@@ -47,12 +49,10 @@ StorageArchive:
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
     anonymous: false
     reader: server
-    settings:
-      bucket: example-archive
+    filesystem: null
+    options:
       region: eu-west-1
-      endpoint_url: null
-      path_style: false
-      profile: null
+    pricing_settings: null
     pricing:
       service: aws-s3
       region: eu-west-1
@@ -76,12 +76,14 @@ StoragePageStory:
       inventory_use: null
       created_at: '2026-11-18T09:12:40.118201000Z'
       updated_at: '2026-11-18T09:12:40.118201000Z'
-      settings:
+      protocol: null
+      filesystem:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/photos
         marker_required: false
         boot_volume_group: null
-      protocol: null
+      options: null
+      pricing_settings: null
       cloud_account_id: null
       anonymous: false
       reader: null
@@ -106,12 +108,10 @@ StoragePageStory:
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
       reader: server
-      settings:
-        bucket: example-archive
+      filesystem: null
+      options:
         region: eu-west-1
-        endpoint_url: null
-        path_style: false
-        profile: null
+      pricing_settings: null
       pricing:
         service: aws-s3
         region: eu-west-1
@@ -132,12 +132,14 @@ StoragePageStory:
       inventory_use: null
       created_at: '2026-11-18T10:02:11.482019000Z'
       updated_at: '2026-11-18T10:05:40.006120000Z'
-      settings:
+      protocol: null
+      filesystem:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
         marker_required: false
         boot_volume_group: null
-      protocol: null
+      options: null
+      pricing_settings: null
       cloud_account_id: null
       anonymous: false
       reader: null
@@ -149,16 +151,14 @@ CreateStorageRequestFolder:
   description: '`/mnt/work/atlas` is a folder on the disk mounted at `/mnt/work`. The Filesystem added is that disk, and `atlas` becomes a registered path in it.'
   value:
     slug: work
-    kind: filesystem
-    settings:
+    filesystem:
       path: /mnt/work/atlas
 CreateStorageRequestOtherMachine:
   summary: Add a disk of another machine, which the server does not read
   description: '`/workspace` is the top of a mount on the machine `sandbox` (`addMachine`). The server reads none of it, and registers nothing but the root.'
   value:
     slug: scratch
-    kind: filesystem
-    settings:
+    filesystem:
       path: /workspace
       machine_id: mch_d6jc2v8fctc5g3p2m7j0
 CreateStorageRequestBucket:
@@ -166,10 +166,8 @@ CreateStorageRequestBucket:
   value:
     slug: archive
     cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
-    kind: bucket
-    protocol: s3
-    settings:
-      bucket: example-archive
+    uri: s3://example-archive
+    options:
       region: eu-west-1
 CreateStorageResultFolder:
   summary: The Filesystem was added, and the folder registered and read
@@ -187,12 +185,14 @@ CreateStorageResultFolder:
       inventory_use: null
       created_at: '2026-11-18T10:02:11.482019000Z'
       updated_at: '2026-11-18T10:02:11.482019000Z'
-      settings:
+      protocol: null
+      filesystem:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
         marker_required: false
         boot_volume_group: null
-      protocol: null
+      options: null
+      pricing_settings: null
       cloud_account_id: null
       anonymous: false
       reader: null
@@ -256,12 +256,10 @@ CreateStorageResultBucket:
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
       reader: server
-      settings:
-        bucket: example-archive
+      filesystem: null
+      options:
         region: eu-west-1
-        endpoint_url: null
-        path_style: false
-        profile: null
+      pricing_settings: null
       pricing:
         service: aws-s3
         region: eu-west-1
@@ -296,12 +294,10 @@ CreateStorageResultRepeat:
       cloud_account_id: ca_d6jc2tgfctc5g3p2m7h0
       anonymous: false
       reader: server
-      settings:
-        bucket: example-archive
+      filesystem: null
+      options:
         region: eu-west-1
-        endpoint_url: null
-        path_style: false
-        profile: null
+      pricing_settings: null
       pricing:
         service: aws-s3
         region: eu-west-1
@@ -323,8 +319,7 @@ StoragePatchRename:
 StoragePatchMove:
   summary: The disk is now mounted at another path
   value:
-    kind: filesystem
-    settings:
+    filesystem:
       path: /mnt/work2
 StorageWorkRenamed:
   summary: 'The Filesystem after the rename: the same ID, a new slug'
@@ -342,12 +337,14 @@ StorageWorkRenamed:
     inventory_use: null
     created_at: '2026-11-18T10:02:11.482019000Z'
     updated_at: '2026-11-26T09:02:17.660913000Z'
-    settings:
+    protocol: null
+    filesystem:
       machine_id: mch_d6jc2rofctc5g3p2m7f0
       path: /mnt/work
       marker_required: false
       boot_volume_group: null
-    protocol: null
+    options: null
+    pricing_settings: null
     cloud_account_id: null
     anonymous: false
     reader: null
@@ -370,12 +367,14 @@ StorageRemovalWork:
       inventory_use: null
       created_at: '2026-11-18T10:02:11.482019000Z'
       updated_at: '2026-11-18T10:05:40.006120000Z'
-      settings:
+      protocol: null
+      filesystem:
         machine_id: mch_d6jc2rofctc5g3p2m7f0
         path: /mnt/work
         marker_required: false
         boot_volume_group: null
-      protocol: null
+      options: null
+      pricing_settings: null
       cloud_account_id: null
       anonymous: false
       reader: null

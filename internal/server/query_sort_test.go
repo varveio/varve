@@ -65,7 +65,7 @@ func TestSortNamesAField(t *testing.T) {
 func TestQueryPathsSortsByTag(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	record.register(t, "work", "runs", `,"tags":{"threads":"16","size":"big"},"refresh":false`)
 	record.register(t, "work", "runs/a", `,"refresh":false`)
 	record.register(t, "work", "runs/b", `,"tags":{"threads":"2","size":"small"},"refresh":false`)

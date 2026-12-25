@@ -35,16 +35,30 @@ Varve checks `cloud_account_id` by the rule in [`Storage.cloud_account_id`](sche
 Varve refuses to change a Bucket's `reader` from `server` to `client` with `INVENTORY_ACTIVE` while an inventory of the Bucket is `pending`, `running` or `canceling`: the server is still listing it with its own credentials. The change can be made once that listing has ended or was [canceled](../../openapi/paths/inventories-by-inventory-cancel.yaml).
 Varve checks this after the form of the body and before the rules of the patch's other members. A listing that has stopped is settled first ([*Who carries the listing*](createInventory.md#who-carries-the-listing)).
 
+## Options and pricing settings
+
+`options` sets each option given a value and removes each given null, so that its default applies again.
+Null for `options` itself is refused, and so is null for an option the protocol requires.
+An option left out stays as it is.
+
+`pricing_settings` does the same for its members. Null for `pricing_settings` itself removes them all.
+
+A member that does not belong to the Bucket's protocol is refused with `INVALID_REQUEST` and the field that names it, null included.
+Varve applies the patch to what is recorded and checks the result by [the rules a new Bucket's options follow](schemas/BucketOptions.md).
+Those rules say which options never change.
+
+A Bucket takes no `filesystem`, and a Filesystem takes neither `options` nor `pricing_settings`: each is refused with `INVALID_REQUEST`.
+
 ## Every container of a storage account
 
-The pricing settings of an Azure container are `settings.region`, `settings.account_kind` and `settings.redundancy`.
+The pricing settings of an Azure container are `pricing_settings.region`, `pricing_settings.account_kind` and `pricing_settings.redundancy`.
 Each container owns its pricing. A patch changes the container it names.
 
 With `all_containers` true, the same call also writes the named container's three pricing values as they stand after the patch.
-It writes them on every other Bucket in the record that is a container of the same storage account (`settings.storage_account`).
+It writes them on every other Bucket in the record that is a container of the same storage account, the first part of its `uri`.
 The writes form one transaction: all succeed or none do.
 Apart from those three pricing settings, nothing reaches another container: a slug, a description, tags and every other member of the patch are the named storage's alone.
-With `all_containers` true and no `settings`, the call writes the named container's existing pricing on the others.
+With `all_containers` true and no `pricing_settings`, the call writes the named container's existing pricing on the others.
 
 For storage that is no Azure container, `all_containers=true` gives `INVALID_REQUEST` with the field `all_containers`, as for a member that does not belong to its protocol.
 With the parameter true, another container of the same account may [take no patch here](#a-bucket-this-server-does-not-change). In that case Varve refuses the request as a patch of that container and writes nothing.
@@ -52,7 +66,7 @@ The answer is the storage named, as without the parameter; `listStorage` shows t
 
 ## Moving a Filesystem
 
-Moving a Filesystem (`settings.path`) records that the same disk is now mounted at another path of its machine.
+Moving a Filesystem (`filesystem.path`) records that the same disk is now mounted at another path of its machine.
 It is the one way a Filesystem's place changes; adding never moves one.
 Registered paths keep their paths inside the Filesystem, and nothing on the disk is written.
 The checks come in this order, and the first that fails decides the answer:
@@ -60,7 +74,7 @@ The checks come in this order, and the first that fails decides the answer:
 1. Refuse a Filesystem of another machine with `ON_OTHER_MACHINE` before looking at anything on the server's disks. Only the machine that has the disk can say where it is mounted.
 2. The new path must be the top of a mount (`NOT_A_MOUNT`).
 3. The Filesystem's own recorded path is no move: nothing changes and nothing more is checked.
-4. If another Filesystem of the machine is recorded at that path, refuse with `STORAGE_CONFLICT`, whatever marker is there. The details name that Filesystem and the field `settings.path`.
+4. If another Filesystem of the machine is recorded at that path, refuse with `STORAGE_CONFLICT`, whatever marker is there. The details name that Filesystem and the field `filesystem.path`.
 5. The marker at the top of the new mount decides the rest, by the table in [`addStorage`](addStorage.md#the-marker).
    With the Filesystem's own marker, make the move and require its marker from then on.
    Another Filesystem's marker, an unknown ID or an unreadable file gives `MARKER_CONFLICT` with that reason.
@@ -90,7 +104,7 @@ Varve writes these tags on the storage's own registered folder:
 | Every storage | `varve.storage_id` |
 | Storage that has a slug | `varve.storage_slug` |
 | Every storage | `varve.storage_kind`, which is `filesystem` or `bucket` |
-| Bucket | `varve.protocol`, its `protocol` as [`StorageProtocol`](../../openapi/components/schemas/StorageProtocol.yaml) spells it, or as stored for a provider this server does not know |
+| Bucket | `varve.protocol`, its `protocol` as [`Storage`](../../openapi/components/schemas/Storage.yaml) shows it |
 | Filesystem | `varve.machine_slug`, the slug of its machine |
 
 On a managed inventory's registered folder, the tag `varve.in_use` is `true` or `false`.

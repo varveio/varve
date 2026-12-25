@@ -390,7 +390,7 @@ type session struct {
 	machineBodies   map[string][]byte
 	target          *resolved
 	link            accountLink
-	storageProvider apiv1.StorageProtocol // selected by the storage write for error guidance
+	storageProtocol string // selected by the storage write for error guidance
 
 	// typedLocal is the path on this machine the target resolved last was
 	// typed as, before the path map, empty when it was typed in another

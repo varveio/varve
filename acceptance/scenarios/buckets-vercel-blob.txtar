@@ -1,0 +1,65 @@
+# A Vercel Blob store is added by its ID, with the name of the variable that
+# holds its token and never the token. Adding it asks no provider. It has no
+# reads without a token, so --anonymous is refused, and so is a flag of
+# another protocol.
+
+! varve storage add vercel://store_a1B2c3D4 --slug uploads --anonymous
+status 1
+empty stdout
+cmp stderr want/anonymous.txt
+! varve storage add vercel://store_a1B2c3D4 --slug uploads --s3-region eu-west-1
+status 2
+empty stdout
+cmp stderr want/other-protocol.txt
+
+varve storage add vercel://store_a1B2c3D4 --slug uploads --vercel-token-env MEDIA_READ_WRITE_TOKEN
+capture BK stdout '^ID: +(bk_[0-9a-v]{19}[0g])$'
+capture ADDED stdout '^Added: +([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC)$'
+cmpvars stdout want/added.txt BK ADDED
+
+varve storage list
+cmp stdout want/list.txt
+varve storage list -o json
+stdin stdout
+exec jq -e '.items[0] | .protocol == "vercel_blob" and .options == {"token_env": "MEDIA_READ_WRITE_TOKEN"} and .pricing_settings == null and .pricing == null'
+
+# A listing without the token is refused before it starts.
+! varve inventory create uploads --anonymous
+status 1
+cmp stderr want/anonymous-listing.txt
+varve inventory list uploads -o json
+stdin stdout
+exec jq -e '.items == []'
+
+# Without the name, the token is looked up where Vercel puts it.
+varve storage edit uploads --remove-vercel-token-env
+varve storage show uploads -o json
+stdin stdout
+exec jq -e '.options == {}'
+
+-- want/anonymous.txt --
+error: --anonymous is not taken by a Vercel Blob store: Vercel Blob has no reads without credentials
+-- want/anonymous-listing.txt --
+error: --anonymous is not taken by a Vercel Blob store: Vercel Blob has no reads without credentials
+-- want/other-protocol.txt --
+error: --s3-region cannot be used with vercel://
+  see: varve storage add --help
+-- want/added.txt --
+Added Bucket uploads
+Address:              uploads:
+Slug:                 uploads
+ID:                   @BK@
+Kind:                 bucket
+Protocol:             vercel_blob
+URI:                  vercel://store_a1B2c3D4
+Live listing:         on
+Inventory retention:  two
+Inventory:            none
+Cloud account:        none
+Reader:               server
+Token variable:       MEDIA_READ_WRITE_TOKEN
+Added:                @ADDED@
+Updated:              @ADDED@
+-- want/list.txt --
+ADDRESS   KIND    URI                      DESCRIPTION
+uploads:  bucket  vercel://store_a1B2c3D4  

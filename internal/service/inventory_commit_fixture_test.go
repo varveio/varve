@@ -51,7 +51,7 @@ func newCommitFixture(t *testing.T) commitFixture {
 	writeFile(t, filepath.Join(disk, "b"), "abc")
 	added := mustCall(t, record.Handler, http.MethodPost, "/api/v1/machines", `{"slug": "sandbox"}`, http.StatusCreated)
 	machine := added["machine"].(map[string]any)["id"].(string)
-	added = mustCall(t, record.Handler, http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "scratch", "settings": {"path": `+swathtest.JSONFilesystemPath(disk)+`, "machine_id": "`+machine+`"}}`, http.StatusCreated)
+	added = mustCall(t, record.Handler, http.MethodPost, "/api/v1/storage", `{"slug": "scratch", "filesystem": {"path": `+swathtest.JSONFilesystemPath(disk)+`, "machine_id": "`+machine+`"}}`, http.StatusCreated)
 	return commitFixture{sendFixture: sendFixture{record: record, disk: disk, id: added["storage"].(map[string]any)["id"].(string)}}
 }
 

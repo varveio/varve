@@ -20,7 +20,7 @@ Message: Names the member or parameter at fault as the command line spells it wh
 
 Steps:
 
-- For `storage add` of a folder refused on `settings.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
+- For `storage add` of a folder refused on `filesystem.path`, name the typed folder and explain which folders can be added. [Rules](../../api/v1/spec/cli/errors.md#the-folder-selection-step).
 - For a `cloud_account_id` of another provider, ask for an account of the storage’s provider. [Rules](../../api/v1/spec/cli/errors.md#the-cloud-account-selection-step).
 - For `register -f` over the body size limit, suggest splitting the paths among smaller files. [Rules](../../api/v1/spec/cli/errors.md#the-batch-size-step).
 - For a listing too large to send, show how to send it another way. For `handle_not_valid`, run the command again. [Rules](../../api/v1/spec/cli/sending-a-listing.md#refusals).
@@ -251,7 +251,6 @@ Steps:
 - For `storage add` with an editable ungrouped field, show how to apply the typed value unless the lookup step takes precedence. [Rules](../../api/v1/spec/cli/errors-storage.md#the-single-field-edit-step).
 - For `storage add` with a grouped setting, show the typed group flags in edit order, subject to the lookup and GCS exceptions. [Rules](../../api/v1/spec/cli/errors-storage.md#the-grouped-edit-step).
 - For `storage add` with a GCS location conflict and an explicit non-dual location type without lookup, check for incompatible recorded data locations. [Rules](../../api/v1/spec/cli/errors-storage.md#changing-a-recorded-dual-region).
-- For `storage add` with a path-style conflict, name the typed switch and explain how to keep the recorded setting. [Rules](../../api/v1/spec/cli/errors-storage.md#the-fixed-path-style-step).
 
 ## [FILESYSTEM_CONFLICT](../../api/v1/cli/errors/FILESYSTEM_CONFLICT.yaml)
 

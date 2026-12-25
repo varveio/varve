@@ -245,7 +245,7 @@ func largeSummaryBackend(t *testing.T, source largePatterns) Backend {
 	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	return summaryBackendWithInventory(t, record, bucket, source)
 }
 
@@ -365,7 +365,7 @@ func TestReadOnlySummaryTakesATurnOnlyToRead(t *testing.T) {
 
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	inventory, manifest := extid.Payload{1, 2, 3}, strings.Repeat("a", 64)
 	finished, files := time.Date(2026, 11, 24, 3, 9, 41, 0, time.UTC), int64(3)
 	if _, _, err := record.store.InsertExternalInventory(t.Context(), storage.ExternalInventory{
@@ -524,7 +524,7 @@ func heldSummaryBackend(t *testing.T, source heldPatterns) Backend {
 	t.Helper()
 	record := newTestRecord(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	return summaryBackendWithInventory(t, record, bucket, source)
 }
 
@@ -729,7 +729,7 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 	t.Run("empty read", func(t *testing.T) {
 		record := newTestRecord(t)
 		slug, region := "archive", "us-east-1"
-		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 		client := localClient(t, summaryBackendWithInventory(t, record, bucket, emptyHeld{}))
 		_, err := client.GetPathPatternsWithResponse(t.Context(), "archive", nil)
 		wantFailure(t, err, apierr.CodePathPatternsTimeLimit, http.StatusUnprocessableEntity)
@@ -738,7 +738,7 @@ func TestSummaryTimeLimitOfAnswersThatReadNothing(t *testing.T) {
 	t.Run("stored after a move", func(t *testing.T) {
 		record := newTestRecord(t)
 		slug, region := "archive", "us-east-1"
-		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+		bucket := addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 		backend := summaryBackendWithInventory(t, record, bucket, movedOnce{})
 		kept, err := pathshape.Compute(t.Context(), func(visit func(string, int64) error) error { return visit("a", 1) })
 		if err != nil {

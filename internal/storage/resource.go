@@ -110,7 +110,7 @@ func CheckStorageIdentity(current, changed Resource) error {
 	}
 	if current.Bucket != nil {
 		left, right := *current.Bucket, *changed.Bucket
-		if left.Provider != right.Provider || left.Namespace != right.Namespace || left.Name != right.Name || !reflect.DeepEqual(left.EndpointURL, right.EndpointURL) {
+		if left.Provider != right.Provider || left.Namespace != right.Namespace || left.Name != right.Name || left.Endpoint() != right.Endpoint() {
 			return errors.New("update storage: a bucket's identity and endpoint do not change")
 		}
 		return nil
@@ -162,7 +162,7 @@ func checkRetention(retention *InventoryRetention) error {
 		return nil
 	}
 
-	return invalidBucketFlag("inventory_retention", "--inventory-retention", "is not latest, two or all")
+	return invalidBucketMember("inventory_retention", "is not latest, two or all")
 }
 
 // RetentionOrDefault is a new storage's inventory retention: the one stated,

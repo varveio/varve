@@ -29,7 +29,7 @@ func TestScopedEffectiveTagsMatchUnscopedPopulation(t *testing.T) {
 			} else {
 				addTestBucket(t, store, storage.BucketRecord{
 					ID: id.Payload, Slug: "scoped", Provider: storage.BucketProviderS3, Namespace: "aws",
-					Name: "scoped", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false),
+					Name: "scoped", Options: map[string]string{"region": "region-1", "path_style": "false"},
 					CreatedAt: now, UpdatedAt: now,
 				})
 			}

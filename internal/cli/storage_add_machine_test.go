@@ -73,7 +73,7 @@ func disksHost(disks [2]string) host {
 // scratchOn is the stand-in's Filesystem scratch of the machine id, at path.
 func scratchOn(path, id string, markerRequired bool) string {
 	return `{"id":"` + scratchID + `","slug":"scratch","kind":"filesystem","live_listing":true,"inventory_retention":"two","reader":null,` +
-		`"settings":{"path":` + strconv.Quote(path) + `,"machine_id":"` + id + `","marker_required":` + strconv.FormatBool(markerRequired) + `}}`
+		`"filesystem":{"path":` + strconv.Quote(path) + `,"machine_id":"` + id + `","marker_required":` + strconv.FormatBool(markerRequired) + `}}`
 }
 
 // sandboxRoutes are the answers of a server whose own machine is devbox and
@@ -138,11 +138,11 @@ func TestStorageAddMachineWritesTheMarkerHere(t *testing.T) {
 		t.Errorf("storage add -o json = %+v, want %s and its marker in place", result, scratchID)
 	}
 
-	settings := `"settings":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(root) + `}`
+	filesystem := `"filesystem":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(root) + `}`
 	sameWrites(t, stand,
-		`POST /api/v1/storage {"kind":"filesystem",`+settings+`,"slug":"scratch"}`,
-		`POST /api/v1/storage {"kind":"filesystem",`+settings+`}`,
-		`POST /api/v1/storage {"kind":"filesystem",`+settings+`}`,
+		`POST /api/v1/storage {`+filesystem+`,"slug":"scratch"}`,
+		`POST /api/v1/storage {`+filesystem+`}`,
+		`POST /api/v1/storage {`+filesystem+`}`,
 	)
 }
 
@@ -202,14 +202,11 @@ func TestStorageAddMachineOfTheServersOwn(t *testing.T) {
 	}))
 
 	result := decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--machine", "devbox", "--slug", "scratch", "--write-marker", "-o", "json"))
-	settings, err := result.Storage.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if settings.MachineID != fixtureMachineID || !settings.MarkerRequired || result.Marker == nil || result.Marker.Outcome != apiv1.MarkerOutcomeOutcomeWritten {
+	settings := result.Storage.Filesystem
+	if settings == nil || settings.MachineID != fixtureMachineID || !settings.MarkerRequired || result.Marker == nil || result.Marker.Outcome != apiv1.MarkerOutcomeOutcomeWritten {
 		t.Errorf("storage add = %+v, want the server's own marker written", result)
 	}
-	sameWrites(t, stand, `POST /api/v1/storage {"kind":"filesystem","settings":{"machine_id":"`+fixtureMachineID+`","path":`+strconv.Quote(disks[0])+`,"write_marker":true},"slug":"scratch"}`)
+	sameWrites(t, stand, `POST /api/v1/storage {"filesystem":{"machine_id":"`+fixtureMachineID+`","path":`+strconv.Quote(disks[0])+`,"write_marker":true},"slug":"scratch"}`)
 	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
 		t.Errorf("the command wrote a marker at %s: %v", disks[0], err)
 	}
@@ -240,11 +237,11 @@ func TestStorageAddVarveMachine(t *testing.T) {
 	t.Setenv("VARVE_MACHINE", "elsewhere")
 	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", disks[0], "--machine", "sandbox", "-o", "json"))
 	decoded[apiv1.CreateStorageResult](t, runAgainst(t, server, "storage", "add", "gs://example-archive", "--slug", "archive", "-o", "json"))
-	settings := `"settings":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(disks[0]) + `}`
+	filesystem := `"filesystem":{"machine_id":"` + sandboxID + `","path":` + strconv.Quote(disks[0]) + `}`
 	sameWrites(t, stand,
-		`POST /api/v1/storage {"kind":"filesystem",`+settings+`,"slug":"scratch"}`,
-		`POST /api/v1/storage {"kind":"filesystem",`+settings+`}`,
-		`POST /api/v1/storage {"kind":"bucket","protocol":"gcs","settings":{"bucket":"example-archive"},"slug":"archive"}`,
+		`POST /api/v1/storage {`+filesystem+`,"slug":"scratch"}`,
+		`POST /api/v1/storage {`+filesystem+`}`,
+		`POST /api/v1/storage {"slug":"archive","uri":"gs://example-archive"}`,
 	)
 
 	t.Setenv("VARVE_MACHINE", "a/b")

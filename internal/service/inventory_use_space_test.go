@@ -27,7 +27,7 @@ func TestInventoryUseSpace(t *testing.T) {
 			var want any
 			if slug == "work" {
 				root := t.TempDir()
-				status, answer := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug":"work","kind": "filesystem", "settings":{"path":%q}}`, root))
+				status, answer := record.Call(t, http.MethodPost, "/api/v1/storage", fmt.Sprintf(`{"slug":"work","filesystem": {"path":%q}}`, root))
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, answer)
 				}

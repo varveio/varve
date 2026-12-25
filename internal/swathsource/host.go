@@ -50,7 +50,7 @@ func CheckHost(ctx context.Context, bucket storage.BucketRecord) error {
 	proxy := func(endpoint *url.URL) (*url.URL, error) {
 		return http.ProxyFromEnvironment(&http.Request{URL: endpoint})
 	}
-	return checkHostAt(ctx, bucket, os.Getenv(emulatorVariable), proxy)
+	return checkHostAt(ctx, bucket, os.Getenv(storage.GCSEmulatorVariable), proxy)
 }
 
 // CheckListingHost is CheckHost for a listing made by another process,
@@ -79,7 +79,7 @@ func CheckListingHost(ctx context.Context, bucket storage.BucketRecord, getenv f
 		NoProxy:    either("NO_PROXY", "no_proxy"),
 		CGI:        getenv("REQUEST_METHOD") != "",
 	}
-	return checkHostAt(ctx, bucket, getenv(emulatorVariable), proxies.ProxyFunc())
+	return checkHostAt(ctx, bucket, getenv(storage.GCSEmulatorVariable), proxies.ProxyFunc())
 }
 
 // checkHostAt is CheckHost with a GCS Bucket at emulator, a
@@ -111,7 +111,7 @@ func checkHostAt(ctx context.Context, bucket storage.BucketRecord, emulator stri
 // request, a GCS Bucket's at emulator. A source with invalid settings has
 // no destination to check.
 func requestURL(ctx context.Context, bucket storage.BucketRecord, emulator string) *url.URL {
-	address, options, err := bucketSource(bucket, false, emulator)
+	address, options, err := bucket.Source(false, emulator)
 	if err != nil {
 		return nil
 	}

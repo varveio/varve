@@ -78,7 +78,7 @@ func TestInventoryTSV(t *testing.T) {
 			routes: map[string][]standInAnswer{inventoryRoute: {ok(standInNotUsed)}, useInventoryRoute: {ok(storageWithInventoryReceipt)}},
 			args:   []string{"use", standInInventoryID},
 			header: storageListTSVHeader,
-			row:    "work\tfilesystem\t\t\\N\tfs_d6jc2s8fctc5g3p2m7g0\t\t\\N\tfalse\tinv_d6jf8q0fctc5g3p2m7k0\t\\N\t\\N\t\\N\t\\N\t\\N\tfalse\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\t\\N\t\\N\t\\N\t\\N\ttwo\t" + storageReceiptDigest + "\t2026-11-25T12:23:40.000000000Z\t2026-11-26T08:15:01.000000000Z\t\\N\n",
+			row:    "work\tfilesystem\t\t\\N\tfs_d6jc2s8fctc5g3p2m7g0\t\t\\N\tfalse\tinv_d6jf8q0fctc5g3p2m7k0\t\\N\t\\N\t\\N\t\\N\tfalse\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\ttwo\t" + storageReceiptDigest + "\t2026-11-25T12:23:40.000000000Z\t2026-11-26T08:15:01.000000000Z\t\\N\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

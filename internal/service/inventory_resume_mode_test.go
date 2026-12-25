@@ -83,7 +83,7 @@ func stoppedBucketListing(t *testing.T, provider *gatedS3, anonymous bool) (*lis
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "nothing")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
 	record := newListerRecord(t)
-	body := `{"slug": "paged", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "` + provider.url + `", "path_style": true}}`
+	body := `{"slug": "paged", "uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "` + provider.url + `", "path_style": true}}`
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add paged: %d %v", status, added)
 	}

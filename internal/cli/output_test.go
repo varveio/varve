@@ -9,7 +9,7 @@ import (
 )
 
 // storageListTSVHeader is the header storage list -o tsv prints.
-const storageListTSVHeader = "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\tregion\tendpoint_url\ts3.profile\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tstorage_account\tpath_style\tredundancy\taccount_kind\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\treader\n"
+const storageListTSVHeader = "slug\tkind\turi\tdescription\tid\tfilesystem.machine_id\tprotocol\tlive_listing\tinventory_id\ttags\toptions\tpricing_settings\tcloud_account_id\tfilesystem.marker_required\tcreated_at\tupdated_at\tinventory_retention\tinventory_use.manifest_digest\tinventory_use.published_at\tinventory_use.put_in_use_at\treader\n"
 
 // checkRecordTSV checks that list prints item as header and row in TSV,
 // the row alone with --no-header, and that every command of commands,
@@ -32,7 +32,7 @@ func checkRecordTSV(t *testing.T, collection, item, header, row string, routes m
 
 func TestStorageRecordTSVMatchesList(t *testing.T) {
 	checkRecordTSV(t, "storage", standInWork, storageListTSVHeader,
-		"work\tfilesystem\t\t\\N\tfs_d6jc2s8fctc5g3p2m7g0\t\t\\N\tfalse\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\tfalse\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\t\\N\t\\N\t\\N\t\\N\ttwo\t\\N\t\\N\t\\N\t\\N\n",
+		"work\tfilesystem\t\t\\N\tfs_d6jc2s8fctc5g3p2m7g0\t\t\\N\tfalse\t\\N\t\\N\t\\N\t\\N\t\\N\tfalse\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\ttwo\t\\N\t\\N\t\\N\t\\N\n",
 		map[string][]standInAnswer{
 			"POST /api/v1/storage":             {{201, `{"created":true,"storage":` + standInWork + `}`}, ok(`{"created":false,"storage":` + standInWork + `}`)},
 			"GET /api/v1/storage/work":         {ok(standInWork)},
@@ -46,9 +46,9 @@ func TestStorageRecordTSVMatchesList(t *testing.T) {
 	)
 
 	t.Run("bucket", func(t *testing.T) {
-		const bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","reader":"client","protocol":"s3","uri":"s3://audit-bucket","settings":{"region":"us-east-1"}}`
+		const bucket = `{"id":"bk_d6jc2u0fctc5g3p2m7hg","slug":"archive","kind":"bucket","reader":"client","protocol":"s3","uri":"s3://audit-bucket","options":{"region":"us-east-1"}}`
 		checkRecordTSV(t, "storage", bucket, storageListTSVHeader,
-			"archive\tbucket\ts3://audit-bucket\t\\N\tbk_d6jc2u0fctc5g3p2m7hg\t\\N\ts3\tfalse\t\\N\t\\N\tus-east-1\t\\N\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\t\\N\tfalse\t\\N\t\\N\t\t\\N\t\\N\t\\N\tclient\n",
+			"archive\tbucket\ts3://audit-bucket\t\\N\tbk_d6jc2u0fctc5g3p2m7hg\t\\N\ts3\tfalse\t\\N\t\\N\t{\"region\":\"us-east-1\"}\t\\N\t\\N\t\\N\t0001-01-01T00:00:00.000000000Z\t0001-01-01T00:00:00.000000000Z\t\t\\N\t\\N\t\\N\tclient\n",
 			map[string][]standInAnswer{
 				"POST /api/v1/storage":          {{201, `{"created":true,"storage":` + bucket + `}`}, ok(`{"created":false,"storage":` + bucket + `}`)},
 				"GET /api/v1/storage/archive":   {ok(bucket)},

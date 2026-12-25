@@ -24,7 +24,7 @@ afterEach(() => {
  * `parent`, by its slug and its ID, and answers a start and an import.
  */
 function serve(parent: Machine = devbox) {
-  const storage = { ...work, settings: { ...work.settings, machine_id: parent.id } };
+  const storage = { ...work, filesystem: { ...work.filesystem, machine_id: parent.id } };
   return fakeAPI({
     "/api/v1/record": record,
     "/api/v1/machines": page<Machine>([devbox, labbox]),

@@ -5,13 +5,14 @@ package server
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/varveio/varve/internal/apiv1"
 	"github.com/varveio/varve/internal/explore"
 )
 
-func (ops *operations) publicBucket(ctx context.Context, uri string, region *string, seconds *int) (explore.PublicBucketRead, time.Duration, error) {
+func (ops *operations) publicBucket(ctx context.Context, uri string, options *[]string, seconds *int) (explore.PublicBucketRead, time.Duration, error) {
 	if !ops.servesExplore() {
 		return explore.PublicBucketRead{}, 0, errNotImplemented
 	}
@@ -19,14 +20,17 @@ func (ops *operations) publicBucket(ctx context.Context, uri string, region *str
 	if err != nil {
 		return explore.PublicBucketRead{}, 0, err
 	}
-	var selected string
-	if region != nil {
-		if *region == "" {
-			return explore.PublicBucketRead{}, 0, invalidParameter("s3_region", "s3_region must name an AWS region")
+	given := map[string]string{}
+	if options != nil {
+		for _, option := range *options {
+			name, value, found := strings.Cut(option, "=")
+			if _, repeated := given[name]; !found || name == "" || repeated {
+				return explore.PublicBucketRead{}, 0, invalidParameter("option", "option is given as NAME=VALUE, once for each name")
+			}
+			given[name] = value
 		}
-		selected = *region
 	}
-	read, err := ops.backend.Explore.ResolvePublicBucket(ctx, uri, selected)
+	read, err := ops.backend.Explore.ResolvePublicBucket(ctx, uri, given)
 	return read, budget, domainErrorWithContext(ctx, err, uri)
 }
 
@@ -37,6 +41,16 @@ func publicStorageID(r explore.PublicBucketRead) *string {
 	return nil
 }
 
+// publicOptions are the options an unrecorded Bucket was read with, nil for
+// a recorded one.
+func publicOptions(r explore.PublicBucketRead) apiv1.OptionValues {
+	protocol, options := r.Options()
+	if len(options) == 0 {
+		return nil
+	}
+	return optionsToWire(protocol, options)
+}
+
 // GetPublicBucketUsage totals a public prefix without registering the Bucket.
 func (ops *operations) GetPublicBucketUsage(ctx context.Context, request apiv1.GetPublicBucketUsageRequestObject) (apiv1.GetPublicBucketUsageResponseObject, error) {
 	p := request.Params
@@ -44,7 +58,7 @@ func (ops *operations) GetPublicBucketUsage(ctx context.Context, request apiv1.G
 	if err != nil {
 		return nil, err
 	}
-	read, budget, err := ops.publicBucket(ctx, p.URI, p.S3Region, p.MaxDurationSeconds)
+	read, budget, err := ops.publicBucket(ctx, p.URI, p.Option, p.MaxDurationSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -58,13 +72,13 @@ func (ops *operations) GetPublicBucketUsage(ctx context.Context, request apiv1.G
 		return nil, err
 	}
 	sortUsage(&body, asked.sort, false)
-	return apiv1.GetPublicBucketUsage200JSONResponse{PathUsage: body, URI: p.URI, StorageID: id, S3Region: read.Region()}, nil
+	return apiv1.GetPublicBucketUsage200JSONResponse{PathUsage: body, URI: p.URI, StorageID: id, Options: publicOptions(read)}, nil
 }
 
 // GetPublicBucketPathPatterns summarizes patterns using the same unsigned prefix walk.
 func (ops *operations) GetPublicBucketPathPatterns(ctx context.Context, request apiv1.GetPublicBucketPathPatternsRequestObject) (apiv1.GetPublicBucketPathPatternsResponseObject, error) {
 	p := request.Params
-	read, budget, err := ops.publicBucket(ctx, p.URI, p.S3Region, p.MaxDurationSeconds)
+	read, budget, err := ops.publicBucket(ctx, p.URI, p.Option, p.MaxDurationSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +87,7 @@ func (ops *operations) GetPublicBucketPathPatterns(ctx context.Context, request 
 		return nil, domainErrorWithContext(ctx, err, p.URI)
 	}
 	report := livePatternReport(summary, facts, read.Path)
-	return apiv1.GetPublicBucketPathPatterns200JSONResponse{PathPatterns: report, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
+	return apiv1.GetPublicBucketPathPatterns200JSONResponse{PathPatterns: report, URI: p.URI, StorageID: publicStorageID(read), Options: publicOptions(read)}, nil
 }
 
 // ListPublicBucketEntries lists one level of a public prefix without recording it.
@@ -83,7 +97,7 @@ func (ops *operations) ListPublicBucketEntries(ctx context.Context, request apiv
 	if err != nil {
 		return nil, err
 	}
-	read, _, err := ops.publicBucket(ctx, p.URI, p.S3Region, p.MaxDurationSeconds)
+	read, _, err := ops.publicBucket(ctx, p.URI, p.Option, p.MaxDurationSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -96,5 +110,5 @@ func (ops *operations) ListPublicBucketEntries(ctx context.Context, request apiv
 		return nil, err
 	}
 	body.Path = read.Path
-	return apiv1.ListPublicBucketEntries200JSONResponse{EntryPage: body, URI: p.URI, StorageID: publicStorageID(read), S3Region: read.Region()}, nil
+	return apiv1.ListPublicBucketEntries200JSONResponse{EntryPage: body, URI: p.URI, StorageID: publicStorageID(read), Options: publicOptions(read)}, nil
 }

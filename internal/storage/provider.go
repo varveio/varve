@@ -4,83 +4,181 @@
 package storage
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
+
+	"github.com/varveio/swath/reader"
+	"github.com/varveio/swath/source"
+	_ "github.com/varveio/swath/source/all"
 
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
 
-// BucketProtocol is one Bucket protocol this binary knows, described once
-// in api/v1/providers and generated into bucketProtocols: the code the
-// record stores, the name the contract and the tags give it, the scheme of
-// its URI, the cloud its accounts belong to, and the members that say which
-// bucket it is. A layer that needs one of these asks ProtocolOf rather than
-// spelling the protocol itself.
+// BucketProtocol is one Bucket protocol this binary knows: Swath's
+// description of it, and what Varve adds (protocolRules). A layer that needs
+// something of a protocol asks ProtocolOf rather than spelling the protocol
+// itself.
 type BucketProtocol struct {
 	// Provider is the code the record stores.
 	Provider BucketProvider
-	// Name is the contract's name: the request and patch member that holds
-	// its settings, the response's protocol and varve.protocol.
+	// Name is the contract's name: Storage.protocol and varve.protocol.
 	Name string
+	// Label is the name for people.
+	Label string
 	// Scheme begins its URI.
 	Scheme string
+	// Address are the parts of its URI after "://", joined by "/". The last
+	// names the Bucket, and those before it the namespace it is in.
+	Address []source.AddressPart
+	// Options are the options a request can give, sorted by name.
+	Options []BucketOption
+	// Anonymous reports whether a Bucket can be read without credentials.
+	Anonymous bool
+	// Credentials says where the machine that reads looks for credentials.
+	Credentials string
+	// SourceKind and Schema are what a listing of a Bucket records.
+	SourceKind string
+	Schema     reader.SchemaID
 	// Account is the cloud whose accounts a Bucket of it can belong to,
 	// "" for a protocol whose Buckets belong to none.
 	Account CloudProvider
-	// NamespaceInAddress is true when the namespace is part of a Bucket's
-	// address, as an Azure container's storage account is: its URI names
-	// the namespace before the name, and its listing is given both.
-	NamespaceInAddress bool
+	// Pricing are the members of BucketPricing a Bucket of it can have.
+	Pricing []string
 
+	rules protocolRules
+}
+
+// A BucketOption is an option of a protocol as Swath describes it, with
+// what Varve adds.
+type BucketOption struct {
+	source.Option
+	// Flag is the command-line flag that gives it, without the dashes.
+	Flag string
+	// Required reports that a Bucket cannot do without it.
+	Required bool
+}
+
+// NamespaceInAddress is true when the namespace is part of a Bucket's
+// address, as an Azure container's storage account is.
+func (protocol BucketProtocol) NamespaceInAddress() bool { return len(protocol.Address) > 1 }
+
+// Option is the option named name, and false when a request cannot give one.
+func (protocol BucketProtocol) Option(name string) (BucketOption, bool) {
+	at := slices.IndexFunc(protocol.Options, func(option BucketOption) bool { return option.Name == name })
+	if at < 0 {
+		return BucketOption{}, false
+	}
+	return protocol.Options[at], true
+}
+
+// Protocols are the protocols this binary knows, in the contract's order.
+func Protocols() []BucketProtocol { return slices.Clone(bucketProtocols) }
+
+// protocolRules are what Varve adds to Swath's description of a protocol. One
+// that has none works: its stored code and its flags' prefix are its name.
+type protocolRules struct {
+	name    string
+	stored  BucketProvider
+	account CloudProvider
 	// noun names one Bucket of it in a refusal: "an S3 Bucket".
 	noun string
-	// identity are the settings members that say which bucket it is, the
-	// namespace's first when it is in the address, then the name's.
-	identity []string
+	// flags is the prefix of its options' flags, and flag names a flag
+	// that has none.
+	flags string
+	flag  map[string]string
+	// help replaces what Swath says of an option where Varve differs.
+	help map[string]string
+	// required are options a Bucket needs, and set those Varve gives Swath
+	// itself, which no request can.
+	required []string
+	set      map[string]string
+	pricing  []string
+	// check finishes a new Bucket whose address and options are valid: it
+	// refuses what only this protocol refuses, and sets its namespace and
+	// defaults.
+	check func(*BucketRecord) error
 }
 
-// protocolRules are the rules of a protocol whose Buckets have settings
-// beyond their identity: binding validates a new Bucket's members of it and
-// gives its identity and settings in their stored form, and settings are
-// those members, unprefixed, in their schema's order, as a repeat compares
-// them. A protocol it does not list has identityBinding and no settings.
-type protocolRules struct {
-	binding  func(NewBucket) (BucketRecord, error)
-	settings func(bucket NewBucket, given, stored BucketRecord) []bucketMember
+// knownRules are the protocols Varve adds something to, in the contract's
+// order, which any others follow by name.
+var knownRules = []protocolRules{
+	{
+		name:   "s3",
+		stored: BucketProviderS3, account: CloudProviderAWS, noun: "an S3 Bucket", flags: "s3",
+		flag:     map[string]string{OptionEndpointURL: "endpoint-url"},
+		help:     map[string]string{OptionProfile: "A profile in the AWS shared configuration, for its credentials"},
+		required: []string{OptionRegion},
+		check:    checkS3,
+	},
+	{
+		name:   "gcs",
+		stored: BucketProviderGCS, account: CloudProviderGCP, noun: "a GCS Bucket", flags: "gcs",
+		pricing: []string{"location", "location_type", "data_locations"},
+		check:   checkGCS,
+	},
+	{
+		name:   "azure_blob",
+		stored: BucketProviderAzure, account: CloudProviderAzure, noun: "an Azure container", flags: "azure",
+		// Varve lists no storage account whose namespace is hierarchical.
+		set:     map[string]string{"refuse_hns": "true"},
+		help:    map[string]string{"assume_flat": "Take the namespace for flat when the storage account does not say"},
+		pricing: []string{"region", "account_kind", "redundancy"},
+		check:   checkAzure,
+	},
+	{name: "vercel_blob", noun: "a Vercel Blob store", flags: "vercel"},
 }
 
-// bucketRules are the rules of each protocol whose Buckets have settings
-// beyond their identity.
-var bucketRules = map[BucketProvider]protocolRules{
-	BucketProviderS3:    {NewBucket.s3Binding, NewBucket.s3Settings},
-	BucketProviderGCS:   {NewBucket.gcsBinding, NewBucket.gcsSettings},
-	BucketProviderAzure: {NewBucket.azureBinding, NewBucket.azureSettings},
-}
+// bucketProtocols are the protocols compiled into this binary.
+var bucketProtocols = describeProtocols(source.Protocols())
 
-// binding validates bucket's members of the protocol and gives its identity
-// and settings in their stored form.
-func (protocol BucketProtocol) binding(bucket NewBucket) (BucketRecord, error) {
-	if rules, found := bucketRules[protocol.Provider]; found {
-		return rules.binding(bucket)
+func describeProtocols(described []source.Protocol) []BucketProtocol {
+	rank := func(name string) int {
+		at := slices.IndexFunc(knownRules, func(rules protocolRules) bool { return rules.name == name })
+		if at < 0 {
+			return len(knownRules)
+		}
+		return at
 	}
-	return bucket.identityBinding(protocol)
-}
+	slices.SortStableFunc(described, func(a, b source.Protocol) int { return rank(a.Name) - rank(b.Name) })
 
-// settings are the protocol's setting members of bucket, as a repeat
-// compares them with stored.
-func (protocol BucketProtocol) settings(bucket NewBucket, given, stored BucketRecord) []bucketMember {
-	if rules, found := bucketRules[protocol.Provider]; found {
-		return rules.settings(bucket, given, stored)
+	protocols := make([]BucketProtocol, 0, len(described))
+	for _, p := range described {
+		var rules protocolRules
+		if at := rank(p.Name); at < len(knownRules) {
+			rules = knownRules[at]
+		}
+		rules.stored = cmp.Or(rules.stored, BucketProvider(p.Name))
+		rules.noun = cmp.Or(rules.noun, "a "+p.Label+" Bucket")
+		rules.flags = cmp.Or(rules.flags, strings.ReplaceAll(p.Name, "_", "-"))
+
+		protocol := BucketProtocol{
+			Provider: rules.stored, Name: p.Name, Label: p.Label, Scheme: p.Scheme, Address: p.Address,
+			Anonymous: p.Anonymous, Credentials: p.Credentials, SourceKind: p.SourceKind, Schema: p.Schema,
+			Account: rules.account, Pricing: rules.pricing, rules: rules,
+		}
+		for _, option := range p.Options {
+			if _, set := rules.set[option.Name]; set || !requestClass(option.Class) {
+				continue
+			}
+			option.Help = cmp.Or(rules.help[option.Name], option.Help)
+			flag := cmp.Or(rules.flag[option.Name], rules.flags+"-"+strings.ReplaceAll(option.Name, "_", "-"))
+			protocol.Options = append(protocol.Options, BucketOption{option, flag, slices.Contains(rules.required, option.Name)})
+		}
+		protocols = append(protocols, protocol)
 	}
-	return nil
+	return protocols
 }
 
-// IdentityMembers are the settings members that say which bucket a Bucket
-// of the protocol is, the namespace's first when it is in the address.
-func (protocol BucketProtocol) IdentityMembers() []string {
-	return slices.Clone(protocol.identity)
+// requestClass reports whether a request can give an option of class. One
+// that names something only the reading machine may choose, and a class this
+// binary does not know, are left to that machine's environment.
+func requestClass(class source.OptionClass) bool {
+	return class == source.ClassPlain || class == source.ClassEndpoint || class == source.ClassCredentialRef
 }
 
 // ProtocolOf is the protocol whose stored code is provider, and false for
@@ -114,36 +212,23 @@ func protocolWhere(match func(BucketProtocol) bool) (BucketProtocol, bool) {
 
 // ValidStoredBucket reports whether record's identity and settings are in
 // the form its protocol stores them: adding the Bucket again as it is
-// gives the same namespace, name and settings. An S3 bucket with no
-// endpoint that the old surface named within `aws`, whatever its region's
-// partition, is valid too. Its cloud account and anonymity are not checked.
+// gives the same namespace, name and settings. Its cloud account and
+// anonymity are not checked.
 func ValidStoredBucket(record BucketRecord) bool {
-	protocol, known := ProtocolOf(record.Provider)
-	if !known {
-		return false
-	}
-	added, err := protocol.binding(newBucketFrom(record))
+	added, err := newBucketFrom(record).address()
 	if err != nil {
 		return false
 	}
-
-	legacy := record.Provider == BucketProviderS3 && record.EndpointURL == nil && record.Namespace == "aws"
 	added.Anonymous = record.Anonymous
 
-	return (added.Namespace == record.Namespace || legacy) && added.Name == record.Name && SameBucketSettings(added, record)
+	return added.Namespace == record.Namespace && added.Name == record.Name && SameBucketSettings(added, record)
 }
 
 // SameBucketSettings reports whether two records have the same settings and
 // cloud account.
 func SameBucketSettings(left, right BucketRecord) bool {
-	return sameValue(left.Region, right.Region) &&
-		sameValue(left.EndpointURL, right.EndpointURL) &&
-		sameValue(left.UsePathStyle, right.UsePathStyle) &&
-		sameValue(left.LocationType, right.LocationType) &&
-		slices.Equal(left.DualRegions, right.DualRegions) &&
-		sameValue(left.AccountKind, right.AccountKind) &&
-		sameValue(left.Redundancy, right.Redundancy) &&
-		sameValue(left.AWSProfile, right.AWSProfile) &&
+	return maps.Equal(left.Options, right.Options) &&
+		left.Pricing.equal(right.Pricing) &&
 		left.Anonymous == right.Anonymous &&
 		sameValue(left.CloudAccount, right.CloudAccount)
 }

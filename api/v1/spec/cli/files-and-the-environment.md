@@ -10,7 +10,7 @@ there is no update check and no usage reporting.
 
 `environment` lists every variable the binary itself reads. A flag wins
 over its variable. The libraries that read a Bucket read the variables of
-their providers (`AWS_…`, `GOOGLE_…`, `AZURE_…` and what those document),
+their providers (`AWS_…`, `GOOGLE_…`, `AZURE_…`, `BLOB_READ_WRITE_TOKEN` and what those document),
 only when a command reads that Bucket.
 
 ## Choose a token for an endpoint

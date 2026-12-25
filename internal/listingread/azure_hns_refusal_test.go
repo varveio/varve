@@ -87,8 +87,11 @@ func TestAzureFlatAccountRefusalNotListable(t *testing.T) {
 func refreshFakeAzure(t *testing.T, endpoint string) error {
 	t.Helper()
 	ctx := t.Context()
-	location, options := swathsource.AzureSource("acct", "cont")
-	options.Endpoint, options.Anonymous = endpoint, true
+	location, options, err := storage.BucketRecord{Provider: storage.BucketProviderAzure, Namespace: "acct", Name: "cont"}.Source(true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.Endpoint = endpoint
 	lister, err := source.Open(ctx, location, options)
 	if err != nil {
 		t.Fatalf("open the live source: %v", err)

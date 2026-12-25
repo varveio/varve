@@ -30,7 +30,7 @@ func TestLiveDuProgressOnTerminal(t *testing.T) {
 	t.Setenv("VARVE_OUTPUT", "")
 	t.Setenv("VARVE_ENDPOINT", "")
 	t.Setenv("VARVE_PATH_MAP", "")
-	const work = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "live_listing": true, "inventory_id": null, "settings": {"path": "/mnt/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
+	const work = `{"id": "fs_d6jc2s8fctc5g3p2m7g0", "slug": "work", "kind": "filesystem", "live_listing": true, "inventory_id": null, "filesystem": {"path": "/mnt/work", "machine_id": "mch_d6jc2rofctc5g3p2m7f0"}}`
 	const usage = "GET /api/v1/storage/fs_d6jc2s8fctc5g3p2m7g0/usage"
 	server, _ := serveRoutes(t, map[string][]standInAnswer{
 		"GET /api/v1/record":       {ok(`{"own_machine": ` + standInMachine + `, "server": {"read_only": false, "features": []}}`)},

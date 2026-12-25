@@ -41,41 +41,37 @@ It calls [`getStorage`](../api.md#getstorage).
 
 Formats: `table`, `tsv` and `json` ([output formats](../output-formats.md)).
 
-| Line | What it shows |
-|---|---|
-| Address | Address of the root. |
-| Slug | When set, show the storage’s short name. |
-| ID | `id` |
-| Kind | `kind` |
-| Protocol | For a Bucket, show `protocol`. |
-| URI | `uri` |
-| Machine | For a Filesystem, name the machine that owns it. |
-| Path | For a Filesystem, show `settings.path`. |
-| Volume ID | For a Filesystem with a known volume ID, show its kind and value. |
-| Marker | For a Filesystem, print `required` or `not required`. |
-| Description | When set, show `description`. |
-| Tags | When tags are set, print one line for each, `key=value`, in key order. |
-| Live listing | `on` or `off` |
-| Inventory retention | `inventory_retention`, as --inventory-retention takes it: `latest`, `two` or `all` |
-| Inventory | Inventory currently in use. |
-| Inventory location | With a listing in use, show its recorded location when present. |
-| Inventory digest | With a listing in use, show `inventory_use.manifest_digest` when present. |
-| Inventory published | With a publication time for the listing in use, show `inventory_use.published_at`. |
-| In use since | With a listing in use, show `inventory_use.put_in_use_at` when present. |
-| Volume space | When the inventory in use measured the Filesystem’s disk space, show its available and total space. |
-| Cloud account | For a Bucket, show the linked account or `none`. |
-| Access | With anonymous access enabled, print `anonymous`. |
-| Reader | For a Bucket, `reader`: `client` or `server`. |
-| Region | For S3 or Azure with a region, show `settings.region`. |
-| Endpoint | For S3 with a recorded endpoint, show `settings.endpoint_url`. |
-| Cost estimate | For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket. |
-| Path style | With `settings.path_style` enabled, print `yes`. |
-| Profile | For S3 with a recorded profile, show `settings.profile`. |
-| Location | For GCS with a recorded location, show it with its location type and data regions when present. |
-| Account kind | For Azure with an account kind, show `settings.account_kind`. |
-| Redundancy | For Azure with recorded redundancy, show `settings.redundancy`. |
-| Added | `created_at` |
-| Updated | `updated_at` |
+- Address: Address of the root.
+- Slug: When set, show the storage’s short name.
+- ID: `id`
+- Kind: `kind`
+- Protocol: For a Bucket, show `protocol`.
+- URI: `uri`
+- Machine: For a Filesystem, name the machine that owns it.
+- Path: For a Filesystem, show `filesystem.path`.
+- Volume ID: For a Filesystem with a known volume ID, show its kind and value.
+- Marker: For a Filesystem, print `required` or `not required`.
+- Description: When set, show `description`.
+- Tags: When tags are set, print one line for each, `key=value`, in key order.
+- Live listing: `on` or `off`
+- Inventory retention: `inventory_retention`, as --inventory-retention takes it: `latest`, `two` or `all`
+- Inventory: Inventory currently in use.
+- Inventory location: With a listing in use, show its recorded location when present.
+- Inventory digest: With a listing in use, show `inventory_use.manifest_digest` when present.
+- Inventory published: With a publication time for the listing in use, show `inventory_use.published_at`.
+- In use since: With a listing in use, show `inventory_use.put_in_use_at` when present.
+- Volume space: When the inventory in use measured the Filesystem’s disk space, show its available and total space.
+- Cloud account: For a Bucket, show the linked account or `none`.
+- Access: With anonymous access enabled, print `anonymous`.
+- Reader: For a Bucket, `reader`: `client` or `server`.
+- Region, Endpoint URL and others: For a Bucket, one line for each option it has, by the option’s label.
+- Cost estimate: For an assumed tariff or Cloudflare R2 or Backblaze B2 rates, name the price list used for the Bucket.
+- Location: For GCS with a recorded location, show it with its location type and data regions when present.
+- Region: For Azure with a region, show `pricing_settings.region`.
+- Account kind: For Azure with an account kind, show `pricing_settings.account_kind`.
+- Redundancy: For Azure with recorded redundancy, show `pricing_settings.redundancy`.
+- Added: `created_at`
+- Updated: `updated_at`
 
 Columns of `row`: the row of `storage list` for the storage
 

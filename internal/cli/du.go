@@ -385,7 +385,7 @@ func (s *session) duRefusal(ctx context.Context, at resolved, usage apiv1.PathUs
 func (s *session) nestedMountRefusal(ctx context.Context, at resolved, path, target string) error {
 	sentence := target + " is on another disk"
 	label := "to add that disk"
-	settings := readStorageSettings(at.storage).filesystem
+	settings := at.storage.Filesystem
 	if settings == nil {
 		return newFailure(apierr.CodeInvalidPath, nil, sentence, step{label, s.app.commandLine(programName+" storage add", path)})
 	}
@@ -414,7 +414,7 @@ func missingPathText(h host, source, target, parent string) failureText {
 // without its trailing /, mac:/Users for the Data volume's Users.
 func (r resolved) shown(path string) string {
 	spelled := r.at(path)
-	settings := readStorageSettings(r.storage).filesystem
+	settings := r.storage.Filesystem
 	if r.storage.Slug != nil || r.machine == nil || settings == nil || settings.BootVolumeGroup == nil {
 		return spelled
 	}

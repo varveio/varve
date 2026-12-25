@@ -74,17 +74,17 @@ func TestRealContracts(t *testing.T) {
 				if _, err := parse(data); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
-				// Both ends of every provider slot must reach the same authoring file.
+				// Both ends of every generated region must reach the same authoring file.
 				var active string
 				for line := range strings.Lines(data) {
 					switch {
-					case strings.HasPrefix(line, "# providers:begin "):
+					case strings.HasPrefix(line, "# options:begin "):
 						if active != "" {
 							t.Fatalf("%s: nested %s", name, line)
 						}
-						active = strings.TrimPrefix(line, "# providers:begin ")
-					case strings.HasPrefix(line, "# providers:end "):
-						if active != strings.TrimPrefix(line, "# providers:end ") {
+						active = strings.TrimPrefix(line, "# options:begin ")
+					case strings.HasPrefix(line, "# options:end "):
+						if active != strings.TrimPrefix(line, "# options:end ") {
 							t.Fatalf("%s: unmatched %s", name, line)
 						}
 						active = ""

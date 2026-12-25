@@ -96,7 +96,7 @@ func TestTheCompleteStampDoesNotCoverClassMinimums(t *testing.T) {
 	region := "us-nowhere-1"
 	record.lake.counted = func() {
 		record.lake.counted = nil
-		if _, err := record.service.UpdateStorage(t.Context(), storage.StorageRef{ID: &record.id}, storage.StorageUpdate{S3: &storage.S3Update{Region: &region}}); err != nil {
+		if _, err := record.service.UpdateStorage(t.Context(), storage.StorageRef{ID: &record.id}, storage.StorageUpdate{Options: map[string]*string{"region": &region}}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -115,7 +115,7 @@ func TestTheCompleteStampDoesNotCoverClassMinimums(t *testing.T) {
 
 	record.count(t)
 	resource, err := record.store.GetResource(t.Context(), record.id)
-	if err != nil || resource.Bucket.Region == nil || *resource.Bucket.Region != region {
+	if err != nil || resource.Bucket.Region() != region {
 		t.Fatalf("Bucket = (%+v, %v), want it moved to %s during the count", resource.Bucket, err, region)
 	}
 	if got, want := minimums(), map[string]int64{"": 0, "STANDARD": 0, "STANDARD_IA": 131072, "GLACIER_IR": 131072}; !reflect.DeepEqual(got, want) {

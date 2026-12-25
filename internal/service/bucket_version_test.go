@@ -56,7 +56,7 @@ func newBucketRecord(t *testing.T, objects map[string]testobjectstore.Object, re
 func newBucketRecordOn(t *testing.T, store *testobjectstore.Store, registered ...string) bucketRecord {
 	t.Helper()
 	record := bucketRecord{lister: newListerRecord(t), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 	if status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
@@ -509,7 +509,7 @@ func TestBucketPrefixRefreshWithoutAManagedInventory(t *testing.T) {
 		store := testobjectstore.New(t, "example-lake")
 		store.Put("a/b/one", 3, "STANDARD")
 		record := bucketRecord{lister: newListerRecord(t), store: store}
-		body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+		body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 		status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body)
 		if status != http.StatusCreated {
 			t.Fatalf("add lake: %d %v", status, added)

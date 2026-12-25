@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type Machine, recordMachine, recordQuery } from "../api/v1/machines";
 import { clientsRead } from "../api/clientsRead";
-import { type Storage, storageSettings } from "../api/v1/storage";
+import { type Storage, storageOption } from "../api/v1/storage";
 import type { StorageResource } from "../explorer/StorageExplorer";
 
 /**
@@ -25,7 +25,7 @@ export type Filesystem = {
   id: string;
   slug: string | null;
   locator: string;
-  /** path is where the Filesystem is, as its machine spells it (`settings.path`). */
+  /** path is where the Filesystem is, as its machine spells it (`filesystem.path`). */
   path?: string;
   machine: { id: string; name: string };
   marker_expected: boolean;
@@ -56,7 +56,7 @@ const legacyProviders: Record<string, BucketProvider> = { azure_blob: "azblob", 
  * that runs a command reads it (clientsRead).
  */
 export function storageResource(storage: Storage, machines: Machine[], own: Machine | null | undefined, features?: string[]): StorageResource {
-  const settings = storageSettings(storage, "filesystem");
+  const settings = storage.filesystem;
   if (settings) {
     const machine = machines.find((item) => item.id === settings.machine_id)?.slug;
     const bootDisk = (settings.boot_volume_group ?? null) !== null;
@@ -75,7 +75,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
 
   const protocol = storage.protocol;
   return {
-    aws_profile: storageSettings(storage, "s3")?.profile ?? null,
+    aws_profile: storageOption(storage, "profile"),
     clientOnly: storage.reader === "client" && clientsRead(),
     cloud_account_id: storage.cloud_account_id,
     id: storage.id,
@@ -84,10 +84,10 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
     liveSupported: features?.includes(`live.${protocol}`),
     inventory_id: storage.inventory_id,
     locator: storage.uri,
-    region: storageSettings(storage, "s3")?.region ?? undefined,
+    region: storageOption(storage, "region") ?? undefined,
     provider: protocol ? legacyProviders[protocol] : undefined,
     slug: storage.slug,
-    storage_account: storageSettings(storage, "azure_blob")?.storage_account ?? null,
+    storage_account: protocol === "azure_blob" ? storage.uri.split("/")[2] ?? null : null,
   };
 }
 
@@ -95,7 +95,7 @@ export function storageResource(storage: Storage, machines: Machine[], own: Mach
  * legacyFilesystem is a Filesystem of a machine in the shape above.
  */
 function legacyFilesystem(storage: Storage, machine: Machine): Filesystem {
-  const settings = storageSettings(storage, "filesystem")!;
+  const settings = storage.filesystem!;
   const boot = settings.boot_volume_group ?? null;
   return {
     boot_volume_group: boot ? { firmlinks: boot.firmlinks, root: "/" } : null,
@@ -113,7 +113,7 @@ function legacyFilesystem(storage: Storage, machine: Machine): Filesystem {
 
 /** machineFilesystems is every Filesystem of a machine, in the shape above. */
 export function machineFilesystems(storage: Storage[], machine: Machine): Filesystem[] {
-  return storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === machine.id).map((item) => legacyFilesystem(item, machine));
+  return storage.filter((item) => item.filesystem?.machine_id === machine.id).map((item) => legacyFilesystem(item, machine));
 }
 
 /** recordFilesystems is every Filesystem of the record, each machine's in the shape above. */

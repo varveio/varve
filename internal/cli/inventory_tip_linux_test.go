@@ -155,7 +155,7 @@ func inventoryTipStandIn(t *testing.T, inUse, live bool, items string, truncated
 	if inUse {
 		storage = strings.TrimSuffix(storage, "}") + `,"inventory_id":"` + inv + `"}`
 	}
-	const common = `"uri":"s3://example-public/private/","s3_region":"eu-west-1"`
+	const common = `"uri":"s3://example-public/private/","options":{"region":"eu-west-1"}`
 	const observed = `"observed_at":"2999-01-01T00:00:00.000000000Z"`
 	routes := map[string][]standInAnswer{
 		"GET /api/v1/storage":                     {ok(`{"items":[],"next_cursor":null,"total":0}`)},

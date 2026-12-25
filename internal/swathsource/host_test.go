@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,8 +26,8 @@ func TestOpenUnresolvableEndpoint(t *testing.T) {
 	}
 	t.Cleanup(UseHostLookup(noHostExists))
 
-	region, endpoint, pathStyle := "lab", "https://minio.nonexistent.invalid:9000", false
-	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}
+	const region, endpoint = "lab", "https://minio.nonexistent.invalid:9000"
+	bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": region, "endpoint_url": endpoint, "path_style": "false"}}
 	lister, err := Open(context.Background(), Request{Bucket: &bucket, Anonymous: true})
 	if err == nil {
 		_ = lister.Close()
@@ -69,9 +70,9 @@ func TestCheckHost(t *testing.T) {
 		{"archive", "lab", "https://" + strings.Repeat(label+".", 4) + "example", true, ""},
 	}
 	for _, c := range cases {
-		bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: c.name, Region: &c.region, UsePathStyle: &c.pathStyle}
+		bucket := storage.BucketRecord{Provider: storage.BucketProviderS3, Name: c.name, Options: map[string]string{"region": c.region, "path_style": strconv.FormatBool(c.pathStyle)}}
 		if c.endpoint != "" {
-			bucket.EndpointURL = &c.endpoint
+			bucket.Options["endpoint_url"] = c.endpoint
 		}
 		checkHost(t, bucket, c.want)
 	}
@@ -89,9 +90,9 @@ func TestCheckHostThroughAProxy(t *testing.T) {
 	}
 	t.Cleanup(UseHostLookup(noHostExists))
 
-	region, endpoint, pathStyle := "us-east1", "https://objects.example", false
-	checkHost(t, storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle}, "")
-	checkHost(t, storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle}, "archive.objects.example")
+	const region, endpoint = "us-east1", "https://objects.example"
+	checkHost(t, storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": region, "path_style": "false"}}, "")
+	checkHost(t, storage.BucketRecord{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": region, "endpoint_url": endpoint, "path_style": "false"}}, "archive.objects.example")
 }
 
 // checkHost fails t unless CheckHost of bucket is host_not_found for want,

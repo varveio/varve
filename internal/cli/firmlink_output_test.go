@@ -137,7 +137,7 @@ func firmlinkFolderStandIn(t *testing.T, path string) func(args ...string) comma
 		listed    = "2026-11-29T09:00:00.000000000Z"
 	)
 	machine := `{"id": "` + machineID + `", "slug": "mac"}`
-	data := `{"id": "` + dataID + `", "slug": null, "kind": "filesystem", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "settings": {"path": "/System/Volumes/Data", "machine_id": "` + machineID + `",
+	data := `{"id": "` + dataID + `", "slug": null, "kind": "filesystem", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "filesystem": {"path": "/System/Volumes/Data", "machine_id": "` + machineID + `",
 		"boot_volume_group": {"firmlinks": [{"machine_path": "/Users", "filesystem_path": "Users"}, {"machine_path": "/Library", "filesystem_path": "Library"}]}}}`
 	measure := `{"file_count": 2, "size_bytes": 3072, "allocated_bytes": 8192}`
 	usage := `{"storage_id": "` + dataID + `", "path": "Users", "kind": "directory", "inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "observed_at": "` + listed + `", "coverage": "full", "subtree": ` + measure + `,

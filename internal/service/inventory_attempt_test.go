@@ -98,7 +98,7 @@ func newHeldS3(t *testing.T) *heldS3 {
 // addHeldBucket adds the Bucket slow, read at the endpoint of provider.
 func (record *listerRecord) addHeldBucket(t *testing.T, provider *heldS3) {
 	t.Helper()
-	body := `{"slug": "slow", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1", "endpoint_url": "` + provider.url + `", "path_style": true}}`
+	body := `{"slug": "slow", "uri": "s3://example-archive", "options": {"region": "us-east-1", "endpoint_url": "` + provider.url + `", "path_style": true}}`
 	if status, added := record.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add slow: %d %v", status, added)
 	}

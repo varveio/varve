@@ -1,6 +1,6 @@
 # varve storage show: rules
 
-- A Bucket whose `settings.endpoint_url` has the scheme `http` and whose `anonymous` is false, read with credentials, gets, after its lines, the note `storage add` prints for it, in the same words and with the same step (`storage add`): `note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network`, then `  endpoint: ENDPOINT`. With `-o json` it is not printed. A Bucket whose `anonymous` is true is read without credentials and gets no note, from `storage show` or `storage add`
+- A Bucket whose `options.endpoint_url` has the scheme `http` and whose `anonymous` is false, read with credentials, gets, after its lines, the note `storage add` prints for it, in the same words and with the same step (`storage add`): `note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network`, then `  endpoint: ENDPOINT`. With `-o json` it is not printed. A Bucket whose `anonymous` is true is read without credentials and gets no note, from `storage show` or `storage add`
 
 ## The Cost estimate line
 
@@ -27,11 +27,11 @@ Show `slug` under [the rule for a null line](../output-human.md#text-for-people)
 
 ## The Machine line
 
-Print the slug of `settings.machine_id`. Append ` (this machine)` when it identifies the record's own machine, given by `own_machine` in `getRecord`; through a server, append ` (the server's machine)`.
+Print the slug of `filesystem.machine_id`. Append ` (this machine)` when it identifies the record's own machine, given by `own_machine` in `getRecord`; through a server, append ` (the server's machine)`.
 
 ## The Volume ID line
 
-For a Filesystem with a known volume ID, print `settings.volume_id.kind`, a space and `settings.volume_id.value`.
+For a Filesystem with a known volume ID, print `filesystem.volume_id.kind`, a space and `filesystem.volume_id.value`.
 
 ## The Inventory line
 
@@ -54,6 +54,13 @@ Omit the line when `inventory_use` has no `space`. A Bucket's inventory never ha
 
 Print the slug of `cloud_account_id`. For a Bucket without one, print `none`.
 
+## The option lines
+
+Print one line for each member of `options`, in name order.
+Label it with the option's `label` in [`ProtocolOption`](../../../openapi/components/schemas/ProtocolOption.yaml), such as `Region`, `Endpoint URL` or `Path-style addressing`. Label an option this Varve does not know with its name.
+Print `yes` or `no` for an option of type `bool`, and the value as it is for any other.
+Redact credentials, a query and a fragment in an option of class `endpoint`, such as `endpoint_url`.
+
 ## The Location line
 
-Print `settings.location`, then `settings.location_type` in brackets, then `settings.data_locations` joined by ` + `.
+Print `pricing_settings.location`, then `pricing_settings.location_type` in brackets, then `pricing_settings.data_locations` joined by ` + `.

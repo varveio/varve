@@ -1,12 +1,12 @@
 # addStorage: rules
 
-An add request identifies a Filesystem or Bucket. It can add a storage or match one already in the record.
+An add request identifies a Filesystem by `filesystem` or a Bucket by `uri`. It gives exactly one of the two: neither, or both, is `INVALID_REQUEST`. It can add a storage or match one already in the record.
 
 ## What it touches
 
 Adding a Bucket writes the record and nothing else. By default, Varve contacts no provider and reads nothing.
 With `lookup_location: true`, Varve reads GCS metadata or the S3 region ([`CreateStorageRequest.lookup_location`](schemas/CreateStorageRequest.md#lookup_location)).
-For Azure Blob with lookup requested, Varve makes no lookup, keeps the stated settings and reports `location_lookup_skipped: true`.
+For a Bucket of any other protocol with lookup requested, Varve makes no lookup, keeps the stated settings and reports `location_lookup_skipped: true`.
 
 Adding a Filesystem reads the mount table and the marker at the top of the mount.
 Varve inspects the folder and takes its first observation as [`registerPath`](registerPath.md) describes.
@@ -17,18 +17,21 @@ Adding a Filesystem of another machine writes the record and nothing else ([A Fi
 ## Which storage it is
 
 Varve settles which storage it is before choosing a slug or applying a default.
-For a Filesystem, find the mount of the server's machine that holds `settings.path`. See [*Placing a machine's path* in `FilesystemSettings`](schemas/FilesystemSettings.md).
+For a Filesystem, find the mount of the server's machine that holds `filesystem.path`. See [*Placing a machine's path* in `FilesystemSettings`](schemas/FilesystemSettings.md).
 The Filesystem is already recorded when one on that machine has the mount's top as its `path`.
-For a Filesystem of another machine, `settings.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
+For a Filesystem of another machine, `filesystem.path` is the mount's top, and the Filesystem is already recorded when one of that machine has it as its `path`.
+
+The scheme of `uri` says a Bucket's protocol, and the rest of it names the Bucket by the parts [`Protocol.address`](../../openapi/components/schemas/Protocol.yaml) lists.
+A `uri` whose scheme no protocol of this server has, whose parts do not match, or that goes on to name a key is `INVALID_REQUEST` with the field `uri`. One `/` may end it.
 
 A Bucket is one identity of three parts: its protocol, the scope in which that protocol keeps names unique, and its name. All three tell one Bucket of the record from another, and Varve looks a request up by all three.
 
-| Bucket protocol and settings | Scope | Name |
+| Bucket protocol and options | Scope | Name |
 |---|---|---|
-| `s3` without `endpoint_url` | the AWS partition of `region`: `aws-cn` for a region that begins `cn-`, `aws-us-gov` for one that begins `us-gov-`, `aws` for any other | `bucket` |
-| `s3` with `endpoint_url` | the endpoint | `bucket` |
-| `gcs` | all of Google Cloud Storage | `bucket` |
-| `azure_blob` | `storage_account` | `container` |
+| `s3` without `endpoint_url` | the AWS partition of `region`: `aws-cn` for a region that begins `cn-`, `aws-us-gov` for one that begins `us-gov-`, `aws` for any other | the bucket |
+| `s3` with `endpoint_url` | the endpoint | the bucket |
+| any other whose address has several parts, such as `azure_blob` | every part but the last, such as the storage account | the last part, such as the container |
+| any other, such as `gcs` or `vercel_blob` | the whole protocol | the one part of the address |
 
 Two endpoints are the same when they agree after normalization.
 Lowercase the scheme and host. Drop the scheme's own port (443 for `https`, 80 for `http`).
@@ -37,7 +40,7 @@ Store `endpoint_url` in that form and look it up in that form. A stored value is
 An endpoint given back as it was answered names the same Bucket.
 So `https://minio.example`, `https://MinIO.example:443/` and `https://minio.example//` are one endpoint, stored as the first.
 
-Nothing else is part of the identity: `path_style`, a region inside its partition, and the region of a bucket at an endpoint are settings.
+Nothing else is part of the identity. Every other option, `path_style` included, can be changed, as can a region inside its partition and the region of a bucket at an endpoint ([`BucketOptions`](schemas/BucketOptions.md)).
 
 Hold a listing made elsewhere to the identity as far as the listing records it.
 Match an S3 listing made elsewhere that records no partition and no endpoint by protocol and name alone.
@@ -45,7 +48,7 @@ The inventory says so ([`commitInventory`, *A listing of an S3 bucket*](commitIn
 
 ## A new storage
 
-Without `slug` a new Bucket takes its bucket or container name, provided that is a valid slug nobody has; otherwise the request is refused with `SLUG_REQUIRED`.
+Without `slug` a new Bucket takes the last part of its address, such as its bucket or container name, provided that is a valid slug nobody has; otherwise the request is refused with `SLUG_REQUIRED`.
 A new Filesystem has a slug only when `slug` gives one.
 A request that adds a Filesystem may send `slug: null`; one that adds a Bucket may not.
 Without a slug or with an explicit null, Varve adds the Filesystem with a null `slug` and names it by its machine and path ([`Slug`](schemas/Slug.md)).
@@ -56,24 +59,26 @@ Varve writes `description` and `tags` on the new storage. A member left out take
 ## A repeat is safe
 
 A successful request for an already recorded storage adds none. It answers 200 with `created: false`.
-The storage keeps its slug, settings, description and tags, except for `marker_required` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
+The storage keeps its slug, options, pricing settings, description and tags, except for `marker_required` of a Filesystem of the server's machine and `boot_volume_group` of any Filesystem (see [The marker](#the-marker)).
 
 Varve validates the request before comparing it. On a repeat as on a new storage, it checks `cloud_account_id` first as [`Storage.cloud_account_id`](schemas/Storage.md#cloud_account_id) says.
 Under that rule, one that names no cloud account is `CLOUD_ACCOUNT_NOT_FOUND` and one that breaks the rule is `INVALID_REQUEST`.
 Only a cloud account that the Bucket could belong to is compared with the one recorded.
 
 Varve compares what a repeat gives with what is recorded and never applies it. A difference gives `STORAGE_CONFLICT`.
-The details name the storage and the first differing member (for example, `slug`, `settings.region`, `tags.site`).
-Compare members in the order of the list below. Within an object follow schema order.
+The details name the storage and the first differing member (for example, `slug`, `options.region`, `tags.site`).
+Compare members in this order: `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, `options`, `pricing_settings`, `tags`.
+Compare the members of `options` by name, and those of `pricing_settings` in schema order.
 Compare the keys of `tags` in ascending byte order, so `tags.site` precedes `tags.team`.
 
 - Skip an absent member, except that an absent `anonymous` is compared as false for S3 with `lookup_location: true`.
-  Derive no slug and substitute no default for it. A repeat with no `slug` or with no `path_style` for a Bucket recorded with `path_style: true` is no conflict.
-- Compare `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, and each member of the Bucket's `settings` object for equality with the recorded value.
+  Derive no slug and substitute no default for it. A repeat with no `slug`, or with no `path_style` whatever is recorded, is no conflict.
+- Compare `slug`, `description`, `live_listing`, `inventory_retention`, `cloud_account_id`, `anonymous`, `reader`, and each member of `options` and `pricing_settings` for equality with the recorded value.
+  An option of type `bool` that is not recorded is compared as false.
   Compare `endpoint_url` by the [endpoint rule](#which-storage-it-is).
 - Compare `tags` key by key. Each key given must be recorded with that value. Skip a recorded tag the request does not name.
-- `lookup_location`, `refresh` and the members of a Filesystem's `settings` are instructions and are never a conflict.
-  When the lookup reads GCS settings or an S3 region, compare those values as the request's settings.
+- `lookup_location`, `refresh` and the members of `filesystem` are instructions and are never a conflict.
+  When the lookup reads a GCS location or an S3 region, compare those values as the request's own.
 
 A Filesystem repeat carries out the folder and marker instructions after comparison and only when there is no conflict.
 If the requested folder is not registered yet, Varve registers it and reports `registration_result.created: true`. This is how a caller adds a second folder of a recorded disk.
@@ -83,14 +88,14 @@ A request refused with `STORAGE_CONFLICT` has registered nothing and written not
 
 ## A Filesystem
 
-Without `settings.machine_id`, or with the ID of the machine running the server, a Filesystem is one mounted filesystem of that machine, recorded at the top of its mount.
-`settings.path` may name any folder on it. The Filesystem is the mount that holds that folder, whether added by this call or recorded before.
+Without `filesystem.machine_id`, or with the ID of the machine running the server, a Filesystem is one mounted filesystem of that machine, recorded at the top of its mount.
+`filesystem.path` may name any folder on it. The Filesystem is the mount that holds that folder, whether added by this call or recorded before.
 Varve then registers the folder as [`registerPath`](registerPath.md) registers a path, with the first observation `refresh` allows.
 The answer's `registration_result` shows where the folder is inside the Filesystem and what Varve did.
 
 The top of the mount is the Filesystem's root, which needs no registration and is never read by this call.
 With `mount_only`, Varve refuses a folder that is not the top of its mount with `NOT_A_MOUNT` instead.
-The server reads the boot volume group of a Mac's boot disk itself, so `settings.boot_volume_group` is refused with `INVALID_REQUEST`.
+The server reads the boot volume group of a Mac's boot disk itself, so `filesystem.boot_volume_group` is refused with `INVALID_REQUEST`.
 
 The first Filesystem added also creates the record's own machine, under the default slug [`Record`](../../openapi/components/schemas/Record.yaml) shows.
 When the host's name gives none, Varve refuses the request with `SLUG_REQUIRED` and names the machine.
@@ -104,21 +109,21 @@ nothing is added, registered or written.
 
 ## A Filesystem of another machine
 
-With `settings.machine_id` naming another machine of the record ([`addMachine`](addMachine.md)), the request is about a Filesystem of that machine.
+With `filesystem.machine_id` naming another machine of the record ([`addMachine`](addMachine.md)), the request is about a Filesystem of that machine.
 The server reads nothing of that machine: no folder, mount table or marker. It writes the record and nothing else.
 The client on that machine checks the mount, reads the boot volume group of a Mac's boot disk and writes the marker, as [`storage add`](../cli/commands/storage-add.md#a-disk-of-another-machine) says.
 
 Varve checks the request in this order:
 
-1. A `settings.machine_id` that is not a machine ID is `INVALID_REQUEST`. One that no machine has is `MACHINE_NOT_FOUND`.
-2. These members are refused with `INVALID_REQUEST`, which names the first of them given: `refresh`, whichever value it has; `settings.mount_only: false`; and `settings.write_marker: true`.
-3. `settings.path` must be an absolute path as that machine spells it, in one of [the accepted forms](#the-path-on-another-machine). Any other is `INVALID_REQUEST`.
-4. `settings.boot_volume_group`, when given, must be a group a Mac's boot disk can have, or it is `INVALID_REQUEST`.
-   `settings.path` is then not a Windows path. Each `machine_path` is an absolute path in the form of a machine that is not Windows, and not `/`. Each `filesystem_path` is a path inside the Filesystem, and not its root.
+1. A `filesystem.machine_id` that is not a machine ID is `INVALID_REQUEST`. One that no machine has is `MACHINE_NOT_FOUND`.
+2. These members are refused with `INVALID_REQUEST`, which names the first of them given: `refresh`, whichever value it has; `filesystem.mount_only: false`; and `filesystem.write_marker: true`.
+3. `filesystem.path` must be an absolute path as that machine spells it, in one of [the accepted forms](#the-path-on-another-machine). Any other is `INVALID_REQUEST`.
+4. `filesystem.boot_volume_group`, when given, must be a group a Mac's boot disk can have, or it is `INVALID_REQUEST`.
+   `filesystem.path` is then not a Windows path. Each `machine_path` is an absolute path in the form of a machine that is not Windows, and not `/`. Each `filesystem_path` is a path inside the Filesystem, and not its root.
    The firmlinks are in ascending order of `machine_path`, compared by components, with none twice, and there are at most 128. Where one firmlink's path lies inside another's, on the machine or in the Filesystem, both of its paths do, at the same place.
 5. The members of the storage are checked as for any Filesystem: a slug, `description`, `tags` and `inventory_retention`.
 
-`settings.path` is the top of a mount on that machine.
+`filesystem.path` is the top of a mount on that machine.
 The Filesystem is the one of that machine recorded with that `path`, two spellings of one path being the same; a request about it is a repeat, compared as [A repeat is safe](#a-repeat-is-safe) says.
 Otherwise it is a new Filesystem of that machine. A new one has `marker_required: false`, a null `volume_id` and the `boot_volume_group` the client read, null when the request gives none.
 `live_listing` takes its default, as on the server's machine. A live read of the Filesystem is refused with `ON_OTHER_MACHINE`, and it is read from an inventory alone ([`FilesystemSettings.machine_id`](../../openapi/components/schemas/FilesystemSettings.yaml)).
@@ -126,7 +131,7 @@ Otherwise it is a new Filesystem of that machine. A new one has `marker_required
 The root needs no registration, and nothing else is registered or observed. `registration_result` and `marker` are null.
 Varve's own paths are never registered in such a Filesystem.
 
-`settings.mount_only: true` states what holds and is taken. The ID of the server's own machine is the same as no `settings.machine_id`.
+`filesystem.mount_only: true` states what holds and is taken. The ID of the server's own machine is the same as no `filesystem.machine_id`.
 
 ### The path on another machine
 
@@ -159,7 +164,7 @@ The paths of one machine's Filesystems are all Windows paths or all not.
 The first Filesystem added says which. A new one whose path is of the other form is refused with `FILESYSTEM_CONFLICT` and the reason `other_path_form`.
 A machine with no Filesystem takes either form. This rule is for another machine than the server's, whose system the server knows.
 
-`settings.path` answers the spelling that machine uses, whatever system the server runs on:
+`filesystem.path` answers the spelling that machine uses, whatever system the server runs on:
 
 | Path given | Answered |
 |---|---|
@@ -194,7 +199,7 @@ For any other state that stops the write, Varve returns `MARKER_CONFLICT` and wr
 
 | `reason` | What is at the top of the mount | Raised by | What a person does |
 |---|---|---|---|
-| `recorded_elsewhere` | a marker that names another Filesystem of the server's machine, recorded at another path | all three | The disk is that Filesystem. To have that disk here, first move or remove any Filesystem already recorded at this path, then move *the marked Filesystem*. For that move use `PATCH /storage/{storage}` with `kind: filesystem` and `settings.path`, which the command line spells `varve storage edit SLUG --path PATH`. |
+| `recorded_elsewhere` | a marker that names another Filesystem of the server's machine, recorded at another path | all three | The disk is that Filesystem. To have that disk here, first move or remove any Filesystem already recorded at this path, then move *the marked Filesystem*. For that move use `PATCH /storage/{storage}` with `filesystem.path`, which the command line spells `varve storage edit SLUG --path PATH`. |
 | `other_machine` | a marker that names a Filesystem of another machine of this record | all three | Nothing here: the disk is that machine's |
 | `unknown_id` | a marker that names an ID this record does not have: a cloned disk, or one that was in another record | all three | Removes the file by hand |
 | `unreadable` | a `.varveio-fs` that cannot be used: it is a symbolic link, is not a regular file, does not hold one ID, or could not be opened | all three | Looks at the file |
@@ -229,7 +234,7 @@ An answered request that finds that marker writes `marker_required:
 true` in the record when it was false, whether or not `write_marker` was given.
 A repeat records what it observes anew about the disk: the marker found, and the boot volume group (`boot_volume_group`), a fact of the machine read at each add. `updated_at` moves when either changes.
 A marker that a repeat writes counts as one found.
-For a Filesystem of another machine the server observes neither. A repeat records the `settings.boot_volume_group` it gives, which the client read, and changes nothing of either when it gives none.
+For a Filesystem of another machine the server observes neither. A repeat records the `filesystem.boot_volume_group` it gives, which the client read, and changes nothing of either when it gives none.
 A request that is refused, with whatever code, leaves `marker_required` as it was.
 
 Varve never replaces and never removes a marker. It creates one only when asked, here with `write_marker` or later with `writeStorageMarker`, and only where there is none.

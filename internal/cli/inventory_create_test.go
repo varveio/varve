@@ -578,7 +578,7 @@ func TestInventoryResume(t *testing.T) {
 	// endpoint, recorded anonymous since: the resume lists in the mode the
 	// inventory records, with credentials, so the note is printed.
 	const credentialed = `{"id": "inv_d6jf8q0fctc5g3p2m7k0", "storage_id": "bk_d6jc2u0fctc5g3p2m7hg", "origin": "server", "files_kept": "in_record", "refreshable": false, "status": "pending", "anonymous": false, "in_use": false, "progress": null, "result": null, "error": null, "use_error": null}`
-	const anonymousBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol": "s3", "anonymous": true, "settings": {"bucket": "archive", "region": "us-east-1", "endpoint_url": "http://minio.lab.example:9000", "path_style": true, "profile": null}}`
+	const anonymousBucket = `{"id": "bk_d6jc2u0fctc5g3p2m7hg", "slug": "archive", "kind": "bucket", "reader": "server", "protocol": "s3", "anonymous": true, "uri": "s3://archive", "options": {"region": "us-east-1", "endpoint_url": "http://minio.lab.example:9000", "path_style": true}}`
 	const unencrypted = "note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n  endpoint: http://minio.lab.example:9000\n"
 	notResumable := refusal(409, "INVENTORY_NOT_RESUMABLE", `{"inventory_id": "inv_d6jf8q0fctc5g3p2m7k0", "status": "completed", "reason": "status"}`)
 

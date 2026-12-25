@@ -124,9 +124,8 @@ func TestPlainHTTPEndpointRequestGoesToTheHostGiven(t *testing.T) {
 	if err := json.Unmarshal([]byte(shown), &storage); err != nil {
 		t.Fatal(err)
 	}
-	settings, err := storage.Settings.AsS3Settings()
-	if err != nil || storage.Protocol == nil || *storage.Protocol != apiv1.StorageProtocolS3 || !settings.PathStyle {
-		t.Errorf("storage show -o json: S3 settings %+v, error %v, want path_style true", settings, err)
+	if storage.Protocol == nil || *storage.Protocol != "s3" || storage.Options["path_style"] != true {
+		t.Errorf("storage show -o json: options %v, want path_style true", storage.Options)
 	}
 
 	_, stderr := run(1, "ls", "--live", "archive:atlas/")

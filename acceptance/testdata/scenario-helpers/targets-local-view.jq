@@ -49,11 +49,11 @@ def boot_group:
 
 def storage:
   need(["id", "slug", "kind", "uri", "description", "tags", "live_listing", "inventory_retention", "inventory_id",
-        "created_at", "updated_at", "settings", "protocol", "cloud_account_id", "anonymous", "pricing"])
+        "created_at", "updated_at", "filesystem", "options", "pricing_settings", "protocol", "cloud_account_id", "anonymous", "pricing"])
   | .created_at |= time
   | .updated_at |= time
   | if .kind == "filesystem" then
-      .settings |= (need(["machine_id", "path", "marker_required", "boot_volume_group"])
+      .filesystem |= (need(["machine_id", "path", "marker_required", "boot_volume_group"])
         | .boot_volume_group |= boot_group
         | del(.volume_id))
     else . end

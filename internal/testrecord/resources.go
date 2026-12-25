@@ -147,7 +147,7 @@ func testStorageUpdate(t *testing.T, s *suite) {
 			return nil
 		}, changed: true},
 		{name: "SettingInPlace", kind: extid.Bucket, change: func(resource *storage.Resource) error {
-			*resource.Bucket.Region = "eu"
+			*resource.Bucket.Pricing.Location = "eu"
 			return nil
 		}, changed: true},
 		{name: "Refused", kind: extid.Filesystem, bySlug: true, change: func(resource *storage.Resource) error {
@@ -163,7 +163,7 @@ func testStorageUpdate(t *testing.T, s *suite) {
 				t.Fatalf("AddFilesystem = %v", err)
 			}
 			bucket := bucketAddition(r.gcsBucket("lake", "lake"))
-			bucket.Record.Region, bucket.Record.LocationType = new("us"), new("multi-region")
+			bucket.Record.Pricing = storage.BucketPricing{Location: new("us"), LocationType: new("multi-region")}
 			bucket.Description, bucket.Tags = new("scratch"), map[string]string{"team": "ops"}
 			if _, _, err := r.store.AddBucket(r.ctx(), bucket); err != nil {
 				t.Fatalf("AddBucket = %v", err)

@@ -9,9 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/extid"
 	"github.com/varveio/varve/internal/storage"
@@ -40,8 +43,8 @@ func TestCreateInventoryListsAnAzureContainer(t *testing.T) {
 
 	id := created["id"].(string)
 	got := recordedListing(t, arguments)
-	want := swathlist.Listing{Source: "az://fixtureacct/fixture-container", Output: id, Report: id + ".1.report.json", Anonymous: true, AzureRefuseHNS: true}
-	if got != want {
+	want := swathlist.Listing{Source: "az://fixtureacct/fixture-container", Output: id, Report: id + ".1.report.json", Connection: &source.Options{Anonymous: true, Azure: source.AzureOptions{RefuseHNS: true}}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("the listing document = %+v, want %+v", got, want)
 	}
 }
@@ -74,7 +77,7 @@ func TestAnAzureListingSwathRefusesForItsNamespaceIsNotListable(t *testing.T) {
 			slug := "fixtureacct-fixture-container"
 			if test.s3 {
 				slug = "archive"
-				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1"}}`)
+				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "us-east-1"}}`)
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, created)
 				}
@@ -159,7 +162,7 @@ func TestARecoveredAzureListingSwathRefusedForItsNamespaceIsNotListable(t *testi
 			record := newListerRecord(t)
 			var storageID extid.StorageID
 			if test.s3 {
-				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-archive", "region": "us-east-1"}}`)
+				status, created := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://example-archive", "options": {"region": "us-east-1"}}`)
 				if status != http.StatusCreated {
 					t.Fatalf("addStorage = %d %v", status, created)
 				}
@@ -271,7 +274,7 @@ func TestRefreshAnAzureRootAnonymously(t *testing.T) {
 	}
 	record.WaitFor(t, started["id"].(string), "completed", "failed", "interrupted", "canceled")
 
-	if got := recordedListing(t, arguments); !got.Anonymous {
+	if got := recordedListing(t, arguments); got.Connection == nil || !got.Connection.Anonymous {
 		t.Fatalf("the listing document = %+v, want anonymous", got)
 	}
 }

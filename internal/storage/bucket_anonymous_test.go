@@ -19,14 +19,12 @@ func TestAnonymousBucketHasNoCredentialsToState(t *testing.T) {
 	ctx := context.Background()
 	service := testService(t)
 	open := func(anonymous *bool, profile *string) storage.NewBucket {
-		return storage.NewBucket{
-			Provider:   storage.BucketProviderS3,
-			Name:       "example-public",
-			Slug:       stringPointer("open"),
-			Region:     stringPointer("us-east-1"),
-			Anonymous:  anonymous,
-			AWSProfile: profile,
+		bucket := s3Bucket("example-public", "us-east-1")
+		bucket.Slug, bucket.Anonymous = stringPointer("open"), anonymous
+		if profile != nil {
+			bucket.Options["profile"] = *profile
 		}
+		return bucket
 	}
 
 	_, _, err := service.AddBucket(ctx, open(boolPointer(true), stringPointer("lab")))
@@ -43,12 +41,12 @@ func TestAnonymousBucketHasNoCredentialsToState(t *testing.T) {
 	assertField(t, err, apierr.CodeStorageConflict, "anonymous")
 
 	ref := storage.StorageRef{Slug: "open"}
-	profile := &storage.S3Update{Profile: storage.Setting[string]{Set: true, Value: stringPointer("lab")}}
-	_, err = service.UpdateStorage(ctx, ref, storage.StorageUpdate{S3: profile})
+	profile := map[string]*string{"profile": stringPointer("lab")}
+	_, err = service.UpdateStorage(ctx, ref, storage.StorageUpdate{Options: profile})
 	assertField(t, err, apierr.CodeInvalidRequest, "anonymous")
 
-	updated, err := service.UpdateStorage(ctx, ref, storage.StorageUpdate{Anonymous: boolPointer(false), S3: profile})
-	if err != nil || updated.Bucket.Anonymous || updated.Bucket.AWSProfile == nil {
+	updated, err := service.UpdateStorage(ctx, ref, storage.StorageUpdate{Anonymous: boolPointer(false), Options: profile})
+	if err != nil || updated.Bucket.Anonymous || updated.Bucket.Options["profile"] != "lab" {
 		t.Fatalf("UpdateStorage(private, profile) = %+v, %v; want a private Bucket with its profile", updated.Bucket, err)
 	}
 }

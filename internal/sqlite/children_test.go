@@ -50,7 +50,7 @@ func childrenFixture(t testing.TB, kind extid.Type, paths []string) (*Store, ext
 		locator := disk.Address.String()
 		addTestFilesystem(t, store, storage.FilesystemRecord{ID: id.Payload, Slug: new("work"), DeclaredLocator: locator, CurrentLocator: locator, CreatedAt: now, UpdatedAt: now}, testOwnMachine)
 	} else {
-		addTestBucket(t, store, storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false), CreatedAt: now, UpdatedAt: now})
+		addTestBucket(t, store, storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "region-1", "path_style": "false"}, CreatedAt: now, UpdatedAt: now})
 	}
 	writes := make([]storage.RegistrationWrite, len(paths))
 	for index, path := range paths {

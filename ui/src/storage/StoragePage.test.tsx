@@ -42,7 +42,7 @@ const notStorage = (slug: string) => ({ [`/api/v1/storage/${slug}`]: new Failure
 
 /** filesystem is a Filesystem of `machine` mounted at `path`. */
 function filesystem(id: string, slug: string, path: string, machine: Machine = devbox, firmlinks?: { machine_path: string; filesystem_path: string }[]): Storage {
-  return { ...work, id, slug, uri: `file://${path}`, settings: { ...work.settings, machine_id: machine.id, path, boot_volume_group: firmlinks ? { firmlinks } : null } };
+  return { ...work, id, slug, uri: `file://${path}`, filesystem: { ...work.filesystem, machine_id: machine.id, path, boot_volume_group: firmlinks ? { firmlinks } : null } };
 }
 
 /** machineAnswers has Filesystems at /, /a/b and /data on devbox, and at /data, C:/ and /srv/archive on labbox. */

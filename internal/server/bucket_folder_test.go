@@ -152,7 +152,7 @@ func keysBackend(t *testing.T, usages *readingInventory, keys *keysInventory) (*
 	t.Helper()
 	store, database := openTestStore(t)
 	slug, region := "archive", "us-east-1"
-	bucket := addTestBucket(t, teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Region: &region})
+	bucket := addTestBucket(t, teststorage.New(store, storage.Machine{}, storage.Readers{}, nil, nil), storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	finished := time.Date(2026, 11, 24, 3, 9, 41, 192735911, time.UTC)
 	published := time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC)
 	for inventory, manifest := range map[extid.Payload]string{inv1: v1, inv2: v2} {

@@ -36,12 +36,16 @@ cmpvars stdout want/archive.json BK AT DAY
   "cloud_account_id": null,
   "created_at": "@AT@",
   "description": null,
+  "filesystem": null,
   "id": "@BK@",
   "inventory_id": null,
   "inventory_retention": "two",
   "inventory_use": null,
   "kind": "bucket",
   "live_listing": true,
+  "options": {
+    "region": "eu-west-1"
+  },
   "pricing": {
     "currency": "USD",
     "dimensions": {},
@@ -50,15 +54,9 @@ cmpvars stdout want/archive.json BK AT DAY
     "region": "eu-west-1",
     "service": "aws-s3"
   },
+  "pricing_settings": null,
   "protocol": "s3",
   "reader": "server",
-  "settings": {
-    "bucket": "example-archive",
-    "endpoint_url": null,
-    "path_style": false,
-    "profile": null,
-    "region": "eu-west-1"
-  },
   "slug": "archive",
   "tags": {},
   "updated_at": "@AT@",
@@ -67,6 +65,6 @@ cmpvars stdout want/archive.json BK AT DAY
 -- want/slug-conflict.json --
 ["STORAGE_CONFLICT","archive","slug"]
 -- want/region-conflict.json --
-["STORAGE_CONFLICT","archive","settings.region"]
+["STORAGE_CONFLICT","archive","options.region"]
 -- want/path-style-conflict.json --
-["STORAGE_CONFLICT","archive","settings.path_style"]
+["STORAGE_CONFLICT","archive","options.path_style"]

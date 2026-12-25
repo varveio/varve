@@ -202,13 +202,16 @@ export function formatAttribute(key: string, value: unknown, resolver?: LinkReso
   if (local && day) return { text: local[2] ? `${day}, ${local[2]}` : day, title: local[2] ? `${text}, with no time zone recorded` : text, numeric: false };
   const web = webLink(text);
   if (web) return { text: middle(`${web.host}${web.pathname === "/" ? "" : web.pathname}${web.search}`), title: text, numeric: false, href: web.href, external: true };
-  const url = /^(?:s3|gs|az):\/\/[^/\s]+/.test(text) ? (/^(?:dir|folder)$/.test(keySuffix(key)) && !text.endsWith("/") ? `${text}/` : text) : undefined;
+  const url = bucketAddress.test(text) ? (/^(?:dir|folder)$/.test(keySuffix(key)) && !text.endsWith("/") ? `${text}/` : text) : undefined;
   const internal = url ? resolver?.storageURL?.(url)
     : keyUnit(key) === "place" && text !== "" && !/\s|^\/|^[a-z][a-z\d+.-]*:\/\/|(?:^|\/)\.\.?(?:\/|$)/i.test(text) ? resolver?.path?.(text) : undefined;
   // A place here is shown as its path in that storage, shortened in the middle; the title keeps it whole.
   if (internal) return { text: middle(text.replace(/^\w+:\/\/[^/]+\//, "")), title: text, numeric: false, href: internal, path: resolver?.ownPath?.(url ?? text) };
   return { text, title: text.length > 80 ? text : undefined, numeric: false };
 }
+
+/** bucketAddress matches a URL that can be a Bucket's: any scheme but the web's and a file's. */
+const bucketAddress = /^(?!https?:|file:)[a-z][a-z\d]*:\/\/[^/\s]+/;
 
 /**
  * useLinkResolver places storage URLs whose bucket or container is a storage of this record, and
@@ -219,12 +222,8 @@ export function useLinkResolver(here?: string): LinkResolver {
   const own = here === undefined ? undefined : storage.data?.find((item) => item.id === here);
   /** placed is the storage of this record a storage URL names, and the key or key prefix in it. */
   const placed = (url: string) => {
-    const match = /^(s3|gs|az):\/\/([^/]+)\/?(.*)$/.exec(url);
-    const protocol = match && { s3: "s3", gs: "gcs", az: "azure" }[match[1]];
-    const found = match && storage.data?.find((item) => item.kind === "bucket" && item.protocol === protocol
-      && [(item.settings as { bucket?: string }).bucket, (item.settings as { container?: string }).container].includes(match[2]));
-    if (!found || !match) return undefined;
-    return { found, rest: match[3] };
+    const found = storage.data?.find((item) => item.kind === "bucket" && item.uri !== "" && (url === item.uri || url.startsWith(`${item.uri}/`)));
+    return found && { found, rest: url.slice(found.uri.length + 1) };
   };
   return {
     storageURL(url) {
@@ -232,7 +231,7 @@ export function useLinkResolver(here?: string): LinkResolver {
       return place && resourceHref("bucket", place.found.slug ?? place.found.id, place.rest);
     },
     ownPath(value) {
-      if (!/^(?:s3|gs|az):\/\//.test(value)) return own && (own.kind === "filesystem" ? value.replace(/\/+$/, "") : value);
+      if (!bucketAddress.test(value)) return own && (own.kind === "filesystem" ? value.replace(/\/+$/, "") : value);
       const place = placed(value);
       return place && place.found.id === here ? place.rest : undefined;
     },

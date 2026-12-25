@@ -8,7 +8,7 @@ get:
     ambiguous URI. For an unrecorded Bucket use only its provider's service.
   parameters:
     - $ref: '../components/parameters.yaml#/PublicBucketURIParam'
-    - $ref: '../components/parameters.yaml#/PublicBucketRegionParam'
+    - $ref: '../components/parameters.yaml#/PublicBucketOptionParam'
     - $ref: '../components/parameters.yaml#/MaxDurationSecondsParam'
     - $ref: '../components/parameters.yaml#/EntrySortParam'
     - $ref: '../components/parameters.yaml#/DirectionParam'

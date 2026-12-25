@@ -62,7 +62,7 @@ func TestADryRunReadsARecordOpenedReadOnly(t *testing.T) {
 	writer := openWired(t, func() (server.Backend, func() error, error) {
 		return OpenBackend(ctx, home, "test")
 	})
-	created, err := writer.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "results", "kind": "bucket", "protocol": "gcs", "settings": {"bucket": "example-results"}}`))
+	created, err := writer.AddStorageWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"slug": "results", "uri": "gs://example-results"}`))
 	if err != nil || created.StatusCode() != http.StatusCreated {
 		t.Fatalf("createStorage = %v %s", err, created.Body)
 	}

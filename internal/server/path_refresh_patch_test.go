@@ -51,7 +51,7 @@ func addClientTreeStorage(t *testing.T, record pushRecord, slug, tree string) {
 	if err != nil || machine.JSON201 == nil {
 		t.Fatalf("addMachine = %v %v", err, machine)
 	}
-	record.add(t, `{"kind": "filesystem", "slug": "`+slug+`", "settings": {"path": "`+filepath.ToSlash(tree)+`", "machine_id": "`+machine.JSON201.Machine.ID+`"}}`)
+	record.add(t, `{"slug": "`+slug+`", "filesystem": {"path": "`+filepath.ToSlash(tree)+`", "machine_id": "`+machine.JSON201.Machine.ID+`"}}`)
 }
 
 // TestReserveDropOffWithPlanTokenRefusals verifies R1 through R5 in contract

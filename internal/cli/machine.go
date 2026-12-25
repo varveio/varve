@@ -28,7 +28,7 @@ const ownMachine = "-"
 // thingCommands are the command groups of machines, storage, cloud
 // accounts and inventories.
 func (a *app) thingCommands() []*cobra.Command {
-	return []*cobra.Command{a.newMachineGroup(), a.newStorageGroup(), a.newCloudAccountGroup(), a.newInventoryGroup()}
+	return []*cobra.Command{a.newMachineGroup(), a.newStorageGroup(), a.newProtocolGroup(), a.newCloudAccountGroup(), a.newInventoryGroup()}
 }
 
 // groupCommand is a command that only groups others: alone it prints its

@@ -223,6 +223,10 @@ func (source *listingSource) live(ctx context.Context, bucket storage.BucketReco
 		return explore.BucketChildrenResult{}, directoryBucketRefusal(request.ID, bucket.Provider, bucket.Slug)
 	}
 
+	if protocol, _ := storage.ProtocolOf(bucket.Provider); request.Anonymous && !protocol.Anonymous {
+		return explore.BucketChildrenResult{}, storage.NoAnonymousReads(protocol)
+	}
+
 	lister, err := source.openLive(ctx, bucket, request.Anonymous)
 	if err != nil {
 		return explore.BucketChildrenResult{}, liveChildrenError(ctx, request.ID, bucket, unloadableCredentials(bucket.Provider, err))

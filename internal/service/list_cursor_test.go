@@ -79,7 +79,7 @@ func firstCursors(t *testing.T) (*apiv1.ClientWithResponses, map[string]*string)
 	}
 	gcs, region, locationType := storage.BucketProviderGCS, "us", "multi-region"
 	for _, name := range []string{"aa-results", "zz-results"} {
-		addTestBucket(t, backend.Service, storage.NewBucket{Provider: gcs, Name: name, Region: &region, LocationType: &locationType})
+		addTestBucket(t, backend.Service, storage.NewBucket{Provider: gcs, Name: name, Pricing: storage.BucketPricing{Location: &region, LocationType: &locationType}})
 	}
 	addMachines(t, home, "aa-box", "zz-box")
 

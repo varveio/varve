@@ -17,25 +17,25 @@ func TestBucketEndpointPlainHTTPToAnyHostIsStoredWithItsScheme(t *testing.T) {
 	service := testService(t)
 
 	plain := s3Bucket("example-archive", "us-east-1")
-	plain.EndpointURL = stringPointer("HTTP://MinIO.Lab.Example:9000/")
+	plain.Options["endpoint_url"] = "HTTP://MinIO.Lab.Example:9000/"
 	created, added := addBucket(t, service, plain)
-	if !added || created.EndpointURL == nil || *created.EndpointURL != "http://minio.lab.example:9000" {
-		t.Fatalf("http endpoint stored as %v", created.EndpointURL)
+	if !added || created.Endpoint() != "http://minio.lab.example:9000" {
+		t.Fatalf("http endpoint stored as %q", created.Endpoint())
 	}
 
 	secure := s3Bucket("example-archive", "us-east-1")
 	secure.Slug = stringPointer("example-archive-https")
-	secure.EndpointURL = stringPointer("https://minio.lab.example:9000")
+	secure.Options["endpoint_url"] = "https://minio.lab.example:9000"
 	other, added := addBucket(t, service, secure)
 	if !added || other.ID == created.ID {
 		t.Fatalf("AddBucket(https) = (%+v, %v), want a second Bucket", other, added)
 	}
-	if other.EndpointURL == nil || *other.EndpointURL != *secure.EndpointURL {
-		t.Fatalf("https endpoint stored as %v", other.EndpointURL)
+	if other.Endpoint() != "https://minio.lab.example:9000" {
+		t.Fatalf("https endpoint stored as %q", other.Endpoint())
 	}
 
 	found, err := storeOf(t, service).GetBucketByID(context.Background(), created.ID)
-	if err != nil || found.EndpointURL == nil || *found.EndpointURL != "http://minio.lab.example:9000" {
+	if err != nil || found.Endpoint() != "http://minio.lab.example:9000" {
 		t.Fatalf("GetBucketByID(http) = (%+v, %v)", found, err)
 	}
 }
@@ -63,7 +63,7 @@ func TestBucketEndpointLinkLocalOrUnspecifiedIsRefusedBeforeAnyWrite(t *testing.
 	}
 	for _, endpoint := range endpoints {
 		bucket := s3Bucket("example-archive", "us-east-1")
-		bucket.EndpointURL = &endpoint
+		bucket.Options["endpoint_url"] = endpoint
 		err := refusedBucket(t, service, bucket, apierr.CodeInvalidRequest)
 		if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "hidden") {
 			t.Fatalf("AddBucket(%q) error %q echoes user info", endpoint, err)
@@ -93,7 +93,7 @@ func TestBucketEndpointNonCanonicalNumericHostIsRefusedBeforeAnyWrite(t *testing
 		"https://\uff10\uff58\uff41\uff19\uff46\uff45\uff41\uff19\uff46\uff45:9000",
 	} {
 		bucket := s3Bucket("example-archive", "us-east-1")
-		bucket.EndpointURL = &endpoint
+		bucket.Options["endpoint_url"] = endpoint
 		refusedBucket(t, service, bucket, apierr.CodeInvalidRequest)
 	}
 
@@ -121,58 +121,49 @@ func TestBucketEndpointNearLinkLocalIsAdmitted(t *testing.T) {
 	} {
 		bucket := s3Bucket("example-archive", "us-east-1")
 		bucket.Slug = stringPointer(fmt.Sprintf("example-archive-%d", index))
-		bucket.EndpointURL = &endpoint
+		bucket.Options["endpoint_url"] = endpoint
 		addBucket(t, service, bucket)
 	}
 }
 
-func TestBucketAtPlainHTTPRemoteHostIsAddressedInThePath(t *testing.T) {
+// TestBucketAtAnEndpointIsAddressedInThePath writes out the path style a
+// Bucket at an endpoint is read with, whatever the endpoint, so that a later
+// default moves no Bucket. One on AWS stores what it was given, and nothing
+// when it was given nothing.
+func TestBucketAtAnEndpointIsAddressedInThePath(t *testing.T) {
 	service := testService(t)
-	ctx := context.Background()
 
-	add := func(slug, endpoint string, pathStyle *bool) storage.Resource {
+	add := func(slug, endpoint, pathStyle string) storage.BucketRecord {
 		t.Helper()
-		bucket := storage.NewBucket{
-			Provider:  storage.BucketProviderS3,
-			Name:      "example-archive",
-			Slug:      stringPointer(slug),
-			Region:    stringPointer("us-east-1"),
-			PathStyle: pathStyle,
-		}
+		bucket := s3Bucket("example-archive", "us-east-1")
+		bucket.Slug = stringPointer(slug)
 		if endpoint != "" {
-			bucket.EndpointURL = &endpoint
+			bucket.Options["endpoint_url"] = endpoint
 		}
-		added, _, err := service.AddBucket(ctx, bucket)
-		if err != nil {
-			t.Fatalf("AddBucket(%q) = %v", endpoint, err)
+		if pathStyle != "" {
+			bucket.Options["path_style"] = pathStyle
 		}
+		added, _ := addBucket(t, service, bucket)
 		return added
 	}
-	no, yes := false, true
 
-	for _, test := range []struct {
-		slug, endpoint string
-		pathStyle      *bool
-		want           bool
-	}{
-		{"remote-http", "http://minio.lab.example:9000", nil, true},
-		{"remote-http-address", "http://192.0.2.7:9000", nil, true},
-		{"remote-http-given", "http://other.lab.example:9000", &no, false},
-		{"localhost-http", "http://localhost:9000", nil, false},
-		{"loopback-http", "http://127.0.0.2:9000", nil, false},
-		{"loopback-v6-http", "http://[::1]:9000", nil, false},
-		{"remote-https", "https://minio.lab.example:9000", nil, false},
-		{"remote-https-given", "https://other.lab.example:9000", &yes, true},
-		{"aws", "", nil, false},
+	for _, test := range []struct{ slug, endpoint, pathStyle, want string }{
+		{"remote-http", "http://minio.lab.example:9000", "", "true"},
+		{"remote-http-address", "http://192.0.2.7:9000", "", "true"},
+		{"remote-http-given", "http://other.lab.example:9000", "false", "false"},
+		{"localhost-http", "http://localhost:9000", "", "true"},
+		{"loopback-http", "http://127.0.0.2:9000", "", "true"},
+		{"loopback-v6-http", "http://[::1]:9000", "", "true"},
+		{"remote-https", "https://minio.lab.example:9000", "", "true"},
+		{"remote-https-given", "https://other.lab.example:9000", "true", "true"},
+		{"aws", "", "", ""},
 	} {
-		got := add(test.slug, test.endpoint, test.pathStyle).Bucket
-		if got.UsePathStyle == nil || *got.UsePathStyle != test.want {
-			t.Errorf("AddBucket(%q, path style %v): path style %v, want %v", test.endpoint, test.pathStyle, got.UsePathStyle, test.want)
+		if got := add(test.slug, test.endpoint, test.pathStyle).Options["path_style"]; got != test.want {
+			t.Errorf("AddBucket(%q, path style %q): path style %q, want %q", test.endpoint, test.pathStyle, got, test.want)
 		}
 	}
 
-	repeated := add("remote-http", "http://minio.lab.example:9000", nil).Bucket
-	if repeated.UsePathStyle == nil || !*repeated.UsePathStyle {
-		t.Errorf("AddBucket again without path style: path style %v, want the stored true", repeated.UsePathStyle)
+	if repeated := add("remote-http", "http://minio.lab.example:9000", ""); repeated.Options["path_style"] != "true" {
+		t.Errorf("AddBucket again without path style: path style %q, want the stored true", repeated.Options["path_style"])
 	}
 }

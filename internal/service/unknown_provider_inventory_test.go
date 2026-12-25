@@ -182,7 +182,7 @@ func TestAStoppedListingOfABucketThisBinaryCannotListIsSettled(t *testing.T) {
 func stoppedListingChanged(t *testing.T, statements []string) (*listerRecord, string) {
 	t.Helper()
 	record := newListerRecord(t)
-	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "lab", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lab", "region": "us-east-1"}}`); status != http.StatusCreated {
+	if status, added := record.serve(http.MethodPost, "/api/v1/storage", `{"slug": "lab", "uri": "s3://example-lab", "options": {"region": "us-east-1"}}`); status != http.StatusCreated {
 		t.Fatalf("add lab: %d %v", status, added)
 	}
 	orphan := extid.NewInventoryID(record.recordOrphanOf(t, "lab")).String()

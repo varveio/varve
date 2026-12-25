@@ -56,6 +56,7 @@
     "GET /api/v1/machines/mch_d6jc2rofctc5g3p2m7f0",
     "GET /api/v1/machines/MCH_D6JC2ROFCTC5G3P2M7F0",
     "GET /api/v1/cloud-accounts?cursor=c",
+    "GET /api/v1/protocols",
     "GET /api/v1/tag-keys?include_varve=true",
     {
       "request": "POST /api/v1/paths/query",
@@ -157,27 +158,47 @@
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\"}}"
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json; charset=utf-8",
-      "body": "{\"slug\":\"work\",\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work/atlas\",\"write_marker\":true}}"
+      "body": "{\"slug\":\"work\",\"filesystem\":{\"path\":\"/mnt/work/atlas\",\"write_marker\":true}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\",\"mount_only\":true,\"write_marker\":true}}"
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"mount_only\":true,\"write_marker\":true}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"path_style\":true},\"slug\":\"archive\"}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"path_style\":true,\"requester_pays\":false},\"slug\":\"archive\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\"}}"
+      "body": "{\"uri\":\"gs://example-results\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"gs://example-results\",\"anonymous\":true,\"options\":{\"billing_project\":\"lab-billing\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"az://mediastore/images\",\"anonymous\":false,\"options\":{}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"vercel://store_a1B2c3D4\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"future://example-archive\"}"
     },
     {
       "request": "PATCH /api/v1/storage/archive",
@@ -460,6 +481,9 @@
     },
     "GET /api/v1/machines/devbox/mounts?limit=1",
     "GET /api/v1/machines/devbox/filesystem-check",
+    "GET /api/v1/protocols?limit=100",
+    "GET /api/v1/protocols/s3",
+    "POST /api/v1/protocols",
     "GET /api/v1/cloud-accounts/lab-aws",
     "POST /api/v1/cloud-accounts",
     "GET /api/v1",
@@ -1003,112 +1027,187 @@
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"profile\":\"lab\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"profile\":\"lab\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"Profile\":\"lab\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"Profile\":\"lab\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"endpoint_url\":\"https://minio.example\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"endpoint_url\":\"https://minio.example\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"cloud_account_id\":\"ca_d6jc2tgfctc5g3p2m7h0\",\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\"}}"
+      "body": "{\"uri\":\"vercel://store_a1B2c3D4\",\"options\":{\"token_env\":\"MEDIA_READ_WRITE_TOKEN\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"azure_blob\",\"settings\":{\"storage_account\":\"mediastore\",\"container\":\"images\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\"},\"cloud_account_id\":\"ca_d6jc2tgfctc5g3p2m7h0\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\",\"mount_only\":false}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\"},\"reader\":\"server\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\",\"mount_only\":\"true\"}}"
+      "body": "{\"uri\":\"gs://example-results\",\"pricing_settings\":{\"location\":\"us\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":{\"x\":1,\"x\":2}}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\"},\"live_listing\":true}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":1}}"
+      "body": "{\"uri\":\"gs://example-results\",\"options\":{\"region\":\"eu-west-1\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\",\"write_marker\":\"true\"}}"
+      "body": "{\"uri\":\"future://example-archive\",\"options\":{\"region\":\"eu-west-1\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"path_style\":null}}"
+      "body": "{\"uri\":\"S3://example-archive\",\"options\":{\"region\":\"eu-west-1\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":[\"example-archive\"],\"region\":\"eu-west-1\"}}"
+      "body": "{\"uri\":\"s3\",\"options\":{\"region\":\"eu-west-1\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":{\"name\":\"example-results\"}}}"
-    },
-    {
-      "request": "GET /api/v1/machines/-/mounts?all=true",
-      "content_type": "application/json",
-      "body": "{}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"path_style\":null}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\"},\"refresh\":false}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":[\"eu-west-1\"]}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\",\"location\":\"us\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":{\"name\":\"eu-west-1\"}}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\",\"region\":\"eu-west-1\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":1}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"protocol\":null,\"settings\":{\"path\":\"/mnt/work\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":null}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"settings\":{\"bucket\":\"example-results\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":\"region=eu-west-1\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\"}"
+      "body": "{\"uri\":[\"s3://example-archive\"]}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\"},\"filesystem\":{\"path\":\"/other\"}}"
+      "body": "{\"uri\":null}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\"}}"
+      "body": "{\"uri\":\"gs://example-results\",\"anonymous\":null}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"uri\":\"gs://example-results\",\"anonymous\":\"true\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"mount_only\":false}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"mount_only\":\"true\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":{\"x\":1,\"x\":2}}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":1}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"write_marker\":\"true\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"machine_id\":\"mch_d6jc2rofctc5g3p2m7f0\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":null}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":\"/mnt/work\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\"},\"refresh\":false}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\"},\"anonymous\":true}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\"},\"uri\":\"gs://example-results\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\"},\"uri\":null}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\"}}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"kind\":\"bucket\",\"uri\":\"gs://example-results\"}"
+    },
+    {
+      "request": "POST /api/v1/storage",
+      "content_type": "application/json",
+      "body": "{\"URI\":\"gs://example-results\"}"
     },
     {
       "request": "POST /api/v1/storage",
@@ -1118,37 +1217,42 @@
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":null}"
+      "body": "{\"slug\":null,\"uri\":\"gs://example-results\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":\"/mnt/work\"}"
+      "body": "{\"uri\":\"s3://example-archive\",\"uri\":\"gs://example-results\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"Provider\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\"},\"options\":{\"region\":\"eu-west-1\",\"profile\":\"lab\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\"},\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"profile\":\"lab\"}}"
+      "body": "{\"uri\":\"s3://example-archive\",\"options\":{\"region\":\"eu-west-1\",\"region\":\"us-east-1\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"s3\",\"settings\":{\"bucket\":\"example-archive\",\"region\":\"eu-west-1\",\"region\":\"us-east-1\"}}"
+      "body": "{\"filesystem\":{\"path\":\"/mnt/work\",\"pa\\u0074h\":\"/\"}}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/json",
-      "body": "{\"kind\":\"filesystem\",\"settings\":{\"path\":\"/mnt/work\",\"pa\\u0074h\":\"/\"}}"
+      "body": "{\"slug\":{\"name\":\"a\",\"name\":\"b\"},\"uri\":\"gs://example-results\"}"
     },
     {
       "request": "POST /api/v1/storage",
       "content_type": "application/merge-patch+json",
-      "body": "{\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\"}}"
+      "body": "{\"uri\":\"gs://example-results\"}"
+    },
+    {
+      "request": "GET /api/v1/machines/-/mounts?all=true",
+      "content_type": "application/json",
+      "body": "{}"
     },
     {
       "request": "POST /api/v1/storage?kind=bucket",
@@ -1289,11 +1393,6 @@
     {
       "request": "GET /api/v1/machines/-/usage?path=%2Fdata&path=%2Fwork",
       "require_route": true
-    },
-    {
-      "request": "POST /api/v1/storage",
-      "content_type": "application/json",
-      "body": "{\"slug\":{\"name\":\"a\",\"name\":\"b\"},\"kind\":\"bucket\",\"protocol\":\"gcs\",\"settings\":{\"bucket\":\"example-results\"}}"
     },
     "GET /api/v1/paths?filter=x",
     "GET /api/v1/paths?limit=1&limit=2",

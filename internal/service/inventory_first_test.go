@@ -45,7 +45,7 @@ func TestEntriesDefaultInventory(t *testing.T) {
 			})
 			handler := NewAPIHandler(backend)
 			wired := wiredRecord{Wired: swathtest.Wired{Handler: handler}, backend: backend, home: home}
-			status, body := wired.Call(t, "POST", "/api/v1/storage", `{"kind":"bucket","protocol":"gcs","settings":{"bucket":"fixture-gcs"},"live_listing":true}`)
+			status, body := wired.Call(t, "POST", "/api/v1/storage", `{"uri": "gs://fixture-gcs","live_listing":true}`)
 			if status != 201 {
 				t.Fatalf("add bucket: %d %v", status, body)
 			}

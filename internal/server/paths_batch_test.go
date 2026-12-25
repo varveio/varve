@@ -268,7 +268,7 @@ func TestABatchAnswersFromWhatItWrote(t *testing.T) {
 func TestRegistrationBatchRefreshesCommittedItemsIndependently(t *testing.T) {
 	record := newTestRecord(t)
 	slug, region, live := "archive", "us-east-1", true
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Region: &region, LiveListing: &live})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: slug, Slug: &slug, Options: map[string]string{storage.OptionRegion: region}, LiveListing: &live})
 	var reads []string
 	record.readBy(stubReader{listed: func(path string) observation.TargetResult {
 		reads = append(reads, path)

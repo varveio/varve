@@ -1,0 +1,8 @@
+  - name: protocol
+    group: things
+    summary: See what kinds of Bucket Varve can add
+    usage: varve protocol COMMAND
+    commands: [list]
+    description: |
+      A Bucket is read by the protocol its address names, such as s3 for
+      s3://BUCKET. Use this command to see the protocols and their options.

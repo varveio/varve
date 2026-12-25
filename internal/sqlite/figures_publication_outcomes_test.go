@@ -54,7 +54,7 @@ func TestAzurePricingCopiedToAContainerKeepsItsFigures(t *testing.T) {
 		id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{value}}}
 		addTestBucket(t, record.store, storage.BucketRecord{
 			ID: id.Payload, Slug: name, Provider: storage.BucketProviderAzure, Namespace: "mediastore", Name: name,
-			Region: new("eastus"), AccountKind: new("StorageV2"), Redundancy: new("LRS"), CreatedAt: record.listed, UpdatedAt: record.listed,
+			Pricing: storage.BucketPricing{Region: new("eastus"), AccountKind: new("StorageV2"), Redundancy: new("LRS")}, CreatedAt: record.listed, UpdatedAt: record.listed,
 		})
 		return id
 	}
@@ -71,16 +71,16 @@ func TestAzurePricingCopiedToAContainerKeepsItsFigures(t *testing.T) {
 	}
 
 	_, err = record.store.UpdateStorage(t.Context(), storage.StorageRef{ID: &videos}, record.listed, func(current storage.Resource, _ storage.RecordLookup) (storage.Resource, error) {
-		current.Bucket.Redundancy = new("ZRS")
+		current.Bucket.Pricing.Redundancy = new("ZRS")
 		return current, nil
 	}, storage.UpdateStorageOptions{CopyAzurePricing: func(named, sibling storage.BucketRecord) (storage.BucketRecord, error) {
-		sibling.Redundancy = named.Redundancy
+		sibling.Pricing.Redundancy = named.Pricing.Redundancy
 		return sibling, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resource, err := docs.store.GetResource(t.Context(), docs.id); err != nil || resource.Bucket.Redundancy == nil || *resource.Bucket.Redundancy != "ZRS" {
+	if resource, err := docs.store.GetResource(t.Context(), docs.id); err != nil || resource.Bucket.Pricing.Redundancy == nil || *resource.Bucket.Pricing.Redundancy != "ZRS" {
 		t.Fatalf("docs = (%+v, %v), want the pricing copied", resource.Bucket, err)
 	}
 	if after, err := docs.store.StoredFigures(t.Context(), docs.id, "", false); err != nil || !reflect.DeepEqual(after, before) {

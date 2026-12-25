@@ -31,7 +31,7 @@ export function inventoryOf(storageID: string) {
 export const rootInventory = { ...archiveInUse, id: inventoryOf(ROOT), storage_id: ROOT } satisfies Inventory;
 
 function filesystem(id: string, slug: string, path: string, machineID = devbox.id, inventoryID: string | null = null): Storage {
-  return { ...work, id, slug, uri: `file://${path}`, inventory_id: inventoryID, settings: { ...work.settings, machine_id: machineID, path } };
+  return { ...work, id, slug, uri: `file://${path}`, inventory_id: inventoryID, filesystem: { ...work.filesystem, machine_id: machineID, path } };
 }
 
 export const machineStorage: Storage[] = [

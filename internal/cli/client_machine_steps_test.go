@@ -44,7 +44,7 @@ func filesystemsListed(t *testing.T, listener *httptest.Server) []apiv1.Storage 
 	}
 	var filesystems []apiv1.Storage
 	for _, storage := range all.Items {
-		if readStorageSettings(storage).filesystem != nil {
+		if storage.Filesystem != nil {
 			filesystems = append(filesystems, storage)
 		}
 	}
@@ -94,7 +94,7 @@ func TestVarveMachineMarkerStepAddsOnlyTheDisk(t *testing.T) {
 	}
 	followed := runAgainst(t, listener, step...)
 	for _, filesystem := range filesystemsListed(t, listener) {
-		if settings := readStorageSettings(filesystem).filesystem; settings.Path != removable {
+		if settings := filesystem.Filesystem; settings.Path != removable {
 			t.Errorf("%v while the disk is unplugged = %+v, added %s", step, followed, settings.Path)
 		}
 	}
@@ -192,7 +192,7 @@ func TestVarveMachineMountsAddOnlyWhatStorageAddCan(t *testing.T) {
 			t.Fatalf("%v = %+v", step, run)
 		}
 		for _, filesystem := range filesystemsListed(t, listener) {
-			if settings := readStorageSettings(filesystem).filesystem; settings.Path == disk {
+			if settings := filesystem.Filesystem; settings.Path == disk {
 				return runAgainstOn(t, h, listener, "machine", "show", string(settings.MachineID), "-o", "json").stdout
 			}
 		}

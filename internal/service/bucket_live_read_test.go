@@ -40,14 +40,14 @@ func TestR2BucketIsReadLive(t *testing.T) {
 		provider.Put(key, size, "STANDARD")
 	}
 	record := composeOver(store, store, thisMachine(), localfs.NewSource("test"), home, "test", newCursorSecret(), listingread.Options{OpenLive: func(ctx context.Context, bucket storage.BucketRecord, _ bool) (swathsource.Lister, error) {
-		if bucket.EndpointURL == nil || *bucket.EndpointURL != endpoint {
-			t.Errorf("a lister was opened at %v, want %s", bucket.EndpointURL, endpoint)
+		if bucket.Endpoint() != endpoint {
+			t.Errorf("a lister was opened at %v, want %s", bucket.Endpoint(), endpoint)
 		}
 		return swath.Open(ctx, "s3://"+bucket.Name, swath.Options{Endpoint: provider.URL, Anonymous: true, S3: swath.S3Options{Region: "auto", PathStyle: true, Compat: "r2"}})
 	}})
 
 	serve := wiredServer(t, record.backend())
-	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "lake", "region": "auto", "endpoint_url": "`+endpoint+`", "path_style": true}, "live_listing": true}`)
+	status, created := serve(http.MethodPost, "/api/v1/storage", `{"slug": "archive", "uri": "s3://lake", "options": {"region": "auto", "endpoint_url": "`+endpoint+`", "path_style": true}, "live_listing": true}`)
 	if status != http.StatusCreated {
 		t.Fatalf("addStorage = %d %v", status, created)
 	}

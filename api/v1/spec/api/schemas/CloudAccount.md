@@ -9,9 +9,9 @@ Azure subscription, and records what every cloud account does
 and nothing of its own: the subscription's ID as
 `provider_account_id`, with `aws` null. A storage account is
 not a cloud account. What is recorded of one is on each of its
-containers, in the Bucket's `settings`: `storage_account`,
-and `region`, `account_kind` and `redundancy` for its price. No
+containers: its name in the Bucket's `uri`, and `region`,
+`account_kind` and `redundancy` in its `pricing_settings`. No
 shared access signature, account key, connection string,
 tenant or client ID is recorded anywhere, and nothing on an
 `azure` cloud account chooses the credentials a read uses
-(`AzureBlobSettings`).
+([*Azure containers*](../refreshPath-buckets.md#azure-credentials)).

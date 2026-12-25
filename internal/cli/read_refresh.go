@@ -17,6 +17,7 @@ import (
 	"github.com/varveio/varve/internal/localfs"
 	"github.com/varveio/varve/internal/storage"
 	"github.com/varveio/varve/internal/storagepath"
+	"github.com/varveio/varve/internal/swathsource"
 )
 
 const refreshReadHelp = "Refresh TARGET in the inventory in use, then read it"
@@ -162,8 +163,7 @@ func (s *session) checkRefreshedInventory(at resolved, inventory *apiv1.Inventor
 // is why it cannot read a disk of the machine VARVE_MACHINE names.
 func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string, onClient bool, refusal *diskRefusal) error {
 	st := at.storage
-	settings := readStorageSettings(st)
-	if s3 := settings.s3; s3 != nil && storage.IsDirectoryBucket(storage.BucketProviderS3, s3.Bucket) {
+	if isDirectoryBucket(st) {
 		return newFailure(apierr.CodeStorageNotListable, map[string]any{"storage_id": st.ID, "protocol": *st.Protocol},
 			"Varve cannot list "+at.label()+": it is an S3 directory bucket, which Varve does not read live",
 			importStep(s.app.host, at))
@@ -172,7 +172,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if refusal != nil {
 		return refusal.failure(s.app.host, at.label())
 	}
-	if fs := settings.filesystem; fs != nil && !onClient {
+	if fs := st.Filesystem; fs != nil && !onClient {
 		record, err := s.getRecord(ctx)
 		if err != nil {
 			return err
@@ -200,7 +200,7 @@ func (s *session) checkReadRefresh(ctx context.Context, at resolved, word string
 	if st.Kind == apiv1.StorageKindBucket && !strings.HasSuffix(at.path, "/") {
 		return newFailure(apierr.CodeInvalidRequest, nil, "--refresh needs a Bucket prefix ending in /", s.liveReadStep(ctx, at, word))
 	}
-	if settings.r2Endpoint() {
+	if bucket, _ := bucketRecord(st); swathsource.WalkRefused(bucket) {
 		return newFailure(apierr.CodeInvalidRequest, nil, "this Bucket cannot write a refreshed prefix into its inventory", s.liveReadStep(ctx, at, word))
 	}
 
@@ -228,7 +228,7 @@ func (s *session) checkReadRefreshFolder(ctx context.Context, at resolved) error
 		return s.checkLocalReadRefreshFolder(ctx, at)
 	}
 
-	if readStorageSettings(at.storage).filesystem == nil {
+	if at.storage.Filesystem == nil {
 		return nil
 	}
 
@@ -269,7 +269,7 @@ func (s *session) checkReadRefreshFolder(ctx context.Context, at resolved) error
 }
 
 func (s *session) checkLocalReadRefreshFolder(ctx context.Context, at resolved) error {
-	fs := readStorageSettings(at.storage).filesystem
+	fs := at.storage.Filesystem
 	if fs == nil {
 		return nil
 	}
@@ -339,7 +339,7 @@ func (s *session) liveReadStep(ctx context.Context, at resolved, word string) st
 // diskHere reports, for a step, whether at is on a disk of the machine
 // VARVE_MACHINE names, which no server reads live.
 func (s *session) diskHere(ctx context.Context, at resolved) bool {
-	settings := readStorageSettings(at.storage).filesystem
+	settings := at.storage.Filesystem
 	return settings != nil && s.namedHere(ctx).holds(settings.MachineID)
 }
 

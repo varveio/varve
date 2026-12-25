@@ -27,16 +27,16 @@ post:
   tags: [storage]
   summary: Add a Filesystem or Bucket to the record
   description: |
-    Choose `settings` for the storage kind and, for a Bucket, its
-    protocol. For a Filesystem, Varve checks the mount and marker. It can
+    Give `filesystem` for a disk or `uri` for a Bucket. For a
+    Filesystem, Varve checks the mount and marker. It can
     register a new folder below the mount point and take a first
     observation unless you set `refresh` to false. For a Filesystem of
-    another machine (`settings.machine_id`), Varve reads nothing and
+    another machine (`filesystem.machine_id`), Varve reads nothing and
     records the top of its mount.
 
     Varve writes a marker only on request. Adding a Bucket contacts the
     provider only for a requested location lookup. A repeat checks the
-    supplied settings against the record.
+    supplied members against the record.
 
     The full rules are in spec/api/addStorage.md, beside this file.
   requestBody:

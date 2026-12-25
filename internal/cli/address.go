@@ -33,7 +33,7 @@ func (s *session) addressed(ctx context.Context, storage apiv1.Storage, path str
 // Filesystem that has no slug, its machine; nil where it cannot be read.
 func (s *session) rooted(ctx context.Context, storage apiv1.Storage) resolved {
 	r := resolved{storage: storage}
-	filesystem := readStorageSettings(storage).filesystem
+	filesystem := storage.Filesystem
 	if storage.Slug != nil || filesystem == nil {
 		return r
 	}
@@ -148,7 +148,7 @@ func (s *session) recordFilesystems(ctx context.Context) ([]apiv1.Storage, error
 // for a path a disk mounted inside the Filesystem hides, and when the
 // machine was not read.
 func (r resolved) machineSpelling(path string) (string, bool) {
-	settings := readStorageSettings(r.storage).filesystem
+	settings := r.storage.Filesystem
 	if settings == nil || r.machine == nil {
 		return "", false
 	}

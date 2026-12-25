@@ -196,8 +196,7 @@ func TestInventoryRefreshLeaseOutlivesHandleReplacement(t *testing.T) {
 	t.Cleanup(func() { _ = browser.Close() })
 	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	region, pathStyle := "us-east-1", false
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "fixture-bucket", Region: &region, UsePathStyle: &pathStyle})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Namespace: "aws", Name: "fixture-bucket", Options: map[string]string{"region": "us-east-1", "path_style": "false"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +250,7 @@ func TestInventoryRefreshOpenFailuresAreUnavailable(t *testing.T) {
 	browser := &inventoryBrowser{open: make(map[string]*inventoryEntry)}
 	resolver := newRefreshObserverResolver("1", browser, resolverOptions{})
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "fixture-bucket"})
+	binding, err := storage.NewBucketRefreshBinding(storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Namespace: "gcs", Name: "fixture-bucket"})
 	if err != nil {
 		t.Fatal(err)
 	}

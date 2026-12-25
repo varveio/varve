@@ -160,7 +160,7 @@ func TestListPathsItemIsGetPath(t *testing.T) {
 func TestListPathsOfABucket(t *testing.T) {
 	record := newQueryRecord(t)
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 
 	empty := record.list(t, "archive", values())
 	if listed(empty) != " (1)" || empty.Items[0].StorageID[:3] != "bk_" {
@@ -223,7 +223,7 @@ func TestListPathsPages(t *testing.T) {
 	}
 
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 	keys := []string{"", "\x01", "\t/x", "a\"b\\c", "a+b c", "a/", "a//", "a<&>", "a b", "é/ü", "\U0001F600"}
 	for _, key := range keys[1:] {
 		body, _ := json.Marshal(map[string]string{"path": key})
@@ -246,7 +246,7 @@ func TestListPathsCursorBindsItsRequest(t *testing.T) {
 		record.register(t, "work", path, `,"refresh":false`)
 	}
 	slug, region := "archive", "us-east-1"
-	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Region: &region})
+	addTestBucket(t, record.backend.Service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Slug: &slug, Options: map[string]string{storage.OptionRegion: region}})
 
 	first := record.list(t, "work", values("under_path", "atlas", "limit", "1"))
 	if listed(first) != "atlas (3)" || first.NextCursor == nil {

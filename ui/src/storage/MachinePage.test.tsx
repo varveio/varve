@@ -53,7 +53,7 @@ function renderMachine(machine: Machine, answers: Record<string, unknown> = stor
 
 /** filesystem is a Filesystem of devbox at `path`. */
 function filesystem(id: string, slug: string, path: string, boot = false): Storage {
-  return { ...work, id, slug, uri: `file://${path}`, settings: { ...work.settings, path, boot_volume_group: boot ? { firmlinks: [{ machine_path: "/Users", filesystem_path: "Users" }] } : null } };
+  return { ...work, id, slug, uri: `file://${path}`, filesystem: { ...work.filesystem, path, boot_volume_group: boot ? { firmlinks: [{ machine_path: "/Users", filesystem_path: "Users" }] } : null } };
 }
 
 /** lines are the list's lines, each its link's text, the path beside it and its size. */
@@ -182,7 +182,7 @@ it("lists only its own Filesystems, in path order with a Mac's Data volume first
     filesystem("fs_d6jc2s8fctc5g3p2m7h0", "backup", "/Volumes/Backup"),
     filesystem("fs_d6jc2s8fctc5g3p2m7i0", "data", "/System/Volumes/Data", true),
     work,
-    { ...filesystem("fs_d6jc2s8fctc5g3p2m7j0", "elsewhere", "/srv"), settings: { ...work.settings, machine_id: labbox.id, path: "/srv" } },
+    { ...filesystem("fs_d6jc2s8fctc5g3p2m7j0", "elsewhere", "/srv"), filesystem: { ...work.filesystem, machine_id: labbox.id, path: "/srv" } },
   ];
   const answers = { ...storyAnswers(), "/api/v1/storage": page([archive, ...items]), "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7i0/path": measuredRoot("fs_d6jc2s8fctc5g3p2m7i0", 2048, { subtree: { ...measure(1, 2048, 8192), last_modified_at: null } }), "/api/v1/storage/fs_d6jc2s8fctc5g3p2m7h0/path": new Failure(501, "NOT_IMPLEMENTED"), [`/api/v1/storage/${work.id}/path`]: { ...archiveRoot, observation: null } };
   renderMachine({ ...devbox, slug: "devbox" }, answers, "/s/devbox?view=filesystems");

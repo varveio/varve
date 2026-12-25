@@ -21,17 +21,15 @@ func TestAListingOfAnUnknownProviderIsNotListable(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t)
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	region := "eu-west-1"
 	bucket := storage.BucketRecord{
-		ID:           extid.Payload{4},
-		Slug:         "archive",
-		Provider:     storage.BucketProviderGCS,
-		Namespace:    "gcs",
-		Name:         "example-archive",
-		Region:       &region,
-		LocationType: stringPointer("region"),
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:        extid.Payload{4},
+		Slug:      "archive",
+		Provider:  storage.BucketProviderGCS,
+		Namespace: "gcs",
+		Name:      "example-archive",
+		Pricing:   storage.BucketPricing{Location: stringPointer("eu-west-1"), LocationType: stringPointer("region")},
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	addTestBucket(t, store, bucket)
 	if _, err := store.db.ExecContext(ctx, "UPDATE bucket_bindings SET provider = 'r2'"); err != nil {
@@ -70,8 +68,7 @@ func linkedS3Bucket(t *testing.T, store *Store) extid.StorageID {
 		Provider:     storage.BucketProviderS3,
 		Namespace:    "aws",
 		Name:         "example-archive",
-		Region:       stringPointer("us-east-1"),
-		UsePathStyle: new(false),
+		Options:      map[string]string{"region": "us-east-1", "path_style": "false"},
 		CloudAccount: &account.ID,
 		CreatedAt:    now,
 		UpdatedAt:    now,
@@ -90,7 +87,7 @@ func TestASettingIsReadOnlyByItsExactName(t *testing.T) {
 	store := testStore(t)
 	linkedS3Bucket(t, store)
 	statements := []string{
-		`UPDATE bucket_bindings SET settings = json_set(settings, '$.REGION', 'eu-west-1')`,
+		`UPDATE bucket_bindings SET settings = json_set(settings, '$.options.REGION', 'eu-west-1')`,
 		`UPDATE cloud_accounts SET settings = json_set(settings, '$.AWS_PROFILE', 'nightly')`,
 	}
 	for _, statement := range statements {
@@ -104,8 +101,8 @@ func TestASettingIsReadOnlyByItsExactName(t *testing.T) {
 		t.Fatalf("list buckets = %+v, %v", buckets, err)
 	}
 	bucket := buckets[0]
-	if *bucket.Region != "us-east-1" || !bucket.UnreadSettings || *bucket.CloudAccountAWSProfile != "lab" {
-		t.Errorf("bucket region %q, unread %t, account profile %q; want us-east-1, true, lab", *bucket.Region, bucket.UnreadSettings, *bucket.CloudAccountAWSProfile)
+	if bucket.Region() != "us-east-1" || !bucket.UnreadSettings || *bucket.CloudAccountAWSProfile != "lab" {
+		t.Errorf("bucket region %q, unread %t, account profile %q; want us-east-1, true, lab", bucket.Region(), bucket.UnreadSettings, *bucket.CloudAccountAWSProfile)
 	}
 	accounts, err := store.ListCloudAccounts(ctx)
 	if err != nil || len(accounts) != 1 {
@@ -134,11 +131,11 @@ func TestAnUnknownSettingRefusesOnlyALiveRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listing binding with an unknown account setting = %v", err)
 	}
-	if bucket, _ := binding.Bucket(); bucket.AWSProfile == nil || *bucket.AWSProfile != "lab" {
-		t.Errorf("listing binding profile = %v, want lab", bucket.AWSProfile)
+	if bucket, _ := binding.Bucket(); bucket.Options["profile"] != "lab" {
+		t.Errorf("listing binding profile = %q, want lab", bucket.Options["profile"])
 	}
 
-	if _, err := store.db.ExecContext(ctx, `UPDATE bucket_bindings SET settings = json_set(settings, '$.jurisdiction', 'eu')`); err != nil {
+	if _, err := store.db.ExecContext(ctx, `UPDATE bucket_bindings SET settings = json_set(settings, '$.options.jurisdiction', 'eu')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.InventoryAttachmentBinding(ctx, id); err != nil {

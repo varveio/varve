@@ -65,7 +65,7 @@ func (handleInUse) GetInventoryHandle(context.Context, extid.StorageID) (storage
 func TestUsageFailsWhenItsEstimateOverflows(t *testing.T) {
 	store := openTestStore(context.Background(), t, filepath.Join(t.TempDir(), "varve.db"))
 	writer := teststorage.New(store, storage.Machine{Files: localfs.Inspector{}}, storage.Readers{}, nil, nil)
-	id := addTestBucket(t, writer, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("us-east-1")})
+	id := addTestBucket(t, writer, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "us-east-1"}})
 	service := teststorage.NewExplore(handleInUse{store}, explore.Readers{Usages: overflowingUsage{}}, nil)
 
 	_, err := service.Summarize(context.Background(), id, "", explore.UsageQuery{Depth: 1})

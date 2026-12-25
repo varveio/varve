@@ -27,7 +27,7 @@ func TestMachineRefresh(t *testing.T) {
 			"GET /api/v1/record":                            {ok(`{"own_machine": ` + standInMachine + `}`)},
 			"POST /api/v1/machines/devbox/refresh":          {{202, machineRefreshItems}},
 			refreshMachineRoute:                             {{202, machineRefreshItems}},
-			"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0":   {ok(`{"id": "fs_d6jc2t0fctc5g3p2m7h0", "slug": "media", "kind": "filesystem", "settings": {"path": "/mnt/media"}}`)},
+			"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0":   {ok(`{"id": "fs_d6jc2t0fctc5g3p2m7h0", "slug": "media", "kind": "filesystem", "filesystem": {"path": "/mnt/media"}}`)},
 			"GET /api/v1/inventories/" + standInInventoryID: work,
 		}
 	}
@@ -124,7 +124,7 @@ func TestMachineRefresh(t *testing.T) {
 				server, stand := serveRoutes(t, map[string][]standInAnswer{
 					refresh:       {{202, items}},
 					inventoryRead: {ok(completed)},
-					"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0": {ok(`{"id":"fs_d6jc2t0fctc5g3p2m7h0","slug":"media","kind":"filesystem","settings":{"path":"/mnt/media"}}`)},
+					"GET /api/v1/storage/fs_d6jc2t0fctc5g3p2m7h0": {ok(`{"id":"fs_d6jc2t0fctc5g3p2m7h0","slug":"media","kind":"filesystem","filesystem":{"path":"/mnt/media"}}`)},
 				})
 
 				args := append([]string{"machine", "refresh", "devbox", "-o", "tsv"}, tc.flag...)

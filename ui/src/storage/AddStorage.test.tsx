@@ -32,19 +32,19 @@ describe("bucketRequest", () => {
   });
 
   it("sends S3's optional path style and slug only when given", () => {
-    expect(bucketRequest(draft({ name: "logs", region: "us-east-1" }))).toEqual({ request: { kind: "bucket", protocol: "s3", settings: { bucket: "logs", region: "us-east-1" } } });
+    expect(bucketRequest(draft({ name: "logs", region: "us-east-1" }))).toEqual({ request: { uri: "s3://logs", options: { region: "us-east-1" } } });
     expect(bucketRequest(draft({ name: "logs", region: "auto", pathStyle: true, slug: "edge-logs" }))).toEqual({
-      request: { kind: "bucket", protocol: "s3", settings: { bucket: "logs", region: "auto", path_style: true }, slug: "edge-logs" },
+      request: { uri: "s3://logs", options: { region: "auto", path_style: true }, slug: "edge-logs" },
     });
   });
 
   it("sends GCS the name and slug alone, whatever the S3 fields hold", () => {
-    expect(bucketRequest(draft({ provider: "gcs", name: "archive", region: "us-east-1", pathStyle: true }))).toEqual({ request: { kind: "bucket", protocol: "gcs", settings: { bucket: "archive" } } });
-    expect(bucketRequest(draft({ provider: "gcs", name: "archive", slug: "photos" }))).toEqual({ request: { kind: "bucket", protocol: "gcs", settings: { bucket: "archive" }, slug: "photos" } });
+    expect(bucketRequest(draft({ provider: "gcs", name: "archive", region: "us-east-1", pathStyle: true }))).toEqual({ request: { uri: "gs://archive" } });
+    expect(bucketRequest(draft({ provider: "gcs", name: "archive", slug: "photos" }))).toEqual({ request: { uri: "gs://archive", slug: "photos" } });
   });
 
   it("keeps the name and region exactly as typed", () => {
-    expect(bucketRequest(draft({ name: " logs ", region: "us-east-1 " }))).toEqual({ request: { kind: "bucket", protocol: "s3", settings: { bucket: " logs ", region: "us-east-1 " } } });
+    expect(bucketRequest(draft({ name: " logs ", region: "us-east-1 " }))).toEqual({ request: { uri: "s3:// logs ", options: { region: "us-east-1 " } } });
   });
 });
 
@@ -61,8 +61,8 @@ describe("compatibleCommands", () => {
 
 describe("filesystemRequest", () => {
   it("sends an absolute path as typed, with the slug and the marker only when given", () => {
-    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/my work/100%" }))).toEqual({ request: { kind: "filesystem", settings: { path: "/data/my work/100%" } } });
-    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/work", slug: "work" }), true)).toEqual({ request: { kind: "filesystem", settings: { path: "/data/work", write_marker: true }, slug: "work" } });
+    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/my work/100%" }))).toEqual({ request: { filesystem: { path: "/data/my work/100%" } } });
+    expect(filesystemRequest(draft({ kind: "filesystem", path: "/data/work", slug: "work" }), true)).toEqual({ request: { filesystem: { path: "/data/work", write_marker: true }, slug: "work" } });
   });
 
   it("refuses a relative or empty path", () => {
@@ -259,7 +259,7 @@ describe("AddStoragePage", () => {
 
   it("adds / with no slug and opens it", async () => {
     const adds: unknown[] = [];
-    const root = { ...work, slug: null, settings: { ...work.settings, path: "/" } };
+    const root = { ...work, slug: null, filesystem: { ...work.filesystem, path: "/" } };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === "/api/v1/storage" && init?.method === "POST") {
@@ -274,7 +274,7 @@ describe("AddStoragePage", () => {
     await userEvent.type(screen.getByLabelText("Folder path"), "/");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${work.id}`));
-    expect(adds).toEqual([{ kind: "filesystem", settings: { path: "/" } }]);
+    expect(adds).toEqual([{ filesystem: { path: "/" } }]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -437,7 +437,7 @@ describe("AddStoragePage", () => {
 
   it("places the first Filesystem on this machine, though the record had no machine until it was added", async () => {
     const filesystemID = "fs_00000000000000000001";
-    const storage = { ...work, id: filesystemID, settings: { ...work.settings, path: "/data/work" } };
+    const storage = { ...work, id: filesystemID, filesystem: { ...work.filesystem, path: "/data/work" } };
     let added = false;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input).split("?", 1)[0];
@@ -591,7 +591,7 @@ describe("AddStoragePage's marker", () => {
       }
       if (url === "/api/v1/storage" && init?.method === "POST") {
         adds.push(JSON.parse(String(init.body)));
-        const storage = { ...work, id: filesystemID, slug: "usb", settings: { ...work.settings, path: "/media/usb" } };
+        const storage = { ...work, id: filesystemID, slug: "usb", filesystem: { ...work.filesystem, path: "/media/usb" } };
         return Response.json({ storage, created: true, registration_result: null, marker: { path: "/media/usb/.varveio-fs", ...marker } });
       }
       return Response.json({ items: [], total: 0, next_cursor: null });
@@ -656,7 +656,7 @@ describe("AddStoragePage's marker", () => {
     await userEvent.type(path, "/tmp");
     expect(box()).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(adds).toEqual([{ kind: "filesystem", settings: { path: "/tmp" } }]));
+    await waitFor(() => expect(adds).toEqual([{ filesystem: { path: "/tmp" } }]));
   });
 
   it("sends write_marker for a ticked box, opens the Filesystem whatever became of the marker, and says so there once", async () => {
@@ -670,7 +670,7 @@ describe("AddStoragePage's marker", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
     expect((await screen.findByRole("status")).textContent).toBe("Marker not written: the mount is read-only, or Varve may not write there");
-    expect(adds).toEqual([{ kind: "filesystem", settings: { path: "/media/usb", write_marker: true } }]);
+    expect(adds).toEqual([{ filesystem: { path: "/media/usb", write_marker: true } }]);
     expect(router.state.location.pathname).toBe("/s/usb");
 
     // Another Filesystem's page does not take it, and its own page shows it only once.

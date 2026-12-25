@@ -1,0 +1,15 @@
+type: object
+description: One part of a Bucket's address.
+required: [name, label]
+properties:
+  name:
+    type: string
+  label:
+    type: string
+    description: Its name for people.
+  pattern:
+    type: string
+    description: A regular expression its value matches; absent when there is none to give.
+example:
+  name: bucket
+  label: Bucket

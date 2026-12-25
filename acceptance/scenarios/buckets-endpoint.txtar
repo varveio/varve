@@ -1,6 +1,7 @@
 # One bucket name is another Bucket in another AWS partition, and another
-# at an endpoint. An endpoint is the same however it is spelled, and a repeat
-# that leaves --s3-path-style out states nothing about it. The list holds the
+# at an endpoint, which is addressed in the path unless told otherwise. An
+# endpoint is the same however it is spelled, and a repeat that leaves
+# --s3-path-style out states nothing about it. The list holds the
 # Buckets of every provider, and adding them creates no machine.
 
 varve storage add s3://example-archive --slug archive --s3-region eu-west-1
@@ -9,7 +10,7 @@ varve storage add s3://example-archive --slug archive-cn --s3-region cn-north-1 
 stdin stdout
 exec jq -e '.created == true and .storage.slug == "archive-cn"'
 
-varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 --s3-path-style -o json
+varve storage add s3://example-archive --slug archive-lab --s3-region us-east-1 --endpoint-url https://minio.lab.example:9000 -o json
 stdin stdout
 exec jq -S .
 capture BK stdout '"id": "(bk_[0-9a-v]{19}[0g])"'
@@ -42,12 +43,18 @@ exec jq -e '.total == 0 and .items == []'
     "cloud_account_id": null,
     "created_at": "@AT@",
     "description": null,
+    "filesystem": null,
     "id": "@BK@",
     "inventory_id": null,
     "inventory_retention": "two",
     "inventory_use": null,
     "kind": "bucket",
     "live_listing": true,
+    "options": {
+      "endpoint_url": "https://minio.lab.example:9000",
+      "path_style": true,
+      "region": "us-east-1"
+    },
     "pricing": {
       "currency": "USD",
       "dimensions": {},
@@ -56,15 +63,9 @@ exec jq -e '.total == 0 and .items == []'
       "region": "us-east-1",
       "service": "aws-s3"
     },
+    "pricing_settings": null,
     "protocol": "s3",
     "reader": "server",
-    "settings": {
-      "bucket": "example-archive",
-      "endpoint_url": "https://minio.lab.example:9000",
-      "path_style": true,
-      "profile": null,
-      "region": "us-east-1"
-    },
     "slug": "archive-lab",
     "tags": {},
     "updated_at": "@AT@",
@@ -81,12 +82,18 @@ exec jq -e '.total == 0 and .items == []'
     "cloud_account_id": null,
     "created_at": "@AT@",
     "description": null,
+    "filesystem": null,
     "id": "@BK@",
     "inventory_id": null,
     "inventory_retention": "two",
     "inventory_use": null,
     "kind": "bucket",
     "live_listing": true,
+    "options": {
+      "endpoint_url": "https://minio.lab.example:9000",
+      "path_style": true,
+      "region": "us-east-1"
+    },
     "pricing": {
       "currency": "USD",
       "dimensions": {},
@@ -95,15 +102,9 @@ exec jq -e '.total == 0 and .items == []'
       "region": "us-east-1",
       "service": "aws-s3"
     },
+    "pricing_settings": null,
     "protocol": "s3",
     "reader": "server",
-    "settings": {
-      "bucket": "example-archive",
-      "endpoint_url": "https://minio.lab.example:9000",
-      "path_style": true,
-      "profile": null,
-      "region": "us-east-1"
-    },
     "slug": "archive-lab",
     "tags": {},
     "updated_at": "@AT@",

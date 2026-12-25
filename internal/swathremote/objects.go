@@ -65,28 +65,31 @@ var _ seekparquet.Source = (*ObjectSource)(nil)
 // from it); a caller that reopens the same dataset passes the same cache to
 // keep its reads warm.
 func OpenObjects(ctx context.Context, location string, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
-	if err := ValidateLocation(location); err != nil {
-		return nil, err
-	}
-	store, err := remote.Open(ctx, location)
+	return openObjects(ctx, location, remote.Options{}, recorded, cache)
+}
+
+// OpenAnonymousObjects is OpenObjects without credentials, for a dataset in a
+// public bucket. Each restores the other's Snapshot.
+func OpenAnonymousObjects(ctx context.Context, location string, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	return openObjects(ctx, location, remote.Options{Anonymous: true}, recorded, cache)
+}
+
+func openObjects(ctx context.Context, location string, options remote.Options, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	store, err := remote.OpenWith(ctx, location, options)
 	if err != nil {
 		return nil, err
 	}
-
-	return openPinned(store, store.Scope(), store.Close, recorded, cache)
-}
-
-func openPinned(store objfile.Opener, scope string, closeStore func() error, recorded []byte, cache *objfile.ByteCache) (*ObjectSource, error) {
+	scope := store.Scope()
 	opener := objfile.Limit(objfile.Cache(store, scope, cache), maxConcurrentReads)
 	if recorded == nil {
 		pinned := objfile.Pin(opener, scope)
-		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
+		return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: store.Close}, nil
 	}
 	pinned, err := objfile.Restore(opener, scope, recorded)
 	if err != nil {
-		return nil, errors.Join(err, closeStore())
+		return nil, errors.Join(err, store.Close())
 	}
-	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: closeStore}, nil
+	return &ObjectSource{pinned: pinned, files: spsource.New(pinned), closeStore: store.Close}, nil
 }
 
 // Open opens name through the pins; after Close it fails with fs.ErrClosed.

@@ -42,7 +42,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 	t.Cleanup(func() { _ = closeRecord() })
 	serve := wiredServer(t, backend)
 
-	status, record := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`)
+	status, record := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "filesystem": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`)
 	if status != http.StatusCreated || record["registration"] != nil {
 		t.Fatalf("add the home's folder: %d %v", status, record)
 	}
@@ -50,7 +50,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 		t.Fatalf("the home is not registered: %d %v", status, own)
 	}
 
-	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(one)+`, "write_marker": true}}`)
+	status, added := serve(http.MethodPost, "/api/v1/storage", `{"slug": "work", "filesystem": {"path": `+swathtest.JSONFilesystemPath(one)+`, "write_marker": true}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add: %d %v", status, added)
 	}
@@ -77,7 +77,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 
 	// work requires its marker: a mount without it is refused, one with it
 	// takes the move, and the move writes nothing.
-	move := `{"kind": "filesystem", "settings": {"path": ` + swathtest.JSONFilesystemPath(two) + `}}`
+	move := `{"filesystem": {"path": ` + swathtest.JSONFilesystemPath(two) + `}}`
 	status, refused := serve(http.MethodPatch, "/api/v1/storage/work", move)
 	if status != http.StatusConflict || refused["error"].(map[string]any)["details"].(map[string]any)["reason"] != "missing" {
 		t.Fatalf("move to an unmarked mount: %d %v", status, refused)
@@ -114,7 +114,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 	}
 
 	status, moved := serve(http.MethodPatch, "/api/v1/storage/work", move)
-	if status != http.StatusOK || moved["settings"].(map[string]any)["path"] != two || moved["id"] != id {
+	if status != http.StatusOK || moved["filesystem"].(map[string]any)["path"] != two || moved["id"] != id {
 		t.Fatalf("move: %d %v", status, moved)
 	}
 	if _, err := os.Lstat(filepath.Join(one, ".varveio-fs")); err == nil {
@@ -122,7 +122,7 @@ func TestOpenBackendAddsAndMovesAFilesystem(t *testing.T) {
 	}
 
 	// The old place, now unmarked and free, is added again as a new disk.
-	status, again := serve(http.MethodPost, "/api/v1/storage", `{"slug": "fresh", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(one)+`}}`)
+	status, again := serve(http.MethodPost, "/api/v1/storage", `{"slug": "fresh", "filesystem": {"path": `+swathtest.JSONFilesystemPath(one)+`}}`)
 	if status != http.StatusCreated || again["storage"].(map[string]any)["id"] == id {
 		t.Fatalf("add the old place: %d %v", status, again)
 	}
@@ -152,7 +152,7 @@ func TestOpenBackendRepeatedAddRegistersTheOwnPaths(t *testing.T) {
 		t.Fatalf("the home is registered before the repeat: %d %v", status, own)
 	}
 
-	if status, repeat := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "kind": "filesystem", "settings": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`); status != http.StatusOK {
+	if status, repeat := serve(http.MethodPost, "/api/v1/storage", `{"slug": "temp", "filesystem": {"path": `+swathtest.JSONFilesystemPath(dir)+`}}`); status != http.StatusOK {
 		t.Fatalf("repeat: %d %v", status, repeat)
 	}
 	if status, own := serve(http.MethodGet, "/api/v1/storage/temp/path?path=home", ""); status != http.StatusOK || own["path"] != "home" {

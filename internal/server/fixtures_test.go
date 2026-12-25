@@ -279,9 +279,9 @@ func newStorageRecord(t *testing.T) storageRecord {
 	location, locationType := "us", "multi-region"
 	eastus, kind, redundancy := "eastus", "StorageV2", "LRS"
 	for _, bucket := range []storage.NewBucket{
-		{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archive, Region: &region, CloudAccount: &account.ID},
-		{Provider: storage.BucketProviderGCS, Name: "results", Region: &location, LocationType: &locationType},
-		{Provider: storage.BucketProviderAzure, Name: "images", StorageAccount: "mediastore", Region: &eastus, AccountKind: &kind, Redundancy: &redundancy},
+		{Provider: storage.BucketProviderS3, Name: "example-archive", Slug: &archive, Options: map[string]string{storage.OptionRegion: region}, CloudAccount: &account.ID},
+		{Provider: storage.BucketProviderGCS, Name: "results", Pricing: storage.BucketPricing{Location: &location, LocationType: &locationType}},
+		{Provider: storage.BucketProviderAzure, Name: "images", Namespace: "mediastore", Pricing: storage.BucketPricing{Region: &eastus, AccountKind: &kind, Redundancy: &redundancy}},
 	} {
 		addTestBucket(t, service, bucket)
 	}
@@ -329,11 +329,10 @@ func slugOf(storage apiv1.Storage) string {
 
 func filesystemSettings(t *testing.T, st apiv1.Storage) apiv1.FilesystemSettings {
 	t.Helper()
-	settings, err := st.Settings.AsFilesystemSettings()
-	if err != nil {
-		t.Fatalf("decode filesystem settings: %v", err)
+	if st.Filesystem == nil {
+		t.Fatalf("storage %s has no filesystem settings", st.ID)
 	}
-	return settings
+	return *st.Filesystem
 }
 
 // patchRecord is the storage record of newStorageRecord, Filesystem work
@@ -548,7 +547,7 @@ func (record *machineRecord) client(t *testing.T) *apiv1.ClientWithResponses {
 
 func wantRecordFeatures(t *testing.T) string {
 	t.Helper()
-	features := []string{"live.s3", "live.gcs", "live.azure_blob", "inventory.create", "query.groups"}
+	features := []string{"live.s3", "live.gcs", "live.azure_blob", "live.vercel_blob", "inventory.create", "query.groups"}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || storagepath.NativeWindows {
 		features = append(features, "live.filesystem")
 	}
@@ -766,7 +765,7 @@ func body(members string) string {
 
 func folder(path string, more ...string) string {
 	members := append([]string{`"path": ` + quote(path)}, more...)
-	return `"kind": "filesystem", "settings": {` + strings.Join(members, ", ") + `}`
+	return `"filesystem": {` + strings.Join(members, ", ") + `}`
 }
 
 func quote(text string) string {

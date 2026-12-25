@@ -37,60 +37,19 @@ export const storageListQuery = queryOptions({ queryKey: storageKeys.list, query
 
 export const storageQuery = (storage: string) => queryOptions({ queryKey: storageKeys.one(storage), queryFn: ({ signal }) => getStorage(storage, signal) });
 
-type SettingsMember = keyof SettingsByMember;
-
-type SettingsByMember = {
-  filesystem: components["schemas"]["FilesystemSettings"];
-  s3: components["schemas"]["S3Settings"];
-  gcs: components["schemas"]["GCSSettings"];
-  azure_blob: components["schemas"]["AzureBlobSettings"];
-};
-
-type Settings<Member extends SettingsMember> = SettingsByMember[Member];
-
-/** storageSettings reads the requested settings when they apply to the storage's kind and protocol. */
-export function storageSettings<Member extends SettingsMember>(
-  storage: Storage,
-  member: Member,
-): Settings<Member> | null;
-export function storageSettings(storage: Storage, member: SettingsMember): Settings<SettingsMember> | null {
-  if (member === "filesystem" ? storage.kind !== "filesystem" : storage.kind !== "bucket" || storage.protocol !== member) {
-    return null;
-  }
-
-  return storage.settings as Settings<SettingsMember>;
+/** storageOption is a Bucket's option as text, or null when it has none by that name. */
+export function storageOption(storage: Storage, name: string): string | null {
+  const value = storage.options?.[name];
+  return value === undefined ? null : String(value);
 }
 
-/** BrowserCreateSettings lists the create settings both browser bridges admit. */
-type BrowserCreateSettings = {
-  filesystem: { path: string; write_marker?: boolean; mount_only?: true };
-  s3: { bucket: string; region: string; path_style?: boolean };
-  gcs: { bucket: string };
-};
-
-/** NewStorage is the create body the browser sends. */
-export type NewStorage = { slug?: string } & {
-  [Member in keyof BrowserCreateSettings]: { settings: BrowserCreateSettings[Member] } &
-    (Member extends "filesystem" ? { kind: "filesystem" } : { kind: "bucket"; protocol: Member });
-}[keyof BrowserCreateSettings];
-
-type StorageCreate = {
-  [Member in keyof BrowserCreateSettings]: { member: Member; settings: BrowserCreateSettings[Member]; slug?: string };
-}[keyof BrowserCreateSettings];
+/** NewStorage is the create body the browser sends: what both browser bridges admit. */
+export type NewStorage = { slug?: string } & (
+  | { filesystem: { path: string; write_marker?: boolean; mount_only?: true } }
+  | { uri: string; options?: Record<string, string | boolean>; anonymous?: boolean }
+);
 
 type StoragePatch = Required<Pick<components["schemas"]["StoragePatch"], "inventory_id">>;
-
-/** storageBody builds a browser create body or an inventory selection patch. */
-export function storageBody(input: StorageCreate): NewStorage;
-export function storageBody(input: StoragePatch): StoragePatch;
-export function storageBody(input: StorageCreate | StoragePatch): NewStorage | StoragePatch {
-  if ("inventory_id" in input) return { inventory_id: input.inventory_id };
-
-  const { member, settings, slug } = input;
-  // StorageCreate pairs each member with the settings for that member.
-  const selectors = member === "filesystem" ? { kind: "filesystem" } : { kind: "bucket", protocol: member };
-  return { ...selectors, settings, ...(slug ? { slug } : {}) } as NewStorage;
-}
 
 /** CreateStorageResult is what adding storage did: the storage, whether it is new, and its marker. */
 export type CreateStorageResult = Omit<components["schemas"]["CreateStorageResult"], "storage"> & { storage: Storage };
@@ -105,5 +64,5 @@ export async function addStorage(request: NewStorage) {
 
 /** updateStorage applies one edit to a storage; `inventory_id` puts that inventory in use. */
 export async function updateStorage(storage: string, edit: StoragePatch) {
-  return patch<Storage>(route`/storage/${storage}`, storageBody(edit));
+  return patch<Storage>(route`/storage/${storage}`, { inventory_id: edit.inventory_id });
 }

@@ -14,7 +14,7 @@ func TestSwitchTurnedOff(t *testing.T) {
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
 		})
 		runAgainst(t, server, "storage", "add", nativeFixturePath("/mnt/work"), "--write-marker=false", "--mount-only=false", "--no-refresh=false", "--no-live-listing=false")
-		sameWrites(t, stand, `POST /api/v1/storage {"kind":"filesystem","settings":{"path":`+nativeFixtureQuote(nativeFixturePath("/mnt/work"))+`}}`)
+		sameWrites(t, stand, `POST /api/v1/storage {"filesystem":{"path":`+nativeFixtureQuote(nativeFixturePath("/mnt/work"))+`}}`)
 	})
 
 	t.Run("storage add of a Bucket", func(t *testing.T) {
@@ -22,7 +22,7 @@ func TestSwitchTurnedOff(t *testing.T) {
 			"POST /api/v1/storage": {refusal(400, "INVALID_REQUEST", `{}`)},
 		})
 		runAgainst(t, server, "storage", "add", "s3://archive", "--s3-region", "us-east-1", "--s3-path-style=false", "--live-listing=false")
-		sameWrites(t, stand, `POST /api/v1/storage {"kind":"bucket","protocol":"s3","settings":{"bucket":"archive","region":"us-east-1"}}`)
+		sameWrites(t, stand, `POST /api/v1/storage {"options":{"region":"us-east-1"},"uri":"s3://archive"}`)
 	})
 
 	t.Run("storage edit", func(t *testing.T) {

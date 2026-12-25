@@ -51,13 +51,12 @@ func testBucketReadsAgree(t *testing.T, s *suite) {
 	}{
 		{"GCS", func(r *record) storage.BucketRecord {
 			bucket := r.gcsBucket("archive", "archive")
-			bucket.Region, bucket.LocationType = new("us"), new("dual-region")
-			bucket.DualRegions = []string{"us-central1", "us-east1"}
+			bucket.Pricing = storage.BucketPricing{Location: new("us"), LocationType: new("dual-region"), DataLocations: []string{"us-central1", "us-east1"}}
 			return bucket
 		}},
 		{"S3", func(r *record) storage.BucketRecord {
 			bucket := r.s3Bucket("logs", "logs", "http://localhost:4566")
-			bucket.AWSProfile = new("audit")
+			bucket.Options["profile"] = "audit"
 			return bucket
 		}},
 		{"Settings", func(r *record) storage.BucketRecord {
@@ -216,7 +215,7 @@ func testBucketAddAtARecordedIdentity(t *testing.T, s *suite) {
 		{name: "SameIdentity", change: func(b *storage.BucketRecord) { b.Slug = "other" }},
 		{name: "Refused", change: func(b *storage.BucketRecord) { b.Slug = "other" }, refuse: true},
 		{name: "OtherNamespace", change: func(b *storage.BucketRecord) {
-			b.Slug, b.Namespace, b.EndpointURL = "other", "http://b.test", new("http://b.test")
+			b.Slug, b.Namespace, b.Options["endpoint_url"] = "other", "http://b.test", "http://b.test"
 		}, wantAdded: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

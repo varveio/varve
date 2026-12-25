@@ -28,20 +28,20 @@ type azurePricing struct {
 // through record, with pricing settings when pricing is not nil.
 func createAzureContainer(ctx context.Context, record *v1Record, storageAccount, name string, pricing *azurePricing) (apiv1.Storage, error) {
 	slug := apiv1.Slug(storageAccount + "-" + name)
-	container := apiv1.NewAzureBlobContainer{Container: name, StorageAccount: storageAccount}
+	request := apiv1.CreateStorageRequest{URI: new("az://" + storageAccount + "/" + name), Slug: &slug}
 	if pricing != nil {
-		container.Region, container.AccountKind, container.Redundancy = &pricing.region, &pricing.accountKind, &pricing.redundancy
+		request.PricingSettings = &apiv1.PricingSettings{Region: &pricing.region, AccountKind: &pricing.accountKind, Redundancy: &pricing.redundancy}
 	}
 
-	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: swathtest.NewStorageSettings(container), Slug: &slug})
+	created, err := record.AddStorage(ctx, request)
 	return created.Storage, err
 }
 
 // hasAzurePricing reports whether container shows the given pricing
 // settings.
 func hasAzurePricing(container apiv1.Storage, region string, accountKind apiv1.AzureAccountKind, redundancy apiv1.AzureRedundancy) bool {
-	settings, err := container.Settings.AsAzureBlobSettings()
-	return err == nil &&
+	settings := container.PricingSettings
+	return settings != nil &&
 		settings.Region != nil && *settings.Region == region &&
 		settings.AccountKind != nil && *settings.AccountKind == accountKind &&
 		settings.Redundancy != nil && *settings.Redundancy == redundancy
@@ -49,7 +49,7 @@ func hasAzurePricing(container apiv1.Storage, region string, accountKind apiv1.A
 
 // azurePricingPatch is a patch that sets an Azure container's pricing.
 func azurePricingPatch(region string, accountKind apiv1.AzureAccountKind, redundancy apiv1.AzureRedundancy) apiv1.StoragePatch {
-	return apiv1.StoragePatch{Kind: new(apiv1.StorageKindBucket), Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: patchStorageSettings(apiv1.AzureBlobPatch{
+	return apiv1.StoragePatch{PricingSettings: wire.Of(apiv1.PricingSettingsPatch{
 		Region:      wire.Of(region),
 		AccountKind: wire.Of(string(accountKind)),
 		Redundancy:  wire.Of(string(redundancy)),
@@ -63,18 +63,17 @@ func TestAzurePricingSettingsLocal(t *testing.T) {
 
 	images, err := createAzureContainer(ctx, selected, "mediastore", "images", &azurePricing{"EastUS", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS})
 	if err != nil || !hasAzurePricing(images, "eastus", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS) {
-		t.Fatalf("add with pricing = (%+v, %v)", images.Settings, err)
+		t.Fatalf("add with pricing = (%+v, %v)", images.PricingSettings, err)
 	}
 	videos, err := createAzureContainer(ctx, selected, "mediastore", "videos", nil)
-	videoSettings, settingsErr := videos.Settings.AsAzureBlobSettings()
-	if err != nil || settingsErr != nil || videoSettings.Container != "videos" || videoSettings.Region != nil || videoSettings.AccountKind != nil || videoSettings.Redundancy != nil {
-		t.Fatalf("add leaving pricing unset = (%+v, %v, %v)", videoSettings, err, settingsErr)
+	if err != nil || videos.URI != "az://mediastore/videos" || videos.PricingSettings != nil {
+		t.Fatalf("add leaving pricing unset = (%+v, %v)", videos, err)
 	}
 	if _, err := createAzureContainer(ctx, selected, "mediastore", "clips", &azurePricing{"westus", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS}); err != nil {
 		t.Fatalf("add with other pricing = %v", err)
 	}
 	region := "eastus"
-	if _, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolAzureBlob), Settings: swathtest.NewStorageSettings(apiv1.NewAzureBlobContainer{Container: "images", StorageAccount: "otherstore", Region: &region})}); !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
+	if _, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("az://otherstore/images"), PricingSettings: &apiv1.PricingSettings{Region: &region}}); !swathtest.HasCode(err, apierr.CodeInvalidRequest) {
 		t.Fatalf("add with a region alone = %v, want INVALID_REQUEST", err)
 	}
 
@@ -83,19 +82,18 @@ func TestAzurePricingSettingsLocal(t *testing.T) {
 	changedRedundancy := apiv1.AzureRedundancyGRS
 	updated, err := selected.UpdateStorage(ctx, videos.ID, azurePricingPatch(changedRegion, changedKind, changedRedundancy))
 	if err != nil || !hasAzurePricing(updated, "westeurope", apiv1.AzureAccountKindBlobStorage, apiv1.AzureRedundancyGRS) {
-		t.Fatalf("set pricing = (%+v, %v)", updated.Settings, err)
+		t.Fatalf("set pricing = (%+v, %v)", updated.PricingSettings, err)
 	}
 	shown, err := selected.GetStorage(ctx, images.ID)
 	if err != nil || !hasAzurePricing(shown, "eastus", apiv1.AzureAccountKindStorageV2, apiv1.AzureRedundancyLRS) {
-		t.Fatalf("another container of the storage account after set = (%+v, %v)", shown.Settings, err)
+		t.Fatalf("another container of the storage account after set = (%+v, %v)", shown.PricingSettings, err)
 	}
 
-	mixed := azurePricingPatch(changedRegion, changedKind, changedRedundancy)
-	// A settings object containing leaves from different providers is refused.
-	mixed.Settings = patchStorageSettings(map[string]any{"region": changedRegion, "location": changedRegion})
+	// Pricing settings of two protocols together are refused.
+	mixed := apiv1.StoragePatch{PricingSettings: wire.Of(apiv1.PricingSettingsPatch{Region: wire.Of(changedRegion), Location: wire.Of(changedRegion)})}
 	for name, patch := range map[string]apiv1.StoragePatch{
 		"mixed":         mixed,
-		"GCS location":  {Kind: new(apiv1.StorageKindBucket), Protocol: new(apiv1.StorageProtocolGcs), Settings: patchStorageSettings(apiv1.GCSPatch{Location: wire.Of(changedRegion)})},
+		"GCS location":  {PricingSettings: wire.Of(apiv1.PricingSettingsPatch{Location: wire.Of(changedRegion)})},
 		"bad kind":      azurePricingPatch(changedRegion, "Premium", changedRedundancy),
 		"bad redundant": azurePricingPatch(changedRegion, changedKind, "XRS"),
 	} {
@@ -104,7 +102,7 @@ func TestAzurePricingSettingsLocal(t *testing.T) {
 		}
 	}
 
-	archive, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{Bucket: "archive", Region: "us-east-1"})})
+	archive, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{URI: new("s3://archive"), Options: &apiv1.OptionValues{"region": "us-east-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

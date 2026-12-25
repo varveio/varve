@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -22,16 +21,11 @@ import (
 // storage before any request.
 type addForm string
 
-const (
-	addPath  addForm = "a path"
-	addS3    addForm = "s3://"
-	addGCS   addForm = "gs://"
-	addAzure addForm = "az://"
-)
+const addPath addForm = "a path"
 
 // addPathFlags are the flags of storage add that only a PATH takes, and
 // addURIFlags those that only a Bucket's URI takes: the contract's `for`.
-// A flag that only one provider's form takes is in providerAddFlags; any
+// A flag that only one provider's form takes is one of flagProvider; any
 // other takes every form.
 var (
 	addPathFlags = []string{"mount-only", "write-marker", "no-refresh", "machine"}
@@ -40,8 +34,8 @@ var (
 
 // addFlagTakes reports whether the storage add flag name takes form.
 func addFlagTakes(name string, form addForm) bool {
-	if scheme, found := providerAddFlags[name]; found {
-		return form == addForm(scheme+"://")
+	if protocol, found := storage.ProtocolOf(flagProvider(name, false)); found {
+		return form == addForm(protocol.Scheme+"://")
 	}
 	switch {
 	case slices.Contains(addPathFlags, name):
@@ -55,32 +49,23 @@ func addFlagTakes(name string, form addForm) bool {
 
 // storageAddRules are the pairs of storage add's flags that exclude each
 // other, in the contract's order.
-var storageAddRules = rules{excludes: [][2]string{
+var storageAddRules = rules{excludes: append(optionExcludes(false), [][2]string{
 	{"live-listing", "no-live-listing"},
-	{"s3-path-style", "no-s3-path-style"},
-	{"anonymous", "s3-profile"},
 	{"anonymous", "cloud-account"},
 	{"machine", "no-refresh"},
-}}
+}...)}
 
 // storageAddFlags are the values of storage add's flags.
 type storageAddFlags struct {
-	retention     string
-	reader        string
-	slug          string
-	description   string
-	tags          []string
-	s3Region      string
-	endpointURL   string
-	profile       string
-	cloudAccount  string
-	machine       string
-	location      string
-	locationType  string
-	dataLocations []string
-	azureRegion   string
-	accountKind   string
-	redundancy    string
+	retention    string
+	reader       string
+	slug         string
+	description  string
+	tags         []string
+	cloudAccount string
+	machine      string
+	options      optionFlags
+	pricing      pricingValues
 }
 
 func (a *app) newStorageAdd() *cobra.Command {
@@ -106,28 +91,19 @@ func (a *app) newStorageAdd() *cobra.Command {
 	flags.Bool("lookup-location", false, "Read and store the provider location in place of stated settings (S3 uses the stated region if skipped)")
 	flags.Bool("anonymous", false, "A public bucket, read without credentials")
 	stringFlag(command, &given.reader, "reader", "", "READER", "client: only the client that runs a command reads the Bucket; server: only the server")
-	stringFlag(command, &given.s3Region, "s3-region", "", "REGION", "The bucket's region; needed for s3://")
-	stringFlag(command, &given.endpointURL, "endpoint-url", "", "URL", "The endpoint of an S3-compatible service")
-	flags.Bool("s3-path-style", false, "Address the bucket in the URL path")
-	flags.Bool("no-s3-path-style", false, "Address the bucket in the host name (the default)")
-	stringFlag(command, &given.profile, "s3-profile", "", "NAME", "The AWS profile that reads it")
 	stringFlag(command, &given.cloudAccount, "cloud-account", "", "CLOUD_ACCOUNT", "The cloud account it belongs to")
-	stringFlag(command, &given.location, "gcs-location", "", "LOCATION", "The bucket's location, such as us-central1")
-	stringFlag(command, &given.locationType, "gcs-location-type", "", "TYPE", "region, dual-region or multi-region")
-	arrayFlag(command, &given.dataLocations, "gcs-data-location", "", "REGION", "One of the two regions of a dual-region")
-	stringFlag(command, &given.azureRegion, "azure-region", "", "REGION", "The storage account's region, such as eastus")
-	stringFlag(command, &given.accountKind, "azure-account-kind", "", "KIND", "StorageV2 or BlobStorage")
-	stringFlag(command, &given.redundancy, "azure-redundancy", "", "REDUNDANCY", "LRS, ZRS, GRS, RA-GRS, GZRS or RA-GZRS")
+	given.options.add(command, false)
+	given.pricing.add(command)
 
 	command.RunE = func(command *cobra.Command, args []string) error {
 		if err := (storageAddRules).check(command); err != nil {
 			return err
 		}
-		body, cloudAccount, err := storageAddRequest(a.host, command, args[0], given)
+		body, protocol, cloudAccount, err := storageAddRequest(a.host, command, args[0], given)
 		if err != nil {
 			return err
 		}
-		machine, err := a.diskMachine(command, body.Kind, given.machine)
+		machine, err := a.diskMachine(command, body.Filesystem != nil, given.machine)
 		if err != nil {
 			return err
 		}
@@ -138,16 +114,14 @@ func (a *app) newStorageAdd() *cobra.Command {
 		}
 
 		return a.run(command, writeRecord, addLimit, func(ctx context.Context, s *session) error {
-			if body.Protocol != nil {
-				s.storageProvider = *body.Protocol
-			}
+			s.storageProtocol = protocol
 			if cloudAccount != "" {
 				account, err := getCloudAccount(ctx, s, cloudAccount)
 				if err != nil {
 					return err
 				}
 				body.CloudAccountID = &account.ID
-				s.link = accountLink{bucket: s.storageProvider, account: account.Provider}
+				s.link = accountLink{bucket: s.storageProtocol, account: account.Provider}
 			}
 			disk, folder, err := s.diskToAdd(ctx, &body, machine, !command.Flags().Changed("machine"))
 			if err != nil {
@@ -210,27 +184,37 @@ func (a *app) newStorageAdd() *cobra.Command {
 }
 
 // storageAddRequest builds the addStorage body from the operand and the
-// flags, with the cloud account to resolve, and finds the mistakes the
+// flags, with a Bucket's protocol and the cloud account to resolve, and finds the mistakes the
 // operand's form makes: a flag of another form, s3:// without --s3-region, a
 // URI with a key.
-func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (apiv1.CreateStorageRequest, string, error) {
+func storageAddRequest(h host, command *cobra.Command, word string, given storageAddFlags) (body apiv1.CreateStorageRequest, protocol, cloudAccount string, err error) {
 	if err := h.grammar().refuseSignature(word); err != nil {
-		return apiv1.CreateStorageRequest{}, "", err
+		return apiv1.CreateStorageRequest{}, "", "", err
 	}
 
 	flags := command.Flags()
 	form := storageAddForm(word)
-	names := slices.Concat(addPathFlags, addURIFlags, slices.Collect(maps.Keys(providerAddFlags)))
+	names := slices.Concat(addPathFlags, addURIFlags, optionFlagNames(false))
+	for _, flag := range pricingFlags {
+		names = append(names, flag.name)
+	}
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		if flags.Changed(name) && !addFlagTakes(name, form) {
-			return apiv1.CreateStorageRequest{}, "", mistakef("--%s cannot be used with %s", name, form)
+			return apiv1.CreateStorageRequest{}, "", "", mistakef("--%s cannot be used with %s", name, form)
 		}
 	}
 
-	body := apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
+	body = apiv1.CreateStorageRequest{Tags: tagSet(given.tags)}
 	typed := typedFlags(flags)
-	if err := writeStorageSettings(h, storageCreate{body: &body, form: form, word: word, flags: given}, flags); err != nil {
-		return apiv1.CreateStorageRequest{}, "", err
+	if form == addPath {
+		err = writeFilesystemAdd(h, &body, word, typed)
+	} else {
+		described, _ := storage.ProtocolOfScheme(strings.TrimSuffix(string(form), "://"))
+		protocol = described.Name
+		err = writeBucketAdd(&body, described, word, given, flags)
+	}
+	if err != nil {
+		return apiv1.CreateStorageRequest{}, "", "", err
 	}
 	if typed("slug") {
 		body.Slug = &given.slug
@@ -254,7 +238,7 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	if typed("reader") {
 		reader, err := parseReader(given.reader)
 		if err != nil {
-			return apiv1.CreateStorageRequest{}, "", err
+			return apiv1.CreateStorageRequest{}, "", "", err
 		}
 		body.Reader = &reader
 	}
@@ -264,13 +248,33 @@ func storageAddRequest(h host, command *cobra.Command, word string, given storag
 	}
 
 	if !typed("cloud-account") {
-		return body, "", nil
+		return body, protocol, "", nil
 	}
-	cloudAccount, err := parseOperand(h, operandCloudAccount, given.cloudAccount)
+	cloudAccount, err = parseOperand(h, operandCloudAccount, given.cloudAccount)
 	if err != nil {
-		return apiv1.CreateStorageRequest{}, "", err
+		return apiv1.CreateStorageRequest{}, "", "", err
 	}
-	return body, cloudAccount, nil
+	return body, protocol, cloudAccount, nil
+}
+
+// writeFilesystemAdd sets the filesystem of a request for the disk that has
+// the folder word.
+func writeFilesystemAdd(h host, body *apiv1.CreateStorageRequest, word string, typed func(string) bool) error {
+	path, err := serverPath(h, "PATH", word)
+	if err != nil {
+		return err
+	}
+	body.Filesystem = &apiv1.NewFilesystem{Path: path}
+	if typed("mount-only") {
+		body.Filesystem.MountOnly = new(true)
+	}
+	if typed("write-marker") {
+		body.Filesystem.WriteMarker = new(true)
+	}
+	if typed("no-refresh") {
+		body.Refresh = new(false)
+	}
+	return nil
 }
 
 // checkAWSRegion refuses, as a mistake of the command line, the --s3-region

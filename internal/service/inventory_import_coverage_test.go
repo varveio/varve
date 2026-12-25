@@ -28,7 +28,7 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 	} {
 		record := newWiredRecord(t)
 		root := t.TempDir()
-		body, err := json.Marshal(map[string]any{"kind": "filesystem", "settings": map[string]any{"path": root}, "slug": "work"})
+		body, err := json.Marshal(map[string]any{"filesystem": map[string]any{"path": root}, "slug": "work"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +54,7 @@ func TestImportKeptToOneFilesystemThroughTheBackendIsTruncated(t *testing.T) {
 func TestImportOfARangeWithAnUnknownCountGivesNoExactCount(t *testing.T) {
 	record := newWiredRecord(t)
 	root := t.TempDir()
-	body, err := json.Marshal(map[string]any{"kind": "filesystem", "settings": map[string]any{"path": root}, "slug": "work"})
+	body, err := json.Marshal(map[string]any{"filesystem": map[string]any{"path": root}, "slug": "work"})
 	if err != nil {
 		t.Fatal(err)
 	}

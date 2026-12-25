@@ -25,7 +25,7 @@ import (
 func TestADryRunWritesNothing(t *testing.T) {
 	for _, atomic := range []bool{false, true} {
 		service := testService(t)
-		id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-preview", Region: stringPointer("us-east-1")})
+		id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-preview", Options: map[string]string{"region": "us-east-1"}})
 
 		outcomes, err := service.ApplyPathBatch(t.Context(), id, storage.PathBatch{
 			Atomic: atomic,
@@ -71,7 +71,7 @@ func (record failingState) GetMetadataState(ctx context.Context, id extid.Storag
 func TestABatchFailsWholeWhenTheRecordFails(t *testing.T) {
 	store := openTestStore(t.Context(), t, filepath.Join(t.TempDir(), "varve.db"))
 	service := teststorage.New(failingState{Store: store, path: "b/"}, storage.Machine{}, storage.Readers{}, nil, nil)
-	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-busy", Region: stringPointer("us-east-1")})
+	id := addTestBucket(t, service, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "example-busy", Options: map[string]string{"region": "us-east-1"}})
 
 	outcomes, err := service.ApplyPathBatch(t.Context(), id, storage.PathBatch{Items: []storage.PathBatchItem{{Path: "a/"}, {Path: "b/"}, {Path: "c/"}}})
 	if outcomes != nil {

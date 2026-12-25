@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { machineListQuery } from "../api/v1/machines";
-import { storageListQuery, storageSettings } from "../api/v1/storage";
+import { storageListQuery } from "../api/v1/storage";
 import { useRecordMachine } from "../storage/machines";
 
 /**
@@ -15,7 +15,7 @@ export function StorageGroups() {
 
   return <>
     {machines.data.map((machine) => {
-      const members = storage.data.filter((item) => storageSettings(item, "filesystem")?.machine_id === machine.id);
+      const members = storage.data.filter((item) => item.filesystem?.machine_id === machine.id);
       if (members.length === 0) return null;
       return <ul aria-label={machine.id === own.machine?.id ? `${machine.slug} (this machine)` : machine.slug} key={machine.id}>
         {members.map((item) => <li key={item.id}>{item.id}</li>)}

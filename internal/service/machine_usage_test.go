@@ -232,7 +232,7 @@ func TestMachineUsageTakesTheMachinesOwnPaths(t *testing.T) {
 	} {
 		added := mustCall(t, handler, http.MethodPost, "/api/v1/machines", `{"slug": "`+disk.machine+`"}`, http.StatusCreated)
 		id := added["machine"].(map[string]any)["id"].(string)
-		mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"kind": "filesystem", "slug": "`+disk.slug+`", "settings": {"path": `+strconv.Quote(disk.path)+`, "machine_id": "`+id+`"}}`, http.StatusCreated)
+		mustCall(t, handler, http.MethodPost, "/api/v1/storage", `{"slug": "`+disk.slug+`", "filesystem": {"path": `+strconv.Quote(disk.path)+`, "machine_id": "`+id+`"}}`, http.StatusCreated)
 		// The disk's listing, as its own machine writes it: a/f and b.
 		listing := fixture.list(t)
 		swathtest.EditManifest(t, listing, func(manifest map[string]any) {

@@ -1,0 +1,66 @@
+type: object
+description: |
+  One protocol this server reads Buckets by, with everything a client
+  needs to add one: the parts of its address, its options, and what
+  pricing settings it takes. A server of another version can have others.
+required: [name, label, scheme, address, options, anonymous, credentials, cloud_account_provider, pricing_settings]
+properties:
+  name:
+    type: string
+    description: What `Storage.protocol` says for a Bucket read by it.
+  label:
+    type: string
+    description: Its name for people.
+  scheme:
+    type: string
+    description: The scheme of its addresses, without `://`.
+  address:
+    type: array
+    description: >-
+      The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER`
+      has two. They follow the scheme, joined by `/`.
+    items:
+      $ref: 'ProtocolAddressPart.yaml'
+  options:
+    type: array
+    description: The options its Buckets take, in name order.
+    items:
+      $ref: 'ProtocolOption.yaml'
+  anonymous:
+    type: boolean
+    description: Whether a public Bucket can be read without credentials (`Storage.anonymous`).
+  credentials:
+    type: string
+    description: Where the machine that reads looks for credentials, in words for people.
+  cloud_account_provider:
+    type: string
+    nullable: true
+    description: >-
+      The provider whose cloud accounts its Buckets can belong to, a
+      `CloudAccount.provider`; null for none.
+  pricing_settings:
+    type: array
+    description: The members of `PricingSettings` its Buckets take.
+    items:
+      type: string
+example:
+  name: vercel_blob
+  label: Vercel Blob
+  scheme: vercel
+  address:
+    - {name: store, label: Store ID, pattern: '^store_[0-9A-Za-z]+$'}
+  options:
+    - name: token_env
+      type: string
+      label: Token variable
+      help: The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN
+      class: credential_ref
+      pattern: '^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$'
+      required: false
+      identity: false
+      costs: false
+      flag: vercel-token-env
+  anonymous: false
+  credentials: The BLOB_READ_WRITE_TOKEN environment variable
+  cloud_account_provider: null
+  pricing_settings: []

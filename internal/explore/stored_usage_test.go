@@ -70,7 +70,7 @@ func (record profiledRecord) GetInventoryRecord(_ context.Context, id extid.Payl
 }
 
 func (record profiledRecord) GetBucketByID(_ context.Context, id extid.Payload) (storage.BucketRecord, error) {
-	return storage.BucketRecord{ID: id, Provider: storage.BucketProviderS3, Name: "example-stored", Region: new("us-east-1")}, nil
+	return storage.BucketRecord{ID: id, Provider: storage.BucketProviderS3, Name: "example-stored", Options: map[string]string{"region": "us-east-1"}}, nil
 }
 
 func (record profiledRecord) StoredFigures(context.Context, extid.StorageID, string, bool) (storage.StoredFigures, error) {

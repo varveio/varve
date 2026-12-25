@@ -430,7 +430,7 @@ func TestS3CompatibleVendors(t *testing.T) {
 			name: "Tigris",
 			store: vendorStore{bucket: "example-tigris", host: "t3.storage.dev", region: "auto", size: 7,
 				keys: keys(2500, func(i int) []string { return []string{fmt.Sprintf("logs/%05d", i)} })},
-			args: []string{"s3://example-tigris", "--endpoint-url", "https://t3.storage.dev", "--s3-region", "auto"},
+			args: []string{"s3://example-tigris", "--endpoint-url", "https://t3.storage.dev", "--s3-region", "auto", "--no-s3-path-style"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

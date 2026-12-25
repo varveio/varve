@@ -22,8 +22,23 @@ It is an `object` when an object has exactly that key, otherwise `absent`.
 Varve holds no provider credentials.
 A live Bucket read uses no credentials with `anonymous` or when [`Storage.anonymous`](schemas/Storage.md#anonymous) is true.
 Otherwise the read uses the credentials the provider's own tools would find on the server's machine.
-For a credentialed S3 read, use the profile of [`S3Settings.profile`](../../providers/s3.yaml).
-For a credentialed Azure container read, use the credentials [`AzureBlobSettings`](schemas/AzureBlobSettings.md) lists.
+An option of class `credential_ref` names which of them: `profile` for S3, or `token_env` for Vercel Blob.
+An S3 Bucket with no `profile` uses the profile of its cloud account, when it has one.
+[`Protocol.credentials`](../../openapi/components/schemas/Protocol.yaml) says where each protocol looks.
+
+### Azure credentials
+
+A credentialed read of an Azure container uses the first of these that the server's environment holds when the read is made:
+
+1. A shared access signature in `AZURE_STORAGE_SAS_TOKEN`.
+2. An account key in `AZURE_STORAGE_KEY`.
+3. Entra ID through the Azure SDK's default chain: its own environment variables, a workload or managed identity, or a login of Azure's command line.
+
+A shared access signature and an account key belong to one storage account.
+A server has one environment, and uses them for every Azure container it reads, so a container of another storage account refuses the read (`access_denied`).
+A server that reads containers of several storage accounts uses Entra ID.
+
+### A read the provider refuses
 
 When the provider refuses or cannot be reached the answer is `STORAGE_UNREACHABLE` with its reason, and nothing is published.
 Credentials that are not found on the server's machine, or that cannot be loaded, are a refusal like the provider's own, with the reason `access_denied`, whichever the provider is.

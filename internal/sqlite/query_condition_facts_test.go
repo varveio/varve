@@ -25,7 +25,7 @@ func TestConditionFactsMatchMembers(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	bucket := addTestBucket(t, store, storage.BucketRecord{
 		ID: extid.Payload{94}, Slug: "facts", Provider: storage.BucketProviderS3, Namespace: "aws",
-		Name: "facts", Region: stringPointer("region-1"), UsePathStyle: boolPointer(false),
+		Name: "facts", Options: map[string]string{"region": "region-1", "path_style": "false"},
 		CreatedAt: now, UpdatedAt: now,
 	})
 	bucketID := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: bucket.ID}}

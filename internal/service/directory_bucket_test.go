@@ -38,12 +38,7 @@ func TestAnS3DirectoryBucketIsNotListed(t *testing.T) {
 	ctx := t.Context()
 	record := openV1Record(t)
 	created, err := record.AddStorage(ctx, apiv1.CreateStorageRequest{
-		Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolS3), Settings: swathtest.NewStorageSettings(apiv1.NewS3Bucket{
-			Bucket:      "logs--use1-az4--x-s3",
-			Region:      "us-east-1",
-			EndpointURL: &provider.URL,
-			PathStyle:   new(true),
-		}),
+		URI: new("s3://logs--use1-az4--x-s3"), Options: &apiv1.OptionValues{"region": "us-east-1", "endpoint_url": provider.URL, "path_style": true},
 		LiveListing: new(true),
 	})
 	if err != nil {

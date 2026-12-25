@@ -155,7 +155,7 @@ func TestAzureInventoryAdmissionByStorageAccount(t *testing.T) {
 		location string
 		reason   string
 	}{
-		{"another storage account's listing", otherAccount, fixture, `names storage account "fixtureacct", not "otheracct"`},
+		{"another storage account's listing", otherAccount, fixture, `source.uri "az://fixtureacct/fixture-container", not "az://otheracct/fixture-container"`},
 		{"a listing of a path inside the container", container, otherContainer, "source.uri"},
 		{"a versions listing", container, versions, "contains versions or generations"},
 		{"an S3 listing", container, swathtest.Dataset(t, swathtest.S3Objects), "schema swath/s3-objects/v1 is not a Bucket inventory"},

@@ -1,7 +1,7 @@
 # Add a bucket
 
-Put an S3 bucket, a Google Cloud Storage bucket or an Azure Blob container
-in your record.
+Put an S3 bucket, a Google Cloud Storage bucket, an Azure Blob container
+or a Vercel Blob store in your record.
 
 ## Before you begin
 
@@ -21,6 +21,7 @@ environment. See [Readers](../concepts/storage.md#readers).
 | Amazon S3 | AWS credentials. Use `--s3-profile` to select a named AWS profile. A linked cloud account can supply a profile when the Bucket has none. | `--s3-region` is required. |
 | Google Cloud Storage | Google Application Default Credentials. | Use `--gcs-location` and `--gcs-location-type`. If you chose the two regions for a dual-region bucket, give each with `--gcs-data-location`. |
 | Azure Blob Storage | Varve tries `AZURE_STORAGE_SAS_TOKEN` first, then `AZURE_STORAGE_KEY`, then the Azure SDK's default Entra ID credentials. | Use `--azure-region`, `--azure-account-kind` and `--azure-redundancy`. |
+| Vercel Blob | The store's token in `BLOB_READ_WRITE_TOKEN`. Use `--vercel-token-env` to name another variable. | None. |
 
 To try the sample addresses, use a fresh [practice record](../concepts/record.md#example).
 For a bucket at another S3 endpoint, see
@@ -159,6 +160,23 @@ Location:             us-central1 (region)
 stderr> …
 ```
 
+For Vercel Blob, put the store's ID in the address. If a project has several
+stores, name the variable that holds this one's token. It ends in
+`_READ_WRITE_TOKEN`, and Varve saves its name, never the token.
+
+<!-- example: seed=empty -->
+```console
+$ varve storage add vercel://store_a1B2c3D4 --vercel-token-env MEDIA_READ_WRITE_TOKEN --slug archive
+Added Bucket archive
+…
+Token variable:       MEDIA_READ_WRITE_TOKEN
+…
+stderr> …
+```
+
+A Vercel Blob store has no reads without a token, so it takes no `--anonymous`,
+and Varve estimates no cost for it.
+
 For Azure, put the storage account and container in the address.
 
 <!-- example: seed=empty -->
@@ -180,6 +198,7 @@ Check the location in your provider console.
 - **S3** — Find the AWS Region in the bucket properties.
 - **GCS** — Check the bucket location and location type.
 - **Azure** — Check the storage account location. Varve uses the location you supply.
+- **Vercel Blob** — Skip this step.
 
 To save the location that S3 or GCS reports, add `--lookup-location` to the add command.
 A server that serves other machines does not look up the location of a

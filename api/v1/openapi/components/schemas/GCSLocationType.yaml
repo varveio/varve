@@ -1,0 +1,4 @@
+type: string
+description: The kind of a GCS location, in Google's own spelling.
+enum: [region, dual-region, multi-region]
+example: multi-region

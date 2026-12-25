@@ -79,7 +79,7 @@ varve storage remove work --force -o json
 cp stdout got.json
 exec jq -S --slurpfile place place.json --arg view removal -f views.jq got.json
 stdin stdout
-exec jq -S 'del(.storage.settings.volume_id)'
+exec jq -S 'del(.storage.filesystem.volume_id)'
 cmp stdout want/removed.json
 
 # Of the files under inventories only the person's note is left, as it was.
@@ -154,6 +154,12 @@ echo "$((count + 0)) file, the note, as it was"
     "cloud_account_id": null,
     "created_at": "TIME",
     "description": null,
+    "filesystem": {
+      "boot_volume_group": null,
+      "machine_id": "MCH",
+      "marker_required": false,
+      "path": "MOUNT"
+    },
     "id": "FS",
     "inventory_id": "INV",
     "inventory_retention": "two",
@@ -171,15 +177,11 @@ echo "$((count + 0)) file, the note, as it was"
     },
     "kind": "filesystem",
     "live_listing": true,
+    "options": null,
     "pricing": null,
+    "pricing_settings": null,
     "protocol": null,
     "reader": null,
-    "settings": {
-      "boot_volume_group": null,
-      "machine_id": "MCH",
-      "marker_required": false,
-      "path": "MOUNT"
-    },
     "slug": "work",
     "tags": {},
     "updated_at": "TIME",

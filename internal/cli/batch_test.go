@@ -122,7 +122,7 @@ func TestRegisterFileOutput(t *testing.T) {
 	const (
 		id         = "bk_d6jc2u0fctc5g3p2m7hg"
 		batchRoute = "POST /api/v1/storage/" + id + "/paths/batch"
-		plainHTTP  = `{"id":"` + id + `","slug":"work","kind":"bucket","reader":"server","protocol":"s3","settings":{"endpoint_url":"http://minio.lab.example:9000"}}`
+		plainHTTP  = `{"id":"` + id + `","slug":"work","kind":"bucket","reader":"server","protocol":"s3","uri":"s3://work","options":{"endpoint_url":"http://minio.lab.example:9000"}}`
 		note       = "note: requests to this endpoint, with their signatures and any session token, are sent unencrypted and can be read or replayed on the network\n  endpoint: http://minio.lab.example:9000\n"
 		live       = `{"path":"atlas","status":"created","result":{"refresh":{"outcome":"succeeded","source":"live"}}}`
 		failed     = `{"path":"backup","status":"created","result":{"refresh":{"outcome":"failed","source":null}}}`

@@ -42,7 +42,7 @@ func TestMachineReadOmitsADefaultNameThatIsNotUsable(t *testing.T) {
 	}
 
 	taken := machineService(t, "archive")
-	addTestBucket(t, taken, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Region: stringPointer("region")})
+	addTestBucket(t, taken, storage.NewBucket{Provider: storage.BucketProviderS3, Name: "archive", Options: map[string]string{"region": "region"}})
 	got, err = taken.DefaultMachineSlug(ctx)
 	if err != nil || got != nil {
 		t.Fatalf("DefaultMachineSlug() for a host name a Bucket holds = (%v, %v), want none", got, err)

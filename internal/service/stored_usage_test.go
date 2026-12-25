@@ -67,7 +67,7 @@ func useStoredListing(t *testing.T, store *sqlite.Store, bucket extid.StorageID,
 func storedRecord(t *testing.T) (*listerRecord, extid.StorageID) {
 	t.Helper()
 	record := newListerRecord(t)
-	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}
@@ -410,7 +410,7 @@ func TestRefreshingARegisteredPathAboveTheLimitReadsIt(t *testing.T) {
 // path unmeasured.
 func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}
@@ -433,7 +433,7 @@ func TestRegisteringBeforeACountReadsThePath(t *testing.T) {
 func TestRegisteringUnderAPrefixListingReadsThePath(t *testing.T) {
 	record := openV1Record(t)
 	bucket, err := record.AddStorage(t.Context(), apiv1.CreateStorageRequest{
-		Slug: new("archive"), Kind: apiv1.StorageKindBucket, Protocol: new(apiv1.StorageProtocolGcs), Settings: swathtest.NewStorageSettings(apiv1.NewGCSBucket{Bucket: "fixture-gcs"}), LiveListing: new(false),
+		Slug: new("archive"), URI: new("gs://fixture-gcs"), LiveListing: new(false),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -532,7 +532,7 @@ func interleavedRecord(t *testing.T) (*interleavedStore, func(method, target, bo
 	t.Cleanup(func() { _ = closeAfterListings(backend, record.close)() })
 	serve := wiredServer(t, backend)
 
-	status, answer := serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}
@@ -608,7 +608,7 @@ func TestStoredUsageIsOfOneInventory(t *testing.T) {
 // lists every one.
 func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 	record := newListerRecord(t)
-	if status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`); status != http.StatusCreated {
+	if status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`); status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}
 	_, answer := record.serve("GET", "/api/v1/storage/priced", "")
@@ -649,7 +649,7 @@ func TestStoredUsageLeavesOutTheSmallerFolders(t *testing.T) {
 // observation from the same listing has it.
 func TestAnInventoryCountSumsTheLengthsOfAnImport(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}
@@ -763,7 +763,7 @@ func TestAnUnregisteredFolderIsCountedWholeAboveTheLimit(t *testing.T) {
 // above it is the stored answer still.
 func TestAUsageReportListsTheFirstChildFolders(t *testing.T) {
 	record := newListerRecord(t)
-	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","kind":"bucket","protocol":"s3","settings":{"bucket":"example-kept","region":"us-east-1"}}`)
+	status, answer := record.serve("POST", "/api/v1/storage", `{"slug":"priced","uri": "s3://example-kept", "options": {"region":"us-east-1"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("add bucket: %d %v", status, answer)
 	}

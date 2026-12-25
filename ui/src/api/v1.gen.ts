@@ -563,16 +563,16 @@ export interface paths {
         put?: never;
         /**
          * Add a Filesystem or Bucket to the record
-         * @description Choose `settings` for the storage kind and, for a Bucket, its
-         *     protocol. For a Filesystem, Varve checks the mount and marker. It can
+         * @description Give `filesystem` for a disk or `uri` for a Bucket. For a
+         *     Filesystem, Varve checks the mount and marker. It can
          *     register a new folder below the mount point and take a first
          *     observation unless you set `refresh` to false. For a Filesystem of
-         *     another machine (`settings.machine_id`), Varve reads nothing and
+         *     another machine (`filesystem.machine_id`), Varve reads nothing and
          *     records the top of its mount.
          *
          *     Varve writes a marker only on request. Adding a Bucket contacts the
          *     provider only for a requested location lookup. A repeat checks the
-         *     supplied settings against the record.
+         *     supplied members against the record.
          *
          *     The full rules are in spec/api/addStorage.md, beside this file.
          */
@@ -622,9 +622,8 @@ export interface paths {
         /**
          * Update a storage in the record
          * @description Varve applies the JSON Merge Patch in one transaction and returns the
-         *     updated storage. Use it to change the slug, edit settings or put an
-         *     inventory in use. If you send `settings`, also specify the target kind
-         *     and, for a Bucket, its protocol.
+         *     updated storage. Use it to change the slug, edit a Bucket's options or
+         *     pricing settings, or put an inventory in use.
          *
          *     When you change a Filesystem's mount point, Varve checks the new mount
          *     and marker. Files stay on disk and registrations keep their relative
@@ -636,6 +635,26 @@ export interface paths {
          *     The full rules are in spec/api/updateStorage.md, beside this file.
          */
         patch: operations["updateStorage"];
+        trace?: never;
+    };
+    "/protocols": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the protocols Buckets can be read by
+         * @description Answers what this server can add a Bucket of, and the options each kind takes, so that a client can offer them without knowing them. It reads nothing, and the answer changes only with the server's version.
+         */
+        get: operations["listProtocols"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/storage/{storage}/marker": {
@@ -1329,12 +1348,12 @@ export interface components {
          *     | `PATH_IS_ROOT` | 409 | Unregistering the root of a storage, or relinking it as the path named (the root as `to_path` is `INVALID_REQUEST`, check 4) | `storage_id` |
          *     | `INVENTORY_REQUIRED` | 409 | The operation reads the inventory in use and the storage has none; or it would read the storage live and `live_listing` is off, which `beginPathRefresh` and `completePathRefresh` answer too (`Storage.live_listing`, *Live or the inventory* in spec/api/schemas/Storage.md) | `storage_id`, or `machine_id` when a machine's usage has none of its Filesystems' inventories to read; `reason`: `no_inventory` or `live_listing_off` |
          *     | `SLUG_IN_USE` | 409 | The slug asked for is another resource's | `slug`, `resource` (the resource that has it: `machine`, `filesystem`, `bucket` or `cloud_account`), `id` |
-         *     | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `settings.path` for a move) |
+         *     | `STORAGE_CONFLICT` | 409 | Adding a storage that is already recorded, with a member that differs from what is recorded; or moving a Filesystem to another Filesystem's place | `storage_id` and `slug` (null for a Filesystem that has none) of the storage recorded, `field` (the member that differs; `filesystem.path` for a move) |
          *     | `FILESYSTEM_CONFLICT` | 409 | Adding a Filesystem, or the boot volume group of one, would put two Filesystems of one machine at one place (*Two Filesystems at one place* in spec/api/addStorage.md), or a machine would have both Windows paths and others (*The path on another machine* there) | `storage_id` of a Filesystem of that machine it conflicts with, `reason`: `same_place` or `other_path_form` |
          *     | `STORAGE_NOT_EMPTY` | 409 | Removing without `force` a storage that has registered paths that count, as `removeStorage` says, or inventories | `storage_id`, `path_count`, `inventory_count` |
          *     | `NOT_A_MOUNT` | 409 | A Filesystem's place must be the top of a mount, and the folder is not | `path`, `mount_path`, `path_in_mount` |
          *     | `MARKER_CONFLICT` | 409 | What is, or is not, at the top of a mount does not allow adding a Filesystem there, moving one there or writing its marker; `addStorage` lists the reasons | `reason`, `marker_path`, `marker_id` (null when the file holds no ID or is not there), `found_path`; for `recorded_elsewhere` and `other_machine` also `storage_id`, `slug` (null for a Filesystem that has none), `machine_id`, `recorded_path` of the Filesystem the marker names; for `missing` also `storage_id`, `slug` of the Filesystem that requires it |
-         *     | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `settings.region`, `settings.endpoint_url` and `settings.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `settings.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
+         *     | `STORAGE_UNREACHABLE` | 409 | The operation reads or writes the storage itself, and it cannot be reached. A live `listEntries` and a live `refreshPath` can return it, and so can `addStorage`, `writeStorageMarker` and the start of a Filesystem's listing (`createInventory`) | `storage_id`, `reason`: for a Filesystem an `UnreachableReason`; for a Bucket `not_found`, `access_denied` (the provider refused, or no credentials were found on the server's machine), `network`, `region_redirect` (S3 reports another region; with `region` when known) or `host_not_found`; with `host_not_found` also `host`. `host_not_found` is a host that the resolver of the server's machine says does not exist, found before any request is sent: the host the read is sent to, in the ASCII form that is dialed (an internationalized name in its `xn--` form), taken from the Bucket's own settings and never from what a provider answered. For `s3` it is the host the AWS SDK sends the request to, as the SDK selects it from `options.region`, `options.endpoint_url` and `options.path_style`, its region aliases included (`aws-global` is `s3.amazonaws.com`); for example `s3.us-east-1.amazonaws.com` with path style, `BUCKET.s3.us-east-1.amazonaws.com` without it for a Bucket whose name can be a host label, and the host of `options.endpoint_url`, or `BUCKET.` before it on the same terms, for a Bucket that has one; for `azure_blob` `ACCOUNT.blob.core.windows.net` for its storage account; and for `gcs` `storage.googleapis.com`, or the host of the emulator that the server's `STORAGE_EMULATOR_HOST` names. A host that is an address, or longer than DNS allows (253 octets, 63 for a label), is not looked up |
          *     | `ON_OTHER_MACHINE` | 409 | The operation reads or writes a disk, and the Filesystem or machine named is not the machine the server runs on. A live `listEntries` and a live `refreshPath` can return it, and so can moving a Filesystem, `writeStorageMarker`, `listMachineMounts`, `checkMachineFilesystemMarkers`, `createInventory`, `resumeInventory` and `refreshMachine` | `machine_id`, `storage_id` (when a Filesystem was named) |
          *     | `MACHINE_CONFLICT` | 409 | Adding a machine that is already recorded, with a member that differs from what is recorded (`addMachine`) | `machine_id` of the machine recorded, `field` (the member that differs) |
          *     | `CLOUD_ACCOUNT_CONFLICT` | 409 | Adding a cloud account that is already recorded, with a member that differs from what is recorded; or giving a cloud account a provider's ID that another has | `cloud_account_id` of the cloud account recorded, `field` (the member that differs) |
@@ -2959,24 +2978,24 @@ export interface components {
             /** @description The provider URI including the requested prefix. */
             uri: string;
             storage_id?: components["schemas"]["StorageID"];
-            /** @description The S3 region used, when applicable. */
-            s3_region?: string;
+            /** @description The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one. */
+            options?: components["schemas"]["BucketOptions"];
         } & components["schemas"]["PathUsageFields"];
         /** @description An unsigned live result identified by its requested URI. */
         PublicBucketPathPatterns: {
             /** @description The provider URI including the requested prefix. */
             uri: string;
             storage_id?: components["schemas"]["StorageID"];
-            /** @description The S3 region used, when applicable. */
-            s3_region?: string;
+            /** @description The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one. */
+            options?: components["schemas"]["BucketOptions"];
         } & components["schemas"]["PathPatternFields"];
         /** @description An unsigned live result identified by its requested URI. */
         PublicBucketEntries: {
             /** @description The provider URI including the requested prefix. */
             uri: string;
             storage_id?: components["schemas"]["StorageID"];
-            /** @description The S3 region used, when applicable. */
-            s3_region?: string;
+            /** @description The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one. */
+            options?: components["schemas"]["BucketOptions"];
         } & components["schemas"]["EntryPage"];
         /**
          * @description One page of the entries directly inside a folder or under a key prefix.
@@ -4618,12 +4637,6 @@ export interface components {
          */
         BucketReader: "client" | "server";
         /**
-         * @description The protocol a Bucket is read by, which is no company: an `s3` Bucket may be at any S3-compatible endpoint. Create and patch requests select a Bucket's `settings` schema with this closed list. A response may show any stored protocol string (`Storage.protocol`).
-         * @example s3
-         * @enum {string}
-         */
-        StorageProtocol: "s3" | "gcs" | "azure_blob";
-        /**
          * @description A Filesystem or a Bucket: a place whose paths can be registered.
          *
          *     The full rules are in spec/api/schemas/Storage.md, beside this file.
@@ -4642,13 +4655,15 @@ export interface components {
          *       "inventory_use": null,
          *       "created_at": "2026-11-18T10:02:11.482019000Z",
          *       "updated_at": "2026-11-18T10:05:40.006120000Z",
-         *       "settings": {
+         *       "protocol": null,
+         *       "filesystem": {
          *         "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *         "path": "/mnt/work",
          *         "marker_required": false,
          *         "boot_volume_group": null
          *       },
-         *       "protocol": null,
+         *       "options": null,
+         *       "pricing_settings": null,
          *       "cloud_account_id": null,
          *       "anonymous": false,
          *       "reader": null,
@@ -4660,7 +4675,7 @@ export interface components {
             /** @description The storage's slug. A Bucket always has one; null for a Filesystem that has none (`Slug`). */
             slug: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
             kind: components["schemas"]["StorageKind"];
-            /** @description Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. It is made from the settings below and identifies nothing: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
+            /** @description Where the storage is, for showing: `file:///mnt/work`, `s3://example-archive`, `gs://example-results`, `az://mediastore/images`. For a Bucket it is the address it was added by. It alone does not identify one: two S3 Buckets at different endpoints can show the same URI. It is the empty string for a Bucket whose protocol this server does not know. */
             readonly uri: string;
             /** @description Free text about the storage; null when there is none. */
             description: string | null;
@@ -4714,11 +4729,16 @@ export interface components {
             readonly inventory_id: (components["schemas"]["InventoryID"] | components["schemas"]["NullValue"]) | null;
             /** @description When the storage was added. */
             created_at: components["schemas"]["Timestamp"];
-            /** @description When its slug, settings, description or tags last changed. A refresh does not move it. */
+            /** @description When its slug, description, tags or any setting last changed. A refresh does not move it. */
             updated_at: components["schemas"]["Timestamp"];
-            settings: components["schemas"]["StorageSettings"];
-            /** @description A Bucket's protocol; null for a Filesystem. It is an open string: any string is taken, and `StorageProtocol` lists the values this server knows. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with that protocol exactly as it is stored. */
-            readonly protocol: (components["schemas"]["StorageProtocol"] | string | components["schemas"]["NullValue"]) | null;
+            /** @description The protocol a Bucket is read by, a `Protocol.name` such as `s3`, `gcs` or `azure_blob`; null for a Filesystem. It is no company: an `s3` Bucket may be at any S3-compatible endpoint. A Bucket whose protocol this server does not know, as a later release may have recorded, is shown with it as it is stored. */
+            readonly protocol: string | null;
+            /** @description Where a Filesystem is; null for a Bucket. */
+            filesystem: (components["schemas"]["FilesystemSettings"] | components["schemas"]["NullValue"]) | null;
+            /** @description The options a Bucket was given, and those Varve filled in when it was added; `{}` when there are none, and null for a Filesystem. A read-only server leaves out each of class `credential_ref`. */
+            options: (components["schemas"]["BucketOptions"] | components["schemas"]["NullValue"]) | null;
+            /** @description What a Bucket's price was stated to depend on; null when nothing was, and for a Filesystem. */
+            pricing_settings: (components["schemas"]["PricingSettings"] | components["schemas"]["NullValue"]) | null;
             /**
              * @description The cloud account a Bucket belongs to; null when none is
              *     stated, and for a Filesystem.
@@ -4745,13 +4765,206 @@ export interface components {
             reader: (components["schemas"]["BucketReader"] | components["schemas"]["NullValue"]) | null;
             /** @description The receipt of the inventory in use, beside `inventory_id`; null when none is in use. Every answer that has a `Storage` has it, and in the `storage` of `removeStorage`'s answer it is the receipt as it was just before the storage was removed (`StorageRemoval`). */
             inventory_use?: (components["schemas"]["InventoryUse"] | components["schemas"]["NullValue"]) | null;
-            /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from the Bucket's settings. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. */
+            /** @description The Bucket's price line: the table its costs are worked out with, as `PathUsage.pricing` is in a usage report of it. Which table prices a Bucket is decided by the server alone (`StoragePricing`), and a client that names the table reads it here and not from `options` or `pricing_settings`. Every answer that has a `Storage` has it. Null for a Filesystem, and for a Bucket that has no price line. */
             pricing?: (components["schemas"]["StoragePricing"] | components["schemas"]["NullValue"]) | null;
         };
-        StorageSettings: components["schemas"]["FilesystemSettings"] | components["schemas"]["S3Settings"] | components["schemas"]["GCSSettings"] | components["schemas"]["AzureBlobSettings"] | components["schemas"]["OpaqueStorageSettings"];
-        OpaqueStorageSettings: {
-            [key: string]: unknown;
+        /**
+         * @description One protocol this server reads Buckets by, with everything a client
+         *     needs to add one: the parts of its address, its options, and what
+         *     pricing settings it takes. A server of another version can have others.
+         * @example {
+         *       "name": "vercel_blob",
+         *       "label": "Vercel Blob",
+         *       "scheme": "vercel",
+         *       "address": [
+         *         {
+         *           "name": "store",
+         *           "label": "Store ID",
+         *           "pattern": "^store_[0-9A-Za-z]+$"
+         *         }
+         *       ],
+         *       "options": [
+         *         {
+         *           "name": "token_env",
+         *           "type": "string",
+         *           "label": "Token variable",
+         *           "help": "The environment variable that holds the store's token, such as MEDIA_READ_WRITE_TOKEN",
+         *           "class": "credential_ref",
+         *           "pattern": "^[A-Z][A-Z0-9_]{0,100}_READ_WRITE_TOKEN$",
+         *           "required": false,
+         *           "identity": false,
+         *           "costs": false,
+         *           "flag": "vercel-token-env"
+         *         }
+         *       ],
+         *       "anonymous": false,
+         *       "credentials": "The BLOB_READ_WRITE_TOKEN environment variable",
+         *       "cloud_account_provider": null,
+         *       "pricing_settings": []
+         *     }
+         */
+        Protocol: {
+            /** @description What `Storage.protocol` says for a Bucket read by it. */
+            name: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description The scheme of its addresses, without `://`. */
+            scheme: string;
+            /** @description The parts of a Bucket's address, in order: `az://ACCOUNT/CONTAINER` has two. They follow the scheme, joined by `/`. */
+            address: components["schemas"]["ProtocolAddressPart"][];
+            /** @description The options its Buckets take, in name order. */
+            options: components["schemas"]["ProtocolOption"][];
+            /** @description Whether a public Bucket can be read without credentials (`Storage.anonymous`). */
+            anonymous: boolean;
+            /** @description Where the machine that reads looks for credentials, in words for people. */
+            credentials: string;
+            /** @description The provider whose cloud accounts its Buckets can belong to, a `CloudAccount.provider`; null for none. */
+            cloud_account_provider: string | null;
+            /** @description The members of `PricingSettings` its Buckets take. */
+            pricing_settings: string[];
         };
+        /**
+         * @description One part of a Bucket's address.
+         * @example {
+         *       "name": "bucket",
+         *       "label": "Bucket"
+         *     }
+         */
+        ProtocolAddressPart: {
+            name: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description A regular expression its value matches; absent when there is none to give. */
+            pattern?: string;
+        };
+        /**
+         * @description One option of a protocol's Buckets (`Storage.options`).
+         * @example {
+         *       "name": "requester_pays",
+         *       "type": "bool",
+         *       "label": "Requester pays",
+         *       "help": "Accept the request charges of a requester-pays bucket",
+         *       "class": "plain",
+         *       "required": false,
+         *       "identity": false,
+         *       "costs": true,
+         *       "flag": "s3-requester-pays"
+         *     }
+         */
+        ProtocolOption: {
+            name: string;
+            /**
+             * @description An `enum` is a string among `values`.
+             * @enum {string}
+             */
+            type: "string" | "bool" | "enum";
+            /** @description The values of an `enum`; absent for another type. */
+            values?: string[];
+            /** @description A regular expression a `string` matches; absent when there is none to give. */
+            pattern?: string;
+            /** @description Its name for people. */
+            label: string;
+            /** @description What it does, in one sentence. */
+            help: string;
+            /** @description What its value is: `plain`; `endpoint`, the URL the Bucket is read at; or `credential_ref`, the name of a credential on the machine that reads, never the credential. A client treats a class it does not know as it treats `credential_ref`. */
+            class: string;
+            /** @description Whether a Bucket cannot be added without it. */
+            required: boolean;
+            /** @description Whether it says which Bucket this is, so that it never changes. */
+            identity: boolean;
+            /** @description Whether setting it can charge the reader's own account. */
+            costs: boolean;
+            /** @description The flag of `varve storage add` that gives it, without the dashes. */
+            flag: string;
+        };
+        /**
+         * @description Every protocol this server reads Buckets by.
+         * @example {
+         *       "items": []
+         *     }
+         */
+        ProtocolList: {
+            items: components["schemas"]["Protocol"][];
+        };
+        /**
+         * @description A Bucket's options by name, as its protocol declares them (`Protocol.options`): a boolean for an option of type `bool`, a string for any other. An option left out has its protocol's default. An option the protocol does not have is refused with `INVALID_REQUEST`, its `details.field` naming it, as `options.region`.
+         * @example {
+         *       "region": "eu-west-1"
+         *     }
+         */
+        BucketOptions: {
+            [key: string]: string | boolean;
+        };
+        /**
+         * @description The options of a Bucket to change, by name. A value sets one, null removes one so that its default applies, and the others are left alone. Null is refused for an option its protocol requires, and so is any change that would make the Bucket another one: its `endpoint_url`, or a region in another AWS partition.
+         * @example {
+         *       "profile": "lab-readonly",
+         *       "requester_pays": null
+         *     }
+         */
+        BucketOptionsPatch: {
+            [key: string]: (string | boolean | components["schemas"]["NullValue"]) | null;
+        };
+        /**
+         * @description What only the price of a Bucket's objects depends on, as the person who added it stated it, or for a GCS location as Google Cloud answered `CreateStorageRequest.lookup_location`. `Protocol.pricing_settings` names the members a protocol's Buckets take; any other is refused with `INVALID_REQUEST`. A GCS Bucket has `location` and `location_type` together, and `data_locations` only for a `dual-region`. An Azure container has `region`, `account_kind` and `redundancy` together. An S3 Bucket is priced by its `region` option and has none.
+         * @example {
+         *       "location": "us",
+         *       "location_type": "multi-region"
+         *     }
+         */
+        PricingSettings: {
+            /** @description The GCS bucket's location, in lowercase, such as `us-central1`, `us` or `nam4`. */
+            location?: string;
+            location_type?: components["schemas"]["GCSLocationType"];
+            /** @description The two regions of a dual-region whose regions the owner chose, in lowercase. */
+            data_locations?: string[];
+            /** @description The Azure location the storage account is priced at, in lowercase, such as `eastus`. */
+            region?: string;
+            account_kind?: components["schemas"]["AzureAccountKind"];
+            redundancy?: components["schemas"]["AzureRedundancy"];
+        };
+        /**
+         * @description The pricing settings of a Bucket to change. A value sets a member and null removes one. The Bucket must have, after the patch, the members `PricingSettings` says belong together. With `all_containers` (`updateStorage`) the result is given to every container of the storage account.
+         * @example {
+         *       "region": "westeurope",
+         *       "account_kind": "StorageV2",
+         *       "redundancy": "ZRS"
+         *     }
+         */
+        PricingSettingsPatch: {
+            location?: string | null;
+            /** @description A `GCSLocationType`. */
+            location_type?: string | null;
+            data_locations?: string[] | null;
+            region?: string | null;
+            /** @description An `AzureAccountKind`. */
+            account_kind?: string | null;
+            /** @description An `AzureRedundancy`. */
+            redundancy?: string | null;
+        };
+        /**
+         * @description The kind of a GCS location, in Google's own spelling.
+         * @example multi-region
+         * @enum {string}
+         */
+        GCSLocationType: "region" | "dual-region" | "multi-region";
+        /**
+         * @description An Azure storage account's kind, in Azure's own spelling: general-purpose v2, or the legacy Blob Storage account.
+         * @example StorageV2
+         * @enum {string}
+         */
+        AzureAccountKind: "StorageV2" | "BlobStorage";
+        /**
+         * @description An Azure storage account's redundancy, in Azure's own spelling.
+         * @example LRS
+         * @enum {string}
+         */
+        AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
+        /**
+         * @description The name of a profile in the AWS shared configuration on the machine that reads a Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
+         * @example lab-readonly
+         */
+        AWSProfile: string;
         FilesystemVolumeID: {
             /** @description The kind of identity observed, such as `apfs_volume_uuid`. */
             kind: string;
@@ -4811,95 +5024,6 @@ export interface components {
             /** @description The path inside the Filesystem that it leads to. */
             filesystem_path: string;
         };
-        /**
-         * @description An S3 bucket, or a bucket of a service that speaks the S3 protocol. Varve holds no credential for it.
-         * @example {
-         *       "bucket": "example-archive",
-         *       "region": "eu-west-1",
-         *       "endpoint_url": null,
-         *       "path_style": false,
-         *       "profile": null
-         *     }
-         */
-        S3Settings: {
-            /** @description The bucket's name at the provider. Fixed when the Bucket is added. */
-            bucket: string;
-            /** @description The region requests are signed for, such as `eu-west-1`. For a bucket with no `endpoint_url` it also gives the AWS partition the name is unique in (`addStorage`), so it can be corrected only within that partition. For a bucket at an endpoint it is a setting like any other. */
-            region: string;
-            /**
-             * Format: uri
-             * @description The endpoint of an S3-compatible service, in the form `addStorage` stores it in; null for AWS itself. It is part of which bucket this is, and never changes.
-             */
-            endpoint_url: string | null;
-            /** @description Whether the bucket is addressed in the URL path, as some S3-compatible services need. A setting, not part of which bucket this is; it is fixed when the Bucket is added, and no patch changes it. It is the value in effect, whether the request gave it or left it out: `true` for a Bucket added without it at an `http` endpoint whose host is not loopback (`NewS3Bucket.path_style`). */
-            path_style: boolean;
-            /** @description The AWS profile that reads this Bucket, in place of its cloud account's; null for none. */
-            profile: (components["schemas"]["AWSProfile"] | components["schemas"]["NullValue"]) | null;
-        };
-        /**
-         * @description The name of a profile in the AWS shared configuration on the machine that reads the Bucket (`Storage.reader`): the server's, or the client's for a Bucket read by the client, where a read fails when it has no such profile. It is a name and never a credential: keys, SSO and assumed roles stay in that configuration.
-         * @example lab-readonly
-         */
-        AWSProfile: string;
-        /**
-         * @description A Google Cloud Storage bucket. Its location is what the person who added it stated, and it is null when not stated: nothing is looked up, unless the request that added it asked for that (`CreateStorageRequest.lookup_location`), and then it is what Google Cloud answered when it was added. `location`, `location_type` and `data_locations` are stated and changed together.
-         * @example {
-         *       "bucket": "example-results",
-         *       "location": "us",
-         *       "location_type": "multi-region",
-         *       "data_locations": null
-         *     }
-         */
-        GCSSettings: {
-            /** @description The bucket's name. Fixed when the Bucket is added. */
-            bucket: string;
-            /** @description The bucket's location in lowercase, such as `us-central1`, `us` or `nam4`; null when not stated. */
-            location: string | null;
-            /** @description Null exactly when `location` is null. */
-            location_type: (components["schemas"]["GCSLocationType"] | components["schemas"]["NullValue"]) | null;
-            /** @description The two regions of a dual-region whose regions the owner chose, in lowercase; null otherwise. */
-            data_locations: string[] | null;
-        };
-        /**
-         * @description The kind of a GCS location, in Google's own spelling.
-         * @example multi-region
-         * @enum {string}
-         */
-        GCSLocationType: "region" | "dual-region" | "multi-region";
-        /**
-         * @description One container of an Azure storage account.
-         *
-         *     The full rules are in spec/api/schemas/AzureBlobSettings.md, beside this file.
-         * @example {
-         *       "storage_account": "mediastore",
-         *       "container": "images",
-         *       "region": "eastus",
-         *       "account_kind": "StorageV2",
-         *       "redundancy": "LRS"
-         *     }
-         */
-        AzureBlobSettings: {
-            /** @description The storage account the container is in. Fixed when the Bucket is added. */
-            storage_account: string;
-            /** @description The container's name. Fixed when the Bucket is added. */
-            container: string;
-            /** @description The Azure location the storage account is priced at, in lowercase, such as `eastus`; null when not stated. */
-            region: string | null;
-            account_kind: (components["schemas"]["AzureAccountKind"] | components["schemas"]["NullValue"]) | null;
-            redundancy: (components["schemas"]["AzureRedundancy"] | components["schemas"]["NullValue"]) | null;
-        };
-        /**
-         * @description An Azure storage account's kind, in Azure's own spelling: general-purpose v2, or the legacy Blob Storage account.
-         * @example StorageV2
-         * @enum {string}
-         */
-        AzureAccountKind: "StorageV2" | "BlobStorage";
-        /**
-         * @description An Azure storage account's redundancy, in Azure's own spelling.
-         * @example LRS
-         * @enum {string}
-         */
-        AzureRedundancy: "LRS" | "ZRS" | "GRS" | "RA-GRS" | "GZRS" | "RA-GZRS";
         /** @description The receipt of the inventory a storage has in use, as it was put in use: where its files are, which listing they are and since when it is read. Which inventory it is, is `Storage.inventory_id` beside the receipt, the one place that says so; the receipt does not repeat it. */
         InventoryUse: {
             /** @description Where the inventory's files are: the inventory's `Inventory.location`, in the one form and by the rules that member states. Null from a read-only server, as that member is. */
@@ -4931,26 +5055,26 @@ export interface components {
             next_cursor: string | null;
         };
         /**
-         * @description A Filesystem or a Bucket to add. `kind` and a non-null `settings`
-         *     object are required. For `kind: filesystem`, omit `protocol`
-         *     entirely and give `NewFilesystem` settings. For `kind: bucket`,
-         *     give a known `protocol` and the matching create settings from
-         *     `NewStorageSettings`. Unknown selectors, null selectors, settings
-         *     that do not match the selected schema, and any unknown member
-         *     are refused with `INVALID_REQUEST`. Common members keep their
-         *     own kind-specific rules.
+         * @description A Filesystem or a Bucket to add: exactly one of `filesystem`, for a disk,
+         *     and `uri`, for a Bucket. The scheme of `uri` says the Bucket's protocol
+         *     (`listProtocols`). `options`, `pricing_settings`, `cloud_account_id`,
+         *     `anonymous`, `reader` and `lookup_location` are taken only with `uri`,
+         *     and `refresh` only with `filesystem`. Any other member is refused with
+         *     `INVALID_REQUEST`.
          * @example {
-         *       "slug": "work",
-         *       "kind": "filesystem",
-         *       "settings": {
-         *         "path": "/mnt/work/atlas"
+         *       "slug": "archive",
+         *       "uri": "s3://example-archive",
+         *       "options": {
+         *         "region": "eu-west-1"
          *       }
          *     }
          */
         CreateStorageRequest: {
-            kind: components["schemas"]["StorageKind"];
-            protocol?: components["schemas"]["StorageProtocol"];
-            settings: components["schemas"]["NewStorageSettings"];
+            /** @description The Bucket's address, such as `s3://example-archive` or `az://mediastore/images`: a scheme of `Protocol.scheme` and the parts `Protocol.address` lists. One `/` may end it. An address that goes on to name a key is refused. */
+            uri?: string;
+            filesystem?: components["schemas"]["NewFilesystem"];
+            options?: components["schemas"]["BucketOptions"];
+            pricing_settings?: components["schemas"]["PricingSettings"];
             /** @description The handle to give it. Without one, `addStorage` says what it takes. Null is taken only in a request that adds a Filesystem, where it is the same as leaving `slug` out; a request that adds a Bucket and sends null is refused with `INVALID_REQUEST`. */
             slug?: (components["schemas"]["Slug"] | components["schemas"]["NullValue"]) | null;
             /** @description Free text about the storage. */
@@ -4979,7 +5103,6 @@ export interface components {
              */
             refresh?: boolean;
         };
-        NewStorageSettings: components["schemas"]["NewFilesystem"] | components["schemas"]["NewS3Bucket"] | components["schemas"]["NewGCSBucket"] | components["schemas"]["NewAzureBlobContainer"];
         /**
          * @description A folder on the server's machine whose Filesystem is to be added; or, with `machine_id` naming another machine, the top of a mount on that machine, which the server does not read.
          * @example {
@@ -5005,62 +5128,6 @@ export interface components {
             boot_volume_group?: components["schemas"]["BootVolumeGroup"];
         };
         /**
-         * @description An S3 bucket to add. The members mean what they mean in `S3Settings`.
-         * @example {
-         *       "bucket": "example-archive",
-         *       "region": "eu-west-1"
-         *     }
-         */
-        NewS3Bucket: {
-            bucket: string;
-            region: string;
-            /**
-             * Format: uri
-             * @description Only for an S3-compatible service.
-             *
-             *     The full rules are in spec/api/schemas/NewS3Bucket.md#endpoint_url, beside this file.
-             */
-            endpoint_url?: string;
-            /**
-             * @description Left out, it is `false`, but for one case: a new Bucket whose
-             *     `endpoint_url` has the scheme `http` and a host that is not
-             *     loopback is addressed in the URL path, and its `path_style`
-             *     is stored and answered as `true`.
-             *
-             *     The full rules are in spec/api/schemas/NewS3Bucket.md#path_style, beside this file.
-             */
-            path_style?: boolean;
-            profile?: components["schemas"]["AWSProfile"];
-        };
-        /**
-         * @description A GCS bucket to add. The members mean what they mean in `GCSSettings`; `location_type` is given exactly when `location` is.
-         * @example {
-         *       "bucket": "example-results",
-         *       "location": "us",
-         *       "location_type": "multi-region"
-         *     }
-         */
-        NewGCSBucket: {
-            bucket: string;
-            location?: string;
-            location_type?: components["schemas"]["GCSLocationType"];
-            data_locations?: string[];
-        };
-        /**
-         * @description An Azure container to add. The members mean what they mean in `AzureBlobSettings`; `region`, `account_kind` and `redundancy` are given together or not at all.
-         * @example {
-         *       "storage_account": "mediastore",
-         *       "container": "images"
-         *     }
-         */
-        NewAzureBlobContainer: {
-            storage_account: string;
-            container: string;
-            region?: string;
-            account_kind?: components["schemas"]["AzureAccountKind"];
-            redundancy?: components["schemas"]["AzureRedundancy"];
-        };
-        /**
          * @description What adding a storage did, with the stored state.
          * @example {
          *       "storage": {
@@ -5080,13 +5147,11 @@ export interface components {
          *         "cloud_account_id": "ca_d6jc2tgfctc5g3p2m7h0",
          *         "anonymous": false,
          *         "reader": "server",
-         *         "settings": {
-         *           "bucket": "example-archive",
-         *           "region": "eu-west-1",
-         *           "endpoint_url": null,
-         *           "path_style": false,
-         *           "profile": null
+         *         "filesystem": null,
+         *         "options": {
+         *           "region": "eu-west-1"
          *         },
+         *         "pricing_settings": null,
          *         "pricing": {
          *           "service": "aws-s3",
          *           "region": "eu-west-1",
@@ -5116,8 +5181,8 @@ export interface components {
          * @description A JSON Merge Patch (RFC 7386) of a storage. An absent member is
          *     unchanged, null removes, a value sets; in `tags` the same holds
          *     for each key. `slug`, `live_listing`, `inventory_retention`,
-         *     `anonymous` and `settings` cannot be removed, so null is refused
-         *     for them.
+         *     `anonymous`, `reader`, `filesystem` and `options` cannot be
+         *     removed, so null is refused for them.
          *
          *     The full rules are in spec/api/schemas/StoragePatch.md, beside this file.
          * @example {
@@ -5140,7 +5205,7 @@ export interface components {
             live_listing?: boolean;
             /** @description Sets `Storage.inventory_retention`, and deletes nothing when it is set. */
             inventory_retention?: components["schemas"]["InventoryRetention"];
-            /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with S3 `settings.profile: null`, is taken for a Bucket that has them. */
+            /** @description Sets `Storage.anonymous`, whose rule is applied to the Bucket as the whole patch leaves it: `true` together with `cloud_account_id: null`, or with null for each option that names a credential, such as `options.profile`, is taken for a Bucket that has them. */
             anonymous?: boolean;
             /** @description Sets a Bucket's `Storage.reader`. Refused for a Filesystem with `INVALID_REQUEST`, and as a change to `client` while the server lists the Bucket with `INVENTORY_ACTIVE`. */
             reader?: components["schemas"]["BucketReader"];
@@ -5154,11 +5219,11 @@ export interface components {
             inventory_id?: string | null;
             /** @description A Bucket's cloud account, by its ID, checked as `Storage.cloud_account_id` says. Null unlinks it, and changes nothing on a Bucket that has none. The member is refused for a Filesystem, null included. */
             cloud_account_id?: string | null;
-            kind?: components["schemas"]["StorageKind"];
-            protocol?: components["schemas"]["StorageProtocol"];
-            settings?: components["schemas"]["StorageSettingsPatch"];
+            filesystem?: components["schemas"]["FilesystemPatch"];
+            options?: components["schemas"]["BucketOptionsPatch"];
+            /** @description The pricing settings to change; null removes them all. */
+            pricing_settings?: (components["schemas"]["PricingSettingsPatch"] | components["schemas"]["NullValue"]) | null;
         };
-        StorageSettingsPatch: components["schemas"]["FilesystemPatch"] | components["schemas"]["S3Patch"] | components["schemas"]["GCSPatch"] | components["schemas"]["AzureBlobPatch"];
         /**
          * @description The part of a storage's patch that only a Filesystem takes.
          * @example {
@@ -5168,47 +5233,6 @@ export interface components {
         FilesystemPatch: {
             /** @description The absolute path the Filesystem's disk is now mounted at, on its machine. `updateStorage` says what is checked, and in which order. */
             path?: string;
-        };
-        /**
-         * @description The part of a storage's patch that only an S3 Bucket takes. The bucket's name and its endpoint say which bucket it is and never change; `path_style` is fixed when the Bucket is added. None of the three is a member here.
-         * @example {
-         *       "profile": "lab-readonly"
-         *     }
-         */
-        S3Patch: {
-            /** @description Corrects the region. For a Bucket with no `endpoint_url`, a region in another AWS partition is refused with `INVALID_REQUEST`: that would be another bucket. A Bucket at an endpoint takes any region. */
-            region?: string;
-            /** @description An `AWSProfile`. Null removes it. Changing it is right only when the new profile reaches the same bucket, which Varve cannot check. */
-            profile?: string | null;
-        };
-        /**
-         * @description The part of a storage's patch that only a GCS Bucket takes: its stated location. The patch is refused unless, after it, `location_type` is set exactly when `location` is, and `data_locations` only for a `dual-region`.
-         * @example {
-         *       "location": "nam4",
-         *       "location_type": "dual-region",
-         *       "data_locations": null
-         *     }
-         */
-        GCSPatch: {
-            location?: string | null;
-            /** @description A `GCSLocationType`. */
-            location_type?: string | null;
-            data_locations?: string[] | null;
-        };
-        /**
-         * @description The part of a storage's patch that only an Azure container takes: how its storage account is priced. The patch is refused unless, after it, the three are all set or all null. It changes this container alone, unless the call gives `all_containers` (`updateStorage`).
-         * @example {
-         *       "region": "westeurope",
-         *       "account_kind": "StorageV2",
-         *       "redundancy": "ZRS"
-         *     }
-         */
-        AzureBlobPatch: {
-            region?: string | null;
-            /** @description An `AzureAccountKind`. */
-            account_kind?: string | null;
-            /** @description An `AzureRedundancy`. */
-            redundancy?: string | null;
         };
         /**
          * @description What removing a storage took out of the record, and what it left where it was.
@@ -5228,13 +5252,15 @@ export interface components {
          *         "inventory_use": null,
          *         "created_at": "2026-11-18T10:02:11.482019000Z",
          *         "updated_at": "2026-11-18T10:05:40.006120000Z",
-         *         "settings": {
+         *         "protocol": null,
+         *         "filesystem": {
          *           "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *           "path": "/mnt/work",
          *           "marker_required": false,
          *           "boot_volume_group": null
          *         },
-         *         "protocol": null,
+         *         "options": null,
+         *         "pricing_settings": null,
          *         "cloud_account_id": null,
          *         "anonymous": false,
          *         "reader": null,
@@ -5295,13 +5321,15 @@ export interface components {
          *         "inventory_use": null,
          *         "created_at": "2026-11-18T10:02:11.482019000Z",
          *         "updated_at": "2026-11-26T09:14:03.550871000Z",
-         *         "settings": {
+         *         "protocol": null,
+         *         "filesystem": {
          *           "machine_id": "mch_d6jc2rofctc5g3p2m7f0",
          *           "path": "/mnt/work",
          *           "marker_required": true,
          *           "boot_volume_group": null
          *         },
-         *         "protocol": null,
+         *         "options": null,
+         *         "pricing_settings": null,
          *         "cloud_account_id": null,
          *         "anonymous": false,
          *         "reader": null,
@@ -5792,7 +5820,7 @@ export interface components {
          *     }
          */
         Mount: {
-            /** @description The absolute mount point, which `addStorage` takes as `settings.path`. */
+            /** @description The absolute mount point, which `addStorage` takes as `filesystem.path`. */
             path: string;
             /** @description The volume's label where the platform gives one; otherwise null. */
             label: string | null;
@@ -5901,7 +5929,7 @@ export interface components {
          */
         UnreachableFilesystem: {
             storage_id: components["schemas"]["StorageID"];
-            /** @description Its recorded place, which is `settings.path`. */
+            /** @description Its recorded place, which is `filesystem.path`. */
             path: string;
             reason: components["schemas"]["UnreachableReason"];
             /** @description The ID the marker found there names, when `reason` is `marker_mismatch`; otherwise null. */
@@ -5923,7 +5951,7 @@ export interface components {
          */
         UncheckedFilesystem: {
             storage_id: components["schemas"]["StorageID"];
-            /** @description Its recorded place, which is `settings.path`. */
+            /** @description Its recorded place, which is `filesystem.path`. */
             path: string;
             kind: components["schemas"]["MountKind"];
         };
@@ -7310,15 +7338,17 @@ export interface components {
          */
         MaxDurationSecondsParam: number;
         /**
-         * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+         * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
          * @example s3://example-public/atlas/
          */
         PublicBucketURIParam: string;
         /**
-         * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-         * @example eu-west-1
+         * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+         * @example [
+         *       "region=eu-west-1"
+         *     ]
          */
-        PublicBucketRegionParam: string;
+        PublicBucketOptionParam: string[];
         /**
          * @description Read a Bucket live without credentials, as a public bucket allows, for this request alone: nothing is stored. A Bucket whose `Storage.anonymous` is true is read so without it. Refused with `INVALID_REQUEST`, whichever value it has, for a Filesystem and without `source: live`.
          * @example true
@@ -8173,15 +8203,17 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-                 * @example eu-west-1
+                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @example [
+                 *       "region=eu-west-1"
+                 *     ]
                  */
-                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                option?: components["parameters"]["PublicBucketOptionParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
@@ -8225,15 +8257,17 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-                 * @example eu-west-1
+                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @example [
+                 *       "region=eu-west-1"
+                 *     ]
                  */
-                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                option?: components["parameters"]["PublicBucketOptionParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
@@ -8262,15 +8296,17 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description Provider Bucket URI including the literal key prefix. Recorded Bucket settings take precedence.
+                 * @description Provider Bucket URI including the literal key prefix. A recorded Bucket is read as it is recorded.
                  * @example s3://example-public/atlas/
                  */
                 uri: components["parameters"]["PublicBucketURIParam"];
                 /**
-                 * @description AWS region for an unrecorded S3 Bucket. By default start in us-east-1 and retry once in the region reported by S3.
-                 * @example eu-west-1
+                 * @description An option for a Bucket the record does not hold, as `NAME=VALUE`, such as `region=eu-west-1`; repeat it for others. Only an option of class `plain` without `costs` is taken, and a `string` one only when it has a `pattern` (`ProtocolOption`). Without a region, an S3 read starts in us-east-1 and retries once in the region S3 reports.
+                 * @example [
+                 *       "region=eu-west-1"
+                 *     ]
                  */
-                s3_region?: components["parameters"]["PublicBucketRegionParam"];
+                option?: components["parameters"]["PublicBucketOptionParam"];
                 /**
                  * @description The longest a live listing may take, in seconds. With getUsage and getPathPatterns, a listing stopped by the limit reports lower bounds. With listEntries, entries are ordered over the whole level, so the listing reads to its end before it answers. If the limit stops it first, items is empty, total and next_cursor are null, and listing.coverage is truncated.
                  * @example 5
@@ -8710,6 +8746,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Storage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProtocols: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The protocols, the common ones first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolList"];
                 };
             };
             default: components["responses"]["Error"];

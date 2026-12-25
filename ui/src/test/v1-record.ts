@@ -2,7 +2,7 @@ import { vi } from "vitest";
 import type { Machine } from "../api/v1/machines";
 import type { Path } from "../api/v1/paths";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
-import { type Storage, storageSettings } from "../api/v1/storage";
+import { type Storage } from "../api/v1/storage";
 import type { components } from "../api/v1.gen";
 import { readsAutomatic, termValues, tokenizeQuery } from "../record/query";
 import { archive, devbox, Failure, labbox, page, storyAnswers, work } from "./v1";
@@ -17,7 +17,7 @@ export const lab = {
   uri: "file:///srv/lab",
   description: null,
   tags: {},
-  settings: { machine_id: labbox.id, path: "/srv/lab", marker_required: false, boot_volume_group: null },
+  filesystem: { machine_id: labbox.id, path: "/srv/lab", marker_required: false, boot_volume_group: null },
 } satisfies Storage;
 
 const machines = [devbox, { ...labbox, filesystem_count: 1 }] satisfies Machine[];
@@ -114,7 +114,7 @@ function matching(paths: Path[], storage: Storage[], filter: NonNullable<PathQue
   // Every query leaves the automatic registrations out unless it asks for them.
   const automaticToo = Boolean(filter.include_automatic) || readsAutomatic(filter.query ?? "");
   const query = lowered(filter.query);
-  const machineStorage = filter.machine ? storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === filter.machine?.id).map((item) => item.id) : undefined;
+  const machineStorage = filter.machine ? storage.filter((item) => item.filesystem?.machine_id === filter.machine?.id).map((item) => item.id) : undefined;
   return paths.filter((path) => {
     if (filter.storage_ids && !filter.storage_ids.includes(path.storage_id)) return false;
     if (machineStorage && !machineStorage.includes(path.storage_id)) return false;

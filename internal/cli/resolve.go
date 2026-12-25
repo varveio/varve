@@ -485,7 +485,7 @@ func (s *session) diskSpelling(ctx context.Context, at location) (string, error)
 	}
 
 	id := string(at.storage.ID)
-	settings := readStorageSettings(*at.storage).filesystem
+	settings := at.storage.Filesystem
 	spelled := at.path
 	switch {
 	case at.diskRoot != "":
@@ -570,7 +570,7 @@ func (s *session) headRest(ctx context.Context, typed typedTarget) (location, er
 		if strings.HasPrefix(typed.tail, "/") {
 			return location{}, s.filesystemPathRefusal(ctx, typed, *storage, "")
 		}
-		if filesystem := readStorageSettings(*storage).filesystem; filesystem != nil {
+		if filesystem := storage.Filesystem; filesystem != nil {
 			volume, _ := fileuri.WindowsVolume(filesystem.Path)
 			if volume != "" && (strings.HasPrefix(typed.tail, "\\") || fileuri.HasWindowsVolume(typed.tail)) {
 				return location{}, s.filesystemPathRefusal(ctx, typed, *storage, volume)
@@ -594,7 +594,7 @@ func (s *session) headRest(ctx context.Context, typed typedTarget) (location, er
 			return location{}, err
 		}
 		absolute = storagepath.TakesWindowsPaths(filesystems, func(filesystem apiv1.Storage) bool {
-			return fileuri.HasWindowsVolume(readStorageSettings(filesystem).filesystem.Path)
+			return fileuri.HasWindowsVolume(filesystem.Filesystem.Path)
 		})
 	}
 	if !absolute {
@@ -661,7 +661,7 @@ func (s *session) filesystemPathRefusal(ctx context.Context, typed typedTarget, 
 	}
 	sentence := fmt.Sprintf("%s is not a path in %s: after a Filesystem's slug the path %s", typed.word, s.rooted(ctx, storage).label(), reason)
 	var steps []step
-	if filesystem := readStorageSettings(storage).filesystem; hint != "" && filesystem != nil {
+	if filesystem := storage.Filesystem; hint != "" && filesystem != nil {
 		if machine, err := s.getMachine(ctx, string(filesystem.MachineID)); err == nil {
 			steps = append(steps, step{"if you meant the machine's path", string(machine.Slug) + ":" + hint})
 		}
@@ -912,7 +912,7 @@ func (s *session) markerHere(ctx context.Context, at location) (*location, error
 	case err != nil:
 		return nil, err
 	}
-	settings := readStorageSettings(*byMarker.storage).filesystem
+	settings := byMarker.storage.Filesystem
 	if settings.MachineID == at.machine.ID {
 		return &byMarker, nil
 	}
@@ -971,7 +971,7 @@ func placementsAmong(filesystems []apiv1.Storage, at location) []placement {
 	var found []placement
 	for i := range filesystems {
 		storage := &filesystems[i]
-		settings := readStorageSettings(*storage).filesystem
+		settings := storage.Filesystem
 		if settings == nil || settings.MachineID != at.machine.ID {
 			continue
 		}
@@ -1085,10 +1085,8 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 	failure := apierr.New(apierr.CodeStorageNotFound, printable(shown)+" names no Bucket of this record", map[string]any{"storage": shown})
 	text := failureText{sentence: printablePath(shown) + " names no Bucket of this record"}
 
-	parts := 1
-	if protocol, _ := storage.ProtocolOfScheme(typed.scheme); protocol.NamespaceInAddress {
-		parts = 2
-	}
+	protocol, _ := storage.ProtocolOfScheme(typed.scheme)
+	parts := len(protocol.Address)
 	address := strings.SplitN(typed.rest, "/", parts+1)
 	bare := typed.scheme + "://" + strings.Join(address[:min(parts, len(address))], "/")
 	if len(bare) <= kept {
@@ -1099,7 +1097,7 @@ func (s *session) noSuchBucket(typed typedTarget) error {
 		text.steps = []step{{"to add it", add}}
 		directoryBucket := typed.scheme == "s3" && storage.IsDirectoryBucket(storage.BucketProviderS3, address[0])
 		text.steps = append(text.steps, s.afterAddSteps(directoryBucket)...)
-		if publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
+		if protocol.Anonymous && publicReadCommand(s.command.Name()) && kept == len(typed.word) && !directoryBucket {
 			text.steps = append(text.steps, step{"to read a public Bucket once", s.app.commandLine(programName+" "+s.command.Name()+" --anonymous", typed.word)})
 		}
 	}

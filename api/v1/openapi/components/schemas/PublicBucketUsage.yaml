@@ -10,6 +10,8 @@ properties:
     description: The provider URI including the requested prefix.
   storage_id:
     $ref: 'StorageID.yaml'
-  s3_region:
-    type: string
-    description: The S3 region used, when applicable.
+  options:
+    allOf:
+      - $ref: 'BucketOptions.yaml'
+    x-go-type: BucketOptions
+    description: The options an unrecorded Bucket was read with, with the S3 region found; absent for a recorded one.

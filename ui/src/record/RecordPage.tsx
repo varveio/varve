@@ -6,7 +6,7 @@ import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, use
 import { type Machine, machineListQuery } from "../api/v1/machines";
 import type { PathQuery, PathQueryResult } from "../api/v1/query";
 import { APIFailure } from "../api/v1/request";
-import { type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
+import { type Storage, storageListQuery } from "../api/v1/storage";
 import { listColumnChoices, LoadingRows, PathListHeader, PathListRow, pathListStyle, promotedTags, resourceKind, rowColumns, useCompactList, useRowInspector } from "../components/PathList";
 import { useListDisplay } from "../components/ListDisplay";
 import { useLinkResolver } from "../attributes/format";
@@ -116,7 +116,7 @@ type RecordMachineChoice = MachineChoice & { machineID?: string; otherMachine: b
  * Buckets, as the Machine filter offers them. A choice without storage is left out.
  */
 function machineChoices(storage: Storage[], machines: Machine[], own: Machine | null | undefined): RecordMachineChoice[] {
-  const filesystems = (machine: Machine) => storage.filter((item) => storageSettings(item, "filesystem")?.machine_id === machine.id).map((item) => item.id);
+  const filesystems = (machine: Machine) => storage.filter((item) => item.filesystem?.machine_id === machine.id).map((item) => item.id);
   const others = machines.filter((machine) => machine.id !== own?.id).sort((left, right) => left.slug.localeCompare(right.slug));
   const choices: RecordMachineChoice[] = [
     ...(own ? [{ label: `${own.slug} (this machine)`, machineID: own.id, otherMachine: false, storageIDs: filesystems(own), token: THIS_MACHINE }] : []),
@@ -138,7 +138,7 @@ type RowStorage = Pick<RecordRow, "location" | "selectorRef" | "storageName" | "
 function rowStorage(storageID: string, storage: Storage | undefined, machines: Machine[], byID: boolean | undefined): RowStorage & { location: string[] } {
   if (!storage) return { location: [storageID], selectorRef: storageID, storageName: storageID, storageRef: storageID };
 
-  const settings = storageSettings(storage, "filesystem");
+  const settings = storage.filesystem;
   const machine = machines.find((item) => item.id === settings?.machine_id);
   const ref = storage.slug ?? storage.id;
   const name = storage.slug ?? (machine && settings ? `${machine.slug}:${settings.path}` : storage.id);

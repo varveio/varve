@@ -1442,8 +1442,7 @@ function FilesFolderView({ base, hasRun, inside = false, inventoryView, kind, re
   const canWrite = useCanWrite();
   const canEdit = useCanEdit();
   const canList = listsFromHere(kind, resource);
-  const canLive = canList && canWrite && resource.live_listing === true && resource.liveSupported !== false
-    && (kind === "filesystem" || resource.provider === "s3" || resource.provider === "gcs" || resource.provider === "azblob");
+  const canLive = canList && canWrite && resource.live_listing === true && resource.liveSupported !== false;
   const state = filesState(search);
   const listed = useMemo(() => parseSort(search.sort), [search.sort]);
   // The record's level sorts by its built-in fields alone.

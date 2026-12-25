@@ -165,33 +165,11 @@ func groupComponents(all []slot) {
 	}
 }
 
-// Provider schema regions span whole declarations. Give each region a stable
-// mapping file so adding or removing a provider only rewrites indexed entries.
-func groupProviderSchemas(s source, all []slot) {
-	line := 0
-	group := ""
-	for i, x := range all {
-		for ; line < x.key.Line; line++ {
-			marker := strings.TrimRight(s.lines[line], "\r\n")
-			switch marker {
-			case "# providers:begin settings-schemas", "# providers:begin create-schemas", "# providers:begin patch-schemas":
-				group = strings.TrimPrefix(marker, "# providers:begin ")
-			case "# providers:end settings-schemas", "# providers:end create-schemas", "# providers:end patch-schemas":
-				group = ""
-			}
-		}
-		if group != "" && strings.HasPrefix(x.pointer, "#/components/schemas/") {
-			all[i].file = "components/schemas/" + group + ".yaml"
-			all[i].fragment = "#/" + x.key.Value
-		}
-	}
-}
-
 func indentBody(body string, indent int) string {
 	pad := strings.Repeat(" ", indent)
 	var out strings.Builder
 	for line := range strings.Lines(body) {
-		if strings.TrimRight(line, "\r\n") != "" && !strings.HasPrefix(line, "# providers:") {
+		if strings.TrimRight(line, "\r\n") != "" && !strings.HasPrefix(line, "# options:") {
 			out.WriteString(pad)
 		}
 		out.WriteString(line)
@@ -244,7 +222,6 @@ func splitAPI(s source) (files, error) {
 		return nil, err
 	}
 	groupComponents(all)
-	groupProviderSchemas(s, all)
 	r, err := newRefs(s, all)
 	if err != nil {
 		return nil, err

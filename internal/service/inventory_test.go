@@ -96,7 +96,7 @@ func TestInventoryImportLocalRefreshRegisteredPaths(t *testing.T) {
 
 	var portable *apierr.Error
 	slug := "tree"
-	created, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Kind: apiv1.StorageKindFilesystem, Settings: swathtest.NewStorageSettings(apiv1.NewFilesystem{Path: t.TempDir()}), Slug: &slug})
+	created, err := selected.AddStorage(ctx, apiv1.CreateStorageRequest{Filesystem: &apiv1.NewFilesystem{Path: t.TempDir()}, Slug: &slug})
 	if err != nil {
 		t.Fatal(err)
 	}

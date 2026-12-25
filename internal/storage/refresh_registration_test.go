@@ -65,10 +65,8 @@ func newRegistrationBucket(t *testing.T, liveListing bool, source storage.Refres
 
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	id := extid.StorageID{ID: extid.ID{Type: extid.Bucket, Payload: extid.Payload{1}}}
-	region := "us-east-1"
-	pathStyle := false
 	if _, _, err := store.AddBucket(ctx, storage.BucketAddition{
-		Record: storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Region: &region, UsePathStyle: &pathStyle, LiveListing: liveListing, CreatedAt: now, UpdatedAt: now},
+		Record: storage.BucketRecord{ID: id.Payload, Slug: "archive", Provider: storage.BucketProviderS3, Namespace: "aws", Name: "archive", Options: map[string]string{"region": "us-east-1", "path_style": "false"}, LiveListing: liveListing, CreatedAt: now, UpdatedAt: now},
 		Repeat: func(storage.Resource) error { return nil },
 		Admit:  func() error { return nil },
 	}); err != nil {

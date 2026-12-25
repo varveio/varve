@@ -7,18 +7,19 @@ member is refused with `INVALID_REQUEST`, whichever value it has.
 
 For S3, with `true` the server reads and stores the bucket's
 region in place of the required stated region. If the endpoint
-answers 405 or 501 or returns no region, or for Azure Blob
-where no lookup is made, the stated settings are kept and a
-successful answer includes `location_lookup_skipped: true`.
+answers 405 or 501 or returns no region, the stated region is
+kept and a successful answer includes `location_lookup_skipped: true`.
+So it does for a Bucket of a protocol other than S3 and GCS,
+where no lookup is made.
 
 For GCS, with `true` the server reads the bucket's metadata
 and stores what the metadata says, in lowercase: `location`,
 `location_type`, and for a dual-region whose regions the
-owner chose its two `data_locations`. The three members of
-the request are then not read.
-`{"kind":"bucket","protocol":"gcs","lookup_location":true,"settings":{"bucket":"example-results"}}`
+owner chose its two `data_locations`. The request's
+`pricing_settings` are then not read.
+`{"uri":"gs://example-results","lookup_location":true}`
 for a bucket of the two regions `us-central1` and `us-east1`
-is 201 with `location` `us`, `location_type` `dual-region`
+is 201 with `pricing_settings` of `location` `us`, `location_type` `dual-region`
 and `data_locations` `["us-central1","us-east1"]`.
 
 The lookup reads the provider from the server, so it is made only for

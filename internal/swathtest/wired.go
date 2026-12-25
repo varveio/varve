@@ -49,7 +49,7 @@ func (record Wired) Inventories(t *testing.T, query string) map[string]any {
 // name. Nothing is asked of Google.
 func (record Wired) AddGCSBucket(t *testing.T, name string) string {
 	t.Helper()
-	status, created := record.Call(t, http.MethodPost, "/api/v1/storage", `{"kind": "bucket", "protocol": "gcs", "settings": {"bucket": "`+name+`"}}`)
+	status, created := record.Call(t, http.MethodPost, "/api/v1/storage", `{"uri": "gs://`+name+`"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("createStorage = %d %v", status, created)
 	}

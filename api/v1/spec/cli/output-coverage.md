@@ -131,7 +131,7 @@ A path registered, or relinked, after that end, of which the inventory lists not
 
 The `Cost:` line of `show` comes from the inventory ([the Cost line](commands/show.md#the-cost-line)).
 A path that was never refreshed has it under its `Path measured:`.
-Consider a never-refreshed registered prefix that ends in `/` in an Amazon S3 Bucket with no endpoint of its own (`settings.endpoint_url` is null) and a price line, registered before the inventory's listing ended.
+Consider a never-refreshed registered prefix that ends in `/` in an Amazon S3 Bucket with no endpoint of its own (no option `endpoint_url`) and a price line, registered before the inventory's listing ended.
 If the inventory in use has `full` coverage and lists nothing under that prefix, the two lines are
 `Path measured:  never` and
 `Cost:           $0 a month, storage only. Inventory as of 2026-11-24 03:10 UTC`, with the lines under it.

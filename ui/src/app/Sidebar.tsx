@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Fragment, type MouseEvent, useEffect, useRef, useState } from "react";
 import { machineListQuery, type Machine } from "../api/v1/machines";
-import { isBucket, type Storage, storageListQuery, storageSettings } from "../api/v1/storage";
+import { isBucket, type Storage, storageListQuery } from "../api/v1/storage";
 import { useIsRail } from "../lib/use-mobile";
 import { ADD_STORAGE_HREF, machineHref, resourceHref, SETTINGS_HREF } from "../navigation";
 import { useRecordMachine } from "../storage/machines";
@@ -169,7 +169,7 @@ function addressedMachine(pathname: string, storage: Storage[]) {
   try { segment = decodeURIComponent(raw); } catch { return undefined; }
   const opened = storage.find((item) => item.slug === segment || item.id === segment.toLowerCase());
 
-  return opened ? storageSettings(opened, "filesystem")?.machine_id : undefined;
+  return opened ? opened.filesystem?.machine_id : undefined;
 }
 
 /**

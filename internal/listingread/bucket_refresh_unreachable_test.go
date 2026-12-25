@@ -50,11 +50,9 @@ func TestBucketRefreshLeavesAThrottledProbeToTheWalk(t *testing.T) {
 
 	region := "us-east-1"
 	lister, err := swathsource.Open(ctx, swathsource.Request{Bucket: &storage.BucketRecord{
-		Provider:     storage.BucketProviderS3,
-		Name:         "example-busy",
-		Region:       &region,
-		EndpointURL:  &endpoint.URL,
-		UsePathStyle: new(true),
+		Provider: storage.BucketProviderS3,
+		Name:     "example-busy",
+		Options:  map[string]string{"region": region, "endpoint_url": endpoint.URL, "path_style": "true"},
 	}})
 	if err != nil {
 		t.Fatalf("open lister: %v", err)
@@ -107,8 +105,7 @@ func TestRecordedBucketRedirects(t *testing.T) {
 				}
 			}))
 			defer endpoint.Close()
-			bucket := testBucketRecord()
-			bucket.EndpointURL, bucket.UsePathStyle = &endpoint.URL, new(true)
+			bucket := testBucketRecord().WithOption("endpoint_url", endpoint.URL)
 			source := newListingSource(nil)
 			defer source.Close()
 			_, err := source.ListBucketChildren(t.Context(), bucket, explore.BucketChildrenRequest{ID: testBucketStorageID(), Limit: 1})

@@ -85,7 +85,7 @@ func buildManyFolders(t *testing.T, home string, folders, deeper int) {
 		t.Fatal(err)
 	}
 	record := bucketRecord{lister: openListerRecord(t, Home(filepath.Join(home, "home")), home), store: store}
-	body := `{"slug": "lake", "kind": "bucket", "protocol": "s3", "settings": {"bucket": "example-lake", "region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
+	body := `{"slug": "lake", "uri": "s3://example-lake", "options": {"region": "us-east-1", "endpoint_url": "` + store.URL + `", "path_style": true}, "anonymous": true, "live_listing": true}`
 	if status, added := record.lister.serve(http.MethodPost, "/api/v1/storage", body); status != http.StatusCreated {
 		t.Fatalf("add lake: %d %v", status, added)
 	}
