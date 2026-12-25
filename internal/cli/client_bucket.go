@@ -136,7 +136,7 @@ func (bucket *clientBucket) recheck(context.Context, string) error {
 
 // list uses the settings and credentials of a read.
 func (bucket *clientBucket) list(ctx context.Context, s *session, temporary string) (string, error) {
-	listing, err := swathlist.BucketListing(bucket.binding, s.app.host.env("STORAGE_EMULATOR_HOST"), bucket.binding.Anonymous)
+	listing, err := swathlist.BucketListing(bucket.binding, s.app.host.env(storage.GCSEmulatorVariable), bucket.binding.Anonymous)
 	if err != nil {
 		return "", err
 	}

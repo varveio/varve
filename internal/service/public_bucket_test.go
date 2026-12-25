@@ -360,13 +360,14 @@ func TestPublicBucketGCSAndAzure(t *testing.T) {
 				if !anon || !b.PublicEndpoint() || b.EndpointURL != nil {
 					t.Fatal("unexpected transient binding")
 				}
-				location := storage.BucketURI(b)
-				options := source.Options{Endpoint: provider.URL + "/storage/v1/"}
-				if b.Provider == storage.BucketProviderAzure {
-					location, options = swathsource.AzureSource(b.Namespace, b.Name)
-					options.Endpoint = provider.URL
+				location, options, err := b.Source(anon, "")
+				if err != nil {
+					t.Fatal(err)
 				}
-				options.Anonymous = anon
+				options.Endpoint = provider.URL
+				if b.Provider == storage.BucketProviderGCS {
+					options.Endpoint += "/storage/v1/"
+				}
 				return source.Open(ctx, location, options)
 			})
 			read, err := h.inventories.ResolvePublicBucket(t.Context(), uri, "")

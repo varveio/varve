@@ -105,5 +105,5 @@ func (listing *listingProcess) listingDocument(target storage.ListingTarget, att
 		return swathlist.FilesystemListing(target.Root), nil
 	}
 
-	return swathlist.BucketListing(*target.Bucket, lookupVariable(environment, "STORAGE_EMULATOR_HOST"), target.Anonymous)
+	return swathlist.BucketListing(*target.Bucket, lookupVariable(environment, storage.GCSEmulatorVariable), target.Anonymous)
 }

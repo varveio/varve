@@ -10,8 +10,6 @@ package swathsource
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/url"
 	"os"
 	"strings"
 
@@ -165,7 +163,7 @@ func lister(opened *source.Source, err error) (Lister, error) {
 // through its address, without credentials when anonymous. A host that
 // does not resolve fails it before swath is asked (CheckHost).
 func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool) (*source.Source, error) {
-	location, options, err := BucketSource(bucket, anonymous, os.Getenv(emulatorVariable))
+	location, options, err := bucket.Source(anonymous, os.Getenv(storage.GCSEmulatorVariable))
 	if err != nil {
 		return nil, err
 	}
@@ -174,46 +172,6 @@ func openBucket(ctx context.Context, bucket storage.BucketRecord, anonymous bool
 	}
 
 	return source.Open(ctx, location, options)
-}
-
-// BucketSource is the address and options swath opens bucket by, for a live
-// read and a listing alike, with a GCS Bucket at the emulator that emulator,
-// a STORAGE_EMULATOR_HOST value, names (gcsOptions). Varve refuses a provider
-// it does not accept before swath sees the Bucket. An anonymous source, asked
-// for one read or recorded on the Bucket, reads through no profile.
-func BucketSource(bucket storage.BucketRecord, anonymous bool, emulator string) (string, source.Options, error) {
-	var location string
-	var options source.Options
-	switch bucket.Provider {
-	case storage.BucketProviderS3:
-		var err error
-		if options, err = s3Options(bucket); err != nil {
-			return "", source.Options{}, err
-		}
-		location = "s3://" + bucket.Name
-	case storage.BucketProviderGCS:
-		location = "gs://" + bucket.Name
-		if !bucket.PublicEndpoint() {
-			options = gcsOptions(emulator)
-		}
-	case storage.BucketProviderAzure:
-		location, options = AzureSource(bucket.Namespace, bucket.Name)
-	default:
-		return "", source.Options{}, fmt.Errorf("swathsource: unsupported Bucket provider %q", bucket.Provider)
-	}
-
-	if anonymous || bucket.Anonymous {
-		options.Anonymous, options.S3.Profile = true, ""
-	}
-	return location, options, nil
-}
-
-// AzureSource is the address and options swath opens the Azure container
-// name of storageAccount by. A walk refuses the container, before any
-// listing request, when its storage account's namespace is hierarchical or
-// cannot be established flat: storage Varve does not list.
-func AzureSource(storageAccount, name string) (string, source.Options) {
-	return "az://" + storageAccount + "/" + name, source.Options{Azure: source.AzureOptions{RefuseHNS: true}}
 }
 
 // WalkRefused reports whether bucket is an S3 Bucket at a Cloudflare R2
@@ -232,59 +190,4 @@ func WalkRefused(bucket storage.BucketRecord) bool {
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	return strings.HasSuffix(host, ".r2.cloudflarestorage.com")
-}
-
-// s3Options are an S3 Bucket's region, endpoint and addressing as stored,
-// and the AWS profile that reads it (BucketRecord.ReadProfile), if any.
-func s3Options(bucket storage.BucketRecord) (source.Options, error) {
-	if bucket.Region == nil || bucket.UsePathStyle == nil {
-		return source.Options{}, errors.New("swathsource: S3 Bucket without region or path style")
-	}
-
-	options := source.Options{S3: source.S3Options{Region: *bucket.Region, PathStyle: *bucket.UsePathStyle}}
-	if bucket.EndpointURL != nil {
-		options.Endpoint = *bucket.EndpointURL
-	}
-	if profile := bucket.ReadProfile(); profile != nil {
-		options.S3.Profile = *profile
-	}
-	return options, nil
-}
-
-// emulatorVariable names the GCS emulator, as Google's client library
-// reads it.
-const emulatorVariable = "STORAGE_EMULATOR_HOST"
-
-// gcsOptions reach the emulator that emulator, a STORAGE_EMULATOR_HOST
-// value, names, without credentials, as Google's client library does;
-// swath's gcs provider does not read that variable. Otherwise they reach
-// Google's service.
-func gcsOptions(emulator string) source.Options {
-	endpoint := GCSEmulatorEndpoint(emulator)
-	if endpoint == "" {
-		return source.Options{}
-	}
-
-	return source.Options{Endpoint: endpoint, Anonymous: true}
-}
-
-// GCSEmulatorEndpoint returns the JSON API base URL of the GCS emulator
-// that a STORAGE_EMULATOR_HOST value names, as Google's client library
-// reaches it, or "" for an empty value. A value that does not parse is
-// returned as it is, for swath's gcs provider to refuse as unsupported.
-func GCSEmulatorEndpoint(host string) string {
-	if host == "" {
-		return ""
-	}
-
-	endpoint := &url.URL{Scheme: "http", Host: host}
-	if strings.Contains(host, "://") {
-		parsed, err := url.Parse(host)
-		if err != nil {
-			return host
-		}
-		endpoint = parsed
-	}
-	endpoint.Path = "/storage/v1/"
-	return endpoint.String()
 }

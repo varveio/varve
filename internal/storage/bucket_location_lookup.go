@@ -9,9 +9,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/varveio/swath/reader/listing"
@@ -19,79 +17,41 @@ import (
 	_ "github.com/varveio/swath/source/all"
 )
 
-// readBucketLocation reads GCS metadata and S3
-// regions with the access mode and profile of the requested Bucket.
+// readBucketLocation reads where a Bucket is kept from its provider, with the
+// Bucket's own access mode and profile.
 func readBucketLocation(ctx context.Context, record BucketRecord) (BucketLocation, error) {
-	if record.Provider == BucketProviderGCS {
-		return readGCSLocation(ctx, record.Name, record.Anonymous)
-	}
-
-	options := source.Options{Anonymous: record.Anonymous, S3: source.S3Options{Region: *record.Region, PathStyle: *record.UsePathStyle}}
-	if record.EndpointURL != nil {
-		options.Endpoint = *record.EndpointURL
-	}
-	if profile := record.ReadProfile(); profile != nil {
-		options.S3.Profile = *profile
-	}
-	bucket, err := source.Open(ctx, "s3://"+record.Name, options)
+	address, options, err := record.Source(false, os.Getenv(GCSEmulatorVariable))
 	if err != nil {
-		if ctx.Err() != nil {
-			return BucketLocation{}, ctx.Err()
-		}
+		return BucketLocation{}, err
+	}
+	bucket, err := source.Open(ctx, address, options)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return BucketLocation{}, ctx.Err()
+	case err != nil && record.Provider == BucketProviderGCS:
+		return BucketLocation{}, &BucketUnreachableError{Reason: "access_denied", Err: err}
+	case err != nil:
 		return BucketLocation{}, locationFailure(err)
 	}
 	defer bucket.Close()
 
-	description, err := bucket.Describe(ctx)
-	if err != nil {
-		if ctx.Err() != nil {
-			return BucketLocation{}, ctx.Err()
-		}
-		return BucketLocation{}, locationFailure(err)
+	var description source.Description
+	if record.Provider == BucketProviderGCS {
+		description, err = describeGCSLocation(ctx, bucket)
+	} else {
+		description, err = bucket.Describe(ctx)
 	}
-	if description.Location == "" {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return BucketLocation{}, ctx.Err()
+	case err != nil:
+		return BucketLocation{}, locationFailure(err)
+	case record.Provider == BucketProviderGCS:
+		return BucketLocation{Region: &description.Location, LocationType: &description.LocationKind, DualRegions: description.ExtraLocations}, nil
+	case description.Location == "":
 		return BucketLocation{}, nil
 	}
 	return BucketLocation{Region: &description.Location}, nil
-}
-
-// readGCSLocation reads bucket metadata with the requested access mode.
-// The request supplies only the bucket name.
-func readGCSLocation(ctx context.Context, bucket string, anonymous bool) (BucketLocation, error) {
-	options := source.Options{Anonymous: anonymous}
-	if host := os.Getenv("STORAGE_EMULATOR_HOST"); host != "" {
-		if !strings.Contains(host, "://") {
-			host = "http://" + host
-		}
-		endpoint, err := url.Parse(host)
-		if err == nil {
-			endpoint.Path = "/storage/v1/"
-			host = endpoint.String()
-		}
-		options = source.Options{Endpoint: host, Anonymous: true}
-	}
-	bucketSource, err := source.Open(ctx, "gs://"+bucket, options)
-	if err != nil {
-		if ctx.Err() != nil {
-			return BucketLocation{}, ctx.Err()
-		}
-		return BucketLocation{}, &BucketUnreachableError{Reason: "access_denied", Err: err}
-	}
-	defer bucketSource.Close()
-
-	description, err := describeGCSLocation(ctx, bucketSource)
-	if err != nil {
-		if ctx.Err() != nil {
-			return BucketLocation{}, ctx.Err()
-		}
-		return BucketLocation{}, err
-	}
-
-	return BucketLocation{
-		Region:       &description.Location,
-		LocationType: &description.LocationKind,
-		DualRegions:  description.ExtraLocations,
-	}, nil
 }
 
 // describeGCSLocation uses the former GCS client's context-bounded backoff:
@@ -107,7 +67,7 @@ func describeGCSLocation(ctx context.Context, bucket *source.Source) (source.Des
 			return description, nil
 		}
 		if !retryGCSPlacement(err) {
-			return source.Description{}, locationFailure(err)
+			return source.Description{}, err
 		}
 
 		timer := time.NewTimer(rand.N(backoff) + time.Nanosecond)

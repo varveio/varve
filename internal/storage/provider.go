@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/varveio/swath/source"
+
 	"github.com/varveio/varve/internal/apierr"
 	"github.com/varveio/varve/internal/extid"
 )
@@ -43,20 +45,23 @@ type BucketProtocol struct {
 
 // protocolRules are the rules of a protocol whose Buckets have settings
 // beyond their identity: binding validates a new Bucket's members of it and
-// gives its identity and settings in their stored form, and settings are
-// those members, unprefixed, in their schema's order, as a repeat compares
-// them. A protocol it does not list has identityBinding and no settings.
+// gives its identity and settings in their stored form, settings are those
+// members, unprefixed, in their schema's order, as a repeat compares them,
+// and source gives the options Swath opens a Bucket of it by
+// (BucketRecord.Source). A protocol it does not list has identityBinding, no
+// settings and no source.
 type protocolRules struct {
 	binding  func(NewBucket) (BucketRecord, error)
 	settings func(bucket NewBucket, given, stored BucketRecord) []bucketMember
+	source   func(record BucketRecord, emulator string) (source.Options, error)
 }
 
 // bucketRules are the rules of each protocol whose Buckets have settings
 // beyond their identity.
 var bucketRules = map[BucketProvider]protocolRules{
-	BucketProviderS3:    {NewBucket.s3Binding, NewBucket.s3Settings},
-	BucketProviderGCS:   {NewBucket.gcsBinding, NewBucket.gcsSettings},
-	BucketProviderAzure: {NewBucket.azureBinding, NewBucket.azureSettings},
+	BucketProviderS3:    {NewBucket.s3Binding, NewBucket.s3Settings, BucketRecord.s3Source},
+	BucketProviderGCS:   {NewBucket.gcsBinding, NewBucket.gcsSettings, BucketRecord.gcsSource},
+	BucketProviderAzure: {NewBucket.azureBinding, NewBucket.azureSettings, BucketRecord.azureSource},
 }
 
 // binding validates bucket's members of the protocol and gives its identity

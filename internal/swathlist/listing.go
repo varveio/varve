@@ -14,7 +14,6 @@ import (
 	"github.com/varveio/swath/source"
 
 	"github.com/varveio/varve/internal/storage"
-	"github.com/varveio/varve/internal/swathsource"
 )
 
 // Listing is the one document a listing child reads on its standard input:
@@ -44,16 +43,14 @@ func FilesystemListing(root string) Listing {
 	return Listing{Source: root, FilesystemRoot: true, OneFileSystem: true}
 }
 
-// BucketListing lists the whole bucket through the address and options
-// swathsource opens it live by (swathsource.BucketSource), a GCS Bucket at the
-// emulator gcsEmulatorHost (STORAGE_EMULATOR_HOST's value) names, which
-// takes no credentials. anonymous alone says whether to list without
-// credentials: an inventory is listed in the mode it records, and the Bucket's
-// can have changed since.
+// BucketListing lists the whole bucket as storage.BucketRecord.Source opens
+// it, with gcsEmulatorHost as the emulator. anonymous alone says whether to
+// list without credentials: an inventory is listed in the mode it records, and
+// the Bucket's can have changed since.
 func BucketListing(bucket storage.BucketRefreshBinding, gcsEmulatorHost string, anonymous bool) (Listing, error) {
 	record := bucket.Record()
 	record.Anonymous = false
-	address, options, err := swathsource.BucketSource(record, anonymous, gcsEmulatorHost)
+	address, options, err := record.Source(anonymous, gcsEmulatorHost)
 	if err != nil {
 		return Listing{}, err
 	}

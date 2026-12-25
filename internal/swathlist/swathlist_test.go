@@ -21,96 +21,19 @@ import (
 	"github.com/varveio/varve/internal/storage"
 )
 
-func TestBucketListingDescribesTheLiveBucket(t *testing.T) {
-	region, endpoint, profile := "eu-west-1", "http://127.0.0.1:9000", "prod-read"
-	pathStyle, virtualHost := true, false
-	s3 := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &virtualHost, AWSProfile: &profile}
-	recordedAnonymous := s3
-	recordedAnonymous.Anonymous = true
-	gcs := storage.BucketRefreshBinding{Provider: storage.BucketProviderGCS, Name: "research", AWSProfile: &profile}
-	azure := storage.BucketRefreshBinding{Provider: storage.BucketProviderAzure, StorageAccount: "fixtureacct", Name: "fixture-container"}
-
-	for _, test := range []struct {
-		name       string
-		bucket     storage.BucketRefreshBinding
-		emulator   string
-		anonymous  bool
-		source     string
-		connection source.Options
-	}{
-		{
-			name:       "S3 virtual host",
-			bucket:     storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &virtualHost},
-			source:     "s3://archive",
-			connection: source.Options{S3: source.S3Options{Region: region}},
-		},
-		{
-			name:       "S3 endpoint path style",
-			bucket:     storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, EndpointURL: &endpoint, UsePathStyle: &pathStyle},
-			source:     "s3://archive",
-			connection: source.Options{Endpoint: endpoint, S3: source.S3Options{Region: region, PathStyle: true}},
-		},
-		{
-			name:       "S3 profile",
-			bucket:     s3,
-			source:     "s3://archive",
-			connection: source.Options{S3: source.S3Options{Region: region, Profile: profile}},
-		},
-		{
-			name:       "S3 anonymous sends no credentials",
-			bucket:     s3,
-			anonymous:  true,
-			source:     "s3://archive",
-			connection: source.Options{Anonymous: true, S3: source.S3Options{Region: region}},
-		},
-		{
-			name:       "the inventory's mode, not the Bucket's since",
-			bucket:     recordedAnonymous,
-			source:     "s3://archive",
-			connection: source.Options{S3: source.S3Options{Region: region, Profile: profile}},
-		},
-		{name: "GCS has no AWS profile", bucket: gcs, source: "gs://research"},
-		{name: "GCS anonymous", bucket: gcs, anonymous: true, source: "gs://research", connection: source.Options{Anonymous: true}},
-		{
-			name:       "GCS emulator",
-			bucket:     gcs,
-			emulator:   "127.0.0.1:4443",
-			source:     "gs://research",
-			connection: source.Options{Endpoint: "http://127.0.0.1:4443/storage/v1/", Anonymous: true},
-		},
-		{
-			name:       "Azure",
-			bucket:     azure,
-			source:     "az://fixtureacct/fixture-container",
-			connection: source.Options{Azure: source.AzureOptions{RefuseHNS: true}},
-		},
-		{
-			name:       "Azure anonymous",
-			bucket:     azure,
-			anonymous:  true,
-			source:     "az://fixtureacct/fixture-container",
-			connection: source.Options{Anonymous: true, Azure: source.AzureOptions{RefuseHNS: true}},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := BucketListing(test.bucket, test.emulator, test.anonymous)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := (Listing{Source: test.source, Connection: &test.connection}); !reflect.DeepEqual(got, want) {
-				t.Fatalf("BucketListing() = %s %+v, want %s %+v", got.Source, got.Connection, want.Source, want.Connection)
-			}
-		})
-	}
-}
-
-func TestBucketListingRefusesAnIncompleteBinding(t *testing.T) {
-	for name, bucket := range map[string]storage.BucketRefreshBinding{
-		"S3 without region": {Provider: storage.BucketProviderS3, Name: "archive"},
-		"unknown provider":  {Provider: "azure", Name: "archive"},
-	} {
-		if _, err := BucketListing(bucket, "", false); err == nil {
-			t.Fatalf("%s: BucketListing() succeeded", name)
+// TestBucketListingTakesTheInventorysMode lists a Bucket recorded anonymous
+// since its inventory was made with credentials, and the other way round.
+func TestBucketListingTakesTheInventorysMode(t *testing.T) {
+	region, profile, pathStyle := "eu-west-1", "prod-read", false
+	for _, anonymous := range []bool{false, true} {
+		bucket := storage.BucketRefreshBinding{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile, Anonymous: !anonymous}
+		want := source.Options{Anonymous: anonymous, S3: source.S3Options{Region: region}}
+		if !anonymous {
+			want.S3.Profile = profile
+		}
+		listing, err := BucketListing(bucket, "", anonymous)
+		if err != nil || listing.Source != "s3://archive" || *listing.Connection != want {
+			t.Errorf("BucketListing(anonymous %t) = %s %+v, %v; want %+v", anonymous, listing.Source, listing.Connection, err, want)
 		}
 	}
 }

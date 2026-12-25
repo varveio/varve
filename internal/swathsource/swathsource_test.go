@@ -54,33 +54,6 @@ func TestOpenAzureContainer(t *testing.T) {
 	}
 }
 
-// TestBucketSourceAnonymously opens a Bucket without credentials when
-// anonymous or recorded so, through no profile, and with the environment's
-// otherwise.
-func TestBucketSourceAnonymously(t *testing.T) {
-	region, pathStyle, profile := "eu-west-1", false, "archive"
-	for _, bucket := range []storage.BucketRecord{
-		{Provider: storage.BucketProviderAzure, Namespace: "fixtureacct", Name: "fixture-container"},
-		{Provider: storage.BucketProviderS3, Name: "archive", Region: &region, UsePathStyle: &pathStyle, AWSProfile: &profile},
-		{Provider: storage.BucketProviderGCS, Name: "research"},
-	} {
-		_, options, err := BucketSource(bucket, true, "")
-		if err != nil || !options.Anonymous || options.S3.Profile != "" {
-			t.Errorf("anonymous %s source = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
-		}
-		_, options, err = BucketSource(bucket, false, "")
-		if err != nil || options.Anonymous {
-			t.Errorf("%s source = %+v, %v; want credentials", bucket.Provider, options, err)
-		}
-
-		bucket.Anonymous = true
-		_, options, err = BucketSource(bucket, false, "")
-		if err != nil || !options.Anonymous || options.S3.Profile != "" {
-			t.Errorf("%s source of a Bucket recorded anonymous = %+v, %v; want anonymous with no profile", bucket.Provider, options, err)
-		}
-	}
-}
-
 func describe(entry listing.Entry) string {
 	return fmt.Sprintf("%s %q", entry.Kind, entry.Key)
 }
